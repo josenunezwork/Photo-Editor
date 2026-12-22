@@ -6,7 +6,6 @@ import { formatBytes } from '@/lib/document/documentStats';
 import { projectsInView } from '@/lib/library/projectLifecycle';
 import { estimateBrowserStorage, LIBRARY_STORAGE_COPY, storageMeterMeta, type BrowserStorageEstimate } from '@/lib/library/storageUsage';
 import type { LibraryProject } from '@/lib/library/types';
-import { PREFERENCES_COPY } from '@/ui/dialogs/preferencesCopy';
 import { Tooltip } from '@/ui/primitives';
 import { BUTTON_GHOST, BUTTON_ICON, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -71,8 +70,8 @@ function StorageDetails({ projects, onKeep, onOpenProject, onSortBySize, onShowD
   return <>
     <div className="px-2 pb-2 pt-1.5">
       <div className="flex items-baseline justify-between gap-3">
-        <span className="font-medium">{PREFERENCES_COPY.storage}</span>
-        <span className="tabular-nums text-secondary" data-hub-storage-used="true">{meter ? PREFERENCES_COPY.storageUsage(meter.usageLabel, meter.quotaLabel) : null}</span>
+        <span className="font-medium">{LIBRARY_STORAGE_COPY.used}</span>
+        <span className="tabular-nums text-secondary" data-hub-storage-used="true">{meter ? LIBRARY_STORAGE_COPY.usage(meter.usageLabel, meter.quotaLabel) : null}</span>
       </div>
       {estimate === null ? <p className="mt-1 text-[11px] text-secondary">{COPY.unavailable}</p> : <>
         <div aria-hidden="true" className="mt-1.5 h-1 overflow-hidden rounded-full bg-control-track"><ProgressFill percent={meter?.percent ?? 0} tone="bg-secondary" /></div>
@@ -80,7 +79,7 @@ function StorageDetails({ projects, onKeep, onOpenProject, onSortBySize, onShowD
         <p className="mt-1.5 min-h-4 text-[11px] leading-4 tabular-nums text-secondary">
           {estimate ? COPY.available(formatBytes(Math.max(0, estimate.quotaBytes - estimate.usageBytes))) : null}</p>
       </>}
-      <p className="mt-0.5 text-[11px] leading-4 text-muted">{PREFERENCES_COPY.storageDescription}</p>
+      <p className="mt-0.5 text-[11px] leading-4 text-muted">{LIBRARY_STORAGE_COPY.usedDescription}</p>
     </div>
     {largest.length > 0 || unmeasured > 0 ? <section aria-label={COPY.largest} className="border-t border-hairline py-1">
       <h3 className={`px-2 py-1 ${DIALOG_SECTION_LABEL_CLASS}`}>{COPY.largest}</h3>

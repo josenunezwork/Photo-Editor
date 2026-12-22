@@ -967,6 +967,7 @@ describe('evaluateBundleBudget', () => {
       'project-deliverables-',
       'project-deliverables-window-',
       'project-home-',
+      'project-files-',
       'project-families-',
       'project-overview-',
       'project-products-',

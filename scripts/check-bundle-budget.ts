@@ -724,6 +724,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'project-deliverables-',
   'project-deliverables-window-',
   'project-home-',
+  'project-files-',
   'project-families-',
   'project-overview-',
   'project-products-',

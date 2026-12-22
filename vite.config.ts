@@ -1088,6 +1088,17 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryState.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryStore.ts' },
   { chunk: 'project-home', match: 'prefix', path: 'src/ui/projects/home-lazy/' },
+  // Project backup and restore, and opening a file over the size limits. They share the ZIP reader and are rare, so no install pays for them.
+  { chunk: 'project-files', match: 'exact', path: 'src/lib/project/projectArchive.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/lib/project/projectArchiveZip.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/ui/projects/projectBackupDetails.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/ui/projects/ProjectRestoreDialog.tsx' },
+  { chunk: 'project-files', match: 'exact', path: 'src/ui/canvas/hooks/oversizedOpen.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/lib/project/oversizedArchive.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/lib/project/oversizedDocument.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/lib/project/oversizedPng.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/ui/dialogs/OversizedFileDialogHost.tsx' },
+  { chunk: 'project-files', match: 'exact', path: 'src/ui/dialogs/oversizedFileCopy.ts' },
   { chunk: 'project-families', match: 'prefix', path: 'src/ui/projects/families-lazy/' },
   { chunk: 'project-overview', match: 'prefix', path: 'src/ui/projects/overview-lazy/' },
   { chunk: 'project-products', match: 'prefix', path: 'src/ui/projects/products-lazy/' },
@@ -1150,6 +1161,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
+  // The rules a backup's looks are read by: Project Methods lists those looks and already loads brand-kits.
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoImport.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/projectBackupLooks.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/project/projectArchiveDetails.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/project/projectArchiveRecord.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportCodecCopy.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportFileSize.ts' },
@@ -1393,7 +1410,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // import in about 45 precached chunks.
   { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/AutomationJobLiveRegion.tsx' },
   { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/automationJobNarration.ts' },
-  { chunk: 'review-viewport', match: 'exact', path: 'src/ui/hooks/useScrollViewportPan.ts' },
   // The hosted sign-in gate reads the focus trap at start-up, so that build leaves it shared.
   { chunk: 'review-viewport', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/ui/primitives/modalFocusTrap.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/groundedContactShadow.ts' },
