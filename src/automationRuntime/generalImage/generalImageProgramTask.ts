@@ -2740,7 +2740,9 @@ export function createGeneralImageProgramTask<RequestToken>(
       const words = requestWords();
       let reply = first;
       let result = first && check(words, first);
-      if (first && result && result.notAddressed.length > 0) {
+      // A plan this turn refuses anyway ends the task on its own reason; a second paid plan would not be about coverage.
+      if (first?.kind === 'layer-program-plan' && result && result.notAddressed.length > 0
+        && generalImageLayerProgramReplyAllowed(first, context, request.imageServicesAllowed)) {
         const budget = ports.modelTurns.budgetFields(true);
         const roomForCritic = budget.modelCallCapacity ? budget.modelCallCapacity.remainingCriticCallsAfterPlanner >= 1 : budget.remainingModelCalls >= 2;
         if (budget.remainingModelCalls >= 1 && roomForCritic && ports.remainingTaskMs() >= COVERAGE_REPAIR_HEADROOM_MS) {
