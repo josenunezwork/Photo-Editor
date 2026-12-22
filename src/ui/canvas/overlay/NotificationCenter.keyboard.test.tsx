@@ -11,6 +11,7 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { NotificationCenter } from './NotificationCenter';
 import { NOTIFICATION_CENTER_COPY } from './notificationCenterCopy';
+import { passTime, skippableClock } from '@/test/skippableClock';
 
 beforeEach(() => {
   // JSDOM has no layout observer; Radix's tooltip sizing is independent of
@@ -314,12 +315,13 @@ describe('Notification Center drawer surface', () => {
   });
 
   it('floats no tooltip over the header when opening moves focus, and shows one once the keyboard acts', async () => {
+    skippableClock();
     const user = userEvent.setup();
     render(center([notification()]));
     await user.click(screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' }));
     const panel = screen.getByRole('region', { name: 'Recent notifications' });
     expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Export diagnostics' }));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+    await act(async () => { await passTime(400); });
     expect(screen.queryByRole('tooltip')).toBeNull();
     await user.tab();
     await user.tab({ shift: true });

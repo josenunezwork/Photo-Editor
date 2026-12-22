@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOST_FOCUS_SETTLE_MS, LOST_FOCUS_WAIT_MS, useLostFocusLanding } from './useLostFocusLanding';
+import { passTime, skippableClock } from '@/test/skippableClock';
+
+beforeEach(skippableClock);
 
 afterEach(() => { cleanup(); document.body.innerHTML = ''; vi.useRealTimers(); });
 
@@ -28,7 +31,7 @@ function page() {
   return { root, outside, get, band: get('[data-catalogue-band]') };
 }
 /** Mutation records are delivered after the current task's microtasks, and the landing looks a moment after them. */
-const settle = () => new Promise<void>(resolve => { setTimeout(resolve, LOST_FOCUS_SETTLE_MS + 20); });
+const settle = () => passTime(LOST_FOCUS_SETTLE_MS + 20);
 /** Long enough for the change to be seen, too short for the landing to have looked. */
 const seen = () => new Promise<void>(resolve => { setTimeout(resolve, 0); });
 

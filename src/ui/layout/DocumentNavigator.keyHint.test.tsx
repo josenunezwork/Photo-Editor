@@ -14,6 +14,7 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { DocumentNavigator } from './DocumentNavigator';
 import { DOCUMENT_NAVIGATOR_COPY as copy } from './documentNavigatorCopy';
+import { passTime, skippableClock } from '@/test/skippableClock';
 
 vi.stubGlobal('ResizeObserver', class {
   disconnect() {}
@@ -114,12 +115,13 @@ describe('Open Documents key help', () => {
   });
 
   it('shows "No open documents" once and omits "0 documents shown" when no documents are open', async () => {
+    skippableClock();
     render(<TooltipProvider><DocumentNavigator activeTabId={null} busy={false} onActivate={vi.fn(async () => true)} open showTrigger={false} tabs={[]} /></TooltipProvider>);
 
     await screen.findByRole('combobox', { name: copy.search });
     // Wait past ANNOUNCEMENT_SETTLE_MS (350 ms) to verify the status live region does not repeat the count.
     await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 400));
+      await passTime(400);
     });
 
     expect(screen.getAllByText('No open documents')).toHaveLength(1);

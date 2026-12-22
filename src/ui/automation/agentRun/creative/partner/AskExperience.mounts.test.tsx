@@ -9,6 +9,7 @@ import { ASK_COPY } from './askCopy';
 import { resetAskAreaState } from './area/askAreaState';
 import { ASK_AREA_REMOVE_JOB, getAskAreaMenuHandlers } from './area/askAreaMenu';
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
+import { passTime, skippableClock } from '@/test/skippableClock';
 
 // One assembled test per wave-1 mount: the panel is one thing (step stack, one live turn, the job list over a quiet box).
 
@@ -127,6 +128,7 @@ describe('Stop', () => {
   });
 
   it('waits a moment after a send before the seat turns into Stop, so a double-click on Send never stops it', async () => {
+    skippableClock();
     const onInput = vi.fn(), onStop = vi.fn();
     const base = creativeAssignmentViewFixtureV1({ brief: null });
     const turn = { engineTurn: { live: <p>Drafting</p>, onStop } } as Partial<AskExperienceProps>;
@@ -136,7 +138,7 @@ describe('Stop', () => {
     expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: 'make it cooler' }));
     mounted.rerender(<AskExperience {...props({ view: base, onInput, messages: asked, ...turn })} />);
     expect(document.querySelector('[data-testid="drive-ask-stop"]')).toBeNull();
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, ASK_STOP_SEAT_GUARD_MS + 50)); });
+    await act(async () => { await passTime(ASK_STOP_SEAT_GUARD_MS + 50); });
     fireEvent.click(document.querySelector('[data-testid="drive-ask-stop"]')!);
     expect(onStop).toHaveBeenCalledTimes(1);
   });

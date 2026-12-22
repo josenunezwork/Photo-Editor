@@ -18,6 +18,7 @@ import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/cr
 import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { askPreviousDraftLine } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { cutAreaMaskOnFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
+import { passTime, skippableClock } from '@/test/skippableClock';
 import {
   createCreativePartnerCanvasSessionV1,
   type CreativePartnerCanvasDependenciesV1,
@@ -1931,23 +1932,26 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
   });
 
   it('says the draft cannot be checked while the photo stays busy, and still offers Keep when it is free', async () => {
+    skippableClock();
     const ask = await settlesWhileBusy();
+    await passTime(1_600);
     await vi.waitFor(() => expect(ask.view().actions.keep).toEqual({ enabled: false, reason: 'busy' }), { timeout: 4_000 });
     ask.h.reading.readable = true;
     await vi.waitFor(() => expect(ask.view().actions.keep).toEqual({ enabled: true }), { timeout: 2_500 });
   }, 10_000);
 
   it.each(['stop', 'dismiss-preview'] as const)('stops checking after %s', async type => {
+    skippableClock();
     const ask = await settlesWhileBusy();
     ask.h.session.client.dispatch({ type });
     await new Promise(resolve => setTimeout(resolve, 20));
     // Stop leaves the settled draft on the photo, so the bar must not go on saying it is being checked.
     if (type === 'stop') expect(ask.view()).toMatchObject({ currentDraft: expect.anything(), actions: { keep: { enabled: false, reason: 'busy' } } });
     const reads = ask.h.reading.environmentReads;
-    await new Promise(resolve => setTimeout(resolve, 1_000));
+    await passTime(1_000);
     expect(ask.h.reading.environmentReads).toBe(reads);
     ask.h.reading.readable = true;
-    await new Promise(resolve => setTimeout(resolve, 300));
+    await passTime(300);
     expect(ask.view().publicationReview).toBeNull();
   });
 
