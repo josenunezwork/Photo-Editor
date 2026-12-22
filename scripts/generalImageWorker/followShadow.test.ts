@@ -39,9 +39,10 @@ function run(options: { surface?: (x: number, y: number) => number; source?: Ton
   const followed = followLiftedShadow({ source, generated, zone, follow, protectedPixels, width: W, height: H });
   const mask = new Uint8Array(N * 4);
   for (let i = 0; i < N; i++) if (zone[i]) mask.fill(255, i * 4, i * 4 + 4);
-  const compose = (withFollow: boolean, soft = true) => composePaidCarrierResult({ followShadows: true, source, frame: generated.slice(), mask, width: W, height: H,
+  const compose = (withFollow: boolean, soft = true, people: readonly Uint8Array[] = []) => composePaidCarrierResult({ followShadows: true, source, frame: generated.slice(), mask, width: W, height: H,
     target: { source, mask, width: W, height: H }, focus: null, fullFrame: true, gateMode: 'off', targetRects: null, regionalPatch: true,
-    patchKind: 'remove', prompt: 'Remove it.', ...(soft ? { softZone: { core, protectedPixels } } : {}), ...(withFollow ? { follow } : {}) });
+    patchKind: 'remove', prompt: 'Remove it.', ...(soft ? { softZone: { core, protectedPixels } } : {}),
+    ...(people.length ? { taskRegions: { width: W, height: H, products: [], people, props: [], recolor: false, oracle: false } } : {}), ...(withFollow ? { follow } : {}) });
   const count = (test: (x: number, y: number) => boolean) => followed.followed ? followed.followed.reduce((n, v, i) => n + (v && test(i % W, Math.floor(i / W)) ? 1 : 0), 0) : 0;
   const changed = (pixels: Uint8Array, test: (x: number, y: number) => boolean) => {
     let n = 0;
@@ -271,6 +272,26 @@ describe('a composed reply whose colours drifted', () => {
     const scene = run({ reply: () => 170 + by }), out = scene.compose(true, soft);
     expect((out.measurements as Record<string, number>).followedShadowPixels).toBeGreaterThan(700);
     expect(Math.abs(meanTone(out.pixels, 200, 220) - 170)).toBeLessThan(4);
+  }, 30_000);
+
+  it('follows the shadow on boards at 5', () => {
+    const followed = (by: number) => (run({ surface: boards, reply: (x, y) => boards(x, y) + by }).compose(true).measurements as Record<string, number>).followedShadowPixels!;
+    expect(followed(5)).toBeGreaterThan(0.8 * followed(0));
+    expect(followed(0)).toBeGreaterThan(700);
+  }, 30_000);
+
+  // The composition leaves the drift in on a person, also inside its checked area: that drift is not a lifted shadow.
+  it.each([5, 6, 7, -6].flatMap(by => [[by, 1], [by, 4]] as const))('writes nothing on a person beside the shadow at %d, %d bytes a pixel', (by, stride) => {
+    const on = (x: number, y: number) => x >= 190 && x < 198 && y >= 75 && y < 145, person = plane(on);
+    const scene = run({ source: (x, y) => inside(CORE, x, y) ? 235 : 170 * (x < 190 ? shadow(x, y) : 1), reply: () => 170 + by });
+    const out = scene.compose(true, true, [stride === 1 ? person : Uint8Array.from({ length: N * 4 }, (_, p) => person[p >> 2]!)]);
+    expect([(out.measurements as Record<string, number>).followedShadowPixels, scene.changed(out.pixels, on)]).toEqual([0, 0]);
+  }, 30_000);
+
+  it.each([['plain', plain], ['boards', boards]] as const)('writes nothing past the zone on a person at its edge, no shadow, %s at 7', (_name, surface) => {
+    const scene = run({ source: (x, y) => inside(CORE, x, y) ? 235 : surface(x, y), reply: (x, y) => surface(x, y) + 7 });
+    const on = (x: number, y: number) => x >= 180 && x < 198 && y >= 75 && y < 145, out = scene.compose(true, true, [plane(on)]);
+    expect([(out.measurements as Record<string, number>).followedShadowPixels, scene.changed(out.pixels, (x, y) => on(x, y) && x >= 190)]).toEqual([0, 0]);
   }, 30_000);
 });
 

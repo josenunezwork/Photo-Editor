@@ -877,9 +877,10 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
         lockMeasurements.registrationScaleY = appliedGlobal.scaleY;
       }
     }
-    // The drift was taken out inside the checked area only, so the follower must not take it out there a second time.
+    // The drift was taken out inside the checked area but never on a person, so the follower must not take it out there again.
     const corrected = input.follow && drift.pixels.some((value, at) => value !== candidateForDrift[at])
-      ? Uint8Array.from({ length: target.width * target.height }, (_, i) => checkMask![i * 4 + 3]!) : null;
+      ? Uint8Array.from({ length: target.width * target.height }, (_, i) =>
+        personMasks?.some(person => person.length === target.width * target.height ? person[i] : person[i * 4 + 3]) ? 0 : checkMask![i * 4 + 3]!) : null;
     const following = checkRegion && input.follow ? followLiftedShadow({ source: target.source, generated: registration.pixels,
       zone: Uint8Array.from({ length: target.width * target.height }, (_, i) => target.mask![i * 4 + 3]!),
       follow: input.follow, protectedPixels: softZone?.protectedPixels, corrected, width: target.width, height: target.height }) : null;

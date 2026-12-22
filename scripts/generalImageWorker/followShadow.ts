@@ -131,12 +131,12 @@ export function followLiftedShadow(input: Readonly<{
   const open = Uint8Array.from(follow, (value, i) => value && !zone[i] && !protectedPixels?.[i] && source[i * 4 + 3] === 255 ? 1 : 0);
   if (!open.includes(1)) return stop(FOLLOW_STOP.noAllowance);
   const scale = Math.max(width, height) / 1024;
-  const means = (data: Uint8Array) => [0, 1, 2].map(c => boxMean(i => data[i * 4 + c]!, width, height, MEAN_RADIUS)) as [Float32Array, Float32Array, Float32Array];
-  const before = means(source), after = means(generated);
+  const means = (value: (i: number, c: number) => number) => [0, 1, 2].map(c => boxMean(i => value(i, c), width, height, MEAN_RADIUS)) as [Float32Array, Float32Array, Float32Array];
   const drift = measureReplyDrift({ source, generated, zone: corrected ? zone.map((value, i) => value || corrected[i] ? 255 : 0) : zone, width, height });
   if (corrected) for (const plane of drift.planes) for (let i = 0; i < pixels; i++) if (corrected[i]) plane[i] = 0;
   if (drift.overall.some(value => Math.abs(value) > MAX_DRIFT)) return stop(FOLLOW_STOP.relit);
-  after.forEach((plane, c) => { for (let i = 0; i < pixels; i++) plane[i] = Math.max(0, plane[i]! - drift.planes[c]![i]!); });
+  // Out of each pixel, not out of the mean: a box over the edge of the corrected area holds pixels with and without drift.
+  const before = means((i, c) => source[i * 4 + c]!), after = means((i, c) => Math.max(0, generated[i * 4 + c]! - drift.planes[c]![i]!));
   const lift = new Float32Array(pixels), change = new Float32Array(pixels);
   for (let i = 0; i < pixels; i++) {
     const r = after[0][i]! - before[0][i]!, g = after[1][i]! - before[1][i]!, b = after[2][i]! - before[2][i]!;

@@ -31,6 +31,8 @@ left. On saved replies with small things set into real shadows:
 
 Counts: 48 of 48 and 116 of 139 stains, and 6 of 14 and 61 of 83 small pale marks, were lost (spoon and cup shadows).
 The 5112 cut-object cases and the picture comparison were not repeated on this version. Both are needed before turning it on.
+The picture comparison is the 17 pairs of pictures, following off and on, of which 11 were judged better with it on.
+At 3x the followed shadow's edge shows faint lines on two of the spoon pictures (t5 and t7).
 
 What is missing is a way to tell a thing from the light that does not come from the reply alone, for example the objects and
 print the app already found in the photo, passed as protected pixels.
