@@ -59,12 +59,12 @@ card grid instead of a result list:
 
 Each card names the real command, gives a one-line reason, and shows the command's group — plus its
 shortcut when it has one.
-The badge on the right reads *N ready*. Use **Tab** and **Shift+Tab** to move between cards — arrow
-keys are not wired on this home — or start typing to switch straight to the full searchable list. The
-footer says so: *Tab through controls and actions*.
+Press **↓** to step into the cards and the arrow keys to move
+between them (**↑** from the first returns to the search box), use **Tab**, or start typing to switch
+straight to the full searchable list. The footer says so: *Arrow keys to choose, Enter to run*.
 
-Favorites and Recents rows are hidden on this calm home. They still exist, and they still influence
-ranking as soon as you type.
+The Pinned and Recent rows are hidden before a document is open. Recents still influence ranking as
+soon as you type.
 
 [![Essentials command center showing contextual next-action cards over the sample document](../screenshots/command-center.jpg)](../screenshots/command-center.jpg)
 
@@ -72,12 +72,15 @@ ranking as soon as you type.
 
 ### Pro: the palette home
 
-With no query typed, Pro shows, in order: your **Favorites** row, your **Recent** row, and a row of
+With no query typed, Pro shows, in order: your **Pinned** row, your **Recent** row, and a row of
 starter searches — **Handoff**, **Text**, **Layers**, **Panels**, **View**, **Color**, **Effects**,
 **Benchmark** — each with a live result count. Essentials' equivalent starter chips are outcome
 phrases instead: **Enhance**, **Remove object**, **Crop**, **Add text**, **Export**, **Handoff**.
 The starter row appears only when there is no pinned, recent or previous-search row, and it offers only
 searches that find at least one command you can run now.
+
+Below that, the list is a browse of every command: recent ones first, then each menu under its own
+heading, then **Unavailable**.
 
 Clicking a starter chip fills the search box with its query (`layer`, `export for web`, and so on)
 and returns focus to the input.
@@ -90,11 +93,13 @@ Search **Open Documents** to reach the document finder from the editor, Hub or Z
 only opens navigation input. Search there, inspect results with Up/Down, then press Enter to request
 the selected tab. A refused switch keeps the finder and your search available.
 
-Type anything. Matching is a **greedy subsequence fuzzy match**, so `nwlyr` finds *New Layer* and
+Type anything. Letters match when they run together or start words, so `nl` finds *New Layer* and
 `expim` finds *Export Image* (the legacy phrase `export for web` also still matches through its
-alias). Scoring rewards, in rough order of weight: a match at the very start
-of the label, a match at the start of a word, and runs of consecutive characters; it penalises large
-gaps and mildly prefers shorter labels.
+alias). Several words may come in any order and may name the menu or the tool: `blur gaussian`,
+`filter blur`, `text tool` and `invert selection` all find their command. *Colour*, *grey* and
+*centre* work as well as the American spellings the commands use. Scoring rewards, in rough order of
+weight: a match at the very start of the label, a match at the start of a word, whole words, and runs
+of consecutive characters; it penalises large gaps and mildly prefers shorter labels.
 
 Each command is matched against three things, in this order of preference:
 
@@ -185,7 +190,10 @@ broaden the search explicitly, or type a new query.
 
 ### When nothing matches
 
-The list is replaced by **No commands match “<query>”**, the line *Try a shorter word, such as “blur” or
+A slip in a longer word is read as the nearest command word: `gausian blur` lists Gaussian Blur, with
+*Showing results for “gaussian blur”* under the search field.
+
+Otherwise the list is replaced by **No commands match “<query>”**, the line *Try a shorter word, such as “blur” or
 “export”.* (the same in both workspaces) and a **Clear Search** button.
 
 ### Requests in Search Commands
@@ -225,14 +233,17 @@ dialog gets a clean, un-conflicted modal.
 
 ### Unavailable rows
 
-Disabled commands stay in the results. They are dimmed, marked `aria-disabled`, and carry a badge
-with the reason — sentences like *Open or create a document first* or *Unlock the
-active layer before aligning it*. A command with no stated reason reads **Unavailable**.
+Disabled commands stay in the results. They are dimmed, marked `aria-disabled`, and carry
+the reason in plain words — sentences like *Open or create a document first* or *Unlock the
+active layer before aligning it*. A command with no stated reason reads **Unavailable**. When commands wait on an open document or on
+the editor, one line under the search field says so for all of them.
 
 You can still arrow onto a disabled row, and the footer explains it by reading the reason alone (or *Unavailable* when none is stated).
 Enter does nothing there. A disabled command is not a queued command; nothing happens later.
 
-Unavailable Favorites and Recents also remain reachable with Tab so you can read their reason,
+With a chip focused, typing goes back to the search box.
+
+Unavailable pinned and recent commands also remain reachable with Tab so you can read their reason,
 shortcut, and group. Clicking or pressing Enter or Space on these chips keeps the palette open
 without running or recording the command. While the Project Hub is open, specific prerequisites
 remain visible; a general editor-only command explains whether you need a document or need to
@@ -240,7 +251,7 @@ return to the editor. Opened on the Hub with nothing typed, Search Commands list
 there, and the line under the search field counts the rest (*450 more commands need an open
 document. Type to find one.*); any typed word finds them again.
 
-### Favorites (pinning)
+### Pinning
 
 Pinning is the palette's persistent shortlist.
 
@@ -250,7 +261,7 @@ Pinning is the palette's persistent shortlist.
 - **Footer control:** the button at the right of the footer toggles the active row and reads **Pin**
   or **Pinned**, followed by its key (`⌥S` on macOS, `Alt+S` elsewhere).
 
-Pinned commands appear in the **Favorites** row at the top of the Pro palette when the search box is
+Pinned commands appear in the **Pinned** row at the top of the Pro palette when the search box is
 empty, newest pin first. Up to 24 pins are stored; up to 12 are shown in the row. Pins survive across
 sessions in browser local storage (`gimpshop.favoriteCommands.v1`). If storage is unavailable, pinning
 silently does not persist — running commands is never blocked by a failed pin.
@@ -259,8 +270,7 @@ silently does not persist — running commands is never blocked by a failed pin.
 
 Every command you run from the palette — including a contextual card in Essentials — is recorded.
 Up to 20 ids are kept (`gimpshop.recentCommands.v1`); the four most recent appear as chips in the
-**Recent** row, each showing its shortcut or its group. Matching rows in search results also carry a
-**Recent** badge.
+**Recent** row, each showing its shortcut or its group.
 
 **Clear Recent** at the right end of the Recent row removes the history and returns focus to the search box.
 Its tooltip is *Clear recent commands*.
@@ -276,7 +286,7 @@ Its tooltip is *Clear recent commands*.
 | Move between result pages | Next / Previous, or ↑ / ↓ at a page boundary |
 | Run the highlighted result | Enter |
 | Pin or unpin the highlighted result | Option+S / Alt+S |
-| Move between cards on the Essentials home | Tab / Shift+Tab |
+| Move between cards on the Essentials home | Arrow keys, or Tab / Shift+Tab |
 
 ---
 
@@ -719,7 +729,7 @@ You were outside a text field. Single-letter tool shortcuts are live any time fo
 editable control — this is why Ask declares a keymap boundary around itself.
 
 **The command I searched for is greyed out.**
-Read the badge on the row. The reasons are specific sentences — *Open or create a document before …*,
+Read the reason on the row. The reasons are specific sentences — *Open or create a document before …*,
 *Unlock the active layer before …*, *Make a selection before …*, *Automation is already focused*. The
 footer repeats the reason for the highlighted row. A disabled command is not
 deferred; it will not run later.

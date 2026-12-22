@@ -328,17 +328,19 @@ describe('CommandPalette row meta', () => {
     expect(last.className).toContain('rounded bg-control-fill px-1.5 py-0.5 text-[11px]');
   });
 
-  it('gives the unavailable reason room for about 200 px and the menu location 120 px', () => {
+  it('prints the unavailable reason as plain words with room for 240 px, and the menu location 120 px', () => {
     const dead: PaletteCommand = { disabledReason: 'Select a layer first', enabled: false, group: 'File', id: 'file.dead', run: vi.fn(), title: 'Dead Command' };
     renderPalette([dead]);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dead' } });
     const row = screen.getByRole('option');
-    expect(within(row).getByText('Select a layer first').className).toContain('max-w-[200px]');
+    expect(within(row).getByText('Select a layer first').className).toContain('max-w-[240px]');
+    expect(within(row).getByText('Select a layer first').className).not.toContain('bg-');
     expect(within(row).getByText('File').className).toContain('max-w-[120px]');
   });
 
   it.each([
     [menuCommandsCopy.openOrCreateDocument, 'Dimmed commands need an open document.'],
+    ['Open or create a document before merging layers', 'Dimmed commands need an open document.'],
     [menuCommandsCopy.returnToEditor, 'Dimmed commands work in the editor.'],
   ])('says the hub reason %s once, on a 28 px line under the search field, not on each row', (reason, line) => {
     const deadA: PaletteCommand = { disabledReason: reason, enabled: false, group: 'File', id: 'file.dead-a', run: vi.fn(), title: 'Dead Command A' };
@@ -353,10 +355,10 @@ describe('CommandPalette row meta', () => {
     const [rowA, rowB, rowC] = screen.getAllByRole('option');
     expect(rowA!.textContent).not.toContain(reason);
     expect(rowB!.textContent).not.toContain(reason);
-    // The row keeps the reason in its tooltip and accessible name; other reasons keep their chip.
+    // The row keeps the reason in its tooltip and accessible name; other reasons stay on their row.
     expect(rowA!.getAttribute('title')).toBe(reason);
     expect(rowA!.getAttribute('aria-label')).toContain('unavailable: ' + reason);
-    expect(within(rowC!).getByText('Select a layer first').className).toContain('max-w-[200px]');
+    expect(within(rowC!).getByText('Select a layer first').className).toContain('max-w-[240px]');
   });
 
   it('draws no shared reason line when no row gives a hub reason', () => {
