@@ -2080,11 +2080,13 @@ describe('disabled selection and mask commands name their own blocker', () => {
     expect(ungroup.disabledReason).toBe('Unlock the group first');
   });
 
-  it('names the real blocker on every disabled Layer row, never the generic fallback', () => {
-    // Swept across the layer states the Layer menu changes with; the fallback sentence lives at the
+  it('names the real blocker on every disabled menu row, never the generic fallback', () => {
+    // Swept across the layer states the menus change with; the fallback sentence lives at the
     // end of `paletteDisabledReason` and should only ever answer a row nobody has described.
     const states: Array<[string, () => void]> = [
+      ['no document', () => { useEditorStore.setState({ document: null, hubOpen: false }); render(<MenuBar />); }],
       ['no layer', () => renderWith(null)],
+      ['adjustment layer', () => renderWith(createAdjustmentLayer({ effects: [], height: 12, id: 'adj', name: 'Curves', width: 16 }))],
       ['one raster', () => renderWith(createRasterLayer({ height: 12, id: 'p1', name: 'P1', width: 16 }))],
       ['locked', () => renderWith(createRasterLayer({ height: 12, id: 'p2', locked: true, name: 'P2', width: 16 }))],
       ['two-top', () => { const a = createRasterLayer({ height: 12, id: 'a', name: 'A', width: 16 }); const b = createRasterLayer({ height: 12, id: 'b', name: 'B', width: 16 }); useEditorStore.setState({ activeLayerId: 'b', document: createDocument({ activeLayerId: 'b', height: 12, layers: [a, b], name: 'R', width: 16 }), hubOpen: false }); render(<MenuBar />); }],
@@ -2097,10 +2099,10 @@ describe('disabled selection and mask commands name their own blocker', () => {
       const walk = (items: readonly TestDropdownItem[], path: string): void => {
         for (const item of items) {
           if (item.children) { walk(item.children, path + item.label + ' > '); continue; }
-          if (item.disabled && (!item.disabledReason || item.disabledReason === 'Not available right now')) out.push(name + ' | ' + path + item.label);
+          if (item.label !== '-' && item.disabled && (!item.disabledReason || item.disabledReason === 'Not available right now')) out.push(name + ' | ' + path + item.label);
         }
       };
-      walk(capturedMenu('Layer'), '');
+      for (const menu of ['File', 'Edit', 'Image', 'Layer', 'Select', 'Filter', 'View', 'Window', 'Help']) walk(capturedMenu(menu), menu + ' > ');
     }
     expect(out).toEqual([]);
   });
