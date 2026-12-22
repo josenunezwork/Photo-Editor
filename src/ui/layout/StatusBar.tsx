@@ -412,17 +412,14 @@ export function StatusBar() {
       <span className="shrink-0"><SaveDetailsEntry className="text-secondary" meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} /></span>
       <AutosaveProtectionIndicator />
       {/* The Hint is the one field that is a sentence rather than a value, so
-          it is the one field with a floor instead of a ceiling: a 380 px
-          minimum at 1280 px and up, enough for a typical tool hint whole, that
-          the truncatable fields yield to. It does not grow past its sentence:
-          a stretched Hint box pushed the next fact's middot across the bar,
-          where it read as a stray mark with nothing before it. The
-          floor is gated at 1280 px because a floor a row cannot honour is an
-          overflow: at 1024 px with the transform tool's hint active the row's
-          min-content came to 1041 px and the DOCUMENT scrolled 17 px sideways
-          (measured 2026-09-16). Between 1024 and 1279 the sentence truncates
-          like every other field; the 640 px cap hands the surplus back. */}
-      <span className={statusBarFieldClass('hint') + ' min-w-0 min-[1280px]:min-w-[380px] max-w-[640px] flex-[0_1_auto] items-center' + (hintValue ? ' ' + FACT_DOT : '')}>
+          it is the one field the others yield to: from 1280 px up it shrinks at
+          a tenth of their rate, so a typical hint stays whole. It is never
+          wider than its sentence, by growth or by a minimum width: a box wider
+          than its text pushes the next fact's middot across the bar, where it
+          reads as a stray mark with nothing before it. A minimum the row cannot
+          honour also overflows it. Below 1280 the sentence truncates like every
+          other field; the 640 px cap hands the surplus back. */}
+      <span className={statusBarFieldClass('hint') + ' min-w-0 min-[1280px]:shrink-[0.1] max-w-[640px] flex-[0_1_auto] items-center' + (hintValue ? ' ' + FACT_DOT : '')}>
         {hintValue}
       </span>
       <StatusBarColorPipelineField colorSettings={document.colorSettings} />
