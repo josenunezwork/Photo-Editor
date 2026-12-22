@@ -140,7 +140,7 @@ describe('a recording keeps where each look applied', () => {
   it('keeps an unmasked look on the whole photo, whatever was selected while tuning it', () => {
     openPhoto();
     const look = addLook();
-    expect(bindingsAfter(() => { select(LEFT); tune(look, 0.2); store().addLayer('Notes'); store().selectNone(); tune(look, 0.8); })).toEqual({ 0.8: WHOLE });
+    expect(bindingsAfter(() => { select(LEFT); tune(look, 0.2); store().addLayer(); store().selectNone(); tune(look, 0.8); })).toEqual({ 0.8: WHOLE });
     expect(bindingsAfter(() => { select(LEFT); tune(look, 0.3); })).toEqual({ 0.3: WHOLE });
   });
 
