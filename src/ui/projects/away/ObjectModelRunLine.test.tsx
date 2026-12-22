@@ -92,3 +92,19 @@ it('says nothing after an Apply pressed while the download ran, a failed downloa
   await settle();
   expect(document.body.textContent).toBe('');
 });
+
+it('asks under a run nobody was asked about when a photo was held for the model after all, and starts nothing itself', async () => {
+  endObjectModelVisit('shop');
+  noteRunWithoutObjectModel('shop', 'run', true);
+  const view = render(line([other]));
+  await settle();
+  expect(document.body.textContent).toBe('');
+  view.rerender(line([waits, other]));
+  const download = await button('Download');
+  expect(screen.getByRole('button', { name: 'Not Now' })).toBeTruthy();
+  expect(ports.fetchEarly).not.toHaveBeenCalled();
+  fireEvent.click(download);
+  await vi.waitFor(() => expect(ports.fetchEarly).toHaveBeenCalledTimes(1));
+  await finishDownload();
+  expect(document.body.textContent).toBe(DONE);
+});
