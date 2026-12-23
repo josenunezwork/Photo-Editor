@@ -5,6 +5,7 @@ import {
   MAX_PROJECT_METHOD_FIXES, MAX_PROJECT_METHOD_FIXES_CHARS,
   loadFixes, subscribeFixes,
 } from './projectMethodFixes';
+import { captureGroupDecision, createProjectMethodGroupDecisions } from './project-methods-lazy/projectMethodGroupDecisions';
 import { recordFix, recordFixes, clearFix, clearFixes } from './projectMethodFixRecords';
 
 const project = { id: 'p', createdAt: 10 };
@@ -82,6 +83,21 @@ describe('recordFixes: several fixes in one ledger write', () => {
     expect(read.fixes).toHaveLength(MAX_PROJECT_METHOD_FIXES);
     expect(read.fixes.slice(0, 2).map(fix => [fix.jobId, fix.ordinal])).toEqual([['old', 5], ['old', 6]]);
     expect(read.fixes.slice(-5).map(fix => [fix.jobId, fix.ordinal])).toEqual([['job', 0], ['job', 1], ['job', 2], ['job', 3], ['job', 4]]);
+  });
+
+  it('drops an answer that has a delivery decision before one that is saved nowhere else, like a Ready card’s', () => {
+    localStorage.clear();
+    const store = createProjectMethodGroupDecisions(project);
+    const recordedHead = { headTileDocumentId: runHead.tileDocumentId, revisionAtAdd: 1, versionCount: 0 };
+    const rows = Array.from({ length: MAX_PROJECT_METHOD_FIXES - 1 }, (_, index) => index + 1);
+    recordFixes(project, [entry(0, 'left-out', 'run')], undefined, 1);
+    recordFixes(project, rows.map(ordinal => entry(ordinal, 'original', 'run')), undefined, 2);
+    store.setGroupDecision(captureGroupDecision('run', 'unknown', 'original', rows.map(ordinal => ({ ordinal, documentRefId: `d${ordinal}`, recordedHead }))));
+    recordFixes(project, [entry(0), entry(1)], undefined, 3);
+    const read = loadFixes(project);
+    if (!read.ok) throw new Error('unreadable');
+    expect(read.fixes).toHaveLength(MAX_PROJECT_METHOD_FIXES);
+    expect(read.fixes.slice(0, 2).map(fix => [fix.jobId, fix.ordinal])).toEqual([['run', 0], ['run', 3]]);
   });
 
   it('keeps the size bound by dropping the oldest records first', () => {

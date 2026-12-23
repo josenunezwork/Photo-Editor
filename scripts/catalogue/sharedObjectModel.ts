@@ -47,10 +47,16 @@ export interface SharedObjectModelOptions {
   readonly restarts?: number;
 }
 
+/**
+ * For every process a run starts. The terminal sends Ctrl+C to the whole process group, and a run that is asked to stop still
+ * needs these to finish the photos in hand. They end when the run closes them or its process is gone.
+ */
+export const OWN_PROCESS_GROUP = { detached: process.platform !== 'win32' } as const;
+
 function forkSharedObjectModel(): SharedObjectModelChild {
   return fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
     [fileURLToPath(import.meta.url), '--shared-object-model'],
-    { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] }) as SharedObjectModelChild;
+    { ...OWN_PROCESS_GROUP, serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] }) as SharedObjectModelChild;
 }
 
 /**

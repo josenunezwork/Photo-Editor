@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useDecide } from '@/ui/projects/decide/useDecide';
 import type { LibraryProject } from '@/lib/library/types';
 import { loadFixes } from '@/ui/projects/projectMethodFixes';
 import { recordFix, clearFix } from '@/ui/projects/projectMethodFixRecords';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMethodGroupDecisionCopy';
-import { useProjectMethodGroupDecisions } from './projectMethodGroupDecisions';
 import { PROJECT_METHOD_KEEP_MY_EDIT_COPY as EDITED_COPY } from './projectMethodKeepMyEditCopy';
 import { splitNeedCheckDecisions } from './projectMethodNeedCheckModel';
+import { useProjectMethodFixes } from './ProjectMethodFixMenu';
 import { ProjectMethodNeedCheckGroups, type ProjectMethodNeedCheckGroupsProps } from './ProjectMethodNeedCheckGroups';
 
 afterEach(() => {
@@ -69,7 +73,7 @@ describe('Take back in Fixed by you', () => {
   });
 });
 
-describe('Undo alert after a later group decision', () => {
+describe('Review’s delivery decisions beside the Fix ledger', () => {
   const ids = ['a', 'b', 'c'] as const;
   const project: LibraryProject = {
     id: 'shop', name: 'Catalogue', createdAt: 1, updatedAt: 1,
@@ -86,10 +90,10 @@ describe('Undo alert after a later group decision', () => {
   };
   let undoCalls = 0;
   function FailingUndoGroups(groupProps: ProjectMethodNeedCheckGroupsProps) {
-    const decisions = useProjectMethodGroupDecisions(groupProps.project, groupProps.jobId);
+    const decisions = useDecide(groupProps.project, groupProps.jobId, useAutomationJobsStore(state => state.jobs[0] ?? null));
     const partition = splitNeedCheckDecisions(groupProps.rows, decisions.read, { project: groupProps.project, scope, terminal: groupProps.terminal });
     const store = { ...decisions.store, undo: () => { undoCalls += 1; return { ok: false as const, reason: 'storage' as const }; } };
-    return <ProjectMethodNeedCheckGroups {...groupProps} delivery={{ read: decisions.read, store, scope, partition }} />;
+    return <ProjectMethodNeedCheckGroups {...groupProps} delivery={{ ...decisions, store, scope, partition }} />;
   }
   const confirm = async (count: number) => {
     await act(async () => {
@@ -97,7 +101,14 @@ describe('Undo alert after a later group decision', () => {
     });
   };
 
+  it('offers no answer whose decision could not be saved: another tab is changing the photo', () => {
+    const { result } = renderHook(() => useProjectMethodFixes(project, 'undo-job', null, { ok: true, records: new Map() }));
+    expect([rows[0]!, { ...rows[0]!, state: 'uncertain' as const, peerBusy: true as const }].map(row => result.current.recordable(row))).toEqual([true, false]);
+  });
+
   it('drops the old Undo alert when a fresh group decision succeeds', async () => {
+    useLibraryStore.setState({ projects: [project] });
+    useAutomationJobsStore.setState({ jobs: [{ id: 'undo-job', status: 'succeeded', fencingEpoch: 1, plan: { projectMethod: scope } }] as unknown as AutomationJobRecord[] });
     render(<FailingUndoGroups jobId="undo-job" project={project} rows={rows} terminal busy={false} connected={false} />);
     fireEvent.click(screen.getByRole('checkbox', { name: SELECT_COPY.include('Photo c') }));
     fireEvent.click(screen.getByRole('button', { name: SELECT_COPY.delivery('original', 2, 3) }));

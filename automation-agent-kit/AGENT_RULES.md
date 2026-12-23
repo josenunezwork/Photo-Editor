@@ -14,8 +14,9 @@ npm run catalogue:release -- --in DIR --out DIR [--look FILE]. This runs Prepare
 first, then Method with logos: remove and --catalogue-release on the exact
 original paths held in Prepare's manifest, using the saved --sources list.
 It writes report.json: released output paths, remaining holds grouped by reason
-(including room-scene and source-too-small), and “logo kept: removal unsafe”
-advisories. Each photo is counted once at the route that releases it.
+(including room-scene and source-too-small), and advisories on released photos:
+“logo kept: removal unsafe”, or “the photo cuts the product off at the …”. Look at
+those pictures before you use them. Each photo is counted once at the route that releases it.
 A qualifying logo refusal retries once from the original with the keep policy.
 A verified retained logo must be native size with the original corner, inset and
 ink to release. Rerun the same command to verify and resume; keep originals and

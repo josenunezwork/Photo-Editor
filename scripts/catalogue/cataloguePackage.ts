@@ -1,5 +1,5 @@
 import { lstat, readdir, realpath } from 'node:fs/promises';
-import { basename, dirname, join, posix, resolve } from 'node:path';
+import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
 import { isRecord } from '@/lib/guards';
 import { DEFAULT_ARCHIVE_LIMITS } from '@/lib/platform/archiveLimits';
@@ -7,11 +7,10 @@ import { StreamingZipWriter } from '@/lib/project/projectArchiveZip';
 import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { hash } from './identity';
 import { readRegularMethodFile, writeVerifiedMethodArchive } from './methodFileIO';
-import { containedReleasePath, readReleaseDecisions, releaseReviewMarks, rowPictures, standingDecision, type DecidableRow } from './releaseDecisions';
+import { containedReleasePath, DISPUTED, readReleaseDecisions, releaseReviewMarks, rowIn, rowPictures, standingDecision, type DecidableRow } from './releaseDecisions';
+import { refuseWorkingRelease, RELEASE_TREE_REPORT, releaseRoot as rootOf } from './releaseState';
 import { directory, inside, message, outputPath } from './storage';
 
-/** Same filename as `RELEASE_TREE_REPORT` in `release.ts`; restated so packaging does not load the release pipeline. */
-const RELEASE_TREE_REPORT = 'release-tree.json';
 const GIMPSHOP_OUTPUT = /\.gimpshop$/iu;
 const SHA256_HEX = /^[a-f0-9]{64}$/u;
 const MAX_REPORT_BYTES = 64 * 1024 ** 2;
@@ -342,6 +341,11 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
   const releaseRoot = await batchInput(releaseRequested);
   const includeGimpshop = options.includeGimpshop === true;
 
+  // One folder of a recursive release can be packaged too; its answers and its state are the whole release's.
+  const whole = await rootOf(releaseRoot), within = relative(whole, releaseRoot).split(sep).join('/');
+  const finished = async () => [await refuseWorkingRelease(whole), await refuseWorkingRelease(releaseRoot)].join();
+  const before = await finished();
+  const decisions = await readReleaseDecisions(whole);
   const { folders, treeSkippedPhotos } = await readReleaseFolders(releaseRoot);
   const inputs: string[] = [];
   const allSources = new Set<string>();
@@ -364,6 +368,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
     const base = await containedReleasePath(releaseRoot, releaseRoot, folder || '.');
     const reportPath = await containedReleasePath(releaseRoot, releaseRoot, report);
     const reportLabel = folder ? `${folder}/report.json` : 'report.json';
+    if (folder) await refuseWorkingRelease(dirname(reportPath));
     const parsed = parseReleaseReport(await readJson(reportPath), reportLabel);
     flatSkippedPhotos += parsed.skippedPhotos;
 
@@ -373,7 +378,6 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       inputs.push(refuseHeldOutPath(resolve(run.input)));
     }
 
-    const decisions = await readReleaseDecisions(dirname(reportPath));
     for (const row of parsed.rows) {
       totalCount++;
       const treeSource = folder ? `${folder}/${row.source}` : row.source;
@@ -381,11 +385,12 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       const held = row.status !== 'released';
       if (held) totalHeld++;
       const marks = releaseReviewMarks(row);
-      const standing = standingDecision(row, decisions);
+      const standing = standingDecision(rowIn(within, { ...row, source: treeSource }), decisions);
+      const disputed = standing !== null && standing !== 'changed' && standing.disputed;
       const accepted = standing !== null && standing !== 'changed' && standing.decision === 'accept' ? standing : null;
       if (!accepted && (held || marks.length || standing)) {
-        leftOut.push({ source: treeSource, reasons: held ? row.reasons : marks,
-          why: standing === 'changed' ? 'picture-changed' : standing ? 'rejected' : held ? 'held' : 'needs-review' });
+        leftOut.push({ source: treeSource, reasons: [...held ? row.reasons : marks, ...disputed ? [DISPUTED] : []],
+          why: disputed ? 'needs-review' : standing === 'changed' ? 'picture-changed' : standing ? 'rejected' : held ? 'held' : 'needs-review' });
         continue;
       }
       if (!held && !row.route) {
@@ -409,6 +414,9 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       });
     }
   }
+
+  // A run that started while the reports were read could have left some of them old and some new.
+  if (await finished() !== before) throw new Error('The release was run again while it was being packaged. Nothing was packaged; run catalogue:package again.');
 
   if (!releasedRows.length) {
     throw new Error('There are no released photos to package. Review the held photos first.'

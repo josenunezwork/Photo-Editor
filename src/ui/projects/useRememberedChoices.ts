@@ -8,6 +8,7 @@ import type { ContextHoldReason } from '@/lib/automation/project/context/context
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { subscribeChoices } from './choiceNews';
 import type {
   AskAgainV1, RememberOfferV1, RememberedOverride, RememberedState, RememberedTouchV1,
 } from '@/ui/projects/remember/rememberRuntime';
@@ -105,6 +106,9 @@ export function useRememberedChoices(project: LibraryProject, job: AutomationJob
     started.request();
     return () => { started.stop(); if (reader.current === started) reader.current = null; };
   }, [jobId, project.id, project.createdAt]);
+
+  // So does every choice the person makes or takes back, wherever they do it.
+  useEffect(() => subscribeChoices({ id: project.id, createdAt: project.createdAt }, () => reader.current?.request()), [project.id, project.createdAt]);
 
   // A run ending changes what the record says about it.
   useEffect(() => { if (status && TERMINAL.has(status)) reader.current?.request(); }, [status]);

@@ -591,6 +591,7 @@ async function processRow(
         }
         try {
           for (const reason of renderedSize.renderHolds ?? []) exception(row, 'qc', 'render:' + reason, { size: renderedSize.name }, true);
+          for (const note of renderedSize.renderNotes ?? []) exception(row, 'qc', 'render:' + note, { size: renderedSize.name }, false);
           if (cropAnchor) {
             for (const rule of renderedSize.marketplaceOutput.verdict.rules) {
               if (rule.verdict === 'pass') continue;
@@ -1089,7 +1090,8 @@ export async function runCatalogue(
   const losses = new WorkerLosses(log), tally = emptyTally();
   // The guard's resume answers live beside the stage journals and are keyed by content, so a changed file is a miss.
   const markGuard = createPrepareMarkGuard(planned.length, {
-    read: async name => (await batchRead(join(root, 'mark-guard', name), 4 * 1024 ** 2).catch(error => { if (missing(error)) return null; throw error; }))?.toString('utf8') ?? null,
+    // --fresh takes no earlier answer either.
+    read: async name => options.fresh ? null : (await batchRead(join(root, 'mark-guard', name), 4 * 1024 ** 2).catch(error => { if (missing(error)) return null; throw error; }))?.toString('utf8') ?? null,
     write: async (name, text) => { await directory(join(root, 'mark-guard')); await batchWrite(join(root, 'mark-guard'), name, text); },
   });
   try {
@@ -1589,7 +1591,8 @@ export async function runCatalogue(
         tierVerdicts,
         feasibilityStatus,
         variants: triageVariants(root, row),
-        status: row.status === 'error' ? 'failed' : needsCleanSource ? 'needs-clean-source' : row.approvedForRelease ? 'completed' : 'review',
+        status: row.status === 'error' ? 'failed' : needsCleanSource ? 'needs-clean-source'
+          : row.approvedForRelease && !row.exceptions.some(entry => entry.reason.startsWith('render:')) ? 'completed' : 'review',
         stage: row.exceptions[0]?.stage ?? 'prepare',
         ...(row.holdReason ? { holdReason: row.holdReason } : {}),
         action: row.holdReason ? LIFESTYLE_SOURCE_ACTION
