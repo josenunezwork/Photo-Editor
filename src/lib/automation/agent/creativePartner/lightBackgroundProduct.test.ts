@@ -259,30 +259,20 @@ describe('whether the mask holds the product, for a look said with a crop or tur
     for (const grain of [0, 2]) expect(lightBackgroundMaskHoldsProductV1(decide(mug(grain).sample))).toBe(false);
   });
 
-  it('does not when the cutout ends where a face fades into the white, on any side', () => {
-    for (const turn of [0, 1, 2, 3]) for (const grain of [0, 2]) {
-      const product = studio((x, y) => {
-        const along = [x - 120, 240 - x, y - 60, 180 - y][turn]! / 120;
-        return [...Array<number>(3).fill(236 + 18 * along), cover(box(x, y, 180, 120, 60, 60))] as unknown as Pixel;
-      }, grain);
-      const alpha = new Uint8Array(W * H);
-      for (let p = 0; p < W * H; p++) if (product.truth[p] && product.sample.data[p * 4]! < 245) alpha[p] = 255;
-      expect(lightBackgroundMaskHoldsProductV1(lightBackgroundProductMaskV1(product.sample, reference(product.sample), { width: W, height: H, alpha }))).toBe(false);
-    }
-  });
-
-  it('does not when a steep fade to white takes the last strip of a face, though the mask misses little', () => {
-    const product = studio((x, y) => [...Array<number>(3).fill(x > 200 ? Math.min(254, 236 + (x - 200) * 0.62) : 236), cover(box(x, y, 170, 120, 65, 70))] as unknown as Pixel, 0);
-    const alpha = new Uint8Array(W * H);
-    for (let p = 0; p < W * H; p++) if (product.truth[p] && product.sample.data[p * 4]! < 244) alpha[p] = 255;
-    expect(lightBackgroundMaskHoldsProductV1(lightBackgroundProductMaskV1(product.sample, reference(product.sample), { width: W, height: H, alpha }))).toBe(false);
-  });
-
-  it('does not when a small pale part beside a dark one is left out', () => {
-    const { sample } = studio((x, y) => box(x, y, 180, 150, 40, 60) < 0 ? [40, 70, 130, 1] : [246, 246, 246, cover(box(x, y, 180, 72, 24, 18))], 0);
-    const dark = new Uint8Array(W * H);
-    for (let y = 90; y < 210; y++) dark.fill(255, y * W + 140, y * W + 220);
-    expect(lightBackgroundMaskHoldsProductV1(lightBackgroundProductMaskV1(sample, reference(sample), { width: W, height: H, alpha: dark }))).toBe(false);
+  it('does not when a left-out pastel section differs from white on one channel even if whole holds', () => {
+    // A red product enclosing a pale yellow ([255, 255, 251], |light - 255| = 1.33 <= 3, max channel diff = 4) interior
+    // with an opening to the backdrop so `whole` stays true, while `leftOut` must see the pastel interior.
+    const { sample } = studio((x, y) => {
+      if (x >= 110 && x < 250 && y >= 40 && y < 200) {
+        if (y >= 85 && y < 155 && x >= 125 && x < 235 || y >= 115 && y < 125 && x >= 235) return [255, 255, 251, 1];
+        return [180, 40, 50, 1];
+      }
+      return [255, 255, 255, 0];
+    }, 0);
+    const decided = decide(sample);
+    expect(decided.whole).toBe(true);
+    expect(decided.leftOut).toBeGreaterThan(0.15);
+    expect(lightBackgroundMaskHoldsProductV1(decided)).toBe(false);
   });
 
   it('does for a coloured product over a soft shadow', () => {

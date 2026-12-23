@@ -1689,7 +1689,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (reference) {
               const pixels = sample.source.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(sample.source.document), 1500);
               // A look keeps the flood's own mask, plus any faces it missed that are certain. Said with a crop or turn, it
-              // does so only while the mask leaves little of the product out: a mask that leaves more would draw a seam
+              // does so only when the mask holds the product whole and leaves little of it out: otherwise a seam could show
               // inside the product, so the look lies on the whole photo. A brief that keeps the backdrop white keeps the
               // flood by tone.
               const decided = briefWhite ? null : lightBackgroundProductMaskV1(pixels, reference, peekCutout());

@@ -431,18 +431,14 @@ export type LightBackgroundProductDecisionV1 = Readonly<{
   added: boolean;
   /**
    * How much of the product the mask leaves out, as a share of what it holds: pixels unlike the backdrop that lie
-   * within the product's extent or are walled in by its edges. A soft shadow is neither.
+   * within the product's extent or are walled in by its edges. A soft shadow is neither. Only measured when `whole`
+   * holds; `Infinity` otherwise.
    */
   leftOut: number;
   /**
-   * By the strictest measure the mask holds the product whole: nothing left to the backdrop within the product looks
-   * unlike the backdrop, and no face was found that could not be trusted. Never so when only the stored cutout found it.
+   * The mask holds the product whole: nothing left to the backdrop within the product looks unlike the backdrop, and
+   * no face was found that could not be trusted.
    */
   whole: boolean;
-  /**
-   * The share of the mask's rim with no edge under it: the photo goes on alike from inside the mask to outside it, and
-   * is not yet the backdrop there. The mask ends partway down a face that fades into the white, or in a shadow.
-   */
-  openRim: number;
 }>;
 
