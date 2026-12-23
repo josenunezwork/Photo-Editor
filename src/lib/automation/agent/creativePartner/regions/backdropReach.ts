@@ -10,11 +10,12 @@ const LIGHT = 200;
 const PLAIN_BORDER = 0.7;
 /** The largest step between neighbours, in sRGB levels after a 3 x 3 blur, that still counts as smooth: least and most. */
 const STEP_LEAST = 1.5, STEP_MOST = 3;
-/** How far from the matte's outline a pixel may lie and still be its soft edge, in sample pixels. */
-const OUTLINE = 3;
-/** Levels a part differs from the backdrop around it: a wide pale face, and a small mark. */
+/** Share of a shaded area's ends that must be sharp for it to be a pale part and not shadow. */
 const SHARP = 0.35;
-const FACE_TONE = 3, MARK_TONE = 24;
+/** Levels off the backdrop: the least a part shows, what a mark needs somewhere, and what is plainly not backdrop. */
+const FACE_TONE = 3, MARK_TONE = 24, PLAIN_TONE = 16;
+/** Broad areas that are neither backdrop nor a part, against the product's size: above this the photo is not separated. */
+const UNSURE = 0.004;
 
 /** 3 x 3 mean of each channel, borders repeated. */
 function soften(rgba: Uint8Array, w: number, h: number): Uint16Array {
@@ -164,36 +165,48 @@ function hasPrint(queue: Int32Array, count: number, w: number, x0: number, x1: n
 }
 
 /** Gives the outermost held pixels only the share of them that is the part, so no line of the old backdrop stays round it. */
-function softenEdge(w: number, h: number, rgba: Uint8Array, backdrop: ReachedBackdrop, held: Uint8Array, hold: Uint8Array, off: Uint8Array): void {
-  const full = hold.slice(), at = new Float32Array(3);
+function softenEdge(w: number, h: number, held: Uint8Array, hold: Uint8Array, off: Uint8Array): void {
+  const full = hold.slice();
   for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) {
     const i = y * w + x;
     if (!full[i]) continue;
     let open = false, most = 0;
     for (const j of [i - 1, i + 1, i - w, i + w, i - w - 1, i - w + 1, i + w - 1, i + w + 1]) if (!full[j] && !held[j]) open = true; else if (off[j]! > most) most = off[j]!;
     if (!open || most <= off[i]!) continue;
-    backdropAt(backdrop, x, y, at);
     hold[i] = Math.round(255 * Math.min(1, off[i]! / most));
   }
+}
+
+/** Holds the thin strip between a held part and the product, where the matte's outline ran through the product itself. */
+function closeSeams(w: number, h: number, held: Uint8Array, hold: Uint8Array, state: Uint8Array, reach: number): void {
+  const solid = new Uint8Array(w * h);
+  for (let i = 0; i < solid.length; i += 1) if (held[i] || hold[i]) solid[i] = 1;
+  const near = chessboardTo(solid, w, h, reach + 1), toHeld = chessboardTo(held, w, h, 2 * reach + 1), toHold = chessboardTo(hold, w, h, 2 * reach + 1), beyond = solid;
+  for (let i = 0; i < beyond.length; i += 1) beyond[i] = near[i]! > reach ? 1 : 0;
+  const open = chessboardTo(beyond, w, h, reach + 1);
+  for (let i = 0; i < beyond.length; i += 1) if (!held[i] && !hold[i] && !state[i] && open[i]! > reach && toHeld[i]! <= 2 * reach && toHold[i]! <= 2 * reach) hold[i] = 255;
 }
 
 /**
  * The least of each pixel a background replacement must keep as product, given the product's share it would keep: the
  * parts it would paint over although the backdrop does not reach them, and the inside of what it keeps already, so a
- * finer matte made later cannot decide otherwise. Null where the photo's border is not one smooth light surface.
+ * finer matte made later cannot decide otherwise. Null where the photo's border is not one smooth light surface, and
+ * `unsure` where too much of the photo is neither backdrop nor a part, so painting would erase product.
  */
-export function leastProduct(w: number, h: number, rgba: Uint8Array, subject: Uint8Array): Uint8Array | null {
+export function leastProduct(w: number, h: number, rgba: Uint8Array, subject: Uint8Array): Uint8Array | 'unsure' | null {
   const found = findPaintedParts(w, h, rgba, subject);
   if (!found) return null;
+  if (found.unsure) return 'unsure';
   const { hold } = found, outside = new Uint8Array(w * h);
   for (let i = 0; i < outside.length; i += 1) if (subject[i]! < 128 && !hold[i]) outside[i] = 1;
-  const depth = chessboardTo(outside, w, h, 3);
-  for (let i = 0; i < outside.length; i += 1) if (depth[i]! >= 3 && subject[i]! > hold[i]!) hold[i] = subject[i]!;
+  // Beside a held part the matte's soft outline lies inside the product, where nothing may show through.
+  const depth = chessboardTo(outside, w, h, 3), beside = chessboardTo(hold, w, h, 9);
+  for (let i = 0; i < outside.length; i += 1) if (depth[i]! >= 3) hold[i] = beside[i]! < 9 ? 255 : Math.max(hold[i]!, subject[i]!);
   return hold;
 }
 
 /** The parts of the photo that `subject` leaves to the background although the backdrop does not reach them. */
-export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject: Uint8Array): Readonly<{ hold: Uint8Array; state: Uint8Array }> | null {
+export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject: Uint8Array): Readonly<{ hold: Uint8Array; state: Uint8Array; unsure: boolean }> | null {
   const n = w * h;
   if (w < 48 || h < 48 || rgba.length !== n * 4 || subject.length !== n) return null;
   const found = reachBackdrop(w, h, rgba);
@@ -249,8 +262,9 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
     if (!isShaded(i, x, y)) return;
     state[i] = SHADE; queue[tail++] = i;
   };
-  /** Smooth areas with an edge all round: `gaps`, those that show the backdrop; otherwise all that are left, faces of the product. */
-  const wide = Math.max(60, n * 0.0002), tried = new Uint8Array(n), gaps: { from: number; x0: number; x1: number; y0: number; y1: number }[] = [], faces: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  const wide = Math.max(60, n * 0.0002), tried = new Uint8Array(n);
+  const gaps: { from: number; x0: number; x1: number; y0: number; y1: number }[] = [];
+  const faces: { x0: number; x1: number; y0: number; y1: number }[] = [];
   const drop = Math.max(6, limit), inside = new Uint8Array(n);
   /**
    * How the first `count` queued pixels end. Shadow meets the backdrop softly; an area with an outline of its own towards
@@ -266,7 +280,7 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
         const dx = side === 0 ? -1 : side === 1 ? 1 : 0, dy = side === 2 ? -1 : side === 3 ? 1 : 0, d = dy * w + dx;
         const most = Math.min(beyond, side === 0 ? x : side === 1 ? w - 1 - x : side === 2 ? y : h - 1 - y);
         if (most < 1 || inside[i + d]) continue;
-        if (held[i + d]) contact += 1;
+        if (held[i + d] || apart && state[i + d] === FACE) contact += 1;
         let through = false;
         for (let m = 1, q = i + d; m <= most; m += 1, q += d) {
           if (held[q]) { through = true; continue; }
@@ -287,6 +301,7 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
     for (let k = 0; k < count; k += 1) inside[queue[k]!] = 0;
     return part;
   };
+  /** Smooth areas with an edge all round: `gaps`, those that show the backdrop; otherwise all that are left, faces of the product. */
   const settle = (onlyGaps: boolean): void => {
     tried.fill(0);
     for (let s = 0; s < n; s += 1) {
@@ -343,14 +358,16 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
   // Marks: what is left and stands off the backdrop, clear of the matte's own soft outline.
   const outline = Math.max(3, Math.round(Math.min(w, h) / 400)), core = new Uint8Array(n), hold = new Uint8Array(n);
   const fromHeld = chessboardTo(held, w, h, outline + 1);
+  const small = Math.min(w, h) / 50, specks: { x0: number; x1: number; y0: number; y1: number; marked: number }[] = [];
   tried.fill(0);
   for (let s = 0; s < n; s += 1) {
     if (state[s] === FACE) { core[s] = 1; continue; }
     if (state[s] || held[s] || tried[s] || off[s]! < FACE_TONE) continue;
     head = 0; tail = 0; queue[tail++] = s; tried[s] = 1;
-    let clear = 0, strong = 0;
+    let clear = 0, strong = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
     while (head < tail) {
       const i = queue[head++]!, x = i % w, y = (i - x) / w;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       if (fromHeld[i]! > outline) { clear += 1; if (off[i]! >= MARK_TONE) strong += 1; }
       for (let ny = Math.max(0, y - 1); ny <= Math.min(h - 1, y + 1); ny += 1) for (let nx = Math.max(0, x - 1); nx <= Math.min(w - 1, x + 1); nx += 1) {
         const j = ny * w + nx;
@@ -362,11 +379,28 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
     let steep = 0;
     for (let k = 0; k < tail; k += 1) { const i = queue[k]!, x = i % w; if (isSteep(i, x, (i - x) / w)) steep += 1; }
     if (steep < tail * 0.45 && (clear < wide || !standsOut(tail))) continue;
-    for (let k = 0; k < tail; k += 1) if (fromHeld[queue[k]!]! > outline) core[queue[k]!] = 1;
+    let marked = 0;
+    for (let k = 0; k < tail; k += 1) if (fromHeld[queue[k]!]! > outline) { core[queue[k]!] = 1; marked += 1; }
+    if (Math.max(x1 - x0, y1 - y0) < small) specks.push({ x0, x1, y0, y1, marked });
   }
+  // Lettering and lines come in company. A lone speck is dust on the backdrop.
+  const alone = specks.filter(({ x0, x1, y0, y1, marked }) => {
+    const reach = 3 * Math.max(x1 - x0, y1 - y0) + outline;
+    let count = 0;
+    for (let y = Math.max(0, y0 - reach); y <= Math.min(h - 1, y1 + reach); y += 1) for (let x = Math.max(0, x0 - reach); x <= Math.min(w - 1, x1 + reach); x += 1) if (held[y * w + x] || core[y * w + x]) count += 1;
+    return count <= marked;
+  });
+  for (const { x0, x1, y0, y1 } of alone) for (let y = y0; y <= y1; y += 1) core.fill(0, y * w + x0, y * w + x1 + 1);
   const toCore = chessboardTo(core, w, h, Math.max(outline, clearance) + 3);
   let any = false;
   for (let i = 0; i < n; i += 1) if (core[i] || !held[i] && !state[i] && toCore[i]! <= Math.max(outline, clearance) + 2 && off[i]! >= FACE_TONE) { hold[i] = 255; any = true; }
-  if (any) softenEdge(w, h, rgba, backdrop, held, hold, off);
-  return { hold, state };
+  if (any) closeSeams(w, h, held, hold, state, outline + 2);
+  if (any) softenEdge(w, h, held, hold, off);
+  // What is left over and broad: hair, a glare or a pale part that runs into the backdrop.
+  const settled = new Uint8Array(n);
+  let product = 0, broad = 0;
+  for (let i = 0; i < n; i += 1) { if (held[i] || hold[i]) product += 1; if (held[i] || hold[i] || state[i] || off[i]! < PLAIN_TONE) settled[i] = 1; }
+  const deep = chessboardTo(settled, w, h, outline + 2);
+  for (let i = 0; i < n; i += 1) if (deep[i]! > outline + 1) broad += 1;
+  return { hold, state, unsure: broad > product * UNSURE };
 }

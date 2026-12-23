@@ -108,7 +108,7 @@ export function subjectCandidateBoxesV1(alpha: Uint8Array, width: number, height
     .map(({ x, y, width: w, height: h }) => Object.freeze({ x, y, width: w, height: h })));
 }
 
-type ReplacementMatteDetails = Readonly<{ tightened: Uint8Array; shadow: Uint8Array | null; floorShadow: FloorShadowParams | null; most: Uint8Array | null; least: Uint8Array | null }>;
+type ReplacementMatteDetails = Readonly<{ tightened: Uint8Array; shadow: Uint8Array | null; floorShadow: FloorShadowParams | null; most: Uint8Array | null; least: Uint8Array | 'unsure' | null }>;
 /** By the working matte, which belongs to one version of one photo: trying a second colour then costs no second search. */
 const replacementDetails = new WeakMap<Uint8Array, ReplacementMatteDetails>();
 
@@ -122,6 +122,8 @@ async function replacementMatteDetails(
   if (known) return known;
   // Arms and hair around a face enclose skin-toned and blurred background that colour cannot settle.
   const [matte, reach] = hasFace ? [null, null] : await Promise.all([import('./replacementSubjectMatte'), import('./backdropReach')]);
+  // Marked by the person: their marks say what the product is.
+  const mayAddParts = !work.guidedByRegion;
   const backdrop = matte?.findBackdropInMatte(work.width, work.height, pixels, work.alpha) ?? null;
   const tightened = tightenSubjectEdgeSpill(work.width, work.height, pixels, work.alpha);
   const details = {
@@ -130,7 +132,7 @@ async function replacementMatteDetails(
     // Only a shadow read off the fitted floor: what the helper finds may be hair or a soft edge.
     floorShadow: backdrop?.shadow ? floorShadowParams(work.width, work.height, backdrop.shadow) : null,
     most: backdrop?.most ?? null,
-    least: reach?.leastProduct(work.width, work.height, pixels, releaseBackdrop(limitReplacementSpill(work.alpha, tightened), backdrop?.most ?? null)) ?? null,
+    least: mayAddParts && reach?.leastProduct(work.width, work.height, pixels, releaseBackdrop(limitReplacementSpill(work.alpha, tightened), backdrop?.most ?? null)) || null,
   };
   replacementDetails.set(work.alpha, details);
   return details;
@@ -742,7 +744,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         if (!current()) return null;
         const pixels = preview?.width === width && preview.height === height ? preview.data : null;
         const { tightened, shadow, most, least } = await replacementMatteDetails(work, pixels, faceGrid !== null);
-        if (!current()) return null;
+        if (!current() || least === 'unsure') return null;
         subject = keepParts(releaseBackdrop(limitReplacementSpill(work.alpha, tightened), most), least);
         if (shadow) groundSubject(subject, shadow);
       }
@@ -770,6 +772,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const preview = (large || expected.sourceTier === 'S1') && ports.capturePreview ? ports.capturePreview(expected) : null;
       const workingPixels = preview ? preview.data : ports.capture(expected);
       const { tightened, shadow, most, least } = await replacementMatteDetails(work, workingPixels, faceGrid !== null);
+      if (least === 'unsure') return null;
 
       let subjectFull = await preparation.forKeep('subject', 'local', signal);
       if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read())) return null;
