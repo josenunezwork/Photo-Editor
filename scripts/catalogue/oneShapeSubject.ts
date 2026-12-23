@@ -271,12 +271,13 @@ export function findSubject(photo: Pixels): ShapeSubject | null {
   if (unevenness > UNEVEN_MAX) return null;
   // Through a faint stretch of outline the search can run into the product: what is no longer near the fade is not backdrop.
   const allowed = 14 + 1.5 * unevenness;
+  // A gray part that runs out of the photo looks like shadow inside: it may be entered over a soft rim, never from the photo's edge.
   const { reached } = flood(i => {
     if (step[i]! > limit) return false;
     const p = i * 3, r = level[p]! - calm[p]!, g = level[p + 1]! - calm[p + 1]!, b = level[p + 2]! - calm[p + 2]!;
     const least = Math.min(r, g, b), most = Math.max(r, g, b);
     return Math.max(most, -least) <= allowed || (least > 0 && most <= 0.4 * level[i * 3 + 1]! && most - least <= 0.06 * level[i * 3 + 1]! + 2);
-  }, ring, width, n);
+  }, ring.filter(i => contrastAt(calm, level, i) <= allowed), width, n);
 
   // The change over four pixels also marks three pixels of backdrop around every object: give those back.
   const near = Math.max(4, Math.min(9, noise + 4));
