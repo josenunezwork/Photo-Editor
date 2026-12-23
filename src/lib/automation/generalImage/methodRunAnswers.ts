@@ -1,0 +1,40 @@
+import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from './methodRecipeTypes';
+
+/**
+ * What a person answers once for a whole run of a Look, instead of photo by photo. An answer is never part of a saved Look: it
+ * belongs to the run's settings, so a run with another answer is another run. `ask` holds the photo, as without an answer.
+ */
+export const SMALL_PHOTOS_ANSWERS = ['ask', 'finish', 'larger', 'keep-size'] as const;
+/** For a photo whose product would need more enlargement than the Look allows. */
+export type SmallPhotosAnswer = typeof SMALL_PHOTOS_ANSWERS[number];
+/** For words on the background beside the product. */
+export type BesideAnswer = 'ask' | 'leave-out';
+/** For a photo with several loose pieces. */
+export type PiecesAnswer = 'ask' | 'together';
+
+export interface MethodRunAnswers {
+  readonly smallPhotos?: SmallPhotosAnswer;
+  readonly beside?: BesideAnswer;
+  readonly pieces?: PiecesAnswer;
+}
+
+/** The words for each answer, for every place that offers them. */
+export const SMALL_PHOTOS_WORDS: Readonly<Record<SmallPhotosAnswer, string>> = {
+  ask: 'Hold the photo for a person.',
+  finish: 'The size asked for, with the product smaller in the frame.',
+  larger: `Enlarge the product up to ${GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement} times. It can look softer.`,
+  'keep-size': 'Keep the product at the size it has in the photo.',
+};
+
+export const isSmallPhotosAnswer = (value: unknown): value is SmallPhotosAnswer =>
+  (SMALL_PHOTOS_ANSWERS as readonly unknown[]).includes(value);
+
+/** The answers as run settings, without `ask`: a run that nobody answered keeps the settings it had before there were answers. */
+export function givenMethodRunAnswers({ smallPhotos, beside, pieces }: MethodRunAnswers = {}): MethodRunAnswers | undefined {
+  const given: MethodRunAnswers = {
+    ...(smallPhotos && smallPhotos !== 'ask' ? { smallPhotos } : {}),
+    ...(beside && beside !== 'ask' ? { beside } : {}),
+    ...(pieces && pieces !== 'ask' ? { pieces } : {}),
+  };
+  return Object.keys(given).length ? given : undefined;
+}
