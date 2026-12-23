@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f3f1d1c657d28d6f38ea0ad7da65310a3499d762",
-  "editorRevision": "f3f1d1c657d28d6f38ea0ad7da65310a3499d762",
+  "qualifiedBase": "586f1e844154bf38cc2e3c42c3ba251b76044e88",
+  "editorRevision": "586f1e844154bf38cc2e3c42c3ba251b76044e88",
   "files": [
     {
       "path": "index.html",
@@ -5896,13 +5896,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "065558dc821e327c59eb725846cbdd2ef94e511204bf4eb9f5feabd06b057ac8",
-      "bytes": 23746
+      "sha256": "6ce2d4c25d50c450acbe8160e38a5c2c695568c9a4bba008873c6d5b15e60e9f",
+      "bytes": 20704
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
-      "sha256": "fb41e1ac69dfc83ce2e089e157a95c630beb615d4f01c562a61bb453b457c462",
-      "bytes": 5236
+      "sha256": "277bae96e4d9cbbd79540aaac4397180cd8482da63596c8e1fdeac4007340d31",
+      "bytes": 4345
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalFraming.ts",

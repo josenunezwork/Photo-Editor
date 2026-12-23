@@ -361,3 +361,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2036 | [Check Consistency measures a project on this device and fixes through set drafts](2036-check-consistency-measures-a-project-on-this-device-and.md) |
 | 2037 | [Set Keep can crop and straighten](2037-set-keep-can-crop-and-straighten.md) |
 | 2038 | [Draft ADR: the marketplace batch measures its own cutouts, and cuts along edges on a plain backdrop](2038-draft-adr-the-marketplace-batch-measures-its-own-cutouts-and.md) |
+| 2039 | [Draft ADR: one shape finds the product itself and continues milder backdrops](2039-draft-adr-one-shape-finds-the-product-itself-and-continues.md) |
