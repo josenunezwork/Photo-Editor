@@ -1,4 +1,4 @@
-# Draft ADR: a batch run draws the adjustment the editor showed
+# ADR 2042 — Draft ADR: a batch run draws the adjustment the editor showed
 
 Date: 2026-12-22
 
