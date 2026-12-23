@@ -2,10 +2,12 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startModuleBrowser } from '@/test/moduleBrowser';
+import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { defaultLevelsMap } from '@/engine/ops/registry';
-import { CHAIN_CASES, chainMask, decodeGoldens, decodeSoftwareGoldens, encodeGoldens, encodeSoftwareGoldens, PARITY_CASES, parityDifference, parityImage, type ParityGoldens, type ParityImageName } from './adjustmentParity.testFixture';
+import { CHAIN_CASES, chainMask, decodeGoldens, decodeSoftwareGoldens, encodeGoldens, encodeSoftwareGoldens, NOISE_CASES, PARITY_CASES, parityDifference, parityImage, type ParityGoldens, type ParityImageName } from './adjustmentParity.testFixture';
 import goldens from './adjustmentParity.goldens.json';
 import chainGoldens from './adjustmentChainParity.goldens.json';
+import noiseGoldens from './adjustmentNoise.goldens.json';
 
 /**
  * Runs the parity cases through the editor's own `OpExecutor` and shaders and compares the recording that the unit test
@@ -44,7 +46,8 @@ afterAll(async () => {
   await host?.close();
 }, 60_000);
 
-it('the recorded editor output still is what the shaders draw', async () => {
+/** One adjustment per case, drawn by the editor's own executor and shaders, as the bytes an export writes. */
+async function drawByShaders(cases: readonly { readonly image: ParityImageName; readonly node: { readonly type: AdjustmentOpType; readonly params: object; readonly opacity?: number } }[]): Promise<number[][]> {
   const page = await host.browser.newPage();
   await page.goto(host.url);
   const rendered = await page.evaluate(async (jobs) => {
@@ -101,13 +104,20 @@ it('the recorded editor output still is what the shaders draw', async () => {
       }
       return bytes;
     });
-  }, PARITY_CASES.map(({ node, image }) => {
+  }, cases.map(({ node, image }) => {
     const { width, height, data } = parityImage(image);
     return { node: { type: node.type, params: { ...node.params }, opacity: node.opacity }, width, height, data: [...data] };
   }));
   await page.close();
+  return rendered;
+}
 
-  compareOrRecord(PARITY_CASES, rendered, goldens, './adjustmentParity.goldens.json');
+it('the recorded editor output still is what the shaders draw', async () => {
+  compareOrRecord(PARITY_CASES, await drawByShaders(PARITY_CASES), goldens, './adjustmentParity.goldens.json');
+}, 120_000);
+
+it('a noise seed still draws the recorded speckles', async () => {
+  compareOrRecord(NOISE_CASES, await drawByShaders(NOISE_CASES), noiseGoldens, './adjustmentNoise.goldens.json');
 }, 120_000);
 
 const SOFTWARE_GOLDENS = './adjustmentParity.software.goldens.json';
@@ -124,7 +134,7 @@ function compareOrRecord(cases: readonly { readonly name: string; readonly image
   const apple = decodeGoldens(stored, cases);
   const file = fileURLToPath(new URL(SOFTWARE_GOLDENS, import.meta.url));
   if (recording) {
-    // Both tests share the file; case names do not repeat between them.
+    // The tests share the file; case names do not repeat among them.
     const others = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Record<string, string> : {};
     for (const { name } of cases) delete others[name];
     writeFileSync(file, `${JSON.stringify({ ...others, ...encodeSoftwareGoldens(fresh, apple) }, null, 1)}\n`);

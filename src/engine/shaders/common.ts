@@ -36,9 +36,11 @@ vec3 linear_to_srgb(vec3 c) {
  * Bounds a result that can leave the range of the half floats it is stored in. Past 65504 one graphics chip stores the
  * largest half float and another infinity, and the next step's `infinity * 0` or `infinity - infinity` is NaN, which
  * draws light greys black. Every operation that multiplies unclamped linear light ends with it.
+ * No `isnan` here: with it, Apple's compiler changes the arithmetic of the whole program, and Add Noise, which shares
+ * Exposure's program, drew other speckles for a saved seed.
  */
 export const halfFloatRangeGLSL = `
-float half_range(float c) { return isnan(c) ? 0.0 : clamp(c, -65504.0, 65504.0); }
+float half_range(float c) { return clamp(c, -65504.0, 65504.0); }
 vec3 half_range(vec3 c) { return vec3(half_range(c.r), half_range(c.g), half_range(c.b)); }
 `;
 
