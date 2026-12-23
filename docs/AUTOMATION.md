@@ -97,7 +97,8 @@ and are hashed again from disk. Independent per-file failures continue.
 `receipt.json` records the method digest, resolved parameters, original-byte hashes, source
 preservation checks, local execution and verified output hashes. `rows.ndjson` records durable
 progress for `--resume`. Exit 0 means all rows were written, 2 means one or more rows need a check,
-and 1 means invalid invocation or fatal delivery failure.
+and 1 means invalid invocation or fatal delivery failure. `run-v1/` has the same answers in the form
+every batch command shares ([reading a run](run-contract.md)), and `--exit-codes run-v1` uses the shared exit codes.
 
 `--allow-smaller` lets an enlargement-only hold try one smaller frame at the same aspect ratio.
 The output must pass the look's checks at the smaller size. Use the same setting on resume.
@@ -1907,7 +1908,8 @@ The additive files are `preflight.json` (actual local/model availability and zer
 `masks/<source-sha256>.matte.png` (final source-grid alpha), `masks/<source-sha256>.foreground.png`
 (straight foreground RGB in an opaque carrier), and `exceptions.jsonl`. The report's per-image
 `segmentation` records the actual route, status, reason, matte/foreground paths and local evidence.
-Existing report/CSV/image paths and flags remain available. The JSON report schema identifier stays
+`run-v1/` has each photo's answer in the form every batch command shares ([reading a run](run-contract.md)), and
+`--exit-codes run-v1` uses the shared exit codes. Existing report/CSV/image paths and flags remain available. The JSON report schema identifier stays
 `marketplace-batch-report-v1` with additive fields and route values; consumers must accept unknown
 additive fields and recognize `plain-background` and `source-retained`. A completed run still exits 0
 even with failed images; usage or runtime failure exits 2. Inspect the report and exception ledger before
@@ -1918,7 +1920,8 @@ Running the same command again continues the run in `--out`, with no flag and al
 before `report.json` was written. A photo is kept when its source digest, its settings and its output digests
 match `rows.ndjson`; every other photo is made again. `batch-settings.json` records the settings. If they
 differ (`--concurrency`, `--json`, `--on-error`, `--limit` and `--include-webp` do not count), the command exits 2 and names the
-difference: `--resume` continues with the new settings, `--fresh` makes every photo again and deletes nothing.
+difference: `--resume` continues with the new settings, `--fresh` makes every photo again. A picture that a
+different one takes the place of is kept in `.replaced-outputs` inside `--out`.
 A folder that another run is writing to, or that holds other files, also exits 2.
 
 Geometry and white-background QC do not recognize attached clutter, over-product badges, lettering,
