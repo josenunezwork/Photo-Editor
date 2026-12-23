@@ -1,5 +1,5 @@
 import type { Document } from '@/model/Document';
-import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
+import type { CanvasSize, SavedViewport, Viewport } from '@/model/EditorValueTypes';
 import { canvasFitMargins, sameCanvasInsets, type InsetCanvasSize } from '@/lib/shell/canvasFitInsets';
 
 type SetState<State> = (
@@ -56,14 +56,9 @@ export function fitToWindowViewport(state: Pick<ViewportSliceState, 'canvasSize'
   });
 }
 
-/**
- * True when a saved view is not one a person chose: the framing Fit gave in the window it was saved in, or the
- * placeholder of a file written without a canvas. The file does not hold that window's size, but a fitted photo
- * always touches the fit margin on one axis and clears it on the other.
- */
-function savedViewIsFit({ zoom, panX, panY }: Viewport): boolean {
-  if (zoom === 1 && panX === 0 && panY === 0) return true;
-  return Math.min(panX, panY) === FIT_MARGIN;
+/** The view to write into a project file or recovery copy. */
+export function viewportToSave({ viewport, viewportFollowsCanvas }: { viewport: Viewport; viewportFollowsCanvas?: boolean }): SavedViewport {
+  return viewportFollowsCanvas ? { ...viewport, fit: true } : viewport;
 }
 
 /** The photo centered and just large enough to leave no empty canvas on any side. */
@@ -183,7 +178,7 @@ export interface ViewportSlice {
   measuredCanvasSize: CanvasSize | null;
   setViewport: (viewport: Partial<Viewport>) => void;
   /** Shows the view a project file was saved with, right after its document is installed. */
-  restoreSavedViewport: (viewport: Viewport) => void;
+  restoreSavedViewport: (viewport: SavedViewport) => void;
   zoomTo: (zoom: number) => void;
   zoomAtPoint: (pointX: number, pointY: number, zoom: number) => void;
   fitToWindow: () => void;
@@ -220,12 +215,12 @@ export function createViewportSlice<State extends ViewportSliceState>(
         viewportFollowsCanvas: false,
       }));
     },
-    restoreSavedViewport: (viewport) => {
+    restoreSavedViewport: ({ fit, zoom, panX, panY }) => {
       assertWorkspaceMutationAllowed();
       // Installing the document already fitted it, and that view keeps following the canvas.
-      if (savedViewIsFit(viewport)) return;
+      if (fit) return;
       set((state) => ({
-        viewport: { ...viewport, zoom: clampZoom(viewport.zoom) },
+        viewport: { zoom: clampZoom(zoom), panX, panY },
         pendingInitialFit: false,
         viewportFollowsCanvas: false,
         measuredCanvasSize: state.hubOpen ? null : state.measuredCanvasSize,

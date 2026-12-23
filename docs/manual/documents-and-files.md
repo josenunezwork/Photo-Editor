@@ -441,7 +441,7 @@ layers, masks, effects, styles, text metadata, guides, and pinned canvas annotat
 
 Opening a `.gimpshop` restores the document, the saved viewport, and the stored selections. Layer
 ids are remapped on import, so a duplicate, or a newer version of the same file, can be open beside it without the
-two colliding. A photo saved at Fit opens at Fit in the window you have now; any other zoom and pan comes back as saved.
+two colliding. A photo saved at Fit opens at Fit in the window you have now; any other zoom and pan comes back as saved. A file from an older version does not say whether it was at Fit, so its zoom and pan come back as saved too.
 
 Reading is bounded, and a breach is an error, not a silent truncation: **512 MB** compressed
 archive, **4,096** entries, **512 MB** per expanded entry, **1 GiB** total expanded, and a

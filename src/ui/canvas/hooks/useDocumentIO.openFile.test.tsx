@@ -6,9 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
-import { createGimpshopArchive } from '@/lib/project/gimpshop';
+import { createGimpshopArchive, parseGimpshopProject } from '@/lib/project/gimpshop';
+import { recentAssetId } from '@/lib/library/libraryDb';
 import { createDocument } from '@/model/Document';
-import type { Viewport } from '@/model/EditorValueTypes';
+import type { SavedViewport } from '@/model/EditorValueTypes';
 import { createRasterLayer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -16,6 +17,7 @@ import { createHistoryState } from '@/state/history';
 import { useLibraryStore } from '@/state/libraryStore';
 import { fitViewport } from '@/state/slices/viewportSlice';
 
+import { captureDocumentCopy } from './duplicateDocument';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { recordSavedRevertFile } from './savedRevertSource';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
@@ -24,7 +26,7 @@ const PHOTO = { width: 100, height: 70 };
 const PROJECTS_BOX = { width: 1440, height: 860, dpr: 1 };
 const EDITOR_BOX = { width: 1096, height: 762, dpr: 1 };
 
-async function archive(viewport: Viewport): Promise<Uint8Array> {
+async function archive(viewport: SavedViewport): Promise<Uint8Array> {
   const layer = createRasterLayer({ id: 'a', name: 'Layer', ...PHOTO });
   return createGimpshopArchive({
     document: createDocument({ id: 'doc', name: 'Poster', ...PHOTO, layers: [layer] }),
@@ -45,7 +47,8 @@ const handleOn = (disk: Disk, name = 'poster.gimpshop') => ({
 function editor() {
   const compositor = {
     caps: { maxTextureSize: 4096 }, clearLayer: vi.fn(), uploadImageToLayer: vi.fn(), disposeLayerResource: vi.fn(), invalidate: vi.fn(),
-    getSourceRevision: () => 0, invalidateLayerCache: vi.fn(),
+    getSourceRevision: () => 0, maskIsGone: () => false, readMaskPixelsSrgb: () => null,
+    readLayerPixelsSrgb: () => ({ ...PHOTO, data: new Uint8Array(PHOTO.width * PHOTO.height * 4) }), invalidateLayerCache: vi.fn(),
     captureCompositeSample: () => ({ width: 1, height: 1, data: new Uint8Array(4) }),
     resources: {
       createLayerSourceTexture: vi.fn(), disposeAll: vi.fn(), residentLayerResourceIds: () => [], documentResourceIds: () => undefined,
@@ -79,7 +82,7 @@ function editor() {
   const { result } = renderHook(() => {
     const lifecycle = useDocumentLifecycle(ports);
     const isOpenable = (file: Pick<File, 'name'>) => file.name.endsWith('.gimpshop');
-    return useDocumentIO({
+    const io = useDocumentIO({
       ...ports, pendingHandlesRef,
       assertSnapshotResourcePixels: vi.fn(), importProjectArchiveFile: vi.fn(), isOpenable, isOpenableName: (name) => isOpenable({ name }),
       isProjectArchive: () => false, librarySnapshotIdentityMatches: () => true,
@@ -88,8 +91,9 @@ function editor() {
       runAsNewDocumentTab: lifecycle.runAsNewDocumentTab, switchDocumentTab: lifecycle.switchDocumentTab, setLoadedDocument: vi.fn(),
       snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: lifecycle.withTransientDocumentLease,
     });
+    return { ...io, saveProject: lifecycle.saveProject };
   });
-  return { result, showToast };
+  return { compositor, result, showToast, latest: ports.latestRecentCaptureTokensRef.current };
 }
 
 const tabs = () => useDocumentTabsStore.getState().tabs;
@@ -98,6 +102,7 @@ const pick = vi.fn<() => Promise<FileSystemFileHandle[]>>();
 
 beforeEach(() => {
   vi.stubGlobal('Blob', NodeBlob);
+  vi.stubGlobal('File', NodeFile);
   vi.stubGlobal('createImageBitmap', async (blob: Blob) => {
     const view = new DataView(await blob.arrayBuffer());
     return { width: view.getUint32(16), height: view.getUint32(20), close: vi.fn() };
@@ -114,7 +119,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('the view of a project file opened from the Start screen', () => {
-  const openFrom = async (viewport: Viewport) => {
+  const openFrom = async (viewport: SavedViewport) => {
     const { result } = editor();
     const disk = { bytes: await archive(viewport), lastModified: 1 };
     await result.current.openFileByMode(read(disk, 'poster.gimpshop'), 'open', {}, handleOn(disk));
@@ -127,9 +132,17 @@ describe('the view of a project file opened from the Start screen', () => {
 
   it('fits a photo saved fitted, whatever size its window had', async () => {
     const saved = fitViewport({ ...PHOTO } as never, { width: 972, height: 762, dpr: 1 });
-    const state = await openFrom(saved);
+    const state = await openFrom({ ...saved, fit: true });
     expect(state.viewport).toEqual(fitViewport(state.document, EDITOR_BOX));
     expect(state.viewportFollowsCanvas).toBe(true);
+  });
+
+  it.each([undefined, 'yes', 1])('restores the numbers as saved when the file does not say it was at Fit: %s', async (fit) => {
+    // Dragged straight down from Fit: one side still sits on the fit margin.
+    const chosen = { zoom: 8, panX: 56, panY: 150 };
+    const state = await openFrom({ ...chosen, ...(fit === undefined ? {} : { fit }) } as SavedViewport);
+    expect(state.viewport).toEqual(chosen);
+    expect(state.viewportFollowsCanvas).toBe(false);
   });
 
   it('restores a view the person chose exactly, then keeps it centred through later size changes', async () => {
@@ -137,6 +150,37 @@ describe('the view of a project file opened from the Start screen', () => {
     expect((await openFrom(chosen)).viewport).toEqual(chosen);
     useEditorStore.getState().setCanvasSize({ ...EDITOR_BOX, width: EDITOR_BOX.width - 200 });
     expect(useEditorStore.getState().viewport).toEqual({ ...chosen, panX: chosen.panX - 100 });
+  });
+});
+
+describe('the view a project file is saved with', () => {
+  it('says the photo was at Fit in a file saved under a new name, saved again and duplicated, and not once it was moved', async () => {
+    const { compositor, result } = editor();
+    const disk = { bytes: await archive({ zoom: 1, panX: 0, panY: 0, fit: true }), lastModified: 1 };
+    await result.current.openFileByMode(read(disk, 'poster.gimpshop'), 'open');
+    useEditorStore.getState().setCanvasSize(EDITOR_BOX);
+    let written: Uint8Array | undefined;
+    const chosen = { kind: 'file', name: 'chosen.gimpshop', queryPermission: async () => 'granted', createWritable: async () => ({
+      write: async (data: ArrayBuffer) => { written = new Uint8Array(data); },
+      close: async () => {}, abort: async () => {},
+    }) };
+    vi.stubGlobal('showSaveFilePicker', async () => chosen);
+    const savedView = async () => (await parseGimpshopProject(read({ bytes: written!, lastModified: 1 }, 'chosen.gimpshop'))).viewport;
+    const copiedView = async () => (await parseGimpshopProject(await captureDocumentCopy(compositor, 'source', 'Copy'))).viewport;
+
+    const fitted = { ...fitViewport(useEditorStore.getState().document, EDITOR_BOX), fit: true };
+    await expect(result.current.saveProject('chosen.gimpshop')).resolves.toBe(true);
+    expect(await savedView()).toEqual(fitted);
+    written = undefined;
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    expect(await savedView()).toEqual(fitted);
+    expect(await copiedView()).toEqual(fitted);
+
+    const moved = { zoom: 2, panX: 56, panY: 90 };
+    useEditorStore.getState().setViewport(moved);
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    expect(await savedView()).toEqual(moved);
+    expect(await copiedView()).toEqual(moved);
   });
 });
 
@@ -155,17 +199,17 @@ describe('opening a file that is already open', () => {
   });
 
   async function opened() {
-    const { result, showToast } = editor();
-    const disk: Disk = { bytes: await archive({ zoom: 1, panX: 0, panY: 0 }), lastModified: 1 };
+    const { latest, result, showToast } = editor();
+    const disk: Disk = { bytes: await archive({ zoom: 1, panX: 0, panY: 0, fit: true }), lastModified: 1 };
     pick.mockResolvedValueOnce([handleOn(disk)]);
     await result.current.openFilePicker();
     const first = useDocumentTabsStore.getState().activeTabId!;
     const document = useEditorStore.getState().document!;
     useEditorStore.getState().commitDocumentChange('Rename', document, { ...document, name: 'Edited' });
-    return { disk, first, result, showToast };
+    return { disk, first, latest, result, showToast };
   }
   const other = async (result: ReturnType<typeof editor>['result'], name = 'other.gimpshop') => {
-    const disk = { bytes: await archive({ zoom: 1, panX: 0, panY: 0 }), lastModified: 1 };
+    const disk = { bytes: await archive({ zoom: 1, panX: 0, panY: 0, fit: true }), lastModified: 1 };
     pick.mockResolvedValueOnce([handleOn(disk, name)]);
     await result.current.openFilePicker();
   };
@@ -213,6 +257,21 @@ describe('opening a file that is already open', () => {
     time.mockRestore();
     expect(names()[0]).toBe('poster.gimpshop');
     expect(captured).toHaveBeenCalledWith('poster.gimpshop', 'project', expect.anything());
+  });
+
+  it('is not replaced in Recents by an older capture still waiting for its thumbnail', async () => {
+    const { disk, latest, result } = await opened();
+    await other(result);
+    const id = recentAssetId('poster.gimpshop', 'project');
+    const older = {};
+    latest.set(id, older);
+    const asset = vi.spyOn(useLibraryStore.getState(), 'getRecentAsset').mockReturnValue({ handle: handleOn(disk) } as never);
+    captured.mockClear();
+    pick.mockResolvedValueOnce([handleOn(disk)]);
+    await result.current.openFilePicker();
+    asset.mockRestore();
+    expect(captured).not.toHaveBeenCalled();
+    expect(latest.has(id)).toBe(false);
   });
 
   it.each(['Open', 'drop', 'Open Recent', 'several files'])('goes to its tab with the unsaved change kept: %s', async (way) => {

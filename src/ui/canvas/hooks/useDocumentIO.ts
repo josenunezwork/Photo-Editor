@@ -113,6 +113,7 @@ import { recentAssetId } from '@/lib/library/libraryDb';
 import {
   admitRecentCapture,
   retireFailedRecentAdmission,
+  retireRecentCapture,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
 import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, recordLinkedProjectSaveAttempt, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
@@ -120,7 +121,7 @@ import { detachedProjectPhotos, getProjectDocumentLink, type ProjectDocumentLink
 import { readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { openProjectHub, type OpenProjectHubOptions } from '@/lib/shell/projectHub';
-import { hasMeasuredCanvas } from '@/state/slices/viewportSlice';
+import { hasMeasuredCanvas, viewportToSave } from '@/state/slices/viewportSlice';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
@@ -3445,7 +3446,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (!exactSaveSource()) return refuse('The document changed before the save could start, so nothing was written. Review it and save again.');
       const archive = reused?.archive ?? await createGimpshopArchive({
         document: stored.document,
-        viewport: savingSession.viewport,
+        viewport: viewportToSave(savingSession),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         savedSelections: savingSavedSelections,
@@ -4037,16 +4038,15 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const kind = recentKindOf(file);
     const id = recentAssetId(file.name, kind);
     useEditorStore.getState().rememberRecentFile(file.name, kind);
-    const kept = useLibraryStore.getState().getRecentAsset(id)?.handle;
-    if (!captureRecentAssetRef || (kept && await handle.isSameEntry(kept).catch(() => false))) return;
+    if (!captureRecentAssetRef) return;
+    // Admitted before anything is awaited, so an older capture still making its thumbnail cannot replace this entry.
+    const ledger = { active: activeRecentCaptureTokensRef.current, latest: latestRecentCaptureTokensRef.current, predecessors: recentCapturePredecessorsRef.current };
     const token = Object.freeze({});
+    admitRecentCapture(ledger, id, token);
+    const kept = useLibraryStore.getState().getRecentAsset(id)?.handle;
+    if (kept && await handle.isSameEntry(kept).catch(() => false)) return retireRecentCapture(ledger, id, token);
     recentCaptureStatesRef.current.set(token, 'pending');
     pendingHandlesRef.current.set(token, { file, handle });
-    admitRecentCapture(
-      { active: activeRecentCaptureTokensRef.current, latest: latestRecentCaptureTokensRef.current, predecessors: recentCapturePredecessorsRef.current },
-      id,
-      token,
-    );
     captureRecentAssetRef.current(file.name, kind, token);
   }, [activeRecentCaptureTokensRef, captureRecentAssetRef, latestRecentCaptureTokensRef, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, recentKindOf]);
 
