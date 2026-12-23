@@ -293,6 +293,9 @@ So is one that the tool broke on. A tool's own count of `held` is therefore `hel
 Words for work that is still going (queued, running, planning and so on) and for a person's decision (kept, fixed, set
 aside) have no verdict. The grid shows a photo that a person set aside as `held`; here that is not `held`.
 
+A photo that a named reviewer accepted or suggested keeps its verdict here: a name is not a check that passed. `run:read`
+counts those answers beside the others, under `named` with `--json`.
+
 ## For a tool that writes it
 
 The types, checks, reader and writer are in [`src/lib/run/contract/`](../src/lib/run/contract/index.ts), with a

@@ -101,7 +101,10 @@ export async function main(args: readonly string[]): Promise<number> {
       const found = await lookAt(out).catch((error: unknown) => { if (!values.wait || timedOut || passed() > START_MS) throw error; });
       if (found && (!values.wait || timedOut || found.status.state !== 'running')) {
         const { read, status } = found;
-        process.stdout.write(values.json ? JSON.stringify({ ...status, run: read?.run ?? null, photos: read?.photos ?? [] }) + '\n' : runText(read, status));
+        // A named reviewer's picks are no answer of the tool's: every photo keeps its verdict, and these are counted beside them.
+        const named = status.state === 'finished' ? await (await import('../catalogue/reviewPack/report')).namedCounts(out) : null;
+        process.stdout.write(values.json ? JSON.stringify({ ...status, run: read?.run ?? null, photos: read?.photos ?? [], ...(named ? { named: named.counts } : {}) }) + '\n'
+          : runText(read, status) + (named ? `\nWith the reviewers' answers: ${named.text}\n` : ''));
         return values.wait && status.state === 'running' ? STILL_RUNNING : 0;
       }
       await sleep(Math.min(POLL_MS, Math.max(0, seconds * 1000 - passed())));

@@ -399,6 +399,34 @@ same file again once the picture is back: answers already recorded are skipped, 
 Dates in a file never decide which answer is newer. The release's own verdict in
 `report.json` never changes.
 
+### Let a named reviewer look at the stuck photos
+
+```sh
+# Finish the release, then write its stuck photos and their finished pictures to a new folder
+npm run catalogue:release -- --in "$PHOTO_INPUT" --out "$BATCH_WORK/release" --review-pack "$BATCH_WORK/to-review"
+# Record the answers. This runs no batch and asks no model
+npm run catalogue:release -- --out "$BATCH_WORK/release" --answers "$BATCH_WORK/answers.json" --reviewer Ana --person
+npm run catalogue:release -- --out "$BATCH_WORK/release" --answers "$BATCH_WORK/answers.json" --reviewer claude --owner-said "yes, look at them"
+```
+
+The tool sends nothing. **Opening the folder in a coding agent sends those photos to that agent's provider**, so an agent
+does it only when the owner of the photos asked for it in that session. The folder holds at most 60 stuck photos and is a
+few hundred kB for each; `0-READ-FIRST.txt` says how to answer. Photos in which the device sees a person or a room are left
+out. Delete the folder when you no longer need it.
+
+An answer is the number of a picture, `keep` (publish the photo as it is), `none` or `unsure`. Only a number accepts
+anything; every other photo stays with you. An answer counts for the exact pictures that were looked at: if the photo or
+its picture changes, it asks again. The same answers file twice gives the same result.
+
+Some items are checks: pictures of this release that are known to be good, or were spoiled on purpose. The output says how
+the reviewer did. An agent that accepts two spoiled ones, or refuses most good ones, has no say in this release. The checks
+find a careless reviewer; they do not prove a good one.
+
+An accepted photo is **Accepted by NAME**, never Ready. In `report.json` it stays `held`, with `acceptedBy`, and the exit
+code stays **2** while any photo is held. `catalogue:package` puts it in its own folder, `accepted-by-NAME/`, and counts it
+under `acceptedBy`, not in `byRoute`. For now an agent can only suggest: its picks are marked `suggestedBy` and come
+first on the review page. `--person` works only at a terminal, and an agent cannot use `catalogue:review --accept`.
+
 `catalogue:holds` accepts a flat `report.json`, a recursive `release-tree.json`, or a release
 folder (aggregating across `folders[].report` with folder-prefixed photo paths when
 `release-tree.json` is present). `catalogue:drift` exits `0` after printing the JSON receipt and

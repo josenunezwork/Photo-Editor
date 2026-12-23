@@ -30,6 +30,12 @@ for nested folders, or audit-set to inspect a folder first. Saved-Look and recor
 automation batches also run via npm run method and npm run automation:run. Advanced
 listing/spec jobs can still run Prepare and the held-source Method handoff separately.
 
+Held photos go to the person. Only if the owner asked you in this session to look at
+them, add --review-pack NEW_DIR and read its 0-READ-FIRST.txt: opening that folder sends
+the photos to your provider. Answer under your own name with --answers FILE --reviewer
+NAME --owner-said "WORDS". Your picks are suggestions; a person accepts. Never use
+--person or catalogue:review --accept, and never call such a photo Ready.
+
 - Optional catalogue correction: one folder per product to measured report.json and an HTML
   contact sheet. Run npm run catalogue:consistency -- --input DIR --out NEW_DIR.
   Then npm run catalogue:fix -- --report NEW_DIR/report.json --out OTHER_NEW_DIR
