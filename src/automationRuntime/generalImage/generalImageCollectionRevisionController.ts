@@ -113,13 +113,15 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
       if (keeping || next !== controller || !admitted) return { status: 'invalid' };
       keeping = true;
       let publication: GeneralImagePublication | null = null;
+      let keepCalled = false;
       try {
         if (!await validSelection()) return { status: 'invalid' };
         const before = next.getSnapshot();
-        if (before.taskId !== admitted.taskId || before.assignmentId !== admitted.assignmentId) { kept = null; return await next.keep(review); }
+        if (before.taskId !== admitted.taskId || before.assignmentId !== admitted.assignmentId) { kept = null; keepCalled = true; return await next.keep(review); }
         const candidate = before.candidates.find(value => value.id === before.selectedCandidateId);
         if (!candidate) return { status: 'invalid' };
         const pixels = Object.freeze({ width: candidate.pixels.width, height: candidate.pixels.height, rgbaBase64: candidate.pixels.rgbaBase64 });
+        keepCalled = true;
         const result = await next.keep(review);
         publication = result;
         if (result.status !== 'published') return result;
@@ -137,7 +139,7 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
         recordLink('published', admitted);
         kept = Object.freeze({ taskId: admitted.taskId, candidateId: candidate.id, pixels, pixelDigest: digest, publication: result, basis: step.basis === 'human' ? 'human' : 'automation' });
         return result;
-      } catch { return publication ?? { status: 'failed' }; }
+      } catch { return publication ?? (keepCalled ? { status: 'uncertain' } : { status: 'failed' }); }
       finally { keeping = false; }
     },
     canAddReplacement: () => !adding && !added && publicationCurrent(),

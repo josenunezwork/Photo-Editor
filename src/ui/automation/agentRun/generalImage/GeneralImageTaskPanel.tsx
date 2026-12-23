@@ -459,7 +459,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const [assignmentAllowanceInput, setAssignmentAllowanceInput] = useState<string | null>(null);
   const [state, setState] = useState<PanelState>({ controller: null, worker: null, view: null, error: null });
-  const [keepProblem, setKeepProblem] = useState<Readonly<{ taskId: string | null; candidateId: string | null; text: string }> | null>(null);
+  const [keepProblem, setKeepProblem] = useState<Readonly<{ taskId: string | null; candidateId: string | null; text?: string; publication?: GeneralImagePublication }> | null>(null);
   const imageService = state.worker?.imageService ?? null;
   const startedImageChoice = state.view?.taskId ? startedWith.current?.allowImageServices : undefined;
   const allowImageServices = imageService !== null && !localFrameCapture && !autoStartLocalUpscale
@@ -946,6 +946,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   function reportKeepProblem(text: string | null, candidateId: string | null = presentedSelected?.id ?? null) {
     setKeepProblem(text === null ? null : { taskId: state.controller?.getSnapshot().taskId ?? null, candidateId, text });
   }
+  function reportKeepPublication(publication: GeneralImagePublication, candidateId: string | null = presentedSelected?.id ?? null) {
+    setKeepProblem(publication.status === 'published' ? null : { taskId: state.controller?.getSnapshot().taskId ?? null, candidateId, publication });
+  }
   function setError(error: string | null) { setState(previous => ({ ...previous, error })); }
   function revokeCapture() {
     const request = captureRequest.current;
@@ -1370,7 +1373,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     const controller = state.controller;
     // A Keep that throws may have landed, so it is reported as unconfirmed.
     const settle = (keeping: Promise<GeneralImagePublication>) => keeping.catch(() => ({ status: 'uncertain' as const })).then(publication => {
-      if (mounted.current && currentController.current === controller) reportKeepProblem(generalImageKeepProblem(publication), targetCandidate.id);
+      if (mounted.current && currentController.current === controller) reportKeepPublication(publication, targetCandidate.id);
       return publication;
     });
     if (revisionHandoff) {
@@ -1522,11 +1525,16 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (selected?.upscale && current.source && (current.phase === 'ready' || current.phase === 'partial')) {
       if (current.taskId !== state.view?.taskId || current.selectedCandidateId !== selected.id) return;
       if (reason === undefined && isAskKeepConfirmation(text)) {
-        if (resultOnPhoto && canvasReviewRef.current && !canvasReviewRef.current.before
-          && canKeepGeneralImageSelection({ selected, view: current })) {
+        if (!canKeepGeneralImageSelection({ selected, view: current })) {
+          reportKeepProblem(current.selectedKeepCheck === 'pending' ? KEEP_PROBLEM_COPY.moved : KEEP_PROBLEM_COPY.invalid);
+        } else if (canvasReviewRef.current?.before) {
+          reportKeepProblem(KEEP_PROBLEM_COPY.showingBefore);
+        } else if (!resultOnPhoto || !canvasReviewRef.current) {
+          reportKeepProblem(KEEP_PROBLEM_COPY.pressKeep);
+        } else {
           setDirection('');
           void keepCandidate('human');
-        } else reportKeepProblem(KEEP_PROBLEM_COPY.moved);
+        }
         return;
       }
       const follow = creativeAssignmentFollowUpV1(text);
@@ -2777,8 +2785,16 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 className="mo-reveal text-[13px] font-medium leading-5 text-primary"
               >{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested, view.humanCandidateBatch.sent) + ' · ' : ''}${CANDIDATE_COPY.choose}` : selectedHeadline}</p> : null}
               {attention && !headlineShown ? failureCard('sentence') : null}
-              {keepProblem && view.phase !== 'published' && keepProblem.taskId === view.taskId && keepProblem.candidateId === (presentedSelected?.id ?? null)
-                && !failureCardSaysKeepProblem(view) ? <p data-general-image-keep-problem="true" role="alert" className="text-[12px] leading-4 text-primary">{keepProblem.text}</p> : null}
+              {(() => {
+                if (!keepProblem || view.phase === 'published' || keepProblem.taskId !== view.taskId
+                  || keepProblem.candidateId !== (presentedSelected?.id ?? null) || failureCardSaysKeepProblem(view)) return null;
+                const keepButtonShown = Boolean(presentedSelected
+                  && (view.phase === 'held' || view.phase === 'ready' || view.phase === 'partial' || view.phase === 'unsupported'
+                    || view.phase === 'planning' || view.phase === 'experimenting' || view.phase === 'reviewing' || view.phase === 'stopped')
+                  && canKeepGeneralImageSelection({ view, selected: presentedSelected }));
+                const text = keepProblem.publication ? generalImageKeepProblem(keepProblem.publication, keepButtonShown) : keepProblem.text ?? null;
+                return text ? <p data-general-image-keep-problem="true" role="alert" className="text-[12px] leading-4 text-primary">{text}</p> : null;
+              })()}
               {(view.phase === 'ready' || view.phase === 'partial') && presentedSelected && selectedScopeSentence ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
               {/* ENGINEPANEL: what is left of a partial result is one line here, not only inside collapsed Details. */}
               {partialProgressLine ? <p data-general-image-partial-progress="true" title={partialProgressLine} className="truncate text-[12px] leading-4 text-secondary">{partialProgressLine}</p> : null}

@@ -61,6 +61,23 @@ function maskCoversWholePhoto(mask: GeneralImageAsset | null): boolean {
   if (!decoded) return true;
   return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, mask.width * mask.height));
 }
+
+function coversWholePhoto(mask: GeneralImageAsset | null, canonicalRegion: GeneralImageTaskInput['canonicalRegion']): boolean {
+  // The full-resolution canonical region is authoritative when present; the working mask is downsampled for provider
+  // sends and can round across 90% while the canvas host still binds the capture to the <90% canonical region.
+  if (canonicalRegion != null) {
+    return isWholePhotoEngineRegionCoverage(canonicalRegion.editablePixels / (canonicalRegion.width * canonicalRegion.height));
+  }
+  return maskCoversWholePhoto(mask);
+}
+
+function capturePhotoSize(capture: GeneralImageCapture, fallbackRegion: GeneralImageTaskInput['canonicalRegion']): Readonly<{ width: number; height: number }> {
+  if (capture.scaledPhoto) return { width: capture.scaledPhoto.documentWidth, height: capture.scaledPhoto.documentHeight };
+  if (capture.areaEdit) return { width: capture.areaEdit.documentWidth, height: capture.areaEdit.documentHeight };
+  const region = capture.canonicalRegion ?? fallbackRegion;
+  if (region) return { width: region.width, height: region.height };
+  return { width: capture.asset.width, height: capture.asset.height };
+}
 export interface GeneralImageFollowupState { readonly count: number; readonly selected: number; readonly strength: number; readonly strengthAvailable?: boolean; readonly busy: boolean; readonly notice: string | null; readonly goal: string; readonly remainingModelCostMicros: number; readonly remainingImageCostMicros: number; /** True only when the image service is available, allowed by consent, and one regional call fits the remaining allowance. Always set by this controller. */ readonly imageRouteAvailable?: boolean; /** Closed cause of the latest failed pass while its notice shows; null otherwise. */ readonly failureCause?: GeneralImageFollowupFailureCause | null; }
 export interface GeneralImageFollowups {
   snapshot(): GeneralImageFollowupState;
@@ -385,28 +402,32 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         if (disposed || ticket !== generation) return;
         if (!matchesKeptCapture(capture)) { notice = COPY.closed; return; }
         publicationBase = capture.asset; retake(capture); changedCounts = new WeakMap();
-        const priorMask = original.assets.find(asset => asset.role === 'mask') ?? null;
-        const priorWholePhoto = maskCoversWholePhoto(priorMask)
-          || (original.canonicalRegion != null && isWholePhotoEngineRegionCoverage(original.canonicalRegion.editablePixels / (original.canonicalRegion.width * original.canonicalRegion.height)));
+        const candidateMask = capture.selectionMask ?? original.assets.find(asset => asset.role === 'mask') ?? null;
+        const candidateRegion = capture.canonicalRegion ?? original.canonicalRegion;
+        const candidateRegionKey = capture.canonicalRegionKey ?? original.canonicalRegionKey;
+        const candidateOrigin = capture.areaOrigin ?? original.areaOrigin;
+        // Decide whole-photo vs area once so nativeSourceSize, mask, region and areaEdit can never disagree.
+        const keepArea = !coversWholePhoto(candidateMask, candidateRegion)
+          && Boolean(capture.areaEdit || original.areaEdit || candidateRegionKey || candidateRegion || candidateMask);
         const { canonicalRegionKey: _oldKey, canonicalRegion: _oldRegion, areaEdit: _oldAreaEdit, areaOrigin: _oldOrigin, ...restOriginal } = original;
-        const nextAssets = priorWholePhoto
-          ? original.assets.filter(asset => asset.role !== 'mask').map(asset => asset.role === 'source' ? capture.asset : asset)
-          : original.assets.map(asset => asset.role === 'source' ? capture.asset : asset);
+        const baseAssets = original.assets.filter(asset => asset.role !== 'mask').map(asset => asset.role === 'source' ? capture.asset : asset);
+        const nextAssets = keepArea && candidateMask ? [...baseAssets, candidateMask] : baseAssets;
+        const nextAreaEdit = capture.areaEdit ? true : original.areaEdit;
         original = {
           ...restOriginal,
           binding: capture.binding,
           sourceKey: capture.sourceKey,
-          nativeSourceSize: capture.scaledPhoto
-            ? { width: capture.scaledPhoto.documentWidth, height: capture.scaledPhoto.documentHeight }
-            // A marked area is captured as its crop. Naming the crop's size as the photo's makes Keep build a crop-sized
-            // layer for a photo-sized picture, which the canvas refuses; the approved region holds the photo's size.
-            : capture.areaEdit ? undefined : { width: capture.asset.width, height: capture.asset.height },
-          ...(priorWholePhoto ? {} : {
-            ...(capture.canonicalRegionKey !== undefined ? { canonicalRegionKey: capture.canonicalRegionKey } : original.canonicalRegionKey !== undefined ? { canonicalRegionKey: original.canonicalRegionKey } : {}),
-            ...(capture.canonicalRegion !== undefined ? { canonicalRegion: capture.canonicalRegion } : original.canonicalRegion !== undefined ? { canonicalRegion: original.canonicalRegion } : {}),
-            ...(original.areaEdit !== undefined ? { areaEdit: original.areaEdit } : {}),
-            ...(capture.areaOrigin !== undefined ? { areaOrigin: capture.areaOrigin } : original.areaOrigin !== undefined ? { areaOrigin: original.areaOrigin } : {}),
-          }),
+          // Omit nativeSourceSize only when an area crop keeps its canonicalRegion (which holds the photo's size);
+          // when the 90% rule strips the area, keep the photo's full size so the next pass never runs at crop size.
+          nativeSourceSize: keepArea && capture.areaEdit && candidateRegion
+            ? undefined
+            : capturePhotoSize(capture, original.canonicalRegion),
+          ...(keepArea ? {
+            ...(candidateRegionKey !== undefined ? { canonicalRegionKey: candidateRegionKey } : {}),
+            ...(candidateRegion !== undefined ? { canonicalRegion: candidateRegion } : {}),
+            ...(nextAreaEdit !== undefined ? { areaEdit: nextAreaEdit } : {}),
+            ...(candidateOrigin !== undefined ? { areaOrigin: candidateOrigin } : {}),
+          } : {}),
           assets: nextAssets,
         };
         steps = []; selected = 0; kept = false;
@@ -428,25 +449,29 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       unsubscribe = active.subscribe(record);
       const pass = active;
       const rawPermission = step?.mask ?? original.assets.find(asset => asset.role === 'mask') ?? null;
-      const stripWholePhotoCarry = maskCoversWholePhoto(rawPermission)
-        || (original.canonicalRegion != null && isWholePhotoEngineRegionCoverage(original.canonicalRegion.editablePixels / (original.canonicalRegion.width * original.canonicalRegion.height)));
-      const permission = stripWholePhotoCarry ? null : rawPermission;
-      const inheritedCanonicalRegionKey = stripWholePhotoCarry ? null : (step?.canonicalRegionKey ?? original.canonicalRegionKey ?? null);
-      const inheritedAreaEdit = !stripWholePhotoCarry && Boolean(step?.areaEdit || original.areaEdit || inheritedCanonicalRegionKey || permission !== null);
+      const rawRegion = original.canonicalRegion;
+      const rawRegionKey = step?.canonicalRegionKey ?? original.canonicalRegionKey ?? null;
+      const keepPassArea = !coversWholePhoto(rawPermission, rawRegion)
+        && Boolean(step?.areaEdit || original.areaEdit || rawRegionKey || rawRegion || rawPermission);
+      const permission = keepPassArea ? rawPermission : null;
       const inheritedAreaOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(step?.areaOrigin ?? original.areaOrigin);
       const assets = [...original.assets.filter(asset => asset.role !== 'mask').map(asset => asset.role === 'source' ? source : asset), ...(permission ? [permission] : [])];
       const { canonicalRegionKey: _k, canonicalRegion: _r, areaEdit: _ae, areaOrigin: _ao,
         approvedImageReferences: _referenceApprovals, ...passBase } = original;
+      const passNativeSourceSize = keepPassArea && rawRegion
+        ? passBase.nativeSourceSize
+        : passBase.nativeSourceSize ?? (rawRegion ? { width: rawRegion.width, height: rawRegion.height } : undefined);
       const effectiveAssignmentAllowance = view.spendSnapshot?.allowanceMicros ?? original.maxImageCostMicros;
       await pass.start({
         ...passBase,
+        ...(passNativeSourceSize !== undefined ? { nativeSourceSize: passNativeSourceSize } : {}),
         ...(abandonedReplay ? { skipProgramMemory: true } : {}),
         ...(leftOut ? { earlierRequest: { declined: carryNotAddressed(leftOut.declined, words, []), notAddressed: carryNotAddressed(leftOut.notAddressed, words, []) } } : {}),
         candidateCount: 1,
         ...(sharedAssignmentId ? { assignmentId: sharedAssignmentId, assignmentAllowanceMicros: effectiveAssignmentAllowance } : {}),
         goal: nextRequest,
         assets,
-        ...(inheritedAreaEdit ? { areaEdit: true, canonicalRegionKey: inheritedCanonicalRegionKey, ...(original.canonicalRegion ? { canonicalRegion: original.canonicalRegion } : {}), areaOrigin: inheritedAreaOrigin } : {}),
+        ...(keepPassArea ? { areaEdit: true, canonicalRegionKey: rawRegionKey, ...(rawRegion ? { canonicalRegion: rawRegion } : {}), areaOrigin: inheritedAreaOrigin } : {}),
         maxImageCostMicros: imageRemainder,
         maxModelCostMicros: modelRemainder,
       });

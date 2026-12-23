@@ -286,6 +286,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
     }
     const overlay = prepared.overlay;
     const form: GeneralImagePublicationForm = overlay === null ? 'replacement' : 'overlay';
+    let publishCalled = false;
     try {
       const active = ports.beginRequest(candidate.id);
       let result: GeneralImagePublication;
@@ -336,6 +337,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
         if (candidateIsWholePhotoEngineRegion && activeWholePhotoFlag === null) {
           result = Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
         } else {
+          publishCalled = true;
           result = await canvas.publish({
             binding,
             pixels: overlay ?? candidate.pixels,
@@ -493,6 +495,23 @@ export function createGeneralImageTaskKeep<RequestToken>(
       }
       return result;
     } catch {
+      // Any throw at or after canvas.publish may have mutated the document; only throws proved before publish are 'failed'.
+      if (publishCalled) {
+        lifecycle.publicationUncertain = true;
+        if (keepEpoch === lifecycle.epoch && !ports.disposed()) {
+          lifecycle.epoch += 1;
+          ports.releaseHeld();
+          ports.set({
+            phase: 'failed',
+            terminalReason: 'internal',
+            holdPoint: null,
+            error: 'Publication is uncertain and cannot be retried automatically.',
+            notice: { kind: 'publication-uncertain', text: 'Publication is uncertain and cannot be retried automatically.' },
+          });
+          ports.journal('failure', 'Publication is uncertain.');
+        }
+        return { status: 'uncertain' };
+      }
       if (keepEpoch === lifecycle.epoch && !ports.disposed()) {
         lifecycle.epoch += 1;
         ports.releaseHeld();

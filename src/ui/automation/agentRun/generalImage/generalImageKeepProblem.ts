@@ -5,20 +5,27 @@ import type { GeneralImagePublication, GeneralImageTaskView } from '@/lib/automa
 export const GENERAL_IMAGE_KEEP_PROBLEM_COPY = {
   invalid: 'This result could not be kept. Your photo has not changed. Ask again for a new result.',
   failed: 'Keep did not finish. Your photo has not changed. Press Keep again, or ask again if that does not work.',
+  failedNoKeep: 'Keep did not finish. Your photo has not changed. Ask again for a new result.',
   stale: 'Your photo changed after this result was made, so it was not kept. Ask again to start from the photo as it is now.',
   cancelled: 'Keep was stopped before it finished. Your photo has not changed. Press Keep again, or ask again.',
+  cancelledNoKeep: 'Keep was stopped before it finished. Your photo has not changed. Ask again for a new result.',
   unavailable: 'Your photo was not ready, so the result was not kept. Press Keep again.',
+  unavailableNoKeep: 'Your photo was not ready, so the result was not kept. Ask again for a new result.',
   uncertain: 'Keep may have finished, but this could not be confirmed. Check History before you ask again.',
   /** The press never reached Keep: the result on screen was being replaced, or its checks were still running. */
   moved: 'The result was still changing, so it was not kept. Look at it again, then press Keep.',
+  /** Typed "keep it" on a settled upscale result while viewing Before. */
+  showingBefore: 'You are viewing Before, so switch back to the result and press Keep.',
+  /** Typed "keep it" on a settled upscale result that is not shown on the photo. */
+  pressKeep: 'This result is not shown on the photo, so press Keep to keep it.',
   next: 'Your photo has not changed. Ask again for a new result.',
 } as const;
 
 /**
  * What to tell the person after a Keep; null only when it was kept. The switch has no default, so a new outcome does
- * not compile until it has a sentence.
+ * not compile until it has a sentence. Only name the Keep button when `canKeepAgain` says it is shown.
  */
-export function generalImageKeepProblem(publication: GeneralImagePublication): string | null {
+export function generalImageKeepProblem(publication: GeneralImagePublication, canKeepAgain = true): string | null {
   switch (publication.status) {
     case 'published': return null;
     case 'invalid':
@@ -26,7 +33,10 @@ export function generalImageKeepProblem(publication: GeneralImagePublication): s
       // This reason already ends with what to do.
       return publication.reason === PIXEL_LOCK_COPY.missingCanonicalRegion ? publication.reason
         : `${publication.reason} ${GENERAL_IMAGE_KEEP_PROBLEM_COPY.next}`;
-    case 'failed': case 'stale': case 'cancelled': case 'unavailable': case 'uncertain':
+    case 'failed': return canKeepAgain ? GENERAL_IMAGE_KEEP_PROBLEM_COPY.failed : GENERAL_IMAGE_KEEP_PROBLEM_COPY.failedNoKeep;
+    case 'cancelled': return canKeepAgain ? GENERAL_IMAGE_KEEP_PROBLEM_COPY.cancelled : GENERAL_IMAGE_KEEP_PROBLEM_COPY.cancelledNoKeep;
+    case 'unavailable': return canKeepAgain ? GENERAL_IMAGE_KEEP_PROBLEM_COPY.unavailable : GENERAL_IMAGE_KEEP_PROBLEM_COPY.unavailableNoKeep;
+    case 'stale': case 'uncertain':
       return GENERAL_IMAGE_KEEP_PROBLEM_COPY[publication.status];
   }
 }

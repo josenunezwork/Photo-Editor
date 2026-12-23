@@ -17,8 +17,14 @@ export function useGeneralImageKeepAgain(keptUndo: Pick<ReturnType<typeof useGen
     setBusy(true);
     setProblem(null);
     const history = before();
-    const result = await again.publish();
-    running.current = false;
+    let result: Awaited<ReturnType<GeneralImageKeepAgain['publish']>>;
+    try {
+      result = await again.publish();
+    } catch {
+      result = { status: 'uncertain' };
+    } finally {
+      running.current = false;
+    }
     if (!mounted.current) return;
     setBusy(false);
     if (result.status === 'published') {

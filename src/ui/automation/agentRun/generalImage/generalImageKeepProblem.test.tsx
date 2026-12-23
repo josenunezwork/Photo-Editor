@@ -3,10 +3,16 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { bindGeneralImageCollectionRevisionSource, getGeneralImageCollectionRevisionSession } from '@/automationRuntime/generalImage/generalImageCollectionRevisionController';
+import * as collectionEditionPixels from '@/lib/automation/generalImage/collection/collectionEditionPixels';
+import type { PartRef } from '@/lib/automation/generalImage/layerProgramTypes';
+import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImagePublication, type GeneralImageTaskController, type GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageCanvasPort, type GeneralImagePublication, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { initialGeneralImageTaskView } from '@/automationRuntime/generalImage/generalImageTaskView';
-import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { preloadEngineDoorBody } from './engineDoorSeat';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
@@ -16,7 +22,7 @@ import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 
 beforeAll(() => Promise.all([preloadEngineDoorBody()]));
-afterEach(() => { cleanup(); generalImageSessionSetup.clear(); localStorage.clear(); });
+afterEach(() => { cleanup(); generalImageSessionSetup.clear(); localStorage.clear(); vi.restoreAllMocks(); });
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
 const candidate: GeneralImageCandidate = { id: 'candidate-1', pixels: source, summary: 'Result', hardChecks: 'passed', review: 'pending', reviewSummary: '', reviewRevision: null,
@@ -101,5 +107,131 @@ describe('a Keep that does not land says so', () => {
     await task.press();
     expect(document.querySelector('[data-general-image-keep-problem]')).toBeNull();
     expect(document.querySelector('[data-general-image-failure-sentence],[data-general-image-failure]')?.textContent ?? document.body.textContent).toMatch(status === 'stale' ? /photo changed/iu : /History/u);
+  });
+
+  it('direct task controller: a throw during publish reports uncertain and never says "Your photo has not changed"', async () => {
+    const size = 32;
+    const rgba = new Uint8Array(size * size * 4);
+    for (let i = 0; i < size * size; i += 1) { rgba[i * 4] = 80; rgba[i * 4 + 1] = 100; rgba[i * 4 + 2] = 120; rgba[i * 4 + 3] = 255; }
+    const srcPixels = encodeGeneralImagePixels(size, size, rgba)!;
+    const srcAsset: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', ...srcPixels };
+    const binding = { documentId: 'doc', revision: 1, generation: 1 };
+    const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready' as const, provider: 'openai' as const,
+      model: 'test', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null };
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn().mockResolvedValue(status),
+      propose: vi.fn(async req => req.layerProgram?.mode === 'review'
+        ? generalImageTestTurn(req, { kind: 'layer-program-review', findings: [], summary: 'Done.' })
+        : generalImageTestTurn(req, {
+            kind: 'layer-program-plan', intent: [{ id: 'int-1', say: 'Brighten.', layerId: 'l-1' }], queries: [],
+            pre: [{ id: 'l-1', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 1 }, opacity: 1 } }],
+            reframe: null, post: [], summary: 'Brighten.',
+          })),
+      experiment: vi.fn(),
+      imageEdit: vi.fn(),
+      cancel: vi.fn().mockResolvedValue(undefined),
+    };
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(async () => ({ binding, sourceKey: 'k1', asset: srcAsset })),
+      publish: vi.fn(async () => { throw new Error('bridge crashed right after committing'); }),
+    };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      createTaskId: () => 'task-direct',
+      createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+      layerProgramHooks: {
+        buildSceneAndAtlas: async (src, nativeSize) => ({
+          scene: { native: nativeSize, working: { width: src.width, height: src.height }, backdrop: 'plain' as const, subject: null, tilt: null, corners: [], logoReference: false, upscale: false,
+            parts: [{ id: 'whole-photo', kind: 'custom', label: 'Whole photo', reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }],
+            localSkills: 'evaluation' as const, localSkillSegmentation: true as const },
+          atlas: { workingSize: { width: src.width, height: src.height }, nativeSize,
+            getMask: (_r: PartRef, grid?: 'working' | 'native', roi?: { width: number; height: number }) => new Uint8Array((roi ?? (grid === 'native' ? nativeSize : { width: src.width, height: src.height })).width * (roi ?? (grid === 'native' ? nativeSize : { width: src.width, height: src.height })).height).fill(255),
+            isReliable: () => true, listPicks: () => [], listParts: () => ['whole-photo'] },
+        }),
+      },
+    } as Parameters<typeof createGeneralImageTaskController>[2]);
+    await controller.start({ goal: 'Brighten', assets: [srcAsset], binding, sourceKey: 'k1', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 20_000_000 });
+    expect(controller.getSnapshot().phase).toBe('ready');
+    const keepSpy = vi.spyOn(controller, 'keep');
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Brighten" onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller, status }))}
+      readAsset={vi.fn(async () => srcAsset)} captureCurrentPhoto={vi.fn(async () => ({ binding, sourceKey: 'k1', asset: srcAsset }))} /></TooltipProvider>);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.keep }).disabled).toBe(false));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.keep })); });
+    await expect(keepSpy.mock.results[0]!.value).resolves.toEqual({ status: 'uncertain' });
+    expect(controller.getSnapshot().notice?.kind).toBe('publication-uncertain');
+    expect(document.body.textContent).not.toContain('Your photo has not changed');
+    controller.dispose();
+  });
+
+  it('collection revision session: a throw from controller.keep reports uncertain, never failed', async () => {
+    vi.spyOn(collectionEditionPixels, 'reserveCollectionEditionPixels').mockResolvedValueOnce({ reservationId: 'res-1' } as never);
+    vi.spyOn(collectionEditionPixels, 'cancelCollectionEditionPixelReservation').mockResolvedValue(undefined as never);
+    const srcPixels = encodeGeneralImagePixels(2, 2, new Uint8Array([10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255]))!;
+    const srcAsset: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', ...srcPixels };
+    const pixelDigest = await digestGeneralImagePixelBytes(decodeGeneralImagePixels(srcAsset)!);
+    const binding = { documentId: 'doc', revision: 1, generation: 1 };
+    const opened = {};
+    bindGeneralImageCollectionRevisionSource(opened, {
+      capture: { binding, sourceKey: 'k1', asset: srcAsset },
+      edition: { schema: 'collection-edition-v1', editionId: 'ed-1', fence: 'f', manifestDigest: 'm', revision: 1, parentEditionDigest: null, state: 'draft', slots: [], contentDigest: 'cd-1' } as never,
+      memberId: 'm-1',
+      artifact: { artifactId: 'a-1', pngDigest: 'p-1', pngBytes: 16, pixelDigest, width: 2, height: 2 },
+      isCurrent: () => true,
+      validateCurrent: async () => true,
+      selectionIsCurrent: () => true,
+      validateSelection: async () => true,
+      publicationIsCurrent: () => true,
+    });
+    const session = getGeneralImageCollectionRevisionSession(opened)!;
+    let view: GeneralImageTaskView = initialGeneralImageTaskView();
+    const listeners = new Set<() => void>();
+    const controller = {
+      getSnapshot: () => view,
+      subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
+      start: vi.fn(async () => {
+        view = { ...ready, taskId: 'task-rev', assignmentId: 'a-rev', source: srcAsset, candidates: [{ ...candidate, pixels: srcAsset }], selectedCandidateId: candidate.id };
+        listeners.forEach(l => l());
+      }),
+      keep: vi.fn(async () => { throw new Error('keep threw during publish'); }),
+      answer: vi.fn(async () => {}), correct: vi.fn(async () => {}), steer: vi.fn(() => 'refused' as const), withdrawDirection: vi.fn(),
+      hold: vi.fn(() => false), resume: vi.fn(async () => {}), setPace: vi.fn(), selectCandidate: vi.fn(), proceed: vi.fn(async () => {}),
+      continueAssignment: vi.fn(async () => {}), stop: vi.fn(), dispose: vi.fn(),
+    } as GeneralImageTaskController;
+    const store = {
+      isCurrent: vi.fn(async () => true),
+      commitTaskLink: vi.fn(async ({ link }: { link: unknown }) => link),
+    } as never;
+    expect(await session.start(controller, { goal: 'Fix', assets: [srcAsset], binding, sourceKey: 'k1', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 1_000_000 }, store)).toBe(true);
+    const publication = await session.keep(controller, 'human');
+    expect(publication).toEqual({ status: 'uncertain' });
+    expect(generalImageKeepProblem(publication)).toBe(KEEP_COPY.uncertain);
+    expect(generalImageKeepProblem(publication)).not.toContain('Your photo has not changed');
+    session.dispose();
+  });
+
+  it('when Keep fails and moves to failed phase, does not tell the user to "Press Keep again" when no Keep button exists', async () => {
+    const task = await openResult(async set => {
+      set({ phase: 'failed', terminalReason: 'internal', error: 'The result could not be checked before it was kept.' });
+      return { status: 'failed' };
+    });
+    await task.press();
+    expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
+    const alerts = said();
+    expect(alerts.length).toBe(1);
+    expect(alerts[0]).not.toContain('Press Keep again');
+  });
+
+  it('typed "keep it" on a settled upscale result not on the photo does not falsely say "still changing"', async () => {
+    const upscaleCandidate: GeneralImageCandidate = { ...candidate, upscale: true };
+    const task = await openResult(async () => ({ status: 'invalid' }));
+    act(() => task.set({ candidates: [upscaleCandidate], selectedCandidateId: upscaleCandidate.id, phase: 'ready' }));
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'keep it' } });
+    fireEvent.submit(input.closest('form')!);
+    expect(task.controller.keep).not.toHaveBeenCalled();
+    const alerts = said();
+    expect(alerts.length).toBe(1);
+    expect(alerts[0]).not.toContain('still changing');
   });
 });
