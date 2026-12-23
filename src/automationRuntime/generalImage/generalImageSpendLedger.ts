@@ -62,7 +62,7 @@ export function ledgerAdmitsSecondTry(ledger: GeneralImageSpendLedgerSnapshot | 
 }
 
 /** The service's reasons for refusing a picture it did receive: the paid reply arrived and failed a check. */
-const REFUSED_PICTURE_REASONS: ReadonlySet<string> = new Set(['overlay-structure-changed', 'boundary-spill-rejected', 'misaligned-candidate']);
+const REFUSED_PICTURE_REASONS: ReadonlySet<string> = new Set(['overlay-structure-changed', 'boundary-spill-rejected', 'misaligned-candidate', 'protected-product-check-failed']);
 
 /**
  * A paid call's place in one turn: that turn's own first call (`extraHoldMicros` null), or an extra slot with this

@@ -4886,8 +4886,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (failed.memberLayerIds || failed.regionalRoute === undefined || failed.instruction === undefined
       || secondDraftSent.has(layerId)) return false;
     const ordinarySlot = input.maySendAnotherPaidCall?.() === true;
-    // A first call that was sent and brought back no picture is not paid for again, whichever slot is free.
-    if (paidSourcesSent.has(failed.source) && !paidPictureBack.has(failed.source)) return false;
     // The second try answers a picture that came back for this removal; another layer's call does not open it.
     if (!ordinarySlot && (nearMissSetting === 'off' || !paidPictureBack.has(failed.source) || input.mayRefineNearMiss?.() !== true)) return false;
     secondDraftSent.add(layerId);
