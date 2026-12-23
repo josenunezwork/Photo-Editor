@@ -479,7 +479,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['menu-rare-desktop-runs', 'src/lib/automation/project/hotFolder/hotFolderLedger.ts'],
     ['menu-rare-desktop-runs', 'src/ui/projects/away/keptFileRecords.ts'],
     ['menu-rare-desktop-runs', 'src/ui/projects/away/reshotPorts.ts'],
-    ['menu-rare-desktop-runs', 'src/ui/projects/away/unattendedRun.ts'],
+    ['menu-rare-schedule-start', 'src/ui/projects/away/unattendedRun.ts'],
     ['mask-reuse', 'src/ui/dialogs/layerMaskReviewConfirm.ts'],
     ['recorded-leaf', 'src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts'],
     ['agent-preparation-shared', 'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts'],
@@ -1651,9 +1651,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/projects/HotFolderPanel.tsx',
     'src/ui/projects/ScheduleRunDialog.tsx',
     'src/ui/projects/useProjectMenuOpener.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-desktop-runs', match: 'exact', path })),
+  // The app shell starts due runs on any screen, so their start must not bring in the panels above.
+  ...([
+    'src/ui/projects/scheduledRunStart.ts',
     'src/lib/automation/project/schedule/runSchedule.ts',
     'src/lib/platform/scheduledRunNotice.ts',
-  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-desktop-runs', match: 'exact', path })),
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-schedule-start', match: 'exact', path })),
   // Photo Info and Document Info load on first open. The shared sheet has its own chunk, so the File menu's Document
   // Info never pulls the project page's models in with it.
   ...([

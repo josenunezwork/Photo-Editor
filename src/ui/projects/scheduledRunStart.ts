@@ -13,9 +13,11 @@ import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { createScheduledRunNotifier, scheduledRunNoticeEnvironment } from '@/lib/platform/scheduledRunNotice';
 import { useLibraryStore } from '@/state/libraryStore';
+import { scheduleIdentity, readUnattendedTick, bindUnattendedRun, unattendedStart } from './away/unattendedRun';
 
 // The app's one scheduler and what it does with a due run. Apart from the schedule dialog, whose parts belong to the
-// project page: the app shell loads this file on any screen.
+// project page: the app shell loads this file on any screen. A static or dynamic import here of a file stored with the
+// desktop panels, or of the look-authoring hook, splits the project page's chunks and costs every install.
 
 export const storage = (): Storage | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
 const currentProject = (projectId: string): LibraryProject | null => useLibraryStore.getState().projects.find(p => p.id === projectId) ?? null;
@@ -64,14 +66,12 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
   // Some of its photos cannot be read: nothing may write to this project, so an unattended run leaves it alone.
   if (due.unreadablePhotos?.length) return 'project-unreadable';
   if (!submit) return 'failed';
-  // Loaded only when a run is due: it is stored with the two desktop panels.
-  const { scheduleIdentity, readUnattendedTick, bindUnattendedRun, unattendedStart } = await import('./away/unattendedRun');
   const identity = await scheduleIdentity(projectKey(due));
   const tick = () => readUnattendedTick(projectKey(due), identity);
   const wasOn = await tick() === 'on';
-  const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }] = await Promise.all([
+  const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readProjectMethodSource }, { readValidPhotoPreps }] = await Promise.all([
     import('@/ui/projects/project-methods-lazy/projectMethodFlow'),
-    import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
+    import('@/lib/automation/project/jobs/projectMethodSourceReader'),
     import('@/lib/library/projectPhotoPrepStore'),
   ]);
   const project = currentProject(entry.projectId);
@@ -112,7 +112,7 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
       if (await tick() === 'off') withdraw();
       checking = false;
     };
-    const { submission, unreadable } = await projectMethodRunSubmission(project, latest.version, latest.proof, ids, readSource, (done) => { progress(done); void checkTick(); }, {
+    const { submission, unreadable } = await projectMethodRunSubmission(project, latest.version, latest.proof, ids, (source, id) => readProjectMethodSource(source, id, { ensureReadPermission }), (done) => { progress(done); void checkTick(); }, {
       browserOnly: true,
       reviewDrafts: true,
       ...(latest.markLearningDocumentIds?.length ? { markLearningDocumentIds: latest.markLearningDocumentIds } : {}),
