@@ -1,8 +1,10 @@
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
+import type { RunVerdict } from '@/lib/run/contract';
+import { GO_ON, LiveRun, readRunIn } from '../run/live';
 import { batchJson, batchRead, missing, withBatchJournal, type BatchJournal } from './batchJournal';
 import { BatchStoppedError } from './batchSupervisor';
-import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
+import { emptyTallyWithHeld, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import type { TriagePhoto } from './batchTriage';
 import { CatalogueUsageError } from './spec';
 
@@ -44,24 +46,27 @@ export class BatchRun {
   private readonly photos = new Map<string, { reused: boolean; retries: number; failed: string | null }>();
   private judged: ReadonlyMap<string, TriagePhoto> = new Map();
 
-  constructor(readonly fresh: boolean) {}
+  constructor(readonly fresh: boolean, private readonly answered: (photo: string) => void = () => {}) {}
 
   record(photo: string, outcome: { reused: boolean; retries: number; failed: string | null }): void {
     this.photos.set(photo, outcome);
+    this.answered(photo);
   }
 
   judge(photos: readonly TriagePhoto[]): void {
     this.judged = new Map(photos.map(photo => [photo.photo, photo]));
   }
 
-  tally(): BatchTally {
-    const tally = emptyTally();
+  /** `verdicts` are the answers in the run's record: its review list also calls some held photos ones to look at. */
+  tally(verdicts?: ReadonlyMap<string, RunVerdict>): BatchTally {
+    const tally = emptyTallyWithHeld();
     for (const [photo, { reused, retries, failed }] of [...this.photos].sort(([a], [b]) => a < b ? -1 : 1)) {
       const judged = this.judged.get(photo);
-      const needsReview = judged !== undefined && judged.status !== 'completed';
+      const held = verdicts ? verdicts.get(photo) === 'held' : judged?.status === 'abstained';
+      const needs = held ? 'held' : judged !== undefined && judged.status !== 'completed';
       if (failed !== null || judged?.status === 'failed') tallyFailed(tally, photo, failed ?? judged!.reasons.join('; '));
-      else if (reused) tallyAlreadyDone(tally, needsReview);
-      else tallyFinished(tally, photo, retries, needsReview);
+      else if (reused) tallyAlreadyDone(tally, needs);
+      else tallyFinished(tally, photo, retries, needs);
     }
     return tally;
   }
@@ -78,7 +83,7 @@ export async function withContinuedBatch<T, R>(
 ): Promise<R> {
   const log = options.log ?? ((line: string) => console.error(line));
   return withBatchJournal<T, R>(root, binding, true, async journal => {
-    const holdsPhotos = [...journal.rows()].some(row => row.status !== 'failed');
+    const finishedEarlier = [...journal.rows()].filter(row => row.status !== 'failed').map(row => row.key), holdsPhotos = finishedEarlier.length > 0;
     const saved = await savedSettings(root);
     const changed = saved ? differences(saved, settings) : [];
     if (holdsPhotos && changed.length && !options.resume && !options.fresh) {
@@ -86,23 +91,39 @@ export async function withContinuedBatch<T, R>(
         + 'the new settings (photos they change are made again), --fresh to make every photo again, or another --out.');
     }
     await batchJson(root, SETTINGS_FILE, { schema: SETTINGS_SCHEMA, settings });
+    const live = new LiveRun(log);
+    // Here --fresh leaves the rows of earlier photos in the journal until each is made again.
+    if (options.fresh) await live.goesOn(holdsPhotos ? GO_ON.startOver : GO_ON.withoutFresh);
+    live.finishedEarlier(finishedEarlier);
     if (holdsPhotos && !options.fresh) log('Continuing the run in --out: finished photos are kept. Use --fresh to make every photo again.');
-    const run = new BatchRun(options.fresh ?? false);
-    const report = () => {
-      const tally = run.tally();
+    const run = new BatchRun(options.fresh ?? false, photo => live.answered(photo));
+    // With `--sam` the model works in this process's group, so a terminal's Ctrl+C ends it too and the photos at hand come out
+    // worse. The photo workers have groups of their own: what they finish after a stop is as good as before it.
+    const modelHere = !['none', undefined].includes(settings['--sam'] as string | undefined);
+    journal.stopping = {
+      beforePhoto: () => live.signal.throwIfAborted(),
+      afterPhoto: failed => { if (failed || modelHere) live.signal.throwIfAborted(); },
+    };
+    const report = async (finished: boolean) => {
+      const record = await readRunIn(root).catch(() => null);
+      const tally = run.tally(finished && record ? new Map(record.photos.map(({ key, verdict }) => [key.split('/').join(sep), verdict])) : undefined);
       if (holdsPhotos && !saved && !options.fresh) {
         const made = tally.done + tally.retriedAndDone.length + tally.failed.length;
         log(`--out had no record of its settings, so each finished photo was checked by itself: ${tally.alreadyDone} kept, ${made} made again or new.`);
       }
-      log(tallyText(tally));
+      log(tallyText(tally, finished ? undefined : live.progress));
     };
     try {
+      await live.open(root);
       const result = await work(journal, run);
-      report();
+      await live.end();
+      await report(true);
       return result;
     } catch (error) {
-      if (error instanceof BatchStoppedError) report();
-      throw error;
+      const reason = live.reason(error);
+      await live.end(reason);
+      if (reason instanceof BatchStoppedError) await report(false);
+      throw reason;
     }
   });
 }

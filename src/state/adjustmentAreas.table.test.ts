@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createNewAdjustmentNode } from '@/engine/ops/registry';
+import { createAdjustmentNode, createNewAdjustmentNode } from '@/engine/ops/registry';
 import type { OpPreset } from '@/engine/ops/presets';
 import { buildPortableLookDocumentV1, buildDocumentGeometryDocumentV1, buildResizedCanvasDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { executeMintedRecipeStep } from '@/lib/automation/recipe/mintedSteps';
@@ -19,10 +19,11 @@ import type { HistogramData } from '@/model/Histogram';
 import { createDocument, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type Layer, type TextContent } from '@/model/Layer';
 import { createLutAsset } from '@/model/LutAsset';
-import { rasterizeRectangle } from '@/model/Selection';
+import { createSelectionFromMask, rasterizeRectangle } from '@/model/Selection';
 import type { CreativeAssignmentCompilerPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { createCreativePartnerSelectionNeutralCompilerV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
 import { areasInSubjectFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
+import { createCreativePartnerKeptLookMemoryV1, type CreativePartnerKeptLookV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
 import { duplicateEffectNode } from './effectStateHelpers';
 import { cloneLayerForest } from './layerStateHelpers';
 import { planUniformTextScale } from './textUniformScale';
@@ -238,4 +239,22 @@ describe('copies', () => {
     expect(adjustmentAreaSelection(before, clones[0]!, clones[0]!.effects[0]!)?.bounds).toEqual(AREA);
     expect(layerUnitMap(clones[0]!, 16, 12)).toEqual(layerUnitMap(before.layers[0]!, 16, 12));
   });
+});
+
+it('a look Ask kept inside a selection is not rewritten by a later request about the whole photo', () => {
+  const layer = createRasterLayer({ name: 'Photo', width: 4, height: 4 });
+  const plain = createDocument({ name: 'Shelf', width: 4, height: 4, layers: [layer] });
+  const look = { ...createAdjustmentNode('exposure'), id: 'cp-global-0000000000000000-a' };
+  const kept = (selected: boolean) => {
+    const selection = selected ? createSelectionFromMask(4, 4, new Float32Array(16).fill(0.5), 0) : null;
+    const added = addAdjustments({ ...plain, selection }, layer.id, [look]);
+    if (!added.ok) throw new Error(added.message);
+    const memory = createCreativePartnerKeptLookMemoryV1(() => null);
+    memory.rebase(plain, added.document, () => [{
+      operation: { kind: 'exposure', exposureMilliEv: 500, instanceId: 'one', scope: { kind: 'whole-photo' } } as unknown as CreativePartnerKeptLookV1['operation'],
+      effectId: look.id, area: null, edge: 4,
+    }]);
+    return memory.looksIn(added.document).length;
+  };
+  expect([kept(false), kept(true)]).toEqual([1, 0]);
 });

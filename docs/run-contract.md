@@ -59,6 +59,42 @@ check `state` in `run.json` instead of comparing the two.
 
 Any other code, or a signal, means the same as 1. A tool that was killed leaves `state` at `running`.
 
+## While it runs, and when it stops early
+
+`npm run run:read -- <out> --json` prints one object: `run` and `photos` as they are in the two files, and what became of the run:
+
+| `state` | Meaning |
+| --- | --- |
+| `running` | The process in `process` is working on the folder |
+| `finished` | Every photo has its answer |
+| `stopped-by-you` | Ctrl+C, or a SIGTERM, ended it |
+| `died` | Its process is gone and said nothing |
+| `did-not-finish` | It ended on an error, which is in `problem` |
+
+`goOn` says what to run to get the rest. It is null while the run works and when it finished, or when it is not known.
+
+Each of the `total` photos is counted once: in `done`, answered by this run, those it checked and kept included; in `doneEarlier`,
+finished by an earlier run and not checked by this one yet, so it may keep them or make them again; or in `left`. A count can be a
+second old, and is null when it is not known. `catalogue:release`, `catalogue:prepare` and other commands that do not write `run-v1`
+take the folder too: while one works, `state` is `running` and every count is null. `run` is null when the folder has no record, for
+such a command and while a first run is still getting ready.
+
+Add `--wait` to be answered when no run is working in the folder any more, and `--timeout SECONDS` to wait no longer than that:
+the exit code is then 124. Start the batch command first. Do not tell a live run from a dead one by `state` in `run.json`: it is
+`running` for both.
+
+The first Ctrl+C or SIGTERM starts no more photos, finishes and writes down those in hand, which can take a minute, and gives the
+folder back. Only with a `--sam` model of `marketplace:batch` are the photos in hand left for the next run, because Ctrl+C ends that
+model too. A second one ends the command at once. Either way it ends by that signal and not with a code, so that a shell loop over
+folders ends too, also when the last photo was already in hand and the run is `finished`.
+
+Running the same command again makes only the photos that are left. A command with `--fresh` is different: it makes every photo again
+each time. The message after the stop, and `goOn`, say when to leave the option out. `method run` starts its folder over, so once
+the first photo is made it goes on without the option. The other commands replace one photo after another: while the folder still
+holds earlier photos, only the same command makes them all again.
+
+A run keeps `<out>/run-v1/now.json` while it works. It is for `run:read` only and can change at any time.
+
 ## `run.json`
 
 | Field | Meaning |
