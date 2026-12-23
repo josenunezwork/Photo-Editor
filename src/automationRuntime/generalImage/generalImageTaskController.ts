@@ -881,7 +881,9 @@ export function createGeneralImageTaskController(
     const finishLocalUnchecked = () => {
       if (localCandidate) finishMeasuredDraft(localCandidate, localCurrent);
     };
-    if (localCandidate && (!input?.sharePreviews || input.maxModelCostMicros === 0)) {
+    // A connected engine would only accept a frame measured here, so one that missed its margins ends here, saying so.
+    const missed = geometry?.kind === 'frame' && geometry.marginsMissed !== undefined;
+    if (localCandidate && (missed || !input?.sharePreviews || input.maxModelCostMicros === 0)) {
       finishLocalUnchecked();
       return;
     }
