@@ -249,7 +249,7 @@ export function useAutomationRuntime(): AutomationRuntime {
     },
     editor: {
       addTextLayer: (request, authority) => addTextLayer(request, documentMutationOptions(authority)),
-      applyLayerStylePreset: (presetId, authority) => applyLayerStylePreset(presetId, documentMutationOptions(authority)),
+      applyLayerStylePreset: (presetId, authority, scale) => applyLayerStylePreset(presetId, documentMutationOptions(authority), scale),
       applyLookPreset: (presetId, authority) => applyLookPreset(presetId, documentMutationOptions(authority)),
       applyCapturedLookPreset: (preset, authority) => applyCapturedLookPreset(preset, documentMutationOptions(authority)),
       applyTextStylePreset: (presetId, authority) => applyTextStylePreset(presetId, documentMutationOptions(authority)),

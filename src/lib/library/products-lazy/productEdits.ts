@@ -6,7 +6,7 @@
 import { isRecord } from '@/lib/guards';
 import type { ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
 import type { LibraryDocumentRef, LibraryProductDetails, LibraryProductShot, LibraryProject } from '@/lib/library/types';
-import { MAX_PRODUCTS, PRODUCT_LIMITS, cleanProductText, familyIdOf, pinnedFamilyId, readProductSheet, storedProductSheet, type ProductRow } from './productSheet';
+import { MAX_PRODUCTS, PRODUCT_LIMITS, cleanProductText, familyIdOf, pinnedFamilyId, readProductSheet, storedProductSheet, type ProductRow } from '@/lib/library/productSheet';
 
 type PhotoField = 'title' | 'product' | 'productFamily' | 'shot';
 const PHOTO_FIELDS: readonly PhotoField[] = ['title', 'product', 'productFamily', 'shot'];

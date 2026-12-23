@@ -417,6 +417,20 @@ describe('AutomationJobCoordinator', () => {
     expect((await database.load(orphan.id)).job).toMatchObject({ status: 'interrupted', lease: null });
   });
 
+  it('holds the editor lock for the whole of a run that drives the editor', async () => {
+    const database = new AutomationJobsDatabase({ databaseName: `coord-editor-lock-${Math.random()}`, indexedDb: new IDBFactory() });
+    await submit(database, project('editor-lock-project'));
+    let holding = false;
+    const seen: boolean[] = [];
+    const coordinator = new AutomationJobCoordinator({ database, ownerId: 'tab', getProject: async () => project('editor-lock-project'), getRuntime: () => runtime([]),
+      editorGate: { runExclusive: async (work) => { holding = true; try { return await work(); } finally { holding = false; } } },
+      runProjectBatch: async (_recipe, documents) => { seen.push(holding); return completedTarget(documents); } });
+    await expect(coordinator.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).resolves.toMatchObject({ status: 'ran' });
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen).not.toContain(false);
+    expect(holding).toBe(false);
+  });
+
   it('degrades a corrupt stale cancellation receipt without wedging unrelated queued project work', async () => {
     let clock = 0;
     const factory = new IDBFactory();

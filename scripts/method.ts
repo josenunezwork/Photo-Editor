@@ -49,7 +49,11 @@ const usage = [
   '  --keep-captions        Keep recurring margin captions held during method run.',
   '  --json                 Write one summary JSON object to stdout. Progress goes to stderr.',
   '  --dry-run              List inputs and validate settings without decoding photos or writing files. Prints JSON.',
-  '  --resume               Verify journaled sources and outputs, then continue unfinished photos.',
+  '                         Running the same command again continues the run: finished photos whose original, settings and',
+  '                         outputs are unchanged are kept. A photo whose worker process dies is tried once more.',
+  '  --resume               Continue although the look or a setting changed. Every photo is made again with the new settings.',
+  '  --fresh                Make every photo again. A file that comes out different replaces the old one, which is kept in',
+  '                         .replaced-outputs inside --out.',
   '  [--allow-smaller]      After an enlargement-only hold, try a smaller frame or keep the product at native scale.',
   '  --sources PATH,PATH|@FILE.json  Run only these exact paths relative to --in. JSON lists are limited to 1 MB.',
   '  --witness-sources PATH,PATH|@FILE.json  Learn set marks and captions from these paths (including every --sources path).',
@@ -69,9 +73,9 @@ const usage = [
   '                         --yes writes engine-queue.json. These options send nothing.',
   '  -h, --help             Show this help.',
   '',
-  'Dry run requires a fresh output path and cannot be combined with resume, proof-sheet output or escalation.',
+  'Dry run requires a fresh output path and cannot be combined with resume, fresh, proof-sheet output or escalation.',
   'The run writes PNGs, editable .gimpshop files, rows.ndjson, receipt.json and exceptions.json.',
-  'Use --resume with the same inputs and settings. Delivered photos stay write-once.',
+  'Each photo gets a verdict (pass, look or held) and a reason in receipt.json and in the summary.',
   'Without --json, stdout streams JSON lines for photo progress and totals.',
   'Exit 0 for all written or planned, 2 for photos that need a check, and 1 for invalid or fatal runs.',
   'Package takes a JSON object from exact receipt source paths to unique SKUs. It includes written PNGs only.',
@@ -182,6 +186,8 @@ function photoSummary(row: MethodRunRow) {
     ...(row.fallback ? { fallback: row.fallback, outputWidth: row.outputWidth, outputHeight: row.outputHeight } : {}),
     ...(row.outputFill !== undefined ? { outputFill: row.outputFill } : {}),
     ...(row.keptOwnSize ? { keptOwnSize: row.keptOwnSize } : {}),
+    verdict: row.verdict,
+    verdictReason: row.reason ?? null,
   };
 }
 
@@ -315,7 +321,7 @@ async function main() {
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--baseline',
     '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources', '--witness-sources',
-  ], ['--resume', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes', '--layer-program', '--keep-captions', '--catalogue-release']);
+  ], ['--resume', '--fresh', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes', '--layer-program', '--keep-captions', '--catalogue-release']);
   if (flags.has('--catalogue-release') && flags.has('--layer-program')) {
     throw usageError('--catalogue-release cannot be combined with --layer-program.');
   }
@@ -326,15 +332,16 @@ async function main() {
   const out = requiredFlag(flags, '--out');
   const methodPath = requiredFlag(flags, '--method');
   const dryRun = flags.has('--dry-run');
-  if (dryRun && (flags.has('--resume') || flags.has('--proof-sheet') || flags.has('--escalate'))) {
-    throw usageError('--dry-run cannot be combined with --resume, --proof-sheet or --escalate.');
+  if (dryRun && (flags.has('--resume') || flags.has('--fresh') || flags.has('--proof-sheet') || flags.has('--escalate'))) {
+    throw usageError('--dry-run cannot be combined with --resume, --fresh, --proof-sheet or --escalate.');
   }
+  if (flags.has('--resume') && flags.has('--fresh')) throw usageError('Use --resume or --fresh, not both.');
   const method = await readPortableMethod(methodPath);
   rejectUnrunnableMethodSchema(method);
   if (typeof method === 'object' && method !== null && 'schema' in method && method.schema === 'project-role-method-v1') {
     if (!flags.has('--layer-program')) throw usageError('A role method needs --layer-program.');
     if (flags.has('--jobs') && flags.get('--jobs') !== '1') throw usageError('A role method runs with --jobs 1 only.');
-    const unsupported = ['--parameters', '--mattes', '--subject-map', '--brand-marks', '--save-brand-marks', '--allow-smaller', '--baseline',
+    const unsupported = ['--fresh', '--parameters', '--mattes', '--subject-map', '--brand-marks', '--save-brand-marks', '--allow-smaller', '--baseline',
       '--yes', '--image-cost-micros', '--keep-captions'].filter(flag => flags.has(flag));
     if (unsupported.length) throw usageError(`A role method cannot be combined with ${unsupported.join(', ')}.`);
     const { readProjectRoleMethod } = await import('@/lib/automation/generalImage/projectMethodSynthesis');
@@ -355,7 +362,7 @@ async function main() {
   const brandMarks = flags.get('--brand-marks');
 
   const options: MethodRunOptions = {
-    method, input, out, parameters, resume: flags.has('--resume'), allowSmaller: flags.has('--allow-smaller'),
+    method, input, out, parameters, allowSmaller: flags.has('--allow-smaller'),
     keepCaptions: flags.has('--keep-captions'),
     catalogueRelease: flags.has('--catalogue-release'),
     ...(flags.has('--sources') ? { sources: await readSources(requiredFlag(flags, '--sources')) } : {}),
@@ -368,7 +375,7 @@ async function main() {
     ...(flags.has('--save-brand-marks') ? { saveBrandMarks: flags.get('--save-brand-marks')! } : {}),
   };
   if (flags.has('--layer-program')) {
-    if (['--resume', '--allow-smaller', '--subject-map', '--jobs', '--proof-sheet', '--escalate', '--baseline', '--save-brand-marks', '--keep-captions'].some(flag => flags.has(flag))) {
+    if (['--resume', '--fresh', '--allow-smaller', '--subject-map', '--jobs', '--proof-sheet', '--escalate', '--baseline', '--save-brand-marks', '--keep-captions'].some(flag => flags.has(flag))) {
       throw usageError('--layer-program writes its own set summary to a new folder and cannot use those options.');
     }
     const { runRoleProgramMethodFiles } = await import('./catalogue/methodRun');
@@ -383,8 +390,8 @@ async function main() {
     }
     return;
   }
-  const { planMethodFiles, runMethodFiles } = await import('./catalogue/methodRun');
   if (dryRun) {
+    const { planMethodFiles } = await import('./catalogue/methodRun');
     const plan = await planMethodFiles(options);
     console.log(JSON.stringify({ type: 'dry-run', ...plan, providerRequests: 0, providerSpend: 0 }));
     process.exitCode = plan.needsCheck ? 2 : 0;
@@ -393,7 +400,8 @@ async function main() {
 
   const json = flags.has('--json');
   let resumed = 0;
-  const receipt = await runMethodFiles({
+  const { continueMethodRun } = await import('./catalogue/methodContinue');
+  const { receipt, tally } = await continueMethodRun({
     ...options,
     onProgress: progress => {
       if (progress.skipped) resumed++;
@@ -406,10 +414,12 @@ async function main() {
       const reason = photo.reason === null ? '' : ` (${JSON.stringify(photo.reason)})`;
       console.error(`[${progress.completed}/${progress.count}] ${status} ${JSON.stringify(photo.source)}${reason}`);
     },
-  });
+  }, { resume: flags.has('--resume'), fresh: flags.has('--fresh') });
+  const verdicts = { pass: 0, look: 0, held: 0 };
+  for (const { verdict } of receipt.rows) if (verdict) verdicts[verdict]++;
   const totals = { methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written,
     needsCheck: receipt.needsCheck, keptOwnSize: receipt.keptOwnSize, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0,
-    ...(receipt.holdGroups ? { holdGroups: receipt.holdGroups } : {}) };
+    ...(receipt.holdGroups ? { holdGroups: receipt.holdGroups } : {}), verdicts, thisRun: tally };
   if (json) console.error(`Kept at own size: ${receipt.keptOwnSize}`);
   else console.log(JSON.stringify(totals));
 

@@ -6,6 +6,8 @@ export type NotificationLifetime = 'inline-text-draft' | 'inline-text-locked-dra
 export interface NotificationAction {
   label: string;
   run: () => void;
+  /** One more way out of the same problem, drawn after the first. */
+  readonly second?: { readonly label: string; readonly run: () => void };
 }
 
 export interface NotificationDetail {
@@ -26,6 +28,11 @@ export interface NotificationPolicy {
   readonly subject: NotificationSubject;
   readonly ending: NotificationEnding;
   readonly replaceKey?: string;
+  /**
+   * Of two live notices with one replaceKey, this one keeps its words and actions whichever came first. The card stands
+   * as long as either of them does.
+   */
+  readonly leads?: true;
   /** Listed in the panel and read aloud, with no card: the screen already shows the result. */
   readonly quiet?: true;
   readonly undoCommand?: WeakRef<Command>;
@@ -72,6 +79,18 @@ export function conditionNotificationPolicy(documentId: string | null, key: stri
   };
 }
 
+const STORAGE_FULL_REPLACE_KEY = 'storage-full';
+
+/** Crash recovery refused for want of room: it stands until this photo is protected again. */
+export function recoveryStorageFullPolicy(documentId: string): NotificationPolicy {
+  return { ...conditionNotificationPolicy(documentId, 'autosave-protection'), replaceKey: STORAGE_FULL_REPLACE_KEY };
+}
+
+/** A save refused for want of room. It takes the recovery notice's place, so a full device is one notice. */
+export function saveStorageFullPolicy(documentId: string): NotificationPolicy {
+  return { ...operationNotificationPolicy(documentId, 'error'), replaceKey: STORAGE_FULL_REPLACE_KEY, leads: true };
+}
+
 export interface EditorNotification extends NotificationPolicy {
   count?: number;
   action?: NotificationAction;
@@ -101,7 +120,12 @@ export function appendActiveNotification(
     const subject = JSON.stringify(notification.subject);
     const index = current.findIndex((item) => item.replaceKey === notification.replaceKey
       && JSON.stringify(item.subject) === subject);
-    return index === -1 ? [...current, notification] : current.map((item, position) => position === index ? notification : item);
+    if (index === -1) return [...current, notification];
+    const shown = current[index]!;
+    const lead = shown.leads && !notification.leads ? shown : notification;
+    const standing = lead.leads ? [shown, notification].find((item) => item.ending.kind === 'condition') : undefined;
+    const next = standing ? { ...lead, ending: standing.ending } : lead;
+    return current.map((item, position) => position === index ? next : item);
   }
   const previous = current.find((item) => !item.replaceKey && item.tone === notification.tone
     && item.message === notification.message

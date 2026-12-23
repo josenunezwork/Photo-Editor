@@ -1,7 +1,7 @@
 import { memo, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react';
 import { ChevronRight, X } from 'lucide-react';
 import type { LibraryDocumentRef, LibraryProductShot } from '@/lib/library/types';
-import { PRODUCT_LIMITS, photoShotId, type ProductRow } from '@/lib/library/products-lazy/productSheet';
+import { PRODUCT_LIMITS, photoShotId, type ProductRow } from '@/lib/library/productSheet';
 import type { ProductFields } from '@/lib/library/products-lazy/productEdits';
 import type { ProductCoverage } from '@/lib/library/products-lazy/productShots';
 import { Select, Tooltip } from '@/ui/primitives';
