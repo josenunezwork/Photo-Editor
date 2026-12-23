@@ -7,7 +7,7 @@ import { ENGINE_FAILURE_COPY as COPY, engineProblemFixTime, engineProblemWaitLab
  * path can reach the sentence.
  */
 export const ENGINE_FAILURE_KINDS = Object.freeze([
-  'offline', 'interrupted', 'signed-out', 'missing', 'key', 'sandbox', 'page-address', 'usage-limit', 'refused', 'recovering', 'timed-out', 'paused',
+  'offline', 'interrupted', 'signed-out', 'missing', 'updated', 'not-accepted', 'key', 'sandbox', 'page-address', 'usage-limit', 'refused', 'recovering', 'timed-out', 'paused',
 ] as const);
 export type EngineFailureKind = typeof ENGINE_FAILURE_KINDS[number];
 
@@ -72,6 +72,8 @@ export function engineFailureView(failure: EngineFailure, options: EngineFailure
     case 'interrupted': return view(COPY.interrupted, action('try-again'), door);
     case 'signed-out': return fix(COPY.signedOut);
     case 'missing': return fix(COPY.missing);
+    case 'updated': return fix(COPY.updated);
+    case 'not-accepted': return fix(COPY.notAccepted);
     case 'key': return fix(COPY.key);
     case 'sandbox': return fix(COPY.sandbox);
     case 'page-address': return fix(COPY.pageAddress);
@@ -96,6 +98,8 @@ export function engineFailureFromProblem(problem: GeneralImageEngineProblem): En
   switch (problem.kind) {
     case 'cli-signed-out': return { kind: 'signed-out' };
     case 'cli-missing': return { kind: 'missing' };
+    case 'cli-updated': return { kind: 'updated' };
+    case 'cli-not-accepted': return { kind: 'not-accepted' };
     case 'key-missing':
     case 'key-refused': return { kind: 'key' };
     case 'sandbox-down': return { kind: 'sandbox' };

@@ -18,13 +18,27 @@ const MAX_STDERR = 65_536;
 const MAX_ARGUMENT_BYTES = 262_144;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 function active(signal: AbortSignal, deadline: number): void { if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.'); }
-function identity(value: Awaited<ReturnType<typeof stat>>): string { if (value === undefined) throw new Error('The planner executable identity is unavailable.'); return [value.dev, value.ino, value.size, value.mtimeMs, value.ctimeMs, value.mode].join(':'); }
-export interface VerifiedClaudeExecutable { readonly path: string; readonly requestedPath: string; readonly identity: string }
+export function executableIdentity(value: Awaited<ReturnType<typeof stat>>): string { if (value === undefined) throw new Error('The planner executable identity is unavailable.'); return [value.dev, value.ino, value.size, value.mtimeMs, value.ctimeMs, value.mode].join(':'); }
+export interface VerifiedClaudeExecutable {
+  readonly path: string;
+  readonly requestedPath: string;
+  readonly identity: string;
+  /** The approved build these bytes were verified as (size, sha256, version line); set only by a check that proved all three. */
+  readonly build?: string;
+}
 /** A build other than the approved one. The message carries what was found and how to approve it at launch, so a routine CLI update is not a silent "provider unavailable". */
 export class PlannerExecutableProfileError extends Error {
   constructor(what: string, readonly target: string, readonly observedBytes: number, readonly observedSha256: string | null, extra = '') {
     super(`${what} Found ${observedBytes} bytes at ${target}${observedSha256 ? `, sha256 ${observedSha256}` : ` (hash it with: shasum -a 256 '${target}')`}.${extra} To approve this build for one worker run, pass --planner-executable-profile <bytes>:<sha256>${extra ? ':<version line>' : ''}.`);
     this.name = 'PlannerExecutableProfileError';
+  }
+}
+
+/** The verified file is no longer the one at its path (updated, reinstalled or removed); nothing was sent. Only a full verification may accept it again. */
+export class PlannerExecutableChangedError extends Error {
+  constructor() {
+    super('The planner executable changed before dispatch.');
+    this.name = 'PlannerExecutableChangedError';
   }
 }
 
@@ -50,14 +64,17 @@ export async function verifyClaudeExecutable(path: string, signal: AbortSignal, 
       digest.update(buffer.subarray(0, next.bytesRead));
     }
     const after = await file.stat(), observed = digest.digest('hex');
-    if (bytes !== profile.bytes || identity(before) !== identity(after)) throw new Error('The planner executable differs from its approved profile.');
+    if (bytes !== profile.bytes || executableIdentity(before) !== executableIdentity(after)) throw new Error('The planner executable differs from its approved profile.');
     if (observed !== profile.sha256) throw new PlannerExecutableProfileError('The planner executable differs from its approved profile.', target, bytes, observed);
-    return Object.freeze({ path: target, requestedPath: path, identity: identity(after) });
+    return Object.freeze({ path: target, requestedPath: path, identity: executableIdentity(after) });
   } finally { await file.close(); }
 }
 export async function recheckClaudeExecutable(value: VerifiedClaudeExecutable, signal: AbortSignal, deadline: number): Promise<void> {
   active(signal, deadline);
-  if (await realpath(value.requestedPath) !== value.path || identity(await stat(value.path)) !== value.identity) throw new Error('The planner executable changed before dispatch.');
+  let same = false;
+  try { same = await realpath(value.requestedPath) === value.path && executableIdentity(await stat(value.path)) === value.identity; }
+  catch (error) { if (!isRecord(error) || error.code !== 'ENOENT') throw error; }
+  if (!same) throw new PlannerExecutableChangedError();
   active(signal, deadline);
 }
 function groupAbsent(pid: number): boolean { try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; } }

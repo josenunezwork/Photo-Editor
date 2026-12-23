@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { openCollectionJournal } from './generalImageWorker/collectionJournal';
 
 import { GeneralImageDockerRunner } from './generalImageWorker/dockerRunner';
-import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './generalImageWorker/launcherBackend';
+import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImageLauncherRestart } from './generalImageWorker/launcherBackend';
 import { generalImageLauncherCredentials, resolveGeneralImageLauncherCredentialSource } from './generalImageWorker/launcherCredentials';
 import { geminiPlannerPriceReviewNotice } from './generalImageWorker/geminiProviderRouting';
 import { logImageWorkerPhases } from './generalImageWorker/phaseTiming';
@@ -113,7 +113,7 @@ const taskTimeoutMs = rawTaskTimeoutSec === null ? undefined : (() => {
 const imageProviderTimeoutMs = backendConfiguration.plannerTurnTimeoutSec !== undefined && backendConfiguration.plannerTurnTimeoutSec * 1000 > 300_000
   ? backendConfiguration.plannerTurnTimeoutSec * 1000
   : undefined;
-const service = createGeneralImageWorkerService({ backend, runner, sam31, ...(lamaNative ? { lamaNative } : {}), port, origin, workerId, collectionJournal, methodAuthor, capabilityAuthor, computePool, maxActiveTasks,
+const service = createGeneralImageWorkerService({ backend, runner, sam31, ...(lamaNative ? { lamaNative } : {}), port, origin, workerId, collectionJournal, methodAuthor, capabilityAuthor, computePool, maxActiveTasks, restart: generalImageLauncherRestart(process.argv),
   ...(taskTimeoutMs === undefined ? {} : { taskTimeoutMs }),
   ...(imageProviderTimeoutMs === undefined ? {} : { imageProviderTimeoutMs }),
   methodAuthoringDirectory: join(stateDirectory, 'method-authoring'),
@@ -137,6 +137,8 @@ catch {
 workerStartup.dockerReadiness = runner.available();
 // Harnesses (engine-eval run.ts, interleavedAbArms.ts) pair on this line under their own timeouts, so it is not delayed.
 process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
+// Not awaited: starts a command-line planner now so the first request need not wait for it. Sends no prompt, photo or text.
+void backend.warmup?.();
 let stopping = false;
 const stop = () => {
   if (stopping) return;
