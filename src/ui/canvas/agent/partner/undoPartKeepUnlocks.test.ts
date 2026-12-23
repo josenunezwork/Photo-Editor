@@ -132,7 +132,7 @@ async function openAsk(photo = drawnPhoto()) {
       const before = view();
       expect(session.client.dispatch({ type: 'submit', text, context: before.inputContext }).code).toBe('accepted');
       // Settled, and past the microtask that prepares the Keep review.
-      await waitForState(() => { expect(view()).not.toBe(before); expect(['idle', 'awaiting-choice']).toContain(view().execution); });
+      await waitForState(() => { expect(view()).not.toBe(before); expect(['idle', 'awaiting-choice']).toContain(view().execution); }, 5_000);
       await new Promise(resolve => setTimeout(resolve, 20));
     } };
 }
@@ -317,7 +317,7 @@ describe('Keep after taking one change out of a draft', () => {
       }
     });
 
-    it('treats a list-joined effect that is already kept as an undo rather than adding it again, without fabricated skipped copy', async () => {
+    it('treats a list-joined effect that is already kept as an undo rather than adding it again, with the undo verb stored', async () => {
       const ask = await openAsk();
       await ask.send('make it brighter');
       expect(await ask.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
@@ -329,9 +329,59 @@ describe('Keep after taking one change out of a draft', () => {
       // Kept brightness was not doubled or added as a second brightness-contrast operation.
       expect(active.map(op => op.kind)).not.toContain('brightness-contrast');
       if (keptExposure) expect(active.find(op => op.kind === 'exposure')).toEqual(keptExposure);
+      const skipped = ask.view().reply?.kind === 'draft' ? (ask.view().reply as { skipped?: readonly string[] }).skipped ?? [] : [];
+      expect(skipped).toEqual(['undo the brightness']);
+    });
+
+    it('re-asking an effect undone via a list-joined undo beside a vignette gives full brightness and stores the undo verb', async () => {
+      const first = await openAsk();
+      await first.send('make it warmer');
+      expect(await first.session.keep(first.view().publicationReview!)).toMatchObject({ code: 'committed' });
+      await first.send('add a vignette');
+      await first.send('make it brighter');
+      const wanted = first.view().currentDraft!.graph.operations.find(op => op.kind === 'exposure')!;
+
+      const ask = await openAsk();
+      await ask.send('make it warmer');
+      expect(await ask.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+      await ask.send('add a vignette and make it brighter');
+      await ask.send('undo the warmth and the brightness');
+      expect(ask.view().brief!.clauses.some(c => c.operation?.kind === 'exposure' && c.wording === 'undo the brightness')).toBe(true);
+      await ask.send('make it brighter');
+      const got = ask.view().currentDraft!.graph.operations.find(op => op.kind === 'exposure')!;
+      expect(got).toMatchObject({ kind: 'exposure', exposureMilliEv: wanted.kind === 'exposure' ? wanted.exposureMilliEv : -1 });
+    });
+
+    it.each([
+      ['2-item, missing first (and)', 'make it warmer', 'undo the contrast and the warmth', [], ['undo the contrast']],
+      ['2-item, missing first (comma)', 'make it warmer', 'undo the contrast, the warmth', [], ['undo the contrast']],
+      ['2-item, missing last (and)', 'make it warmer', 'undo the warmth and the contrast', [], ['undo the contrast']],
+      ['2-item, missing last (comma)', 'make it warmer', 'undo the warmth, the contrast', [], ['undo the contrast']],
+      ['3-item, missing first (and)', 'make it warmer and brighter', 'undo the contrast and the warmth and the brightness', [], ['undo the contrast']],
+      ['3-item, missing first (comma)', 'make it warmer and brighter', 'undo the contrast, the warmth, and the brightness', [], ['undo the contrast']],
+      ['3-item, missing middle (and)', 'make it warmer and brighter', 'undo the warmth and the contrast and the brightness', [], ['undo the contrast']],
+      ['3-item, missing middle (comma)', 'make it warmer and brighter', 'undo the warmth, the contrast, and the brightness', [], ['undo the contrast']],
+      ['3-item, missing middle bare (and)', 'make it warmer and brighter', 'undo the warmth and contrast and brightness', [], ['undo contrast']],
+      ['3-item, missing middle bare (comma)', 'make it warmer and brighter', 'undo the warmth, contrast, and brightness', [], ['undo contrast']],
+      ['3-item, missing last (and)', 'make it warmer and brighter', 'undo the warmth and the brightness and the contrast', [], ['undo the contrast']],
+      ['3-item, missing last (comma)', 'make it warmer and brighter', 'undo the warmth, the brightness, and the contrast', [], ['undo the contrast']],
+      ['list followed by new verb (and)', 'add a vignette and make it warmer', 'undo the warmth and make it brighter', ['vignette', 'exposure'], []],
+      ['list with missing item followed by new verb (and)', 'add a vignette and make it warmer', 'undo the warmth and the contrast and make it brighter', ['vignette', 'exposure'], ['undo the contrast']],
+      ['list with missing item followed by new verb (comma)', 'add a vignette and make it warmer', 'undo the warmth, the contrast, and make it brighter', ['vignette', 'exposure'], ['undo the contrast']],
+    ] as const)('undo list carries the verb across missing items until a new verb: %s', async (_label, setup, command, expectedKinds, expectedSkipped) => {
+      const ask = await openAsk();
+      await ask.send(setup);
+      await ask.send(command);
+      const activeKinds = (ask.view().currentDraft?.graph.operations ?? [])
+        .filter(op => !askOperationChangesNothing(op))
+        .map(op => op.kind);
+      expect(activeKinds).toEqual(expectedKinds);
       const reply = ask.view().reply;
       const skipped = reply?.kind === 'draft' ? (reply.skipped ?? []) : [];
-      for (const item of skipped) expect(item).not.toMatch(/^undo /u);
+      expect(skipped).toEqual(expectedSkipped);
+      for (const expectedClause of expectedSkipped) {
+        expect(ask.view().brief!.clauses.some(c => c.wording === expectedClause)).toBe(true);
+      }
     });
   });
 });

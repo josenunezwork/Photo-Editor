@@ -691,13 +691,13 @@ const NAMED_CHANGE_RE = /^(undo|revert|reverse|cancel|remove|drop|lose|take off|
 /** Names of an effect rather than of something in the photo: "remove the shadow", "the glare" or "the yellow" stay removals. */
 const EFFECT_NAMES: ReadonlySet<string> = new Set('warmth|coolness|brightness|darkness|contrast|saturation|vibrance|clarity|sharpness|sharpening|grain|film grain|vignette|sepia|glow|blur'.split('|'));
 const UNDO_VERB_RE = /^(?:undo|revert|reverse|cancel|remove|drop|lose|take off|get rid of)\b/u;
-const BARE_EFFECT_RE = /^((?:the|that|my|this) )?([a-z]+(?: [a-z]+)?)(?: (?:look|edit|change|effect|filter|adjustment|grade))?$/u;
+const BARE_EFFECT_RE = /^((?:the|that|my|this) )?([a-z]+(?: [a-z]+)?)( (?:look|edit|change|effect|filter|adjustment|grade))?$/u;
 const LIST_JOIN_RE = /^(?:\s*,\s*(?:and\s+)?|\s+and\s+)$/iu;
 const CHANGE_NAMES: Readonly<Record<string, string>> = Object.freeze({ coolness: 'cool', darkness: 'dark', brightening: 'bright', darkening: 'dark',
   sharpening: 'sharpen', blurring: 'blur', whitening: 'whiten' });
 
 /** Bare effect name joined to an undo list ("the brightness", "vignette"); refuses leading/trailing qualifiers ("add", "try", "instead"). */
-function bareUndoEffect(wording: string): string | null {
+function bareUndoEffect(wording: string): Readonly<{ text: string; definite: boolean }> | null {
   const cleaned = wording.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ')
     .replace(/^[\s,.!?;:]+|[\s,.!?;:]+$/gu, '')
     .replace(/(?:[\s,]+(?:please|thanks|thank you|thx|too|as well))+$/u, '')
@@ -706,7 +706,7 @@ function bareUndoEffect(wording: string): string | null {
   if (!match || !EFFECT_NAMES.has(match[2]!)) return null;
   // "Blur" with no article is as likely a request to blur.
   if (!match[1] && match[2] === 'blur') return null;
-  return cleaned;
+  return { text: cleaned, definite: Boolean(match[1] || match[3]) };
 }
 
 /** Whether `named` is currently kept on the photo (even if not changed in the unkept draft). */
@@ -2188,7 +2188,10 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   // A neutral zeroed operation left by a named undo is off the photo, so photo-aware limits still apply when asked again.
   const activeOperation = (kind: OperationKind): boolean => {
     const existing = findOperation(request.program, kind, targetScope);
-    return existing !== undefined && !isNeutralOperationValue(existing);
+    if (!existing) return false;
+    return !(isNeutralOperationValue(existing) && request.brief.clauses.some(clause =>
+      clause.operation?.kind === kind && sameScope(clause.scope, targetScope)
+      && isNeutralOperationValue(clause.operation) && readNamedChange(clause.wording) !== null));
   };
   if (request.attempt.origin === 'local' && targetScope.kind === 'whole-photo' && request.photoStatistics
     && steps.every(([kind]) => !activeOperation(kind))) {
@@ -2440,24 +2443,41 @@ function combineClauses(words: readonly string[], request: ProgramInput, allowOv
       }
     }
   }
-  // A bare effect joined to a named undo as a list ("undo the warmth and the brightness") is undone too only if it is
-  // in the draft or kept now. Keep the person's own wording so nothing fabricated is ever quoted back.
+  // Every item in an undo list ("undo the warmth and the brightness") carries the undo verb until a new verb appears
+  // or the list ends, and stores that undo wording on its clause. An unarticled bare name absent from the draft and
+  // kept layers with no later undo item ("undo the warmth and sepia") stays a new request so it still adds.
   const listJoined = request.attempt.origin === 'local' ? listJoinedClauses(words, rawText) : [];
+  const listContinuesUndo = (from: number, verb: string): boolean => {
+    for (let j = from + 1; j < words.length; j += 1) {
+      if (!listJoined[j]) return false;
+      const nextBare = bareUndoEffect(words[j]!);
+      if (!nextBare) return false;
+      if (nextBare.definite) return true;
+      const nextCandidate = `${verb} ${nextBare.text}`;
+      if (namedChangeRemoval(nextCandidate, request)) return true;
+      const nextNamed = readNamedChange(nextCandidate);
+      if (nextNamed && effectPresentAsKept(nextNamed, request)) return true;
+    }
+    return false;
+  };
   let undoVerb = null as string | null;
   const parsed: WordedItem[] = [];
   for (let i = 0; i < words.length; i += 1) {
     const wording = words[i]!;
     const bare = request.attempt.origin === 'local' && undoVerb && listJoined[i] ? bareUndoEffect(wording) : null;
     let items: readonly ParsedItem[] | null = null;
+    let clauseWording = wording;
     if (bare && undoVerb) {
-      const candidate = `${undoVerb} ${bare}`;
+      const candidate = `${undoVerb} ${bare.text}`;
       const undone = namedChangeRemoval(candidate, request);
       if (undone) {
         items = undone;
+        clauseWording = candidate;
       } else {
         const named = readNamedChange(candidate);
-        if (named && effectPresentAsKept(named, request)) {
+        if (bare.definite || (named && effectPresentAsKept(named, request)) || listContinuesUndo(i, undoVerb)) {
           items = parseClause(candidate, request, singleClause, siblingAddsGrain);
+          clauseWording = candidate;
         }
       }
     }
@@ -2469,7 +2489,7 @@ function combineClauses(words: readonly string[], request: ProgramInput, allowOv
     }
     // Keep a recipe's own native order inside its step, even when several steps are requested.
     for (const item of [...items].sort((a, b) => order.indexOf(a.operation?.kind ?? '') - order.indexOf(b.operation?.kind ?? ''))) {
-      parsed.push({ wording, ...item });
+      parsed.push({ wording: clauseWording, ...item });
     }
   }
   if (!allowOverBudget && parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return parsed;
