@@ -13,9 +13,12 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageCanvasPort, type GeneralImagePublication, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { initialGeneralImageTaskView } from '@/automationRuntime/generalImage/generalImageTaskView';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { preloadEngineDoorBody } from './engineDoorSeat';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { GENERAL_IMAGE_FAILURE_CARD_COPY } from './generalImageFailureCardCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_KEEP_PROBLEM_COPY as KEEP_COPY, generalImageKeepProblem } from './generalImageKeepProblem';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
@@ -342,4 +345,35 @@ it('a press the panel refuses itself stays unconfirmed after an unconfirmed Keep
     expect(said()).toEqual([KEEP_COPY.uncertain]);
   }
   expect(task.controller.keep).toHaveBeenCalledTimes(1);
+});
+
+describe.each([['no Keep before', false], ['an unconfirmed Keep before', true]] as const)('a press the panel refuses, with %s', (_name, before) => {
+  const expected = before ? KEEP_COPY.uncertain : KEEP_COPY.invalid;
+
+  it('typed "keep it" on an enlarge result that cannot be kept', async () => {
+    const enlarged: GeneralImageCandidate = { ...candidate, upscale: true };
+    const task = await openResult(async () => ({ status: 'uncertain' }));
+    act(() => task.set({ candidates: [enlarged] }));
+    if (before) await task.press();
+    act(() => task.set({ candidates: [{ ...enlarged, hardChecks: 'failed' }] }));
+    for (let press = 0; press < 2; press += 1) {
+      const input = screen.getByRole('textbox');
+      fireEvent.change(input, { target: { value: 'keep it' } });
+      fireEvent.submit(input.closest('form')!);
+      expect(said()).toEqual([expected]);
+    }
+  });
+
+  it('Keep and Finish on a result that is no longer a partial one', async () => {
+    useEditorStore.setState({ document: createBlankDocument(1, 1, 'Photo') });
+    try {
+      const task = await openResult(async () => ({ status: 'uncertain' }));
+      act(() => task.set({ phase: 'partial' }));
+      if (before) await task.press();
+      task.set({ phase: 'ready' }, true);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_FAILURE_CARD_COPY.keepAndHeal })); });
+      expect(said()).toEqual([expected]);
+      expect(task.controller.keep).toHaveBeenCalledTimes(before ? 1 : 0);
+    } finally { useEditorStore.setState({ document: null }); }
+  });
 });
