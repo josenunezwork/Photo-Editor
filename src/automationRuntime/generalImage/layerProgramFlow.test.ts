@@ -525,8 +525,8 @@ describe('runLayerProgramFlow', () => {
     const arrived: Awaited<ReturnType<typeof executeLayerProgram>>[] = [];
     await runLayerProgramFlow({
       programId: 'rim-competition', sourceSha256: 'a'.repeat(64), workingSource: source, goal: 'Remove the sticker.',
-      scene: { ...baseScene, working: source, native: source, inpaintLamaAvailable: false },
-      atlas: { ...atlas, getMarkCore: (ref, grid, roi) => projectWriteScope(atlas.getMask(ref, grid)!, source, source, roi) },
+      scene: { ...baseScene, working: source, native: source, inpaintLamaAvailable: undefined },
+      atlas: { ...atlas, getMarkCore: (ref, grid, roi) => projectWriteScope(atlas.getMask(ref, grid)!, source, source, roi ?? { x: 0, y: 0, width, height }) },
       pace: 'until-accepted', sharePreviews: false, imageServicesAllowed: false, steerEpoch: 0,
       isSteerEpochCurrent: () => true, signal: new AbortController().signal, groundQuery: okGroundQuery, resolveMatte: adaptResolveMatteForRunner(),
       runSource: Object.assign<RunSourceFn, Pick<RunSourceFn, 'workerDonorAvailable'>>((_source, crop, alpha) => {
