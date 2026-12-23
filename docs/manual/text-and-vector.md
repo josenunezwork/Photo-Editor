@@ -581,6 +581,8 @@ You can use another tool in the middle of a path. The path stays in view under H
 tool puts it away, and it comes back when you choose the Pen again on the same photo: click to go on, or
 use Undo and Redo point by point as before. **Esc** is what throws it away. A path never shows on
 another photo, and it is not saved with the document, so finish it with **Enter** before you close.
+If you crop, resize, turn or flip the photo meanwhile, the path moves with the picture, and Undo of that
+step moves it back.
 
 With the Pen selected, a committed vector layer *selected as the active layer*, and no path in
 progress, that layer's outline and anchors are drawn on the canvas in blue. The overlay

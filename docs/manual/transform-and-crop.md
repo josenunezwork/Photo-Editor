@@ -87,9 +87,11 @@ history command labeled **Move layer** (or **Move group** when the target is a g
   - `Layer` — the topmost visible, unlocked raster layer under the pointer becomes active and moves.
   - `Group` — the same hit test, but the drag moves the hit layer's nearest enclosing group as a unit.
 
-  With `Layer` or `Group`, a locked layer on top stops the press: nothing moves, and a message names the
-  layer and says to unlock it (or its group) first. To drag a layer that lies under a locked one, select
-  it in the Layers panel first.
+  With `Layer` or `Group`, a locked layer on top stops the press where you can clearly see it: nothing
+  moves, and a message names the layer and says to unlock it (or its group) first. Where the locked layer
+  is see-through or nearly so, such as the middle of a frame or the soft end of a shadow, the press goes to
+  the layer under it. To drag a layer from under the visible part of a locked one, select it in the Layers
+  panel first.
 - **X / Y** numeric fields for where the layer's artwork starts: its words, shape or paint, not an empty
   document-sized frame. These are shared with the Free Transform tool, whose box fits the artwork too.
 - **Align to** — `Canvas` / `Selection` / `Each other`, then six align buttons and two distribute

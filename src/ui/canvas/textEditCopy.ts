@@ -76,6 +76,9 @@ export function lockedTextDraftRetainedMessage(layerName: string, lockedByGroup 
   return '“' + layerName + (lockedByGroup ? '” is in a locked group. The draft is retained: unlock the group' : '” is locked. The draft is retained: unlock it') + ', copy the draft if needed, then cancel and start a new text edit.';
 }
 
+/** An unfinished Pen path that could not follow a change of the photo's size. */
+export const penPathLeftBehindMessage = 'The photo changed size, so the unfinished path was removed. Draw it again.';
+
 /** The strip under the text being edited; its buttons and its key hint use the same two verbs. */
 export const inlineTextStripCopy = {
   label: 'Text edit',

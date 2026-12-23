@@ -1,0 +1,47 @@
+import type { Point, Size } from '@/model/types';
+import type { Command } from '@/state/history';
+
+import type { DocumentGeometryPlan } from './documentGeometry';
+
+// A crop, Image Size, Canvas Size, turn or flip moves every point of the picture. What a person has drawn but not
+// finished, such as a Pen path, lives outside the document, so it learns from here how each such step moved it.
+
+export type PointMap = (point: Point) => Point;
+
+export interface CanvasPointMove {
+  readonly from: Size;
+  readonly to: Size;
+  readonly forward: PointMap;
+  readonly back: PointMap;
+}
+
+const moves = new WeakMap<Command, CanvasPointMove>();
+let publishing = null as CanvasPointMove | null;
+
+/** Every whole-photo step is affine, so three points tell the way back. */
+function inverseOf(map: PointMap): PointMap {
+  const o = map({ x: 0, y: 0 }), u = map({ x: 1, y: 0 }), v = map({ x: 0, y: 1 });
+  const a = u.x - o.x, b = u.y - o.y, c = v.x - o.x, d = v.y - o.y;
+  const det = a * d - b * c;
+  return ({ x, y }) => ({ x: (d * (x - o.x) - c * (y - o.y)) / det, y: (a * (y - o.y) - b * (x - o.x)) / det });
+}
+
+/** Runs the synchronous commit of a whole-photo step, and ties the way its points moved to the History step it makes. */
+export function publishPointMove<Result>(
+  { expectedDocument: { width: w, height: h }, outputSize, mapPoint }: Pick<DocumentGeometryPlan, 'expectedDocument' | 'outputSize' | 'mapPoint'>,
+  publish: () => Result,
+): Result {
+  publishing = { from: { w, h }, to: outputSize, forward: mapPoint, back: inverseOf(mapPoint) };
+  try {
+    return publish();
+  } finally {
+    publishing = null;
+  }
+}
+
+/** The canvas calls this for a step just put on top of History: published with a move, the step carries it from now on. */
+export function tiePointMove(command: Command): void {
+  if (publishing && !moves.has(command)) moves.set(command, publishing);
+}
+
+export const canvasPointMoveOf = (command: Command): CanvasPointMove | null => moves.get(command) ?? null;

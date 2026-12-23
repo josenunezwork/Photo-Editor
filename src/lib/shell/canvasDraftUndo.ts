@@ -290,6 +290,12 @@ export function subscribeCanvasDraftUndo(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
+/** A crop or a turn of the photo gives each point of a path a new place, not a new time. */
+export function carryDraftPointTime(from: object, to: object): void {
+  const time = pointTimes.get(from);
+  if (time !== undefined) pointTimes.set(to, time);
+}
+
 /** Whether a path or lasso is open point by point, so the next Enter belongs to it. */
 export function canvasPathIsOpen(): boolean {
   return (owned.tools.draft?.points?.length ?? 0) > 0;

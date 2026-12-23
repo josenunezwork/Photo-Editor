@@ -2,10 +2,22 @@ import { useMemo, useRef } from 'react';
 
 import { operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import type { Document } from '@/model/Document';
+import type { ToolId } from '@/model/toolRegistry';
 import { selectionBoundsInWindow, type PointShape, type Selection } from '@/model/Selection';
-import { useEditorStore } from '@/state/editorStore';
+import { hasPendingRasterCommit, useEditorStore, type EditorState } from '@/state/editorStore';
 import { mirrorPoints, type RadialSymmetryOptions, type SymmetryMode } from '@/tools/paint/symmetry';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
+
+/** How often a release looks whether a large photo's stroke has reached History. */
+const LANDING_POLL_MS = 30;
+
+/** False at 0% Opacity, Exposure, Rate or Strength, where Deselect would not help: the tool speaks for itself there. */
+export function strokeHasStrength(tool: ToolId, options: EditorState['toolOptions']): boolean {
+  if (tool === 'liquify') return options.liquifyStrength > 0;
+  const rate = tool === 'dodgeBurn' ? options.dodgeBurnExposure : tool === 'sponge' ? options.spongeRate
+    : tool === 'blurSharpen' ? options.blurSharpenRate : tool === 'smudge' ? options.smudgeRate : 100;
+  return rate > 0 && options.brushOpacity > 0;
+}
 
 /** True when any selected pixel lies under a round dab. Document pixels. */
 export function dabReachesSelection(selection: Selection, center: PointShape, radius: number): boolean {
@@ -38,6 +50,7 @@ interface Watch {
   readonly selection: Selection | null;
   readonly history: unknown;
   readonly radius: number;
+  readonly strong: boolean;
   last: PointShape;
   /** Some of the stroke was over the photo, so without the selection it would have painted. */
   overPhoto: boolean;
@@ -46,9 +59,10 @@ interface Watch {
 
 export interface SelectionLimitNotice {
   /** After a press: `stroke` is the paint session it started, if any. */
-  readonly press: (stroke: WatchedStroke | null, point: PointShape, diameter: number) => void;
+  readonly press: (stroke: WatchedStroke | null, point: PointShape, diameter: number, strong: boolean) => void;
+  /** `point` is where the stroke went, which Shift can hold on a line the pointer has left. */
   readonly move: (pointerId: number, point: PointShape) => void;
-  /** After a release: says the selection is why, when the whole stroke fell outside it. */
+  /** After a release: says the selection is why, once the finished stroke has changed no pixel and never met it. */
   readonly release: (pointerId: number, finished: boolean) => void;
   /** A fill: `blocked` when only the selection kept it from painting. */
   readonly fill: (document: Document, blocked: boolean) => void;
@@ -102,13 +116,13 @@ export function useSelectionLimitNotice(showToast: ShowNotification): SelectionL
     };
 
     return {
-      press: (stroke, point, diameter) => {
+      press: (stroke, point, diameter, strong) => {
         watch = null;
         const { document, history } = useEditorStore.getState();
         if (!stroke || !document) return;
         const start = stroke.straightSegment && lineStart ? lineStart : point;
         watch = {
-          stroke, document, selection: document.selection, history, radius: diameter / 2,
+          stroke, document, selection: document.selection, history, radius: diameter / 2, strong,
           last: start, overPhoto: false, reached: false,
         };
         extend(watch, start);
@@ -123,9 +137,17 @@ export function useSelectionLimitNotice(showToast: ShowNotification): SelectionL
         if (ended?.stroke.pointerId !== pointerId) return;
         watch = null;
         lineStart = ended.last;
-        if (!finished || (!ended.reached && !ended.overPhoto)) return;
-        // Geometry decides, but a stroke that made a History step did paint something.
-        settle(ended.document, !ended.reached && useEditorStore.getState().history === ended.history);
+        if (!finished || !ended.strong || (!ended.reached && !ended.overPhoto)) return;
+        // The pixels decide: a large photo's stroke reaches History a little after the release.
+        const land = () => {
+          if (hasPendingRasterCommit()) {
+            setTimeout(land, LANDING_POLL_MS);
+            return;
+          }
+          const live = useEditorStore.getState();
+          if (live.document?.id === ended.document.id) settle(ended.document, !ended.reached && live.history === ended.history);
+        };
+        land();
       },
       fill: settle,
     };

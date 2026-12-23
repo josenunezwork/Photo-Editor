@@ -10,7 +10,7 @@
  * module must never import `useCanvasInteraction.ts`: a leaf that imports its
  * coordinator is a boot-time cycle.
  */
-import { layerContentBounds, layerContentCorners, paintContainsDocumentPoint, shapeContainsDocumentPoint, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
+import { layerClearlyVisibleAt, layerContentBounds, layerContentCorners, paintContainsDocumentPoint, shapeContainsDocumentPoint, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { translateLayerQuad } from '@/lib/layer/layerQuad';
 import { layerSnapLines, type SnapLine } from '@/lib/layer/layerSnapLines';
 import {
@@ -165,8 +165,9 @@ function autoSelectTarget(document: EditorDocument, hits: readonly Layer[], mode
   return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
 }
 /**
- * What a Move press lands on. A locked layer on top stops the press, so a drag on locked text never carries off the
- * photo under it. The one layer still reached through it is one already picked in the Layers panel.
+ * What a Move press lands on. A locked layer on top stops the press where it is clearly visible, so a drag on locked
+ * text never carries off the photo under it, and a drag through the clear middle of a locked frame moves that photo.
+ * The one layer still reached through a visible one is one already picked in the Layers panel.
  */
 export function movePressAt(
   document: EditorDocument,
@@ -178,12 +179,15 @@ export function movePressAt(
   // A hover asks this on every move, so the layers are hit-tested once.
   const hits = layersAtDocumentPoint(document, point);
   const target = autoSelectTarget(document, hits, mode);
-  const top = hits[0];
-  if (!top || !layerHasLockedAncestry(document, top)) return { target, lockedOnTop: null };
+  if (!hits[0] || !layerHasLockedAncestry(document, hits[0])) return { target, lockedOnTop: null };
   const reached = hits.find((layer) => !layerHasLockedAncestry(document, layer));
   const picked = (layer: Layer | null | undefined) => Boolean(layer)
     && (layer!.id === document.activeLayerId || selectedLayerIds.includes(layer!.id));
-  return picked(target) || picked(reached) ? { target, lockedOnTop: null } : { target: null, lockedOnTop: top };
+  if (picked(target) || picked(reached)) return { target, lockedOnTop: null };
+  // Last, because it reads pixels.
+  const lockedOnTop = hits.slice(0, reached ? hits.indexOf(reached) : undefined)
+    .find((layer) => layerClearlyVisibleAt(document.layers, layer, point)) ?? null;
+  return { target: lockedOnTop ? null : target, lockedOnTop };
 }
 /**
  * The layers a Move press or nudge carries along with `target`: the whole

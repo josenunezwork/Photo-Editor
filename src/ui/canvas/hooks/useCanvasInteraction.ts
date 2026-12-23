@@ -307,7 +307,7 @@ import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useC
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { useCropPutAway } from './useCropPutAway';
 import { SHOWS_PEN_PATH, usePenPutAway } from './usePenPutAway';
-import { useSelectionLimitNotice } from './useSelectionLimitNotice';
+import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
 import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRing';
 import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
@@ -6119,7 +6119,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   useCropPutAway({ activeTool, containerRef, document, interactionRef, setInteraction });
   // After the other tools' cleanups, so a path coming back is not cleared by them.
-  usePenPutAway({ activeTool, containerRef, documentId: document?.id ?? null, interactionRef, setInteraction });
+  usePenPutAway({ activeTool, containerRef, documentId: document?.id ?? null, interactionRef, setInteraction, showToast });
 
   // Outside Direct Selection no anchor is selected.
   useEffect(() => {
@@ -9932,11 +9932,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const pressAndWatch = (event: PointerEvent<HTMLElement>) => {
     if (activeDrawableStroke()) return onPointerDown(event);
     onPointerDown(event);
-    selectionLimit.press(activeDrawableStroke(), documentPointOf(event), activeTool === 'liquify' ? toolOptions.liquifySize : toolOptions.brushSize);
+    selectionLimit.press(activeDrawableStroke(), documentPointOf(event), activeTool === 'liquify' ? toolOptions.liquifySize : toolOptions.brushSize, strokeHasStrength(activeTool, toolOptions));
   };
   const moveAndWatch = (event: PointerEvent<HTMLElement>) => {
     onPointerMove(event);
-    if (activeDrawableStroke()) selectionLimit.move(event.pointerId, documentPointOf(event));
+    if (activeDrawableStroke()) selectionLimit.move(event.pointerId, smoothedStroke()?.pointer ?? documentPointOf(event));
   };
   const endAndWatch: typeof endPointer = (event, cancelledBecauseHidden) => {
     const finished = event.type === 'pointerup' && !cancelledBecauseHidden && activeDrawableStroke()?.pointerId === event.pointerId;

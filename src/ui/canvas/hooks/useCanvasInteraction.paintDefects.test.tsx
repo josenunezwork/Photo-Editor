@@ -2168,10 +2168,10 @@ describe('how a stroke feels under the hand', () => {
     click(120, 120);
     await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 60); }); });
     const said = showToast.mock.calls.map(([message]) => message);
-    expect(said).not.toContain(paintStrokeCopy.selectionLimitsPainting);
-    expect(said.filter((message) => message === paintStrokeCopy.zeroOpacityNoPaint)).toHaveLength(own);
     hook.unmount();
     act(() => useEditorStore.setState({ toolOptions: usual }));
+    expect(said).not.toContain(paintStrokeCopy.selectionLimitsPainting);
+    expect(said.filter((message) => message === paintStrokeCopy.zeroOpacityNoPaint)).toHaveLength(own);
   });
 
   it('waits for a large photo\'s stroke to land before it says anything, and follows the painted line, not the pointer', async () => {
