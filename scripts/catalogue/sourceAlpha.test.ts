@@ -3,7 +3,7 @@ import { srgbToLinearChannel } from '@/lib/color/color';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import { readReleasePerson } from './releasePersonCheck';
-import { flattenStraightAlphaOverColor, hasTransparency, hasUnsureOutline, isCutoutPhoto, preparePixels } from './sourceAlpha';
+import { cutoutDoubt, flattenStraightAlphaOverColor, hasTransparency, hasUnsureOutline, isCutoutPhoto, preparePixels } from './sourceAlpha';
 
 const W = 16, H = 12, PRODUCT = [60, 90, 150] as const;
 /** A product with a half-transparent top row on clear pixels that hide `hidden`. */
@@ -74,8 +74,29 @@ it('is unsure of a photo whose few clear pixels turn round the corners, and not 
   expect(unsure((_x, y) => y === 0)).toBe(false);
   expect(unsure((x, y) => corner(x, y) && x < 200 && y < 200)).toBe(false);
   expect(unsure(() => false)).toBe(false);
-  // A real share is clear: the alpha is the outline, and there is nothing to be unsure of.
+  // A real share is clear: that is `cutoutDoubt`'s question, not this one.
   expect(unsure((_x, y) => y < 40)).toBe(false);
+});
+
+it('doubts a photo whose own backdrop runs along the frame beside clear bars, a strip or an erased patch, and not a cutout', () => {
+  const S = 400, doubt = (visible: (x: number, y: number) => boolean) => {
+    const data = new Uint8Array(S * S * 4);
+    for (let i = 0; i < S * S; i++) data.set([200, 40, 90, visible(i % S, Math.floor(i / S)) ? 255 : 0], i * 4);
+    const photo = { width: S, height: S, data };
+    expect(isCutoutPhoto(data)).toBe(true);
+    return [cutoutDoubt(photo), cutoutDoubt({ ...photo, bitmapOnly: true })];
+  };
+  for (const visible of [(_x: number, y: number) => y >= 24 && y < 376, (_x: number, y: number) => y >= 40,
+    (x: number, y: number) => x < 330 || y < 340 || x > 390 || y > 390]) {
+    for (const reason of doubt(visible)) expect(reason).toMatch(/^mask touches/);
+  }
+  const box = (x0: number, y0: number, x1: number, y1: number) => (x: number, y: number) => x >= x0 && x < x1 && y >= y0 && y < y1;
+  expect(doubt(box(80, 60, 320, 340))).toEqual([null, null]);
+  // Trimmed to its own outline: it touches all four sides, and the frame's corners are clear.
+  expect(doubt((x, y) => Math.hypot(x - 199.5, y - 199.5) <= 200)).toEqual([null, null]);
+  // A tall product padded to a square, and a pair: a plain PNG of either is a cutout; a bitmap-only one was always held.
+  expect(doubt(box(150, 0, 250, S))).toEqual([null, 'cropped-at-source-frame']);
+  expect(doubt((x, y) => box(40, 60, 180, 340)(x, y) || box(220, 60, 360, 340)(x, y))).toEqual([null, 'more-than-one-product']);
 });
 
 it('shows the person check a transparent photo on white, not on the colours its clear pixels hide', async () => {

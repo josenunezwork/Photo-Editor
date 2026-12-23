@@ -3,7 +3,7 @@
  * exporting program left there (black, white, the old backdrop, smeared edge colours, a removed caption): nobody ever
  * saw it, so no cutout, measure or model may read it.
  */
-import { SOURCE_CUTOUT_TRANSPARENT_ALPHA, sourceHasTransparentExterior, TRIMMED_CUTOUT_MIN_CLEAR_CORNERS } from '@/lib/automation/generalImage/methodLocalSubject';
+import { deriveLocalSubjectEvidence, SOURCE_CUTOUT_TRANSPARENT_ALPHA, sourceHasTransparentExterior, TRIMMED_CUTOUT_MIN_CLEAR_CORNERS } from '@/lib/automation/generalImage/methodLocalSubject';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 
 /** Whether any pixel lets something through, be it one stray pixel. Such a photo needs flattening before a model sees it. */
@@ -13,8 +13,9 @@ export function hasTransparency(rgba: Uint8Array): boolean {
 }
 
 /**
- * Whether the photo's own alpha is its product's outline: a Look's rule, so both routes agree. A photo with a stray or
- * half-clear pixel, or with small rounded corners, still has its backdrop and must be separated like any other.
+ * Whether enough of the frame is clear to read the photo's alpha as its product's outline, by the share a Look uses. A
+ * photo with a stray or half-clear pixel, or with small rounded corners, still has its backdrop and must be separated
+ * like any other. A photo this accepts can still be padded with clear bars: see `cutoutDoubt`.
  */
 export function isCutoutPhoto(rgba: Uint8Array): boolean {
   if (!sourceHasTransparentExterior(rgba)) return false;
@@ -65,6 +66,22 @@ export interface PreparePixels {
   readonly data: Uint8Array;
   /** See `hasUnsureOutline`: whatever is cut out of this photo needs a person's look. */
   readonly unsureOutline?: true;
+  /** The decode gave only a bitmap, so its transparency was read back from a canvas (see `readTransparentBitmap`). */
+  readonly bitmapOnly?: true;
+}
+
+/** Refusals of a Look that Prepare does not share for a plain PNG: a cutout padded to a square, or a pair, is released. */
+const LOOK_ONLY_REFUSALS: ReadonlySet<string> = new Set(['cropped-at-source-frame', 'more-than-one-product']);
+
+/**
+ * Why a photo that `isCutoutPhoto` accepts needs a person's look, or null. Clear bars, a clear strip or an erased patch
+ * leave the photo's own backdrop running along the frame, and as an outline that backdrop would be released with the
+ * product; a flat box padded the same way looks no different. A bitmap-only photo had no transparency for Prepare before
+ * and was separated or held, so there every refusal of a Look stands.
+ */
+export function cutoutDoubt(photo: PreparePixels): string | null {
+  const { reason } = deriveLocalSubjectEvidence({ width: photo.width, height: photo.height, rgba: photo.data });
+  return reason && (photo.bitmapOnly || !LOOK_ONLY_REFUSALS.has(reason)) ? reason : null;
 }
 
 /** A cutout's straight pixels as they are; any other photo as it looks on white, so opaque and free of hidden colour. */
@@ -85,5 +102,5 @@ export function readTransparentBitmap(bitmap: TexImageSource, width: number, hei
   context.drawImage(bitmap as CanvasImageSource, 0, 0, width, height);
   const { data } = context.getImageData(0, 0, width, height, { colorSpace: 'srgb' });
   const rgba = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  return hasTransparency(rgba) ? { width, height, data: rgba } : null;
+  return hasTransparency(rgba) ? { width, height, data: rgba, bitmapOnly: true } : null;
 }

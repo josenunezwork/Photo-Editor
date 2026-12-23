@@ -49,7 +49,7 @@ import type { ApprovedCropAnchor } from '@/lib/automation/generalImage/framing';
 import type { BaselineEvidence } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
-import { flattenStraightAlphaOverColor, isCutoutPhoto, preparePixels, readTransparentBitmap, type PreparePixels } from './sourceAlpha';
+import { cutoutDoubt, flattenStraightAlphaOverColor, isCutoutPhoto, preparePixels, readTransparentBitmap, type PreparePixels } from './sourceAlpha';
 
 /**
  * Options every Prepare render passes to `frameSubjectOnBackground`, as the Method's renders do: a product's body is
@@ -306,7 +306,7 @@ async function computeWorkingAnalysisForDocument(
         workingAlpha[y * w + x] = openedPixels.data[(sy * doc.width + sx) * 4 + 3]!;
       }
     }
-    const flatWorking = flattenStraightAlphaOverColor(sample.data, [255, 255, 255]);
+    const flatWorking = flattenStraightAlphaOverColor(sample.data, [255, 255, 255]), doubt = cutoutDoubt(openedPixels);
     const toneSample = measureProductToneSample({
       id: cacheKey,
       width: w,
@@ -314,7 +314,7 @@ async function computeWorkingAnalysisForDocument(
       rgba: flatWorking,
       subjectAlpha: workingAlpha,
       sweep: null,
-      includeInSetMedian: true,
+      includeInSetMedian: doubt === null,
     });
     const floatWorking = new Float32Array(workingAlpha.length);
     for (let i = 0; i < workingAlpha.length; i += 1) floatWorking[i] = workingAlpha[i]! / 255;
@@ -337,12 +337,12 @@ async function computeWorkingAnalysisForDocument(
       details: null,
       sweep: null,
       sourceEnvelope: null,
-      segmentationStatus: 'ok',
-      segmentationReason: null,
+      segmentationStatus: doubt === null ? 'ok' : 'uncertain',
+      segmentationReason: doubt,
       sourceBorderContact: 0,
       subjectContrast: subjectEv.contrast ?? null,
       toneSample,
-      ...(hardwareTone ? { anchorEvidence: extractToneAnchors({ width: w, height: h, rgba: flatWorking, subjectAlpha: workingAlpha }) } : {}),
+      ...(hardwareTone && doubt === null ? { anchorEvidence: extractToneAnchors({ width: w, height: h, rgba: flatWorking, subjectAlpha: workingAlpha }) } : {}),
     };
     return { analysis, cutoutMs: performance.now() - tCutout0 };
   }

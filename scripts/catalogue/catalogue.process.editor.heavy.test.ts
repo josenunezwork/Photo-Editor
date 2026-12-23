@@ -271,14 +271,15 @@ it('never cuts or shows the colour hidden under the clear pixels of a transparen
   }
 }, 55_000 * loadScale);
 
-it('separates a photo with a stray clear pixel from its own backdrop, and holds one with small rounded corners, with or without an Exif chunk', async () => {
+it('separates a photo with a stray clear pixel from its own backdrop, and holds one with rounded corners, clear bars or an erased patch, with or without an Exif chunk', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-nearly-opaque-'));
   try {
     const out = join(base, 'out'), assets = join(base, 'assets'), specFile = join(base, 'spec.json'), listings = join(base, 'listings.json');
     await mkdir(assets);
     const width = 640, height = 520, radius = 30;
     const outside = (x: number, y: number) => Math.hypot(Math.max(radius - x, 0, x - (width - 1 - radius)), Math.max(radius - y, 0, y - (height - 1 - radius))) > radius;
-    const alphas = { faint: (x: number, y: number) => x || y ? 255 : 254, round: (x: number, y: number) => outside(x, y) ? 0 : 255 };
+    const alphas = { faint: (x: number, y: number) => x || y ? 255 : 254, round: (x: number, y: number) => outside(x, y) ? 0 : 255,
+      bars: (_x: number, y: number) => y < 30 || y >= height - 30 ? 0 : 255, patch: (x: number, y: number) => x >= 520 && x < 620 && y >= 430 && y < 500 ? 0 : 255 };
     const images: { id: string; path: string }[] = [];
     for (const [name, alphaAt] of Object.entries(alphas)) {
       const data = new Uint8Array(width * height * 4);
@@ -298,7 +299,8 @@ it('separates a photo with a stray clear pixel from its own backdrop, and holds 
     await cli(out, [], specFile, listings, assets);
     const { rows } = await read(out);
     // A photo with rounded corners looks the same as a box trimmed to its edge, whose print alone would be cut out.
-    expect(rows.map(row => row.status)).toEqual(['prepared', 'prepared', 'held', 'held']);
+    // Beside clear bars or a patch the alpha keeps the whole backdrop.
+    expect(rows.map(row => row.status)).toEqual(['prepared', 'prepared', 'held', 'held', 'held', 'held', 'held', 'held']);
     for (const row of rows.slice(0, 2)) {
       const shown = redecode({ format: 'png', bytes: await readFile(join(out, row.outputs[0]!.path)), encoder: { name: 'disk-reopen' } });
       // The 280x240 product fills the 240 px frame, 206 px high. Taken as the outline, the whole photo would: a small product on grey.
