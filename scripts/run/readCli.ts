@@ -15,8 +15,10 @@ const START_MS = 30_000;
 const USAGE = `Usage: npm run run:read -- <out> [--json] [--wait [--timeout SECONDS]]
 <out> is the output folder of a batch command. Says whether its last run is running, finished, was stopped by you, died or did
 not finish, from <out>/${RUN_FOLDER}/ (docs/run-contract.md), and lists each photo that needs you: failed first, then held, then look.
---json     One object instead: state (running, finished, stopped-by-you, died, did-not-finish), process, done, total, problem, and
-           the record itself as run and photos. run is null while the first run in the folder is still getting ready.
+--json     One object instead: state (running, finished, stopped-by-you, died, did-not-finish), process, problem, total, how many
+           photos this run has done, how many an earlier run finished and this one has not checked yet (doneEarlier) and how
+           many are left, and the record itself as run and photos. A count is null when it is not known. run is null when there
+           is no record: the first run is still getting ready, or its command keeps none (catalogue:release, catalogue:prepare).
 --wait     Answer only when no run is working in the folder any more. Start the batch command first: a folder that holds no run
            yet is given ${START_MS / 1000} seconds, but one that holds an earlier run answers for that one until the new run has begun.
 --timeout  Answer after so many seconds at the latest.
@@ -34,14 +36,15 @@ function photoText(photo: RunPhoto): string[] {
     ...(photo.replaced?.length ? [`      earlier files kept: ${photo.replaced.map(file => file.path).join(', ')}`] : [])];
 }
 
-function stateText({ state, process: pid, done, total, problem, stopping }: RunStatus): string {
-  const of = total === null ? '' : ` of ${total}`, left = done === null || total === null ? '' : `, ${total - done} left`;
+function stateText({ state, process: pid, done, doneEarlier, left, total, problem, stopping }: RunStatus): string {
+  const earlier = doneEarlier ? `, ${doneEarlier} more done by an earlier run and not checked in this one` : '', rest = `${earlier}, ${left} left`;
   switch (state) {
-    case 'running': return `running (process ${pid})${done === null ? ', no photo done yet' : `, ${done}${of} photos done${left}`}${stopping ? '. Stopping, as you asked' : ''}`;
+    case 'running': return `running (process ${pid})${done === null ? '. How many photos are done is not known' : total === null ? ', no photo done yet'
+      : `, ${done} of ${total} photos done${rest}`}${stopping ? '. Stopping, as you asked' : ''}`;
     case 'finished': return 'finished';
-    case 'stopped-by-you': return `stopped by you${done === null ? '' : ` after ${done}${of} photos${left}`}`;
-    // The number may be a second old.
-    case 'died': return `died${done === null ? '' : ` after at least ${done}${of} photos`} (its process is gone)`;
+    case 'stopped-by-you': return `stopped by you${total === null ? ' before it came to a photo' : ` after ${done} of ${total} photos${rest}`}`;
+    // The numbers may be a second old.
+    case 'died': return `died${done === null ? '' : total === null ? ' before it came to a photo' : ` after at least ${done} of ${total} photos${earlier}`} (its process is gone)`;
     case 'did-not-finish': return 'did not finish' + (problem ? ': ' + problem : '');
   }
 }
@@ -71,6 +74,7 @@ async function lookAt(out: string): Promise<{ read: ReadRun | null; status: RunS
     const holders = await whoHolds(out);
     const read = await readRunIn(out).catch((error: unknown) => { if (holders.length) return null; throw error; });
     const now = await readNow(out);
+    if (!read && !now && !holders.length) throw new Error(`There is no ${RUN_FOLDER} record in ${out}`);
     if (holders.length || !(await whoHolds(out)).length) return { read, status: runStatus(read, holders, now) };
   }
 }

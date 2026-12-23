@@ -88,7 +88,7 @@ it('marketplace:batch continues an unrecorded, interrupted folder and refuses ot
   expect(owners).toEqual(['a.png']);
 }, 120_000);
 
-it('a real command stops on SIGTERM, reads as died after SIGKILL, and is finished by the runs after it with no photo made twice', async () => {
+it('a real command stops on SIGTERM and ends by it, reads as died after SIGKILL, and is finished by the runs after it with no photo made twice', async () => {
   const photos = join(root, 'many'), out = join(root, 'one-shape');
   await mkdir(photos);
   const data = new Uint8Array(1200 * 1200 * 4).fill(255);
@@ -104,7 +104,7 @@ it('a real command stops on SIGTERM, reads as died after SIGKILL, and is finishe
     const how = await ended;
     return { how, ...runStatus(await readRunIn(out), await whoHolds(out), await readNow(out)) };
   };
-  expect(await run('SIGTERM', 4)).toMatchObject({ how: 1, state: 'stopped-by-you', total: 24, done: (await rows()).length });
+  expect(await run('SIGTERM', 4)).toMatchObject({ how: 'SIGTERM', state: 'stopped-by-you', total: 24, done: (await rows()).length });
   expect(await run('SIGKILL', 10)).toMatchObject({ how: 'SIGKILL', state: 'died', total: 24 });
   expect(await run(null, 0)).toMatchObject({ how: 0, state: 'finished', done: 24 });
   const made = (await rows()).map(row => (JSON.parse(row) as { key: string }).key);

@@ -8,7 +8,7 @@ import { openRunRecord, photoDigests, type OpenRunRecord } from '../run/record';
 import { REPLACED, replaceOutput, setAside as setAsideFor, type MadeFor } from '../run/replaced';
 import { batchLock, batchRead, batchWrite, clearPendingBatchWrites, missing } from './batchJournal';
 import { BatchStoppedError, WorkerLosses } from './batchSupervisor';
-import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
+import { emptyTallyWithHeld, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import { readRegularMethodFile } from './methodFileIO';
 import {
   isDigest, METHOD_REPORT_NAMES, photoOutputBase, readOutput, resolveMethodPaths, retryMethodHold,
@@ -93,8 +93,16 @@ async function logReplaced(root: string, log: (line: string) => void): Promise<v
 
 const RUN_OUTPUT = /^\d{4,}-.+-result\.(?:png|gimpshop)$/u;
 
-/** What the run-v1 record needs from a run: its photos, when its first file is there, and which photos lost a file at the end. */
-interface RecordHooks { photos(names: readonly string[]): void; bound(): Promise<void>; setAside(photo: string): void }
+/**
+ * What the run-v1 record needs from a run: its photos, when its first file is there, and which photos lost a file at the end.
+ * `finished` are the photos that the journal has as finished at that moment.
+ */
+interface RecordHooks {
+  photos(names: readonly string[], finished: readonly string[]): Promise<void>;
+  bound(finished: readonly string[]): Promise<void>;
+  setAside(photo: string): void;
+}
+const finishedIn = (rows: ReadonlyMap<string, MethodRunRow>) => [...rows.values()].filter(row => !retryMethodHold(row, false)).map(row => row.source);
 
 async function openContinuation(root: string, options: MethodContinueOptions, log: (line: string) => void, record: RecordHooks): Promise<MethodContinuation> {
   let accepted = false;
@@ -102,7 +110,7 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
   const folders = new Set<string>();
   let journalChanged = false;
   const recorded = parseJournal(await absent(batchRead(join(root, JOURNAL))));
-  const holdsPhotos = [...recorded.rows.values()].some(row => !retryMethodHold(row, false));
+  const holdsPhotos = finishedIn(recorded.rows).length > 0;
   /** The photo each output path belongs to, by its row or, for one that a killed run left without a row, by its name. */
   const photoOf = new Map([...recorded.rows.values()].flatMap(row => row.outputs.map(output => [output.path, row.source] as const)));
   const madeFor: MadeFor = path => photoOf.get(path) ?? null;
@@ -141,7 +149,7 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
     },
 
     async read(input, numbers, maximumBytes, target, matteDirectory) {
-      record.photos([...numbers.keys()]);
+      await record.photos([...numbers.keys()], finishedIn(recorded.rows));
       for (const [name, number] of numbers) for (const held of [false, true]) {
         for (const kind of ['png', 'gimpshop']) photoOf.set(`${photoOutputBase(name, number, held)}-result.${kind}`, name);
       }
@@ -192,7 +200,7 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
         reports.clear();
       }
       if (!same) await batchWrite(root, BINDING, binding);
-      await record.bound();
+      await record.bound(finishedIn(previous));
     },
 
     async deliver(path, bytes, digest) {
@@ -253,22 +261,24 @@ export async function continueMethodRun(options: Omit<MethodRunOptions, 'resume'
   // The first folder this call makes, so that a refused run leaves none behind.
   const made = existing ? undefined : await mkdir(root, { recursive: true });
   let release: (() => Promise<void>) | undefined;
-  let live = undefined as LiveRun | undefined;
+  const live = new LiveRun(log, how.fresh);
   try {
     release = await batchLock(root);
-    await holdsRun(root, input);
+    // Now, because the search for shared marks reads every photo before the record can be opened. A new folder waits for its first file.
+    if (await holdsRun(root, input)) await live.open(root);
     await clearPendingBatchWrites(root);
-    const tally: BatchTally = emptyTally();
-    const run = live = new LiveRun(log), workers = new MethodWorkerRecovery(log);
-    const recovery: MethodWorkerRecovery = { ...workers, losses: new StoppableLosses(run, log, workers.losses.retries) };
+    const tally: BatchTally = emptyTallyWithHeld();
+    const workers = new MethodWorkerRecovery(log);
+    const recovery: MethodWorkerRecovery = { ...workers, losses: new StoppableLosses(live, log, workers.losses.retries) };
     let names: readonly string[] = [];
     let opening = undefined as Promise<OpenRunRecord> | undefined;
-    const opened = () => opening ??= run.open(root).then(() => openMethodRecord(root, input, names));
+    const opened = () => opening ??= live.open(root).then(() => openMethodRecord(root, input, names));
     const moved = new Set<string>();
     try {
       const receipt = await runMethodFiles({
         ...options, workerRecovery: recovery, continuation: await openContinuation(root, how, log, {
-          photos: found => { names = found; }, bound: async () => { await opened(); }, setAside: photo => { moved.add(photo); },
+          photos: async (found, finished) => { names = found; live.finishedEarlier(finished); await live.expects(found); },
+          bound: async finished => { live.finishedEarlier(finished); await opened(); }, setAside: photo => { moved.add(photo); },
         }),
         onProgress: async progress => {
           const { row } = progress;
@@ -278,27 +288,28 @@ export async function continueMethodRun(options: Omit<MethodRunOptions, 'resume'
           else tallyFinished(tally, row.source, recovery.retried.get(row.source) ?? 0, needs);
           await (await opened()).photo(recordedPhoto(row));
           moved.delete(row.source);
-          run.answered(row.source);
+          live.answered(row.source);
           await options.onProgress?.(progress);
         },
       });
       // Their earlier files were set aside only after their own line was written.
       if (opening) for (const row of receipt.rows) if (moved.has(row.source)) await (await opening).photo(recordedPhoto(row));
       await (await opening)?.finish();
-      await run.end(true);
+      await live.end();
       log(tallyText(tally));
       await logReplaced(root, log);
       return { receipt, tally };
     } catch (error) {
-      const reason = run.reason(error);
+      const reason = live.reason(error);
       await (await opening)?.stop(reason);
-      if (reason instanceof BatchStoppedError) {
-        log(tallyText(tally, names.length - tally.done - tally.retriedAndDone.length - tally.failed.length - tally.alreadyDone));
-      }
+      await live.end(reason);
+      if (reason instanceof BatchStoppedError) log(tallyText(tally, live.progress));
       throw reason;
     }
+  } catch (error) {
+    await live.end(error);
+    throw error;
   } finally {
-    await live?.end(false);
     await release?.();
     // Only folders that are empty by now: a finished run keeps none of the run's own bookkeeping, a refused one nothing.
     for (const name of [LOCKS, PENDING]) await rmdir(join(root, name)).catch(() => undefined);

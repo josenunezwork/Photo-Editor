@@ -4,7 +4,7 @@ import type { RunVerdict } from '@/lib/run/contract';
 import { LiveRun, readRunIn } from '../run/live';
 import { batchJson, batchRead, missing, withBatchJournal, type BatchJournal } from './batchJournal';
 import { BatchStoppedError } from './batchSupervisor';
-import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
+import { emptyTallyWithHeld, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import type { TriagePhoto } from './batchTriage';
 import { CatalogueUsageError } from './spec';
 
@@ -53,15 +53,13 @@ export class BatchRun {
     this.answered(photo);
   }
 
-  get size(): number { return this.photos.size; }
-
   judge(photos: readonly TriagePhoto[]): void {
     this.judged = new Map(photos.map(photo => [photo.photo, photo]));
   }
 
   /** `verdicts` are the answers in the run's record: its review list also calls some held photos ones to look at. */
   tally(verdicts?: ReadonlyMap<string, RunVerdict>): BatchTally {
-    const tally = emptyTally();
+    const tally = emptyTallyWithHeld();
     for (const [photo, { reused, retries, failed }] of [...this.photos].sort(([a], [b]) => a < b ? -1 : 1)) {
       const judged = this.judged.get(photo);
       const held = verdicts ? verdicts.get(photo) === 'held' : judged?.status === 'abstained';
@@ -85,7 +83,7 @@ export async function withContinuedBatch<T, R>(
 ): Promise<R> {
   const log = options.log ?? ((line: string) => console.error(line));
   return withBatchJournal<T, R>(root, binding, true, async journal => {
-    const holdsPhotos = [...journal.rows()].some(row => row.status !== 'failed');
+    const finishedEarlier = [...journal.rows()].filter(row => row.status !== 'failed').map(row => row.key), holdsPhotos = finishedEarlier.length > 0;
     const saved = await savedSettings(root);
     const changed = saved ? differences(saved, settings) : [];
     if (holdsPhotos && changed.length && !options.resume && !options.fresh) {
@@ -93,8 +91,9 @@ export async function withContinuedBatch<T, R>(
         + 'the new settings (photos they change are made again), --fresh to make every photo again, or another --out.');
     }
     await batchJson(root, SETTINGS_FILE, { schema: SETTINGS_SCHEMA, settings });
+    const live = new LiveRun(log, options.fresh);
+    live.finishedEarlier(finishedEarlier);
     if (holdsPhotos && !options.fresh) log('Continuing the run in --out: finished photos are kept. Use --fresh to make every photo again.');
-    const live = new LiveRun(log);
     const run = new BatchRun(options.fresh ?? false, photo => live.answered(photo));
     // With `--sam` the model works in this process's group, so a terminal's Ctrl+C ends it too and the photos at hand come out
     // worse. The photo workers have groups of their own: what they finish after a stop is as good as before it.
@@ -110,17 +109,17 @@ export async function withContinuedBatch<T, R>(
         const made = tally.done + tally.retriedAndDone.length + tally.failed.length;
         log(`--out had no record of its settings, so each finished photo was checked by itself: ${tally.alreadyDone} kept, ${made} made again or new.`);
       }
-      log(tallyText(tally, finished || !record ? 0 : record.run.inputs.photos - run.size));
+      log(tallyText(tally, finished ? undefined : live.progress));
     };
     try {
       await live.open(root);
       const result = await work(journal, run);
-      await live.end(true);
+      await live.end();
       await report(true);
       return result;
     } catch (error) {
       const reason = live.reason(error);
-      await live.end(false);
+      await live.end(reason);
       if (reason instanceof BatchStoppedError) await report(false);
       throw reason;
     }

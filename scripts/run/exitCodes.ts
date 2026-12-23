@@ -50,5 +50,21 @@ export function exitCodes(args: readonly string[]): ExitCodes {
     process.on('uncaughtExceptionMonitor', error => { ended.error = error; });
     process.on('exit', code => { process.exitCode = sharedExitCode(run, code, ended); });
   }
+  isCommand = true;
   return { argv, shared: at >= 0, accepted: () => { ended.accepted = true; }, threw: error => { ended.error = error; } };
+}
+
+let isCommand = false;
+/**
+ * The person stopped this command with `signal`. However it then comes to its end, it ends by that signal and not with a code: after
+ * a code, a shell loop over folders and `npm` go on with the next one. A process that only uses a tool's functions is left alone.
+ */
+export function endBySignal(signal: NodeJS.Signals): void {
+  if (!isCommand) return;
+  process.on('exit', () => {
+    process.removeAllListeners(signal);
+    process.kill(process.pid, signal);
+    // The system may give the signal to another thread, which takes it a moment after `kill` returns.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+  });
 }

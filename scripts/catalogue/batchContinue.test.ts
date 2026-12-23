@@ -5,11 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { parseBatchArgs } from '../marketplaceBatch/args';
 import { marketplacePhotoWorker, runMarketplaceBatch, type MarketplaceWork } from '../marketplaceBatch/pipeline';
-import { main as runRead } from '../run/readCli';
+import { runStatus } from '../run/live';
+import { main as runRead, runText } from '../run/readCli';
 import { BatchRun } from './batchContinue';
 import { batchLock } from './batchJournal';
 import { PersistentPhotoWorker } from './batchSupervisor';
-import { repeatMayHelp } from './batchTally';
+import { emptyTally, repeatMayHelp, tallyFinished } from './batchTally';
 import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 
 const names = ['a.png', 'b.png', 'c.png'];
@@ -89,7 +90,7 @@ it('finishes the photo in hand at Ctrl+C, says how far it got, gives the folder 
   stopAt = 'b.png';
   await expect(measure(out)).rejects.toThrow('Stopped by you');
   expect(asked).toEqual(['a.png', 'b.png']);
-  expect(await told(out)).toMatchObject({ code: 0, state: 'stopped-by-you', process: null, done: 2, total: 3 });
+  expect(await told(out)).toMatchObject({ code: 0, state: 'stopped-by-you', process: null, done: 2, doneEarlier: 0, left: 1, total: 3 });
   expect([await readdir(join(out, '.batch-locks')), process.listenerCount('SIGINT')]).toEqual([[], listeners]);
 
   stopAt = null; asked = [];
@@ -97,6 +98,17 @@ it('finishes the photo in hand at Ctrl+C, says how far it got, gives the folder 
   expect(asked).toEqual(['c.png']);
   expect(await told(out)).toMatchObject({ code: 0, state: 'finished', done: 3, total: 3 });
   expect(await readFile(join(out, 'report.json'))).toEqual(await readFile(join(root, 'clean/report.json')));
+
+  // Ctrl+C as the finished run is started once more, with a photo added: the three are not left to do, although this run saw none of them.
+  await writeFile(join(input, 'd.png'), await readFile(join(input, 'a.png')));
+  const said: string[] = [];
+  asked = [];
+  await expect(reportCatalogue(input, out, policy, 'product-groups', false, false, undefined, undefined, 1, undefined, {
+    log: line => { said.push(line); if (line.startsWith('Continuing')) process.emit('SIGINT', 'SIGINT'); },
+  })).rejects.toThrow('Stopped by you');
+  expect(asked).toEqual([]);
+  expect(await told(out)).toMatchObject({ state: 'stopped-by-you', done: 0, doneEarlier: 3, left: 1, total: 4 });
+  expect(said.at(-1)).toMatch(/not checked in this one: 3\n {2}Left for the next run: 1$/u);
 }, 60_000);
 
 it('tells a live run from one that was killed, and waits only for the live one', async () => {
@@ -107,7 +119,7 @@ it('tells a live run from one that was killed, and waits only for the live one',
   // What a run leaves when it is killed: a record that says running, how far it was, and its claim on the folder.
   const run = JSON.parse(await readFile(join(out, 'run-v1/run.json'), 'utf8')) as Record<string, unknown>;
   await writeFile(join(out, 'run-v1/run.json'), JSON.stringify({ ...run, state: 'running', problem: undefined, finishedAt: null, exit: null }));
-  const now = { startedAt: new Date().toISOString(), done: 2, stopAsked: false };
+  const now = { startedAt: new Date().toISOString(), done: 2, doneEarlier: 0, left: 1, total: 3, stopAsked: false, problem: null };
   const claimed = async (pid: number) => {
     await rm(locks, { recursive: true });
     await mkdir(locks);
@@ -120,6 +132,12 @@ it('tells a live run from one that was killed, and waits only for the live one',
   // No process has a number this high.
   await claimed(99_999_999);
   expect(await told(out, '--wait')).toMatchObject({ code: 0, state: 'died', process: null, done: 2, total: 3 });
+  // `catalogue:release` takes a folder and does not say how far it is: neither what an earlier run left nor a zero is the answer.
+  await writeFile(join(locks, `${process.pid}-00000000-0000-4000-8000-000000000000`), '');
+  expect(await told(out)).toMatchObject({ state: 'running', process: process.pid, done: null, doneEarlier: null, left: null, total: null });
+  await rm(join(out, 'run-v1'), { recursive: true });
+  expect(await told(out)).toMatchObject({ code: 0, state: 'running', done: null, run: null });
+  expect(runText(null, runStatus(null, [7]))).toBe('running (process 7). How many photos are done is not known\n');
 });
 
 it('counts a held photo as held, not as one to look at, and offers a repeat only where it can help', () => {
@@ -128,6 +146,10 @@ it('counts a held photo as held, not as one to look at, and offers a repeat only
   run.judge([{ ...photo('a.png'), status: 'review' }, { ...photo('b.png'), status: 'review' }, { ...photo('c.png'), status: 'abstained' }]);
   expect(run.tally(new Map([['a.png', 'look'], ['b.png', 'held'], ['c.png', 'held']])))
     .toMatchObject({ done: 2, needReview: 1, held: 1, alreadyDone: 1, alreadyDoneNeedReview: 0, alreadyDoneHeld: 1 });
+  // `catalogue:prepare` saves its count and does not count held photos apart: a zero there would be read as "none held".
+  const saved = emptyTally();
+  tallyFinished(saved, 'a.png', 0, true);
+  expect(JSON.parse(JSON.stringify(saved))).toEqual({ done: 1, needReview: 1, retriedAndDone: [], failed: [], alreadyDone: 0, alreadyDoneNeedReview: 0 });
   expect(['Worker lost on all 3 tries (crash)', 'Error: too-large: the PNG is over 64 megapixels', 'outcome-unknown', 'words nobody knows'].map(repeatMayHelp))
     .toEqual([true, false, false, true]);
 });

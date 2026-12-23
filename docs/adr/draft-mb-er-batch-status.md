@@ -21,20 +21,30 @@ photos ones to review, and told the person to run the same command again after a
   same answer.
 - **How far a run is lives beside the record, not in it.** `run-v1/now.json` is written at most once a second, from the place each
   command learns that a photo is done. It is no part of the `run-v1` contract. It is removed when a run finishes, and stays when
-  one does not, so that a killed run can still be said to have died after 15 of 40.
+  one does not, so that a killed run can still be said to have died after 15 of 40. A run opens it as soon as it has the folder, or
+  the file of the run before would answer for it: `method run` searches every photo for shared marks before it opens the record. A
+  run that is refused puts the earlier file back.
+- **A count says only what the run knows.** Photos finished by an earlier run that this one has not come to are neither done nor
+  left: they are counted as done by an earlier run and not checked. A command that takes the folder and writes no `now.json`, such as
+  `catalogue:release`, is running, with no count.
 - **One stop for the five commands** (`scripts/run/live.ts`). The first Ctrl+C or SIGTERM starts no new photo, ends the record as
   `stopped` and gives back the lock. A second one ends the process at once. `npm` passes a terminal's Ctrl+C on, so two signals
   less than half a second apart are one press.
+- **A command that was asked to stop ends by the same signal**, as it did before it had a clean stop, and also when its last photos
+  were in hand and the run finished. A shell loop over folders goes on after any exit code, so with a code one Ctrl+C would have
+  stopped one folder and left the others running.
 - **A photo that Ctrl+C may have damaged is never kept.** The photo workers of the journal commands have process groups of their
   own, so their photos in hand are finished and kept. The workers of `method run`, and the model that `--sam` starts, get the
   terminal's Ctrl+C too. They may end, or answer without what a model would have found, and such an answer looks like any other
   one. Those photos are left for the next run, and so is any photo that fails after the stop.
 - **The closing count keeps held photos apart** from those to look at, says how many photos are left after a stop, and offers a
   repeat only for failures that a repeat can help. `thisRun` in the JSON of `method run` gains `held` and `alreadyDoneHeld`;
-  `needReview` and `alreadyDoneNeedReview` no longer count held photos.
+  `needReview` and `alreadyDoneNeedReview` no longer count held photos. The other commands that save a count do not tell the two
+  apart yet, and their `thisRun` has no `held`.
 
 ## Consequences
 
-- A command that is stopped ends with its own code for an error, or 1 with `--exit-codes run-v1`, no longer by the signal.
+- A caller sees a signal, not a code, after a stop, with `--exit-codes run-v1` too. The contract already says that a signal means the
+  same as 1.
 - A SIGTERM waits for the photos in hand, normally seconds. SIGKILL still ends everything at once.
 - `catalogue:release`, `catalogue:prepare` and `role-program` do not use the stop yet, and still count held photos as ones to review.
