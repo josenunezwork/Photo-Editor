@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProductDetails } from '@/lib/library/types';
 import type { ProductGroup } from '@/lib/library/products-lazy/productSheet';
 import { groupProductFamilies } from '@/ui/projects/families-lazy/productFamilies';
 import { cachedProductShape, scanProjectFamilyShapes } from '@/ui/projects/families-lazy/projectFamilyScan';
@@ -17,10 +17,10 @@ function cachedShapes(documents: readonly LibraryDocumentRef[]): { shapes: Shape
 }
 
 /**
- * The groups By Product shows, from the same names and shapes. Until every photo is measured the groups can still
+ * The groups By Product shows, from the same names, shapes and listed products. Until every photo is measured the groups can still
  * change, so `progress` is set and the page holds edits.
  */
-export function useProductGroups(documents: readonly LibraryDocumentRef[]) {
+export function useProductGroups(documents: readonly LibraryDocumentRef[], products: readonly LibraryProductDetails[]) {
   // Edits that leave the pictures alone, such as a shot or a name, need no new look at them.
   const pictures = documents.map(photo => `${photo.id}|${photo.thumbnail ?? ''}`).join('\n');
   const [scan, setScan] = useState<{ pictures: string; done: number; finished: boolean }>({ pictures: '', done: 0, finished: false });
@@ -38,6 +38,6 @@ export function useProductGroups(documents: readonly LibraryDocumentRef[]) {
     const { shapes, complete } = cachedShapes(documents);
     return { shapes, ready: complete || (scan.pictures === pictures && scan.finished) };
   }, [documents, pictures, scan.finished, scan.pictures]);
-  const groups = useMemo((): readonly ProductGroup[] => groupProductFamilies(documents, settled.ready ? settled.shapes : undefined).families, [documents, settled]);
+  const groups = useMemo((): readonly ProductGroup[] => groupProductFamilies(documents, settled.ready ? settled.shapes : undefined, documents, products).families, [documents, products, settled]);
   return { groups, shapes: settled.shapes, progress: settled.ready ? null : { done: scan.pictures === pictures ? scan.done : 0, total: documents.length } };
 }

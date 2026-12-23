@@ -1,5 +1,5 @@
 /** What a project's setup is today, how it reads in one line, and how a new project takes it. */
-import { readBrandKits } from '@/lib/library/brandKitStore';
+import { brandKitLook, readBrandKits } from '@/lib/library/brandKitStore';
 import {
   readBatchExportPresets, readRememberedSeveralPresetIds, writeRememberedSeveralPresetIds,
 } from '@/lib/library/batchExportPresets';
@@ -97,7 +97,8 @@ export function setupProblems(setup: Pick<ProjectSetupV1, 'looks' | 'brandKit' |
     if (state === 'missing') problems.push(COPY.missingLook(look.name));
     if (state === 'stale') problems.push(COPY.staleLook(look.name));
   }
-  if (setup.brandKit && brandKitMissing(setup.brandKit.id)) problems.push(COPY.missingKit(setup.brandKit.name));
+  const kitProblem = setup.brandKit && brandKitProblem(setup.brandKit);
+  if (kitProblem) problems.push(kitProblem);
   if (setup.exportPresets.length > 0) {
     const here = new Set(readBatchExportPresets().map(preset => preset.id));
     const gone = setup.exportPresets.filter(preset => !here.has(preset.id)).length;
@@ -106,10 +107,13 @@ export function setupProblems(setup: Pick<ProjectSetupV1, 'looks' | 'brandKit' |
   return problems;
 }
 
-/** False when the kits cannot be read: that is not the same as gone. */
-export function brandKitMissing(id: string): boolean {
+/** Why this kit gives no look to start from. Null when it does, or when the kits cannot be read: that is not the same as gone. */
+export function brandKitProblem({ id, name }: { readonly id: string; readonly name: string }): string | null {
   const read = readBrandKits();
-  return read.status === 'ok' && read.unreadableCount === 0 && !read.kits.some(kit => kit.id === id);
+  if (read.status !== 'ok') return null;
+  const kit = read.kits.find(entry => entry.id === id);
+  if (kit) return brandKitLook(kit) ? null : COPY.kitWithoutLook(name);
+  return read.unreadableCount === 0 ? COPY.missingKit(name) : null;
 }
 
 /** The project row is one write; the rest is this device's view settings, written before the project opens. */
@@ -123,6 +127,6 @@ export async function createProjectFromSetup(name: string, from: string, setup: 
   }
   if (setup.exportPresets.length > 0) writeRememberedSeveralPresetIds(project.id, setup.exportPresets.map(preset => preset.id));
   // The template's look is this project's suggestion, so the automatic one steps back; its band still offers it.
-  if (writeProjectStart(project, from, setup) && (setup.looks.length > 0 || setup.brandKit)) setLookProposalDismissed(project.id, true);
+  if (writeProjectStart(project, from, setup) && (setup.looks.length > 0 || (setup.brandKit && !brandKitProblem(setup.brandKit)))) setLookProposalDismissed(project.id, true);
   return project;
 }
