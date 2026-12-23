@@ -340,7 +340,7 @@ describe('when another browser window replaces a file', () => {
   });
 
   describe('rollbacks never turn unsaved work back into saved work', () => {
-    function mountWithTabs(onHydrate: (docId: string) => Promise<void> | void, onCloseAsk?: () => void) {
+    function mountWithTabs(onHydrate: (layerId: string) => Promise<void> | void, onCloseAsk?: () => void) {
       useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Source'), { dirty: true });
       const sourceSession = useEditorStore.getState().captureDocumentSession();
       useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Other'), { dirty: false });
@@ -357,10 +357,11 @@ describe('when another browser window replaces a file', () => {
         readMaskPixelsSrgb: vi.fn(),
         resources: {
           residentLayerResourceIds: () => [],
-          documentResourceIds: (docId: string) => [docId],
+          // Unknown to the renderer, so the document's own layers are loaded; one that fails must refuse the switch.
+          documentResourceIds: () => undefined,
           rememberDocumentResourceIds: vi.fn(),
           pageLayerResource: async () => true,
-          hydrateLayerResource: async (docId: string) => { await onHydrate(docId); },
+          hydrateLayerResource: async (layerId: string) => { await onHydrate(layerId); },
           isLayerResourcePaged: () => false,
         },
       };

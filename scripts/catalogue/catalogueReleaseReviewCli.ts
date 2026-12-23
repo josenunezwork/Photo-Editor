@@ -15,8 +15,8 @@ Accept or reject pictures on the page, press Save answers, and run the command i
 --accept PHOTO, --reject PHOTO  Record your answer about the picture the last sheet showed. Repeat for more photos.
 --answers FILE  Record the answers saved by the page, or carry over another release's
                 review-decisions.json. An answer you gave in this release is replaced only when the page showed it.
-Answers are kept in review-decisions.json in the release folder; catalogue:package follows them. An answer is about the
-exact picture you saw: if the picture changes, you are asked again. Exit 2 when some answers could not be recorded.`;
+Answers are kept in one review-decisions.json at the top of the release; catalogue:package follows them. An answer is
+about the exact picture you saw and counts for every identical copy: if the picture changes, you are asked again. Exit 2 when some answers could not be recorded.`;
 
 export function parseReleaseReviewArgs(args: readonly string[]): { release: string; answers?: ReleaseAnswers } | 'help' {
   let release: string | undefined, file: string | undefined;
