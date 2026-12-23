@@ -5,7 +5,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { groupDecisionsKey } from './groupDecisionRecords';
 import { currentPhotoAnswers, standingAnswerKinds, subscribePhotoAnswers } from './photoAnswers';
 import { captureGroupDecision, createProjectMethodGroupDecisions } from './project-methods-lazy/projectMethodGroupDecisions';
-import { undoReviewDecisions } from './project-methods-lazy/undoReviewDecisions';
+import { takeBackSaved } from './catalogue-flow/deliveryStep';
 import { recordFix } from './projectMethodFixRecords';
 import { storageKey } from './projectMethodFixes';
 
@@ -17,7 +17,7 @@ const store = createProjectMethodGroupDecisions(project);
 /** The Fix ledger alone: what a Ready card saves, and all that an earlier version's Undo left of an answer. */
 const ledger = (kind: 'original' | 'left-out' | 'by-hand', jobId = 'run-1') => expect(recordFix(project,
   { jobId, ordinal: 0, kind, recordedHead: { tileDocumentId: 'tile-a', revisionAtAdd: 1, versionCount: 0 } }, photo)).toBe(true);
-/** Review's group buttons: its delivery decision alone. */
+/** An earlier version's Review group buttons: the delivery decision alone. */
 const review = (kind: 'original' | 'left-out', jobId = 'run-1') => expect(store.setGroupDecision(captureGroupDecision(jobId, 'margin-text',
   kind === 'original' ? 'original' : 'omit',
   [{ ordinal: 0, documentRefId: 'a', recordedHead: { headTileDocumentId: 'tile-a', revisionAtAdd: 1, versionCount: 0 } }]))).toEqual({ ok: true });
@@ -27,7 +27,7 @@ const saved = (jobId: string) => {
   const read = store.load(jobId);
   return { jobId, entries: read.ok ? [...read.records.values()] : [] };
 };
-const undo = (jobId = 'run-1') => expect(undoReviewDecisions(project, store, saved(jobId))).toEqual({ ok: true });
+const undo = (jobId = 'run-1') => expect(takeBackSaved({ project, jobId, store }, saved(jobId).entries)).toEqual({ ok: true, taken: 1 });
 /** Review's Undo before both places were cleared: the ledger record stays. */
 const oldUndo = (jobId = 'run-1') => expect(store.undo(saved(jobId))).toEqual({ ok: true });
 const stored = () => new Map(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)!)
@@ -87,8 +87,8 @@ describe('the person’s answer about a held photo', () => {
     page('original');
     const before = stored();
     expect(before.get(storageKey(project))).toContain('"original"');
-    const refuses = { undo: () => ({ ok: false, reason: 'storage' } as const) };
-    expect(undoReviewDecisions(project, refuses, saved('run-1'))).toEqual({ ok: false, reason: 'storage' });
+    const refuses = { ...store, undo: () => ({ ok: false, reason: 'storage' } as const) };
+    expect(takeBackSaved({ project, jobId: 'run-1', store: refuses }, saved('run-1').entries)).toEqual({ ok: false, reason: 'storage' });
     expect(stored()).toEqual(before);
   });
 });

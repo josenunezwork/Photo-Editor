@@ -1497,6 +1497,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...[
     'FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/first-row/${file}` as const })),
+  // The one writer of a person's answers about held photos: the need-you row and Full Review, both in this chunk, call it.
+  { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/decide/' },
   // Remember this, Forget, and the look-version notes: reached through `import()` from the project page or from
   // files already in this chunk. The page's own hook (useRememberedChoices.ts) and the order helper stay unpinned.
   { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/remember/' },

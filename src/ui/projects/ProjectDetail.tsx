@@ -2457,7 +2457,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         return () => {
           const job = getJob();
           const freshProject = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
-          if (!job || job.plan !== initialJob.plan || job.fencingEpoch !== initialJob.fencingEpoch
+          if (!job || job.fencingEpoch !== initialJob.fencingEpoch
             || job.lease || (job.status !== 'succeeded' && job.status !== 'failed' && job.status !== 'cancelled')
             || !freshProject || freshProject.createdAt !== project.createdAt
             || methodsFlowRevision.current !== expectedFlow || !selection.isCurrentView()) return null;
