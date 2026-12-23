@@ -14,7 +14,7 @@ const exit = exitCodes(process.argv.slice(2));
 
 const usage = [
   'npm --silent run method -- create --file FILE.look.json --name NAME --size WIDTHxHEIGHT [options]',
-  'npm --silent run method -- upgrade --in OLD.look.json --out NEW.look.json',
+  'npm --silent run method -- upgrade --in OLD.look.json --out NEW.look.json --sample PHOTO_DIR',
   'npm --silent run method -- margin-marks --in DIR --out FILE.json --contact-sheet FILE.html [--approve-ids ID,ID] [--brand-marks FILE]',
   'npm --silent run method -- run --method FILE --in DIR --out DIR [options]',
   'npm --silent run method -- package --in DIR (--out RUN_DIR | --runs FILE) --file CATALOGUE.zip --sku-map FILE [--require-target-size WIDTHxHEIGHT]',
@@ -250,11 +250,12 @@ async function main() {
     return;
   }
   if (subcommand === 'upgrade') {
-    const flags = parseFlags(args, ['--in', '--out']);
+    const flags = parseFlags(args, ['--in', '--out', '--sample']);
     const { upgradeMethodFile } = await import('./catalogue/methodUpgrade');
     const result = await upgradeMethodFile({
       input: requiredFlag(flags, '--in'),
       out: requiredFlag(flags, '--out'),
+      sample: flags.get('--sample'),
     });
     console.log(JSON.stringify({ type: 'upgraded-look', ...result }));
     return;
@@ -389,6 +390,7 @@ async function main() {
       console.log(JSON.stringify({
         type: 'summary', programDigest: result.templateDigest, count: result.photos.length + result.failedInputs.length,
         needsCheck, providerRequests: result.providerCalls, providerSpend: result.spendMicros, tokensUsed: result.tokensUsed,
+        note: 'The look was not proven with --layer-program, so look at every result.',
       }));
       process.exitCode = needsCheck ? 2 : 0;
     }

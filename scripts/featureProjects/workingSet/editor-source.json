@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "586f1e844154bf38cc2e3c42c3ba251b76044e88",
-  "editorRevision": "586f1e844154bf38cc2e3c42c3ba251b76044e88",
+  "qualifiedBase": "135287e84b1cdf3ea83acac64b557a24eaf3423b",
+  "editorRevision": "135287e84b1cdf3ea83acac64b557a24eaf3423b",
   "files": [
     {
       "path": "index.html",
@@ -916,8 +916,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "7e2a8bb44a137eb71cc70d4bc6d580d4909c66f5821783154dff3c234b194d66",
-      "bytes": 81567
+      "sha256": "73fa33c066f54402248019c2b325ba49af8227e058fc77d1707a409fe40f09ff",
+      "bytes": 83987
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -3311,8 +3311,8 @@
     },
     {
       "path": "src/engine/ops/curveMath.ts",
-      "sha256": "fdad989a0092973afe12c3813454a81e14532bf8739b63b1f46b9011ef78d453",
-      "bytes": 8272
+      "sha256": "b723eba6d31453a02b019894a2853db4d27046945b7879d7a2032f534df4a459",
+      "bytes": 8288
     },
     {
       "path": "src/engine/ops/edgeSafeDetail.ts",
@@ -3471,8 +3471,8 @@
     },
     {
       "path": "src/engine/shaders/ops/tone.ts",
-      "sha256": "bbb037532e5613c0cd121c9c992ec30166af6786275e710f8a2efa4bb99db8a0",
-      "bytes": 12393
+      "sha256": "f7de5c3441eca58e921f966579b7c90b5cd0c80f04fa1040a158941142552752",
+      "bytes": 12518
     },
     {
       "path": "src/index.css",
@@ -4845,6 +4845,11 @@
       "bytes": 1557
     },
     {
+      "path": "src/lib/automation/generalImage/adjustmentParity.goldens.json",
+      "sha256": "1101ad7dc1e535678d723d7e87c8adb00bfcf2a006b01397693b340b789ac8e8",
+      "bytes": 458439
+    },
+    {
       "path": "src/lib/automation/generalImage/approvedReferences.ts",
       "sha256": "db8e0a6f1514c2adecf0809c49aed2289eccdb5532bdcbf0253b3d6cf5b4c41b",
       "bytes": 14762
@@ -5386,8 +5391,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/cpuAdjustmentOps.ts",
-      "sha256": "ac002e4a7733005730ac92c939e023a88120ad5fa0f9723aa5a1367b0170b90f",
-      "bytes": 3901
+      "sha256": "9b59c069b1c88c322be77dbe1d310a272f3484879d9eaac2be9f027a731fda96",
+      "bytes": 4332
     },
     {
       "path": "src/lib/automation/generalImage/criteriaRevisionTypes.ts",
@@ -5661,8 +5666,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
-      "sha256": "81545d25efa750b19e73016701340f689cbe75f56fe7af0d1e09a05fa2eb07c2",
-      "bytes": 52293
+      "sha256": "8edc3a6f2fc2a8be5b99825534ef50d9439b3f09296013d0eca9e8e4098f2311",
+      "bytes": 70545
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAutomation.ts",
@@ -5701,8 +5706,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "b86e81d3297ebc66c0e8230eec6e5c434480673da0ef71ecfe8337ece975aca9",
-      "bytes": 146805
+      "sha256": "2919134df8693fd97042cb24cd9f2f8f6ecda1f7159c864a28e20cc257800516",
+      "bytes": 146822
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -5896,13 +5901,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "6ce2d4c25d50c450acbe8160e38a5c2c695568c9a4bba008873c6d5b15e60e9f",
-      "bytes": 20704
+      "sha256": "da28a6af00775eb1035c72b1931688746858f77ceb15a5241812ad0430def80c",
+      "bytes": 23785
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
-      "sha256": "277bae96e4d9cbbd79540aaac4397180cd8482da63596c8e1fdeac4007340d31",
-      "bytes": 4345
+      "sha256": "fb41e1ac69dfc83ce2e089e157a95c630beb615d4f01c562a61bb453b457c462",
+      "bytes": 5236
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalFraming.ts",
