@@ -40,6 +40,9 @@ Method learns shared marks and captions from every original in the folder; relea
   default, and counts every earlier run of the same --out. --paid-outline-max N also limits how many photos one
   run sends (a call usually costs less than its reservation, so the dollar cap alone is not a photo count). Answers are saved, so a rerun sends nothing twice.
 --help, -h  Print this text from anywhere on the command line.
-Rerun the same command to verify and resume. Keep sources and Look unchanged.
+Rerun the same command to verify and resume; a finished release with nothing changed only checks its files. Replace, add
+  or remove photos in --in and rerun: only those are made again, and answers about a replaced photo no longer count.
+  A changed Look or setting, or changed photos with --paid-outline, needs a fresh --out. When this tool itself changed,
+  every photo is made again.
 Writes report.json with released paths, grouped holds and unsafe logo-removal advisories.
 Exit 0: all released; 2: completed with holds or skipped photos; 1: invalid or incomplete run.`;

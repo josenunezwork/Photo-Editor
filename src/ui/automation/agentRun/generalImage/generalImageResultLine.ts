@@ -37,6 +37,8 @@ export interface GeneralImageResultLineInput {
   readonly requirements?: readonly GeneralImageResultRequirement[];
   /** Unmet requirement text when no structured requirement list exists. */
   readonly unmet?: readonly string[];
+  /** Why the open part is not done, when the draft's own measurement says; read in place of the request's words. */
+  readonly openReason?: string | null;
   /** Structured doubts for the selected result, in priority order. */
   readonly doubts?: readonly GeneralImageResultDoubt[];
   /** Fallback critic warning string when no structured doubts exist. */
@@ -342,6 +344,9 @@ export function generalImageResultPresentation(input: GeneralImageResultLineInpu
   }
 
   // 3. Partial result: Done / Not done in one line and one "Try:" chip per open part.
+  // Asking again draws the same measured draft, so a stated reason comes without the chip.
+  const openReason = partial.open.length > 0 && partial.done.length === 0 ? cleanPlainLine(input.openReason) : null;
+  if (openReason) return { ...companion, line: { kind: 'partial', text: ensureSentence(openReason), chips: [], ...companion } };
   if (partial.open.length > 0) {
     const notDoneList = partial.open.map(part => part.text).join(', ');
     const text = partial.done.length > 0
@@ -506,6 +511,7 @@ export function generalImageResultLineInputFromView(
     elapsedMs,
     requirements,
     unmet: view?.unmet ?? [],
+    openReason: selected?.verificationNotes?.[0] ?? null,
     doubts,
     criticWarning,
     advice: context.advice ?? null,

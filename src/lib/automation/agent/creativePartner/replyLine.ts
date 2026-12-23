@@ -24,7 +24,7 @@ import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentG
 import { creativeAssignmentLookV1 } from './treatmentMapping';
 import {
   CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_STEPS_V1, canDraftCreativeAssignmentInRegionV1, creativeAssignmentAlreadySatisfiedKindV1,
-  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1, namesCreativeAssignmentChangeToUndoV1, readCreativeAssignmentTargetPartV1,
+  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1, readCreativeAssignmentTargetPartV1,
   type CreativeAssignmentConversationV1, type CreativeAssignmentFieldChangeV1,
 } from './intentCompiler';
 
@@ -364,6 +364,8 @@ export function retainedReplyTargetV1(before: CreativeAssignmentGraphV1, after: 
  */
 export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   text: string; before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1; undone?: boolean;
+  /** The words only took changes back, and the draft did move back. */
+  takesBack?: boolean;
   /** MAGIC1 L2: clauses of this request Ask could not do; named after the description, and carried as `skipped`. */
   skipped?: readonly string[];
   /** Those of `skipped` that are centring or a floor shadow which could be drafted, only not with the rest. */
@@ -454,7 +456,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const change = `${text.replace(/[.]+$/u, '')}.`;
     return Object.freeze({ kind: 'draft' as const, text: `${change} ${notes.join(' ')}`, change, parts: replyParts, skipped });
   };
-  if (input.undone === true || changes.length > 0 && namesCreativeAssignmentChangeToUndoV1(repairedInput.text)) return reply(copy.undone(undoneChanges(changes), target), false);
+  if (input.undone === true || changes.length > 0 && input.takesBack) return reply(copy.undone(undoneChanges(changes), target), false);
   if (readWholeFrameLook(repairedInput.text).includingBackground) return reply(copy.includingBackground);
   const newLayer = after.operations.find(op => op.kind === 'layer-from-area');
   if (newLayer?.kind === 'layer-from-area' && !before.operations.some(op => op.kind === 'layer-from-area' && op.cut === newLayer.cut)) {
@@ -890,9 +892,17 @@ export function describeCreativeAssignmentUnchangedHintV1(operations: readonly C
  * MAGIC1 L2 item 3: the reply for a draft that now equals the kept photo. Keep is refused for it.
  * `kept` says the photo already carries kept edits, so the draft is back to those, not to the untouched photo.
  */
-export function describeCreativeAssignmentBackToPhotoReplyV1(options: { readonly kept?: boolean } = {}): CreativeAssignmentReplyV1 {
-  const text = options.kept === true ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToKept : CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToPhoto;
-  return Object.freeze({ kind: 'draft', text, parts: Object.freeze([]) });
+export function describeCreativeAssignmentBackToPhotoReplyV1(options: { readonly kept?: boolean; readonly skipped?: readonly string[] } = {}): CreativeAssignmentReplyV1 {
+  const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  const text = options.kept === true ? copy.backToKept : copy.backToPhoto;
+  const skipped = Object.freeze([...new Set((options.skipped ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
+  if (skipped.length === 0) return Object.freeze({ kind: 'draft', text, parts: Object.freeze([]) });
+  const engineParts = skipped.filter(isCompositeIntegrationRequestV1);
+  const otherSkipped = skipped.filter(item => !isCompositeIntegrationRequestV1(item));
+  const notes: string[] = [];
+  if (engineParts.length > 0) notes.push(copy.skippedNeedsEngine(engineParts));
+  if (otherSkipped.length > 0) notes.push(copy.skipped(otherSkipped));
+  return Object.freeze({ kind: 'draft', text: `${text.replace(/[.]+$/u, '')}. ${notes.join(' ')}`, parts: Object.freeze([]), skipped });
 }
 
 export function describeCreativeAssignmentKeptUndoneReplyV1(): CreativeAssignmentReplyV1 {
