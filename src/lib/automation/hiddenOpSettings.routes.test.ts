@@ -13,6 +13,7 @@ import { captureLookPreset } from '@/lib/effect/lookPresetCapture';
 import { parseAgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
 import { AGENT_ADJUSTMENT_OPS_V1, parseAgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
 import { LAYER_PROGRAM_ADJUST_PARAM_RULES, type LayerProgramAdjustOp } from '@/lib/automation/generalImage/layerProgramContract';
+import { isCpuAdjustmentOp } from '@/lib/automation/generalImage/cpuAdjustmentOps';
 import { applyAdjustmentNodeToRaster } from '@/lib/automation/generalImage/layerProgramAdjustments';
 import type { AdjustmentNodeValue, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import {
@@ -81,8 +82,9 @@ function photo(): Raster {
   return { width, height, data };
 }
 
-/** The CPU renderer's bytes for a node: what the CLI, methods and project batches write. */
-function pixels(node: Pick<AdjustmentNode, 'type' | 'params'>): string {
+/** The CPU renderer's bytes for a node: what the CLI, methods and project batches write. Null for an op it refuses. */
+function pixels(node: Pick<AdjustmentNode, 'type' | 'params'>): string | null {
+  if (!isCpuAdjustmentOp(node.type)) return null;
   const source = photo();
   const value = { type: node.type, params: node.params } as AdjustmentNodeValue;
   const out = applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: source.width, height: source.height }, null, value);
@@ -137,7 +139,7 @@ describe('hidden versioned settings', () => {
       expectSameNode(lastEffect(), original);
     });
 
-    it('recorded automation: save, reload, compile and plan keep the setting', () => {
+    it('recorded automation: save, reload, compile and plan keep the setting, or hold an op the CPU cannot draw', () => {
       useEditorStore.getState().addEffectToActiveLayer(op);
       const original = structuredClone(lastEffect());
       const stack = useEditorStore.getState().history.undoStack;
@@ -158,6 +160,11 @@ describe('hidden versioned settings', () => {
       const plan = planRecordedReplayV1(compileRecordedV1(stored as never), {
         sourceSha256: 'd'.repeat(64), atlas, context: buildRecordedStepContextV1(layout, null, atlas),
       } as never) as { status: string; layerProgram?: { pre?: ReadonlyArray<{ node?: AdjustmentNodeValue }> } };
+      if (!isCpuAdjustmentOp(op)) {
+        expect(plan.status).toBe('held');
+        expectSameNode((stored.steps[0] as { literal: { node: AdjustmentNodeValue } }).literal.node as never, original);
+        return;
+      }
       expect(plan.status).toBe('ready');
       expectSameNode(plan.layerProgram!.pre![0]!.node! as never, original);
     });
