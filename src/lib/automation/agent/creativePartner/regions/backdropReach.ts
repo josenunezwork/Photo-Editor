@@ -17,48 +17,63 @@ const FACE_TONE = 3, MARK_TONE = 24, PLAIN_TONE = 16;
 /** Broad areas that are neither backdrop nor a part, against the product's size: above this the photo is not separated. */
 const UNSURE = 0.004;
 
-/** 3 x 3 mean of each channel, borders repeated. */
-function soften(rgba: Uint8Array, w: number, h: number): Uint16Array {
-  const rows = new Uint16Array(w * h * 3), out = new Uint16Array(w * h * 3);
-  for (let y = 0, i = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, i += 1) {
-    const l = x > 0 ? i - 1 : i, r = x + 1 < w ? i + 1 : i;
-    for (let c = 0; c < 3; c += 1) rows[i * 3 + c] = rgba[l * 4 + c]! + rgba[i * 4 + c]! + rgba[r * 4 + c]!;
+/** The largest step of any channel across each pixel after a 3 x 3 blur, in quarter levels. Three lines are held at a time. */
+function gradeSteps(rgba: Uint8Array, w: number, h: number): Uint8Array {
+  const grade = new Uint8Array(w * h), s = w * 3, lines = [new Uint16Array(s), new Uint16Array(s), new Uint16Array(s)], blurred = [new Uint16Array(s), new Uint16Array(s), new Uint16Array(s)];
+  const sumLine = (y: number): void => {
+    const out = lines[y % 3]!, from = y * w * 4;
+    for (let x = 0, k = 0; x < w; x += 1, k += 3) {
+      const i = from + x * 4, l = x > 0 ? i - 4 : i, r = x + 1 < w ? i + 4 : i;
+      out[k] = rgba[l]! + rgba[i]! + rgba[r]!; out[k + 1] = rgba[l + 1]! + rgba[i + 1]! + rgba[r + 1]!; out[k + 2] = rgba[l + 2]! + rgba[i + 2]! + rgba[r + 2]!;
+    }
+  };
+  const blurLine = (y: number): void => {
+    if (y + 1 < h) sumLine(y + 1);
+    const out = blurred[y % 3]!, up = lines[Math.max(0, y - 1) % 3]!, at = lines[y % 3]!, down = lines[Math.min(h - 1, y + 1) % 3]!;
+    for (let k = 0; k < s; k += 1) out[k] = up[k]! + at[k]! + down[k]!;
+  };
+  sumLine(0); blurLine(0);
+  for (let y = 0, i = 0; y < h; y += 1) {
+    if (y + 1 < h) blurLine(y + 1);
+    const at = blurred[y % 3]!, up = blurred[Math.max(0, y - 1) % 3]!, down = blurred[Math.min(h - 1, y + 1) % 3]!;
+    for (let k = 0; k < s; k += 3, i += 1) {
+      const l = k > 0 ? k - 3 : k, r = k + 3 < s ? k + 3 : k;
+      let most = 0;
+      for (let c = 0; c < 3; c += 1) {
+        const across = at[l + c]! - at[r + c]!, along = up[k + c]! - down[k + c]!;
+        if (across > most) most = across; else if (-across > most) most = -across;
+        if (along > most) most = along; else if (-along > most) most = -along;
+      }
+      // The sum covers nine pixels, two apart.
+      grade[i] = Math.min(255, most * 4 / 18);
+    }
   }
-  const s = w * 3;
-  for (let y = 0; y < h; y += 1) {
-    const at = y * s, up = y > 0 ? at - s : at, down = y + 1 < h ? at + s : at;
-    for (let k = 0; k < s; k += 1) out[at + k] = rows[up + k]! + rows[at + k]! + rows[down + k]!;
-  }
-  return out;
+  return grade;
 }
 
-/** Chessboard distance to the nearest pixel where `mask` is set, capped. */
-function chessboardTo(mask: Uint8Array, w: number, h: number, cap: number): Uint8Array {
-  const d = new Uint8Array(w * h);
-  for (let i = 0; i < d.length; i += 1) d[i] = mask[i] ? 0 : cap;
-  for (let y = 0, i = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, i += 1) {
-    let v = d[i]!;
-    if (!v) continue;
-    if (x > 0 && d[i - 1]! + 1 < v) v = d[i - 1]! + 1;
-    if (y > 0) {
-      if (d[i - w]! + 1 < v) v = d[i - w]! + 1;
-      if (x > 0 && d[i - w - 1]! + 1 < v) v = d[i - w - 1]! + 1;
-      if (x + 1 < w && d[i - w + 1]! + 1 < v) v = d[i - w + 1]! + 1;
+/** 1 where `mask` is set at most `reach` pixels away along both axes. */
+function within(mask: Uint8Array, w: number, h: number, reach: number): Uint8Array {
+  // Lines are widened to whole words and start `reach` lines down, so each word below looks only ahead.
+  const line = (w + 3) & ~3, span = 2 * reach + 1, plane = new Uint8Array(line * (h + 2 * reach)), far = reach + 1;
+  for (let y = 0; y < h; y += 1) {
+    const from = y * w, to = from + w, shift = (y + reach) * line - from;
+    // `done` is the first pixel of the line not yet written, so a run of set pixels costs one write each.
+    for (let i = from, done = from; i < to; i += 1) if (mask[i]) {
+      const end = i + far < to ? i + far : to;
+      for (let k = done > i - reach ? done : i - reach; k < end; k += 1) plane[k + shift] = 1;
+      done = end;
     }
-    d[i] = v;
   }
-  for (let y = h - 1, i = w * h - 1; y >= 0; y -= 1) for (let x = w - 1; x >= 0; x -= 1, i -= 1) {
-    let v = d[i]!;
-    if (!v) continue;
-    if (x + 1 < w && d[i + 1]! + 1 < v) v = d[i + 1]! + 1;
-    if (y + 1 < h) {
-      if (d[i + w]! + 1 < v) v = d[i + w]! + 1;
-      if (x + 1 < w && d[i + w + 1]! + 1 < v) v = d[i + w + 1]! + 1;
-      if (x > 0 && d[i + w - 1]! + 1 < v) v = d[i + w - 1]! + 1;
-    }
-    d[i] = v;
+  const words = new Uint32Array(plane.buffer), step = line >> 2;
+  for (let covered = 1; covered < span;) {
+    const more = Math.min(covered, span - covered), ahead = more * step;
+    for (let i = 0, end = words.length - ahead; i < end; i += 1) words[i]! |= words[i + ahead]!;
+    covered += more;
   }
-  return d;
+  if (line === w) return plane.subarray(0, w * h);
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) out.set(plane.subarray(y * line, y * line + w), y * w);
+  return out;
 }
 
 /** The backdrop's colour everywhere, from the pixels the backdrop reached; carried on smoothly behind the rest. */
@@ -67,10 +82,13 @@ interface ReachedBackdrop { readonly cell: number; readonly gw: number; readonly
 function fillBackdrop(rgba: Uint8Array, reached: Uint8Array, w: number, h: number): ReachedBackdrop {
   const cell = Math.max(6, Math.round(Math.min(w, h) / 80)), gw = Math.ceil(w / cell), gh = Math.ceil(h / cell);
   const rgb = new Float32Array(gw * gh * 3), n = new Uint32Array(gw * gh), total = [0, 0, 0];
-  for (let y = 0, i = 0; y < h; y += 1) for (let x = 0, row = Math.floor(y / cell) * gw; x < w; x += 1, i += 1) if (reached[i]) {
-    const g = row + Math.floor(x / cell);
-    n[g]! += 1;
-    for (let c = 0; c < 3; c += 1) rgb[g * 3 + c]! += rgba[i * 4 + c]!;
+  for (let y = 0; y < h; y += 1) for (let x = 0, g = Math.floor(y / cell) * gw; x < w; g += 1) {
+    let count = 0, red = 0, green = 0, blue = 0;
+    for (const end = Math.min(w, x + cell); x < end; x += 1) {
+      const i = y * w + x;
+      if (reached[i]) { count += 1; red += rgba[i * 4]!; green += rgba[i * 4 + 1]!; blue += rgba[i * 4 + 2]!; }
+    }
+    n[g]! += count; rgb[g * 3]! += red; rgb[g * 3 + 1]! += green; rgb[g * 3 + 2]! += blue;
   }
   let known = 0;
   for (let g = 0; g < n.length; g += 1) if (n[g]! >= cell) { known += 1; for (let c = 0; c < 3; c += 1) { rgb[g * 3 + c]! /= n[g]!; total[c]! += rgb[g * 3 + c]!; } } else n[g] = 0;
@@ -95,20 +113,11 @@ function backdropAt({ cell, gw, gh, rgb }: ReachedBackdrop, x: number, y: number
   for (let c = 0; c < 3; c += 1) out[c] = (rgb[o + c]! * (1 - fx) + rgb[o + 3 + c]! * fx) * (1 - fy) + (rgb[o + down + c]! * (1 - fx) + rgb[o + down + 3 + c]! * fx) * fy;
 }
 
+interface Reach { readonly reached: Uint8Array; readonly grade: Uint8Array; readonly tight: Uint8Array; readonly clearance: number; readonly limit: number }
+
 /** What the backdrop reaches. Null where the border is not one smooth light surface. */
-function reachBackdrop(w: number, h: number, rgba: Uint8Array): Readonly<{ reached: Uint8Array; grade: Uint8Array; room: Uint8Array; clearance: number; limit: number }> | null {
-  const soft = soften(rgba, w, h), n = w * h, grade = new Uint8Array(n);
-  for (let y = 0, i = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, i += 1) {
-    const l = x > 0 ? i - 1 : i, r = x + 1 < w ? i + 1 : i, u = y > 0 ? i - w : i, d = y + 1 < h ? i + w : i;
-    let most = 0;
-    for (let c = 0; c < 3; c += 1) {
-      const across = Math.abs(soft[l * 3 + c]! - soft[r * 3 + c]!), along = Math.abs(soft[u * 3 + c]! - soft[d * 3 + c]!);
-      if (across > most) most = across;
-      if (along > most) most = along;
-    }
-    // Per pixel in quarter levels: the sum covers nine pixels, two apart.
-    grade[i] = Math.min(255, most * 4 / 18);
-  }
+function reachBackdrop(w: number, h: number, rgba: Uint8Array): Reach | null {
+  const n = w * h, grade = gradeSteps(rgba, w, h);
   const rim = Math.max(2, Math.round(Math.min(w, h) * 0.02)), histogram = new Uint32Array(256);
   let border = 0, light = 0;
   for (let y = 0, i = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, i += 1) {
@@ -128,24 +137,33 @@ function reachBackdrop(w: number, h: number, rgba: Uint8Array): Readonly<{ reach
   const edge = new Uint8Array(n);
   for (let i = 0; i < n; i += 1) if (grade[i]! > limit) edge[i] = 1;
   // The backdrop passes no gap narrower than this, so a break in a thin outline lets nothing in.
-  const clearance = Math.max(2, Math.round(Math.min(w, h) / 400)), room = chessboardTo(edge, w, h, clearance + 1);
-  const reached = new Uint8Array(n), queue = new Int32Array(n);
-  let head = 0, tail = 0;
-  const visit = (i: number): void => { if (!reached[i] && room[i]! > clearance) { reached[i] = 1; queue[tail++] = i; } };
-  const seed = (i: number): void => { if (Math.min(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!) >= LIGHT) visit(i); };
+  const clearance = Math.max(2, Math.round(Math.min(w, h) / 400)), tight = within(edge, w, h, clearance);
+  const reached = new Uint8Array(n), stack: number[] = [];
+  const seed = (i: number): void => { if (!tight[i] && Math.min(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!) >= LIGHT) stack.push(i); };
   for (let x = 0; x < w; x += 1) { seed(x); seed((h - 1) * w + x); }
   for (let y = 0; y < h; y += 1) { seed(y * w); seed(y * w + w - 1); }
-  while (head < tail) {
-    const i = queue[head++]!, x = i % w;
-    if (x > 0) visit(i - 1);
-    if (x + 1 < w) visit(i + 1);
-    if (i >= w) visit(i - w);
-    if (i + w < n) visit(i + w);
+  // A whole run of the line at a time, leaving one seed for each run it opens above and below.
+  for (let i = stack.pop(); i !== undefined; i = stack.pop()) {
+    if (reached[i]) continue;
+    const from = i - i % w, to = from + w;
+    let l = i, r = i + 1;
+    while (l > from && !tight[l - 1] && !reached[l - 1]) l -= 1;
+    while (r < to && !tight[r] && !reached[r]) r += 1;
+    reached.fill(1, l, r);
+    for (const next of [-w, w]) {
+      if (from + next < 0 || from + next >= n) continue;
+      let open = false;
+      for (let j = l + next; j < r + next; j += 1) {
+        const free = !tight[j] && !reached[j];
+        if (free && !open) stack.push(j);
+        open = free;
+      }
+    }
   }
   // Back up to the edges themselves.
-  const near = chessboardTo(reached, w, h, clearance + 2);
-  for (let i = 0; i < n; i += 1) if (!edge[i] && near[i]! <= clearance) reached[i] = 1;
-  return { reached, grade, room, clearance, limit };
+  const near = within(reached, w, h, clearance);
+  for (let i = 0; i < n; i += 1) if (!edge[i] && near[i]) reached[i] = 1;
+  return { reached, grade, tight, clearance, limit };
 }
 
 /** Whether something else lies wholly inside the queued area, as lettering does on a label. Nothing floats in a gap. */
@@ -181,10 +199,38 @@ function softenEdge(w: number, h: number, held: Uint8Array, hold: Uint8Array, of
 function closeSeams(w: number, h: number, held: Uint8Array, hold: Uint8Array, state: Uint8Array, reach: number): void {
   const solid = new Uint8Array(w * h);
   for (let i = 0; i < solid.length; i += 1) if (held[i] || hold[i]) solid[i] = 1;
-  const near = chessboardTo(solid, w, h, reach + 1), toHeld = chessboardTo(held, w, h, 2 * reach + 1), toHold = chessboardTo(hold, w, h, 2 * reach + 1), beyond = solid;
-  for (let i = 0; i < beyond.length; i += 1) beyond[i] = near[i]! > reach ? 1 : 0;
-  const open = chessboardTo(beyond, w, h, reach + 1);
-  for (let i = 0; i < beyond.length; i += 1) if (!held[i] && !hold[i] && !state[i] && open[i]! > reach && toHeld[i]! <= 2 * reach && toHold[i]! <= 2 * reach) hold[i] = 255;
+  const near = within(solid, w, h, reach), beyond = solid;
+  for (let i = 0; i < beyond.length; i += 1) beyond[i] = near[i] ? 0 : 1;
+  const open = within(beyond, w, h, reach), byHeld = within(held, w, h, 2 * reach), byHold = within(hold, w, h, 2 * reach);
+  for (let i = 0; i < beyond.length; i += 1) if (!held[i] && !hold[i] && !state[i] && !open[i] && byHeld[i] && byHold[i]) hold[i] = 255;
+}
+
+/** The part of the photo that holds everything the backdrop does not reach, with a ring of reached backdrop round it. */
+interface Region {
+  readonly w: number; readonly h: number; readonly left: number; readonly top: number;
+  readonly rgba: Uint8Array; readonly subject: Uint8Array; readonly reached: Uint8Array; readonly grade: Uint8Array; readonly tight: Uint8Array;
+}
+
+function cropToUnreached(w: number, h: number, rgba: Uint8Array, subject: Uint8Array, { reached, grade, tight, clearance }: Reach): Region | null {
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    let l = 0, r = w - 1;
+    while (l < w && reached[row + l] && subject[row + l]! < 128) l += 1;
+    if (l === w) continue;
+    while (reached[row + r] && subject[row + r]! < 128) r -= 1;
+    if (l < x0) x0 = l; if (r > x1) x1 = r; if (y < y0) y0 = y; y1 = y;
+  }
+  if (x1 < 0) return null;
+  // Wider than any walk below. The corner keeps to whole blocks of four.
+  const ring = 4 * clearance + 16, left = Math.max(0, x0 - ring) & ~3, top = Math.max(0, y0 - ring) & ~3;
+  const cw = Math.min(w, x1 + ring) - left, ch = Math.min(h, y1 + ring) - top;
+  const cut = (plane: Uint8Array, size: number): Uint8Array => {
+    const out = new Uint8Array(cw * ch * size);
+    for (let y = 0; y < ch; y += 1) { const from = ((top + y) * w + left) * size; out.set(plane.subarray(from, from + cw * size), y * cw * size); }
+    return out;
+  };
+  return { w: cw, h: ch, left, top, rgba: cut(rgba, 4), subject: cut(subject, 1), reached: cut(reached, 1), grade: cut(grade, 1), tight: cut(tight, 1) };
 }
 
 /**
@@ -194,26 +240,25 @@ function closeSeams(w: number, h: number, held: Uint8Array, hold: Uint8Array, st
  * `unsure` where too much of the photo is neither backdrop nor a part, so painting would erase product.
  */
 export function leastProduct(w: number, h: number, rgba: Uint8Array, subject: Uint8Array): Uint8Array | 'unsure' | null {
-  const found = findPaintedParts(w, h, rgba, subject);
-  if (!found) return null;
-  if (found.unsure) return 'unsure';
-  const { hold } = found, outside = new Uint8Array(w * h);
-  for (let i = 0; i < outside.length; i += 1) if (subject[i]! < 128 && !hold[i]) outside[i] = 1;
-  // Beside a held part the matte's soft outline lies inside the product, where nothing may show through.
-  const depth = chessboardTo(outside, w, h, 3), beside = chessboardTo(hold, w, h, 9);
-  for (let i = 0; i < outside.length; i += 1) if (depth[i]! >= 3) hold[i] = beside[i]! < 9 ? 255 : Math.max(hold[i]!, subject[i]!);
-  return hold;
-}
-
-/** The parts of the photo that `subject` leaves to the background although the backdrop does not reach them. */
-export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject: Uint8Array): Readonly<{ hold: Uint8Array; state: Uint8Array; unsure: boolean }> | null {
   const n = w * h;
   if (w < 48 || h < 48 || rgba.length !== n * 4 || subject.length !== n) return null;
-  const found = reachBackdrop(w, h, rgba);
-  if (!found) return null;
-  const { reached, grade, room, clearance, limit } = found, backdrop = fillBackdrop(rgba, reached, w, h), at = new Float32Array(3);
-  const held = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) if (subject[i]! >= 128) held[i] = 1;
+  const reach = reachBackdrop(w, h, rgba), region = reach && cropToUnreached(w, h, rgba, subject, reach);
+  if (!region) return null;
+  const hold = findPaintedParts(region, fillBackdrop(rgba, reach.reached, w, h), reach, Math.min(w, h), n);
+  if (!hold) return 'unsure';
+  const outside = new Uint8Array(hold.length), least = new Uint8Array(n);
+  for (let i = 0; i < outside.length; i += 1) if (region.subject[i]! < 128 && !hold[i]) outside[i] = 1;
+  // Beside a held part the matte's soft outline lies inside the product, where nothing may show through.
+  const rim = within(outside, region.w, region.h, 2), beside = hold.includes(255) ? within(hold, region.w, region.h, 8) : null;
+  for (let i = 0; i < outside.length; i += 1) if (!rim[i]) hold[i] = beside?.[i] ? 255 : Math.max(hold[i]!, region.subject[i]!);
+  for (let y = 0; y < region.h; y += 1) least.set(hold.subarray(y * region.w, (y + 1) * region.w), (region.top + y) * w + region.left);
+  return least;
+}
+
+/** The parts of the region that its `subject` leaves to the background although the backdrop does not reach them; null where unsure. */
+function findPaintedParts({ w, h, left, top, rgba, subject, reached, grade, tight }: Region, backdrop: ReachedBackdrop, { clearance, limit }: Reach, side: number, area: number): Uint8Array | null {
+  const n = w * h, at = new Float32Array(3), held = new Uint8Array(n), unheld = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) if (subject[i]! >= 128) held[i] = 1; else unheld[i] = 1;
   const FREE = 1, SHADE = 2, FACE = 3, OPEN = 4;
   const state = new Uint8Array(n), queue = new Int32Array(n);
   for (let i = 0; i < n; i += 1) if (reached[i]) state[i] = FREE;
@@ -221,12 +266,12 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
   let head = 0, tail = 0;
   // How far each unreached pixel stands off the backdrop, and the most that anything near it does.
   const off = new Uint8Array(n), block = 4, bw = Math.ceil(w / block), bh = Math.ceil(h / block), peak = new Uint8Array(bw * bh);
-  for (let i = 0; i < n; i += 1) if (!state[i]) {
-    const x = i % w, y = (i - x) / w, b = (y >> 2) * bw + (x >> 2);
-    backdropAt(backdrop, x, y, at);
-    let v = 0;
-    for (let c = 0; c < 3; c += 1) v = Math.max(v, Math.abs(rgba[i * 4 + c]! - at[c]!));
-    off[i] = Math.min(255, Math.round(v));
+  // Nothing below looks deeper into the product than this.
+  const looked = within(unheld, w, h, 16);
+  for (let y = 0, i = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, i += 1) if (!state[i] && looked[i]) {
+    const b = (y >> 2) * bw + (x >> 2);
+    backdropAt(backdrop, left + x, top + y, at);
+    off[i] = Math.min(255, Math.round(Math.max(Math.abs(rgba[i * 4]! - at[0]!), Math.abs(rgba[i * 4 + 1]! - at[1]!), Math.abs(rgba[i * 4 + 2]! - at[2]!))));
     if (off[i]! > peak[b]!) peak[b] = off[i]!;
   }
   const contrast = (x: number, y: number): number => {
@@ -239,7 +284,7 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
     const sum = [0, 0, 0], square = [0, 0, 0];
     for (let k = 0; k < count; k += 1) {
       const i = queue[k]!, x = i % w;
-      backdropAt(backdrop, x, (i - x) / w, at);
+      backdropAt(backdrop, left + x, top + (i - x) / w, at);
       for (let c = 0; c < 3; c += 1) { const v = rgba[i * 4 + c]! - at[c]!; sum[c]! += v; square[c]! += v * v; }
     }
     const mean = sum.map(v => v / count), low = Math.min(...mean), high = Math.max(...mean);
@@ -248,7 +293,7 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
   const isSteep = (i: number, x: number, y: number): boolean => grade[i]! > Math.max(8, limit) + 0.4 * contrast(x, y);
   /** Whether a pixel can be the backdrop in shadow: every channel darker, nearly alike. Light off a warm backdrop turns warmer as it fades. */
   const isShaded = (i: number, x: number, y: number): boolean => {
-    backdropAt(backdrop, x, y, at);
+    backdropAt(backdrop, left + x, top + y, at);
     let low = 9, high = 0;
     for (let c = 0; c < 3; c += 1) { const v = LINEAR[rgba[i * 4 + c]!]! / Math.max(0.05, LINEAR[Math.round(at[c]!)]!); if (v < low) low = v; if (v > high) high = v; }
     const lost = Math.max(0, 1 - high), warm = rgba[i * 4]! >= rgba[i * 4 + 1]! && rgba[i * 4 + 1]! >= rgba[i * 4 + 2]!;
@@ -262,7 +307,7 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
     if (!isShaded(i, x, y)) return;
     state[i] = SHADE; queue[tail++] = i;
   };
-  const wide = Math.max(60, n * 0.0002), tried = new Uint8Array(n);
+  const wide = Math.max(60, area * 0.0002), tried = new Uint8Array(n);
   const gaps: { from: number; x0: number; x1: number; y0: number; y1: number }[] = [];
   const faces: { x0: number; x1: number; y0: number; y1: number }[] = [];
   const drop = Math.max(6, limit), inside = new Uint8Array(n);
@@ -305,13 +350,13 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
   const settle = (onlyGaps: boolean): void => {
     tried.fill(0);
     for (let s = 0; s < n; s += 1) {
-      if (state[s] || held[s] || tried[s] || room[s]! <= clearance) continue;
+      if (state[s] || held[s] || tried[s] || tight[s]) continue;
       head = 0; tail = 0; queue[tail++] = s; tried[s] = 1;
       let x0 = w, x1 = 0, y0 = h, y1 = 0;
       while (head < tail) {
         const i = queue[head++]!, x = i % w, y = (i - x) / w;
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-        around(i, j => { if (!state[j] && !held[j] && !tried[j] && room[j]! > clearance) { tried[j] = 1; queue[tail++] = j; } });
+        around(i, j => { if (!state[j] && !held[j] && !tried[j] && !tight[j]) { tried[j] = 1; queue[tail++] = j; } });
       }
       if (tail < wide) continue;
       if (onlyGaps) {
@@ -356,9 +401,9 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
   }
 
   // Marks: what is left and stands off the backdrop, clear of the matte's own soft outline.
-  const outline = Math.max(3, Math.round(Math.min(w, h) / 400)), core = new Uint8Array(n), hold = new Uint8Array(n);
-  const fromHeld = chessboardTo(held, w, h, outline + 1);
-  const small = Math.min(w, h) / 50, specks: { x0: number; x1: number; y0: number; y1: number; marked: number }[] = [];
+  const outline = Math.max(3, Math.round(side / 400)), core = new Uint8Array(n), hold = new Uint8Array(n);
+  const byHeld = within(held, w, h, outline);
+  const small = side / 50, specks: { x0: number; x1: number; y0: number; y1: number; marked: number }[] = [];
   tried.fill(0);
   for (let s = 0; s < n; s += 1) {
     if (state[s] === FACE) { core[s] = 1; continue; }
@@ -368,7 +413,7 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
     while (head < tail) {
       const i = queue[head++]!, x = i % w, y = (i - x) / w;
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-      if (fromHeld[i]! > outline) { clear += 1; if (off[i]! >= MARK_TONE) strong += 1; }
+      if (!byHeld[i]) { clear += 1; if (off[i]! >= MARK_TONE) strong += 1; }
       for (let ny = Math.max(0, y - 1); ny <= Math.min(h - 1, y + 1); ny += 1) for (let nx = Math.max(0, x - 1); nx <= Math.min(w - 1, x + 1); nx += 1) {
         const j = ny * w + nx;
         if (!state[j] && !held[j] && !tried[j] && off[j]! >= FACE_TONE) { tried[j] = 1; queue[tail++] = j; }
@@ -380,7 +425,7 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
     for (let k = 0; k < tail; k += 1) { const i = queue[k]!, x = i % w; if (isSteep(i, x, (i - x) / w)) steep += 1; }
     if (steep < tail * 0.45 && (clear < wide || !standsOut(tail))) continue;
     let marked = 0;
-    for (let k = 0; k < tail; k += 1) if (fromHeld[queue[k]!]! > outline) { core[queue[k]!] = 1; marked += 1; }
+    for (let k = 0; k < tail; k += 1) if (!byHeld[queue[k]!]) { core[queue[k]!] = 1; marked += 1; }
     if (Math.max(x1 - x0, y1 - y0) < small) specks.push({ x0, x1, y0, y1, marked });
   }
   // Lettering and lines come in company. A lone speck is dust on the backdrop.
@@ -391,16 +436,16 @@ export function findPaintedParts(w: number, h: number, rgba: Uint8Array, subject
     return count <= marked;
   });
   for (const { x0, x1, y0, y1 } of alone) for (let y = y0; y <= y1; y += 1) core.fill(0, y * w + x0, y * w + x1 + 1);
-  const toCore = chessboardTo(core, w, h, Math.max(outline, clearance) + 3);
+  const byCore = within(core, w, h, Math.max(outline, clearance) + 2);
   let any = false;
-  for (let i = 0; i < n; i += 1) if (core[i] || !held[i] && !state[i] && toCore[i]! <= Math.max(outline, clearance) + 2 && off[i]! >= FACE_TONE) { hold[i] = 255; any = true; }
+  for (let i = 0; i < n; i += 1) if (core[i] || !held[i] && !state[i] && byCore[i] && off[i]! >= FACE_TONE) { hold[i] = 255; any = true; }
   if (any) closeSeams(w, h, held, hold, state, outline + 2);
   if (any) softenEdge(w, h, held, hold, off);
   // What is left over and broad: hair, a glare or a pale part that runs into the backdrop.
   const settled = new Uint8Array(n);
   let product = 0, broad = 0;
   for (let i = 0; i < n; i += 1) { if (held[i] || hold[i]) product += 1; if (held[i] || hold[i] || state[i] || off[i]! < PLAIN_TONE) settled[i] = 1; }
-  const deep = chessboardTo(settled, w, h, outline + 2);
-  for (let i = 0; i < n; i += 1) if (deep[i]! > outline + 1) broad += 1;
-  return { hold, state, unsure: broad > product * UNSURE };
+  const shallow = within(settled, w, h, outline + 1);
+  for (let i = 0; i < n; i += 1) if (!shallow[i]) broad += 1;
+  return broad > product * UNSURE ? null : hold;
 }
