@@ -379,6 +379,7 @@ async function main() {
       console.log(JSON.stringify({
         type: 'summary', programDigest: result.templateDigest, count: result.photos.length + result.failedInputs.length,
         needsCheck, providerRequests: result.providerCalls, providerSpend: result.spendMicros, tokensUsed: result.tokensUsed,
+        note: 'The look was not proven with --layer-program, so look at every result.',
       }));
       process.exitCode = needsCheck ? 2 : 0;
     }

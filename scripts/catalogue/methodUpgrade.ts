@@ -39,8 +39,11 @@ export interface UpgradeMethodFileResult {
   readonly previousDigest: string;
   readonly methodDigest: string;
   readonly changed: boolean;
-  /** The sample run of a changed look: how many photos it finished, why it held the rest, and the folder of results to look at. */
-  readonly sample?: { readonly photos: number; readonly written: number; readonly held: readonly string[]; readonly results: string };
+  /**
+   * The sample run of a changed look: how many photos it finished, why it held the rest, and the folder of results to look at.
+   * A look file holds no earlier output, so nothing was compared; `note` says so.
+   */
+  readonly sample?: { readonly photos: number; readonly written: number; readonly held: readonly string[]; readonly results: string; readonly note: string };
 }
 
 function refuseHeldOut(path: string): void {
@@ -106,7 +109,8 @@ async function trySample(method: GeneralImageMethodDefinition, sample: string | 
   if (!run.written) {
     throw new Error(`The refreshed look finished none of the ${run.count} sample photos (${held.slice(0, 5).join(', ')}), so no look file was written. See ${results}, or open the look in Make These Consistent.`);
   }
-  return { photos: run.count, written: run.written, held, results };
+  return { photos: run.count, written: run.written, held, results,
+    note: 'The results were not compared with what the old look made. Look at them before you use the new look.' };
 }
 
 /**
