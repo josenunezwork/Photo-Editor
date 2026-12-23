@@ -272,13 +272,14 @@ identifies each folder and its look digest.
 
 ## Continue a run
 
-Ctrl+C stops a run cleanly: it starts no new photo and finishes those in hand, which can take a minute. A second Ctrl+C ends at
-once. Run the same command again to continue an interrupted run. If it had `--fresh`, leave that out, or the photos it already
-made are made again; the message after Ctrl+C says how to go on. A finished photo is kept only while its original, the
-settings and its output files are the ones on record; anything else is made again. The shared corner marks and captions
-are learned from the whole folder, so adding, removing or changing a photo usually makes every photo again. The same
-happens when a `--witness-sources` photo changed, or when the last run had to learn them without a photo because its worker
-died. A photo is also made again when its file in `--mattes` was added, changed or removed.
+Ctrl+C stops a run cleanly: it starts no new photo and finishes those in hand, which can take a minute. A second Ctrl+C
+ends at once. Either way the command ends by that signal and not with an exit code, so one Ctrl+C also ends a shell loop
+over folders. Run the same command again to continue an interrupted run. If it had `--fresh`, leave that out, or the
+photos it already made are made again; the message after Ctrl+C says how to go on. A finished photo is kept only while
+its original, the settings and its output files are the ones on record; anything else is made again. The shared corner
+marks and captions are learned from the whole folder, so adding, removing or changing a photo usually makes every photo
+again. The same happens when a `--witness-sources` photo changed, or when the last run had to learn them without a photo
+because its worker died. A photo is also made again when its file in `--mattes` was added, changed or removed.
 
 - If the look, an option or an on-device model setting changed, the command stops, names the change and leaves the
   folder as it was. Add `--resume` to make the photos again with the new settings.
