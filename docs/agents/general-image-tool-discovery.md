@@ -3,7 +3,9 @@
 `scripts/generalImageWorker/modelContract.ts` describes the actions admitted for a
 specific request. Its response schema and existing metadata remain the discovery
 surface; there is no separate execution catalog. A descriptive field never grants
-an operation, an asset, a package, a recipient or another attempt.
+an operation, an asset, a package, a recipient or another attempt. A layer-program turn (plan, follow-up, point,
+repair, review, ranking) is built in `src/lib/automation/generalImage/turnBrief`, whose `sends` lists every field and
+picture that goes out.
 
 | Existing discovery | Prerequisites and output | Composition boundary |
 | --- | --- | --- |

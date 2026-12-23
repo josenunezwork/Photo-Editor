@@ -9,14 +9,15 @@ import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerP
 import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner';
 import {
   DRAFT_CHOICE_DUMP_MEMORY, compareProductionFinalists, draftChoiceCasesFromBudgetCsv, evaluateDraftChoice,
-  evaluateProductionFinalist, formatDraftChoiceReport, hasDraftChoiceCase,
-  loadDraftChoiceDump, matchRingYieldsToLamaChooser, privateDumpDirectory, randomChooser, recordedMainChooser, selectorChooser,
+  evaluateProductionFinalist, formatDraftChoiceReport, formatFinalistReplayTable, hasDraftChoiceCase,
+  loadDraftChoiceDump, matchRingYieldsToLamaChooser, privateDumpDirectory, randomChooser, recordedMainChooser, replayFinalistChoice, selectorChooser,
   signalTournamentSelector,
   signTestP, truthBestChooser, writeDraftChoiceCase, writeDraftChoiceManifest,
   type DraftChoiceCase, type DraftChoiceDumpCase, type DraftChoiceTruth,
 } from './draftChoiceEval';
 import { developmentSplit } from './developmentSplit';
 import { scoreLayerCandidate } from '@/lib/automation/generalImage/measuredVerification';
+import type { PhysicalDraftFeatures } from '@/lib/automation/generalImage/sources/physicalDraftFeatures';
 import { physicalFeatures } from './oracleBudget';
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -402,6 +403,43 @@ function importGraph(entry: string): Set<string> {
   }
   return seen;
 }
+
+describe('live finalist replay', () => {
+  /** A saved case whose physical ranking put `first` ahead of `second`. */
+  const ranked = (first: Raster, second: Raster, over: Partial<DraftChoiceCase['truth']> = {}): DraftChoiceCase => {
+    const physical = (penalty: number) => ({ penalty, axes: [penalty], outerInkResidualPixels: 0 }) as unknown as PhysicalDraftFeatures;
+    const draft = (id: string, raster: Raster, penalty: number) => ({ id: `m:${id}`, route: id, hardChecks: true, raster, physical: physical(penalty) });
+    return {
+      truth: {
+        id: 'case-1', group: 'g', sourceSha256: '1'.padStart(64, '0'), mainChoice: 'm:first', noDraft: truth(100),
+        candidates: [{ id: 'm:first', hardChecks: true, truth: truth(8) }, { id: 'm:second', hardChecks: true, truth: truth(20) }], ...over,
+      },
+      view: { before: wall(true), matte: matte(), candidates: [draft('first', first, 0.2), draft('second', second, 0.21)],
+        physical: { noiseFloor: 1, witnesses: 0, ringContamination: null, leader: 'm:first', fastPathTaken: false } },
+      frames: 1,
+    };
+  };
+
+  it('runs the production comparison on the two physical finalists without reading a truth loss', () => {
+    const item = ranked(wall(true, 60), wall(true, 150));
+    const guarded: DraftChoiceCase = { ...item, truth: { ...item.truth,
+      get candidates(): never { throw new Error('the replay read the draft truths'); } } };
+    // The leader is a ghost of the mark: the penalty rule, not leftover alone, brings the clean fill in.
+    expect(replayFinalistChoice(guarded)).toEqual({ choice: 'm:second', path: 'penalty', leader: 'm:first', challenger: 'm:second' });
+    expect(replayFinalistChoice(ranked(wall(true, 150), wall(true, 60)))).toMatchObject({ choice: 'm:first', path: 'residue' });
+  });
+
+  it('keeps the recorded draft where the ranking did not deliver it, and one draft uncontested', () => {
+    expect(replayFinalistChoice(ranked(wall(true, 60), wall(true, 150), { mainChoice: 'm:second' }))).toEqual({ choice: 'm:second', path: 'recorded' });
+    expect(replayFinalistChoice(ranked(wall(true, 150), wall(true, 150)))).toEqual({ choice: 'm:first', path: 'uncontested' });
+  });
+
+  it('counts for each rule whether the draft it settled on beat the other finalist', () => {
+    const item = ranked(wall(true, 60), wall(true, 150));
+    expect(formatFinalistReplayTable([item], new Map([['case-1', replayFinalistChoice(item)]])))
+      .toContain('penalty: 1, kept 0 (0 better, 0 worse than the other finalist), swapped 1 (0 better, 1 worse than the other finalist)');
+  });
+});
 
 describe('match-ring route prior', () => {
   const photo = '1'.padStart(64, '0');

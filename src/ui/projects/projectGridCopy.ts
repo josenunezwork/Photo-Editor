@@ -49,6 +49,8 @@ export const PROJECT_GRID_COPY = {
   quickLookActualSize: 'Actual size', quickLookFit: 'Fit',
   quickLookBefore: 'Before',
   quickLookAfter: 'After',
+  quickLookNotKept: 'not kept yet',
+  quickLookResultImage: (title: string) => `Result: ${title}`,
   quickLookBeforeImage: (title: string) => `Before: ${title}`,
   quickLookBeforeLoading: 'Reading Before…',
   quickLookBeforeNoAccess: 'Before needs access to the original file.',

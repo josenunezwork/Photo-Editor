@@ -44,5 +44,5 @@ Rerun the same command to verify and resume; a finished release with nothing cha
   or remove photos in --in and rerun: only those are made again, and answers about a replaced photo no longer count.
   A changed Look or setting, or changed photos with --paid-outline, needs a fresh --out. When this tool itself changed,
   every photo is made again.
-Writes report.json with released paths, grouped holds and unsafe logo-removal advisories.
+Writes report.json with released paths, grouped holds, and an advisory for a logo that was kept or a product the photo cuts off.
 Exit 0: all released; 2: completed with holds or skipped photos; 1: invalid or incomplete run.`;
