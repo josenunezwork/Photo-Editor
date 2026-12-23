@@ -363,6 +363,14 @@ describe('what Ask asks of the correction', () => {
     const preparation = preparing({ preview: () => pixels }), draft = await preparation.getReplacementBackgroundDraft(signal);
     pixels = other;
     expect((await preparation.getReplacementBackgroundDraft(signal))!.alpha).toEqual(draft!.alpha);
+    // A read that fails later changes nothing; one that fails before the search leaves nothing to decide with.
+    pixels = new Uint8Array(0);
+    expect((await preparation.getReplacementBackgroundDraft(signal))!.alpha).toEqual(draft!.alpha);
+    pixels = rgba;
+    const unread = preparing({ preview: () => pixels });
+    await unread.getWorking(signal);
+    pixels = new Uint8Array(0);
+    expect(await unread.getReplacementBackgroundDraft(signal)).toBeNull();
   });
 
   it('drops the draft when the photo changed during the search', async () => {

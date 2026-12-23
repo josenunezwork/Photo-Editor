@@ -1626,7 +1626,11 @@ export function AskExperience(props: AskExperienceProps) {
   } } : refusalStep === 'clear-area' && activeAskArea.hasArea ? { label: ASK_AREA_COPY.removeArea, run: () => {
     if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
     clearAskMarkedArea(useEditorStore.getState().document);
-  } } : refusalStep === 'white-background' ? { label: ASK_SUBJECT_STARTERS[0]!.label, run: () => writeStarter(ASK_SUBJECT_STARTERS[0]!.text) } : null;
+  } } : refusalStep === 'white-background' ? { label: ASK_COPY.brushAreaOnPhoto, run: () => {
+    // A mark decides what the product is, so the white background waiting in the box cannot be refused for the same reason.
+    writeStarter(ASK_SUBJECT_STARTERS[0]!.text);
+    setAskAreaToolMode('brush');
+  } } : null;
   const refusalStarters = refusalStepButton || stepCommands.length > 0 ? [] : areaRefused && failureOutcome !== null && hasOpenPhoto ? ASK_REFUSAL_EXAMPLE_STARTERS.area
     : failureOutcome === ASK_REFUSAL_COPY.unsupported && hasOpenPhoto
     ? askRankedStarters({ area: areaStarters, measuredEnhance: photo?.measuredEnhance, ranked: starterThumbnails?.ranked, looks: starterThumbnails?.looks })

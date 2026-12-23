@@ -120,9 +120,10 @@ async function replacementMatteDetails(
   hasFace: boolean,
 ): Promise<ReplacementMatteDetails> {
   if (work.byContrast) return { tightened: work.alpha, shadow: null, floorShadow: null, most: null, least: 'unsure' };
-  if (pixels?.length !== work.width * work.height * 4) return { tightened: work.alpha, shadow: null, floorShadow: null, most: null, least: null };
   const known = replacementDetails.get(work.alpha);
   if (known) return known;
+  // Without the pixels nobody can say what the matte left out, unless the rule below would not be asked anyway.
+  if (pixels?.length !== work.width * work.height * 4) return { tightened: work.alpha, shadow: null, floorShadow: null, most: null, least: work.guidedByRegion || hasFace ? null : 'unsure' };
   // Arms and hair around a face enclose skin-toned and blurred background that colour cannot settle.
   const [matte, reach] = hasFace ? [null, null] : await Promise.all([import('./replacementSubjectMatte'), import('./backdropReach')]);
   // Marked by the person: their marks say what the product is.
