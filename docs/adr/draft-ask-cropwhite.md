@@ -34,6 +34,10 @@ more of their rim than fades into it. A smooth change of light, such as a soft s
 edge and is backdrop even when it fills the opening of a cuff, lamp or stool. Colour alone does not count: a warm or cool
 shadow, or colour a product throws on the white, has colour too, and counting it tinted white backgrounds.
 
+Those edges must also be sharp. Grain makes the slope of a soft shadow pass for an edge here and there, so the rim is
+measured again as a whole: its sharpest one-pixel step must make 45% of the change across twelve pixels, by two standard
+errors. A shadow blurred by one pixel makes 38%.
+
 Where the mask holds nothing at all, the crop or turn is drafted and the reply names the look as not applied.
 
 A light backdrop that is not white, a mood such as "cinematic", a vignette, and "including the background" are unchanged.
@@ -43,15 +47,18 @@ So is a look asked alone: it keeps the mask however much that leaves out, as 028
 
 Scored for "darken it and crop to square" against `main`, all on drawn pictures:
 
-- Sets A to D (587 drawings, the app's own cutout): 20 of 38 hard seams removed, none added, no white background newly
+- Sets A to D (587 drawings, the app's own cutout): 18 of 38 hard seams removed, none added, no white background newly
   tinted, all 84 that `main` kept white still white. In 6 more the mask is empty, so the look goes and the crop stays.
-- The same sets with other noise seeds, and with grain on the white (3538 drawings): 111 of 322 seams removed, none added,
+- The same sets with other noise seeds, and with grain on the white (3538 drawings): 104 of 322 seams removed, none added,
   none of 614 white backgrounds newly tinted.
-- Open products on plain white, vignettes and soft shadows, four grain levels, 400x300 and 1200x900 (4968 checks): none of
-  4498 white backgrounds newly tinted.
+- Soft shadows of seven shapes and widths under five products, blur 1 to 6 pixels, grain 0 to 6 (13720 checks): none of
+  8600 white backgrounds newly tinted. Without the sharpness test it was 1966 of 8483.
+- Open products on plain white, vignettes and soft shadows (4968 checks): none of 4488 newly tinted.
 - Known limit: a hard-edged shadow closed in by an open product looks like a pale panel. In a harder set of 3240 checks,
-  5 of 2740 white backgrounds were newly tinted, all one desk lamp with a hard-edged shadow against its post and no
-  stored cutout.
+  2 of 2740 white backgrounds were newly tinted, both a desk lamp with a hard-edged shadow against its post and no stored
+  cutout.
+- A pale panel whose edge is blurred by a pixel or more, as in a photo slightly out of focus, reads as a shadow, so its
+  seam stays as on `main`.
 
 Because `whole === false` is never overridden, the change can only make the rule stricter, never looser. When a left-out
 piece cannot be told apart from a smooth, colourless change of light, `main`'s choice is kept. All counts are on drawn
