@@ -1,4 +1,4 @@
-# Draft ADR: the sandbox recovers in place, and one large program at a time may use 1 GiB
+# the sandbox recovers in place, and one large program at a time may use 1 GiB
 
 Status — Draft. Amends ADR 0184 ("cleanup uncertainty quarantines the runner") and the one-shot 512 MiB limit.
 
