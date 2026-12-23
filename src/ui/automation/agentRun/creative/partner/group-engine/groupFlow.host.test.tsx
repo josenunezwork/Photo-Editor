@@ -5,6 +5,7 @@
 // mounts. Only the stored run, the photo reads and the engine transport are stand-ins. What "sent" means here is the
 // worker's own call log (a photo is sent when the engine's first planning turn for it arrives), never a card sentence.
 // A browser still decides what jsdom cannot (a picture really loading, real storage); this file holds the counts.
+import { passSwapHold } from '@/test/passSwapHold';
 import { StrictMode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -304,6 +305,7 @@ it('offer, approve, first photo alone, release, Stop, Keep All: sends only what 
   // Release: two at a time. Their answers are held, so both are in flight when Stop is pressed.
   let letGo!: () => void;
   log.gate = new Promise<void>(resolve => { letGo = resolve; });
+  await passSwapHold();
   await user.click(releaseButton);
   await waitFor(() => expect(sent()).toHaveLength(3), { timeout: 15_000 });
   await waitFor(() => expect(phase()).toBe('rest-sending'));

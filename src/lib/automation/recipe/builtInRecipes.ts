@@ -1,8 +1,8 @@
 /**
  * The recipes that ship with the app.
  *
- * Their text sizes and positions are for a photo 1000 px on its shorter side; `fitBuiltInRecipeText` scales them to
- * the photo. A recipe runs on photos nobody has seen, so every text needs a light and a dark tone of its own (dark
+ * Their text sizes, positions, layer styles and square crop are for a photo 1000 px on its shorter side;
+ * `fitBuiltInRecipe` scales them to the photo. A recipe runs on photos nobody has seen, so every text needs a light and a dark tone of its own (dark
  * letters in the Sticker casing, or light ones in the Outline): one tone alone vanishes on a photo of that tone.
  */
 
@@ -13,12 +13,13 @@ export const BUILT_IN_AUTOMATION_RECIPES: AutomationRecipe[] = [
     id: 'social-pack-starter',
     name: 'Social Pack Starter',
     loop: 'social-variants',
-    description: 'Create an editable campaign look, add a reusable headline layer, and export square plus high-res proofs.',
+    description: 'Crop each photo to a centered square, add a campaign look and a headline layer, and export square plus high-res proofs.',
     tags: ['social', 'campaign', 'variant'],
     parameters: [
       { id: 'headline', label: 'Headline', description: 'Goes at the top of every photo.', required: true, defaultValue: 'New Arrival' },
     ],
     steps: [
+      { type: 'resize-canvas', width: 1000, height: 1000, anchor: 'center' },
       { type: 'apply-look-preset', presetId: 'vivid' },
       {
         type: 'add-text-layer',

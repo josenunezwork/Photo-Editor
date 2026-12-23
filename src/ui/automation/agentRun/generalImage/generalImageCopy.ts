@@ -49,6 +49,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   spendLedgerUnreadable: 'The spending record could not be read. Check your provider account before starting another request.',
   spendLedgerLocked: 'The spending record is in use or unavailable. Your photo is unchanged. Check other requests and try again.',
   startNewSpendingRecord: 'Start a new spending record',
+  newSpendingRecordLimits: 'A new record sets each spending limit to $5, or keeps your lower limit if it can still be read. Check Spending limits afterwards.',
   priorSpendUnknown: 'Earlier spending on this allowance is unknown.',
   invalidUsageNotice: 'The service returned an unusable usage figure for an image, so it was settled at the estimated price.',
   failedNoImageEstimateNotice: 'A failed image call returned no image or usage, so it was settled at the published single-image price (estimated).',
