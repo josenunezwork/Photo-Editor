@@ -92,7 +92,7 @@ async function install(page: Page): Promise<void> {
           params: { color: `#${fill.map(v => v.toString(16).padStart(2, '0')).join('')}`, opacity: 1, subjectSafeMask: true, ...(transparent ? { transparent: true } : {}), ...params } };
         const frame: Frame | null = width === size && height === size ? null : { glOriginX: left, glOriginY: size - top - height, fullWidth: size, fullHeight: size };
         executor.setDocumentCoordFrame(frame);
-        const result = executor.applyEffects(source, [node], width, height, null, coverage), drawn = new Float32Array(width * height * 4);
+        const result = executor.applyEffects(source, [node], width, height, coverage), drawn = new Float32Array(width * height * 4);
         result.framebuffer!.bind();
         gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, drawn);
         executor.release(result); executor.setDocumentCoordFrame(null); source.destroy(); coverage.destroy();

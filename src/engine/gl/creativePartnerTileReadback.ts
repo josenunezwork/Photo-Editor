@@ -1,3 +1,4 @@
+import { glBatchClean } from './glErrorPolicy';
 import type { Texture } from './texture';
 import { inspectCreativePartnerNativePixelsV1, type CreativePartnerBufferLeaseV1, type CreativePartnerNativePixelsV1, type CreativePartnerProofBufferPoolV1 } from '@/lib/automation/agent/creativePartner/resources/proofBufferPool';
 import { createCreativePartnerTileCoverageV1, creativePartnerTileMatchesV1, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1, type CreativePartnerTileRectV1 } from '@/lib/automation/agent/creativePartner/resources/tileCoverage';
@@ -89,7 +90,7 @@ export function readCreativePartnerNativeTilesV1(input: CreativePartnerTileBatch
     const current = () => isCurrent() && !signal.aborted && pool.isCurrent(lease) && !gl.isContextLost()
       && texture.handle === handle && texture.width === width && texture.height === height
       && texture.internalFormat === format && texture.storageMutationGeneration === generation;
-    if (!current() || !gl.isTexture(handle) || gl.getError() !== gl.NO_ERROR) return false;
+    if (!current() || !gl.isTexture(handle) || !glBatchClean(gl)) return false;
     const previousFramebuffer = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
     const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
     const packFields = [gl.PACK_ALIGNMENT, gl.PACK_ROW_LENGTH, gl.PACK_SKIP_PIXELS, gl.PACK_SKIP_ROWS];

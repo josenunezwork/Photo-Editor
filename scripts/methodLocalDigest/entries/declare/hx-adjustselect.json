@@ -1,0 +1,9 @@
+{
+  "lane": "hx-adjustselect",
+  "files": [
+    "src/engine/ops/registry.ts",
+    "src/lib/library/projectDocuments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "A saved Look stores no area and its steps cover the whole photo, so its nodes carry no `area`. registry.ts: effectsHash, a cache key, adds an `area` key only for a node that has one and drops the `selection` marker. projectDocuments.ts: a snapshot also carries the area records its document uses; with none, no field is added and the bytes are the same."
+}

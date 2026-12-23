@@ -6,6 +6,7 @@ import {
 } from '@/engine/ops/presets';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { addAdjustments } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import { findLayerById, type Layer } from '@/model/Layer';
 
@@ -131,13 +132,6 @@ export function documentForLookPresetPreview(
     return document;
   }
 
-  const targetIndex = document.layers.indexOf(target);
-  const layers = [...document.layers];
-  layers[targetIndex] = { ...target, effects: [...target.effects, ...preview.nodes] };
-
-  return {
-    ...document,
-    layers,
-    revision: preview.renderRevision,
-  };
+  const added = addAdjustments(document, target.id, preview.nodes);
+  return added.ok ? { ...added.document, revision: preview.renderRevision } : document;
 }

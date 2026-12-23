@@ -3,6 +3,10 @@
  * where each lands when the frame is moved, sized, turned or mirrored. Pure model geometry; `state/layerSetTransform`
  * writes it to the document.
  */
+import { invertHomography } from '@/lib/homography';
+import {
+  composeHomography, layerUnitMap, rebaseAdjustmentAreas, remapAdjustmentAreas, UNIT_FLIP_HORIZONTAL, UNIT_FLIP_VERTICAL,
+} from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { Point } from '@/model/types';
@@ -115,6 +119,9 @@ export interface LayerSetTarget {
   readonly members: readonly Layer[];
   /** Groups and adjustment layers whose linked mask lies on the canvas and goes along. */
   readonly masks: readonly Layer[];
+  /** Groups and adjustment layers with adjustments in an area of the canvas, which goes along. Some are in `masks` too. */
+  readonly areas: readonly Layer[];
+  readonly canvas: { readonly width: number; readonly height: number };
   /** Layers left where they are. */
   readonly locked: number;
   readonly hidden: number;
@@ -139,19 +146,22 @@ export function layerSetTarget(document: Document | null, activeLayerId: string 
     }
     return false;
   };
-  const members: Layer[] = [], masks: Layer[] = [];
+  const members: Layer[] = [], masks: Layer[] = [], areas: Layer[] = [];
   let locked = 0, hidden = 0;
   for (const layer of document.layers) {
     if (!within(layer)) continue;
     const isLocked = layerHasLockedAncestry(document, layer);
     const isHidden = !isLocked && !layerHasVisibleAncestry(document, layer);
     if (layer.type !== 'raster') {
-      if (!isLocked && !isHidden && layer.hasMask && layer.maskLinked !== false) masks.push(layer);
+      if (isLocked || isHidden) continue;
+      if (layer.hasMask && layer.maskLinked !== false) masks.push(layer);
+      if (layer.effects.some((node) => node.area)) areas.push(layer);
     } else if (isLocked) locked += 1;
     else if (isHidden) hidden += 1;
     else members.push(layer);
   }
-  return { group: !several || document.layers.filter((layer) => ids.has(layer.id)).length === 1, members, masks, locked, hidden };
+  return { group: !several || document.layers.filter((layer) => ids.has(layer.id)).length === 1, members, masks, areas,
+    canvas: { width: document.width, height: document.height }, locked, hidden };
 }
 
 // ── The frame ───────────────────────────────────────────────────────────────
@@ -233,7 +243,10 @@ export function mappedLayer(layer: Layer, map: LayerSetMap, mirror?: MirrorAxis)
   const w = Math.hypot(u.x, u.y), h = Math.hypot(v.x, v.y);
   const reach = Math.max(w, h);
   if (!(w > 0) || !(h > 0) || !Number.isFinite(reach)) return null;
-  const mask = movedMask(layer, map, from, centroid(corners));
+  const mask = {
+    ...movedMask(layer, map, from, centroid(corners)),
+    ...(mirror ? { effects: remapAdjustmentAreas(layer.effects, mirror === 'horizontal' ? UNIT_FLIP_HORIZONTAL : UNIT_FLIP_VERTICAL) } : {}),
+  };
   const square = Math.abs(u.x * v.x + u.y * v.y) <= 1e-7 * w * h && u.x * v.y - u.y * v.x > 0
     && Math.hypot(tl.x + br.x - tr.x - bl.x, tl.y + br.y - tr.y - bl.y) <= 1e-7 * reach;
   if (square) {
@@ -274,6 +287,23 @@ export function settledMaskLayer(layer: Layer): Layer {
     maskProperties: Object.keys(properties).length > 0 ? properties : undefined };
 }
 
+/** The adjustments of a group or an adjustment layer, with their areas where the map puts that part of the picture. */
+export function mappedAreaEffects(layer: Layer, map: LayerSetMap, { width, height }: LayerSetTarget['canvas']): Layer['effects'] {
+  const before = layerUnitMap(layer, width, height);
+  // Rebasing takes where the unit square lies after the change; here the picture moved, so that is the way back.
+  const back = invertHomography([map.a, map.c, map.e, map.b, map.d, map.f, 0, 0, 1]);
+  return back ? rebaseAdjustmentAreas(layer.effects, before, composeHomography(back, before)) : layer.effects;
+}
+
+/**
+ * A group or adjustment layer that goes along with a picture. Every action that moves such a layer with its picture asks
+ * here; a pixel layer comes back as it is, because its adjustments already move with its pixels.
+ */
+export function layerWithMappedAreas(layer: Layer, map: LayerSetMap, canvas: LayerSetTarget['canvas']): Layer {
+  if (layer.type === 'raster' || !layer.effects.some((node) => node.area)) return layer;
+  return { ...layer, effects: mappedAreaEffects(layer, map, canvas) };
+}
+
 /** Every changed layer by id, or null when one of them could not be drawn, so the set never moves in part. */
 export function mappedLayerSet(target: LayerSetTarget, map: LayerSetMap): ReadonlyMap<string, Layer> | null {
   const next = new Map<string, Layer>();
@@ -287,5 +317,6 @@ export function mappedLayerSet(target: LayerSetTarget, map: LayerSetMap): Readon
     if (!mapped) return null;
     next.set(layer.id, mapped);
   }
+  for (const layer of target.areas) next.set(layer.id, { ...(next.get(layer.id) ?? layer), effects: mappedAreaEffects(layer, map, target.canvas) });
   return next;
 }

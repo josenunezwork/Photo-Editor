@@ -286,7 +286,7 @@ describe('.gimpshop archive safety', () => {
       message: RegExp;
     }> = [
       { change: (manifest) => { manifest.format = 'future-editor'; }, message: /unsupported .* project version/i },
-      { change: (manifest) => { manifest.version = 9; }, message: /unsupported .* project version/i },
+      { change: (manifest) => { manifest.version = 10; }, message: /unsupported .* project version/i },
       { change: (manifest) => { manifest.layers = {} as unknown as Array<Record<string, unknown>>; }, message: /layers must be an array/i },
       { change: (manifest) => { manifest.document = null as unknown as Record<string, unknown>; }, message: /manifest\.document to be an object/i },
       { change: (manifest) => { manifest.document.width = 0; }, message: /document\.width to be a positive integer/i },
@@ -1848,7 +1848,7 @@ describe('rich text runs in .gimpshop archives', () => {
   it('refuses a version past the newest bump with a message naming the cause and the remedy', async () => {
     // A newer version must produce the forward-compatibility message.
     const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
-      manifest.version = 9;
+      manifest.version = 10;
     });
 
     await expect(parseGimpshopProject(projectFile(archive)))

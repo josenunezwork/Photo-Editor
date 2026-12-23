@@ -16,6 +16,7 @@
  */
 import { createAdjustmentNode, splitOpVersionedParams } from '@/engine/ops/registry';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import { stampAdjustmentArea } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { activeLayerOf, createAdjustmentLayer } from '@/model/Layer';
@@ -129,26 +130,24 @@ function buildAfterDocument(before: Document, step: AutomationMintedRecipeStep):
   node.opacity = (opacityBps ?? 10_000) / 10_000;
 
   if (step.scope === 'document') {
-    return {
-      ...before,
-      layers: [
-        ...before.layers,
-        createAdjustmentLayer({
-          name: step.type === 'minted-effect-add' ? 'Reviewed Agent Effect' : 'Reviewed Agent Adjustment',
-          width: before.width,
-          height: before.height,
-          effects: [node],
-        }),
-      ],
-    };
+    const added = createAdjustmentLayer({
+      name: step.type === 'minted-effect-add' ? 'Reviewed Agent Effect' : 'Reviewed Agent Adjustment',
+      width: before.width,
+      height: before.height,
+      effects: [],
+    });
+    const stamped = stampAdjustmentArea(before, added, node);
+    return stamped.ok ? { ...before, layers: [...before.layers, { ...added, effects: [stamped.node] }] } : 'target-incompatible';
   }
 
   const layer = activeLayerOf(before);
   if (!layer || layer.locked) return 'target-incompatible';
   if (layer.type !== 'raster' && layer.type !== 'group' && layer.type !== 'adjustment') return 'target-incompatible';
+  const stamped = stampAdjustmentArea(before, layer, node);
+  if (!stamped.ok) return 'target-incompatible';
   return {
     ...before,
-    layers: before.layers.map((candidate) => candidate.id === layer.id ? { ...candidate, effects: [...candidate.effects, node] } : candidate),
+    layers: before.layers.map((candidate) => candidate.id === layer.id ? { ...candidate, effects: [...candidate.effects, stamped.node] } : candidate),
   };
 }
 
