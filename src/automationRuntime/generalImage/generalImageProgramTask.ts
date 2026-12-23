@@ -186,6 +186,7 @@ import { createGeneralImageProgramWorkerSources, resolveProgramUpscaler } from '
 import type { createGeneralImageClickScope } from './generalImageClickScope';
 import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
 import { newestPersonWords } from '@/lib/automation/generalImage/followupGoal';
+import { createNewestRequestReader } from './newestRequest';
 import { carryNotAddressed, checkGoalCoverage, goalPartsForReview, planDoesPart } from '@/lib/automation/generalImage/goalCoverage';
 import { createPaidPatchCache, type PaidPatchCache } from './paidPatchCache';
 import {
@@ -928,6 +929,7 @@ export function createGeneralImageProgramTask<RequestToken>(
   // hit on that run's first review. Dropped when the outermost run returns, so no raster outlives its run.
   let heldWorkingSource = null as HeldWorkingSource | null;
   let runDepth = 0;
+  const readNewestRequest = createNewestRequestReader();
   const runLayerProgram = async function runLayerProgram(runEpoch: number, localFrame?: GeneralImageFrameHandoff): Promise<void> {
     const captured = ports.input();
     const status = ports.status();
@@ -1441,10 +1443,10 @@ export function createGeneralImageProgramTask<RequestToken>(
     let paidRescueTrace: readonly PaidRescueTraceEvent[] | undefined;
     let regionalRepairTrace: readonly RegionalRepairTraceEvent[] | undefined;
     activeSession.pendingGrounding = undefined;
+    // Only these words may ask for a paid picture; null (not readable for certain) sends none.
+    const newestWords = readNewestRequest(activeSession, ports.view().goal, ports.userDirections());
     const steerDirection = activeSession.pendingSteerDirection;
     activeSession.pendingSteerDirection = null;
-    // Only these words may ask for a paid picture; null (not readable for certain) sends none.
-    const newestWords = steerDirection ?? newestPersonWords(ports.view().goal);
     const forcedRepairDoubt = activeSession.pendingForcedRepairDoubt ?? null;
     activeSession.pendingForcedRepairDoubt = null;
     const resolveMatteFn = options.layerProgramHooks?.resolveMatte ?? resolveMatte;

@@ -770,7 +770,7 @@ export interface LayerProgramFlowInput extends SecondDraftHost {
   readonly prewarm?: (signal: AbortSignal) => Promise<void>;
   readonly imageServicesAllowed: boolean;
   readonly initialGenerativeAdmission?: boolean;
-  /** The person's newest words, the only ones that may open a paid picture; null when unreadable. Left out: read from `goal`. */
+  /** The person's newest words, the only ones that may open a paid picture; null when unreadable. The task knows of corrections `goal` does not hold; left out: read from `goal`. */
   readonly newestWords?: string | null;
   readonly paidPatchCache?: PaidPatchCache;
   readonly paidPatchRecipient?: string;

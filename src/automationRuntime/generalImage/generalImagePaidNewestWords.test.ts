@@ -1,7 +1,9 @@
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { PartAtlas, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -9,6 +11,7 @@ import { newestPersonWords } from '@/lib/automation/generalImage/followupGoal';
 import { generalImageFollowupGoal } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY } from './generalImageFollowupCopy';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
+import { createNewestRequestReader } from './newestRequest';
 import * as workerSources from './generalImageProgramWorkerSources';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
@@ -45,11 +48,12 @@ function chain() {
   const first = current;
   const binding = () => ({ documentId: 'doc', revision, generation: 1 });
   const plans: GeneralImageModelRequest[] = [];
-  const during: { plan?: () => Promise<void> } = {};
+  const during: { plan?: () => Promise<void>; question?: boolean } = {};
   const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => {
     if (request.layerProgram?.mode === 'review') return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Done.' });
     plans.push(request);
     await during.plan?.();
+    if (during.question) { during.question = false; return generalImageTestTurn(request, { kind: 'question', question: 'Which side?', options: ['Left', 'Right'] }); }
     tone += 40;
     return generalImageTestTurn(request, {
       kind: 'layer-program-plan', intent: [{ id: 'edit', layerId: 'panel', say: 'Change the panel.' }], queries: [],
@@ -90,6 +94,8 @@ it.each([
   { name: 'the second turn asked', turns: ['Recolor the panel navy', PAID, 'Make it slightly brighter'], offered: false },
   { name: 'every earlier turn asked', turns: [PAID, PAID, 'Make it slightly brighter'], offered: false },
   { name: 'only the newest asks', turns: ['Recolor the panel navy', 'Make it green', PAID], offered: true },
+  { name: 'an earlier removal does not hide a new ask', turns: ['Remove the sticker', 'Make it green', PAID], offered: true },
+  { name: 'an earlier removal does not hide a new object', turns: ['Make it green', 'Remove the sticker', 'Add a red hat on the panel'], offered: true },
   { name: 'the newest asks on its first of two lines', turns: ['Recolor the panel navy', 'Make it green', `${PAID}\nKeep the edges`], offered: true },
   { name: 'the newest quotes an earlier ask on a later line', turns: ['Recolor the panel navy', 'Make it green', `Make it brighter\nFollow-up: ${PAID}`], offered: false },
   { name: 'an earlier turn hides an ask on a later line', turns: ['Recolor the panel navy', `Make it green\nFollow-up: ${PAID}`, 'Make it brighter'], offered: false },
@@ -129,6 +135,133 @@ it.each([
   expect(f.imageEdit).toHaveBeenCalledTimes(sent);
   expect(f.during.plan).toBeUndefined();
   if (reason) expect(refusals.join()).toContain(reason);
+});
+
+/** Two kept turns, then a third that `last` asks for; Stop lands while its first plan is out. */
+async function stoppedThird(last: string) {
+  const f = chain();
+  await f.start('Recolor the panel navy');
+  await f.keep();
+  await f.session.send('Make it green');
+  await f.keep();
+  f.during.plan = async () => { f.during.plan = undefined; f.controller.stop(); };
+  await f.session.send(last);
+  expect(f.controller.getSnapshot().phase).toBe('stopped');
+  return f;
+}
+
+it.each([
+  { last: PAID, direction: 'Make it slightly brighter', offered: false },
+  { last: PAID, direction: null, offered: true },
+  { last: 'Make it slightly brighter', direction: PAID, offered: true },
+])('a follow-up continued after Stop reads the words that continued it ($last, then $direction)', async ({ last, direction, offered }) => {
+  const f = await stoppedThird(last);
+  const continued = f.plans.length;
+  await f.controller.continueAssignment!(direction);
+  expect(f.plans.length).toBeGreaterThan(continued);
+  expect(f.offered(continued)).toBe(offered);
+  expect(f.imageEdit).not.toHaveBeenCalled();
+});
+
+it('a whole-frame call from the words of a stopped follow-up is refused once new words continue it', async () => {
+  const sources = vi.spyOn(workerSources, 'createGeneralImageProgramWorkerSources');
+  onTestFinished(() => sources.mockRestore());
+  const f = await stoppedThird(PAID);
+  const refusals: string[] = [];
+  f.during.plan = async () => {
+    f.during.plan = undefined;
+    const crop: RgbCrop = { roi: { x: 0, y: 0, ...size }, ...size, data: photo.slice() };
+    await sources.mock.calls.at(-1)![1].dispatchGenerativeSource({ prompt: 'Remove the panel.', refs: [], rgbCrop: crop, alpha: region, ring: region }, null)
+      .catch((caught: unknown) => { refusals.push(String(caught)); });
+  };
+  await f.controller.continueAssignment!('Make it slightly brighter');
+  expect(f.imageEdit).not.toHaveBeenCalled();
+  expect(refusals.join()).toContain('must run crop-only');
+});
+
+it.each([
+  { name: 'a correction', say: ['Paint the panel green', 'Paint the panel blue'], offered: false },
+  { name: 'a correction that asks', say: ['Paint the panel green', PAID], offered: true },
+])('$name stays the newest request when a stopped follow-up is continued without words', async ({ say, offered }) => {
+  const f = chain();
+  await f.start('Recolor the panel navy');
+  await f.keep();
+  await f.session.send(offered ? 'Make it green' : PAID);
+  await f.controller.correct(say[0]!);
+  f.during.plan = async () => { f.during.plan = undefined; f.controller.stop(); };
+  await f.controller.correct(say[1]!);
+  const continued = f.plans.length;
+  await f.controller.continueAssignment!(null);
+  expect(f.plans.length).toBeGreaterThan(continued);
+  expect(f.offered(continued)).toBe(offered);
+});
+
+it.each<[string, (f: ReturnType<typeof chain>) => Promise<void>]>([
+  ['a repair', async f => f.controller.repairLayerProgramDoubt!({ layerId: 'panel', primitive: 'surface', about: 'what', box: null, from: 'review', gating: true, note: 'Uneven edge.' })],
+  ['an answer', async f => {
+    expect(f.controller.getSnapshot().question?.text).toBe('Which side?');
+    await f.controller.answer('Left');
+  }],
+])('%s after a correction does not bring back the paid words the correction replaced', async (name, next) => {
+  const f = chain();
+  await f.start('Recolor the panel navy');
+  await f.keep();
+  await f.session.send(PAID);
+  f.during.question = name === 'an answer';
+  await f.controller.correct('Paint the panel green');
+  const real = workerSources.createGeneralImageProgramWorkerSources;
+  const refusals: string[] = [];
+  const sources = vi.spyOn(workerSources, 'createGeneralImageProgramWorkerSources').mockImplementation((...given) => {
+    const crop: RgbCrop = { roi: { x: 0, y: 0, ...size }, ...size, data: photo.slice() };
+    void given[1].dispatchGenerativeSource({ prompt: 'Remove the panel.', refs: [], rgbCrop: crop, alpha: region, ring: region }, null)
+      .catch((caught: unknown) => { refusals.push(String(caught)); });
+    return real(...given);
+  });
+  onTestFinished(() => sources.mockRestore());
+  await next(f);
+  expect(refusals.join()).toContain('must run crop-only');
+  expect(f.imageEdit).not.toHaveBeenCalled();
+});
+
+it('a direction Stop dropped before any plan read it lets nothing be bought', async () => {
+  const f = chain();
+  await f.start('Recolor the panel navy');
+  await f.keep();
+  f.during.plan = async () => {
+    f.during.plan = undefined;
+    expect(f.controller.steer!('Just make it brighter')).toBe('queued');
+    f.controller.stop();
+  };
+  await f.session.send(PAID);
+  const continued = f.plans.length;
+  await f.controller.continueAssignment!(null);
+  expect(f.plans.length).toBeGreaterThan(continued);
+  expect(f.offered(continued)).toBe(false);
+});
+
+it('an answer replaces no request, and what cannot be known allows nothing', () => {
+  const goal = generalImageFollowupGoal('Recolor the panel navy', PAID, false);
+  const idle = { pendingSteerDirection: null };
+  const answer = 'Regarding “Which side?”, the user answered “Left\nor right”.';
+  const read = (said: readonly string[], of = goal) => createNewestRequestReader()(idle, of, said);
+  expect(read([])).toBe(PAID);
+  expect(read([answer, PIXEL_LOCK_COPY.markedAreaAnswer])).toBe(PAID);
+  expect(read(['Make it brighter', answer])).toBe('Make it brighter');
+  expect(read(Array<string>(GENERAL_IMAGE_LIMITS.maxHistory).fill(answer))).toBeNull();
+  expect(read(['Make it brighter'], PAID)).toBe(PAID);
+
+  const reader = createNewestRequestReader();
+  const said: readonly string[] = [];
+  const stopped = { pendingSteerDirection: null as string | null };
+  expect(reader(stopped, goal, said)).toBe(PAID);
+  stopped.pendingSteerDirection = 'Make it brighter';
+  expect(reader(idle, goal, said)).toBeNull();
+  // Still unknown on the next continuation and after an answer; a new request, or a new list for a new goal, is known.
+  const again = { pendingSteerDirection: null };
+  expect(reader(again, goal, said)).toBeNull();
+  expect(reader(again, goal, [answer])).toBeNull();
+  expect(reader({ pendingSteerDirection: null }, goal, [answer, PAID])).toBe(PAID);
+  expect(reader({ pendingSteerDirection: null }, goal, [])).toBe(PAID);
 });
 
 it('reads all of the newest reply through both real builders, and nothing when the lines do not pair up', () => {

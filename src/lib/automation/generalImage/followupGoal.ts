@@ -19,10 +19,12 @@ export function composeFollowupGoal(request: string, reply: string, from: keyof 
  * The person's newest words in a goal: all of the last reply, line breaks included, or the goal itself when it is not a
  * follow-up. Null when the goal starts like a follow-up but its parts do not pair up (the person's own words hold a
  * "Follow-up:" line, or a frame is cut short). The caller must then refuse whatever those words would allow: picking
- * one of the lines would let earlier words, or part of the newest ones, ask for a paid picture.
+ * one of the lines would let earlier words, or part of the newest ones, ask for a paid picture. One case cannot be told
+ * apart: a first request typed as "Previous request: ..." and a reply that quotes a whole fixed sentence and then its own
+ * "Follow-up:" line. The words read are then the end of that same newest reply, never older ones.
  */
 export function newestPersonWords(goal: string): string | null {
-  if (!goal.startsWith(REQUEST)) return goal;
+  if (!isFollowupGoal(goal)) return goal;
   let depth = 0;
   while (goal.startsWith(REQUEST, depth * REQUEST.length)) depth += 1;
   const replies = goal.split(REPLY).slice(1);
@@ -35,3 +37,6 @@ export function newestPersonWords(goal: string): string | null {
   }
   return newest;
 }
+
+/** Whether a goal was built as a follow-up to an earlier request. */
+export const isFollowupGoal = (goal: string): boolean => goal.startsWith(REQUEST);
