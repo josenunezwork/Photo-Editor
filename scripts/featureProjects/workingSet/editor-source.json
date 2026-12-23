@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "33c461ea23633e6d1eaafd2bcf755006fb3de28d",
-  "editorRevision": "33c461ea23633e6d1eaafd2bcf755006fb3de28d",
+  "qualifiedBase": "43176559e3bcfaa6fd5cc2617082471672569a2c",
+  "editorRevision": "43176559e3bcfaa6fd5cc2617082471672569a2c",
   "files": [
     {
       "path": "index.html",
@@ -7541,8 +7541,8 @@
     },
     {
       "path": "src/lib/automation/project/schedule/runSchedule.ts",
-      "sha256": "4f3b48ebcb10c0ce4d5ac51555fbe696718a2e9b7dd11313a0988ab0c13f59d3",
-      "bytes": 15138
+      "sha256": "4a68668eebefc6936e9293770111c021b5258c773f53ae4d9f1c988f1b667f8c",
+      "bytes": 16588
     },
     {
       "path": "src/lib/automation/provider/agentBrowserProviderTurn.ts",
@@ -18686,8 +18686,8 @@
     },
     {
       "path": "src/ui/layout/AppShell.tsx",
-      "sha256": "fab6384dc4b402924c83aede5b5270e1fe1131634592bfe25379b918eea8ebbd",
-      "bytes": 117333
+      "sha256": "5290d87c0e5673da7faea10fa6118c45706a4b7d588b6fdf6fdcab0b07ebc560",
+      "bytes": 117422
     },
     {
       "path": "src/ui/layout/AskPanelRail.tsx",
@@ -18828,6 +18828,11 @@
       "path": "src/ui/layout/PanelDock.tsx",
       "sha256": "d7780100965dbf3388776e2c60bf4d953583a6c286a289392cb6207e1ac1d599",
       "bytes": 63551
+    },
+    {
+      "path": "src/ui/layout/ScheduledRunsSeat.tsx",
+      "sha256": "649a65ddf01eaa9a3bdded54292814aef22bca7ed337d2c1db5a0c3000e76058",
+      "bytes": 1888
     },
     {
       "path": "src/ui/layout/ShapeSelectionHost.tsx",
@@ -21096,8 +21101,8 @@
     },
     {
       "path": "src/ui/projects/ScheduleRunDialog.tsx",
-      "sha256": "d68ebe8a05c7c576e4c4158cefbe6318218dee39ceebfdbf20c48d41bd4f2fcd",
-      "bytes": 36200
+      "sha256": "822864af6360ad04a6b75e737d8238a634132e7f3a0a7ef06b888f43a8365a81",
+      "bytes": 26600
     },
     {
       "path": "src/ui/projects/SettleIn.tsx",
@@ -23455,6 +23460,11 @@
       "bytes": 2911
     },
     {
+      "path": "src/ui/projects/scheduledRunStart.ts",
+      "sha256": "c166ccef4e50eaa67f9ee4a1736bc285e81e5f5ccae0299a8fc1071edcc073cd",
+      "bytes": 10994
+    },
+    {
       "path": "src/ui/projects/snapshot-open-lazy/ProjectSnapshotOpenDialog.tsx",
       "sha256": "44ff2af3a1959e78d17e59c479b31bd459144d9d4cd42e2da7d7c885806d5477",
       "bytes": 14749
@@ -23776,8 +23786,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "8f88278c16f30ba8bd31aab2bd017fe57437bb2aa7ee653e56178179129b1609",
-      "bytes": 234950
+      "sha256": "43dbc1222f96652dc6fc17e3d537ec0501b0863d44f8025ed7e326bad2c9ba2d",
+      "bytes": 235219
     }
   ]
 }
