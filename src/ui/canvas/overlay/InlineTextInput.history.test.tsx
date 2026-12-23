@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { openTextEditRefusesUndo, useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
+import { registerCanvasDrag } from '@/lib/shell/canvasDraftUndo';
 import { applyTextDraftMutation, createTextDraftSession, type TextDraftSession } from '@/lib/text/textDraft';
 import { createDocument } from '@/model/Document';
 import { createTextContent } from '@/model/Layer';
@@ -152,6 +153,27 @@ it('keeps an Undo with nothing left inside the draft, and leaves the caret alone
   expect(reachedWindow).not.toHaveBeenCalled();
   expect(useEditorStore.getState().history).toBe(before);
   expect([field().value, caret()]).toEqual(['Hello world', [3, 3]]);
+});
+
+it('drops only the drag of the text box in progress, then steps the typing before it', () => {
+  render(<Draft content="Hello" />);
+  placeCaret(5);
+  type('X');
+  const x = live.edit!.currentText.x;
+  let held = true;
+  // What the handle does when the browser cancels its pointer.
+  const release = registerCanvasDrag({
+    label: () => (held ? 'Drag' : null),
+    drop: () => { held = false; live.box!.changeLayout({ x }, 'move'); },
+  });
+  act(() => { live.box!.changeLayout({ x: x + 9 }, 'start'); live.box!.changeLayout({ x: x + 20 }, 'move'); });
+  press('z', { metaKey: true });
+  // The button is still down, so a drag that went on would move the text again.
+  if (held) act(() => { live.box!.changeLayout({ x: x + 30 }, 'move'); });
+  release();
+  expect([live.edit!.currentText.x, field().value]).toEqual([x, 'HelloX']);
+  press('z', { metaKey: true });
+  expect(field().value).toBe('Hello');
 });
 
 it('leaves Undo to the input method while it is composing', () => {

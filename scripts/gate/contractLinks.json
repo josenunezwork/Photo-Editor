@@ -1,6 +1,13 @@
 {
   "links": [
     {
+      "test": "scripts/generalImageWorker/sendCardOutbound.test.ts",
+      "reason": "Reads every worker source so a new place that builds a provider request cannot ship before the Send card names what it sends.",
+      "include": ["^scripts/generalImageWorker/[^/]+\\.ts$", "^scripts/generalImageWorker/__fixtures__/send-card-outbound/[^/]+\\.json$"],
+      "exclude": ["\\.test\\.ts$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/lib/platform/localStores.contract.test.ts",
       "reason": "Scans src/ so nothing opens a database, private folder, cache or storage key that Erase does not know about.",
       "include": ["^src/.*\\.tsx?$", "^public/sw\\.js$"],

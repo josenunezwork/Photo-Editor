@@ -11,6 +11,7 @@ import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedG
 import { buildRecordedStepContextV1, type RecordedContextDocumentV1, type RecordedStepContextV1 } from '@/lib/automation/recorded/recordedStepContext';
 import type { Document } from '@/model/Document';
 import type { Command } from '@/state/history';
+import { maskOriginOf } from '@/state/maskOrigins';
 
 export interface RecordedContextCaptureV1 {
   readonly documentId: string;
@@ -21,8 +22,27 @@ export interface RecordedContextCaptureV1 {
   readonly atlases: Map<number, PartAtlas>;
 }
 
-export function startRecordedContextCaptureV1(documentId: string): RecordedContextCaptureV1 {
-  return { documentId, contexts: new Map(), inputs: new WeakMap(), atlases: new Map() };
+/**
+ * `entries`: the undo stack when the recording starts. A look already in it may be tuned while recording, and its area
+ * is the selection its mask was made from, so those entries get their context now.
+ */
+export function startRecordedContextCaptureV1(documentId: string, entries: readonly Command[] = []): RecordedContextCaptureV1 {
+  const capture: RecordedContextCaptureV1 = { documentId, contexts: new Map(), inputs: new WeakMap(), atlases: new Map() };
+  entries.forEach((entry, index) => {
+    const before = maskOriginOf(entry)?.before;
+    if (before?.id === documentId) captureContext(capture, index, before);
+  });
+  return capture;
+}
+
+function captureContext(capture: RecordedContextCaptureV1, index: number, document: Document): void {
+  try {
+    const context = buildRecordedStepContextV1(contextDocumentOf(document), document.selection, null);
+    capture.inputs.set(context, { document, revision: document.revision });
+    capture.contexts.set(index, context);
+  } catch {
+    // A document the context builder refuses leaves the step as recorded.
+  }
 }
 
 /** The role atlas read from the pixels of `documentId` at `revision`; used by the step that starts from it. */
@@ -78,17 +98,13 @@ export function observeRecordedTransitionV1(
     for (const [index, context] of realigned) capture.contexts.set(index, context);
     const top = next[next.length - 1];
     if (!top || old.includes(top)) return;
-    before = { document: before.document, length: next.length - 1 };
+    // The store publishes a command's document before its History entry, so `before.document` is already the result. A
+    // mask made from the selection may have cleared it, so that entry keeps the document it was made on.
+    before = { document: maskOriginOf(top)?.before ?? before.document, length: next.length - 1 };
   } else if (after.length !== before.length + 1) return;
   const document = before.document;
   if (!document || document.id !== capture.documentId || after.document?.id !== capture.documentId) return;
-  try {
-    const context = buildRecordedStepContextV1(contextDocumentOf(document), document.selection, null);
-    capture.inputs.set(context, { document, revision: document.revision });
-    capture.contexts.set(before.length, context);
-  } catch {
-    // A document the context builder refuses leaves the step as recorded.
-  }
+  captureContext(capture, before.length, document);
 }
 
 /** The layer facts the context reads, in its own size convention. */
