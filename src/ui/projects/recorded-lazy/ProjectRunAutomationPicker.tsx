@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Ban, Check, ChevronRight, CircleDot, CircleSlash, Info, Layers, Play, Scaling, Type, type LucideIcon } from 'lucide-react';
 
 import type { RecordedAutomationInventory, RecordedAutomationStorageLike } from '@/lib/automation/recorded/recordedAutomationStorage';
@@ -95,7 +95,11 @@ export function ProjectRunAutomationPicker({ emptyView, onClose, onOpenInEditor,
   /** Offered beside a refusal; absent when there is no photo to open. */
   onOpenInEditor?: () => void;
   onRoute: (route: ProjectRunAutomationRouteV1) => void;
-  /** "Run on this project": this automation's row is marked chosen and holds focus. Choosing it still takes a click, so a refusal shows as usual. */
+  /**
+   * "Run on this project": the automation is already chosen, so its route is handed back as soon as it is known and no
+   * list is shown. Nothing runs yet: the next screen names the automation, its steps and its photos, with Run on it.
+   * One that can't run opens the list on its refusal; one that is gone opens the plain list.
+   */
   preselectedId?: string | null;
   storage?: RecordedAutomationStorageLike | null;
 }) {
@@ -118,8 +122,18 @@ export function ProjectRunAutomationPicker({ emptyView, onClose, onOpenInEditor,
     : []), [loaded]);
   // Rows this version skips stay in storage untouched; the picker only counts them.
   const skipped = inventory?.status === 'readable' ? inventory.unreadableRows.length : 0;
+  const preselected = preselectedId === null ? null : rows.find(({ automation }) => automation.id === preselectedId) ?? null;
+  const handedOver = useRef(false);
+  useEffect(() => {
+    if (handedOver.current || !preselected) return;
+    handedOver.current = true;
+    if (preselected.blocker) setRefused({ blocker: preselected.blocker, name: preselected.automation.name });
+    else if (preselected.route) onRoute(preselected.route);
+  }, [preselected, onRoute]);
   const detailId = useId();
   const [refused, setRefused] = useState<{ blocker: ProjectRunAutomationBlockerV1; name: string } | null>(null);
+  // Already chosen and not refused: the next screen is on its way, so no list flashes up first.
+  if (preselectedId !== null && (inventory === null || (preselected && !preselected.blocker))) return null;
   const footer = (
     <>
       {refused && onOpenInEditor ? <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onOpenInEditor} type="button">{PROJECT_RUN_AUTOMATION_COPY.openInEditor}</button> : null}

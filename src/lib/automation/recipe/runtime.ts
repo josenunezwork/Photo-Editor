@@ -15,7 +15,7 @@ import type { OpPreset } from '@/engine/ops/presets';
 import { automationRecipeStepLabel } from './recipeStats';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId, type AutomationPhotoActionMethod, type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariables, type AutomationTextLayerStep, type AutomationVariantJob } from './recipeTypes';
 import { bindAutomationRecipeParameters } from './recipeVariables';
-import { fitBuiltInRecipeText } from './builtInRecipeFit';
+import { builtInStyleScale, fitBuiltInRecipe } from './builtInRecipeFit';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate } from './executionGate';
 import { assertMintedStepReplayAuthority, executeMintedRecipeStep, STEP_DOES_NOT_FIT_COPY, StepDoesNotFitPhotoError } from './mintedSteps';
 import { historyRecipeDigestV1 } from './historyRecipeDigest';
@@ -40,7 +40,8 @@ import {
 
 export interface AutomationEditorAdapter {
   addTextLayer: (request: AutomationTextLayerStep, authority?: AutomationDocumentMutationAuthority) => void;
-  applyLayerStylePreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void;
+  /** `scale` multiplies the preset's pixel sizes; omitted: as the preset states them. */
+  applyLayerStylePreset: (presetId: string, authority?: AutomationDocumentMutationAuthority, scale?: number) => void;
   applyLookPreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void;
   /** Applies an immutable job snapshot without resolving a mutable preset ID. */
   applyCapturedLookPreset?: (preset: OpPreset, authority?: AutomationDocumentMutationAuthority) => void;
@@ -124,7 +125,8 @@ export interface AutomationActionsAdapter extends AutomationPhotoActionAdapter {
   fitToWindow: () => void;
   /** @deprecated Batch execution uses withTransientImageDocument. */
   openImageFile?: (file: File, mode?: 'open' | 'place') => Promise<void>;
-  resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;
+  /** A promise when the resize finishes later: the next step waits for it. */
+  resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void | Promise<unknown>;
   showToast?: AutomationCanvasActions['showToast'];
   withRevertedDocumentState?: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
   withTransientImageDocument?: AutomationCanvasActions['withTransientImageDocument'];
@@ -474,6 +476,10 @@ function observeCanvasOwnedMutation(
     return undefined;
   }
   mutate();
+  return canvasMutationOutcome(runtime, historyLabel, before);
+}
+
+function canvasMutationOutcome(runtime: AutomationRuntime, historyLabel: string, before: AutomationDocumentWitness): CanvasActionOutcome {
   const after = runtime.editor.getDocumentWitness?.();
   if (!after || after.documentId !== before.documentId) {
     return { documentRevisionAfter: after?.revision ?? null, documentRevisionBefore: before.revision, historyLabel, reason: 'Treatment mutation changed the active document.', sideEffect: 'document', status: 'no-op' };
@@ -500,6 +506,7 @@ async function runAutomationStep(
   failClosedOnWitnessedMutationNoop = false,
   guard?: AutomationRunGuard,
   mutationAuthority?: AutomationDocumentMutationAuthority,
+  styleScale = 1,
 ): Promise<AutomationStepRunResult> {
   let outcome: CanvasActionOutcome | undefined;
   const mutationStep = step.type === 'isolate-subject' || step.type === 'apply-look-preset' || step.type === 'apply-photo-action' || step.type === 'add-text-layer' || step.type === 'resize-canvas' || isAutomationMintedRecipeStep(step);
@@ -541,7 +548,8 @@ async function runAutomationStep(
   } else if (step.type === 'apply-photo-action') {
     outcome = await runAutomationPhotoAction(step.action, runtime, guard, mutationAuthority);
   } else if (step.type === 'apply-layer-style-preset') {
-    runtime.editor.applyLayerStylePreset(step.presetId, mutationAuthority);
+    if (styleScale === 1) runtime.editor.applyLayerStylePreset(step.presetId, mutationAuthority);
+    else runtime.editor.applyLayerStylePreset(step.presetId, mutationAuthority, styleScale);
   } else if (step.type === 'apply-text-style-preset') {
     runtime.editor.applyTextStylePreset(step.presetId, mutationAuthority);
   } else if (step.type === 'add-text-layer') {
@@ -563,7 +571,18 @@ async function runAutomationStep(
     if (!runtime.actions) {
       throw new Error('Canvas actions are not ready.');
     }
-    outcome = observeCanvasOwnedMutation(runtime, 'Resize canvas', () => runtime.actions?.resizeCanvas({ width: step.width, height: step.height, anchor: step.anchor }, { mutationAuthority }));
+    let pending = undefined as void | Promise<unknown>;
+    outcome = observeCanvasOwnedMutation(runtime, 'Resize canvas', () => {
+      pending = runtime.actions?.resizeCanvas({ width: step.width, height: step.height, anchor: step.anchor }, { mutationAuthority });
+    });
+    if (pending) {
+      // The open photo's resize finishes later. A step run before then changes the document, and the resize refuses.
+      await pending;
+      guard?.assertActive();
+      const size = runtime.editor.getDocumentSize?.();
+      if (size && (size.width !== step.width || size.height !== step.height)) throw new Error('The canvas size couldn’t be changed, so the recipe stopped.');
+      if (documentWitnessBefore) outcome = canvasMutationOutcome(runtime, 'Resize canvas', documentWitnessBefore);
+    }
   } else if (isAutomationMintedRecipeStep(step)) {
     // ADR 0030: minted steps replay frozen reviewed values through the same
     // exact store command path the agent lane uses; the runtime already holds
@@ -689,7 +708,8 @@ async function runAutomationRecipeUnlocked(
   mutationAuthority?: AutomationDocumentMutationAuthority,
 ): Promise<AutomationRunResult> {
   const binding = bindAutomationRecipeParameters(recipe, variables);
-  const runnableRecipe = fitBuiltInRecipeText(binding.recipe, runtime.editor.getDocumentSize?.());
+  const runnableRecipe = fitBuiltInRecipe(binding.recipe, runtime.editor.getDocumentSize?.());
+  const styleScale = builtInStyleScale(binding.recipe, runnableRecipe);
   // Ordinary recipes must remain usable in runtimes without WebCrypto. The
   // digest is provenance for a replayed minted step only, so defer it until a
   // recipe actually contains one.
@@ -725,7 +745,7 @@ async function runAutomationRecipeUnlocked(
     if (step.type === 'export') await guard?.checkpoint?.();
     if (failClosedOnWitnessedMutationNoop && step.type === 'export') assertChangedMutation();
     mutationAuthority?.assertActive();
-    const completed = await runAutomationStep(step, index, runtime, runnableRecipeDigest === null ? undefined : { id: runnableRecipe.id, digest: runnableRecipeDigest }, capturedLookPresets, failClosedOnWitnessedMutationNoop, guard, mutationAuthority);
+    const completed = await runAutomationStep(step, index, runtime, runnableRecipeDigest === null ? undefined : { id: runnableRecipe.id, digest: runnableRecipeDigest }, capturedLookPresets, failClosedOnWitnessedMutationNoop, guard, mutationAuthority, styleScale);
     steps.push(completed);
     // Always renew after a possibly long operation before publishing its
     // result. For exports, the download may already be committed: allow the
@@ -1168,7 +1188,8 @@ async function runAutomationVariantQueueUnlocked(
     const result = await withRevertedDocumentState(async (lease) => {
       const recipeGuard = combineAutomationRunGuards(guard, lease);
       recipeGuard?.assertActive();
-      return runAutomationRecipeUnlocked(recipe, runtime, job.variables, recipeGuard);
+      // The open photo's own resize can't start inside a variant's isolation; the lease's authority resizes within it.
+      return runAutomationRecipeUnlocked(recipe, runtime, job.variables, recipeGuard, undefined, undefined, false, lease.mutationAuthority);
     });
     guard?.assertActive();
     const name = job.name ?? 'Variant ' + (index + 1).toString();
