@@ -86,26 +86,27 @@ function parseEntry(line: string): SpendLogEntry | null {
 
 interface FoldedCall extends SpendCall { readonly call: string; readonly finished: boolean }
 
-async function readLog(path: string): Promise<{ calls: Map<string, FoldedCall>; lines: number; damaged: number }> {
-  const calls = new Map<string, FoldedCall>();
-  let lines = 0, damaged = 0;
+async function readLog(path: string): Promise<{ entries: SpendLogEntry[]; damaged: number }> {
   const text = await readFile(path, 'utf8').catch((error: unknown) => { if (missing(error)) return ''; throw error; });
-  for (const line of text.split('\n').filter(Boolean)) {
-    const entry = parseEntry(line);
-    if (!entry) { damaged += 1; continue; }
-    lines += 1;
-    fold(calls, entry);
-  }
-  return { calls, lines, damaged };
+  const parsed = text.split('\n').filter(Boolean).map(parseEntry);
+  const entries = parsed.filter(entry => entry !== null);
+  return { entries, damaged: parsed.length - entries.length };
 }
 
 function fold(calls: Map<string, FoldedCall>, entry: SpendLogEntry): void {
-  const before = calls.get(entry.call);
-  const closed = entry.event === 'settled' || entry.event === 'released';
+  let before = calls.get(entry.call);
+  const closed = entry.event === 'settled' || entry.event === 'released', at = Date.parse(entry.at);
+  // Some ids come from the output folder's name, so deleting a folder and running again repeats them. A later hold is a new
+  // paid call: the earlier one keeps its charge under a key of its own.
+  if (before && entry.event === 'reserved' && at > before.at) {
+    calls.set(`${entry.call}@${String(before.at)}`, before);
+    before = undefined;
+  }
   // A repeated or late line never lowers a charge: the higher settlement counts, as it does in the worker's ledger.
   if (before && before.chargedMicros !== null && (!closed || entry.micros <= before.chargedMicros)) return;
-  calls.set(entry.call, { call: entry.call, tool: entry.tool, run: entry.run, capped: false, reservedMicros: entry.reservedMicros,
-    chargedMicros: closed ? entry.micros : null, at: Date.parse(entry.at), finished: entry.event !== 'reserved' });
+  // The batch settles without its hold's amount, so the larger figure is the hold.
+  calls.set(entry.call, { call: entry.call, tool: entry.tool, run: entry.run, capped: false, reservedMicros: Math.max(before?.reservedMicros ?? 0, entry.reservedMicros),
+    chargedMicros: closed ? entry.micros : null, at, finished: entry.event !== 'reserved' });
 }
 
 /** A call read from a tool's own file. `call` is null when that format has no id shared with the log; `at` then matches. */
@@ -228,14 +229,12 @@ export async function readSpendRecords(stateDirectory: string, options: Readonly
     reservedMicros: call.reservedMicros, chargedMicros: call.chargedMicros, at: call.at }));
 
   const logPath = spendLogBeside(join(stateDirectory, LEDGER_FILE));
-  const empty = { calls: new Map<string, FoldedCall>(), lines: 0, damaged: 0 };
+  const empty = { entries: [] as SpendLogEntry[], damaged: 0 };
   const log = await attempt('The shared record of uncapped spending', () => readLog(logPath), empty);
   const failed = await attempt('The fallback spending record', () => readLog(failedSpendLog(logPath)), empty);
-  const calls = log.calls;
-  for (const call of failed.calls.values()) {
-    const logged = calls.get(call.call);
-    if (!logged || !logged.finished || call.chargedMicros !== null && call.chargedMicros > (logged.chargedMicros ?? -1)) calls.set(call.call, call);
-  }
+  const calls = new Map<string, FoldedCall>();
+  // In time order across both files, so a line that fell back lands where it belongs and counts once.
+  for (const entry of [...log.entries, ...failed.entries].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) fold(calls, entry);
   if (log.damaged + failed.damaged > 0) problems.push(`${String(log.damaged + failed.damaged)} damaged line(s) in the record of uncapped spending were skipped.`);
   if (options.receipts !== false) for (const tool of ['method-authoring', 'capability-authoring']) {
     merge(calls, await attempt(`The ${tool} receipts`, () => readAuthorReceipts(stateDirectory, tool), []));
@@ -248,7 +247,7 @@ export async function readSpendRecords(stateDirectory: string, options: Readonly
       merge(calls, await attempt(path, () => readToolSpendFile(path), []));
     }
   }
-  return { calls: [...capped, ...calls.values()], problems, unreadable, recordingFailures: failed.lines,
+  return { calls: [...capped, ...calls.values()], problems, unreadable, recordingFailures: failed.entries.length,
     dailyCapMicros: ledger.state === 'ready' ? ledger.dailyMicros : DEFAULT_SPEND_CAPS.dailyMicros };
 }
 

@@ -120,6 +120,42 @@ it('neither blocks nor loses a charge when the shared record cannot be written',
   expect(renderSpendTotal(records)).toContain('Recording failed for 2 line(s)');
 });
 
+it('lets every hooked call through once when the record, its fallback and stderr all fail', async () => {
+  await mkdir(log); await mkdir(join(state, 'uncapped-spend.failed.jsonl'));
+  vi.spyOn(process.stderr, 'write').mockImplementation(() => { throw new Error('stderr is closed'); });
+  const reply = { ok: false, chargedMicros: 50_000, costStatus: 'actual' as const };
+  const plates = await openCleanPlateLedger(join(state, 'plates.jsonl'), 3_000_000, log);
+  const send = vi.fn(async () => reply);
+  expect(await plates.generate('v2-catalogue-mask-0001', 70_000, payload, send)).toMatchObject({ micros: 50_000, status: 'actual' });
+  expect(send).toHaveBeenCalledTimes(1);
+  await plates.close();
+  const outline = await openPaidOutlineLedger(join(state, 'outline.jsonl'), 100_000, log);
+  expect(await outline.reserve('a', 60_000)).toBe(true);
+  expect(await outline.reserve('b', 60_000)).toBe(false);
+  await outline.settle('a', 41_000, 'actual');
+  await outline.close();
+  await appendBatchLedger(state, { event: 'reserved', id: 'v2-catalogue-mask-0002', micros: 70_000, round: 1 }, log);
+  const dispatch = vi.fn(async (_a: unknown, _i: unknown, _s: unknown, onPaidDispatch?: () => Promise<void>) => { await onPaidDispatch?.(); return { method: {}, actualMicros: null }; });
+  const method = createMethodAuthoringRoute({ recipient: 'openai', model: 'stub-model', reserveMicros: 500_000, dispatch }, join(state, 'method-authoring'), log);
+  expect(await method.run(methodRequest(), signal(), acquire, () => undefined)).toMatchObject({ status: 'provider-failed' });
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  const memory = createInMemoryImageReservationLedger(spendLedgerMirror(log, 'live-task'));
+  await memory.ensureAssignment('photo', 1_000_000);
+  expect(await memory.reserve({ reservationId: 'r1', assignmentId: 'photo', taskId: 't', reservedMicros: 150_000 })).toBe(true);
+  expect(await memory.settle('r1', { chargedMicros: 39_000, costStatus: 'actual', estimated: false })).toMatchObject({ status: 'settled' });
+});
+
+it('counts both charges when a deleted output folder is used again', async () => {
+  for (const [second, micros] of [[0, 30_000], [10, 20_000]] as const) {
+    const at = (offset: number) => new Date(Date.now() - 60_000 + (second + offset) * 1_000).toISOString();
+    await recordSpend(log, { event: 'reserved', tool: 'clean-plate-batch', run: 'r', call: 'same', micros: 70_000, reservedMicros: 70_000, at: at(0) });
+    await recordSpend(log, { event: 'settled', tool: 'clean-plate-batch', run: 'r', call: 'same', micros, reservedMicros: micros, at: at(1) });
+  }
+  const { calls } = await readSpendRecords(state);
+  expect(rollingDayMicros(calls)).toBe(50_000);
+  expect(calls.map(call => call.reservedMicros)).toEqual([70_000, 70_000]);
+});
+
 it('survives a line cut short by a crash and many writers at once', async () => {
   await writeFile(log, '{"v":1,"event":"reserved","at":"20');
   await Promise.all(Array.from({ length: 30 }, (_, index) =>

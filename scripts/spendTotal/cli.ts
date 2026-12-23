@@ -35,7 +35,7 @@ export function renderSpendTotal(records: SpendRecords, options: Readonly<{ days
   }
   if (!lines.length) lines.push('No spending is recorded.');
   const rolling = rollingDayMicros(records.calls, now);
-  lines.push('', `Last 24 hours, all tools: ${usd(rolling)}. The engine's daily cap is ${usd(records.dailyCapMicros)}; it covers only the lines marked capped.`);
+  lines.push('', `Last 24 hours and every open hold, all tools: ${usd(rolling)}. The engine's daily cap is ${usd(records.dailyCapMicros)}; it covers only the lines marked capped.`);
   if (rolling > records.dailyCapMicros) lines.push('One combined limit at that amount would have been passed. Nothing enforces one today.');
   if (records.recordingFailures) lines.push(`Recording failed for ${String(records.recordingFailures)} line(s); they are included from the fallback record.`);
   for (const problem of records.problems) lines.push('Warning: the total may be short. ' + problem);

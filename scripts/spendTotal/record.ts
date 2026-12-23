@@ -56,8 +56,9 @@ export async function recordSpend(logPath: string | null, input: SpendRecordInpu
     await append(logPath, exceeds === null ? entry : { ...entry, wouldExceedDailyLimit: exceeds });
   } catch (error) {
     const kept = await append(failedSpendLog(logPath), entry).then(() => true, () => false);
-    process.stderr.write(`SPEND RECORDING FAILED (${error instanceof Error && 'code' in error ? String(error.code) : 'unknown error'}): ${entry.tool} ${entry.event} $${(entry.micros / 1_000_000).toFixed(6)}. `
-      + (kept ? 'The line was kept in the fallback record.\n' : 'The spend total will be short by this amount.\n'));
+    // A closed terminal can make this throw, and callers sit between a hold and its call: nothing may escape to them.
+    try { process.stderr.write(`SPEND RECORDING FAILED (${error instanceof Error && 'code' in error ? String(error.code) : 'unknown error'}): ${entry.tool} ${entry.event} $${(entry.micros / 1_000_000).toFixed(6)}. `
+      + (kept ? 'The line was kept in the fallback record.\n' : 'The spend total will be short by this amount.\n')); } catch { /* Nowhere left to say it. */ }
   } finally {
     if (held) await releaseLoopbackLock(held).catch(() => undefined);
   }
