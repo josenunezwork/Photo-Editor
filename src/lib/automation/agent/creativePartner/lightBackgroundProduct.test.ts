@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyseLightBackground, lightBackgroundSubjectMask, type LightBackgroundSample } from './lightBackground';
-import { lightBackgroundLookMaskV1, lightBackgroundProductMaskV1 } from './lightBackgroundProduct';
+import { lightBackgroundLookMaskV1, lightBackgroundMaskHoldsProductV1, lightBackgroundProductMaskV1 } from './lightBackgroundProduct';
 
 const W = 360, H = 240;
 type Pixel = readonly [number, number, number, number];
@@ -226,5 +226,62 @@ describe('a white product on a white backdrop', () => {
     expect(refused.mask.alpha).toEqual(lightBackgroundSubjectMask(sample, reference(sample), none).alpha);
     const agrees = { width: W, height: H, alpha: truth.map(value => value * 255) };
     expect(lightBackgroundProductMaskV1(sample, reference(sample), agrees)).toMatchObject({ added: true, whole: true });
+  });
+});
+
+describe('whether the mask holds the product, for a look said with a crop or turn', () => {
+  /** A stored cutout that holds the product within `inset` pixels of its outline, down to row `bottom`. */
+  const cutout = (truth: Uint8Array, inset: number, bottom = H) => {
+    const alpha = new Uint8Array(W * H);
+    for (let y = 0; y < Math.min(H, bottom); y++) for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      if ([p, p - inset, p + inset, p - inset * W, p + inset * W].every(q => truth[q])) alpha[p] = 255;
+    }
+    return { width: W, height: H, alpha };
+  };
+  const holds = ({ sample, truth }: ReturnType<typeof studio>, inset: number, bottom?: number) =>
+    lightBackgroundMaskHoldsProductV1(lightBackgroundProductMaskV1(sample, reference(sample), cutout(truth, inset, bottom)));
+  /** A white mug, its middle brightening towards the backdrop, with a blue print. */
+  const mug = (grain: number) => studio((x, y) => Math.hypot(x - 180, y - 124) < 24 ? [40, 90, 170, 1]
+    : [...Array<number>(3).fill(253 - 28 * Math.abs((x - 180) / 60) ** 3), cover(box(x, y, 180, 124, 60, 68))] as unknown as Pixel, grain);
+
+  it('does when a stored cutout misses the outline by a pixel or two', () => {
+    for (const inset of [0, 1, 2]) expect(holds(panelledCabinet(), inset)).toBe(true);
+  });
+
+  it('does not when the cutout ends partway down the product, or the tone alone holds only its print', () => {
+    for (const bottom of [100, 150, 170]) for (const product of [mug(0), mug(2)]) expect(holds(product, 0, bottom)).toBe(false);
+    // The cabinet's own edges complete the mask when its cutout stops lower down.
+    for (const bottom of [100, 150, 170]) {
+      const cabinet = panelledCabinet(), decided = lightBackgroundProductMaskV1(cabinet.sample, reference(cabinet.sample), cutout(cabinet.truth, 0, bottom));
+      expect([bottom, lightBackgroundMaskHoldsProductV1(decided)]).toEqual([bottom, held(decided.mask.alpha, cabinet.truth).product > 0.99]);
+    }
+    for (const grain of [0, 2]) expect(lightBackgroundMaskHoldsProductV1(decide(mug(grain).sample))).toBe(false);
+  });
+
+  it('does for a coloured product over a soft shadow', () => {
+    const { sample } = studio((x, y) => {
+      const v = 255 - 30 * Math.exp(-(((x - 180) / 90) ** 2 + ((y - 192) / 10) ** 2));
+      return box(x, y, 180, 120, 60, 70) < 0 ? [190, 50, 45, 1] : [v, v, v, 1];
+    }, 0);
+    expect(lightBackgroundMaskHoldsProductV1(decide(sample))).toBe(true);
+  });
+
+  it('does for open products over a mild vignette, or a soft shadow of any tint inside the opening', () => {
+    const cuff = (x: number, y: number): Pixel => {
+      const v = 255 - 7 * Math.min(1, (((x - 180) / 180) ** 2 + ((y - 120) / 120) ** 2) / 1.5), d = Math.hypot(x - 180, y - 120);
+      return d >= 54 && d <= 68 && !(x > 180 && Math.abs(y - 120) < 26) ? [180, 140, 50, 1] : [v, v, v, 1];
+    };
+    const lamp = (red: number, green: number) => (x: number, y: number): Pixel => {
+      const part = x >= 110 && x < 230 && y >= 62 && y < 76 || x >= 110 && x < 124 && y >= 64 && y < 176
+        || x >= 105 && x < 220 && y >= 176 && y < 190 || x >= 206 && x < 248 && y >= 76 && y < 100;
+      const shade = 16 * Math.exp(-(((x - 176) / 76) ** 2 + ((y - 132) / 48) ** 2));
+      return part ? [35, 35, 40, 1] : [255 - shade * red, 255 - shade * green, 255 - shade, 1];
+    };
+    for (const paint of [cuff, lamp(1, 1), lamp(0.7, 0.85)]) for (const grain of [1, 4]) for (const seed of [7, 8, 9]) {
+      const decided = decide(studio(paint, grain, seed).sample);
+      expect(decided.whole).toBe(true);
+      expect(decided.leftOut).toBeLessThan(0.01);
+    }
   });
 });
