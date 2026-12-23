@@ -35,3 +35,14 @@ pixels moved by more than 4 steps, up to 90. White lettering, labels, cream clot
 now ask for a look, several of them without a visible fault. A white product whose edge fades into the backdrop, and the last few
 pixels of a pale product, can still be lightened. With `--keep-tone` a shaded gap may stay gray; the damage check then
 holds the photo.
+
+Known limits:
+
+- With `--keep-tone`, a flat enclosed part in the backdrop's own gray, or up to about 12 even steps darker, is taken for an
+  opening and whitened, where the version before kept it: a panel of 213 on a backdrop of 225 became 242. Accepted, because
+  such a photo is always `corrected-partly` with the reason, and the manual says so.
+- By default, parts taken for an opening, a shadow or the backdrop itself are lightened without a word, as before: that
+  same panel, or a gray base of 185 on 225, which went 22 steps lighter on 8.3% of the photo.
+- One gray label under 1% of the photo is taken for a gap and stays lightened.
+- A pass is not a promise. People who looked at every pass still found a few with a fault; the version before delivered
+  those too.
