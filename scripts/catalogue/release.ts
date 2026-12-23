@@ -19,8 +19,10 @@ import { STALE_METHOD_FILE } from './methodSubjectAdmission';
 import type { PaidOutlineOutcome, PaidOutlineSummary } from './paidOutline';
 import { releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
 import { paidOutlineSpendCap } from './paidOutlineSpend';
-import { decisiveReading, METHOD_UPDATES, newReleaseWork, readReleaseWork, releaseEngine, releaseMethodRows, saveReleaseWork,
+import { decisiveReading, METHOD_UPDATES, newReleaseWork, readReleaseWork, RELEASE_WORK, releaseEngine, releaseMethodRows, saveReleaseWork,
   type ReleaseMethodRow, type ReleaseSource } from './releaseReuse';
+import { carryReleaseDecisions } from './releaseDecisions';
+import { markRelease, RELEASE_STATE } from './releaseState';
 import { parseSpec } from './spec';
 import { atomic, directory, inside, json, message, outputPath } from './storage';
 
@@ -593,7 +595,9 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}) };
   const existed = await lstat(out).catch(error => { if (!missing(error)) throw error; });
   if (existed && (!existed.isDirectory() || existed.isSymbolicLink())) throw new Error('Unsafe release output directory.');
-  const ownEntry = (name: string) => name !== '.batch-locks' && !tree?.nested.includes(name);
+  // A first run stopped before it saved its binding leaves only its state and work record, and may start over.
+  const ownEntry = (name: string) => name !== '.batch-locks' && !tree?.nested.includes(name)
+    && ![RELEASE_STATE, RELEASE_WORK].includes(name.split('.pending-')[0]!);
   return { input, out, sources, skipped, invocation, spec, listings, binding, existed: Boolean(existed), ownEntry,
     brandMarksPath, importedMarks, saveBrandMarksPath, limit,
     frame: { width: target.width, height: target.height },
@@ -786,7 +790,10 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
   const baselineOption = options.baseline !== undefined ? { baseline: options.baseline } : {};
   const workers = await folderWorkers(options, input, sources, ports.machine);
   if (!existed) await directory(out);
-  const unlock = await batchLock(out);
+  // The tree holds the lock and the state of its own top folder: that folder being done does not finish the release.
+  const top = tree?.folder === '';
+  const mark = async (state: 'working' | 'complete') => { if (!top) await markRelease(out, state); };
+  const unlock = top ? async () => {} : await batchLock(out);
   try {
     const saved = await batchRead(join(out, 'release-run.json')).catch(error => { if (!missing(error)) throw error; });
     const changes = saved ? assertSameRelease(JSON.parse(saved.toString('utf8')), binding) : null;
@@ -806,10 +813,15 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
     }
     if (work && saved && !changes && options.paidOutlineCapMicros === undefined && !saveBrandMarksPath) {
       const finished = await finishedReport(out, work.finished, skipped);
-      if (finished) { console.error('Nothing changed since this release finished; every photo is kept.'); return finished; }
+      if (finished) {
+        console.error('Nothing changed since this release finished; every photo is kept.');
+        await mark('complete');
+        return finished;
+      }
     }
     let prepared: readonly PrepareRow[] = sources.map(({ source, sha256 }, i) => ({ sourceImage: source, listingId: listings.listings[i]!.id,
       imageId: source, complete: true, approvedForRelease: false, status: 'error', sourceSha256: sha256, outputs: [], exceptions: [] }));
+    await mark('working');
     // In this order: a run killed between two of these never leaves a finished report, or older work, beside new photos.
     if (saved) await atomic(out, 'report.json', combineReleaseReport(prepared, [], 'Release in progress.', skipped));
     if (work) await saveReleaseWork(out, work);
@@ -822,15 +834,26 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
     let outline: ReleasePaidOutline | undefined;
     let failure: string | undefined;
     try {
-      const candidate = await ports.prepare({ listings: join(out, 'listings.json'), assets: input, spec: join(out, 'spec.json'),
-        out: join(out, 'prepared'), ...(work?.prepareAgain ? { resume: false, fresh: true as const } : { resume: true }), dryRun: false, only: [], shard: null, concurrency: workers.concurrency });
+      const prepare = (only: string[], fresh: boolean) => ports.prepare({ listings: join(out, 'listings.json'), assets: input, spec: join(out, 'spec.json'),
+        out: join(out, 'prepared'), ...(fresh ? { resume: false, fresh: true as const } : { resume: true }), dryRun: false, only, shard: null, concurrency: workers.concurrency });
+      let candidate: readonly PrepareRow[] | undefined;
+      let failed: PrepareRow[] = [];
+      if (work?.prepareAgain) {
+        const ids = work.prepareAgain === true ? null : work.prepareAgain.filter(id => listings.listings.some(listing => listing.id === id));
+        const made = !ids || ids.length ? await prepare(ids ?? [], true) : [];
+        // One that failed stays marked: Prepare may still hold a picture of it from before, and must not take that as proven.
+        failed = made.filter(row => row.status === 'error' && PREPARE_READS.test(row.sourceImage) && (!ids || ids.includes(row.listingId)));
+        if (failed.length) work.prepareAgain = [...new Set(failed.map(row => row.listingId))]; else delete work.prepareAgain;
+        await saveReleaseWork(out, work);
+        if (!ids) candidate = made;
+      }
+      candidate ??= (await prepare([], false)).map(row => failed.find(item => item.imageId === row.imageId) ?? row);
       if (canonical([...new Set(candidate.map(row => sourceName(row.sourceImage)))].sort()) !== canonical(sources.map(row => row.source))) {
         throw new Error('Prepare coverage does not match the input originals.');
       }
       const held = heldReleaseSources(candidate);
       prepared = candidate;
       await atomic(out, 'prepare-held-sources.json', held);
-      if (work?.prepareAgain) { delete work.prepareAgain; await saveReleaseWork(out, work); }
       const runMethod = (part: { out: string; sources: string[] }) => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs,
         ...smaller, ...brandMarksOption, ...baselineOption, ...(saveBrandMarksPath ? { saveBrandMarks: saveBrandMarksPath } : {}) });
       if (held.length) method = work ? await releaseMethodRows({ out, work, sources, held, run: runMethod }) : await runMethod({ out: join(out, 'method'), sources: held });
@@ -883,6 +906,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       else if (await settled(report, prepared, method)) work.finished = hash(json(report));
       await saveReleaseWork(out, work);
     }
+    if (report.complete) await mark('complete');
     return report;
   } finally { await unlock(); }
 }
@@ -909,12 +933,14 @@ async function releaseTree(options: ReleaseOptions) {
   const { images, skipped } = await scanCatalogueFolder(input, { recursive: true });
   if (!images.length) throw new Error(NO_ORIGINALS);
   let edge: number | undefined;
-  if (!options.look) {
+  const names = [...new Set(images.map(folderOf))].sort();
+  // As in a flat folder, photos added or replaced later do not resize the ones already made.
+  if (!options.look) for (const name of names) edge ??= (await savedBinding(join(out, name)))?.edge;
+  if (!options.look && edge === undefined) {
     const edges: (number | null)[] = [];
     for (const image of images) edges.push(await fileHeaderLongEdge(join(input, image)));
     edge = releaseFallbackEdge(edges);
   }
-  const names = [...new Set(images.map(folderOf))].sort();
   const below = (folder: string, path: string) => folder ? path.slice(folder.length + 1) : path;
   const under = (folder: string, path: string) => folder === '' || path.startsWith(folder + '/');
   const folders: ReleaseFolder[] = names.map(folder => ({
@@ -964,17 +990,26 @@ async function runReleaseTree(options: ReleaseOptions, ports: ReleaseDependencie
     catch (error) { throw new Error(`Folder ${folder.folder || '.'}: ${message(error)} No folder was started.`); }
   }
   await directory(tree.out);
-  const results: { folder: string; report: ReturnType<typeof combineReleaseReport> }[] = [];
-  for (let index = 0; index < tree.folders.length; index++) {
-    const folder = tree.folders[index]!;
-    console.error(`Folder [${index + 1}/${tree.folders.length}]: ${folder.folder || '.'} (${folder.count} photos)`);
-    let path = tree.out;
-    for (const part of folder.folder ? folder.folder.split('/') : []) await directory(path = join(path, part));
-    results.push({ folder: folder.folder, report: await runReleaseFolder(folderOptions(options, tree.input, tree.out, folder.folder), ports, folder) });
-  }
-  const report = combineReleaseTree(results, tree.skipped);
-  await atomic(tree.out, RELEASE_TREE_REPORT, report);
-  return report;
+  const unlock = await batchLock(tree.out);
+  try {
+    const before = await batchRead(join(tree.out, RELEASE_TREE_REPORT)).catch(error => { if (!missing(error)) throw error; });
+    await markRelease(tree.out, 'working');
+    const results: { folder: string; report: ReturnType<typeof combineReleaseReport> }[] = [];
+    for (let index = 0; index < tree.folders.length; index++) {
+      const folder = tree.folders[index]!;
+      console.error(`Folder [${index + 1}/${tree.folders.length}]: ${folder.folder || '.'} (${folder.count} photos)`);
+      let path = tree.out;
+      for (const part of folder.folder ? folder.folder.split('/') : []) await directory(path = join(path, part));
+      results.push({ folder: folder.folder, report: await runReleaseFolder(folderOptions(options, tree.input, tree.out, folder.folder), ports, folder) });
+    }
+    // Before the new report: the old one is what names the folders photos may have moved from.
+    const earlier = before ? (JSON.parse(before.toString('utf8')) as Pick<ReleaseTreeReport, 'folders'>).folders.map(({ folder }) => folder === '.' ? '' : folder) : [];
+    await carryReleaseDecisions(tree.out, results.map(({ folder, report }) => ({ folder, rows: report.rows })), earlier, '');
+    const report = combineReleaseTree(results, tree.skipped);
+    await atomic(tree.out, RELEASE_TREE_REPORT, report);
+    if (report.complete) await markRelease(tree.out, 'complete');
+    return report;
+  } finally { await unlock(); }
 }
 
 /** One report over every folder's run; paths are relative to the tree's input and output. */

@@ -1,24 +1,40 @@
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { packageCatalogueRelease } from './cataloguePackage';
 import { answerRelease, releaseReviewRows, writeReleaseReview } from './catalogueReleaseReview';
 import { main as reviewCliMain, parseReleaseReviewArgs } from './catalogueReleaseReviewCli';
 import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
-import { planCatalogueRelease, runCatalogueRelease } from './release';
+import { planCatalogueRelease, runCatalogueRelease, type combineReleaseReport } from './release';
 import { readReleaseDecisions, recordReleaseDecisions, RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA, REVIEW_PAGE, standingDecision, type ReleaseDecision } from './releaseDecisions';
+
+/** Every write of a run, counted; the run dies after the one numbered `at`, and writes nothing more. */
+const writes = vi.hoisted(() => ({ at: Infinity, done: 0, async through<T>(write: () => Promise<T>): Promise<T> {
+  if (writes.done >= writes.at) throw new Error('killed');
+  const result = await write();
+  if (++writes.done >= writes.at) throw new Error('killed');
+  return result;
+} }));
+vi.mock('./storage', async original => {
+  const real = await original<typeof import('./storage')>();
+  return { ...real, atomic: (...args: Parameters<typeof real.atomic>) => writes.through(() => real.atomic(...args)) };
+});
+vi.mock('./batchJournal', async original => {
+  const real = await original<typeof import('./batchJournal')>();
+  return { ...real, batchJson: (...args: Parameters<typeof real.batchJson>) => writes.through(() => real.batchJson(...args)) };
+});
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
-const picture = (shade: number) => encodeRgba8Png({ width: 24, height: 24, data: new Uint8Array(24 * 24 * 4).fill(shade) });
+const picture = (shade: number, size = 24) => encodeRgba8Png({ width: size, height: size, data: new Uint8Array(size * size * 4).fill(shade) });
 
 const decodeHtml = (text: string) => text
   .replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
@@ -137,18 +153,23 @@ async function released(recursive = false) {
 /**
  * A release over drawn photos whose stand-in stages keep their work the way the real ones do: Prepare by photo number
  * and file, Method in the folder it is given. `made` counts what each stage and the person check did in the last run.
+ * A picture holds the tool version, for Method the logos it was checked with, and its original.
  */
-async function changing() {
+async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.png`), recursive = false, size = 24) {
   await mkdir('.tmp', { recursive: true });
   const root = resolve(await mkdtemp('.tmp/release-changes-')); roots.push(root);
   const input = join(root, 'in'), out = join(root, 'out');
   await mkdir(input);
-  const put = (name: string, shade: number) => writeFile(join(input, name), picture(shade));
-  for (let n = 1; n <= 8; n++) await put(`p${n}.png`, n);
+  const put = async (name: string, shade: number, edge = size) => {
+    await mkdir(dirname(join(input, name)), { recursive: true });
+    await writeFile(join(input, name), picture(shade, edge));
+  };
+  for (const [index, name] of names.entries()) await put(name, index + 1);
   const made = { prepare: [] as string[], method: [] as string[], people: [] as string[] };
-  const set = { engine: 'v1', templates: 1, killMethod: false };
-  const emit = async (folder: string, path: string, source: Buffer) => {
-    const bytes = Buffer.concat([Buffer.from(picture(200)), source]);
+  const set = { engine: 'v1', templates: 1, killMethod: false, prepareFails: '' };
+  const render = (by: string, source: Buffer) => Buffer.concat([Buffer.from(picture(200)), Buffer.from(by), source]);
+  const emit = async (folder: string, path: string, by: string, source: Buffer) => {
+    const bytes = render(by, source);
     await mkdir(dirname(join(folder, path)), { recursive: true });
     await writeFile(join(folder, path), bytes);
     return { path, sha256: hash(bytes) };
@@ -156,16 +177,22 @@ async function changing() {
   const done = new Map<string, { path: string; sha256: string }>();
   const run = async () => {
     for (const list of Object.values(made)) list.length = 0;
-    return runCatalogueRelease({ input, out }, {
+    const ports: Parameters<typeof runCatalogueRelease>[1] = {
       engine: async () => set.engine,
       prepare: async options => {
         const { listings } = JSON.parse(await readFile(options.listings, 'utf8')) as { listings: { id: string; images: { path: string }[] }[] };
         const rows = [];
         for (const { id, images: [image] } of listings) {
-          const name = image!.path, bytes = await readFile(join(input, name)), key = id + hash(bytes), approved = /p[1-4]/u.test(name);
+          if (options.only.length && !options.only.includes(id)) continue;
+          const name = image!.path, bytes = await readFile(join(options.assets, name)), key = options.out + id + hash(bytes), approved = /p[1-4]/u.test(name);
+          if (options.fresh && name === set.prepareFails) {
+            rows.push({ sourceImage: name, listingId: id, imageId: id, status: 'error' as const, complete: true, approvedForRelease: false,
+              sourceSha256: hash(bytes), outputs: [], exceptions: [{ reason: 'worker-lost', blocking: true }] });
+            continue;
+          }
           const kept = options.fresh ? undefined : done.get(key);
           const output = kept && await readFile(join(options.out, kept.path)).then(file => hash(file) === kept.sha256, () => false) ? kept
-            : (made.prepare.push(name), await emit(options.out, `candidates/${id}-${hash(bytes).slice(0, 8)}.png`, bytes));
+            : (made.prepare.push(name), await emit(options.out, `candidates/${id}-${set.engine}-${hash(bytes).slice(0, 8)}.png`, set.engine, bytes));
           done.set(key, output);
           rows.push({ sourceImage: name, listingId: id, imageId: id, status: approved ? 'prepared' as const : 'held' as const, complete: true, approvedForRelease: approved,
             sourceSha256: hash(bytes), outputs: approved ? [output] : [], exceptions: approved ? [] : [{ reason: 'halo', blocking: true }] });
@@ -175,38 +202,50 @@ async function changing() {
       method: async options => {
         const rows: MethodRunRow[] = [];
         for (const source of options.sources!) {
-          const bytes = await readFile(join(input, source));
+          const bytes = await readFile(join(options.input, source));
           made.method.push(source);
           rows.push({ source, status: 'written', failures: [], sourceSha256: hash(bytes), originalUnchanged: true,
-            outputs: [{ ...await emit(options.out, source + '-result.png', bytes), verified: true }] });
-          await writeFile(join(options.out, 'rows.ndjson'), rows.map(row => JSON.stringify(row) + '\n').join(''));
+            outputs: [{ ...await emit(options.out, source + '-result.png', set.engine + set.templates, bytes), verified: true }] });
+          await writes.through(() => writeFile(join(options.out, 'rows.ndjson'), rows.map(row => JSON.stringify(row) + '\n').join('')));
           if (set.killMethod) throw new Error('killed');
         }
-        await writeFile(join(options.out, 'run.json'), JSON.stringify({ recurringCaptions: { digest: null } }));
-        await writeFile(join(options.out, 'receipt.json'), JSON.stringify({ brandMarks: { mode: 'auto', photos: options.witnessSources!.length, templates: set.templates } }));
+        await writes.through(() => writeFile(join(options.out, 'run.json'), JSON.stringify({ recurringCaptions: { digest: null } })));
+        await writes.through(() => writeFile(join(options.out, 'receipt.json'), JSON.stringify({ brandMarks: { mode: 'auto', photos: options.witnessSources!.length, templates: set.templates } })));
         return rows;
       },
       personCheck: async options => { made.people.push(...options.sources); return new Map(options.sources.map(source => [source, { verdict: 'clear' as const }])); },
-    });
+    };
+    return recursive ? runCatalogueRelease({ input, out, recursive: true }, ports) : runCatalogueRelease({ input, out }, ports);
   };
   let count = 0;
   const pack = async () => (await packageCatalogueRelease({ release: out, dir: join(root, `package-${count++}`) }));
-  return { input, out, put, made, set, run, pack };
+  /** Packaged photos that are not the present original as the present tool, with the present logos, makes it. */
+  const stale = async ({ destination, files }: Awaited<ReturnType<typeof pack>>) => {
+    const wrong: string[] = [];
+    for (const { source, name } of files) {
+      const by = set.engine + (/p[1-4]/u.test(source) ? '' : set.templates);
+      if (!(await readFile(join(destination, name))).equals(render(by, await readFile(join(input, source))))) wrong.push(source);
+    }
+    return wrong;
+  };
+  return { input, out, put, made, set, run, pack, stale };
 }
+
+type ReleaseReport = Awaited<ReturnType<typeof combineReleaseReport>>;
 
 describe('a release whose photos change', () => {
   const NOTHING = { prepare: [], method: [], people: [] };
 
   it('makes only a replaced or added photo again, and an answer about the old photo no longer counts', async () => {
     const { input, out, put, made, run, pack } = await changing();
-    const first = await run();
+    const first = await run() as ReleaseReport;
     expect(made.prepare).toHaveLength(8);
     await writeReleaseReview(out);
     await answerRelease(out, { accept: ['p5.png', 'p6.png'], reject: ['p1.png', 'p7.png'] });
 
     // One of each stage replaced, one added that sorts first, one removed.
     await put('p5.png', 105); await put('p2.png', 102); await put('a-new-p1.png', 101); await rm(join(input, 'p8.png'));
-    const second = await run();
+    const second = await run() as ReleaseReport;
     expect(made).toEqual({ prepare: ['a-new-p1.png', 'p2.png', 'p5.png'], method: ['p5.png'], people: ['a-new-p1.png', 'p2.png', 'p5.png'] });
     expect(second.rows.map(row => row.source)).toEqual(['a-new-p1.png', 'p1.png', 'p2.png', 'p3.png', 'p4.png', 'p5.png', 'p6.png', 'p7.png']);
     for (const name of ['p1.png', 'p3.png', 'p4.png', 'p6.png', 'p7.png']) {
@@ -218,18 +257,18 @@ describe('a release whose photos change', () => {
 
     expect(await run()).toEqual(second);
     expect(made).toEqual(NOTHING);
-    // The first photo comes back, and its answer with it.
+    // The first photo comes back, and its answer with it. No held photo is new, so one is made again to learn the logos.
     await put('p5.png', 5);
     await run();
-    expect([made.method, made.people]).toEqual([[], []]);
+    expect([made.method, made.people]).toEqual([['p5.png'], []]);
     expect((await pack()).files.map(file => file.source)).toContain('p5.png');
   });
 
   it('makes again whatever it cannot prove: a damaged picture, another tool version, other shared logos, an unrecorded run', async () => {
     const { out, put, made, set, run } = await changing();
-    const first = await run();
+    const first = await run() as ReleaseReport;
     await writeFile(join(out, first.rows[5]!.outputs[0]!.path), 'damaged');
-    expect((await run()).rows[5]!.outputs[0]!.sha256).toBe(first.rows[5]!.outputs[0]!.sha256);
+    expect((await run() as ReleaseReport).rows[5]!.outputs[0]!.sha256).toBe(first.rows[5]!.outputs[0]!.sha256);
     expect(made).toEqual({ prepare: [], method: ['p6.png'], people: [] });
 
     set.templates = 2;
@@ -268,6 +307,70 @@ describe('a release whose photos change', () => {
     await expect(planCatalogueRelease({ input, out, look: join(out, '..', 'other.look.json') }))
       .rejects.toThrow(/added a\.png, b\.png, c\.png \(\+1 more\); removed p2\.png; modified p1\.png; Look or settings changed/u);
   });
+
+  it('keeps the canvas size of a recursive release when smaller photos and folders are added', async () => {
+    const { input, out, put, run } = await changing(['A/p1.png', 'A/p2.png'], true, 1200);
+    await run();
+    for (const name of ['A/p3.png', 'A/p4.png', 'B/p1.png', 'B/p2.png']) await put(name, 110, 1000);
+    expect(await planCatalogueRelease({ input, out, recursive: true })).toMatchObject({ frame: { width: 1200 } });
+    expect(await run()).toMatchObject({ complete: true, count: 6 });
+    expect(JSON.parse(await readFile(join(out, 'B', 'spec.json'), 'utf8')).sizes).toMatchObject([{ width: 1200 }]);
+  });
+
+  const FLAT = ['p1.png', 'p2.png', 'p3.png', 'p5.png', 'p6.png'], TREE = ['p1.png', 'p5.png', 'A/p2.png', 'A/p6.png'];
+  type World = Awaited<ReturnType<typeof changing>>;
+  const reject = async ({ run, out }: World, ...sources: string[]) => { await run(); await writeReleaseReview(out); await answerRelease(out, { reject: sources }); };
+  it.each<{ name: string; photos: string[]; before?: (world: World) => Promise<void>; packaged: string[]; leftOut: string[][] }>([
+    { name: 'the first run, flat', photos: FLAT, packaged: FLAT, leftOut: [] },
+    { name: 'the first run, recursive', photos: TREE, packaged: TREE, leftOut: [] },
+    // Every changed photo passes Prepare, and together they teach another logo.
+    { name: 'a rejected photo swapping names with another and a third replaced, flat', photos: FLAT, packaged: ['p3.png', 'p5.png', 'p6.png'],
+      leftOut: [['p1.png', 'picture-changed'], ['p2.png', 'rejected']], before: async world => {
+        await reject(world, 'p1.png');
+        await rename(join(world.input, 'p1.png'), join(world.input, 'x'));
+        await rename(join(world.input, 'p2.png'), join(world.input, 'p1.png'));
+        await rename(join(world.input, 'x'), join(world.input, 'p2.png'));
+        await world.put('p3.png', 103);
+        world.set.templates = 2;
+      } },
+    // The second one is made with the new logo there, so it is asked about again.
+    { name: 'rejected photos moving to another folder, recursive', photos: TREE, packaged: ['p5.png', 'A/p2.png'],
+      leftOut: [['p7.png', 'picture-changed'], ['A/p4.png', 'rejected']], before: async world => {
+        await reject(world, 'p1.png', 'A/p6.png');
+        await rename(join(world.input, 'p1.png'), join(world.input, 'A/p4.png'));
+        await rename(join(world.input, 'A/p6.png'), join(world.input, 'p7.png'));
+        world.set.templates = 2;
+      } },
+    ...[false, true].map(recursive => ({ name: `a new tool version while Prepare fails on one photo, ${recursive ? 'recursive' : 'flat'}`,
+      photos: recursive ? TREE : FLAT, packaged: recursive ? TREE : FLAT, leftOut: [], before: async (world: World) => {
+        await world.run();
+        Object.assign(world.set, { engine: 'v2', prepareFails: 'p2.png' });
+      } })),
+  ])('stopped after any write, is never packaged half done, and the next run finishes it: $name', async ({ photos, before, packaged, leftOut }) => {
+    const packageable: number[] = [];
+    let at = 1;
+    for (let last = false; !last; at++) {
+      const world = await changing(photos, photos === TREE);
+      await before?.(world);
+      Object.assign(writes, { at, done: 0 });
+      await world.run().catch(() => null);
+      last = writes.done < at;
+      writes.at = Infinity;
+      const label = `killed after write ${at}`;
+      // The last write is the one that says the release is complete.
+      const early = await world.pack().catch(String);
+      if (typeof early === 'string') expect(early, label).toContain('This release is not finished');
+      else { packageable.push(at); expect(await world.stale(early), label).toEqual([]); }
+      world.set.prepareFails = '';
+      expect(await world.run(), label).toMatchObject({ complete: true });
+      const done = await world.pack();
+      expect(await world.stale(done), label).toEqual([]);
+      expect(done.files.map(file => file.source).sort(), label).toEqual([...packaged].sort());
+      expect(done.leftOut.map(item => [item.source, item.why]), label).toEqual(leftOut);
+    }
+    // Only the last write, and the run nobody stopped.
+    expect(packageable).toEqual([at - 2, at - 1]);
+  }, 120_000);
 });
 
 describe("a person's answers about a release", () => {
@@ -313,6 +416,18 @@ describe("a person's answers about a release", () => {
     shades['held.png'] = 90;
     await run();
     expect((await pack()).names).toEqual(['held.png', 'soft.png']);
+  });
+
+  it('goes by the bytes of the original and the picture, and by name only for an answer that recorded no original', () => {
+    const [a, b, shown, other] = ['a', 'b', 'c', 'd'].map(letter => letter.repeat(64)) as [string, string, string, string];
+    const row = (source: string, sourceSha256: string, sha256 = shown) => ({ source, status: 'released' as const, sourceSha256, outputs: [{ path: 'x.png', sha256 }] });
+    const answer = (sourceSha256: string | null): ReleaseDecision => ({ source: 'one.png', decision: 'reject', sourceSha256, pictures: [shown], decidedAt: '2026-01-01T00:00:00.000Z' });
+    const known = [answer(a)], old = [answer(null)];
+    expect(standingDecision(row('renamed.png', a), known)).toBe(known[0]);
+    expect([row('one.png', b), row('renamed.png', a, other)].map(item => standingDecision(item, known))).toEqual(['changed', 'changed']);
+    expect(standingDecision(row('two.png', b), known)).toBeNull();
+    expect(standingDecision(row('one.png', b), old)).toBe(old[0]);
+    expect([row('one.png', b, other), row('two.png', b)].map(item => standingDecision(item, old))).toEqual(['changed', null]);
   });
 
   it('refuses an answer about a picture file that was altered, and packages none of it', async () => {

@@ -23,13 +23,15 @@ interface MethodPart {
   readonly inputs: string;
   readonly sources: readonly string[];
   done?: true;
+  /** Digest of the shared logos and captions each of these photos was checked with; absent when the run did not say. */
+  learned?: string;
 }
 export interface ReleaseWork {
   readonly schema: typeof WORK_SCHEMA;
   /** The code and models that made everything recorded here (`releaseEngine`). */
   readonly engine: string;
-  /** Prepare must make every photo again: its earlier work is not proven. Cleared when it has. */
-  prepareAgain?: true;
+  /** Prepare must make every photo again, or the ones with these listing ids: their earlier work is not proven. */
+  prepareAgain?: true | string[];
   method: MethodPart[];
   /** Person-check readings by the original's SHA-256. */
   people: Record<string, ReleasePersonReading>;
@@ -120,22 +122,23 @@ async function savedRows(out: string, part: MethodPart): Promise<Map<string, Met
   return rows;
 }
 
-/** What a Method run learned from the whole folder, or null when it did not finish saying so. */
-async function learned(out: string, folder: string): Promise<string | null> {
+/** Digest of the logos and captions a Method run learned from the whole folder, or undefined when it did not finish saying so. */
+async function learned(out: string, folder: string): Promise<string | undefined> {
   try {
     const [receipt, run] = await Promise.all(['receipt.json', 'run.json'].map(async name =>
       JSON.parse((await batchRead(join(out, folder, name), Number.MAX_SAFE_INTEGER)).toString('utf8')) as Record<string, unknown>));
     const marks = receipt!.brandMarks, captions = run!.recurringCaptions;
-    return canonical({ marks: isRecord(marks) ? { mode: marks.mode, digest: marks.digest ?? null, templates: marks.templates, checked: marks.checked ?? true } : marks ?? null,
+    return hash(canonical({ marks: isRecord(marks) ? { mode: marks.mode, digest: marks.digest ?? null, templates: marks.templates, checked: marks.checked ?? true } : marks ?? null,
       captions: isRecord(captions) ? { digest: captions.digest ?? null, overflow: captions.overflow ?? null } : null,
-      set: run!.capabilitySummariesDigest ?? null });
-  } catch { return null; }
+      set: run!.capabilitySummariesDigest ?? null }));
+  } catch { return undefined; }
 }
 
 /**
  * Method's rows for the held photos. A finished row is kept while its original, its output files and (by `work.engine`)
  * the code that made it are the same; the rest go to a Method run of their own beside the earlier ones. When the folder
- * now teaches other shared logos or captions than a kept row was made with, that photo is made again too.
+ * now teaches other shared logos or captions than a kept row was made with, that photo is made again too. Only a Method run
+ * learns them, so when no held photo needs one, a kept photo is made again to find out.
  */
 export async function releaseMethodRows(options: {
   readonly out: string; readonly work: ReleaseWork; readonly sources: readonly ReleaseSource[]; readonly held: readonly string[];
@@ -149,6 +152,7 @@ export async function releaseMethodRows(options: {
   const run = async (part: MethodPart) => {
     const made = await options.run({ out: join(out, part.folder), sources: [...part.sources] });
     part.done = true;
+    part.learned = await learned(out, part.folder);
     await saveReleaseWork(out, work);
     for (const row of made) rows.set(row.source, { row: { ...row, folder: part.folder }, part });
   };
@@ -177,18 +181,19 @@ export async function releaseMethodRows(options: {
     if (last?.inputs === inputs && need.every(source => again.has(source) && last.sources.includes(source))) await run(last);
     else await start(need);
   }
-  const current = work.method.find(part => part.inputs === inputs && part.done);
-  const now = current && await learned(out, current.folder);
-  if (current) {
-    const other: string[] = [];
-    for (const source of held) {
-      const { part } = rows.get(source)!;
-      if (part.inputs !== inputs && (now === null || await learned(out, part.folder) !== now)) other.push(source);
-    }
-    if (other.length) {
-      console.error(`Method: the logos or captions shared across the folder changed, so ${other.length} more photo(s) are made again.`);
-      await start(other);
-    }
+  const knows = () => work.method.find(part => part.inputs === inputs && part.done);
+  if (held.length && !knows()) {
+    console.error('Method: the folder changed, so 1 kept photo is made again to learn the logos and captions it shares now.');
+    await start(held.slice(0, 1));
+  }
+  const now = knows()?.learned;
+  const other = held.filter(source => {
+    const { part } = rows.get(source)!;
+    return part.inputs !== inputs && (now === undefined || part.learned !== now);
+  });
+  if (other.length) {
+    console.error(`Method: the logos or captions shared across the folder changed, so ${other.length} kept photo(s) are checked and made again.`);
+    await start(other);
   }
   return held.map(source => rows.get(source)!.row);
 }

@@ -7,6 +7,7 @@ import { StreamingZipWriter } from '@/lib/project/projectArchiveZip';
 import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { hash } from './identity';
 import { readRegularMethodFile, writeVerifiedMethodArchive } from './methodFileIO';
+import { refuseWorkingRelease } from './releaseState';
 import { containedReleasePath, readReleaseDecisions, releaseReviewMarks, rowPictures, standingDecision, type DecidableRow } from './releaseDecisions';
 import { directory, inside, message, outputPath } from './storage';
 
@@ -342,6 +343,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
   const releaseRoot = await batchInput(releaseRequested);
   const includeGimpshop = options.includeGimpshop === true;
 
+  await refuseWorkingRelease(releaseRoot);
   const { folders, treeSkippedPhotos } = await readReleaseFolders(releaseRoot);
   const inputs: string[] = [];
   const allSources = new Set<string>();
@@ -364,6 +366,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
     const base = await containedReleasePath(releaseRoot, releaseRoot, folder || '.');
     const reportPath = await containedReleasePath(releaseRoot, releaseRoot, report);
     const reportLabel = folder ? `${folder}/report.json` : 'report.json';
+    if (folder) await refuseWorkingRelease(dirname(reportPath));
     const parsed = parseReleaseReport(await readJson(reportPath), reportLabel);
     flatSkippedPhotos += parsed.skippedPhotos;
 

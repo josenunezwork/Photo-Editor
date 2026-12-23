@@ -123,10 +123,17 @@ pictures and gives the same report. After you replace, add or remove photos in t
 only those photos again and keeps the rest with their numbers and file names. `release-work.json` records what makes that
 safe: each kept photo has the same original, the same output files, the same Look, and the same version of the code and
 models. If any of these differs or cannot be read, the photo is made again; after an update of the tool that is every
-photo. Other photos can be made again too, when a new one changes the brightness target of its product or the logos and
-captions shared across the folder. An accept or reject about a replaced photo no longer counts, and the package leaves the
-photo out until you answer again. Later Method runs of a release are in `method-updates/`; earlier ones are left as they
-were. A release with paid outlines does not take changed photos.
+photo. A photo Prepare failed on after an update stays marked until it is made again. Other photos can be made again too,
+when a new one changes the brightness target of its product or the logos and captions shared across the folder. Method
+learns those, so when every new photo passes Prepare, one kept Method photo is made again to find out; if they changed,
+the other kept Method photos are too, and the run says how many. The canvas size stays as it was, also with
+`--recursive`. An accept or reject about a replaced photo no longer counts, and the package leaves the photo out until
+you answer again. An answer follows its original when the file gets another name or moves to another folder. Later Method
+runs of a release are in `method-updates/`; earlier ones are left as they were. A release with paid outlines does not
+take changed photos.
+
+`release-state.json` says whether the release is complete. It is `working` from a run's first write to its last, and
+`catalogue:package` refuses a release that is still `working`: run the same command again to finish it.
 
 An unfinished run is continued: the stages reuse their journals, which verify their own outputs. Prepare's source logo check also keeps the
 set's learned corner marks and each "nothing to clean" answer under `prepared/mark-guard/`, keyed by
@@ -360,7 +367,7 @@ unsaved answers in the browser until they are recorded. `--accept` and `--reject
 picture the last review page showed (in a `--recursive` release, name the photo with its folder).
 
 Answers are kept in `review-decisions.json` in the release folder, which rerunning the release does not touch. An answer
-is about the exact picture and original you saw. If either changes, the answer no longer counts and the photo asks again.
+is about the exact picture and original you saw, not about the photo's name. If either changes, the answer no longer counts and the photo asks again.
 Answers that cannot be tied to a present picture are listed and not recorded (exit **2**); the others are saved. Run the
 same file again once the picture is back: answers already recorded are skipped, and the missing ones are tried again.
 
