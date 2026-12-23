@@ -54,7 +54,9 @@ jobs:
           TEST_CPU_BUDGET_SCALE: '3'
         run: npm run test:coverage:ci -- --parallel --testTimeout=90000
 
+      # Runs after a red corpus too, which is when these results are wanted most; the red step still fails the job.
       - name: Full-size (heavy) tests
+        if: ${{ !cancelled() }}
         run: npm run test:heavy
 
       - name: Upload unit gate evidence

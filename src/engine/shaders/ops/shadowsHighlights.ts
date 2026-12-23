@@ -1,3 +1,5 @@
+import { halfFloatRangeGLSL } from '@/engine/shaders/common';
+
 /** GEGL Lab correction and alpha-weighted luminance mask; see GIMP_ALGORITHMS.md §2 Shadows–Highlights. */
 export const shadowsHighlightsFragmentShader = `#version 300 es
 precision highp float;
@@ -8,6 +10,7 @@ uniform sampler2D uBlurred;
 uniform float uShadows;
 uniform float uHighlights;
 out vec4 outColor;
+${halfFloatRangeGLSL}
 const mat3 rgbToXyz = mat3(
   .43603515625, .22248840332, .013916015625,
   .38511657715, .71690368652, .097061157227,
@@ -66,5 +69,5 @@ void main() {
   vec3 lab = toLab(base.rgb);
   if (doHighlights) lab = correctRegion(lab, mask, uHighlights, min(1.0,1.0-mask/.5), true);
   if (doShadows) lab = correctRegion(lab, mask, uShadows, min(1.0,(mask-.5)/.5), false);
-  outColor = vec4(fromLab(lab), base.a);
+  outColor = vec4(half_range(fromLab(lab)), base.a);
 }`;

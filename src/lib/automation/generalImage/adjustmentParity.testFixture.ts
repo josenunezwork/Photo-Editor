@@ -295,6 +295,17 @@ add('clarity', 'large', { 'older rule, wide': { amount: 1, radius: 100 } });
 
 export const PARITY_CASES: readonly ParityCase[] = cases;
 
+/**
+ * Add Noise by seed. The CPU does not draw it, so only the shaders are held to the recording: a saved document must keep
+ * its speckles, and their hash magnifies any change in how the program that Exposure and others share is compiled.
+ */
+export const NOISE_CASES = [
+  { name: 'noise-rgb: default seed', image: 'scene', node: { type: 'noise-rgb', params: { red: 0.2, green: 0.2, blue: 0.2, alpha: 0, gaussian: true, independent: true, correlated: false, linear: true, seed: 1531 } } },
+  { name: 'noise-rgb: even, one value, sRGB', image: 'scene', node: { type: 'noise-rgb', params: { red: 0.5, green: 0.3, blue: 0.4, alpha: 0, gaussian: false, independent: false, correlated: true, linear: false, seed: 77 } } },
+  { name: 'noise-hsv: default seed', image: 'scene', node: { type: 'noise-hsv', params: { holdness: 2, hueDistance: 3, saturationDistance: 0.04, valueDistance: 0.04, seed: 421 } } },
+  { name: 'noise-hsv: strong', image: 'cutout', node: { type: 'noise-hsv', params: { holdness: 1, hueDistance: 180, saturationDistance: 0.6, valueDistance: 0.6, seed: 77 } } },
+] as const satisfies readonly { name: string; image: ParityImageName; node: unknown }[];
+
 /** Several adjustments in a row, each its own adjustment layer in the editor. */
 export interface ChainCase {
   readonly name: string;
@@ -399,6 +410,22 @@ export function decodeGoldens(stored: Readonly<Record<string, string>>, recorded
     if (!text) throw new Error(`No recorded editor output for "${name}". Record it again (see adjustmentParity.browser.test.ts).`);
     const input = parityImage(imageName).data;
     return [name, gunzipSync(strToU8(atob(text), true)).map((value, i) => value + input[i]!)];
+  }));
+}
+
+/** The software renderer's bytes, stored per case as their difference from the Apple recording; a case drawn alike is left out. */
+export function encodeSoftwareGoldens(software: ParityGoldens, apple: ParityGoldens): Record<string, string> {
+  return Object.fromEntries([...software].flatMap(([name, bytes]) => {
+    const base = apple.get(name)!;
+    const difference = bytes.map((value, i) => value - base[i]!);
+    return difference.every(value => value === 0) ? [] : [[name, btoa(strFromU8(gzipSync(difference, { level: 9, mtime: 0 }), true))]];
+  }));
+}
+
+export function decodeSoftwareGoldens(stored: Readonly<Record<string, string>>, apple: ParityGoldens): ParityGoldens {
+  return new Map([...apple].map(([name, base]) => {
+    const text = stored[name];
+    return [name, text ? gunzipSync(strToU8(atob(text), true)).map((value, i) => value + base[i]!) : base];
   }));
 }
 

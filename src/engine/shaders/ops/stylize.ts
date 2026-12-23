@@ -1,4 +1,4 @@
-import { colorManagementGLSL } from '@/engine/shaders/common';
+import { colorManagementGLSL, halfFloatRangeGLSL } from '@/engine/shaders/common';
 import { bilinearGLSL } from './shared';
 
 export const solarizeFragmentShader = `#version 300 es
@@ -30,6 +30,7 @@ uniform float uMidpoint;
 uniform float uRoundness;
 uniform float uFeather;
 out vec4 outColor;
+${halfFloatRangeGLSL}
 void main() {
   vec4 src = texture(uSource, vUv);
   vec2 fullSize = max(vec2(1.0), uDocSize);
@@ -41,7 +42,7 @@ void main() {
   float outer = uMidpoint + max(0.001, uFeather);
   float v = 1.0 - smoothstep(inner, outer, d);
   float factor = 1.0 + uAmount * (1.0 - v);
-  outColor = vec4(src.rgb * max(0.0, factor), src.a);
+  outColor = vec4(half_range(src.rgb * max(0.0, factor)), src.a);
 }`;
 
 // Emboss, Edge Detect, Comic and Sketch on cut-outs: a neighbour under alpha 0 reads as the centre's
