@@ -332,6 +332,8 @@ export interface LocalMethodReceipt {
   readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
   /** Detached outline specks dropped from a one-product matte before framing (`dropOutlineSpecks`); absent when none. */
   readonly specksDropped?: number;
+  /** The Look keeps the shadow, but what could be kept was torn, so the result has none. */
+  readonly shadowLeftOut?: true;
   /** Recorded on `source-enlargement-required` refusals: true when the product fills at least `keepSizeMinFill` at native size. */
   readonly keepSizeEligible?: boolean;
   /** Recorded on `source-enlargement-required` refusals: the scale the framing needs and the most the Look allows. */
@@ -775,7 +777,7 @@ type LocalMethodRasterCandidate = Omit<LocalMethodCandidate, 'preview' | 'shadow
   readonly background: NonNullable<LocalMethodCandidate['background']>;
 };
 type Raster = Pick<ReturnType<typeof frameSubjectOnBackground>, 'width' | 'height' | 'rgba' | 'alpha'>
-  & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'shadowStrokeDetected' | 'bodyAltered' | 'backdropAtEdge'>>
+  & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'shadowStrokeDetected' | 'shadowLeftOut' | 'bodyAltered' | 'backdropAtEdge'>>
   & { readonly addedShadowAlpha?: Uint8Array | null };
 type RasterInspection = ReturnType<typeof inspectLocalMethodRaster>;
 
@@ -1132,15 +1134,15 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
   const finishedChecks = checks.map((check, index) => isLocalMethodRasterCheck(check.metric)
     ? readLocalMethodCheck(check, inspection.values, numeric, refractiveTrimap) : receipt.checks[index]!);
   const failures = localMethodRasterFailures(finishedChecks, refractiveTrimap, inspection);
-  const finishedReceipt = { ...baseReceipt, checks: finishedChecks, failures,
+  const finishedReceipt = { ...baseReceipt, checks: finishedChecks, failures, ...(rendered.shadowLeftOut ? { shadowLeftOut: true as const } : {}),
     ...(cornerResidual !== undefined ? { logoRemoval: { cornerResidual } } : {}) };
   if (failures.length) return { status: 'needs-check', receipt: finishedReceipt };
   compositeLocalContactShadow(rendered, background);
   const rgba = full.logo ? compositeLogoOverPreview(rendered.rgba, rendered.width, full.logo) : rendered.rgba;
   const replacementLogoVisibility = full.logo && receipt.derived.markAction === 'replaced'
     ? measureReplacementLogoVisibility(full.logo, rendered.rgba, rgba, rendered.width, background) : undefined;
-  const shadowAlpha = full.shadow === 'keep'
-    ? extractGroundedContactShadowAlpha8(cleanSource.width, cleanSource.height, cleanSource.rgba, full.mask, { hasFace: false }) : rendered.addedShadowAlpha ?? null;
+  const shadowAlpha = full.shadow === 'keep' ? rendered.shadowLeftOut ? null
+    : extractGroundedContactShadowAlpha8(cleanSource.width, cleanSource.height, cleanSource.rgba, full.mask, { hasFace: false }) : rendered.addedShadowAlpha ?? null;
   return { status: 'checks-passed', receipt: { ...finishedReceipt, outputPixelDigest: await sha256Bytes(rgba),
     ...(replacementLogoVisibility ? { replacementLogoVisibility } : {}) }, candidate: {
     ...full, shadowAlpha, preview: { width: rendered.width, height: rendered.height, rgba },
@@ -1945,11 +1947,11 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     // Review draws a held photo again when its receipt names a picture, from the photo and the Look alone. With a learned mark,
     // a logo to remove or a cutout made elsewhere that is another picture, so a raster hold names its own only without them.
     const namesPicture = !rasterHold || logosPolicy === 'keep' && !verifiedPlainMark && PHOTO_CUTOUT_ROUTES.has(subject?.route ?? '');
-    receipt = { ...receipt, checks, derived, ...(namesPicture ? { outputPixelDigest: await sha256Bytes(previewRgba) } : {}), ...(logoDigest ? { logoDigest } : {}),
+    receipt = { ...receipt, checks, derived, ...(raster.shadowLeftOut && !deferred ? { shadowLeftOut: true as const } : {}), ...(namesPicture ? { outputPixelDigest: await sha256Bytes(previewRgba) } : {}), ...(logoDigest ? { logoDigest } : {}),
       ...(replacementLogoVisibility ? { replacementLogoVisibility } : {}) };
     const candidate: LocalMethodCandidate = {
       ...preflight,
-      shadowAlpha: deferred ? null : preserveShadow
+      shadowAlpha: deferred || raster.shadowLeftOut ? null : preserveShadow
         ? extractGroundedContactShadowAlpha8(cleanSource.width, cleanSource.height, cleanSource.rgba, mask, { hasFace: false })
         : raster.addedShadowAlpha ?? null,
       preview: { width: raster.width, height: raster.height, rgba: previewRgba },

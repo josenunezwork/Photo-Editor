@@ -1628,6 +1628,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The hosted sign-in gate reads the focus trap at start-up, so that build leaves it shared.
   { chunk: 'review-viewport', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/ui/primitives/modalFocusTrap.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/groundedContactShadow.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/keptShadowTears.ts' },
   ...([
     'src/state/projectPhotoKeepHistory.ts',
     'src/ui/hooks/useRealUnmount.ts',
@@ -2118,6 +2119,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Only methodLocalSam reads the smooth-backdrop route; on the generalImage/ prefix it made project-method import agent-image-task back.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSubject.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodModelCopy.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSamProtocol.ts' },
   // The object fallback reads saved-method matte checks. Warming selection must not load that graph.

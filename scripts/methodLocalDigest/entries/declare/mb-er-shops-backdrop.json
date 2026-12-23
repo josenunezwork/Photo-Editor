@@ -1,0 +1,12 @@
+{
+  "lane": "mb-er-shops-backdrop",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts",
+    "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/lib/automation/generalImage/methodLocalSubject.ts",
+    "src/lib/selection/keptShadowTears.ts",
+    "src/lib/selection/subjectBackgroundFill.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Two changes to Look pixels. A classical outline that took in a coloured piece of the backdrop is refused as not separated, so the object model answers or the photo is held. A kept shadow with hard edges that the photo's own shade does not have is left out whole, and a stroke read in it holds the photo only when it is still there with the grain evened out."
+}

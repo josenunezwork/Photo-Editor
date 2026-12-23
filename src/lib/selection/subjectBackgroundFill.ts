@@ -7,6 +7,7 @@ import { studioSweepContrast, sweepShadowWeight, tonedStudioSweep, type StudioSw
 import { resampleAxisWeights, resampleSourceOpaque } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { buildRebuiltShadowField } from './groundedContactShadow';
+import { evenedLuma, keptShadowIsTorn } from './keptShadowTears';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -79,6 +80,8 @@ export interface SubjectBackgroundFillOptions {
 interface RenderFindings {
   /** True when sharp stroke-like structure (text or rules) was found inside the would-be shadow zone. */
   readonly shadowStrokeDetected?: boolean;
+  /** True when the look runner asked to keep the shadow, but what could be kept was torn and was left out whole. */
+  readonly shadowLeftOut?: boolean;
   /** True when the look runner's render changed pixels well inside an opaque product (it must not). */
   readonly bodyAltered?: boolean;
   /** Set when old backdrop would show at the product's edge, or in `backdropInOpenings`: how far it is from the new background, channel RMS. */
@@ -2220,7 +2223,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
   }
 
   let shadowFootprint: Uint8Array = new Uint8Array(dn);
-  let shadowStrokeDetected = false;
+  let shadowStrokeDetected = false, shadowLeftOut = false;
   if (shadow === 'rebuild') {
     const darkening = buildRebuiltShadowField(outAlpha, dw, dh, input.shadowStrength, input.allowNearBottomShadow === true);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, input.allowNearBottomShadow);
@@ -2240,6 +2243,8 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     const darkening = new Float32Array(dn);
     const castDarkening = cast ? new Uint8Array(dn * 3) : null;
     const srgbDrop = filterStrokes ? new Float32Array(dn) : null;
+    /** The shade the photo shows, before any of it is refused as not neutral, not connected or above the product. */
+    const seenShade = filterStrokes ? new Float32Array(dn) : null, seenLuma = filterStrokes ? new Float32Array(dn) : null;
     const bPix = new Float64Array(3), measured = new Float64Array(3);
     const deadband = Math.max(0.018, ((sweep?.noiseSigma ?? 0) * 2.0) / 255);
     if (cast) bPix.set(cast.backdrop);
@@ -2290,7 +2295,11 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
         const sp = (sourceRow + sx) * 4;
         measureAgainstSweep(rgba, sp, bPix, measured);
         const ratioSum = measured[0]!, rMin = measured[1]!, rMax = measured[2]!;
-        if (srgbDrop && rMax <= 1.02 && rMax - rMin <= 0.08) srgbDrop[di] = lumaDropAgainstSweep(rgba, sp, bPix);
+        if (srgbDrop && seenLuma) {
+          const drop = lumaDropAgainstSweep(rgba, sp, bPix);
+          seenLuma[di] = drop;
+          if (rMax <= 1.02 && rMax - rMin <= 0.08) srgbDrop[di] = drop;
+        }
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
         const cleanFade = smoothstep(deadband, deadband * 2.8, rawDrop);
         if (castDarkening && castCoverage) {
@@ -2302,15 +2311,17 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
         }
         if (outAlpha[di]! >= 0.5 || (!isSweepShadow && !filterStrokes)) continue;
         const shade = keptShadeWeight(rgba, sp, bPix, rMin, rMax, filterStrokes);
-        if (shade === 0) continue;
+        if (shade === 0 && !seenShade) continue;
         const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
-        darkening[di] = rawDrop * reachFade * cleanFade * grounding * (1 - outAlpha[di]!) * shade;
+        const seen = rawDrop * reachFade * cleanFade * grounding * (1 - outAlpha[di]!);
+        if (seenShade) seenShade[di] = seen;
+        darkening[di] = seen * shade;
       }
     }
     if (srgbDrop) {
-      const filtered = filterKeptStudioShadowField({
+      const filter = (drop: Float32Array) => filterKeptStudioShadowField({
         darkening,
-        srgbDrop,
+        srgbDrop: drop,
         alpha: outAlpha,
         distSq,
         maxReach,
@@ -2320,8 +2331,15 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
         width: dw,
         height: dh,
         ...(reach ? { reach } : {}),
-      });
-      shadowStrokeDetected = filtered.shadowStrokeDetected;
+      }).shadowStrokeDetected;
+      shadowStrokeDetected = filter(srgbDrop);
+      if (seenShade && !cast && keptShadowIsTorn(darkening, seenShade, outAlpha, dw, dh, reach ?? fullBox(dw, dh))) {
+        shadowLeftOut = true;
+        // Tinted shade read as no shade above, so the rims of its patches look like pen strokes, and so does paper grain
+        // in deep shade. Read all of the shade, grain evened out, before holding the photo for text: only lettering is left.
+        if (shadowStrokeDetected) shadowStrokeDetected = filter(evenedLuma(seenLuma!, outAlpha, dw, dh, reach ?? fullBox(dw, dh)));
+        darkening.fill(0);
+      }
     }
     if (filterStrokes) carryShadeUnderSoftEdge(darkening, outAlpha, distSq, dw, dh, reach);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, false,
@@ -2335,6 +2353,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     alpha: outAlpha,
     shadowFootprint,
     ...(shadowStrokeDetected ? { shadowStrokeDetected: true } : {}),
+    ...(shadowLeftOut ? { shadowLeftOut: true } : {}),
     ...findings,
     transform,
     sourceBbox,
