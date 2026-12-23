@@ -5,7 +5,10 @@ import {
   CAPABILITY_RUNTIME_FILE_DIGESTS,
   CAPABILITY_RUNTIME_SOURCE_FILES,
 } from './capability/capabilityRuntimeManifest';
-import { loadLegacyLocalMethodCatalog, localMethodCatalog, localMethodCatalogMatches, matchesLegacyLocalMethodCatalog } from './methodLocalCatalog';
+import {
+  loadLegacyLocalMethodCatalog, loadRetainedLocalMethodCatalogs, localMethodCatalog, localMethodCatalogMatches,
+  matchesLegacyLocalMethodCatalog, retainedLocalMethodCatalog,
+} from './methodLocalCatalog';
 import { MAX_METHOD_CAPABILITIES } from './methodRecipeTypes';
 
 export const LOCAL_CAPABILITY_MISMATCH = 'local-capability-mismatch';
@@ -59,6 +62,7 @@ export function installedLocalMethodCatalog(): Promise<LocalMethodCatalog> {
     localMethodCatalog(),
     computeInstalledCapabilityRuntimeDigest(),
     loadLegacyLocalMethodCatalog(),
+    loadRetainedLocalMethodCatalogs(),
   ]).then(([catalog, runtimeDigest]) => {
     cachedCapabilityRuntimeDigest = runtimeDigest;
     catalogCapabilityRuntimeDigests.set(catalog, runtimeDigest);
@@ -69,9 +73,20 @@ export function installedLocalMethodCatalog(): Promise<LocalMethodCatalog> {
   });
 }
 
-export async function localMethodCatalogForArtifact(artifact: unknown) {
-  const [current, legacy] = await Promise.all([localMethodCatalog(), loadLegacyLocalMethodCatalog()]);
-  if (localMethodCatalogMatches(artifact, current)) return current;
+/**
+ * The catalog a Look's proof is bound to, or null when code one of its own steps depends on has changed and the Look must
+ * be proven on samples again. After the split a proof binds only the Look's own steps, so code it never runs cannot stale it.
+ */
+export async function localMethodCatalogForArtifact(artifact: unknown): Promise<LocalMethodCatalog | null> {
+  const [current, legacy] = await Promise.all([localMethodCatalog(), loadLegacyLocalMethodCatalog(), loadRetainedLocalMethodCatalogs()]);
+  const retained = retainedLocalMethodCatalog(artifact, current);
+  if (retained) return retained;
+  if (localMethodCatalogMatches(artifact, current)) {
+    const { helpers, checks } = artifact as Pick<LocalMethodCatalog, 'helpers' | 'checks'>;
+    return { ...current,
+      helpers: current.helpers.filter(({ op }) => helpers.some(step => step.op === op)),
+      checks: current.checks.filter(({ metric }) => checks.some(step => step.metric === metric)) };
+  }
   return matchesLegacyLocalMethodCatalog(artifact) ? legacy : null;
 }
 
@@ -101,6 +116,7 @@ export function localMethodCapabilitiesMatch(
   catalog: LocalMethodCatalog,
   expectedCapabilityRuntimeDigest?: string,
 ): boolean {
-  return isRecord(artifact) && (localMethodCatalogMatches(artifact, catalog) || matchesLegacyLocalMethodCatalog(artifact))
+  return isRecord(artifact) && (localMethodCatalogMatches(artifact, catalog)
+    || retainedLocalMethodCatalog(artifact, catalog) !== null || matchesLegacyLocalMethodCatalog(artifact))
     && capabilityBindingsMatch(artifact.capabilities, catalog, expectedCapabilityRuntimeDigest);
 }
