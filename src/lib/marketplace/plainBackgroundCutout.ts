@@ -1,6 +1,6 @@
 import { createSelectionFromNormalizedMask, featherSelection, growSelection, shrinkSelection } from '@/model/Selection';
 import { fuzzySelect, type PixelBuffer } from '@/tools/select/fuzzy';
-import { encodeLinear, SRGB8_TO_LINEAR } from './color';
+import { encodeLinear, SRGB8_TO_LINEAR, srgb8ToLab } from './color';
 import type { CutoutDetailMask } from './cutoutDetails';
 import { cutoutBorderStatistics, removeEnclosedBackground } from './cutoutDetails';
 import { dilate, erode, labelComponents } from './morphology';
@@ -53,6 +53,37 @@ export function sampleStudioSweepAt(field: StudioSweepField, x: number, y: numbe
     out[c] = (grid[i00 + c]! * (1 - fx) + grid[i01 + c]! * fx) * (1 - fy)
       + (grid[i10 + c]! * (1 - fx) + grid[i11 + c]! * fx) * fy;
   }
+}
+
+/** The sweep as per-channel 256-entry tone curves draw it. */
+export function tonedStudioSweep(field: StudioSweepField, luts?: readonly [Uint8Array, Uint8Array, Uint8Array] | null): StudioSweepField {
+  return luts ? { ...field, grid: field.grid.map((v, k) => luts[k % 3]![Math.max(0, Math.min(255, Math.round(v)))]!) } : field;
+}
+
+/**
+ * How far the sweep is from `colour` (CIELAB) where it stands out most, or 0 when it is nowhere `least` away. Looked for everywhere,
+ * or only at the photo's pixels `places` holds. It reads the model and not the photo, so grain or an object at those pixels is not
+ * taken for backdrop.
+ */
+export function studioSweepContrast(field: StudioSweepField, colour: readonly [number, number, number], least: number,
+  places?: { readonly width: number; readonly height: number; readonly holds: (i: number) => boolean }): number {
+  const target = srgb8ToLab(colour[0], colour[1], colour[2]), at = new Float64Array(3);
+  let most = 0;
+  const read = (rgb: ArrayLike<number>, k: number) => {
+    const lab = srgb8ToLab(rgb[k]!, rgb[k + 1]!, rgb[k + 2]!);
+    most = Math.max(most, Math.hypot(lab.l - target.l, lab.a - target.a, lab.b - target.b));
+  };
+  if (!places) for (let k = 0; k < field.grid.length; k += 3) read(field.grid, k);
+  else for (let i = 0, last = -1; i < places.width * places.height; i += 1) {
+    if (!places.holds(i)) continue;
+    const px = i % places.width, x = Math.floor((px + 0.5) * field.width / places.width);
+    const y = Math.floor(((i - px) / places.width + 0.5) * field.height / places.height), cell = y * field.width + x;
+    if (cell === last) continue;
+    last = cell;
+    sampleStudioSweepAt(field, x, y, at);
+    read(at, 0);
+  }
+  return most >= least ? most : 0;
 }
 
 /** Channel-ratio spread up to which darkening reads as a neutral shadow on the sweep. */
