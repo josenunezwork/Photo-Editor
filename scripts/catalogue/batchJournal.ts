@@ -87,8 +87,26 @@ async function numberReused(pid: number, lock: string): Promise<boolean> {
   return started > info.mtimeMs + PROCESS_START_SLACK_MS;
 }
 
+const LOCKS = '.batch-locks';
+/** The process that claimed the folder with this file, or undefined for a file that is no claim. */
+const claimant = (name: string): number | undefined => {
+  const match = /^([1-9]\d*)-[\da-f-]{36}$/u.exec(name);
+  return match ? Number(match[1]) : undefined;
+};
+const stillHeld = async (pid: number, claim: string): Promise<boolean> => pidAlive(pid) && !await numberReused(pid, claim);
+
+/** The processes that work in this output folder now. It changes nothing: what a killed run left behind stays for the next run to remove. */
+export async function whoHolds(root: string): Promise<number[]> {
+  const lockDir = join(root, LOCKS), holders: number[] = [];
+  for (const name of await readdir(lockDir).catch(error => { if (!missing(error)) throw error; return []; })) {
+    const pid = claimant(name);
+    if (pid !== undefined && await stillHeld(pid, join(lockDir, name))) holders.push(pid);
+  }
+  return holders;
+}
+
 export async function batchLock(root: string): Promise<() => Promise<void>> {
-  const lockDir = join(root, '.batch-locks');
+  const lockDir = join(root, LOCKS);
   await directory(lockDir);
   const name = process.pid + '-' + randomUUID();
   const path = join(lockDir, name);
@@ -105,9 +123,9 @@ export async function batchLock(root: string): Promise<() => Promise<void>> {
     // remove a dead owner's claim without racing to unlink a new owner's lock.
     for (const other of await readdir(lockDir)) {
       if (other === name) continue;
-      const match = /^([1-9]\d*)-[\da-f-]{36}$/u.exec(other);
-      if (!match || pidAlive(Number(match[1])) && !await numberReused(Number(match[1]), join(lockDir, other))) {
-        throw new CatalogueUsageError('--out is locked by another run' + (match ? ` (process ${match[1]})` : '')
+      const pid = claimant(other);
+      if (pid === undefined || await stillHeld(pid, join(lockDir, other))) {
+        throw new CatalogueUsageError('--out is locked by another run' + (pid === undefined ? '' : ` (process ${pid})`)
           + '. Wait for it to finish or use another --out. If no run is active, delete ' + join(lockDir, other));
       }
       await unlink(join(lockDir, other)).catch(error => { if (!missing(error)) throw error; });
@@ -238,6 +256,8 @@ export class BatchJournal<T> {
   private readonly latest = new Map<string, BatchRow<T>>();
   private readonly makers = new Map<string, string>();
   private tail: Promise<void> = Promise.resolve();
+  /** How a person's stop reaches the photos: either one throws, and the photo is left for the next run. */
+  stopping: { beforePhoto(): void; afterPhoto(failed: boolean): void } = { beforePhoto: () => {}, afterPhoto: () => {} };
 
   private constructor(private readonly root: string) {}
 
@@ -296,6 +316,7 @@ export class BatchJournal<T> {
   async run(key: string, inputSha256: string | null, configSha256: string, stage: string, work: () => Promise<{
     outputs: readonly BatchArtifact[]; status: BatchRow<T>['status']; reason: string | null; result: T | null;
   }>, resume = true): Promise<BatchRow<T>> {
+    this.stopping.beforePhoto();
     const retained = resume && await this.reuse(key, inputSha256, configSha256);
     if (retained) return retained;
     const start = performance.now();
@@ -304,6 +325,7 @@ export class BatchJournal<T> {
       if (environmentError(error) || (error as Error | null)?.name === 'AbortError') throw error;
       return { outputs: [], status: 'failed' as const, reason: message(error), result: null };
     });
+    this.stopping.afterPhoto(value.status === 'failed');
     const row: BatchRow<T> = { ...receipt, ...value, durationMs: performance.now() - start };
     await this.append(row);
     return row;
@@ -315,7 +337,7 @@ export class BatchJournal<T> {
  * be somebody's own.
  */
 async function refuseForeignFiles(root: string): Promise<void> {
-  const own = new Set(['batch-run.json', '.batch-locks', '.batch-pending', '.DS_Store']);
+  const own = new Set(['batch-run.json', LOCKS, '.batch-pending', '.DS_Store']);
   const names = await readdir(root);
   const foreign = names.includes('batch-run.json') ? undefined : names.find(name => !own.has(name));
   if (foreign === undefined) return;

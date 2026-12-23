@@ -576,8 +576,13 @@ when neither is on, where Tool Options already shows **Stroke** pressed. A path 
 anchors to commit, and closing requires three.
 
 A commit adds one History step, **Add path layer**, and the toast `Path layer added`.
-Switching tools or documents abandons an unfinished path rather than leaving stale anchors
-floating over unrelated pixels.
+
+You can use another tool in the middle of a path. The path stays in view under Hand and Zoom. Any other
+tool puts it away, and it comes back when you choose the Pen again on the same photo: click to go on, or
+use Undo and Redo point by point as before. **Esc** is what throws it away. A path never shows on
+another photo, and it is not saved with the document, so finish it with **Enter** before you close.
+If you crop, resize, turn or flip the photo meanwhile, the path moves with the picture, and Undo of that
+step moves it back.
 
 With the Pen selected, a committed vector layer *selected as the active layer*, and no path in
 progress, that layer's outline and anchors are drawn on the canvas in blue. The overlay
@@ -916,8 +921,8 @@ With the Pen selected, committed anchors are drawn for orientation only. To move
 **Direct Selection (A)** — see *Editing committed anchors* above — and drag the anchor or handle.
 
 **An unfinished pen path vanished.**
-Switching tools or documents abandons it deliberately, so stale anchors never float over
-unrelated pixels. Nothing was written to the document.
+Another tool puts it away. Choose the Pen again on the same photo and it is back. If you pressed
+**Esc**, or closed the photo, the path is gone; nothing was written to the document.
 
 **Text runs off the canvas.**
 Point text has no fixed box. Insert newlines, reduce the font size, use **Fit text to canvas** /

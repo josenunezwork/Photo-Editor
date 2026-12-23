@@ -35,7 +35,8 @@ import type { SheetVerdict } from '../marketplaceBatch/contactSheet';
 import type { Photo, Row } from '../photoCrops/contract';
 import { consistencyAnswer, fixAnswer, marketplaceAnswer, methodAnswer, oneShapeAnswer } from './answers';
 import { exitCodes, sharedExitCode } from './exitCodes';
-import { readRunIn, runText } from './readCli';
+import { readRunIn } from './live';
+import { runText } from './readCli';
 import { withRunRecord, type ToolPhoto } from './record';
 import type { RunRequest } from './request';
 import { replacedFiles, replaceOutput, setAside } from './replaced';
@@ -465,7 +466,7 @@ describe('what a command says at the end', () => {
         await recorder.photo(line('a.jpg', [{ code, box: { x: -1, y: 75, width: 20, height: 6 } }]));
         await recorder.photo(line('b.jpg', [{ code, box: { x: 100, y: 0, width: 5, height: 5 } }]));
       });
-      const { finished, photos } = await readRunIn(out);
+      const { finished, photos } = (await readRunIn(out))!;
       expect([finished, ...photos.map(photo => photo.at)]).toEqual([true, [{ code, box: { x: 0, y: 75, width: 19, height: 5 } }], undefined]);
     } finally { await rm(out, { recursive: true }); }
   });
