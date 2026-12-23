@@ -325,10 +325,17 @@ export async function visitProjectItemRanks(
   }
 }
 
+/** When a run ended: `Infinity` while it is going, paused or stopped, `-Infinity` for a finished record that does not say. */
+export function projectMethodRunEndedAt({ status, outcome }: Pick<AutomationJobRecord, 'status' | 'outcome'>): number {
+  return outcome?.completedAt ?? (isTerminalAutomationJob(status) ? -Infinity : Infinity);
+}
+
 /** A run that left the photo, as it is now, for the person to settle. */
 export interface ProjectPhotoOpenRun {
   readonly jobId: string;
   readonly createdAt: number;
+  /** `projectMethodRunEndedAt` of the run. */
+  readonly endedAt: number;
   /** When the run finished with the photo; the run's own time for a record that does not say. */
   readonly madeAt: number;
   /** True for a result nobody has kept; false for a photo the run held for a check. */
@@ -354,12 +361,14 @@ export async function readProjectPhotoLooks(
   const ranks = new Map<string, number>();
   const openRuns = new Map<string, ProjectPhotoOpenRun[]>();
   const runCreatedAt = new Map<string, number>();
-  await visitProjectItemRanks(project, database, signal, ({ id: jobId, createdAt }, { documentRefId, endedAt }, _target, rank) => {
+  await visitProjectItemRanks(project, database, signal, (job, { documentRefId, endedAt: madeAt }, _target, rank) => {
+    const { id: jobId, createdAt } = job;
     runCreatedAt.set(jobId, createdAt);
     if (rank > (ranks.get(documentRefId) ?? 0)) ranks.set(documentRefId, rank);
     const ready = rank === LOOK_STATE_RANK.ready;
     if (ready || rank === LOOK_STATE_RANK['needs-check']) {
-      openRuns.set(documentRefId, [...openRuns.get(documentRefId) ?? [], { jobId, createdAt, madeAt: endedAt ?? createdAt, ready }]);
+      openRuns.set(documentRefId, [...openRuns.get(documentRefId) ?? [],
+        { jobId, createdAt, endedAt: projectMethodRunEndedAt(job), madeAt: madeAt ?? createdAt, ready }]);
     }
   });
   return { states: new Map([...ranks].map(([id, rank]) => [id, RANK_TO_LOOK_STATE[rank]!])), openRuns, runCreatedAt };

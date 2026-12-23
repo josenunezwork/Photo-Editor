@@ -33,6 +33,7 @@ import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodReturn, requestProjectInstructions, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import type { ProjectMethodsDialogProps } from './project-methods-lazy/ProjectMethodsDialog';
+import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './project-methods-lazy/projectMethodFixCopy';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './project-methods-lazy/projectMethodGroupDecisionCopy';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './project-methods-lazy/projectMethodHandBuilt';
 import * as selectionPort from './useProjectDocumentSelection';
@@ -520,7 +521,7 @@ describe('Project Detail reviewed selection export', () => {
     const shown = project('reviewed-catalogue', docs);
     const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'White Catalogue', request: 'Center the product' });
     const job = {
-      id: 'reviewed-job', status: 'succeeded', updatedAt: 200, createdAt: 100,
+      id: 'reviewed-job', status: 'succeeded', updatedAt: 200, createdAt: 100, outcome: { kind: 'succeeded', completedAt: 200 },
       plan: {
         kind: PROJECT_METHOD_JOB_KIND,
         target: { kind: 'project', projectId: shown.id },
@@ -708,15 +709,20 @@ describe('Project Detail reviewed selection export', () => {
   });
 
   /** Full Review on a run with a kept photo and two held ones, and the real buttons that answer for a held photo there. */
-  async function openReview() {
+  async function openReview(status?: 'paused' | 'interrupted') {
     const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
     const { shown, job } = await catalogueFixture(['kept', 'original', 'omit']);
+    const setJob = (change: object) => useAutomationJobsStore.setState({ jobs: [{ ...job, ...change } as AutomationJobRecord], hydrationState: 'ready' });
+    if (status) setJob({ status, outcome: null });
     const user = userEvent.setup();
     renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
     act(() => requestProjectMethodReview(shown.id, job.id));
     const heading = () => screen.findByRole('heading', { name: 'original.png' });
     return {
       user,
+      /** The run ends after everything answered so far. */
+      finish: () => act(() => setJob({ updatedAt: 300, outcome: { kind: 'succeeded', completedAt: Date.now() + 1 } })),
+      label: async () => (await heading()).closest('[data-project-method-result]')!.querySelector('[data-project-method-fix-recorded]')?.textContent,
       sent: async () => {
         await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
         return run.mock.calls[0]![0].refs.map(ref => ref.id);
@@ -761,6 +767,30 @@ describe('Project Detail reviewed selection export', () => {
     expect(await review.sent()).toEqual(['kept']);
   });
 
+  it('waits for the person again after a Leave It Out from the menu is undone in Full Review', async () => {
+    const review = await openReview();
+    const leftOut = (...why: readonly ('need-you' | 'left-out')[]) => waitFor(() => expect(document.querySelector('[data-catalogue-band]')?.textContent)
+      .toContain(exportLeftOutText(why.map((reason, index) => ({ id: String(index), title: '', why: reason })))!));
+    await review.fromMenu('left-out');
+    await leftOut('need-you', 'left-out');
+    await review.undo();
+    await leftOut('need-you', 'need-you');
+    await review.user.keyboard('{Escape}');
+  });
+
+  it.each(['paused', 'interrupted'] as const)('sends an original chosen in Full Review while the run was %s, as its card says', async status => {
+    const review = await openReview(status);
+    await review.fromMenu('original');
+    await waitFor(async () => expect(await review.label()).toBe(FIX_COPY.recorded.original));
+    review.finish();
+    await waitFor(() => expect(document.querySelector('[data-catalogue-band-quick-export]')?.textContent).toBe(CATALOGUE_BAND_COPY.exportNow(2)));
+    expect(await review.label()).toBe(FIX_COPY.recorded.original);
+    await openExportReviewed();
+    const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
+    await review.user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
+    expect(await review.sent()).toEqual(['kept', 'original']);
+  });
+
   it('sends an original chosen in Full Review over an earlier Leave It Out', async () => {
     const review = await openReview();
     await review.fromMenu('left-out');
@@ -797,13 +827,19 @@ describe('Project Detail reviewed selection export', () => {
     await review.user.keyboard('{Escape}');
   });
 
-  it('holds back an original that Full Review undid in an earlier version, and says it waits', async () => {
+  /** A Use the Original that an earlier version's Undo took back: Review's decision is gone, the Fix ledger's record stays. */
+  async function undoneByAnEarlierVersion() {
     const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
-    const { shown, job } = await catalogueFixture(['kept', 'original']);
+    const { shown, job, items } = await catalogueFixture(['kept', 'original']);
     answerHeld(shown, job.id, 1, 'original');
     const store = createProjectMethodGroupDecisions(shown);
     const read = store.load(job.id);
     expect(read.ok && store.undo({ jobId: job.id, entries: [...read.records.values()] })).toEqual({ ok: true });
+    return { run, shown, job, items };
+  }
+
+  it('holds back an original that Full Review undid in an earlier version, and says it waits', async () => {
+    const { run, shown, job } = await undoneByAnEarlierVersion();
     // The strip's and the hub card's own reading of the run: the photo needs the person, until they answer again.
     const inputs = { jobs: [job] };
     const strip = renderHook(() => useProjectWaiting(shown, inputs));
@@ -813,6 +849,29 @@ describe('Project Detail reviewed selection export', () => {
     const quick = await bandButton('quick-export');
     await waitFor(() => expect(document.querySelector('[data-catalogue-band]')?.textContent).toContain(exportLeftOutText([{ id: 'original', title: '', why: 'need-you' }])!));
     await user.click(quick);
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run.mock.calls[0]![0].refs.map(ref => ref.id)).toEqual(['kept']);
+  });
+
+  it.each([
+    ['still held, from Full Review', 'held', 'review'],
+    ['made into a result by the same run since, from the page', 'result', 'page'],
+    ['made into a result by the same run since, from Full Review', 'result', 'review'],
+  ] as const)('never calls or sends such a photo as an original: %s', async (_name, state, from) => {
+    const { run, shown, job, items } = await undoneByAnEarlierVersion();
+    // Use a Smaller Size, Keep Size and the others make a result for a held photo in the run that held it.
+    if (state === 'result') items[1] = { ...items[1]!, status: 'succeeded', endedAt: Date.now() + 1_000, methodResult: { candidateId: 'smaller' }, methodFailureJson: undefined } as unknown as AutomationJobItem;
+    const user = userEvent.setup();
+    renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+    if (from === 'page') await user.click(await bandButton('quick-export'));
+    else {
+      act(() => requestProjectMethodReview(shown.id, job.id));
+      const card = (await screen.findByRole('heading', { name: 'original.png' })).closest('[data-project-method-result]')!;
+      expect(card.querySelector('[data-project-method-fix-menu]')).toBeTruthy();
+      expect(card.querySelector('[data-project-method-fix-recorded]')).toBeNull();
+      await openExportReviewed();
+      await user.click(within(await screen.findByRole('dialog', { name: copy.lookTitle })).getByRole('button', { name: /^Export \d/ }));
+    }
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
     expect(run.mock.calls[0]![0].refs.map(ref => ref.id)).toEqual(['kept']);
   });

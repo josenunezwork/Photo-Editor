@@ -951,6 +951,14 @@ it('shows a skipped photo as needing a check while its run is still live, and ho
   expect((await readProjectPhotoLooks(project, uncertain)).states.get(failed!.id)).toBeUndefined();
   const ended = { ...uncertain, list: () => database.list() } as Pick<typeof database, 'list' | 'listItems'>;
   expect((await readProjectPhotoLooks(project, ended)).states.get(failed!.id)).toBe('needs-check');
+  // When the run ended tells whether an answer about the photo could have been undone in Review (`photoAnswers.ts`).
+  const endedAt = async (of: Parameters<typeof readProjectPhotoLooks>[1]) =>
+    (await readProjectPhotoLooks(project, of)).openRuns.get(failed!.id)?.map(run => run.endedAt);
+  const [job] = (await database.list()).jobs;
+  expect(job!.outcome?.completedAt).toBeGreaterThan(0);
+  expect(await endedAt(database)).toEqual([job!.outcome!.completedAt]);
+  const paused = { list: async () => ({ jobs: [{ ...job!, status: 'paused' as const, outcome: null }], corruptCount: 0 }), listItems: live.listItems };
+  expect(await endedAt(paused as unknown as typeof live)).toEqual([Infinity]);
 });
 
 it('keeps pre-rename prepared drafts counted as prepared when currentVersion is a rename-only successor', async () => {

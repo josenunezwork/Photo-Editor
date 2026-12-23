@@ -33,10 +33,10 @@ const oldUndo = (jobId = 'run-1') => expect(store.undo(saved(jobId))).toEqual({ 
 const stored = () => new Map(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)!)
   .map(key => [key, localStorage.getItem(key)]));
 
-/** `run-1` and the newer `run-2` both held the photo, at 100 and 200, unless a test says otherwise. */
+/** `run-1` and the newer `run-2` both held the photo and ended, at 100 and 200, unless a test says otherwise. */
 const run = (jobId: 'run-1' | 'run-2', state: Partial<ProjectPhotoOpenRun> = {}): ProjectPhotoOpenRun => {
   const createdAt = jobId === 'run-1' ? 100 : 200;
-  return { jobId, createdAt, madeAt: createdAt, ready: false, ...state };
+  return { jobId, createdAt, madeAt: createdAt, endedAt: createdAt, ready: false, ...state };
 };
 const answer = (open: readonly ProjectPhotoOpenRun[] = [run('run-1')], of = project) => standingAnswerKinds(currentPhotoAnswers(of),
   { openRuns: new Map([['a', open]]), runCreatedAt: new Map([['run-1', 100], ['run-2', 200]]) }).get('a');
@@ -107,11 +107,43 @@ describe('a Use the Original that an earlier version’s Undo left in the Fix le
     expect(answer()).toBe('original');
   });
 
+  it('is not a Ready card’s answer once the same run makes a result for the photo', () => {
+    page('original');
+    oldUndo();
+    // Use a Smaller Size, Keep Size and the others turn the held photo into a result of the same run.
+    const result = [run('run-1', { ready: true, madeAt: 2_000 })];
+    expect(answer(result)).toBeUndefined();
+    at(3_000);
+    ledger('original');
+    expect(answer(result)).toBe('original');
+  });
+
   it('does not touch a Ready card’s Use the Original, which only the ledger ever held, or a Leave Out', () => {
     ledger('original');
     expect(answer([run('run-1', { ready: true })])).toBe('original');
     ledger('left-out');
     expect(answer()).toBe('left-out');
+  });
+});
+
+describe('a Use the Original given before its run ended, which only the Fix ledger ever held', () => {
+  it.each([
+    ['settles the photo while the run is going, paused or stopped', Infinity, 'original'],
+    ['still settles it once the run has ended', 1_001, 'original'],
+    ['reads as taken back when it was given as the run ended, or later', 1_000, undefined],
+  ])('%s', (_name, endedAt, expected) => {
+    ledger('original');
+    expect(answer([run('run-1', { endedAt })])).toBe(expected);
+  });
+
+  it('does not outlive a result the same run makes later, or Review’s Undo of a later answer', () => {
+    ledger('original');
+    expect(answer([run('run-1', { endedAt: 1_500, ready: true, madeAt: 2_000 })])).toBeUndefined();
+    at(2_000);
+    review('original');
+    expect(answer([run('run-1', { endedAt: 1_500 })])).toBe('original');
+    undo();
+    expect(answer([run('run-1', { endedAt: 1_500 })])).toBeUndefined();
   });
 });
 
@@ -149,6 +181,11 @@ describe('two runs that held the same photo', () => {
     page('left-out', 'run-1');
     expect(answer(bothHeld)).toBe('left-out');
   });
+});
+
+it('asks again when the answer’s own run made a result after it, even with Review’s decision still there', () => {
+  page('original');
+  expect(answer([run('run-1', { ready: true, madeAt: 2_000 })])).toBeUndefined();
 });
 
 it('asks again when a result was made after the answer, but never puts back a photo that was left out', () => {

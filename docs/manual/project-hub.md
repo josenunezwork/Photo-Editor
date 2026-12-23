@@ -660,10 +660,10 @@ photos go out, how many are left out, and why (*"38 photos · 4 left out: still 
 their names. A photo you settled with **Use the Original** goes out as it is, and the line counts it (*"36 photos: 30
 results and 6 originals"*). A photo you settled with **Leave Out**, here or in Full Review, stays out of this sheet, the
 one-click **Export** and every destination, even under **All photos**. Undo either choice and the photo waits for you
-again. Three other ways out do not read these choices yet and can still send the photo: an export you type into Ask,
-**Export all photos** in the editor's Project panel, and **Make Marketplace-Ready Images…** with a project added. After an
-earlier export, **Changed or new since last export** is one of the choices. The finished export's receipt repeats what
-was left out.
+again, unless an answer you gave about it in another run still stands. Three other ways out do not read these choices
+yet and can still send the photo: an export you type into Ask, **Export all photos** in the editor's Project panel, and
+**Make Marketplace-Ready Images…** with a project added. After an earlier export, **Changed or new since last export**
+is one of the choices. The finished export's receipt repeats what was left out.
 
 **Batch actions.** While a filter is narrowing the grid and nothing is selected, a bar floats at the foot of the page
 with one or two actions, so the photos never move:

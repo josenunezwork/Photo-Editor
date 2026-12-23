@@ -11,7 +11,7 @@ import type { RecordedProjectMethodFixes } from '@/ui/projects/projectMethodFixe
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { deriveProjectMethodRowFreshness, projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { captureGroupDecision, onePhotoDecision, groupDecisionRowKey, holdFailureReason, useProjectMethodGroupDecisions, type GroupDecisionRecord } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
-import { groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckStoredReason, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
+import { groupNeedCheckRows, ledgerDeliveryOriginalIds, needCheckCardDetail, needCheckDeliveryChoices, needCheckStoredReason, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { currentPress, deliveryUndone, recordDeliveryStep, settleDeliveryStep } from './deliveryStep';
 import { projectMethodReviewIsLive, projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 
@@ -87,7 +87,7 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
   const deliveryTerminal = job?.status === 'succeeded' || job?.status === 'failed' || job?.status === 'cancelled';
   const deliveryUnavailableReason: CatalogueDeliveryUnavailableReason = !job ? null : !terminal ? 'running' : job.status === 'interrupted' ? 'stopped' : !deliveryTerminal ? 'paused' : null;
   const decisions = useProjectMethodGroupDecisions(project, jobId);
-  const fixes = useProjectMethodFixes(project, jobId);
+  const fixes = useProjectMethodFixes(project, jobId, job, decisions.read);
   const [loaded, setLoaded] = useState<Rows | null>(null);
   const completed = job?.batchSummary?.completed ?? 0;
   const updatedAt = job?.updatedAt;
@@ -120,15 +120,18 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
 
   const current = loaded?.jobId === jobId ? loaded : null;
   const rawRows = current && 'rows' in current ? current.rows : null;
-  const ledgerFixes = fixes.ledger?.fixes;
+  const { ledger } = fixes;
   const entries = useMemo<readonly CatalogueCheckEntry[] | null>(() => {
     if (!rawRows || !scope) return null;
     const rows = deriveProjectMethodRowFreshness(rawRows, project, scope);
     const checks = rows.filter(row => !isPrepared(row) && !row.staleLook && !projectMethodReviewItemUnfinished(row.state));
     const partition = splitNeedCheckDecisions(checks, decisions.read, { project, scope, terminal: deliveryTerminal && terminal });
-    const { rest } = splitFixedByYou(partition.unresolved, ledgerFixes ?? [], project, jobId);
+    const { rest } = splitFixedByYou(partition.unresolved, ledger?.fixes ?? [], project, jobId);
+    // Use the Original chosen in Review before the run ended has no decision beside it, and still settles the photo.
+    const settled = new Set(ledger ? ledgerDeliveryOriginalIds(project, scope, rows, decisions.read, partition, ledger) : []);
     const refs = new Map(project.documents.map(ref => [ref.id, ref]));
-    return groupNeedCheckRows(rest, { lookDefinition, parameters, photoSizes }).flatMap(group => group.rows.map(row => {
+    const open = rest.filter(row => !settled.has(row.documentRefId));
+    return groupNeedCheckRows(open, { lookDefinition, parameters, photoSizes }).flatMap(group => group.rows.map(row => {
       const photo = refs.get(row.documentRefId);
       return {
         row,
@@ -138,7 +141,7 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
         decidable: terminal && deliveryTerminal && partition.eligible.has(row) && Boolean(row.recordedHead) && Boolean(photo && photo.source.kind !== 'placeholder'),
       };
     }));
-  }, [decisions.read, deliveryTerminal, jobId, ledgerFixes, lookDefinition, parameters, photoSizes, project, rawRows, scope, terminal]);
+  }, [decisions.read, deliveryTerminal, jobId, ledger, lookDefinition, parameters, photoSizes, project, rawRows, scope, terminal]);
 
   const { store } = decisions;
   const { id, createdAt } = project;

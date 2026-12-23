@@ -34,6 +34,7 @@ import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/u
 import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
+import { projectMethodRunEndedAt } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { reviewedExportKeepsRequest } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
@@ -2463,7 +2464,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           // The Fix ledger may add Use the Original photos and omit Leave It Out ones; unreadable reads as no fixes.
           const savedFixes = loadFixes(freshProject);
           const photos = decisionModel.captureReviewedDelivery(freshProject, scope, items, rows, store.load(jobId), kept, originals,
-            { jobId, fixes: savedFixes.ok ? savedFixes.fixes : [] });
+            { jobId, fixes: savedFixes.ok ? savedFixes.fixes : [], endedAt: projectMethodRunEndedAt(job) });
           return photos ? { photos, freshProject } : null;
         };
       };

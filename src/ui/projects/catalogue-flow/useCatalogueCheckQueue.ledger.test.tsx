@@ -245,6 +245,20 @@ describe('useCatalogueCheckQueue: Undo and rollback put back what the press repl
   });
 });
 
+it('does not list a photo whose Use the Original, given in Review before the run ended, already settles it', async () => {
+  await setup(['cropped', 'cropped'], [], 'p0');
+  const recordedHead = { tileDocumentId: 't-0', revisionAtAdd: null, versionCount: 0 };
+  const endsAt = (completedAt: number) => act(() => useAutomationJobsStore.setState(state => ({
+    jobs: state.jobs.map(job => ({ ...job, updatedAt: completedAt, outcome: { kind: 'succeeded', completedAt } }) as AutomationJobRecord) })));
+  endsAt(10);
+  act(() => { expect(recordFix(project, { jobId: 'job', ordinal: 0, kind: 'original', recordedHead }, project.documents[0]!, undefined, 5)).toBe(true); });
+  await waitFor(() => expect(shown()).toBe('p1'));
+  // Given after the run ended and without Review's decision, the same record is one an earlier version's Undo left.
+  endsAt(4);
+  await waitFor(() => expect(shown()).toBe('p0'));
+  expect(screen.getByText('Check 1 of 2')).toBeTruthy();
+});
+
 describe('Use the Original and Leave It Out in the project’s undo order', () => {
   const step = () => newestProjectChange('p', 1);
   const decisionsKey = 'gimpshop.projectMethodGroupDecisions:["p",1]';

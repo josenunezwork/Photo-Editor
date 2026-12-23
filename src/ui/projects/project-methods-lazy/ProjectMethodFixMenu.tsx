@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { MoreHorizontal } from 'lucide-react';
 import { projectMethodFixHead, type ProjectMethodFix, type ProjectMethodFixHead, type ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { projectMethodRunEndedAt } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { loadFixes, subscribeFixes, type RecordedProjectMethodFixes, type RecordProjectMethodFixEntry } from '@/ui/projects/projectMethodFixes';
 import { recordFix, recordFixesReplacing, clearFix, clearFixes } from '@/ui/projects/projectMethodFixRecords';
 import { projectAskFixHeadKey, rememberProjectAskFixNote } from '@/lib/library/projectAskFixNote';
-import { classifyNeedCheckRow } from './projectMethodNeedCheckModel';
+import type { GroupDecisionRead } from './projectMethodGroupDecisions';
+import { classifyNeedCheckRow, ledgerFixStands, type ReviewedDeliveryFixes } from './projectMethodNeedCheckModel';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './projectMethodFixCopy';
 import { ICON_GHOST } from '@/ui/projects/projectButtonStyles';
@@ -70,8 +73,9 @@ export function resetPendingProjectMethodFixes(): void {
   pending.clear();
 }
 
-export function useProjectMethodFixes(project: PhotoProject, jobId: string) {
+export function useProjectMethodFixes(project: PhotoProject, jobId: string, job: AutomationJobRecord | null, decisions: GroupDecisionRead) {
   const { id, createdAt } = project;
+  const endedAt = job ? projectMethodRunEndedAt(job) : -Infinity;
   const [read, setRead] = useState(() => loadFixes({ id, createdAt }));
   const [failedOrdinal, setFailedOrdinal] = useState<number | null>(null);
   useEffect(() => {
@@ -80,17 +84,21 @@ export function useProjectMethodFixes(project: PhotoProject, jobId: string) {
   }, [id, createdAt]);
   useEffect(() => { settleProjectMethodFixes(project, jobId); }, [project, jobId]);
 
+  /** The answer the row's card may show: one that no longer counts would tell the person the photo is settled. */
   const recorded = (row: ProjectMethodResultRow): ProjectMethodFixKind | undefined => {
     if (!read.ok) return undefined;
     const fix = read.fixes.find(entry => entry.jobId === jobId && entry.ordinal === row.ordinal && entry.documentRefId === row.documentRefId);
     const photo = fix && photoOf(project, fix.documentRefId);
     const head = photo && projectMethodFixHead(photo);
-    return fix && head && sameHead(head, fix.fixedHead) ? fix.kind : undefined;
+    return fix && head && sameHead(head, fix.fixedHead) && ledgerFixStands(fix, row, decisions, endedAt) ? fix.kind : undefined;
   };
-  /** Whether this row can carry a ledger record: the run recorded its head and the photo is a real saved photo. */
+  /**
+   * Whether this row can carry a ledger record: the run recorded its head and the photo is a real saved photo. While
+   * another tab is changing the photo no delivery decision can join the record, and it would read as taken back.
+   */
   const recordable = (row: ProjectMethodResultRow): boolean => {
     const photo = photoOf(project, row.documentRefId);
-    return Boolean(read.ok && row.recordedHead && photo && projectMethodFixHead(photo));
+    return Boolean(read.ok && row.recordedHead && !row.peerBusy && photo && projectMethodFixHead(photo));
   };
   const begin = (row: ProjectMethodResultRow, kind: 'by-hand' | 'ask') => {
     const photo = photoOf(project, row.documentRefId);
@@ -153,7 +161,8 @@ export function useProjectMethodFixes(project: PhotoProject, jobId: string) {
     return ok;
   };
   const failed = (row: ProjectMethodResultRow) => failedOrdinal === row.ordinal;
-  return { unreadable: !read.ok, ledger: read.ok ? { jobId, fixes: read.fixes } : null, failed, recorded, recordable, begin, record, clear, recordMany, clearMany };
+  const ledger = useMemo<ReviewedDeliveryFixes | null>(() => read.ok ? { jobId, fixes: read.fixes, endedAt } : null, [endedAt, jobId, read]);
+  return { unreadable: !read.ok, ledger, failed, recorded, recordable, begin, record, clear, recordMany, clearMany };
 }
 
 export type ProjectMethodFixes = ReturnType<typeof useProjectMethodFixes>;
