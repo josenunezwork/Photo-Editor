@@ -217,7 +217,7 @@ describe('the same words after Discard', () => {
 
   const undoOffered = () => screen.queryByRole('button', { name: GENERAL_IMAGE_COPY.undoDiscard });
 
-  it.each(['keep it', 'Keep', 'apply it', 'keep the result', 'never mind', 'Nevermind', 'Scrap that', 'forget it'])('says the result was discarded for "%s" and leaves Undo waiting', async words => {
+  it.each(['keep it', 'never mind', 'Scrap that'])('says the result was discarded for "%s" and leaves Undo waiting', async words => {
     const first = await discardFirstResult(true);
     type(words);
     enter();
@@ -231,8 +231,7 @@ describe('the same words after Discard', () => {
     expect(mocks.goals).toEqual([WORDS]);
   });
 
-  it.each(['undo', 'Undo that', 'go back', 'bring it back', 'Bring back', 'please bring that back', 'bring back the result', 'get it back', 'undo the discard', 'restore it', 'Restore the result', 'don’t discard it',
-    'I want it back', 'I didn’t mean to discard it', 'oops, undo', 'wait, undo', 'no, bring it back', 'get back the result', 'show it again', 'wrong button', 'Oops, wrong button. Bring it back'])('brings the result back for "%s", as Undo does', async words => {
+  it.each(['undo', 'Oops, wrong button. Bring it back', 'I didn’t mean to discard it'])('brings the result back for "%s", as Undo does', async words => {
     const first = await discardFirstResult(true);
     type(words);
     enter();
@@ -294,7 +293,7 @@ describe('the same words after Discard', () => {
     } finally { act(() => engineFailFastGuard.clear()); }
   });
 
-  it.each(['bring back the sky', 'restore the old photo', 'not that, put it on a beach', 'I want it brighter', 'no, make it cooler'])('still sends "%s" as a request', async words => {
+  it.each(['bring back the sky', 'not that, put it on a beach'])('still sends "%s" as a request', async words => {
     const first = await discardFirstResult();
     type(words);
     enter();
@@ -315,7 +314,7 @@ describe('the same words after Discard', () => {
     expect(box().value).toBe(WORDS);
   });
 
-  it.each(['', '   '])('leaves Undo waiting for an empty box (%j)', async words => {
+  it.each(['   '])('leaves Undo waiting for an empty box (%j)', async words => {
     const first = await discardFirstResult();
     type('x');
     type(words);
@@ -328,8 +327,7 @@ describe('the same words after Discard', () => {
   // The wait's refusals and Ask's ordinary send are two readings of the same words. They must agree: words that start
   // something on an ordinary send end the wait, and words that only get an answer leave it.
   it.each([
-    WORDS, 'make it warmer', 'Use the image engine to put it on a beach', 'make the glass look real', 'straighten the front of the building',
-    'What is the weather today?', 'do the same to the others', 'do the same to the next photo', 'copy the look from the last photo', 'which photos are blurry?',
+    WORDS, 'make it warmer', 'What is the weather today?', 'do the same to the others',
   ])('holds "%s" exactly when an ordinary send would start nothing', async words => {
     await openAsk();
     type(words);

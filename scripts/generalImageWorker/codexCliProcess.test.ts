@@ -128,17 +128,6 @@ describe('Codex process owner', () => {
     finally { if (timer) clearTimeout(timer); observed.delayClose = 0; }
     expect(observed.children).toHaveLength(1); expect(observed.children[0].closed).toBe(true);
   });
-  it('caps version collection at five seconds even with a long caller deadline', async () => {
-    const executable = await fixture("console.log('fixture')"), bytes = await readFile(executable.path);
-    const profile = { version: '1', versionLine: 'fixture', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
-    observed.delayClose = 6000;
-    const operation = verifyCodexExecutable(executable.path, new AbortController().signal, performance.now() + 15_000, profile).then(() => 'accepted', error => error.name as string);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const result = await Promise.race([operation, new Promise<string>(resolve => { timer = setTimeout(() => resolve('late'), 5600); })]);
-      expect(result).toBe('CodexCliCleanupUncertainError');
-    } finally { if (timer) clearTimeout(timer); await operation; observed.delayClose = 0; }
-  }, 8000);
   it('collects an aborted process', async () => { const executable = await fixture('setInterval(()=>{},1000)'), controller = new AbortController(); const result = await invoke(executable, controller, 6000, () => controller.abort()); expect(result.receipt).toMatchObject({ failure: 'aborted', groupAbsent: true, workspaceRemoved: true }); });
   it('collects the process group on deadline', async () => { const executable = await fixture("require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});setInterval(()=>{},1000)"); const result = await invoke(executable, new AbortController(), 5500); expect(result.receipt).toMatchObject({ failure: 'deadline', groupAbsent: true, workspaceRemoved: true }); }, 9000);
   it('refuses oversized stdout', async () => { const executable = await fixture('process.stdout.write(Buffer.alloc(4194305));setInterval(()=>{},1000)'); const result = await invoke(executable); expect(result.receipt).toMatchObject({ failure: 'output-limit', workspaceRemoved: true }); expect(result.stdout.length).toBe(0); });

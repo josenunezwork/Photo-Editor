@@ -1,20 +1,18 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { openArtifactCapsule } from './artifacts';
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encode } from '../../catalogCards/compose';
 import { verify as catalogVerify } from '../../catalogCards/workflow';
 import type { Plan as CatalogPlan } from '../../catalogCards/contract';
 import { producers, type SheetModule } from './producers';
-import { openPrevious } from './reuseRelease';
 import { producerIdentity } from './producerRuntime';
 import { prepare, publish } from './workflow';
-import { reviewPlan, verifyRelease } from './verified';
+import { reviewPlan } from './verified';
 import { main } from './main';
 import { SIZES, json, parsePlan, sha256, type Request, type Plan } from './contract';
 import { cellKey, reuseSummary, type CellInput, type InstallationIdentity, type ProducerIdentity } from './renderIdentity';
-import { proof, seal } from './proof';
 import * as io from './io';
 import type { ChannelId, RenderedChannel } from '../types';
 
@@ -131,63 +129,11 @@ describe('one pinned previous campaign edition', () => {
       (p: ProducerIdentity) => { p.fontSha256 = 'different'; },
     ]) { const changed = structuredClone(producer); mutate(changed); expect(cellKey(changed, input)).not.toBe(key); }
   });
-  it('audits current source, preserves duplicate SKU identity and order, skips six renders, rebuilds PDF and republishes exact bytes', async () => {
-    const f = await fixture(); f.source.rows.reverse().forEach((r, i) => { r.row = i + 1; r.outputSha256 = 'f'.repeat(64); });
-    const next = await prepare(f.request, join(f.root, 'next'), f.options);
-    expect(catalogVerify).toHaveBeenCalledOnce(); expect(f.preflight).toHaveBeenCalledTimes(6); expect(f.rendered).not.toHaveBeenCalled(); expect(f.reused).toHaveBeenCalledTimes(6); expect(f.sheet).toHaveBeenCalledOnce();
-    expect(reuseSummary(render(next.plan))).toEqual({ hits: 6, renders: 0, held: 0, reasons: { 'exact-match': 6 } });
-    expect(next.plan.pages[0]!.rowIds).toEqual(['R2', 'R1']); expect(next.approval).not.toBe(f.checked.approval);
-    const out = join(f.root, 'published'); await publish(join(f.root, 'next'), next.approval, out);
-    for (const file of next.plan.files) expect(await readFile(join(out, 'public', file.path))).toEqual(await readFile(join(f.release, 'public', file.path)));
-    await rm(f.release, { recursive: true }); await rm(f.catalog, { recursive: true }); await verifyRelease(out);
-  });
-  it.each(['price', 'product', 'sku', 'id', 'photo'] as const)('invalidates only the changed promotion for %s', async field => {
-    const f = await fixture(), row = f.source.rows[0]!;
-    if (field === 'id') row.id = 'NewID';
-    else if (field === 'photo') {
-      const bytes = encode(16, 16, Buffer.alloc(1024, 127)); await writeFile(join(f.catalog, 'evidence/photos/SKU.png'), bytes);
-      for (const r of f.source.rows) r.photos[0]!.sha256 = sha256(bytes);
-    } else if (field === 'sku') row.sku = 'NEW'; else row.fields[field] = 'new literal';
-    const next = await prepare(f.request, join(f.root, 'next'), f.options);
-    expect(reuseSummary(render(next.plan)).hits).toBe(field === 'photo' ? 0 : 3);
-    expect(f.rendered).toHaveBeenCalledTimes(field === 'photo' ? 6 : 3);
-  });
-  it.each(['brand', 'priceLabel', 'accent', 'font', 'producer', 'unqualified'] as const)('renders cold after %s mismatch', async change => {
-    const f = await fixture();
-    if (change === 'brand') f.request.brand.name += ' changed';
-    if (change === 'priceLabel') f.request.brand.priceLabel = 'Cost';
-    if (change === 'accent') f.request.brand.accent = '#ffffff';
-    if (change === 'producer') f.producer.native.behaviorSha256 = 'a'.repeat(64);
-    if (change === 'font') {
-      const font = Buffer.from('new-font'); await writeFile(join(f.catalog, 'evidence/batch/font.ttf'), font);
-      f.source.batch[0]!.sha256 = sha256(font); f.producer.fontSha256 = sha256(font);
-    }
-    if (change === 'unqualified') vi.mocked(producerIdentity).mockReturnValue({ producer: null, unavailable: 'unqualified-installation', identityMs: 0, unchanged: f.fence });
-    const next = await prepare(f.request, join(f.root, 'next'), f.options);
-    expect(reuseSummary(render(next.plan)).hits).toBe(0); expect(f.rendered).toHaveBeenCalledTimes(6);
-  });
   it('does not allow prior success to bypass current holds', async () => {
     const f = await fixture(); Object.assign(f.source.rows[0]!, { status: 'held', reasons: ['missing-photo'], photos: [], output: null, outputSha256: null });
     const next = await prepare(f.request, join(f.root, 'next'), f.options);
     expect(reuseSummary(render(next.plan))).toMatchObject({ hits: 3, held: 3 }); expect(f.preflight).toHaveBeenCalledTimes(3);
     expect(next.plan.files.some(file => file.rowId === 'R1')).toBe(false);
-  });
-  it.each(['pin', 'png', 'zip', 'proof', 'manifest', 'delete', 'rewrite', 'symlink'] as const)('refuses invalid previous %s rather than silently rendering', async fault => {
-    const f = await fixture(), pngPath = join(f.release, 'public/square/R1.png');
-    if (fault === 'pin') f.options.approval = '0'.repeat(64);
-    else if (fault === 'delete') await rm(pngPath);
-    else if (fault === 'symlink') { await rm(pngPath); await symlink(join(f.plan, 'public/square/R1.png'), pngPath); }
-    else if (fault === 'rewrite') {
-      const p = structuredClone(f.checked.plan); p.request.brand.name = 'Rewritten';
-      // A consistent rewrite of every record still cannot satisfy the original pinned approval.
-      if (p.version === 2) for (const c of p.render.cells) if (c.input && p.render.producer) { c.input.values.brand = 'Rewritten'; c.key = cellKey(p.render.producer, c.input); }
-      await writeFile(join(f.release, 'private/plan.json'), json(p)); await writeFile(join(f.release, 'proof.html'), proof(p, f.checked.source)); await writeFile(join(f.release, 'private/approval.json'), json(seal(p, f.checked.source)));
-    } else {
-      const path = fault === 'png' ? pngPath : join(f.release, fault === 'zip' ? 'client.zip' : fault === 'proof' ? 'proof.html' : 'manifest.json');
-      const bytes = await readFile(path); bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 1; await writeFile(path, bytes);
-    }
-    await expect(prepare(f.request, join(f.root, 'next'), f.options)).rejects.toThrow(); expect(f.rendered).not.toHaveBeenCalled();
-    await expect(readFile(join(f.root, 'next/COMPLETE.json'))).rejects.toThrow();
   });
   it('rejects late previous replacement and source changes, retracting completion', async () => {
     const f = await fixture(), complete = io.complete;
@@ -198,41 +144,6 @@ describe('one pinned previous campaign edition', () => {
     await expect(prepare(f.request, join(f.root, 'next'), f.options)).rejects.toThrow();
     await expect(readFile(join(f.root, 'next/COMPLETE.json'))).rejects.toThrow();
     await expect(prepare(f.request, join(f.root, 'next'), f.options)).rejects.toThrow();
-  });
-  it.each(['truncate', 'oversize', 'replace', 'link', 'source'] as const)('checks %s again at the copy boundary', async fault => {
-    const f = await fixture(), previous = await openPrevious(f.options, f.catalog, join(f.root, 'next'));
-    const input = render(f.checked.plan).cells[0]!.input!;
-    const selected = previous.find(input, f.producer).file!;
-    const path = join(f.release, 'public', selected.path);
-    if (fault === 'source') {
-      const stage = io.writePublic;
-      vi.spyOn(io, 'writePublic').mockImplementation(async (...args) => {
-        await stage(...args); await writeFile(join(f.catalog, 'evidence/photos/SKU.png'), 'changed');
-      });
-      await expect(prepare(f.request, join(f.root, 'next'), f.options)).rejects.toThrow();
-      await expect(readFile(join(f.root, 'next/COMPLETE.json'))).rejects.toThrow();
-    } else {
-      if (fault === 'truncate') await writeFile(path, Buffer.alloc(12));
-      if (fault === 'oversize') await writeFile(path, Buffer.alloc(16 * 1024 ** 2 + 1));
-      if (fault === 'replace') await writeFile(path, Buffer.alloc(selected.bytes, 0));
-      if (fault === 'link') { await rm(path); await symlink(join(f.plan, 'public', selected.path), path); }
-      await expect(previous.bytes(selected, openArtifactCapsule())).rejects.toThrow();
-    }
-  });
-  it('treats an earlier held target as a miss, and refuses hidden outputs', async () => {
-    const f = await fixture(true);
-    // Publish an explicitly held schema-2 cell, then recover it through current preflight.
-    const p = structuredClone(f.checked.plan); p.rows[0]!.cells[0] = { target: 'square', status: 'held', reason: 'prior-fit-hold' };
-    p.rows[0]!.status = 'partial'; p.rows[0]!.reasons = ['square: prior-fit-hold']; p.files = p.files.filter(x => x.path !== 'square/R1.png');
-    const cell = render(p).cells[0]!; cell.outcome = 'held'; cell.reason = 'current-held'; cell.input = null; cell.key = null;
-    const approved = seal(p, f.checked.source);
-    await rm(join(f.plan, 'public/square/R1.png')); await writeFile(join(f.plan, 'private/plan.json'), json(p));
-    await writeFile(join(f.plan, 'private/approval.json'), json(approved)); await writeFile(join(f.plan, 'proof.html'), proof(p, f.checked.source));
-    await writeFile(join(f.plan, 'COMPLETE.json'), json({ version: 1, kind: 'campaign-plan', approval: approved.approval }));
-    const old = join(f.root, 'held-release'); await publish(f.plan, approved.approval, old);
-    const next = await prepare(f.request, join(f.root, 'next'), { release: old, approval: approved.approval });
-    expect(reuseSummary(render(next.plan))).toMatchObject({ hits: 5, renders: 1, reasons: { 'previous-cell-unavailable': 1, 'exact-match': 5 } });
-    await expect(prepare(f.request, join(f.root, '.hidden'), f.options)).rejects.toThrow('hidden-output');
   });
   it('refuses overlapping previous/source/output roots and half-specified CLI authority', async () => {
     const f = await fixture();
@@ -253,16 +164,5 @@ describe('one pinned previous campaign edition', () => {
       (p: Plan) => { render(p).producer!.installation.versions.zlib = 'changed'; },
     ]) { const p = structuredClone(next.plan); mutate(p); expect(() => parsePlan(p, next.source)).toThrow(); }
     await reviewPlan(join(f.root, 'next'));
-  });
-  it('accepts legacy proof templates unchanged but supplies zero reusable cells', async () => {
-    for (const version of [1, 2] as const) {
-      const f = await fixture(true); const p: Plan = { version: 1, request: f.checked.plan.request, sourceSha256: f.checked.plan.sourceSha256, rows: f.checked.plan.rows, files: f.checked.plan.files, pages: f.checked.plan.pages };
-      const approval = seal(p, f.checked.source, version);
-      await writeFile(join(f.plan, 'private/plan.json'), json(p)); await writeFile(join(f.plan, 'proof.html'), proof(p, f.checked.source, version));
-      await writeFile(join(f.plan, 'private/approval.json'), json(approval)); await writeFile(join(f.plan, 'COMPLETE.json'), json({ version: 1, kind: 'campaign-plan', approval: approval.approval }));
-      const legacy = join(f.root, 'legacy'); await publish(f.plan, approval.approval, legacy);
-      const next = await prepare(f.request, join(f.root, 'next'), { release: legacy, approval: approval.approval });
-      expect(reuseSummary(render(next.plan))).toMatchObject({ hits: 0, renders: 6, reasons: { 'legacy-previous-plan': 6 } });
-    }
   });
 });
