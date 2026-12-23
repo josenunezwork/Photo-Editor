@@ -142,13 +142,10 @@ describe('testFast bounded selection', () => {
     expect(result.selected).toContain('src/state/editorStore.test.ts');
   });
 
-  it('excludes all 4 photo-walking suites and catalogue photo suites by default, and includes them with --include-photo-tests', () => {
+  it('excludes the photo-walking and catalogue photo suites by default, and includes them with --include-photo-tests', () => {
     const root = makeRepo({
       'src/lib/shared.ts': 'export const shared = 1;\n',
       'src/lib/safe.test.ts': "import { shared } from './shared';\nexport const a = shared;\n",
-      'src/ui/projects/project-methods-lazy/projectMethodShare.test.ts': "import { shared } from '@/lib/shared';\nexport const b = shared;\n",
-      'src/lib/automation/generalImage/methodLocalCapabilityParity.test.ts': "import { shared } from '@/lib/shared';\nexport const c = shared;\n",
-      'src/lib/automation/generalImage/methodLocalRunner.test.ts': "import { shared } from '@/lib/shared';\nexport const d = shared;\n",
       'scripts/capability-author.test.ts': "import { shared } from '@/lib/shared';\nexport const e = shared;\n",
       'src/lib/automation/generalImage/methodLocalMarginText.catalogue-mailboxes.test.ts': "import { shared } from '@/lib/shared';\nexport const f = shared;\n",
     });
@@ -157,18 +154,12 @@ describe('testFast bounded selection', () => {
     expect(defaultRun.selected).toEqual(['src/lib/safe.test.ts']);
     expect(defaultRun.skippedPhotoTests).toEqual([
       'scripts/capability-author.test.ts',
-      'src/lib/automation/generalImage/methodLocalCapabilityParity.test.ts',
       'src/lib/automation/generalImage/methodLocalMarginText.catalogue-mailboxes.test.ts',
-      'src/lib/automation/generalImage/methodLocalRunner.test.ts',
-      'src/ui/projects/project-methods-lazy/projectMethodShare.test.ts',
     ]);
 
     const optIn = testFast.selectFastTests({ root, changed: ['src/lib/shared.ts'], includePhotoTests: true });
     expect(optIn.skippedPhotoTests).toEqual([]);
-    expect(optIn.selected).toHaveLength(6);
-    expect(optIn.selected).toContain('src/ui/projects/project-methods-lazy/projectMethodShare.test.ts');
-    expect(optIn.selected).toContain('src/lib/automation/generalImage/methodLocalCapabilityParity.test.ts');
-    expect(optIn.selected).toContain('src/lib/automation/generalImage/methodLocalRunner.test.ts');
+    expect(optIn.selected).toHaveLength(3);
     expect(optIn.selected).toContain('scripts/capability-author.test.ts');
     expect(optIn.selected).toContain('src/lib/automation/generalImage/methodLocalMarginText.catalogue-mailboxes.test.ts');
   });
@@ -446,7 +437,7 @@ describe('testFast fails closed', () => {
     const args = runVitest.mock.calls[0]![0];
     expect(args.slice(0, 1)).toEqual(['--reporter=dot']);
     expect(args.filter(arg => !arg.startsWith('--') || arg === '--exclude')).not.toContain('src/a.test.ts');
-    expect(args).toContain('**/methodLocalRunner.test.ts');
+    expect(args).toContain('**/capability-author.test.ts');
   });
 
   it('keeps selecting for a narrow src/test fixture, a test file, and the gate scripts', () => {

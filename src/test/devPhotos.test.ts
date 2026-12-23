@@ -61,8 +61,8 @@ describe('devPhotosPath', () => {
     // photo-walking suites only the landing gate runs).
     expect(hits).toEqual([
       'scripts/photoCrops/qualifyBank.ts',
-      'src/lib/automation/generalImage/methodLocalCapabilityParity.test.ts',
-      'src/ui/projects/project-methods-lazy/projectMethodShare.test.ts',
+      'src/lib/automation/generalImage/methodLocalCapabilityParity.heavy.test.ts',
+      'src/ui/projects/project-methods-lazy/projectMethodShare.heavy.test.ts',
     ]);
   });
 

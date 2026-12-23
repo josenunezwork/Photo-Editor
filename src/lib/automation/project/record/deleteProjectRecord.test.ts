@@ -161,7 +161,7 @@ describe('record removal with the project lifecycle', () => {
     expect(total(await count(automationJobsDatabase, key))).toBe(0);
   });
 
-  it('queues the removal when the record code cannot load at the permanent delete, and the next removal drains it', async () => {
+  it('keeps the removal journaled when the record code cannot load at the permanent delete, and the next Library check finishes it', async () => {
     vi.stubGlobal('indexedDB', new IDBFactory());
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     const storage = memoryStorage();
@@ -180,13 +180,12 @@ describe('record removal with the project lifecycle', () => {
       await store.deleteProject(created.id);
       const trashed = useLibraryStore.getState().projects.find(p => p.id === created.id);
       await store.permanentlyDeleteProject(created.id, trashed?.deletedAt);
-      expect(readPendingRecordRemovals(storage)).toEqual([key]);
       expect(total(await count(automationJobsDatabase, key))).toBe(7);
 
-      // The next permanent delete that can load the code removes its own project and drains the list.
-      expect(await removeProjectRecordOrQueue(automationJobsDatabase, B, { keyRange: IDBKeyRange, storage })).toBe('removed');
-      expect(readPendingRecordRemovals(storage)).toEqual([]);
-      expect(total(await count(automationJobsDatabase, key))).toBe(0);
+      vi.doUnmock('@/lib/automation/project/record/deleteProjectRecord');
+      vi.resetModules();
+      await (await import('@/lib/library/libraryDb')).reconcileTileIntegrity([]);
+      await vi.waitFor(async () => expect(total(await count(automationJobsDatabase, key))).toBe(0));
     } finally {
       vi.doUnmock('@/lib/automation/project/record/deleteProjectRecord');
     }
