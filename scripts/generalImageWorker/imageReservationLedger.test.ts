@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { access, chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { access, chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { connect, createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -89,12 +89,11 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
 
 /** Counts every change to the disk; from number `crashAt` on they all fail, as if the engine had died there. */
-const disk = vi.hoisted(() => ({ writes: 0, crashAt: Infinity, hardLinks: true }));
+const disk = vi.hoisted(() => ({ writes: 0, crashAt: Infinity }));
 vi.mock('node:fs/promises', async importOriginal => {
   const real = await importOriginal<typeof import('node:fs/promises')>();
-  const guarded = Object.fromEntries((['writeFile', 'rename', 'link', 'symlink', 'mkdir', 'unlink'] as const).map(name => [name, async (...args: never[]) => {
+  const guarded = Object.fromEntries((['writeFile', 'rename', 'symlink', 'mkdir', 'unlink'] as const).map(name => [name, async (...args: never[]) => {
     if (++disk.writes >= disk.crashAt) throw Object.assign(new Error('crashed'), { code: 'EIO' });
-    if (name === 'link' && !disk.hardLinks) throw Object.assign(new Error('no hard links here'), { code: 'ENOTSUP' });
     return await (real[name] as (...given: never[]) => Promise<unknown>)(...args);
   }]));
   return { ...real, ...guarded, default: { ...real, ...guarded } };
@@ -755,212 +754,18 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect((await openTracked(filePath)).health()).toBe('ready');
   });
 
-  it('refuses as unreadable and preserves the link when a symlinked record target is missing (including main link-side markers and dangling folders)', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-dangling-'));
-    const target = join(tempDir, 'target.json');
-    const link = join(tempDir, 'link.json');
-    await writeFile(target, JSON.stringify({
-      version: 2,
-      assignments: [{ assignmentId: 'asg-cap', allowanceMicros: 2_000_000 }],
-      records: [{
-        reservationId: 'res-spent', assignmentId: 'asg-cap', taskId: 't-1',
-        reservedMicros: 2_000_000, heldAt: Date.now(), status: 'settled',
-        chargedMicros: 2_000_000, costStatus: 'actual', estimated: false, settledAt: Date.now(),
-      }],
-      unmatched: [],
-    }), 'utf8');
-    await symlink(target, link);
-
-    const first = await openTracked(link);
-    expect(first.health()).toBe('ready');
-    expect(first.remainingMicros('asg-cap')).toBe(0);
-    await first.close();
-
-    await unlink(target);
-
-    const reopened = await openTracked(link);
-    expect(reopened.health()).toBe('unreadable');
-    expect(await reopened.ensureAssignment('asg-cap', 2_000_000)).toBe(false);
-    expect(await reopened.reserve({ reservationId: 'res-over', assignmentId: 'asg-cap', taskId: 't-2', reservedMicros: 1_500_000 })).toBe(false);
-    expect((await lstat(link)).isSymbolicLink()).toBe(true);
-    // Only the person's own reset replaces the link, and what it pointed at stays on record.
-    const reset = await reopened.resetUnreadable();
-    expect(reset).toMatchObject({ ok: true, priorSpendUnknown: true });
-    expect((await lstat(link)).isFile()).toBe(true);
-    expect((await lstat(reset.archivedPath!)).isSymbolicLink()).toBe(true);
-
-    // A record main opened by its link (link.json.initialized exists, target.json.initialized does not) whose target is now missing.
-    const mainDir = join(tempDir, 'main-style');
-    await mkdir(mainDir);
-    const mainLink = join(mainDir, 'link.json');
-    await symlink(join(mainDir, 'target.json'), mainLink);
-    await writeFile(`${mainLink}.initialized`, JSON.stringify({ version: 1, createdAt: Date.now() }), 'utf8');
-    const mainReopened = await openTracked(mainLink);
-    expect(mainReopened.health()).toBe('unreadable');
-    expect((await lstat(mainLink)).isSymbolicLink()).toBe(true);
-    expect((await readdir(mainDir)).sort()).toEqual(['link.json', 'link.json.initialized']);
-
-    // Dangling parent folder symlink must also be unreadable and write nothing.
-    const dirLink = join(tempDir, 'missing-dir-link');
-    await symlink(join(tempDir, 'does-not-exist'), dirLink);
-    const inDanglingDir = await openTracked(join(dirLink, 'sub', 'image-reservations.json'));
-    expect(inDanglingDir.health()).toBe('unreadable');
-    expect((await lstat(dirLink)).isSymbolicLink()).toBe(true);
-  });
-
-  it('keeps open, readSpendLedgerFile, readSpendRecords and wouldExceedCombinedDailyLimit consistent across symlink and missing-marker cases', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-symlink-readers-'));
-    const spentLedgerJson = (micros = 5_000_000) => JSON.stringify({
-      version: 2,
-      assignments: [{ assignmentId: 'asg-cap', allowanceMicros: micros }],
-      records: [{
-        reservationId: 'res-spent', assignmentId: 'asg-cap', taskId: 't-1',
-        reservedMicros: micros, heldAt: Date.now(), status: 'settled',
-        chargedMicros: micros, costStatus: 'actual', estimated: false, settledAt: Date.now(),
-      }],
-      unmatched: [],
-    });
-    const assertAllUnreadable = async (stateDir: string, ledgerPath: string) => {
-      const reopened = await openTracked(ledgerPath);
-      expect(reopened.health()).toBe('unreadable');
-      expect(await reopened.reserve({
-        reservationId: 'res-over', assignmentId: 'asg-cap', taskId: 't-over', reservedMicros: 1_500_000,
-      })).toBe(false);
-      await reopened.close();
-      expect((await readSpendLedgerFile(ledgerPath)).state).toBe('unreadable');
-      const records = await readSpendRecords(stateDir, { receipts: false });
-      expect(records.unreadable).toBe(true);
-      expect(records.problems.length).toBeGreaterThan(0);
-      expect(await wouldExceedCombinedDailyLimit(1_000_000, stateDir)).toBeNull();
-    };
-
-    // 0. First run in an empty folder still starts at $0 across all readers.
-    {
-      const stateDir = join(tempDir, 'empty-first-run');
-      await mkdir(stateDir);
-      const ledgerPath = join(stateDir, 'image-reservations.json');
-      expect((await readSpendLedgerFile(ledgerPath)).state).toBe('missing');
-      expect(await readSpendRecords(stateDir, { receipts: false })).toMatchObject({ calls: [], unreadable: false, problems: [] });
-      expect(await wouldExceedCombinedDailyLimit(1_000_000, stateDir)).toBe(false);
-      const opened = await openTracked(ledgerPath);
-      expect(opened.health()).toBe('ready');
-      await opened.close();
-      expect((await readSpendLedgerFile(ledgerPath)).state).toBe('ready');
-      expect(await wouldExceedCombinedDailyLimit(1_000_000, stateDir)).toBe(false);
-    }
-
-    // 1. Target deleted after opening through a symlink (ATTACK 1A): both link and target paths fail closed.
-    {
-      const stateDir = join(tempDir, 'target-deleted');
-      await mkdir(stateDir);
-      const target = join(tempDir, 'target-deleted-backing.json');
-      const link = join(stateDir, 'image-reservations.json');
-      await writeFile(target, spentLedgerJson(), 'utf8');
-      await symlink(target, link);
-      const first = await openTracked(link);
-      expect(first.health()).toBe('ready');
-      await first.close();
-      await unlink(target);
-      await assertAllUnreadable(stateDir, link);
-      expect((await lstat(link)).isSymbolicLink()).toBe(true);
-      expect((await readSpendLedgerFile(target)).state).toBe('unreadable');
-      const targetReopened = await openTracked(target);
-      expect(targetReopened.health()).toBe('unreadable');
-      await targetReopened.close();
-    }
-
-    // 2. Link deleted after opening (ATTACK 1B): link-side marker still blocks restarting at $0.
-    {
-      const stateDir = join(tempDir, 'link-deleted');
-      await mkdir(stateDir);
-      const target = join(tempDir, 'link-deleted-backing.json');
-      const link = join(stateDir, 'image-reservations.json');
-      await writeFile(target, spentLedgerJson(2_000_000), 'utf8');
-      await symlink(target, link);
-      const first = await openTracked(link);
-      expect(first.health()).toBe('ready');
-      expect(first.remainingMicros('asg-cap')).toBe(0);
-      await first.close();
-      await unlink(link);
-      await assertAllUnreadable(stateDir, link);
-    }
-
-    // 2b. Marker main wrote earlier beside a link still counts after the link is deleted.
-    {
-      const stateDir = join(tempDir, 'main-marker-only');
-      await mkdir(stateDir);
-      const link = join(stateDir, 'image-reservations.json');
-      await writeFile(`${link}.initialized`, JSON.stringify({ version: 1, createdAt: Date.now() }), 'utf8');
-      await assertAllUnreadable(stateDir, link);
-    }
-
-    // 3. A link that never had a target (dangling symlink with no markers).
-    {
-      const stateDir = join(tempDir, 'never-had-target');
-      await mkdir(stateDir);
-      const link = join(stateDir, 'image-reservations.json');
-      await symlink(join(tempDir, 'never-existed.json'), link);
-      await assertAllUnreadable(stateDir, link);
-      expect((await lstat(link)).isSymbolicLink()).toBe(true);
-    }
-
-    // 4. Parent folder that is a dangling link (ATTACK 1C).
-    {
-      const dirLink = join(tempDir, 'dangling-state-dir');
-      await symlink(join(tempDir, 'missing-state-target'), dirLink);
-      const ledgerPath = join(dirLink, 'image-reservations.json');
-      await assertAllUnreadable(dirLink, ledgerPath);
-      expect((await lstat(dirLink)).isSymbolicLink()).toBe(true);
-    }
-
-    // 5a. A link pointed at another valid ledger file reads its spend and writes markers beside both paths.
-    {
-      const stateDir = join(tempDir, 'link-to-other-valid');
-      await mkdir(stateDir);
-      const other = join(tempDir, 'other-valid-ledger.json');
-      const link = join(stateDir, 'image-reservations.json');
-      await writeFile(other, spentLedgerJson(), 'utf8');
-      await symlink(other, link);
-      const opened = await openTracked(link);
-      expect(opened.health()).toBe('ready');
-      expect(opened.remainingMicros('asg-cap')).toBe(0);
-      await opened.close();
-      await access(`${link}.initialized`);
-      await access(`${other}.initialized`);
-      expect((await lstat(link)).isSymbolicLink()).toBe(true);
-      const fileRead = await readSpendLedgerFile(link);
-      expect(fileRead.state).toBe('ready');
-      const records = await readSpendRecords(stateDir, { receipts: false });
-      expect(records.unreadable).toBe(false);
-      expect(rollingDayMicros(records.calls)).toBe(5_000_000);
-      expect(await wouldExceedCombinedDailyLimit(1_000_000, stateDir)).toBe(true);
-    }
-
-    // 5b. A link pointed at another non-ledger file fails closed as unreadable.
-    {
-      const stateDir = join(tempDir, 'link-to-other-nonledger');
-      await mkdir(stateDir);
-      const other = join(tempDir, 'not-a-ledger.txt');
-      const link = join(stateDir, 'image-reservations.json');
-      await writeFile(other, 'not a spending record', 'utf8');
-      await symlink(other, link);
-      await assertAllUnreadable(stateDir, link);
-      expect((await lstat(link)).isSymbolicLink()).toBe(true);
-      expect(await readFile(other, 'utf8')).toBe('not a spending record');
-    }
-  });
-
   /**
-   * What each state must do. `reads`: what every reader and a new engine say. `lost`: what they say once whatever stood
-   * at the path is gone. Every state that is unreadable must allow a new record, whose history then counts as unknown.
+   * What each state must do. `reads`: what every reader and a new engine say. `lost`: what they say once whatever stood at
+   * the path is gone. `reset`: what asking for a new record does; it changes nothing but the entry at the record's own path.
    *
-   * record                                      | marker  | reads            | lost
-   * absent                                      | absent  | first run        | first run
-   * absent                                      | present | unreadable       | unreadable
-   * good, version 1, link to a good one         | any     | its spend        | unreadable
-   * damaged (or a link to it), folder, lost     | any     | unreadable       | unreadable
-   *   link, link in a circle, no permission     |         |                  |
-   * inside a lost folder link                   | none    | unreadable       | (the folder and its marker are gone together)
+   * record                                   | marker  | reads      | lost       | reset
+   * absent                                   | absent  | first run  | first run  | not offered
+   * absent                                   | present | unreadable | unreadable | new record, history unknown
+   * good, version 1, link to a good one      | any     | its spend  | unreadable | not offered
+   * damaged, link to a damaged one, to       | any     | unreadable | unreadable | new record, history unknown
+   *   nothing, to a folder, in a circle      |         |            |            |
+   * folder, no permission                    | any     | unreadable | unreadable | refused: says what to move
+   * inside a lost folder link                | none    | unreadable | (the marker is gone with the folder) | refused: says what to bring back
    * Present is good or damaged alike: only that it exists counts. A crash at any write leaves one of these states.
    */
   describe('every state of the record on disk', () => {
@@ -972,7 +777,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     });
     const version1 = JSON.stringify({ version: 1, active: [{ reservationId: 'r', taskId: 'a', reservedMicros: 5_000_000, heldAt: 1 }] });
     const posix = process.platform !== 'win32' && process.getuid?.() !== 0;
-    type Row = Readonly<{ reads: 'missing' | 'ready' | 'unreadable'; make: (path: string, base: string) => Promise<unknown>; folderLost?: true }>;
+    type Row = Readonly<{ reads: 'missing' | 'ready' | 'unreadable'; make: (path: string, base: string) => Promise<unknown>; folderLost?: true; blocked?: true }>;
     const rows: Readonly<Record<string, Row>> = {
       absent: { reads: 'missing', make: async () => undefined },
       good: { reads: 'ready', make: path => writeFile(path, spent) },
@@ -980,11 +785,13 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       'link to a good one': { reads: 'ready', make: async (path, base) => { await writeFile(join(base, 'kept.json'), spent); await symlink(join(base, 'kept.json'), path); } },
       damaged: { reads: 'unreadable', make: path => writeFile(path, spent.slice(0, -1)) },
       'link to a damaged one': { reads: 'unreadable', make: async (path, base) => { await writeFile(join(base, 'kept.json'), spent.slice(0, -1)); await symlink(join(base, 'kept.json'), path); } },
-      folder: { reads: 'unreadable', make: path => mkdir(path) },
-      ...(posix ? { 'no permission': { reads: 'unreadable', make: async (path: string) => { await writeFile(path, spent); await chmod(path, 0); } } as const } : {}),
+      folder: { reads: 'unreadable', blocked: true, make: async path => { await mkdir(path); await writeFile(join(path, 'inside.txt'), 'inside'); } },
+      'link to a folder': { reads: 'unreadable', make: async (path, base) => { await mkdir(join(base, 'photos')); await writeFile(join(base, 'photos', 'one.txt'), 'one'); await symlink(join(base, 'photos'), path); } },
+      'link to its own folder': { reads: 'unreadable', make: path => symlink('.', path) },
+      ...(posix ? { 'no permission': { reads: 'unreadable', blocked: true, make: async (path: string) => { await writeFile(path, spent); await chmod(path, 0); } } as const } : {}),
       'lost link': { reads: 'unreadable', make: (path, base) => symlink(join(base, 'gone', 'kept.json'), path) },
       'link in a circle': { reads: 'unreadable', make: path => symlink(path, path) },
-      'inside a lost folder link': { reads: 'unreadable', folderLost: true, make: async (path, base) => { await rm(join(path, '..'), { recursive: true }); await symlink(join(base, 'gone'), join(path, '..')); } },
+      'inside a lost folder link': { reads: 'unreadable', folderLost: true, blocked: true, make: async (path, base) => { await rm(join(path, '..'), { recursive: true }); await symlink(join(base, 'gone'), join(path, '..')); } },
     };
     const markers = { absent: null, good: '{"version":1,"createdAt":1}', damaged: '{"ver' };
     let made = 0;
@@ -993,11 +800,19 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       const base = join(tempDir, String(made++));
       const state = join(base, 'state');
       await mkdir(state, { recursive: true });
+      await writeFile(join(state, 'neighbour.txt'), 'neighbour');
       const path = join(state, 'image-reservations.json');
       await row.make(path, base);
       if (marker !== null) await writeFile(`${path}.initialized`, marker);
       return { state, path };
     };
+    /** Everything under a folder by name: a link's target, a file's text. */
+    const everything = async (folder: string): Promise<Record<string, string>> => Object.fromEntries((await Promise.all((await readdir(folder)).map(async name => {
+      const at = join(folder, name);
+      const info = await lstat(at);
+      if (info.isSymbolicLink()) return [[at, `-> ${await readlink(at)}`]];
+      return info.isDirectory() ? [[at, 'folder'], ...Object.entries(await everything(at))] : [[at, await readFile(at, 'utf8').catch(() => 'closed')]];
+    }))).flat() as [string, string][]);
     /** One answer from all three readers, which must agree. */
     const readAll = async (state: string, path: string) => {
       const file = await readSpendLedgerFile(path);
@@ -1009,11 +824,27 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       if (file.priorSpendUnknown) expect(records.problems).toHaveLength(1);
       return { state: file.state, spent: rollingDayMicros(records.calls), unknown: file.priorSpendUnknown };
     };
-    const startsNewRecord = async (state: string, path: string, caps?: typeof lowered) => {
+    const startsNewRecord = async (state: string, path: string, row?: Row, caps?: typeof lowered) => {
       const ledger = await openTracked(path);
       if (ledger.health() === 'unreadable') {
         expect(await ledger.reserve({ reservationId: 'x', assignmentId: 'a', taskId: 't', reservedMicros: 1 })).toBe(false);
-        expect(await ledger.resetUnreadable()).toMatchObject({ ok: true, priorSpendUnknown: true });
+        const before = await everything(join(state, '..'));
+        const reset = await ledger.resetUnreadable();
+        if (row?.blocked) {
+          expect(reset.ok).toBe(false);
+          expect(ledger.healthMessage()).toContain(await realpath(join(state, '..')).then(base => row.folderLost ? `Bring back "${state}"` : `Move "${join(base, 'state', 'image-reservations.json')}"`));
+          expect(await everything(join(state, '..'))).toEqual(before);
+          await (row.folderLost ? mkdir(join(state, '..', 'gone')) : rename(path, `${path}.moved`));
+          expect((await ledger.resetUnreadable()).ok).toBe(true);
+          expect(ledger.healthMessage()).toBeNull();
+        } else {
+          expect(reset).toMatchObject({ ok: true, priorSpendUnknown: true });
+          const { [path]: old, ...others } = before;
+          const after = await everything(join(state, '..'));
+          expect(after).toMatchObject(others);
+          expect(reset.archivedPath && after[join(state, reset.archivedPath.split('/').at(-1)!)]).toBe(old);
+        }
+        expect((await lstat(path)).isFile()).toBe(true);
         expect(await readAll(state, path)).toEqual({ state: 'ready', spent: 0, unknown: true });
         if (caps) expect(ledger.spendCaps()).toEqual(caps);
       }
@@ -1023,7 +854,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       await ledger.close();
       return ledger;
     };
-    afterEach(() => { disk.crashAt = Infinity; disk.hardLinks = true; });
+    afterEach(() => { disk.crashAt = Infinity; });
 
     it.each(Object.entries(rows).flatMap(([name, row]) => Object.entries(markers)
       .filter(([marker]) => !row.folderLost || marker === 'absent')
@@ -1055,19 +886,28 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
 
       // Started again as it is; the new record is guarded like any other.
       const reset = await setUp(row, text);
-      await startsNewRecord(reset.state, reset.path);
+      const kept = join(reset.state, '..', 'kept.json');
+      if (reads === 'ready' && await lstat(kept).catch(() => null)) {
+        // A link's target lost after an engine opened it: unreadable by the link and by its own path.
+        const linked = await setUp(row, text);
+        await (await openTracked(linked.path)).close();
+        await unlink(join(linked.state, '..', 'kept.json'));
+        expect(await readAll(linked.state, linked.path)).toEqual({ state: 'unreadable' });
+        expect((await readSpendLedgerFile(join(linked.state, '..', 'kept.json'))).state).toBe('unreadable');
+        await startsNewRecord(linked.state, linked.path);
+      }
+      await startsNewRecord(reset.state, reset.path, row);
       expect(await readAll(reset.state, reset.path)).toEqual(reads === 'unreadable' ? { state: 'ready', spent: 0, unknown: true }
         : { state: 'ready', spent: reads === 'ready' ? 5_000_000 : 0, unknown: false });
       await rm(reset.path);
       expect(await readAll(reset.state, reset.path)).toEqual({ state: 'unreadable' });
     });
 
-    it.each(Object.entries(rows).flatMap(([name, row]) => [[name, true, row], ...(name === 'damaged' ? [[name, false, row]] : [])] as [string, boolean, Row][]))(
-      'a crash at any write while opening or starting again: record %s, hard links %s', async (name, hardLinks, row) => {
+    it.each(Object.entries(rows).filter(([, row]) => !row.blocked))(
+      'a crash at any write while opening or starting again: record %s', async (name, row) => {
         let crashes = 0;
         for (let step = 1; ; step++) {
           const { state, path } = await setUp(row, null);
-          disk.hardLinks = hardLinks;
           disk.writes = 0;
           disk.crashAt = step;
           const engine = await openTracked(path).catch(() => null);
@@ -1079,28 +919,16 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
           if (row.reads === 'missing') expect([{ state: 'missing' }, { state: 'ready', spent: 0, unknown: false }]).toContainEqual(after);
           else if (row.reads === 'ready') expect(after).toEqual({ state: 'ready', spent: 5_000_000, unknown: false });
           else expect([{ state: 'unreadable' }, { state: 'ready', spent: 0, unknown: true }]).toContainEqual(after);
-          const next = await startsNewRecord(state, path, name.includes('damaged') && hardLinks ? lowered : undefined);
+          const next = await startsNewRecord(state, path, row, name.includes('damaged') ? lowered : undefined);
           expect(next.priorSpendUnknown()).toBe(row.reads === 'unreadable');
-          disk.hardLinks = true;
           if (!crashed) break;
           crashes++;
         }
         expect(crashes).toBeGreaterThan(2);
       });
 
-    it('marks the path before anything else when the record and its marker both went while the engine ran', async () => {
-      const { state, path } = await setUp(rows.damaged!, null);
-      const engine = await openTracked(path);
-      await rm(path);
-      await rm(`${path}.initialized`);
-      disk.writes = 0;
-      disk.crashAt = 5;
-      await expect(engine.resetUnreadable()).rejects.toThrow('crashed');
-      expect(await readAll(state, path)).toEqual({ state: 'unreadable' });
-    });
-
     it('lets one of two engines start again, also when the other opened the record before its link was lost', async () => {
-      await Promise.all(['damaged', 'lost link', 'inside a lost folder link', 'opened before'].map(async name => {
+      await Promise.all(['damaged', 'link to a damaged one', 'lost link', 'link to a folder', 'opened before'].map(async name => {
         const { state, path } = await setUp(name === 'opened before' ? rows['link to a good one']! : rows[name]!, null);
         const first = await openTracked(path);
         if (name === 'opened before') {
@@ -1122,13 +950,75 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       }));
     });
 
-    it('keeps the spending of a record that can be read again by the time a new one is asked for', async () => {
-      const { state, path } = await setUp(rows['lost link']!, null);
-      const ledger = await openTracked(path);
-      await mkdir(join(state, '..', 'gone'));
-      await writeFile(join(state, '..', 'gone', 'kept.json'), spent);
-      expect((await ledger.resetUnreadable()).ok).toBe(true);
-      expect(await readAll(state, path)).toEqual({ state: 'ready', spent: 5_000_000, unknown: true });
+    /** What changes under an engine that is already open or opening. */
+    const raised = spent.replace(JSON.stringify(lowered), JSON.stringify({ sessionMicros: 5_000_000, dailyMicros: 9_000_000 }));
+    const moments: Record<string, (path: string, kept: string) => Promise<unknown>> = {
+      'the record and its marker go, then a crash': async path => {
+        const engine = await openTracked(path);
+        await Promise.all([rm(path), rm(`${path}.initialized`)]);
+        disk.writes = 0;
+        disk.crashAt = 5;
+        await expect(engine.resetUnreadable()).rejects.toThrow('crashed');
+        disk.crashAt = Infinity;
+        expect((await readSpendLedgerFile(path)).state).toBe('unreadable');
+      },
+      'a readable record appears: its spending stays and no limit rises': async path => {
+        await writeFile(path, spent);
+        const engine = await openTracked(path);
+        await writeFile(path, '{');
+        expect(await engine.ensureAssignment('b', 1)).toBe(false);
+        await writeFile(path, raised);
+        expect((await engine.resetUnreadable()).ok).toBe(true);
+        expect(engine.spendCaps()).toEqual(lowered);
+        expect(engine.taskCostMicros('t')).toBe(5_000_000);
+        expect(engine.priorSpendUnknown()).toBe(true);
+      },
+      'the engine closes while a reset waits': async path => {
+        const engine = await openTracked(path);
+        const [reset] = await Promise.all([engine.resetUnreadable(), engine.close()]);
+        expect(reset.ok).toBe(false);
+        expect(await readFile(path, 'utf8')).toBe(spent.slice(0, -1));
+      },
+      'the engine closes while a reset writes': async path => {
+        const engine = await openTracked(path);
+        disk.writes = 0;
+        const reset = engine.resetUnreadable();
+        await vi.waitFor(() => { expect(disk.writes).toBeGreaterThan(0); }, { interval: 0 });
+        await engine.close();
+        const atClose = disk.writes;
+        expect((await reset).ok).toBe(true);
+        expect(disk.writes).toBe(atClose);
+        expect(await readSpendLedgerFile(path)).toMatchObject({ state: 'ready', priorSpendUnknown: true });
+      },
+      'a link loses its target while an engine waits for the lock': async (path, kept) => {
+        await rm(path);
+        await writeFile(kept, spent);
+        await symlink(kept, path);
+        const holder = (await acquireLoopbackLock(await realpath(kept)))!;
+        const opening = openTracked(path);
+        await new Promise(resume => { setTimeout(resume, 60); });
+        await unlink(kept);
+        await closeServer(holder);
+        expect((await opening).health()).toBe('unreadable');
+        await unlink(path);
+        expect((await readSpendLedgerFile(path)).state).toBe('unreadable');
+      },
+      'a lost target comes back after another engine started again': async (path, kept) => {
+        await rm(path);
+        await writeFile(kept, JSON.stringify({ version: 2, assignments: [], records: [] }));
+        await symlink(kept, path);
+        const first = await openTracked(path);
+        await rename(kept, `${kept}.away`);
+        const second = await openTracked(path);
+        expect((await second.resetUnreadable()).ok).toBe(true);
+        await rename(`${kept}.away`, kept);
+        expect(await first.ensureAssignment('b', 1)).toBe(false);
+        expect(await second.ensureAssignment('b', 1)).toBe(true);
+      },
+    };
+    it.each(Object.entries(moments))('%s', async (_name, run) => {
+      const { state, path } = await setUp(rows.damaged!, null);
+      await run(path, join(state, '..', 'kept.json'));
     });
   });
 

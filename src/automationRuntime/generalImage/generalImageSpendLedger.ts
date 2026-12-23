@@ -1027,6 +1027,8 @@ export function createGeneralImageSpendLedger(
       await syncFromWorkerLedger();
       return response.reset;
     } catch {
+      // The refusal may say what to move; the ledger's own message carries it to the panel.
+      await syncFromWorkerLedger();
       return false;
     }
   }
