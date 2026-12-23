@@ -7,8 +7,6 @@ value src/ui/projects/ProjectDetail.interactions.harness.tsx -> src/ui/hosted/Ho
 value src/ui/projects/ProjectDetail.tsx -> src/ui/hosted/HostedAccessGate.tsx
 value src/ui/projects/SyncControls.tsx -> src/ui/hosted/HostedAccessGate.tsx
 value src/ui/projects/catalogue-check-lazy/consistencySession.ts -> src/lib/hosted/localPrivacy.ts
-value src/ui/projects/catalogue-flow/CatalogueCheckStrip.tsx -> src/ui/automation/agentRun/generalImage/generalImageConnection.ts
-value src/ui/projects/catalogue-flow/CatalogueCheckStrip.tsx -> src/ui/automation/jobs/StoredReasonText.tsx
 value src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx -> src/ui/automation/agentRun/creative/partner/host/askProjectLookPort.ts
 value src/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog.tsx -> src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts
 value src/ui/projects/project-methods-lazy/ProjectMethodEngineCard.tsx -> src/ui/automation/agentRun/generalImage/generalImageConnection.ts

@@ -1,14 +1,19 @@
 {
-  "base": "49dd7138755a4e5bf05a5d432c49a5b42b9fe430e6a015cb4b499858b8f2b6f2",
-  "result": "619f09b3340a70df9ba8e4ce6cb098b087b9882abae3e9da34caa9ab7dae32b1",
+  "base": "619f09b3340a70df9ba8e4ce6cb098b087b9882abae3e9da34caa9ab7dae32b1",
+  "result": "339800e3d1d6ded5c74e6a34eac56a10e179e3dcefafd4c80a261da467755ca4",
   "declarations": [
     {
-      "lane": "mb-er-originals",
+      "lane": "mb-er-looks-size",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
+        "src/lib/automation/generalImage/methodSmallPhoto.ts",
+        "scripts/catalogue/localMethod.ts",
+        "scripts/catalogue/methodRun.ts",
+        "scripts/catalogue/methodWorker.ts",
+        "scripts/catalogue/methodWorkerRecovery.ts",
+        "scripts/catalogue/sharedObjectModel.ts"
       ],
       "kind": "equivalent",
-      "reason": "projectMethodRowsFromItems adds one optional field, madeAt, to a finished Ready row: the time the stored job item ended. It is read after the run by projectMethodNeedCheckModel.ts to compare a person's answer with a newer result. No planning, rendering, matte, tone or hold code reads it, no stored row or digest includes it, and every other field of the row is unchanged, so no saved Look can produce other pixels or holds."
+      "reason": "A saved Look carries no answer: --small-photos is an option of one run, stored in that run's settings and receipt. Without it no new branch runs. Evidence on 278 real shop photos with four saved Looks, against pictures made before the change: without an answer every row is the same, and all 186 finished pictures have the same file hash. With the answer the same 186 hashes come out again and only the 33 photos held for size alone change. The release's steps for small products moved from localMethod.ts to methodSmallPhoto.ts unchanged. Stopping: publishPhoto no longer drops finished photos once a run is asked to stop, and the processes of a run start in a process group of their own; neither changes what a photo comes out as. A run stopped with Ctrl+C and continued gave the same 42 of 42 photos as one that was not."
     }
   ]
 }

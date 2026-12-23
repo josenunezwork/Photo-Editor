@@ -13,9 +13,9 @@ import { answerRelease, releaseReviewRows, writeReleaseReview } from './catalogu
 import { main as reviewCliMain, parseReleaseReviewArgs } from './catalogueReleaseReviewCli';
 import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
-import { planCatalogueRelease, runCatalogueRelease, type combineReleaseReport } from './release';
+import { combineReleaseReport, planCatalogueRelease, runCatalogueRelease } from './release';
 import { isReleaseEntry, RELEASE_ENTRIES } from './releaseState';
-import { readReleaseDecisions, recordReleaseDecisions, RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA, REVIEW_PAGE, standingDecision, type ReleaseDecision } from './releaseDecisions';
+import { readReleaseDecisions, recordReleaseDecisions, RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA, releaseReviewMarks, REVIEW_PAGE, standingDecision, type ReleaseDecision } from './releaseDecisions';
 
 /** Every write of a run, counted. The run dies after the one numbered `at`, or `inside` it, and writes nothing more. */
 const writes = vi.hoisted(() => ({ at: Infinity, inside: false, done: 0, async through<T>(write: () => Promise<T>, half: () => Promise<unknown>): Promise<T> {
@@ -656,6 +656,22 @@ describe("a person's answers about a release", () => {
     expect(after.result).toMatchObject({ exitCode: 2, accepted: 3, packagedPhotos: 3, released: 2, held: 2 });
     // The release's own verdict is never rewritten.
     expect(JSON.parse(await readFile(join(out, 'report.json'), 'utf8')).rows[1]).toMatchObject({ status: 'held', outputs: [] });
+  });
+
+  it('is asked for on a released photo that cuts its product off, whichever stage released it, and the photo is never held for it', () => {
+    const prepared = (source: string, held: string | null, sides: string) => ({
+      sourceImage: source, listingId: source, imageId: source, status: held ? 'held' as const : 'prepared' as const, complete: true, approvedForRelease: !held,
+      sourceSha256: 'a'.repeat(64), outputs: held ? [] : [{ path: source, sha256: 'b'.repeat(64) }],
+      exceptions: [...held ? [{ reason: held, blocking: true }] : [], ...sides ? [{ reason: `render:product-touches-photo-edge(${sides},limit=0.025)`, blocking: false }] : []],
+    });
+    const method = (source: string, failures: string[], execution?: unknown): MethodRunRow => ({ source, status: failures.length ? 'needs-check' : 'written', failures, execution,
+      sourceSha256: 'a'.repeat(64), originalUnchanged: true, outputs: failures.length ? [] : [{ path: source + '.png', sha256: 'c'.repeat(64), verified: true }] });
+    const rows = [prepared('a.jpg', null, 'bottom=0.402'), prepared('b.jpg', 'mark', 'top=0.207,right=0.503'), prepared('c.jpg', 'segmentation', 'left=0.100'), prepared('d.jpg', null, '')];
+    const report = combineReleaseReport(rows, [method('b.jpg', [], { catalogueLogo: { status: 'kept-unsafe' } }), method('c.jpg', ['not-separated'])]);
+    expect(report).toMatchObject({ released: 3, held: 1, logoKeptUnsafe: 1, productCutOff: 2 });
+    expect(report.rows.map(row => releaseReviewMarks(row))).toEqual([['the photo cuts the product off at the bottom'],
+      ['logo kept: removal unsafe; the photo cuts the product off at the top and right'], [], []]);
+    expect(combineReleaseReport([rows[0]!, rows[3]!], []).exitCode).toBe(0);
   });
 
   it('keeps answers through a rerun, and asks again only about the picture that changed', async () => {

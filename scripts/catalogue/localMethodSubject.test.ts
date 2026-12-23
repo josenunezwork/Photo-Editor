@@ -14,7 +14,8 @@ import { catalogueSubjectMask, catalogueSubjectPhoto, insetBottle, matchingShoes
 import { refineSamSubjectByBox } from '@/lib/automation/generalImage/methodLocalSam';
 import { localMethodFixture } from '@/test/localMethodFixture';
 import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
-import { prepareCatalogueMethod, CATALOGUE_RELEASE_MIN_EDGE } from './localMethod';
+import { prepareCatalogueMethod } from './localMethod';
+import { CATALOGUE_RELEASE_MIN_EDGE } from '@/lib/automation/generalImage/methodSmallPhoto';
 import { runRoleProgramMethodFiles } from './methodRun';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
