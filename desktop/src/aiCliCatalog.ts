@@ -356,12 +356,16 @@ function newerThan(a: string, b: string): boolean {
 
 /**
  * Every safe candidate that answers `--version`, newest wins (earlier candidate on a tie). An old copy earlier on the
- * list (an outdated Homebrew claude) must not hide the one the person updates and runs.
+ * list (an outdated Homebrew claude) must not hide the one the person updates and runs. `ai.list`, `ai.run` and the
+ * engine's planner (`engineSetup.ts`) all pick claude with this, so they cannot use different copies.
  */
-async function newestExecutable(deps: CatalogDeps, paths: readonly string[]): Promise<{ path: string; version: string } | null> {
+export async function newestExecutable(deps: {
+  readonly isSafe: (path: string) => Promise<boolean>;
+  readonly probe: CatalogDeps['probe'];
+}, paths: readonly string[]): Promise<{ path: string; version: string } | null> {
   let best = null as { path: string; version: string } | null;
   for (const path of paths) {
-    if (!isSafeExecutable(await deps.stat(path))) continue;
+    if (!await deps.isSafe(path)) continue;
     const version = await deps.probe(path, ['--version'], CATALOG_PROBE_TIMEOUT_MS).then(parseVersion, () => null);
     if (version === null) continue;
     if (best === null || newerThan(version, best.version)) best = { path, version };
@@ -427,7 +431,7 @@ export async function detectAiCatalog(deps: CatalogDeps = nodeCatalogDeps(), ver
   if (deps.platform === 'win32') return { clis: [], local: [], needsCheck: [], runnable };
   const candidates = candidatePaths(deps.home);
   const clis = await Promise.all(DESKTOP_AI_CLIS.filter(id => TOOLS_OFF_PROVEN.has(id)).map(async (id) => {
-    const found = id === 'claude' ? await newestExecutable(deps, candidates[id]) : await firstWithVersion(deps, candidates[id]);
+    const found = id === 'claude' ? await newestExecutable({ isSafe: async path => isSafeExecutable(await deps.stat(path)), probe: deps.probe }, candidates[id]) : await firstWithVersion(deps, candidates[id]);
     if (found === null) return null;
     const { path, version } = found;
     // codex: the empty-home probe only. The own-home probe uses the person's sign-in, so it waits for a consented run.

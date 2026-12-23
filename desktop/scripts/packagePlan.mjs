@@ -86,8 +86,9 @@ export function packagePlan(options) {
       cwd: out,
       env: {},
       expectJson: true,
-      // Checks that must be present and true, not merely absent: the bundled engine's own smoke.
-      requireChecks: ['section:engine:bundled-engine-smoke'],
+      // Checks that must be present and true, not merely absent: the bundled engine's own smoke, a Look run on a linked
+      // folder and the engine panel (desktop/src/smokeRealUse.ts).
+      requireChecks: ['section:engine:bundled-engine-smoke', 'linked-folder-look', 'engine-panel-opens'],
     },
     // The same smoke, started the way a person starts the app: through LaunchServices, with a GUI
     // environment and no shell PATH. `open` runs it detached from this process, so its one JSON
