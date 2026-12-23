@@ -288,7 +288,8 @@ describe('Keep after taking one change out of a draft', () => {
       await ask.send(command);
       const active = (ask.view().currentDraft?.graph.operations ?? []).filter(op => !askOperationChangesNothing(op));
       const activeKinds = active.map(op => op.kind);
-      const skipped = ask.view().reply?.kind === 'draft' ? (ask.view().reply.skipped ?? []) : [];
+      const reply = ask.view().reply;
+      const skipped = reply?.kind === 'draft' ? (reply.skipped ?? []) : [];
       // Never quote fabricated words the person did not write.
       for (const item of skipped) expect(item).not.toMatch(/^undo /u);
       expect(activeKinds).not.toContain('temperature');
@@ -328,7 +329,8 @@ describe('Keep after taking one change out of a draft', () => {
       // Kept brightness was not doubled or added as a second brightness-contrast operation.
       expect(active.map(op => op.kind)).not.toContain('brightness-contrast');
       if (keptExposure) expect(active.find(op => op.kind === 'exposure')).toEqual(keptExposure);
-      const skipped = ask.view().reply?.kind === 'draft' ? (ask.view().reply.skipped ?? []) : [];
+      const reply = ask.view().reply;
+      const skipped = reply?.kind === 'draft' ? (reply.skipped ?? []) : [];
       for (const item of skipped) expect(item).not.toMatch(/^undo /u);
     });
   });
