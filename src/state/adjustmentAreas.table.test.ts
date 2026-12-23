@@ -12,18 +12,23 @@ import { createLookPresetPreview, documentForLookPresetPreview } from '@/lib/she
 import { repeatLastFilter, subscribeLastAppliedFilter } from '@/lib/shell/repeatLastFilter';
 import { planPointTextSourceV1 } from '@/lib/text/pointTextSourcePlan';
 import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
-import { addAdjustments, adjustmentAreaSelection, layerUnitMap } from '@/model/AdjustmentArea';
+import { addAdjustments, adjustmentAreaSelection, composeHomography, layerUnitMap } from '@/model/AdjustmentArea';
 import { resolveAdjustmentArea } from '@/model/adjustmentAreaRecords';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { HistogramData } from '@/model/Histogram';
 import { createDocument, type Document } from '@/model/Document';
+import { applyHomography, invertHomography } from '@/lib/homography';
+import { agentLayerTransformAfterDocumentV1 } from '@/lib/automation/agent/layer/agentLayerTransform';
+import { arrangeLayers, type LayerArrangeKind } from '@/lib/layer/layerArrange';
+import { projectLayerUngroup } from '@/lib/layer/layerUngroup';
+import { documentForCropRotation } from '@/tools/cropGeometry';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type Layer, type TextContent } from '@/model/Layer';
 import { createLutAsset } from '@/model/LutAsset';
 import { createSelectionFromMask, rasterizeRectangle } from '@/model/Selection';
 import type { CreativeAssignmentCompilerPortV1, CreativeAssignmentNativeIdsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createCreativePartnerSelectionNeutralCompilerV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
-import { areasInSubjectFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
+import { applyStraightenPreviewTransformV1, areasInSubjectFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
 import { keptLooksAfterV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
 import { moveTargetOffsets, updateMovedLayerOffsets } from '@/ui/canvas/hooks/gestureGeometry';
 import { duplicateEffectNode } from './effectStateHelpers';
@@ -264,6 +269,117 @@ describe('an adjustment layer transformed together with its photo', () => {
     expect(shown(move('group'))).toEqual({ photo: landed, look: landed, group: landed });
     expect(shown(move('photo', ['photo', 'look']))).toEqual({ photo: landed, look: landed, group: AREA });
     expect(shown(move('look'))).toEqual({ photo: AREA, look: AREA, group: AREA });
+  });
+});
+
+/** Every action that places a photo by itself. Its own area goes with its pixels; the other layers were not part of it. */
+const PLACE_ONE: Record<string, () => void> = {
+  'typed X': () => store().setLayerPosition('photo', 'x', 5),
+  'typed Y': () => store().setLayerPosition('photo', 'y', 4),
+  'typed W and H': () => store().setLayerSize('photo', { w: 5, h: 4 }),
+  'typed angle': () => store().setLayerRotation('photo', Math.PI),
+  'a typed corner': () => store().setLayerCorner('photo', 0, { x: 3, y: 1 }),
+  'the Turn menu': () => store().rotateLayerByDegrees('photo', 180),
+  'the Align menu': () => store().alignLayer('photo', 'right'),
+  'the Align panel': () => store().alignLayerSelection({ expectedDocument: store().document!, memberIds: ['photo'], kind: 'right', target: 'canvas' }),
+  'Snap to a corner': () => store().snapLayerToAnchor('photo', 'bottom-right'),
+  Center: () => store().centerLayer('photo'),
+  Fit: () => store().fitLayerToBounds('photo'),
+  Fill: () => store().fillLayerToBounds('photo'),
+  'Reset transform': () => store().resetLayerTransform('photo'),
+  'a script or recorded move': () => store().setLayerOffset('photo', { x: 5, y: 3 }),
+  ...Object.fromEntries(([['set-position', { x: 5, y: 3 }], ['rotate', { milliDegrees: 180_000 }], ['align', { edge: 'right', target: 'canvas' }],
+    ['anchor', { anchor: 'bottom-right', target: 'canvas' }], ['center', { target: 'canvas' }], ['fit', { target: 'canvas' }], ['fill', { target: 'canvas' }]] as const)
+    .map(([operation, rest]) => [`an agent's ${operation}`, () => {
+      const before = store().document!;
+      const after = agentLayerTransformAfterDocumentV1(before, { layerId: 'photo', operation, transform: { layer: 'handle', operation, ...rest } } as never)!;
+      store().commitDocumentChange('Agent', before, after);
+    }])),
+};
+
+/** The photo's place on the canvas, as the map its pixels are drawn through. */
+const placeOf = (document: Document) => layerUnitMap(document.layers.find(({ id }) => id === 'photo')!, document.width, document.height);
+
+describe('every action that places one photo', () => {
+  it.each(Object.entries(PLACE_ONE))('%s: its area stays on its pixels, and the others stay where they are', (_name, run) => {
+    const before = picture();
+    store().setDocument(before);
+    run();
+    const after = store().document!;
+    expect(placeOf(after)).not.toEqual(placeOf(before));
+    // The area is held in the photo's own pixels, which these actions do not rewrite.
+    expect(after.layers[0]!.effects[0]!.area).toEqual(before.layers[0]!.effects[0]!.area);
+    expect(shown(after)).toMatchObject({ look: AREA, group: AREA });
+  });
+});
+
+const ARRANGE: Record<string, [LayerArrangeKind, Box]> = {
+  'Align right': ['right', { x: 7, y: 1, w: 4, h: 2 }], 'Align center': ['horizontal-center', { x: 4, y: 1, w: 4, h: 2 }],
+  'Align left': ['left', { x: 1, y: 1, w: 4, h: 2 }], 'Align bottom': ['bottom', { x: 3, y: 5, w: 4, h: 2 }], 'Align middle': ['vertical-center', { x: 3, y: 3, w: 4, h: 2 }],
+};
+
+describe('Align and Distribute', () => {
+  const grouped = (document: Document): Document => ({ ...document, layers: document.layers.map((layer) => ({ ...layer, parentId: layer.id === 'group' ? null : 'group' })) });
+
+  it.each(Object.entries(ARRANGE))('%s takes every area along with the photo', (_name, [kind, expected]) => {
+    expect(shown(arrangeLayers(grouped(picture()), ['group'], kind, 'canvas'))).toEqual({ photo: expected, look: expected, group: expected });
+    expect(shown(arrangeLayers(picture(), ['photo', 'look'], kind, 'canvas'))).toEqual({ photo: expected, look: expected, group: AREA });
+    expect(shown(arrangeLayers(picture(), ['photo'], kind, 'canvas'))).toEqual({ photo: expected, look: AREA, group: AREA });
+  });
+
+  it('Distribute moves each area of a layer beside the photos with the photo it lies on', () => {
+    const tile = (id: string, x: number) => createRasterLayer({ id, name: id, width: 4, height: 4, offset: { x, y: 0 } });
+    let document: Document = createDocument({ id: 'doc', name: 'Doc', width: 24, height: 4, activeLayerId: 'a',
+      layers: [tile('a', 0), tile('b', 5), tile('c', 10), createAdjustmentLayer({ id: 'look', name: 'Look', width: 24, height: 4, effects: [] })] });
+    for (const x of [1, 6, 11]) {
+      const added = addAdjustments({ ...document, selection: rasterizeRectangle({ x, y: 1, w: 2, h: 2 }, { width: 24, height: 4, antialias: false }) }, 'look', [createNewAdjustmentNode('exposure')]);
+      if (!added.ok) throw new Error(added.message);
+      document = added.document;
+    }
+    const after = arrangeLayers(document, ['a', 'look', 'c', 'b'], 'distribute-horizontal', 'canvas');
+    expect(after.layers.slice(0, 3).map(({ offset }) => offset.x)).toEqual([0, 10, 20]);
+    const look = after.layers[3]!;
+    expect(look.effects.map((node) => adjustmentAreaSelection(after, look, node)?.bounds)).toEqual([1, 11, 21].map((x) => ({ x, y: 1, w: 2, h: 2 })));
+  });
+});
+
+describe('straightening', () => {
+  const angle = 0.3;
+  const maps = (document: Document) => document.layers.map((layer) => [layer.id, composeHomography(layer.effects[0]!.area!.map, invertHomography(layerUnitMap(layer, document.width, document.height))!)] as const);
+  /** The same map up to its scale, the canvas having moved by `shift` and grown by `zoom`. */
+  const landsAs = (preview: Document, kept: Document, shift: { x: number; y: number }, zoom = 1) => {
+    const expected = new Map(maps(kept));
+    for (const [id, map] of maps(preview)) for (const point of [{ x: 2, y: 2 }, { x: 11, y: 5 }]) {
+      const a = applyHomography(map, point)!, b = applyHomography(expected.get(id)!, { x: (point.x - shift.x) / zoom, y: (point.y - shift.y) / zoom })!;
+      expect([a.x, a.y]).toEqual([expect.closeTo(b.x, 6), expect.closeTo(b.y, 6)]);
+    }
+  };
+
+  it('previews every area where the kept crop puts it', () => {
+    const before = picture();
+    const crop = { x: 2, y: 2, width: 12, height: 8 };
+    landsAs(documentForCropRotation(before, angle), planned({ kind: 'crop', ...crop, angle })(before), crop);
+  });
+
+  it('an Ask draft shows every area where its zoomed photo is', () => {
+    const preview = applyStraightenPreviewTransformV1(picture(), { angleMillidegrees: 10_000 } as never, false);
+    const [photo, ...others] = maps(preview);
+    for (const [, map] of others) for (const point of [{ x: 4, y: 2 }, { x: 11, y: 7 }]) {
+      const a = applyHomography(map, point)!, b = applyHomography(photo![1], point)!;
+      expect([a.x, a.y]).toEqual([expect.closeTo(b.x, 6), expect.closeTo(b.y, 6)]);
+    }
+  });
+});
+
+describe('changing the order of layers', () => {
+  it.each<[string, (document: Document) => Document]>([
+    ['reorder', (document) => ({ ...document, layers: [...document.layers].reverse() })],
+    ['ungroup', (document) => projectLayerUngroup(document, 'group')],
+  ])('%s leaves every area where it is', (_name, run) => {
+    const before = pictureSet(true);
+    const after = shown(run(before));
+    for (const box of Object.values(after)) expect(box).toEqual(AREA);
+    expect(after).toMatchObject({ photo: AREA, look: AREA });
   });
 });
 

@@ -27,6 +27,7 @@ import { srgbToLinear } from '@/lib/color/color';
 import { addSubjectContactShadow, buildRebuiltShadowField, encodeLinearFrameFast, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createId, type Layer } from '@/model/Layer';
+import { layerWithMappedAreas } from '@/lib/layer/layerSetTransform';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
 import { mapLayerMaskOffset } from '@/lib/document/documentReorientation';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
@@ -230,9 +231,11 @@ export function applyStraightenPreviewTransformV1(
   if (!(fitted.w > 0) || !(fitted.h > 0)) return rotated;
   const zoomFactor = Math.max(document.width / fitted.w, document.height / fitted.h);
   const center = { x: document.width / 2, y: document.height / 2 };
+  const zoom = { a: zoomFactor, b: 0, c: 0, d: zoomFactor, e: center.x * (1 - zoomFactor), f: center.y * (1 - zoomFactor) };
   return {
     ...rotated,
-    layers: rotated.layers.map(rotatedLayer => {
+    layers: rotated.layers.map(source => {
+      const rotatedLayer = layerWithMappedAreas(source, zoom, document);
       if (rotatedLayer.type !== 'raster' && !rotatedLayer.hasMask) return rotatedLayer;
       const layer = mapLayerMaskOffset(rotatedLayer, offset => ({ x: offset.x * zoomFactor, y: offset.y * zoomFactor }));
       if (layer.quad) {

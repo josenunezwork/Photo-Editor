@@ -135,7 +135,7 @@ import type {
 import { createDocument, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
-import { missingAreaMessage } from '@/model/AdjustmentArea';
+import { showMissingAreaNotice } from './missingAreaNotice';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
@@ -953,8 +953,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (runtimeOptions.announce !== false) noteOpened('Opened ' + file.name);
           if (project.document.bitDepth === 16 && !compositor.caps.colorBufferFloat) showToast(DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit, 'info');
           else if (unusableDepthLayers > 0) showToast(DOCUMENT_DEPTH_COPY.depthUnusable(unusableDepthLayers), 'info');
-          const missingAreas = missingAreaMessage(opened);
-          if (missingAreas) showToast(missingAreas, 'error');
+          showMissingAreaNotice(opened, opened.id, showToast);
         });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
@@ -4834,8 +4833,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
         setLoadedDocument(runtimeDocument, { dirty: false, savedProjectName: null, transitionToken });
         compositor.invalidate();
-        const missingAreas = missingAreaMessage(runtimeDocument);
-        if (missingAreas) showToast(missingAreas, 'error');
+        showMissingAreaNotice(runtimeDocument, runtimeDocument.id, showToast);
       } catch (error) {
         failureReason = fileOpenFailure(error, failureReason);
         for (const resourceId of createdResourceIds) {

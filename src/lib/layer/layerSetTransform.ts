@@ -295,6 +295,15 @@ export function mappedAreaEffects(layer: Layer, map: LayerSetMap, { width, heigh
   return back ? rebaseAdjustmentAreas(layer.effects, before, composeHomography(back, before)) : layer.effects;
 }
 
+/**
+ * A group or adjustment layer that goes along with a picture. Every action that moves such a layer with its picture asks
+ * here; a pixel layer comes back as it is, because its adjustments already move with its pixels.
+ */
+export function layerWithMappedAreas(layer: Layer, map: LayerSetMap, canvas: LayerSetTarget['canvas']): Layer {
+  if (layer.type === 'raster' || !layer.effects.some((node) => node.area)) return layer;
+  return { ...layer, effects: mappedAreaEffects(layer, map, canvas) };
+}
+
 /** Every changed layer by id, or null when one of them could not be drawn, so the set never moves in part. */
 export function mappedLayerSet(target: LayerSetTarget, map: LayerSetMap): ReadonlyMap<string, Layer> | null {
   const next = new Map<string, Layer>();

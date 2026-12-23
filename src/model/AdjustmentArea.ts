@@ -108,6 +108,15 @@ export function layerUnitMap(layer: Layer, documentWidth: number, documentHeight
   ];
 }
 
+/** The middle of a node's area on the canvas; null when it has none or its coverage is lost. */
+export function adjustmentAreaCenter(document: Pick<Document, 'width' | 'height'>, layer: Layer, node: AdjustmentNode): { x: number; y: number } | null {
+  const record = node.area ? resolveAdjustmentArea(node.area) : null;
+  const unitFromRecord = record ? invertHomography(node.area!.map) : null;
+  if (!record || !unitFromRecord) return null;
+  const { x, y, w, h } = record.bounds;
+  return applyHomography(composeHomography(layerUnitMap(layer, document.width, document.height), unitFromRecord), { x: x + w / 2, y: y + h / 2 });
+}
+
 /** Rewrites areas when pixels moved inside the layer. `oldFromNew` takes a new unit position to where it came from. */
 export function remapAdjustmentAreas(effects: AdjustmentNode[], oldFromNew: Homography): AdjustmentNode[] {
   return effects.some((node) => node.area)

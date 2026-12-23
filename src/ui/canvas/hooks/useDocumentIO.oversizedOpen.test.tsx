@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,6 +18,8 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import { useOversizedFileStore } from '@/ui/dialogs/oversizedFileStore';
+import type { EditorNotification, ShowNotification } from '@/lib/platform/notifications';
+import { useNoticesOnScreen } from '@/test/noticesOnScreen';
 
 import { openOversizedCopy, type OversizedOpenPorts } from './oversizedOpen';
 import { useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
@@ -69,7 +71,7 @@ function engine() {
 }
 
 function lifecycle(compositor: Compositor) {
-  const showToast = vi.fn();
+  const showToast = vi.fn<ShowNotification>();
   const handles = new Map<string, FileSystemFileHandle>();
   const ports = {
     document: null,
@@ -92,7 +94,14 @@ function lifecycle(compositor: Compositor) {
     setCloseDocumentRequest: vi.fn(), showToast, sourceDocumentDraftIsActive: () => false, sourceDocumentEditIsActive: () => false,
     strokeRef: { current: null }, tabOperationBusyRef: { current: false }, tabTransitionRef: { current: false },
   } as unknown as DocumentLifecyclePorts;
-  return { showToast, handles, ...renderHook(() => useDocumentLifecycle(ports)) };
+  let cards: EditorNotification[] = [];
+  const mounted = renderHook(() => {
+    const notices = useNoticesOnScreen();
+    ({ cards } = notices);
+    showToast.mockImplementation(notices.showToast);
+    return useDocumentLifecycle(ports);
+  });
+  return { showToast, handles, cards: () => cards, ...mounted };
 }
 
 const review = () => useOversizedFileStore.getState().review;
@@ -149,12 +158,12 @@ describe('opening a project file over the size limit', () => {
     const files = unzipSync(await createGimpshopArchive({ document: { ...added.document, selection: null }, viewport: { zoom: 1, panX: 0, panY: 0 },
       readLayerPixels: () => noise(SIDE, SIDE), readMaskPixels: () => null }));
     for (const name of Object.keys(files)) if (name.startsWith('areas/')) files[name] = files[name]!.slice(1);
-    const { result, showToast } = lifecycle(engine().compositor);
+    const { result, cards } = lifecycle(engine().compositor);
     const opening = result.current.openProjectInDocumentTab(new NodeFile([zipSync(files) as Uint8Array<ArrayBuffer>], 'poster.gimpshop') as unknown as File);
     await answer(true);
-    await opening;
+    await act(async () => { await opening; });
     expect(useEditorStore.getState().document!.layers[0]!.effects[0]).toMatchObject({ enabled: false, disabledReason: 'missing-area' });
-    expect(showToast.mock.calls.filter(([, tone]) => tone === 'error')).toHaveLength(1);
+    expect(cards().filter(({ tone }) => tone === 'error')).toHaveLength(1);
   });
 
   it('changes nothing when the person cancels', async () => {

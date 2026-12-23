@@ -12,7 +12,7 @@
  */
 import { layerClearlyVisibleAt, layerContentBounds, layerContentCorners, paintContainsDocumentPoint, shapeContainsDocumentPoint, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { translateLayerQuad } from '@/lib/layer/layerQuad';
-import { mappedAreaEffects, translationMap } from '@/lib/layer/layerSetTransform';
+import { layerWithMappedAreas, translationMap } from '@/lib/layer/layerSetTransform';
 import { layerSnapLines, type SnapLine } from '@/lib/layer/layerSnapLines';
 import {
   documentToSourcePoint,
@@ -295,8 +295,7 @@ export function updateMovedLayerOffsets(
   const carriesPicture = document.layers.some((layer) => layer.type === 'raster' && offsets[layer.id]);
   const layers = document.layers.map((source) => {
     const offset = offsets[source.id];
-    const effects = offset && carriesPicture && source.type !== 'raster' ? mappedAreaEffects(source, translationMap(dx, dy), document) : source.effects;
-    const layer = effects === source.effects ? source : { ...source, effects };
+    const layer = offset && carriesPicture ? layerWithMappedAreas(source, translationMap(dx, dy), document) : source;
     // A group without a mask has nothing of its own to carry: its layers move.
     // Shifting its offset would make a Pass-Through group composite isolated.
     if (!offset || (layer.type === 'group' && !layer.hasMask)) {

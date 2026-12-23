@@ -8,7 +8,6 @@ import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textu
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { planOversizedDocument, type OversizedBudget, type OversizedDocumentPlan, type OversizedKind, type OversizedPicture } from '@/lib/project/oversizedDocument';
 import { decodeReducedPng } from '@/lib/project/oversizedPng';
-import { missingAreaMessage } from '@/model/AdjustmentArea';
 import { remapImportedDocumentIds, type Document } from '@/model/Document';
 import type { SavedViewport } from '@/model/EditorValueTypes';
 import type { Layer } from '@/model/Layer';
@@ -19,6 +18,7 @@ import { OVERSIZED_FILE_COPY, oversizedFileReview, type SizeRefusal } from '@/ui
 import { askToOpenOversizedCopy, showOversizedCopyDetails } from '@/ui/dialogs/oversizedFileStore';
 
 import { FileOpenRefusal } from './fileOpenRefusal';
+import { showMissingAreaNotice } from './missingAreaNotice';
 
 export interface OversizedOpenPorts {
   readonly compositorRef: MutableRefObject<Compositor | null>;
@@ -57,16 +57,16 @@ export async function openOversizedCopy(
   const review = oversizedFileReview(plan, refusal);
   if (!await askToOpenOversizedCopy(review)) return false;
 
-  let missingAreas: string | null = null;
+  let copy = null as Document | null;
   const opened = await ports.runAsNewDocumentTab(plan.document.name, async (transitionToken) => {
-    missingAreas = await loadCopy(file.name, plan, ports, transitionToken);
+    copy = await loadCopy(file.name, plan, ports, transitionToken);
   }, { origin: { kind: 'opened-file', name: file.name }, allowSessionByteCeiling: true });
   if (opened) {
     ports.showToast(OVERSIZED_FILE_COPY.opened(plan), 'info', {
       label: OVERSIZED_FILE_COPY.showDetails,
       run: () => { showOversizedCopyDetails(review); },
     });
-    if (missingAreas) ports.showToast(missingAreas, 'error');
+    if (copy) showMissingAreaNotice(copy, copy.id, ports.showToast);
   }
   return opened;
 }
@@ -87,9 +87,9 @@ async function planFor(file: File, kind: OversizedKind, budget?: OversizedBudget
 
 /**
  * Reads, decodes and uploads one picture at a time: at the sizes this file has, two together may not fit in memory.
- * Answers what to say about adjustments that opened switched off.
+ * Answers the document it put on the canvas.
  */
-async function loadCopy(fileName: string, plan: OversizedDocumentPlan, ports: OversizedOpenPorts, transitionToken: DocumentTransitionToken): Promise<string | null> {
+async function loadCopy(fileName: string, plan: OversizedDocumentPlan, ports: OversizedOpenPorts, transitionToken: DocumentTransitionToken): Promise<Document> {
   const compositor = ports.compositorRef.current;
   if (!compositor) throw new Error('The canvas is not ready.');
   const { document, sourceLayerIdByRuntimeId } = remapImportedDocumentIds(plan.document);
@@ -119,7 +119,7 @@ async function loadCopy(fileName: string, plan: OversizedDocumentPlan, ports: Ov
       initialSavedSelections: plan.savedSelections,
     });
     if (plan.viewport) ports.setViewport(plan.viewport);
-    return missingAreaMessage(copy);
+    return copy;
   } catch (error) {
     for (const id of created) compositor.disposeLayerResource(id);
     throw error;
