@@ -147,7 +147,12 @@ export function retryMethodHold(row: MethodRunRow, hasMattes: boolean) {
   return row.status === 'needs-check' && (row.outputs.length === 1
     || row.failures.some(failure => failure.startsWith('capability-') || failure.startsWith(METHOD_WORKER_LOST)
       || failure.split('; ').some(reason => RETRYABLE_METHOD_FAILURES.has(reason)))
-    || (hasMattes && row.outputs.length === 0 && row.execution !== undefined));
+    || (hasMattes && row.execution !== undefined && (row.outputs.length === 0 || heldBeforeChecks(row.execution))));
+}
+/** Held for its cutout or its logo before any check was measured, with or without a picture: another matte can change it. */
+function heldBeforeChecks(execution: unknown) {
+  const { checks } = execution as { readonly checks?: readonly { readonly status: string }[] };
+  return !!checks?.every(check => check.status === 'unavailable');
 }
 
 export const METHOD_REPORT_NAMES = ['exceptions.json', 'needs-check.html', 'receipt.json'] as const;

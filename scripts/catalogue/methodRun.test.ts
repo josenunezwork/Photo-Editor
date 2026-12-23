@@ -26,7 +26,7 @@ import { executeMethodWork, methodWorkerCount, methodWorkerMemoryEstimate } from
 import * as methodRecurringCaptions from './methodRecurringCaptions';
 import { continueMethodRun } from './methodContinue';
 import { LOOK_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
-import { assertMethodDestination, openCompletedMethodRun, runMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
+import { assertMethodDestination, openCompletedMethodRun, retryMethodHold, runMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_MARGIN_REVIEW_TITLE, methodExceptionReport } from './report';
 import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
@@ -1300,3 +1300,10 @@ it('makes photos again when what they depend on outside their own file changed: 
     await expect(readdir(strict.out)).rejects.toThrow('ENOENT');
   } finally { restore(); }
 }, 120_000);
+
+it('tries a held photo again with new mattes only when no check was measured, whether or not it kept its picture', () => {
+  const output = { path: 'needs-check/0001-a-result.png', sha256: 'a'.repeat(64), verified: true as const };
+  const held = (status: string, pictures: number) => retryMethodHold({ source: 'a.png', sourceSha256: null, originalUnchanged: true, status: 'needs-check',
+    failures: ['detached-ink-islands'], outputs: Array.from({ length: pictures }, () => output), execution: { checks: [{ status }, { status }] } }, true);
+  expect([held('unavailable', 0), held('unavailable', 2), held('fail', 2)]).toEqual([true, true, false]);
+});

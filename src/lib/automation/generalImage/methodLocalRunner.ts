@@ -1217,6 +1217,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
   let receipt: LocalMethodReceipt = { methodDigest: null, invocationDigest: null, catalogDigest: null, pixelDigest: null, source: sourceWitness, failures: [], checks: [] };
   let requestedChecks: readonly GeneralImageMethodRecipeCheck[] = [];
   let draft: LocalMethodCandidate | undefined;
+  /** A hold found on the finished raster. It is refused only once the draft is built, so the held photo keeps its picture. */
+  let rasterHold: string | null = null;
   const refuse = (...failures: string[]): LocalMethodResult => ({ status: 'needs-check', ...(draft ? { draft } : {}), receipt: { ...receipt, failures,
     checks: receipt.checks.length ? receipt.checks : requestedChecks.map(check => ({ metric: check.metric, required: check.required, value: null, status: 'unavailable', reason: failures.join('; ') })) } });
   const appliedCapabilities: LocalMethodAppliedCapability[] = [];
@@ -1875,14 +1877,14 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (rasterPlan.removedMarkCorner) {
       const cornerResidual = measureLocalMethodCornerResidual(raster, background, rasterPlan.removedMarkCorner);
       receipt = { ...receipt, logoRemoval: { cornerResidual } };
-      if (cornerResidual > 0.015) return refuse('logo-residual');
+      if (cornerResidual > 0.015) rasterHold = 'logo-residual';
     }
-    const inspection = programResult?.inspection ?? (deferred ? null : inspectLocalMethodRaster(raster, rasterPlan, preflight, cleanSource, sweep));
-    if (inspection?.failure) return refuse(inspection.failure);
+    const inspection = programResult?.inspection ?? (deferred || rasterHold ? null : inspectLocalMethodRaster(raster, rasterPlan, preflight, cleanSource, sweep));
+    rasterHold ??= inspection?.failure ?? null;
 
     const values = inspection?.values ?? new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
     // Leftover backdrop is measured on the pixels Keep will use, whatever the reduced draft shows: thin leftovers blend away in it.
-    const leftover = deferred ? measureBackdropAtEdge({ ...cleanSource, subjectAlpha: mask, background, sweep, toneLuts, refractiveTrimap, ...LOCAL_METHOD_PIXEL_OPTIONS }) : 0;
+    const leftover = deferred && !rasterHold ? measureBackdropAtEdge({ ...cleanSource, subjectAlpha: mask, background, sweep, toneLuts, refractiveTrimap, ...LOCAL_METHOD_PIXEL_OPTIONS }) : 0;
     if (leftover) values.set('background-residual', leftover);
     let newlyClipped = 0, subjectChannels = 0;
     if (artifact.checks.some(check => check.metric === 'tone-clipping')) {
@@ -1902,7 +1904,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       && chosen.scale * preservedBounds.y + chosen.translateY >= -1e-5
       && chosen.scale * (preservedBounds.y + preservedBounds.height) + chosen.translateY <= target.height + 1e-5;
     values.set('source-preservation', admittedFitsFrame && chosen.placedBox.left >= 0 && chosen.placedBox.top >= 0 && chosen.placedBox.right <= target.width && chosen.placedBox.bottom <= target.height && await sha256Bytes(source.rgba) === pixelDigest ? 0 : 1);
-    const checks = artifact.checks.map(check => readLocalMethodCheck(check, values, numeric, refractiveTrimap, !!deferred));
+    // Left empty for a raster hold, so `refuse` reports every check as not measured, for that reason.
+    const checks = rasterHold ? [] : artifact.checks.map(check => readLocalMethodCheck(check, values, numeric, refractiveTrimap, !!deferred));
     if (!deferred && !programResult) compositeLocalContactShadow(raster, background);
     const previewRgba = programResult?.preview ?? (deferred ? raster.rgba : logo ? compositeLogoOverPreview(raster.rgba, raster.width, logo) : raster.rgba);
     const replacementLogoVisibility = deferred ? rendered?.replacementLogoVisibility : newReplacement && logo
@@ -1961,6 +1964,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
         ...(logo && logoDigest ? { logo: { width: logo.width, height: logo.height, box: logo.box, rgbaDigest: logoDigest } } : {}),
       }))),
     };
+    if (rasterHold) return refuse(rasterHold);
     if (performance.now() - start > artifact.limits.milliseconds) return refuse('execution-time-limit');
     const failures = localMethodRasterFailures(checks, refractiveTrimap, inspection);
     if (failures.length) return refuse(...failures);
@@ -1968,7 +1972,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
   } catch (error) {
     reportUnexpected(error);
     draft = undefined;
-    return refuse(INTERNAL_METHOD_ERROR);
+    return refuse(rasterHold ?? INTERNAL_METHOD_ERROR);
   } finally {
     for (const session of ownedCapabilitySessions) {
       try {
