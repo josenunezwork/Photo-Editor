@@ -992,25 +992,21 @@ it('lets the opened What leaves this device text span the card, with More option
 });
 
 it('says the whole photo needs a separate click only when the app stops and asks for it', () => {
-  const card = (maxCostMicrosPerCall: number, provider: 'openai' | 'gemini') => {
+  const card = (maxCostMicrosPerCall: number, provider: 'openai' | 'gemini', engineArea = false) => {
     const base = readyWorker();
     const { container, unmount } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={{ ...base, imageService: { ...base.imageService!, provider, maxCostMicrosPerCall } }}
-      photoUrl={null} maxModelCostMicros={1_500_000} allowImageServices maxImageCostMicros={2_000_000} hasMarkedArea
+      photoUrl={null} maxModelCostMicros={1_500_000} allowImageServices maxImageCostMicros={2_000_000} hasMarkedArea engineArea={engineArea}
       sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
     const text = container.querySelector('[data-general-image-send-service-recipient]')!.textContent!;
     unmount();
     return text;
   };
-  for (const cap of [500_000, 200_001]) expect(card(cap, 'openai')).toMatch(/^Crops around the marked area.*The whole photo needs a separate click\.$/u);
-  // At $0.20 or less some call of the run (a second one, for a ticked reference) can take the whole photo with no question.
-  for (const cap of [200_000, 180_000, 150_001, 150_000, 100_000]) {
-    expect(card(cap, 'openai')).toMatch(/^Your whole photo or crops of it/u);
-    expect(card(cap, 'openai')).not.toMatch(/separate click/u);
-  }
-  // A Gemini service held below its whole-photo minimum never sends one, asked or not.
-  expect(card(1_500_000, 'gemini')).toMatch(/The whole photo needs a separate click\.$/u);
-  expect(card(150_000, 'gemini')).toMatch(/^Crops around the marked area/u);
-  expect(card(150_000, 'gemini')).not.toMatch(/whole photo/iu);
+  // The engine asks because of what would leave, so the per-image limit does not change the sentence.
+  for (const cap of [500_000, 200_001, 200_000, 180_000, 150_001, 150_000, 100_000]) expect(card(cap, 'openai')).toMatch(/^Crops around the marked area.*The whole photo needs a separate click\.$/u);
+  for (const cap of [1_500_000, 150_000]) expect(card(cap, 'gemini')).toMatch(/The whole photo needs a separate click\.$/u);
+  // An area the engine found: the click is promised only where main asks for every whole photo.
+  expect(card(500_000, 'openai', true)).toMatch(/The whole photo needs a separate click\.$/u);
+  for (const [cap, provider] of [[150_000, 'openai'], [150_000, 'gemini']] as const) expect(card(cap, provider, true)).not.toMatch(/separate click/iu);
 });
 
 it('names saved Looks and earlier edits with the Send button they go with, and in What leaves this device', () => {

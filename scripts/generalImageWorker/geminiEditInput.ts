@@ -1,4 +1,5 @@
 import jpeg from 'jpeg-js';
+export { geminiMaskBox } from '@/lib/automation/generalImage/paidImagePlan';
 import { detectPaidPatchKind, type PaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { geminiRegionalMaskTarget, type MaskBox } from '@/lib/automation/generalImage/geminiMaskGate';
 import type { GeminiThinkingLevel } from './imagePrices';
@@ -142,19 +143,6 @@ export function geminiRegionalCoreBox(core: Uint8Array, width: number, height: n
   const rgba = new Uint8Array(core.length * 4);
   for (let i = 0; i < core.length; i += 1) if (core[i]) rgba[i * 4 + 3] = 255;
   return geminiRegionalMaskTarget(rgba, width, height, 3).box;
-}
-
-/** Bounding box of the mask (non-zero `channel`) in carrier pixels, or null for an empty mask. */
-export function geminiMaskBox(mask: Uint8Array, width: number, height: number, channel: 0 | 3 = 3): Readonly<{ x: number; y: number; width: number; height: number }> | null {
-  let minX = width, minY = height, maxX = -1, maxY = -1;
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    if (mask[(y * width + x) * 4 + channel] === 0) continue;
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (y < minY) minY = y;
-    if (y > maxY) maxY = y;
-  }
-  return maxX < 0 ? null : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
 }
 
 const MASK_TARGET_RE = /Inside the white (?:patch )?mask of Image 2, /u;

@@ -18,6 +18,8 @@ import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneral
 import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
 import { requestsRemovalRepair } from './generalImageProgramDrafts';
+import { carryPhotoShare } from '@/lib/automation/generalImage/capturedPhotoShare';
+import { carriedMark, startedForMarkedArea } from './wholePhotoStop';
 
 /** Closed cause of the latest failed follow-up pass (host state only, never model text). */
 export type GeneralImageFollowupFailureCause = import('@/lib/automation/generalImage/types').GeneralImageImageRouteBlocker
@@ -414,7 +416,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         const nextAssets = keepArea && candidateMask ? [...baseAssets, candidateMask] : baseAssets;
         const nextAreaEdit = capture.areaEdit ? true : original.areaEdit;
         original = {
-          ...restOriginal,
+          ...restOriginal, ...carriedMark(original, capture),
           binding: capture.binding,
           sourceKey: capture.sourceKey,
           // Omit nativeSourceSize only when an area crop keeps its canonicalRegion (which holds the photo's size);
@@ -435,7 +437,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       const baseline = original.assets.find(asset => asset.role === 'source')!;
       // The saved plan can replay against the bound original. A stretched draft cannot be used as that native source.
       const source = continuingAfterKeep || replanFrame ? baseline
-        : action.kind === 'retry' ? step?.source ?? retrySource ?? baseline : step ? { ...baseline, ...fullPixels(step) } : baseline;
+        : action.kind === 'retry' ? step?.source ?? retrySource ?? baseline : step ? carryPhotoShare(baseline, { ...baseline, ...fullPixels(step) }) : baseline;
       sharedAssignmentId = sharedAssignmentId ?? view.assignmentId;
       spentImage = sharedLedgerBacked ? view.imageCostMicros : spentImage + view.imageCostMicros;
       spentModel += view.modelCostMicros;
@@ -463,7 +465,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         : passBase.nativeSourceSize ?? (rawRegion ? { width: rawRegion.width, height: rawRegion.height } : undefined);
       const effectiveAssignmentAllowance = view.spendSnapshot?.allowanceMicros ?? original.maxImageCostMicros;
       await pass.start({
-        ...passBase,
+        ...passBase, ...(startedForMarkedArea(original) ? { startedFromMarkedArea: true as const } : {}),
         ...(passNativeSourceSize !== undefined ? { nativeSourceSize: passNativeSourceSize } : {}),
         ...(abandonedReplay ? { skipProgramMemory: true } : {}),
         ...(leftOut ? { earlierRequest: { declined: carryNotAddressed(leftOut.declined, words, []), notAddressed: carryNotAddressed(leftOut.notAddressed, words, []) } } : {}),
@@ -498,7 +500,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       if (!matchesKeptCapture(capture)) { notice = COPY.closed; return false; }
       publicationBase = capture.asset; retake(capture); changedCounts = new WeakMap();
       original = {
-        ...original,
+        ...original, ...carriedMark(original, capture),
         binding: capture.binding,
         sourceKey: capture.sourceKey,
         ...(capture.canonicalRegionKey !== undefined ? { canonicalRegionKey: capture.canonicalRegionKey } : {}),
