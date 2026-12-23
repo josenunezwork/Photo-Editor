@@ -1,15 +1,14 @@
 {
-  "base": "9bb1fa1778e51c0e1fcf8a5e7f86a650cb61a7962e82a8837653f4632d041eec",
-  "accepted": "c86f0016b6a05d15fa2c24d73fcda044443724a04f828a7389c27d759288373c",
+  "base": "c86f0016b6a05d15fa2c24d73fcda044443724a04f828a7389c27d759288373c",
+  "accepted": "d88b410b165d6b95a5a14d3b2933e564f1cbeac36439253498ddf508cedb27a6",
   "declarations": [
     {
-      "lane": "cx-mb-open-guard",
+      "lane": "cx-mb-f0-lock-narrow",
       "files": [
-        "src/lib/image/colorProfile.ts",
-        "src/lib/image/open.ts"
+        "src/lib/automation/project/jobs/database.ts"
       ],
       "kind": "equivalent",
-      "reason": "colorProfile.ts unpacks a PNG profile through inflateWithin: up to 64 KB of compressed profile makes the same fflate call as before, a larger one is unpacked in slices to the same bytes (hostileFiles.test.ts compares them), and one past 16 MiB is refused as before, only sooner. open.ts refuses images over 2^29 pixels, eight times what the Method source reader admits, so no saved Look can reach that line."
+      "reason": "Comment only: the documentation of recoverStaleRunning now names the two locks its caller must hold. No statement in the file changed."
     }
   ],
   "legacyIdentity": []

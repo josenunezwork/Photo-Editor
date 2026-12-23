@@ -1,4 +1,4 @@
-# Draft ADR: a saved Look run no longer holds the editor lock
+# ADR 2031 — Draft ADR: a saved Look run no longer holds the editor lock
 
 Date: 2026-12-22
 
