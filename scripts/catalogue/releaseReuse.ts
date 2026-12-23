@@ -39,6 +39,8 @@ export interface ReleaseWork {
   people: Record<string, ReleasePersonReading>;
   /** SHA-256 of the report of a run that left nothing to try again. */
   finished?: string;
+  /** The models the last run could give a photo a second outline with (`secondOutline.ts`); absent when it had none. */
+  secondOutlines?: string;
 }
 /** A Method row and the folder, relative to the release, its outputs are in. */
 export type ReleaseMethodRow = MethodRunRow & { readonly folder?: string };
