@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -816,7 +817,7 @@ it('points at the product on the 100% Before view only after Before loads, and n
   }
 });
 
-it('renders inside the active sheet instead of portalling into an inert canvas behind a narrow modal', () => {
+it('renders inside the active sheet instead of portalling into an inert canvas behind a narrow modal', async () => {
   const workspace = document.createElement('div');
   workspace.id = 'canvas-workspace';
   workspace.setAttribute('inert', '');
@@ -873,6 +874,7 @@ it('renders inside the active sheet instead of portalling into an inert canvas b
     );
     const keepAll = within(sheetHost).getByRole('button', { name: 'Keep 2 Selected' });
     expect(keepAll.closest('[inert]')).toBeNull();
+    await passSwapHold();
     fireEvent.click(keepAll);
     expect(onKeepAll).toHaveBeenCalledOnce();
   } finally {

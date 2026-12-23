@@ -302,6 +302,8 @@ export interface CreativePartnerCanvasSessionV1 {
   readKeptLookEffects?(): readonly import('@/model/AdjustmentNode').AdjustmentNode[] | null;
   /** Repositions the active whole-photo crop draft while keeping its dimensions and aspect ratio. */
   repositionCrop?(position: Readonly<{ x: number; y: number }>): boolean;
+  /** The graph these words would leave the open draft with, read on this device; it changes nothing. See the coordinator's port. */
+  previewLocalWords?(text: string): CreativeAssignmentGraphV1 | null;
   /** The available alternative for the current checked square draft, using source-bound product bounds. */
   peekSquareCropChoice?(): SquareCropChoiceV1 | null;
   /** See the assignment controller's `refersToKeep`, `peekRestorableKeep` and `restoreUndoneKeep`. */

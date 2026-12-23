@@ -15,21 +15,25 @@ const LEAD_IN = /^(?:(?:oops|whoops|oh|wait|no|sorry|never ?mind)[\s,.!;:]+)+/u;
 const BRING_BACK = new RegExp(`^(?:(?:(?:bring|get|put|give|take|have|want)(?: me)? )?${RESULT} back|(?:bring|get) back(?: ${RESULT})?`
   + `|(?:restore|recover|undelete|undiscard|un-discard)(?: ${RESULT})?|(?:undo|reverse|revert|cancel) (?:the |that |my )?discard(?:ing(?: ${RESULT})?)?`
   + `|(?:don't|do not|(?:i )?(?:didn't|did not) mean to) discard(?: ${RESULT})?|show(?: me)? ${RESULT} again|(?:i (?:hit|pressed|clicked) the )?wrong button)$`, 'u');
-/** "Never mind" may also mean leaving it discarded, so like keeping it only says how to bring it back. */
-const KEEP_RESULT = new RegExp(`^(?:keep ${RESULT}|never ?mind)$`, 'u');
+const KEEP_RESULT = new RegExp(`^keep ${RESULT}$`, 'u');
+/**
+ * "Never mind", "scrap that": they take back a change in an open draft, but here they may mean leaving the result
+ * discarded, so like keeping it they only say how to bring it back.
+ */
+const LEAVES_DISCARDED = /^(?:(?:scrap|forget|cancel|ditch) (?:that|it|this)|never ?mind(?: that)?)$/u;
 
 /**
  * What words typed while a discarded result still offers Undo say about that result:
  * - `undo`: bring it back;
- * - `keep`: keep it, though it was discarded, or never mind;
+ * - `keep`: keep it, though it was discarded, or leave it ("never mind", "scrap that");
  * - `undo-and-more`: bring it back and change something ("undo that but warmer");
  * - `undo-other`: undo something else by name ("undo the crop"), which only the editor's own Undo can do;
  * - null: nothing, so they may be a new request.
  */
 export type AskDiscardWords = 'undo' | 'keep' | 'undo-and-more' | 'undo-other';
 
-const keeps = (words: string) => ASK_KEEP_WORDS.test(words) || KEEP_RESULT.test(words) || isAskKeepConfirmation(words);
-const bringsBack = (words: string) => BRING_BACK.test(words) || creativeAssignmentFollowUpV1(words)?.kind === 'undo';
+const keeps = (words: string) => LEAVES_DISCARDED.test(words) || ASK_KEEP_WORDS.test(words) || KEEP_RESULT.test(words) || isAskKeepConfirmation(words);
+const bringsBack = (words: string) => !LEAVES_DISCARDED.test(words) && (BRING_BACK.test(words) || creativeAssignmentFollowUpV1(words)?.kind === 'undo');
 
 export function readAskDiscardWords(text: string): AskDiscardWords | null {
   const said = stripConversationalEdgesV1(text);

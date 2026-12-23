@@ -6,7 +6,9 @@ import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { inShownGridOrder, shownGridPhotos } from '@/ui/projects/askSetGridBridge';
 import type { AskSetResolvedScope } from './askSetTypes';
 import { bindAskSet, type AskScopeFacts, type AskSetVia } from './scope/askSetScope';
 
@@ -26,18 +28,29 @@ export interface AskSetExactPhotos {
 export interface AskSetTargets {
   readonly scope: AskSetResolvedScope;
   readonly project: LibraryProject | null;
-  /** The covered project photos in project order; empty for the open tabs. */
+  /** The covered project photos, in the grid's order where the request asks for it; empty for the open tabs. */
   readonly photos: readonly LibraryDocumentRef[];
   readonly tabs: readonly { readonly tabId: string; readonly name: string; readonly doc: Document }[];
   readonly selectedIds: ReadonlySet<string>;
   readonly hubFocusRequest: number | null;
+  /** The photos are the ones Ask's own review lists on the page, not the grid's selection. */
+  readonly reviewed: boolean;
+}
+
+/** The photos Ask's last question found, while the page still lists them: "make these brighter" then means those. */
+export function reviewedPhotoIds(project: Pick<LibraryProject, 'id' | 'createdAt'>): readonly string[] {
+  const view = useProjectTriageStore.getState().view;
+  return view?.projectId === project.id && view.createdAt === project.createdAt && view.phase === 'ready' && !view.busy
+    ? view.result?.photos.map(photo => photo.id) ?? [] : [];
 }
 
 /**
  * Which photos a set request runs on. `runPreparation` drafts exactly these and Ask's scope line names exactly these:
  * both must call this, since a second copy of the rule is how the line would come to name photos the request skips.
  */
-export function resolveAskSetTargets({ words, facts, via, remembered, override, only = null }: {
+export function resolveAskSetTargets({ words, onDevice, facts, via, remembered, override, only = null }: {
+  /** The request runs wholly on this device, so its photos are numbered as the grid shows them. Engine work keeps project order. */
+  readonly onDevice: boolean;
   readonly words: AskSetCompiledIntent['scope'];
   readonly facts: AskScopeFacts;
   readonly via: AskSetVia;
@@ -53,7 +66,9 @@ export function resolveAskSetTargets({ words, facts, via, remembered, override, 
     : null;
   const workspace = useAgentWorkspaceStore.getState();
   const hubFocusRequest = project && workspace.hubAskProjectId === project.id ? workspace.focusRequest : null;
-  const selectedIds = only ? new Set(only.refIds) : project ? new Set(projectPhotoSelection(project.id)) : new Set<string>();
+  const listed = !only && !override && onDevice && words === 'auto' && project ? new Set(reviewedPhotoIds(project)) : null;
+  const reviewed = listed !== null && project !== null && project.documents.some(ref => ref.source.kind !== 'placeholder' && listed.has(ref.id));
+  const selectedIds = only ? new Set(only.refIds) : reviewed ? listed : project ? new Set(projectPhotoSelection(project.id)) : new Set<string>();
   const tabsState = useDocumentTabsStore.getState();
   const tabs = tabsState.tabs.flatMap(tab => {
     const doc = tab.id === tabsState.activeTabId ? openDoc : tab.session?.document;
@@ -70,7 +85,8 @@ export function resolveAskSetTargets({ words, facts, via, remembered, override, 
 
   let scope: AskSetResolvedScope = override ?? 'project';
   if (!override) {
-    if (words === 'tabs') scope = 'tabs';
+    if (reviewed) scope = 'selection';
+    else if (words === 'tabs') scope = 'tabs';
     else if (words === 'selection' && project && selectedIds.size > 0) scope = 'selection';
     else if (words === 'project' && project) scope = 'project';
     // Opening Ask from the grid is a fresh subject choice. Scope changes inside that review can still persist,
@@ -86,9 +102,10 @@ export function resolveAskSetTargets({ words, facts, via, remembered, override, 
     else scope = 'tabs';
   }
 
-  const photos = scope !== 'tabs' && project
+  const covered = scope !== 'tabs' && project
     ? project.documents.filter(ref => ref.source.kind !== 'placeholder'
       && (only ? selectedIds.has(ref.id) : scope === 'project' || selectedIds.has(ref.id)))
     : [];
-  return { scope, project, photos, tabs, selectedIds, hubFocusRequest };
+  const photos = onDevice && project ? inShownGridOrder(covered, shownGridPhotos(project.id)) : covered;
+  return { scope, project, photos, tabs, selectedIds, hubFocusRequest, reviewed };
 }

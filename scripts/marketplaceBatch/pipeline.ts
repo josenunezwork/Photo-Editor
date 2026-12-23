@@ -22,11 +22,13 @@ import { retainProductSource } from '@/lib/marketplace/productSeparation';
 import { UsageError, type BatchArgs } from './args';
 import { CELL_IMAGE_BOX, CELL_INSET_BOX, orderCells, renderContactSheets, thumbnail, type SheetCell, type SheetRaster, type SheetVerdict } from './contactSheet';
 import { buildCsv } from './csv';
+import type { CutConfidence } from './cutConfidence';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from './decode';
 import { encodeOutput, redecode } from './exportImage';
 import { answerPhoto, HOLD_CHECK_REVISION, wouldFramePhoto, type AnsweredImage, type PhotoHold } from './holds';
 import { assertEncodedFaithfully, nativeTransform, sizedProfile, upscaleAllowed } from './outputSize';
 import { photoAnswer } from './photoVerdict';
+import { PLAIN_CUT_REVISION, plainCuts, type JudgedCut } from './plainBackdropCut';
 import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild';
 import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
 import { chooseMasks, suppliedCutout, type MaskChoice } from './suppliedMask';
@@ -88,6 +90,8 @@ export interface BatchSegmentation {
   readonly reason: string | null;
   readonly candidate?: string;
   readonly cutout?: Readonly<Record<string, unknown>>;
+  /** What a direct run measured on its own cutout; see cutConfidence.ts. */
+  readonly confidence?: Readonly<CutConfidence>;
 }
 
 interface OutputWork {
@@ -317,7 +321,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   let colorDecoderPromise = null as Promise<BrowserColorDecoder> | null;
   const getBrowserDecoder = () => (colorDecoderPromise ??= startBrowserColorDecoder());
   const toolRevisions: Record<string, string> = { cli: MARKETPLACE_BATCH_CLI_REVISION, decoder: 'jpeg-js 0.4.4 + pngjs 7 + icc-srgb', jpegEncoder: 'jpeg-js 0.4.4 (4:4:4)', pngEncoder: 'encodeRgba8Png' };
-  if (!deps.nested) toolRevisions.holdCheck = HOLD_CHECK_REVISION;
+  if (!deps.nested) { toolRevisions.holdCheck = HOLD_CHECK_REVISION; toolRevisions.plainCut = PLAIN_CUT_REVISION; }
   const works: (ImageWork | undefined)[] = new Array(files.length);
   const duration = new Map<string, number>();
 
@@ -429,7 +433,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   if (!validation.ok) throw new Error('report.json failed the marketplace-batch-report-v1 validator: ' + validation.errors.slice(0, 5).join('; '));
   await batchJson(outDir, 'report.json', report);
   await batchWrite(outDir, 'report.csv', buildCsv(report, profiles.map(profile => profile.id)));
-  const exceptions = images.filter(image => image.error || image.verdict === 'held' || image.segmentation?.status === 'uncertain' || image.outputs.some(output => output.verdict.overall !== 'pass'));
+  const exceptions = images.filter(image => image.error || image.verdict === 'held' || image.segmentation?.status === 'uncertain' || image.verdict !== 'pass' && image.outputs.some(output => output.verdict.overall !== 'pass'));
   await batchWrite(outDir, 'exceptions.jsonl', exceptions.map(image => JSON.stringify({ stem: image.stem, source: image.source, verdict: image.verdict, reason: image.reason, damage: image.damage, error: image.error, segmentation: image.segmentation, outputs: image.outputs.map(output => ({ path: output.path, verdict: output.verdict })) })).join('\n') + (exceptions.length ? '\n' : ''));
 
   const cells: SheetCell[] = works.map(work => sheetCell(work!));
@@ -449,7 +453,8 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
     // One list for the tally, the triage page and exceptions, so a held photo is never counted as finished.
     const judged = images.map((image, index): TriagePhoto => {
       const photo = marketplaceTriage(image, outDir, duration.get(files[index]!));
-      return works[index]!.hold ? { ...photo, status: 'review', action: 'Held · ' + photo.action, reasons: [image.reason!, ...photo.reasons] } : photo;
+      return works[index]!.hold ? { ...photo, status: 'review', action: 'Held · ' + photo.action, reasons: [image.reason!, ...photo.reasons] }
+        : image.verdict === 'pass' ? { ...photo, status: 'completed' } : photo;
     });
     recorded.run.judge(judged);
     await writeBatchTriage(outDir, 'Marketplace Batch', [...judged, ...omitted]);
@@ -516,6 +521,7 @@ export function marketplacePhotoWorker() {
 
 const A_ROUTE: Record<CoarseMask['route'], BatchSegmentation['route']> = {
   'plain-background': 'plain-background',
+  'edge-bounded-backdrop': 'plain-background',
   'source-retained': 'source-retained',
   'mask-dir': 'mask-dir', 'alpha-input': 'alpha-input', 'sam31-text': 'sam31-text', 'sam31-box': 'sam31-box',
   'border-flood': 'border-flood',
@@ -558,6 +564,8 @@ function isSeparationCheckpoint(value: unknown): value is MarketplaceSeparationC
     && ['x', 'y', 'width', 'height'].every(key => typeof bbox[key] === 'number' && Number.isFinite(bbox[key]));
 }
 
+interface Rendered { readonly work: ImageWork; readonly pictures: readonly { path: string; bytes: Uint8Array }[] }
+
 async function processImage(input: ProcessInput): Promise<ImageWork> {
   const { args, file, stem } = input;
   const timings: Record<string, number> = {};
@@ -594,28 +602,31 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
   const publishForeground = (foreground: Uint8Array) => input.publish(
     foregroundPath, encodeRgba8Png({ width: sourceSize.width, height: sourceSize.height, data: foreground }),
   );
-  const render = async ({ rgba, foreground, alpha, bbox, subject }: MarketplaceSeparationCheckpoint): Promise<ImageWork> => {
-    if (!input.deps.nested && segmentation && wouldFramePhoto(segmentation.route, { ...sourceSize, rgba })) return {
+  const render = async ({ rgba, foreground, alpha, bbox, subject, segmentation }: MarketplaceSeparationCheckpoint): Promise<Rendered> => {
+    if (!input.deps.nested && wouldFramePhoto(segmentation.route, { ...sourceSize, rgba })) return { pictures: [], work: {
       image: { stem, source: sourceRecord(), segmentation, outputs: [], error: null, timingsMs: timings }, outputs: [],
       hold: { reason: 'Could not cut the product out, so no picture was made: the whole photo would have been framed', damage: [] },
-    };
+    } };
     const outputs: OutputWork[] = [];
     // Written together at the end: a later profile that fails must not leave an earlier one's picture in images/.
     const pictures: { path: string; bytes: Uint8Array }[] = [];
     for (const profile of input.profiles) outputs.push(await renderProfile({
-      ...input, publish: async (path, bytes) => { pictures.push({ path, bytes }); }, profile, cutOut: segmentation?.route !== 'source-retained' && segmentation?.route !== 'mask-dir', sourceSha256: digest, sourceRgba: rgba, sourceSize, foreground, alpha, bbox, subject, timings,
+      ...input, publish: async (path, bytes) => { pictures.push({ path, bytes }); }, profile, cutOut: segmentation.route !== 'source-retained' && segmentation.route !== 'mask-dir', sourceSha256: digest, sourceRgba: rgba, sourceSize, foreground, alpha, bbox, subject, timings,
     }));
-    for (const { path: picture, bytes: encoded } of pictures) await input.publish(picture, encoded);
     const damage = outputs.flatMap(entry => entry.damage.map(item => ({ ...item, profileId: entry.output.profileId })));
-    return { image: { stem, source: sourceRecord(), segmentation, outputs: outputs.map(entry => entry.output), error: null, timingsMs: timings }, outputs,
-      ...(damage.length ? { hold: { reason: [...new Set(damage.map(item => item.reason))].join('; '), damage } } : {}) };
+    return { pictures, work: { image: { stem, source: sourceRecord(), segmentation, outputs: outputs.map(entry => entry.output), error: null, timingsMs: timings }, outputs,
+      ...(damage.length ? { hold: { reason: [...new Set(damage.map(item => item.reason))].join('; '), damage } } : {}) } };
+  };
+  const publishPictures = async ({ pictures, work }: Rendered) => {
+    for (const { path: picture, bytes: encoded } of pictures) await input.publish(picture, encoded);
+    return work;
   };
   try {
     if (prepared.retained) {
       segmentation = prepared.retained.segmentation;
       await publishMatte(prepared.retained.alpha);
       await publishForeground(prepared.retained.foreground);
-      return await render(prepared.retained);
+      return await publishPictures(await render(prepared.retained));
     }
     const source = prepared.decoded.source;
     // Alpha inputs use a white backdrop for cutout estimation. Opaque pixels are unchanged.
@@ -623,7 +634,10 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     const raster = { width: source.width, height: source.height, rgba };
     const pixels = source.width * source.height;
     const segmentArgs = { source: raster, stem, sourceDigest: digest, cacheDir: input.cacheDir, sam: args.sam, textPrompt: args.textPrompt, extraPrompts: input.prompts, ports: input.samPorts, samLock: input.samLock, subjectPolicy: args.subjectPolicy, holePolicy: args.holePolicy };
-    let coarse = await time('segment', () => segmentSource({ ...segmentArgs, alphaMask: source.alphaInput ? maskFromAlpha(source) : null, maskDir: args.maskDir, maskChoice: input.maskChoice }));
+    const coarse = await time('segment', () => segmentSource({ ...segmentArgs, alphaMask: source.alphaInput ? maskFromAlpha(source) : null, maskDir: args.maskDir, maskChoice: input.maskChoice }));
+    // catalogue:prepare and the other nested callers have their own rules for a photo that is not cut out.
+    const cuts = input.deps.nested ? null : plainCuts(raster, coarse, { subject: args.subjectPolicy, holes: args.holePolicy });
+    const judged = cuts && await time('confidence', () => cuts.first());
     const cutoutRequest = async (mask: CoarseMask): Promise<ChildResponse> => {
       if (mask.local) {
         const foreground = new Uint8Array(pixels * 3);
@@ -638,40 +652,59 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     };
     // The polarity test on the final matte: a flood or a mask that kept the backdrop is not a product.
     const matteSanity = (response: Awaited<ReturnType<typeof cutoutRequest>>) => (response.ok ? judgeMatte(float32(response.alphaF32Base64, pixels, 'alphaF32Base64'), source) : null);
-    let cut = await time('cutout', () => cutoutRequest(coarse));
-    const sanity = matteSanity(cut);
-    if (sanity && (sanity.coverage > 0.85 || sanity.borderContact > 0.2) && coarse.route !== 'alpha-input' && coarse.route !== 'mask-dir' && !coarse.local) {
-      const local = retainProductSource(raster, 'frame-or-background-subject: source retained without cropping');
-      coarse = { route: 'source-retained', local, mask: local.alpha, status: 'uncertain', reason: local.evidence.reasons[0]!, notes: [...coarse.notes, 'unsafe crop retained at full frame'] };
-      cut = await cutoutRequest(coarse);
-    }
-    // Supplied masks and alpha inputs are the owner's; every derived matte must pass the polarity test.
-    const finalSanity = coarse.route === 'alpha-input' || coarse.route === 'mask-dir' ? null : sanity;
-    const status: 'ok' | 'uncertain' = coarse.status === 'uncertain' || finalSanity?.sane === false ? 'uncertain' : 'ok';
-    const reason = coarse.status === 'uncertain' ? coarse.reason : finalSanity?.sane === false ? 'final matte: ' + String(finalSanity.reason) : null;
-    segmentation = { route: coarse.route === 'mask-cache' && coarse.cachedRoute ? A_ROUTE[coarse.cachedRoute] : A_ROUTE[coarse.route], method: coarse.route, status, reason, notes: coarse.notes, ...(coarse.candidate === undefined ? {} : { candidate: coarse.candidate }), ...(coarse.samScore === undefined ? {} : { samScore: coarse.samScore }), ...(cut.measurements && typeof cut.measurements === 'object' ? { cutout: cut.measurements as Record<string, unknown> } : {}) };
-    if (!cut.ok) throw new Error('cutout failed: ' + String(cut.error));
-    const alpha = float32(cut.alphaF32Base64, pixels, 'alphaF32Base64');
-    await publishMatte(alpha);
-    segmentation = { ...segmentation, mattePath, ...(coarse.local ? { evidence: { ...coarse.local.evidence } } : {}) };
-    const foregroundRgb = fromB64(cut.foregroundRgbBase64, 'foregroundRgbBase64');
-    if (foregroundRgb.byteLength !== pixels * 3) throw new Error('foregroundRgbBase64 has the wrong length');
-    const foreground = new Uint8Array(pixels * 4);
-    for (let i = 0; i < pixels; i++) { foreground[i * 4] = foregroundRgb[i * 3]!; foreground[i * 4 + 1] = foregroundRgb[i * 3 + 1]!; foreground[i * 4 + 2] = foregroundRgb[i * 3 + 2]!; foreground[i * 4 + 3] = 255; }
-    await publishForeground(foreground);
-    segmentation = { ...segmentation, foregroundPath };
-    // Lane A plans the layout from the sub-pixel 0.5 crossing (alphaExtent), not the integer bbox.
-    const bbox = alphaExtent(alpha, source);
-    if (!bbox) throw new Error('empty-matte: the cutout found no product pixels (alpha >= 0.5)');
+    const separate = async ({ coarse: chosen, confidence }: JudgedCut, publish: boolean) => {
+      let coarse = chosen;
+      let cut = await time('cutout', () => cutoutRequest(coarse));
+      const sanity = matteSanity(cut);
+      if (sanity && (sanity.coverage > 0.85 || sanity.borderContact > 0.2) && coarse.route !== 'alpha-input' && coarse.route !== 'mask-dir' && !coarse.local) {
+        const local = retainProductSource(raster, 'frame-or-background-subject: source retained without cropping');
+        coarse = { route: 'source-retained', local, mask: local.alpha, status: 'uncertain', reason: local.evidence.reasons[0]!, notes: [...coarse.notes, 'unsafe crop retained at full frame'] };
+        cut = await cutoutRequest(coarse);
+      }
+      // Supplied masks and alpha inputs are the owner's; every derived matte must pass the polarity test.
+      const finalSanity = coarse.route === 'alpha-input' || coarse.route === 'mask-dir' ? null : sanity;
+      const status: 'ok' | 'uncertain' = coarse.status === 'uncertain' || finalSanity?.sane === false ? 'uncertain' : 'ok';
+      const reason = coarse.status === 'uncertain' ? coarse.reason : finalSanity?.sane === false ? 'final matte: ' + String(finalSanity.reason) : null;
+      segmentation = { route: coarse.route === 'mask-cache' && coarse.cachedRoute ? A_ROUTE[coarse.cachedRoute] : A_ROUTE[coarse.route], method: coarse.route, status, reason, notes: coarse.notes, ...(coarse.candidate === undefined ? {} : { candidate: coarse.candidate }), ...(coarse.samScore === undefined ? {} : { samScore: coarse.samScore }), ...(cut.measurements && typeof cut.measurements === 'object' ? { cutout: cut.measurements as Record<string, unknown> } : {}), ...(confidence ? { confidence } : {}) };
+      if (!cut.ok) throw new Error('cutout failed: ' + String(cut.error));
+      const alpha = float32(cut.alphaF32Base64, pixels, 'alphaF32Base64');
+      if (publish) await publishMatte(alpha);
+      segmentation = { ...segmentation, mattePath, ...(coarse.local ? { evidence: { ...coarse.local.evidence } } : {}) };
+      const foregroundRgb = fromB64(cut.foregroundRgbBase64, 'foregroundRgbBase64');
+      if (foregroundRgb.byteLength !== pixels * 3) throw new Error('foregroundRgbBase64 has the wrong length');
+      const foreground = new Uint8Array(pixels * 4);
+      for (let i = 0; i < pixels; i++) { foreground[i * 4] = foregroundRgb[i * 3]!; foreground[i * 4 + 1] = foregroundRgb[i * 3 + 1]!; foreground[i * 4 + 2] = foregroundRgb[i * 3 + 2]!; foreground[i * 4 + 3] = 255; }
+      if (publish) await publishForeground(foreground);
+      segmentation = { ...segmentation, foregroundPath };
+      // Lane A plans the layout from the sub-pixel 0.5 crossing (alphaExtent), not the integer bbox.
+      const bbox = alphaExtent(alpha, source);
+      if (!bbox) throw new Error('empty-matte: the cutout found no product pixels (alpha >= 0.5)');
 
-    // Source-grid subject evidence for the checker; an alpha input's frame is not a photograph's edge.
-    const subject = measureSourceSubject(alpha, source, 1, { status, reason }, rgba);
-    const subjectBase: SourceSubjectEvidence = { ...subject, ...(coarse.route === 'alpha-input' ? { borderContact: null } : {}), ...(coarse.local ? { separation: coarse.local.evidence } : {}) };
-    const separated = { source: sourceSize, rgba, foreground, alpha, bbox, subject: subjectBase, segmentation };
-    if (checkpoint && !usedBrowserDecoder && cut.id === 'local' && pixels <= MAX_CHECKPOINT_PIXELS) {
-      await time('separationCacheWrite', () => checkpoint.write(digest, separated));
+      // Source-grid subject evidence for the checker; an alpha input's frame is not a photograph's edge.
+      const subject = measureSourceSubject(alpha, source, 1, { status, reason }, rgba);
+      const subjectBase: SourceSubjectEvidence = { ...subject, ...(coarse.route === 'alpha-input' ? { borderContact: null } : {}), ...(coarse.local ? { separation: coarse.local.evidence } : {}) };
+      const separated = { source: sourceSize, rgba, foreground, alpha, bbox, subject: subjectBase, segmentation };
+      if (checkpoint && !usedBrowserDecoder && cut.id === 'local' && pixels <= MAX_CHECKPOINT_PIXELS) {
+        await time('separationCacheWrite', () => checkpoint.write(digest, separated));
+      }
+      return separated;
+    };
+    const separated = await separate(judged ?? { coarse, confidence: null }, true);
+    const made = await render(separated);
+    // A cutout that broke the product, or kept a shadow with a hard edge, gets one more try from the cutter that stops at edges.
+    // When that cutter had replaced a whole photo on white, the whole photo is the answer again.
+    const damaged = made.work.hold?.damage.length ? separated.segmentation.method : null;
+    const again = damaged === 'plain-background' ? cuts?.other() : damaged === 'edge-bounded-backdrop' ? { coarse, confidence: null } : null;
+    if (again) {
+      const second = await separate(again, false), retry = await render(second);
+      if (!retry.work.hold) {
+        await publishMatte(second.alpha);
+        await publishForeground(second.foreground);
+        return await publishPictures(retry);
+      }
+      segmentation = separated.segmentation;
     }
-    return await render(separated);
+    return await publishPictures(made);
   } catch (error) {
     return { image: { stem, source: sourceRecord(), segmentation, outputs: [], error: error instanceof Error ? error.message : String(error), timingsMs: timings }, outputs: [] };
   }

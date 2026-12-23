@@ -1,0 +1,52 @@
+/**
+ * "Place on the whole photo instead": one run's choice for text recorded on a part of the photo (the product) that
+ * this run can't find. It rewrites the compiled plan for the run in memory; the saved automation never changes.
+ */
+import type { RecordedBindingV1, RecordedDocumentStepV1 } from './recordedAutomationTypes';
+import { RECORDED_GLYPH_WIDTH, RECORDED_MAX_TEXT_PX, type RecordedCompiledPlanV1 } from './recordedCompile';
+import { placeAnchoredV1 } from './recordedGeneralize';
+
+/** The gap kept to the photo's edges when the recorded place, read against the photo, would cross one. */
+const EDGE = 0.04;
+
+type Size = Readonly<{ width: number; height: number }>;
+
+function textOnPart(entry: RecordedDocumentStepV1): boolean {
+  const { binding } = entry;
+  return entry.step.type === 'add-text-layer' && (binding.kind === 'anchor' || binding.kind === 'relative-box') && binding.of !== 'canvas';
+}
+
+/** The text steps placed on a part of the photo: the ones the choice moves. Empty: there is nothing to offer. */
+export function recordedTextOnPartStepIdsV1(plan: RecordedCompiledPlanV1): readonly string[] {
+  return plan.documentSteps.filter(textOnPart).map((entry) => entry.stepId);
+}
+
+/** Moves a line of `size` so it stays `EDGE` inside `length`; one that cannot fit starts at the edge gap and is held as too large. */
+const inside = (at: number, size: number, length: number, edge: number) => Math.max(edge, Math.min(at, length - edge - size));
+
+function onPhoto(entry: RecordedDocumentStepV1, photo: Size, keepFont: boolean): RecordedBindingV1 {
+  const { binding, step } = entry;
+  if (binding.kind === 'relative-box') return { ...binding, of: 'canvas' };
+  if (binding.kind !== 'anchor' || step.type !== 'add-text-layer') return binding;
+  const lines = step.text.content.split('\n');
+  const longest = Math.max(1, ...lines.map((line) => line.length));
+  const scaled = keepFont ? step.text.fontSize ?? 24 : (binding.size * photo.width) / (longest * RECORDED_GLYPH_WIDTH);
+  const font = Math.min(RECORDED_MAX_TEXT_PX, scaled);
+  const width = longest * font * RECORDED_GLYPH_WIDTH, height = font * 1.25 * lines.length;
+  const sized = { ...binding, of: 'canvas' as const, size: width / photo.width };
+  const placed = placeAnchoredV1(sized, { x: 0, y: 0, ...photo });
+  const edge = EDGE * Math.min(photo.width, photo.height);
+  return { ...sized, size: binding.size,
+    offsetX: binding.offsetX + (inside(placed.x, width, photo.width, edge) - placed.x) / photo.width,
+    offsetY: binding.offsetY + (inside(placed.y, height, photo.height, edge) - placed.y) / photo.height };
+}
+
+/**
+ * The plan with text on a part placed on the whole photo: the same anchor and the same fraction of the width, read
+ * against the photo's frame, and pulled inside its edges ("under the product" becomes the foot of the photo).
+ */
+export function recordedOnWholePhotoV1(plan: RecordedCompiledPlanV1, photo: Size): RecordedCompiledPlanV1 {
+  if (!(photo.width > 0) || !(photo.height > 0) || !plan.documentSteps.some(textOnPart)) return plan;
+  return { ...plan, documentSteps: plan.documentSteps.map((entry) => textOnPart(entry)
+    ? { ...entry, binding: onPhoto(entry, photo, plan.pinnedTextStepIds?.includes(entry.stepId) === true) } : entry) };
+}

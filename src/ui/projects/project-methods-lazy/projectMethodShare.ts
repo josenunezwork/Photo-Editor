@@ -278,7 +278,7 @@ export async function readProjectStartLook(start: ProjectStartLook): Promise<Imp
   if (start.kind === 'brand-kit') {
     const read = readBrandKits();
     const kit = read.status === 'ok' ? read.kits.find(entry => entry.id === start.kitId) : undefined;
-    const parsed = kit ? await parseProjectLookFileText(kit.lookText) : null;
+    const parsed = kit?.lookText !== undefined ? await parseProjectLookFileText(kit.lookText) : null;
     return parsed?.status === 'ready' ? parsed.look : null;
   }
   const owner = (await loadProjectsStrict()).find(project => project.id === start.projectId

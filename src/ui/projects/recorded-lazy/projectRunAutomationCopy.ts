@@ -31,6 +31,16 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   heldGroup: (sentence: string, count: number) => `${sentence} · ${countNoun(count, 'photo')}`,
   /** The recorded needs-the-app sentence, worded to match the button beside it. */
   heldNeedsEditor: 'This step needs the editor',
+  /**
+   * Offered beside photos held only because text is placed on a product the run couldn't find. The choice is this
+   * run's: every photo in scope runs with it, and the saved automation keeps its own place.
+   */
+  wholePhoto: 'Place on the Whole Photo Instead',
+  wholePhotoHelp: 'Runs every photo in this run with the text placed on the whole photo. The saved automation doesn’t change.',
+  /** The step's line once chosen, and the run's note with the way back. */
+  wholePhotoStep: (say: string) => `${say} (on the whole photo, this run only)`,
+  wholePhotoOn: 'This run places text on the whole photo, not on the product.',
+  wholePhotoOff: 'Place on the Product',
   recipeRun: 'Run on Photos',
   /** Runs the first photo through the same runner and keeps its row, so the rest can follow. */
   recipeTryOne: 'Try on One Photo',

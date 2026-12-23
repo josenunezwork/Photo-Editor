@@ -1,7 +1,7 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type ButtonHTMLAttributes } from 'react';
 
 interface ProjectUndoButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-disabled' | 'disabled' | 'type'> {
-  busy: boolean;
+  busy: boolean | 'held';
   onUndo: () => void;
   onFocusLost: () => void;
 }
@@ -27,5 +27,5 @@ export const ProjectUndoButton = forwardRef<HTMLButtonElement, ProjectUndoButton
       queueMicrotask(() => { if (ownerDocument.activeElement === ownerDocument.body) focusLost.current(); });
     };
   }, []);
-  return <button {...props} aria-disabled={busy || undefined} onClick={event => { onClick?.(event); if (!busy) onUndo(); }} ref={button} type="button" />;
+  return <button {...props} aria-disabled={Boolean(busy) || undefined} data-swap-held={busy === 'held' ? 'true' : undefined} onClick={event => { onClick?.(event); if (!busy) onUndo(); }} ref={button} type="button" />;
 });
