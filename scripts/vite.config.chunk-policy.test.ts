@@ -2853,6 +2853,19 @@ describe('w-bundlereds2 budget placements', () => {
   });
 });
 
+it('keeps the renderer out of what the shared editor chunk imports, which the start screen loads', () => {
+  const leaks: string[] = [];
+  const seen = new Set<string>(EDITOR_FIRST_USE_SOURCE_PATHS);
+  for (const path of seen) {
+    for (const dependency of runtimeImports(path)) {
+      const chunk = manualChunkForPinnedSource(`/repo/${dependency}`, 'standalone');
+      if (chunk === 'renderer') leaks.push(`${path} -> ${dependency}`);
+      if (chunk === undefined) seen.add(dependency);
+    }
+  }
+  expect(leaks).toEqual([]);
+});
+
 describe('the project-method load closure', () => {
   it('never reaches agent-image-task', () => {
     // The Method engine (w-bundlereds2, now project-method-engine) loads with the same chunk family.

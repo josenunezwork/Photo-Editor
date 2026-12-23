@@ -1,3 +1,5 @@
+import { TextureRefusedError } from './textureRefusedError';
+
 export interface TextureOptions {
   width: number;
   height: number;
@@ -33,9 +35,6 @@ export function getTexImageSourceSize(source: TexImageSource): { width: number; 
 
   throw new Error('Unable to determine image source dimensions.');
 }
-
-/** The graphics card gave no texture at all, for want of memory or because its context is gone. */
-export class TextureRefusedError extends Error {}
 
 export class Texture {
   #gl: WebGL2RenderingContext;

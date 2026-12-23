@@ -1,4 +1,4 @@
-import { TextureRefusedError } from './texture';
+import { TextureRefusedError } from './textureRefusedError';
 
 /**
  * When the engine asks WebGL for errors. `gl.getError()` waits for the GPU

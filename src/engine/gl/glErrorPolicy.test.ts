@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { discardStaleGlErrors, glBatchClean, glWorkAccepted } from './glErrorPolicy';
-import { TextureRefusedError } from './texture';
+import { TextureRefusedError } from './textureRefusedError';
 
 const OUT_OF_MEMORY = 0x0505;
 

@@ -194,6 +194,7 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/halfPacker.ts',
   'src/engine/gl/rawTextureSnapshot.ts',
   'src/engine/gl/rawTextureTileSnapshot.ts',
+  'src/engine/gl/textureRefusedError.ts',
   'src/engine/gl/waitGpuFence.ts',
   'src/engine/histogram.ts',
   'src/engine/ops/curveMath.ts',
