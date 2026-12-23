@@ -150,6 +150,10 @@ outcome: **Kept**, **Discarded**, **Undone** or **No change**. Click a line to r
 reply. **Ask Again**, at the right of a line when you point at it, puts its words back in the box; it
 never sends them. If you close the image engine's Send card without sending, **Ask Again** stays in view on that
 request and opens the card again, with the words and references you left in it. Sharing and limits start over, as on a new card.
+The engine button in the conversation, and sending the same words again, open that card too when it held an image or edited words.
+
+If your words mean an image you have not added, such as “match the look of this image”, Ask sends nothing and asks for
+it in the box. Choose **Add Image**, then send again.
 
 Each photo has its own conversation, and it follows the photo as you switch; with several photos open,
 the heading over the earlier steps names the photo. A project photo's conversation is there when you

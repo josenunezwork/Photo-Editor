@@ -16,6 +16,8 @@ export const ASK_REFERENCE_DROP_COPY = Object.freeze({
    * image, and lists it unticked, so the line says "can".
    */
   sent: 'Can go to the image engine after you confirm',
+  /** In the box, beside Add Image: its words mean an image and none is added. The words stay, and nothing went anywhere. */
+  missing: 'Add the image you mean first. Nothing was sent.',
   /** Each use writes its sentence into the box; the person still sends it. */
   uses: Object.freeze({
     'match-look': Object.freeze({ label: 'For its look', sentence: 'Match the look of this image.' }),
