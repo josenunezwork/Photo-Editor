@@ -13,9 +13,9 @@ import {
   type ClipboardCopyScope,
   type ClipboardImageScale,
 } from '@/lib/clipboard/clipboardImage';
-import { copiedRegionOf, rememberCopiedRegion } from '@/lib/clipboard/pastePlacement';
+import { copiedRegionOf } from '@/lib/clipboard/pastePlacement';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
-import { copyImageBlobToClipboard } from '@/lib/clipboard/clipboardImageWrite';
+import { ImageCopyRefusal, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
 import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
 import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, isWebpSizeRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
@@ -124,7 +124,12 @@ function nativeScopeSize(document: { width: number; height: number; selection: {
   return { width: right - x, height: bottom - y };
 }
 
-export function createCompositeExportActions(ports: CompositeExportPorts): Omit<CompositeExportActions, 'deepColorExportAvailable' | 'discardPreparedExport' | 'readExportPreviewPixels' | 'exportComposite' | 'quickExportPng'> {
+type LoadedCompositeExportActions = Omit<CompositeExportActions, 'copyCompositeToClipboard' | 'deepColorExportAvailable' | 'discardPreparedExport' | 'readExportPreviewPixels' | 'exportComposite' | 'quickExportPng'> & {
+  readonly prepareClipboardCopy: (openedId: string, requestedScale?: ClipboardImageScale, requestedScope?: ClipboardCopyScope) => Promise<PreparedImageCopy & { readonly message: string }>;
+  readonly clipboardCopyFailure: (openedId: string, error: unknown) => string;
+};
+
+export function createCompositeExportActions(ports: CompositeExportPorts): LoadedCompositeExportActions {
   const {
     compositeSnapshotIdentityMatches,
     compositorRef,
@@ -430,46 +435,37 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
     }
   };
 
-  const copyCompositeToClipboard = async (requestedScale?: ClipboardImageScale, requestedScope?: ClipboardCopyScope) => {
-    const opened = useEditorStore.getState().document;
-    if (!opened) return;
-
-    try {
+  /** The PNG for a copy whose clipboard write has already begun; `message` announces it once the clipboard has it. */
+  const prepareClipboardCopy = async (openedId: string, requestedScale?: ClipboardImageScale, requestedScope?: ClipboardCopyScope): Promise<PreparedImageCopy & { readonly message: string }> => {
       // Until the full photo has loaded, the canvas holds a smaller stand-in for it.
-      await awaitPendingFullResolutionUpgrade(opened.id);
+      await awaitPendingFullResolutionUpgrade(openedId);
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
-      if (currentDocument?.id !== opened.id) {
-        showToast(CLIPBOARD_COPY_IMAGE_COPY.changed, 'info');
-        return;
-      }
+      if (currentDocument?.id !== openedId) throw new ImageCopyRefusal(CLIPBOARD_COPY_IMAGE_COPY.changed);
       if (!compositor) throw new Error('No renderer.');
       const selected = Boolean(currentDocument.selection?.bounds);
       const scope = requestedScope ?? (selected ? 'selection' : 'document');
-      if (scope === 'selection' && !selected) {
-        showToast(CLIPBOARD_SELECTION_COPY.empty, 'info');
-        return;
-      }
-      const copied = clipboardCopyPixels(compositor, currentDocument, scope);
+      if (scope === 'selection' && !selected) throw new ImageCopyRefusal(CLIPBOARD_SELECTION_COPY.empty);
+      const copied = await clipboardCopyPixels(compositor, currentDocument, scope);
       if (!copied || (scope !== 'document' && !hasVisiblePixels(copied.pixels.data))) {
-        showToast(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.transparent : CLIPBOARD_COPY_IMAGE_COPY.layerTransparent, 'info');
-        return;
+        throw new ImageCopyRefusal(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.transparent : CLIPBOARD_COPY_IMAGE_COPY.layerTransparent);
       }
       const { scale } = checkedClipboardImageTargetDimensions(copied.region.w, copied.region.h, requestedScale);
-      const blob = await encodePixelsToBlob(copied.pixels, { format: 'png', scale });
-      await copyImageBlobToClipboard(blob);
-      rememberCopiedRegion(scale === 1 ? copiedRegionOf(currentDocument, copied.region) : null);
-      showToast(scope === 'active-layer' ? CLIPBOARD_COPY_IMAGE_COPY.layerCopied
-        : clipboardImageSuccessMessage(scope === 'selection' ? 'copy-selection' : 'copy-image', scale), 'success');
-    } catch (error) {
-      showToast(fullResolutionBlockReason(opened.id) ?? clipboardCopyFailureMessage(error), 'error');
-    }
+      return {
+        blob: await encodePixelsToBlob(copied.pixels, { format: 'png', scale }, true),
+        region: scale === 1 ? copiedRegionOf(currentDocument, copied.region) : null,
+        message: scope === 'active-layer' ? CLIPBOARD_COPY_IMAGE_COPY.layerCopied
+          : clipboardImageSuccessMessage(scope === 'selection' ? 'copy-selection' : 'copy-image', scale),
+      };
   };
 
+  const clipboardCopyFailure = (openedId: string, error: unknown): string => fullResolutionBlockReason(openedId) ?? clipboardCopyFailureMessage(error);
+
   return {
-    copyCompositeToClipboard,
+    clipboardCopyFailure,
     downloadPreparedExport,
     exportCompositeWithMetadata,
+    prepareClipboardCopy,
     prepareReviewedExport,
     runCompositeExport,
   };

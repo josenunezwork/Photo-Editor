@@ -8,6 +8,7 @@ import { useEffect, useRef } from 'react';
 
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
+import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
 import { CLIPBOARD_COPY, CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { rowPassesPasteToCanvas } from '@/lib/shell/shortcutBoundaries';
 import { shortcutDisplayLabel } from '@/lib/shell/shortcutLabels';
@@ -25,7 +26,7 @@ export interface CanvasKeyboardInteractionPorts {
     compareEffectsEnabled: boolean;
     compareEffectsPeek: boolean;
     effectSoloTarget: unknown;
-    document: unknown;
+    document: { readonly id: string } | null;
     hubOpen: boolean;
     automationDocumentIsolationActive: boolean;
   }>;
@@ -59,6 +60,8 @@ export function clipboardPasteErrorMessage(error: unknown, clipboardReadSupporte
   }
   return EDITOR_ACTION_ERROR_COPY.paste;
 }
+
+const PASTE_DOCUMENT_CHANGED = 'The document changed while the image was being placed. Try again.';
 
 const SPACE_CONTROL_SELECTOR = 'button, summary, [role="button"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"]';
 const POINTER_PAN_HANDOFF_SELECTOR = '#editor-tool-rail, [data-editor-menu-bar], [data-canvas-bottom-controls], [data-tool-options-bar], [data-document-tab-strip], #editor-panel-dock';
@@ -201,13 +204,27 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       const itemType = preferredClipboardImageType(items.map((item) => item.type));
       const file = files.find((candidate) => fileType !== undefined && candidate.type === fileType)
         ?? (itemType === undefined ? undefined : items.find((item) => item.type === itemType)?.getAsFile() ?? undefined);
-      if (!file) {
+      const pastedFile = file && new File([file], PASTED_IMAGE_NAME + (file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png'), { type: file.type, lastModified: file.lastModified });
+      const view = ports.getViewState();
+      const intent = imageImportIntent(view);
+      const copying = imageCopyInProgress();
+      if (copying) {
+        // The event still carries what was on the clipboard before the copy the person just made.
+        event.preventDefault();
+        copying.then(copied => {
+          if (intent === 'place' && ports.getViewState().document?.id !== view.document?.id) throw new FileOpenRefusal(PASTE_DOCUMENT_CHANGED);
+          const image = copied ? new File([copied], `${PASTED_IMAGE_NAME}.png`, { type: copied.type }) : pastedFile;
+          if (image) return ports.openImage(image, intent, { recordRecent: false });
+          ports.showNoImage?.();
+        }).catch(ports.showError);
+        return;
+      }
+      if (!pastedFile) {
         ports.showNoImage?.();
         return;
       }
       event.preventDefault();
-      const pastedFile = new File([file], PASTED_IMAGE_NAME + (file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png'), { type: file.type, lastModified: file.lastModified });
-      ports.openImage(pastedFile, imageImportIntent(ports.getViewState()), { recordRecent: false }).catch(ports.showError);
+      ports.openImage(pastedFile, intent, { recordRecent: false }).catch(ports.showError);
     };
     window.addEventListener('pointerover', onPointerOver, true);
     window.addEventListener('pointerout', onPointerOut, true);

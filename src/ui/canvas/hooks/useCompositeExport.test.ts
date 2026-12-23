@@ -12,7 +12,6 @@ import { lastCopiedRegion, rememberCopiedRegion } from '@/lib/clipboard/pastePla
 import { useEditorStore } from '@/state/editorStore';
 import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryOutcome';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
-import * as clipboardImageWrite from '@/lib/clipboard/clipboardImageWrite';
 import * as exportEncode from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
 
@@ -47,6 +46,21 @@ function ports(overrides: Partial<CompositeExportPorts> = {}): CompositeExportPo
   };
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => { resolve = settle; });
+  return { promise, resolve };
+}
+
+/** A browser clipboard that takes the promised PNG the way Chromium and Safari do. */
+function stubClipboard() {
+  const held: Blob[] = [];
+  const write = vi.fn(async (items: { items: Record<string, Promise<Blob>> }[]) => { held.push(await items[0]!.items['image/png']!); });
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { write } }));
+  vi.stubGlobal('ClipboardItem', class { constructor(readonly items: Record<string, Promise<Blob>>) {} });
+  return { held, write };
+}
+
 function preparedRecord(previewUrl: string | null): ReviewedExportRecord {
   const expectedDocument = { id: 'doc-1', revision: 7 } as unknown as EditorDocument;
   return { blob: new Blob(['x']), consumed: false, digest: 'digest-1', expectedDocument, expectedRevision: 7, fileName: 'shot.png', previewUrl };
@@ -65,11 +79,11 @@ describe('useCompositeExport', () => {
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ]);
     const compositor = {
-      readCompositePixelsSrgb: vi.fn(() => ({ width: 3, height: 2, data: source })),
+      loadAsyncReadback: async () => true, readCompositePixelsSrgbAsync: vi.fn(async () => ({ width: 3, height: 2, data: source })),
     } as unknown as Compositor;
     const blob = new Blob(['selection'], { type: 'image/png' });
     const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(blob);
-    const copy = vi.spyOn(clipboardImageWrite, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
+    const { held, write } = stubClipboard();
     const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: compositor } })));
     try {
       await result.current.copyCompositeToClipboard(undefined, 'selection');
@@ -77,14 +91,15 @@ describe('useCompositeExport', () => {
         width: 2,
         height: 1,
         data: new Uint8Array([10, 20, 30, 100, 40, 50, 60, 128]),
-      }, { format: 'png', scale: 1 });
-      expect(copy).toHaveBeenCalledExactlyOnceWith(blob);
+      }, { format: 'png', scale: 1 }, true);
+      expect(write).toHaveBeenCalledOnce();
+      expect(held).toEqual([blob]);
       expect(useEditorStore.getState().document).toBe(document);
       expect(useEditorStore.getState().history).toBe(history);
 
       encode.mockClear();
       await result.current.copyCompositeToClipboard(0.5);
-      expect(encode.mock.calls[0]).toEqual([{ width: 2, height: 1, data: new Uint8Array([10, 20, 30, 100, 40, 50, 60, 128]) }, { format: 'png', scale: 0.5 }]);
+      expect(encode.mock.calls[0]).toEqual([{ width: 2, height: 1, data: new Uint8Array([10, 20, 30, 100, 40, 50, 60, 128]) }, { format: 'png', scale: 0.5 }, true]);
       expect(lastCopiedRegion()).toBeNull();
 
       encode.mockClear();
@@ -95,11 +110,11 @@ describe('useCompositeExport', () => {
       encode.mockClear();
       useEditorStore.setState({ document: { ...document, selection: null } });
       await result.current.copyCompositeToClipboard();
-      expect(encode).toHaveBeenCalledExactlyOnceWith({ width: 3, height: 2, data: source }, { format: 'png', scale: 1 });
+      expect(encode).toHaveBeenCalledExactlyOnceWith({ width: 3, height: 2, data: source }, { format: 'png', scale: 1 }, true);
       expect(lastCopiedRegion()).toMatchObject({ x: 0, y: 0, w: 3, h: 2 });
     } finally {
       encode.mockRestore();
-      copy.mockRestore();
+      vi.unstubAllGlobals();
       useEditorStore.setState({ document: null });
     }
   });
@@ -109,11 +124,11 @@ describe('useCompositeExport', () => {
     useEditorStore.setState({ document: { ...document, layers: [...document.layers, createRasterLayer({ id: 'above', name: 'Above', width: 3, height: 2 })] } });
     const data = new Uint8Array(24);
     data.set([9, 8, 7, 128], 5 * 4);
-    const read = vi.fn((_document: EditorDocument) => ({ width: 3, height: 2, data }));
+    const read = vi.fn(async (_document: EditorDocument) => ({ width: 3, height: 2, data }));
     const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x']));
-    const copy = vi.spyOn(clipboardImageWrite, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
+    const { held } = stubClipboard();
     const showToast = vi.fn();
-    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: { readCompositePixelsSrgb: read } as unknown as Compositor }, showToast })));
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: { loadAsyncReadback: async () => true, readCompositePixelsSrgbAsync: read } as unknown as Compositor }, showToast })));
     try {
       await result.current.copyCompositeToClipboard(undefined, 'active-layer');
       expect(read.mock.calls[0]![0].layers.map((layer) => layer.id)).toEqual([document.activeLayerId]);
@@ -122,13 +137,13 @@ describe('useCompositeExport', () => {
       expect(showToast).toHaveBeenLastCalledWith(CLIPBOARD_COPY_IMAGE_COPY.layerCopied, 'success');
 
       data.fill(0);
-      copy.mockClear();
+      held.length = 0;
       await result.current.copyCompositeToClipboard(undefined, 'active-layer');
-      expect(copy).not.toHaveBeenCalled();
+      expect(held).toHaveLength(0);
       expect(showToast).toHaveBeenLastCalledWith(CLIPBOARD_COPY_IMAGE_COPY.layerTransparent, 'info');
     } finally {
       encode.mockRestore();
-      copy.mockRestore();
+      vi.unstubAllGlobals();
       useEditorStore.setState({ document: null });
     }
   });
@@ -138,29 +153,66 @@ describe('useCompositeExport', () => {
     useEditorStore.setState({ document: { ...document, selection: createSelectionFromMask(2, 1, new Float32Array([1, 0])) } });
     const data = new Uint8Array(8);
     const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x']));
-    const copy = vi.spyOn(clipboardImageWrite, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
+    const { held, write } = stubClipboard();
     const showToast = vi.fn();
     const { result } = renderHook(() => useCompositeExport(ports({
-      compositorRef: { current: { readCompositePixelsSrgb: () => ({ width: 2, height: 1, data }) } as unknown as Compositor }, showToast,
+      compositorRef: { current: { loadAsyncReadback: async () => true, readCompositePixelsSrgbAsync: async () => ({ width: 2, height: 1, data }) } as unknown as Compositor }, showToast,
     })));
     rememberCopiedRegion(null);
     try {
       await result.current.copyCompositeToClipboard();
       expect(showToast).toHaveBeenLastCalledWith(CLIPBOARD_SELECTION_COPY.transparent, 'info');
-      expect(copy).not.toHaveBeenCalled();
+      expect(held).toHaveLength(0);
 
       data.fill(255);
-      copy.mockRejectedValueOnce(Object.assign(new Error('denied'), { name: 'NotAllowedError' }));
+      write.mockRejectedValueOnce(Object.assign(new Error('denied'), { name: 'NotAllowedError' }));
       await result.current.copyCompositeToClipboard();
       expect(showToast).toHaveBeenLastCalledWith(`${CLIPBOARD_COPY_IMAGE_COPY.failed} ${CLIPBOARD_COPY.permission}`, 'error');
 
-      copy.mockRejectedValueOnce(new Error('too big'));
+      write.mockRejectedValueOnce(new Error('too big'));
       await result.current.copyCompositeToClipboard();
       expect(showToast).toHaveBeenLastCalledWith(`${CLIPBOARD_COPY_IMAGE_COPY.failed} ${CLIPBOARD_COPY_IMAGE_COPY.retry}`, 'error');
       expect(lastCopiedRegion()).toBeNull();
     } finally {
       encode.mockRestore();
-      copy.mockRestore();
+      vi.unstubAllGlobals();
+      useEditorStore.setState({ document: null });
+    }
+  });
+
+  it('copies the picture as it was at the press when it is edited or closed before the read ends', async () => {
+    const document = createBlankDocument(2, 1);
+    useEditorStore.setState({ document });
+    const reading = deferred<{ width: number; height: number; data: Uint8Array }>();
+    const read = vi.fn((_document: EditorDocument) => reading.promise);
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x']));
+    const { held, write } = stubClipboard();
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: { loadAsyncReadback: async () => true, readCompositePixelsSrgbAsync: read } as unknown as Compositor }, showToast })));
+    try {
+      const copying = result.current.copyCompositeToClipboard();
+      expect(write).toHaveBeenCalledOnce();
+      const repeated = result.current.copyCompositeToClipboard();
+      await vi.waitFor(() => { expect(read).toHaveBeenCalled(); });
+      useEditorStore.setState({ document: null });
+      const data = new Uint8Array(8).fill(255);
+      reading.resolve({ width: 2, height: 1, data });
+      await Promise.all([copying, repeated]);
+      expect(read.mock.calls.map(([target]) => target)).toEqual([document]);
+      expect(encode.mock.calls[0]![0].data).toBe(data);
+      expect(held).toHaveLength(1);
+      expect(showToast).toHaveBeenCalledOnce();
+
+      // Edited after the press but before the read could start: refuse, never copy the later picture.
+      useEditorStore.setState({ document });
+      const late = result.current.copyCompositeToClipboard();
+      useEditorStore.setState({ document: { ...document, revision: document.revision + 1 } });
+      await late;
+      expect(held).toHaveLength(1);
+      expect(showToast).toHaveBeenLastCalledWith(CLIPBOARD_COPY_IMAGE_COPY.changed, 'info');
+    } finally {
+      encode.mockRestore();
+      vi.unstubAllGlobals();
       useEditorStore.setState({ document: null });
     }
   });

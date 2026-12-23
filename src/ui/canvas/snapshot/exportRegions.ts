@@ -120,28 +120,7 @@ function scopedExportPixelsInner(compositor: Compositor, document: EditorDocumen
     }
 
     const composite = readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb(target));
-    const bounds = clippedIntegerBounds(selection.bounds, document.width, document.height);
-    const data = new Uint8Array(bounds.w * bounds.h * 4);
-
-    for (let y = 0; y < bounds.h; y += 1) {
-      for (let x = 0; x < bounds.w; x += 1) {
-        const documentX = bounds.x + x;
-        const documentY = bounds.y + y;
-        const sourceOffset = (documentY * composite.width + documentX) * 4;
-        const targetOffset = (y * bounds.w + x) * 4;
-        const coverage = selectionValue(selection, documentX, documentY);
-        // Pixels that end up fully transparent stay [0,0,0,0] (the buffer starts zeroed), so no
-        // colour from unselected areas hides under alpha 0 and fringes when placed elsewhere.
-        const alpha = coverage > 0 ? Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage) : 0;
-        if (alpha === 0) continue;
-        data[targetOffset] = composite.data[sourceOffset] ?? 0;
-        data[targetOffset + 1] = composite.data[sourceOffset + 1] ?? 0;
-        data[targetOffset + 2] = composite.data[sourceOffset + 2] ?? 0;
-        data[targetOffset + 3] = alpha;
-      }
-    }
-
-    return { width: bounds.w, height: bounds.h, data };
+    return selectedCompositePixels(composite, selection, clippedIntegerBounds(selection.bounds, document.width, document.height));
   }
 
   const { isolated, includedIds } = isolatedActiveLayerDocument(document);
@@ -149,6 +128,31 @@ function scopedExportPixelsInner(compositor: Compositor, document: EditorDocumen
   const alphaBounds = opaquePixelBounds(pixels);
   const geometryBounds = layerBoundsForExport(document, includedIds);
   return cropReadbackPixels(pixels, alphaBounds ?? geometryBounds);
+}
+
+/** The part of a composite inside `bounds`, its alpha scaled by the selection's coverage. */
+export function selectedCompositePixels(composite: ReadbackPixels, selection: Selection, bounds: RectShape): ReadbackPixels {
+  const data = new Uint8Array(bounds.w * bounds.h * 4);
+
+  for (let y = 0; y < bounds.h; y += 1) {
+    for (let x = 0; x < bounds.w; x += 1) {
+      const documentX = bounds.x + x;
+      const documentY = bounds.y + y;
+      const sourceOffset = (documentY * composite.width + documentX) * 4;
+      const targetOffset = (y * bounds.w + x) * 4;
+      const coverage = selectionValue(selection, documentX, documentY);
+      // Pixels that end up fully transparent stay [0,0,0,0] (the buffer starts zeroed), so no
+      // colour from unselected areas hides under alpha 0 and fringes when placed elsewhere.
+      const alpha = coverage > 0 ? Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage) : 0;
+      if (alpha === 0) continue;
+      data[targetOffset] = composite.data[sourceOffset] ?? 0;
+      data[targetOffset + 1] = composite.data[sourceOffset + 1] ?? 0;
+      data[targetOffset + 2] = composite.data[sourceOffset + 2] ?? 0;
+      data[targetOffset + 3] = alpha;
+    }
+  }
+
+  return { width: bounds.w, height: bounds.h, data };
 }
 
 /**
