@@ -1,4 +1,4 @@
-// Browser-test fixture (loaded into the page by resultScreenCanvas.browser.test.ts and the lane's proof harness): the
+// Browser-test fixture (loaded into the page by resultScreenCanvas.browser.heavy.test.ts and the lane's proof harness): the
 // real result layer over a real canvas showing the photo, and the same canvas once the result is kept. Loaded as a
 // module script so the page can run under the site's real security policy; it publishes itself on `window`.
 import '@/index.css';
