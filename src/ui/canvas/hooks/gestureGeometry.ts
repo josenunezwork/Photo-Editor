@@ -159,11 +159,9 @@ export function textLayerAtDocumentPoint(document: EditorDocument, point: LocalP
 export function lockedTextLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
   return layersAtDocumentPoint(document, point).find((layer) => layer.text && layerHasLockedAncestry(document, layer)) ?? null;
 }
-/** The unlocked layer a Move press would pick up. `movePressAt` decides whether a locked layer above it stops the press. */
-export function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
-  if (mode === 'off') return activeLayerOf(document);
-  // A layer inside a locked group is as locked as the group: auto-select passes it by.
-  const hit = layersAtDocumentPoint(document, point).find((layer) => !layerHasLockedAncestry(document, layer)) ?? null;
+/** The unlocked layer Auto-select picks up. One inside a locked group is as locked as the group. */
+function autoSelectTarget(document: EditorDocument, hits: readonly Layer[], mode: 'layer' | 'group'): Layer | null {
+  const hit = hits.find((layer) => !layerHasLockedAncestry(document, layer)) ?? null;
   return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
 }
 /**
@@ -176,9 +174,10 @@ export function movePressAt(
   mode: 'off' | 'layer' | 'group',
   selectedLayerIds: readonly string[],
 ): { readonly target: Layer | null; readonly lockedOnTop: Layer | null } {
-  const target = moveTargetLayer(document, point, mode);
-  if (mode === 'off') return { target, lockedOnTop: null };
+  if (mode === 'off') return { target: activeLayerOf(document), lockedOnTop: null };
+  // A hover asks this on every move, so the layers are hit-tested once.
   const hits = layersAtDocumentPoint(document, point);
+  const target = autoSelectTarget(document, hits, mode);
   const top = hits[0];
   if (!top || !layerHasLockedAncestry(document, top)) return { target, lockedOnTop: null };
   const reached = hits.find((layer) => !layerHasLockedAncestry(document, layer));

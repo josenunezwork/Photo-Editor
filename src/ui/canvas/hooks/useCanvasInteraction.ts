@@ -6107,41 +6107,24 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
   }, [interactionRef, retireSteppedDraft, setInteraction, showToast, vectorStyleFromToolOptions]);
 
+  // A Shape, Text box or Direct Selection drag ends when its tool is left or the photo closes, so its release cannot act later.
+  const hasDocument = document !== null;
   useEffect(() => {
-    if (activeTool === 'shape' && document) {
-      return;
-    }
-
-    setInteraction((current) => (current?.type === 'shape' ? null : current));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
-  }, [activeTool, document?.id, setInteraction]);
+    setInteraction((current) => {
+      const tool = current?.type === 'shape' ? 'shape' : current?.type === 'text-placement' ? 'text'
+        : current?.type === 'vectorEdit' ? 'directSelect' : null;
+      return tool && (tool !== activeTool || !hasDocument) ? null : current;
+    });
+  }, [activeTool, hasDocument, setInteraction]);
 
   useCropPutAway({ activeTool, containerRef, document, interactionRef, setInteraction });
   // After the other tools' cleanups, so a path coming back is not cleared by them.
   usePenPutAway({ activeTool, containerRef, documentId: document?.id ?? null, interactionRef, setInteraction });
 
-  // A Text tool placement drag is dropped the same way, so its release cannot
-  // open a text box under another tool or document.
+  // Outside Direct Selection no anchor is selected.
   useEffect(() => {
-    if (activeTool === 'text' && document) {
-      return;
-    }
-
-    setInteraction((current) => (current?.type === 'text-placement' ? null : current));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
-  }, [activeTool, document?.id, setInteraction]);
-
-  // Direct Selection lifecycle. Switching tools or documents abandons an
-  // unfinished drag and clears the anchor selection (the pen-draft precedent).
-  useEffect(() => {
-    if (activeTool === 'directSelect' && document) {
-      return;
-    }
-
-    setInteraction((current) => (current?.type === 'vectorEdit' ? null : current));
-    useEditorStore.getState().setVectorSelection(null);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
-  }, [activeTool, document?.id, setInteraction]);
+    if (activeTool !== 'directSelect' || !hasDocument) useEditorStore.getState().setVectorSelection(null);
+  }, [activeTool, document?.id, hasDocument]);
 
   // The selection's indices address one specific layer's content, so changing
   // the active layer clears it outright.
