@@ -257,17 +257,18 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
  * The single digest that covered every part before the split. A digest below equals it
  * while its code is what it was then, so Looks, proofs and prepared photos stored under it stay valid as they are.
  */
-const SPLIT_BASELINE_DIGEST = '5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f';
-/** The two digests before the baseline. Their Look code is byte-identical to it; only command-line files moved them. */
+const SPLIT_BASELINE_DIGEST = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d8e96340a84e7ad7';
+/** The digests just before the baseline. Their Look code is byte-identical to it; only command-line files moved them. */
 const SAME_LOOK_CODE_DIGESTS = [
   'aade9c8f296045f83ecf6d833212c980ee325d586978a541b26b85d5c53e1e8f',
   '68db006600507d1f11cd82c89d893e5d1a01aa1ac1dd419b539dc8e1b2f73785',
+  '5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f',
 ] as const;
 // Written only by `scripts/methodLocalDigest/cli.ts --settle`; scripts/methodLocalDigest/codeParts.ts says what each covers.
-const LOCAL_METHOD_LOOK_DIGEST: string = '5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f';
-const LOCAL_METHOD_TONE_DIGEST: string = '5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f';
+const LOCAL_METHOD_LOOK_DIGEST: string = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d8e96340a84e7ad7';
+const LOCAL_METHOD_TONE_DIGEST: string = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d8e96340a84e7ad7';
 /** For what is stored per photo file (prepared photos, result basis): Look code and how the browser reads each format. */
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = '5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d8e96340a84e7ad7';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

@@ -6,7 +6,7 @@
 
 ## Context
 
-One digest over 244 files identified every saved Look. It moved 75 times between 2026-12-06 and 2026-12-22, and each move
+One digest over 244 files identified every saved Look. It moved 76 times between 2026-12-06 and 2026-12-22, and each move
 made every saved Look stale, including moves that changed only RAW reading, the command line, or run bookkeeping. A counter
 in the digest meant that even an exact revert left them stale. Role-method and recorded runs carried no code identity, and
 `method upgrade` wrote current digests into a Look without running it.
@@ -22,7 +22,7 @@ in the digest meant that even an exact revert left them stale. Role-method and r
 3. A fingerprint is a function of file contents. The manifest remembers every accepted content, so a revert restores the
    old fingerprint and needs no declaration.
 4. While a digest's parts equal the tree at the split, the digest is the old single one. Stored Looks, proofs, prepared
-   photos and unfinished runs therefore match as they are; nothing stored is rewritten. The two digests before it, whose
+   photos and unfinished runs therefore match as they are; nothing stored is rewritten. The three digests before it, whose
    Look code is byte-identical, are accepted the same way.
 5. Photo reading does not stale a Look. A proof binds the decoded pixels of its samples, not the files, and a photo whose
    decoded pixels change stops matching its own witness. Prepared photos and command-line runs do bind it, the latter only
@@ -35,7 +35,7 @@ in the digest meant that even an exact revert left them stale. Role-method and r
 
 ## Consequences
 
-- Replaying the 75 moves against the split, 36 would not have made a Look without a reference tone stale.
+- Replaying the last 75 moves against the split, 37 would not have made a Look without a reference tone stale.
 - A fresh command-line run after a change to the command-line host is not refused, as the Look's proof came from the
   browser host. Resuming across such a change is refused.
 - A role-method run started before this change cannot be resumed; it has to be started again.

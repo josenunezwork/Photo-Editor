@@ -10,7 +10,7 @@ import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTes
 import { baselineManifest, fingerprintText, FINGERPRINTS_FILE, settleImplementationDigest } from './methodLocalDigest';
 
 /** The single digest every saved Look, proof and prepared photo carried before the split. */
-const BEFORE_SPLIT = '5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f';
+const BEFORE_SPLIT = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d8e96340a84e7ad7';
 const CUTOUT = 'src/lib/marketplace/plainBackgroundCutout.ts';
 const TONE = 'src/lib/automation/agent/creativePartner/treatmentMapping.ts';
 const RAW = 'src/lib/image/rawImageDecode.ts';

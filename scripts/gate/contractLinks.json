@@ -387,6 +387,10 @@
       "reason": "Reads temporary release output directories created inside each test."
     },
     {
+      "test": "scripts/catalogue/release.enlargement.test.ts",
+      "reason": "Lists the temporary release output folder its own recursive run writes."
+    },
+    {
       "test": "scripts/catalogue/run.cleanup.process.test.ts",
       "reason": "Reads temporary catalogue run cleanup directories created inside each test."
     },

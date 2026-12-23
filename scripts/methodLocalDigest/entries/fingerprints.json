@@ -1,12 +1,12 @@
 {
  "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
  "baseline": {
-  "digest": "5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f",
+  "digest": "ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d8e96340a84e7ad7",
   "parts": {
    "look": "f90d3cc0ee19c9f640647886996d1047cf9e80ed0395379e9dc3043dbeb320d2",
    "tone": "5e3fd37af7fc88d3da66b299eeb97a4828911751a172d71148849f68c0ab86a8",
    "role": "8d11838533574bccfd1915b362295ca39d70b0152549b5faa33d9e0b537f5fef",
-   "cli": "1f8ddc4f91c94b83d8e9c9ce29b240f971488e2fb1c9f0c2048eb2b81df74525",
+   "cli": "53173f05e47af7b14a722e8b3be905b5c0107419703a7de4d8910bf3395ee2d2",
    "decode-browser": "11d2ba50d3ac1c1428b088406fffe16b7837997ced1a7772e20be62828b85028",
    "decode-cli": "6a8a6fb4feab6912ecd31b8e4cce9c1edcd95e97614f4b294a09a771da1b7d98",
    "decode-colour": "55b530efe8411a91c7917414bef6974036155ad2e5811e9dedbfa5f7789f1cc6",
@@ -19,7 +19,7 @@
   "look": "f90d3cc0ee19c9f640647886996d1047cf9e80ed0395379e9dc3043dbeb320d2",
   "tone": "5e3fd37af7fc88d3da66b299eeb97a4828911751a172d71148849f68c0ab86a8",
   "role": "8d11838533574bccfd1915b362295ca39d70b0152549b5faa33d9e0b537f5fef",
-  "cli": "1f8ddc4f91c94b83d8e9c9ce29b240f971488e2fb1c9f0c2048eb2b81df74525",
+  "cli": "53173f05e47af7b14a722e8b3be905b5c0107419703a7de4d8910bf3395ee2d2",
   "decode-browser": "11d2ba50d3ac1c1428b088406fffe16b7837997ced1a7772e20be62828b85028",
   "decode-cli": "6a8a6fb4feab6912ecd31b8e4cce9c1edcd95e97614f4b294a09a771da1b7d98",
   "decode-colour": "55b530efe8411a91c7917414bef6974036155ad2e5811e9dedbfa5f7789f1cc6",
@@ -39,9 +39,9 @@
   {
    "file": "scripts/catalogue/localMethod.ts",
    "part": "cli",
-   "row": "ca4dec277f8df32c0f1b653987cbb9f44e50c960b3a608af8694b092ff0fc3df",
+   "row": "36b9dc972220c5d8976d1c0bba16f283be9c98313c625135dc2fe0076cde8d28",
    "known": {
-    "ca4dec277f8df32c0f1b653987cbb9f44e50c960b3a608af8694b092ff0fc3df": "ca4dec277f8df32c0f1b653987cbb9f44e50c960b3a608af8694b092ff0fc3df"
+    "36b9dc972220c5d8976d1c0bba16f283be9c98313c625135dc2fe0076cde8d28": "36b9dc972220c5d8976d1c0bba16f283be9c98313c625135dc2fe0076cde8d28"
    }
   },
   {
@@ -63,9 +63,9 @@
   {
    "file": "scripts/catalogue/methodWorker.ts",
    "part": "cli",
-   "row": "bddf49063bd887a9607810be0eb6955f64599451c96c371140eeca0cc4b353c7",
+   "row": "92c9fe74dbc52178495f4c885a12bc63c310e4bedb880700e59cac22ba2bd4ef",
    "known": {
-    "bddf49063bd887a9607810be0eb6955f64599451c96c371140eeca0cc4b353c7": "bddf49063bd887a9607810be0eb6955f64599451c96c371140eeca0cc4b353c7"
+    "92c9fe74dbc52178495f4c885a12bc63c310e4bedb880700e59cac22ba2bd4ef": "92c9fe74dbc52178495f4c885a12bc63c310e4bedb880700e59cac22ba2bd4ef"
    }
   },
   {
