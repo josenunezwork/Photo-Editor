@@ -103,6 +103,14 @@ it('screens ordinary, shifted, missing and person-present photos while preservin
   console.log('Role method: 5 confidence cases, 2 native renders, 2 scoped preview/native comparisons.');
 });
 
+it('holds a sample and a run whose program has an operation the device cannot draw, beside one it can', async () => {
+  const glow = { ...structuredClone(program.pre[0]!), id: 'glow', node: { type: 'glow', params: { amount: 0.8, radius: 6, threshold: 0.2 } } } as RoleProgram['pre'][number];
+  const template: RoleProgram = { ...program, pre: [...program.pre, glow] };
+  const sample = await prepareProjectRoleSample(template, { photoId: 'glow', ...product(94) });
+  expect(sample.raster).toBeNull();
+  expect(sample.confidence).toMatchObject({ tier: 'escalate', reasons: ['operation-not-supported'] });
+});
+
 const protectedBackdrop: RoleProgram = {
   ...program, pre: [{ ...program.pre[0]!, where: { role: 'full-frame' }, protect: { role: 'subject' } }],
 };

@@ -523,10 +523,18 @@ Run directly, `marketplace:batch` ends every photo as `pass`, `look` or `held` w
 `report.csv`, and the counts as `verdicts` on stdout. `pass` means every checker rule passed; `look`
 means a rule warned or failed and a person should check it (with `--mask-dir`, a failed rule means `held`); `held` means do not use it. A photo whose
 product could not be cut out is held and gets no picture, instead of the whole photo in a white
-border; one that already stands on white keeps its picture and gets `look`. A cutout that lost, tore
+border; one that already stands on white, with no usable cutout, keeps its picture and gets `look`. A cutout that lost, tore
 or whitened a part, or kept old backdrop, is held and written to `held/<profile>/` instead of
 `images/<profile>/`; a picture an earlier run in the same folder delivered for it is moved there too ([the damage check](catalogue-consistency.md#pass-look-or-held)). A supplied
 `--mask-dir` cutout is not checked for damage. With `--on-error fail`, held photos also exit 2.
+
+The command measures its own cutouts on the photo (`segmentation.confidence`): whether the outline follows edges, whether
+backdrop is left inside, and whether anything is left outside. `pass` needs clean measures and one connected product. It
+also needs two cutters that agree; a photo only one could cut out is `look`. So is any cutout, a transparent PNG's too, that
+touches the edge of the photo, and a transparent PNG with an even pale area that may be backdrop. A plain backdrop with uneven light, a tint
+or a dark color is cut out along the photo's edges; this leaves the cast shadow out. The same second cutter replaces a
+damaged cutout when its own result is clean. Rooms, and people or products that reach the frame, stay held. A small photo
+enlarged up to four times can pass; the row's `note` gives the factor.
 `catalogue:prepare` runs without these holds and keeps its own rules.
 
 The marketplace CPU path passes only report-designated

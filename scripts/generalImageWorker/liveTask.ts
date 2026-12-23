@@ -56,6 +56,7 @@ import { createQualificationCanvasStub } from './qualification/harness';
 import { Sam31Runner } from './sam31Runner';
 import { LamaNativeRunner, lamaNativeConfiguration, type LamaNativeConfiguration } from './lamaNativeRunner';
 import { createGeneralImageWorkerService } from './service';
+import { machineSpendLogPath } from '../spendTotal/read';
 
 const ORIGIN = 'http://127.0.0.1:5173';
 const WORKER_PORT = 48732;
@@ -615,7 +616,9 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   captureCliModelTurns(backend, planner, ms, providerOutputs as LiveModelOutput[], agyInbox);
   // The launcher prints why a CLI planner is unavailable (not signed in, usage limit, unapproved build) on stderr.
   const token = 'd'.repeat(64);
-  const service = createGeneralImageWorkerService({ backend, runner, ...(sam31 ? { sam31 } : {}), ...(lamaNative ? { lamaNative } : {}), origin: ORIGIN, token, workerId: 'live-task', port: options.port });
+  const service = createGeneralImageWorkerService({ backend, runner, ...(sam31 ? { sam31 } : {}), ...(lamaNative ? { lamaNative } : {}), origin: ORIGIN, token, workerId: 'live-task', port: options.port,
+    // Counted, not capped: the caps of this one-run engine still end with the process.
+    uncappedSpendLogPath: machineSpendLogPath() ?? undefined });
   try {
     await service.listen();
     // Segmentation loads in the background after listen; a task started before it is ready is never offered regions.

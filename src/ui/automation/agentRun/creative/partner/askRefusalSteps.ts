@@ -47,6 +47,7 @@ export const ASK_PRODUCT_REFUSAL_STEPS: Readonly<Record<ProductDraftRefusal | 'b
 export const ASK_REFUSAL_CAUSE_STEPS: Readonly<Record<Exclude<AskRefusalCause, 'project'>, AskRefusalStep | null>> = {
   'no-product': null, 'product-too-large': 'image-size', 'busy-background': 'white-background', 'marked-area': 'clear-area',
   'nothing-visible': null, 'detection-failed': 'try-again', 'needs-connection': 'try-again',
+  'shadow-with-part': null, 'crop-with-product-frame': null, 'margins-with-part': null, 'crop-with-part': null, 'too-many-places': null,
 };
 
 export const ASK_LAYER_FROM_AREA_STEPS: Readonly<Record<LayerFromAreaRefusalV1, AskRefusalStep | null>> = {

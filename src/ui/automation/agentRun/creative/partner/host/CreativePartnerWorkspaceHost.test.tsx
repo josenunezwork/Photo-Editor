@@ -80,6 +80,9 @@ function sendAs(kind: 'show' | 'steer' | 'reply'): HTMLButtonElement {
 beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
 
 const engineConnection = vi.hoisted(() => ({ state: { phase: 'found', worker: null } as EngineConnection, discover: vi.fn(async () => {}), connect: vi.fn(async () => {}) }));
+// The hold on a control that has just changed meaning has its own tests (AskSwapHold); here each press comes at once.
+vi.mock('@/ui/primitives/startHeldAfterStop', async original => ({ ...await original<object>(), useHeldAfterSwap: () => false }));
+
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ probeEngineOnAskOpen: async () => {}, generalImageConnection: {
   get: () => engineConnection.state, subscribe: () => () => undefined, probing: () => false,
   discover: engineConnection.discover, connect: engineConnection.connect,

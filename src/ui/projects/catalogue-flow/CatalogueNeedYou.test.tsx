@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
@@ -91,6 +91,13 @@ it('Use Originals records Review\'s own decision for every photo of the group, a
   await userEvent.click(within(await group('cropped-at-edge')).getByRole('button', { name: 'Use the Originals (2)' }));
   expect(stored()).toEqual([['p0', 'original'], ['p2', 'original']]);
   await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(stored()).toEqual([]);
+});
+
+it('takes no decision while Ask keeps photos behind the page', async () => {
+  mount(undefined, { waitReason: 'Ask is keeping photos.' });
+  const line = await group('cropped-at-edge');
+  for (const name of [/Use the Originals/, /Leave Out/]) fireEvent.click(within(line).getByRole('button', { name }));
   expect(stored()).toEqual([]);
 });
 

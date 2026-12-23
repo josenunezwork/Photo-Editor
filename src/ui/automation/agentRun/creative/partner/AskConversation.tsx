@@ -26,6 +26,7 @@ import { AskProjectEarlierLine } from './AskProjectEarlierLine';
 import { AskTurnGlyph, AskTurnMark, useAskKeepStanding } from './AskTurnGlyph';
 import { askTurnFate } from './askTurnFate';
 import { AskChangeList } from './AskChangeList';
+import { wordingsOfLatest } from './askRequestParts';
 import { useAskRestoredKeeps } from './useAskRestoredKeeps';
 import { useAskProjectEarlierChoices } from './useAskProjectEarlierChoices';
 import { ASK_WORKING_CLOCK_AFTER_MS, ASK_WORKING_STEPS, askWorkingElapsed } from './askWorkingCopy';
@@ -55,7 +56,12 @@ function askUnmetClauses(view: CreativeAssignmentViewV1, messages: readonly AskM
       .filter(message => message.role === 'user' && message.replyDrafted === true && !message.discarded)
       .map(message => normalizeUnmetWording(message.text)),
   );
+  // “Start over” drops what was asked before it, so none of that is still waiting.
+  const requests = messages.filter(message => message.role === 'user').map(message => message.text);
+  const reset = requests.map(text => creativeAssignmentFollowUpV1(text)?.kind).lastIndexOf('reset');
+  const since = requests.slice(reset + 1);
   return view.brief?.clauses.filter(clause => {
+    if (reset >= 0 && !since.some(text => wordingsOfLatest([clause.wording], text).length > 0)) return false;
     const unmetState = clause.support === 'unsupported' || clause.support === 'guided'
       || clause.support === 'needs-target' || clause.support === 'needs-clarification'
       || clause.assessment === 'contradicted' || clause.assessment === 'unserved';
@@ -599,6 +605,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const listed: readonly AskTurnMessage[] = acknowledged ? [...messages, { id: acknowledged.id, role: 'user', text: acknowledged.text }] : messages;
   let latestRequestAt = -1;
   listed.forEach((message, index) => { if (message.role === 'user') latestRequestAt = index; });
+  const latestRequestWords = latestRequestAt >= 0 ? listed[latestRequestAt]!.text : null;
   const latestRequestId = latestRequestAt >= 0 ? listed[latestRequestAt]!.id : null;
   // While the engine's panel holds the reply's seat, the row above it says the request went there. Once the panel closes
   // the turn's own reply says so in the usual place.
@@ -728,6 +735,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     <AskChangeList withdrawEnabled={view.actions['withdraw-clause'].enabled}
       onAnswer={onUseWordsAsDraft} answerDisabledReason={wordsDraftDisabledReason} open={unmet.map(clause => ({ id: clause.clauseId, wording: clause.wording, note: clause.support === 'guided' && view.currentDraft && (clause.operation?.kind === 'frame-subject' || clause.operation?.kind === 'floor-shadow')
         ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.productEditNext(productEditNeedsFlatPhotoV1(view.currentDraft.graph, view.photoNeedsFlattening)) : ASK_SUPPORT_COPY[clause.support],
+        earlier: latestRequestWords !== null && wordingsOfLatest([clause.wording], latestRequestWords).length === 0,
         onWithdraw: withdrawable && askWithdrawableClause(clause) ? () => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); } : null }))} />
     {waiting ? null : followUps}
     {/* Here before its words are, so they are heard: focus goes to the box, past the button they name. */}

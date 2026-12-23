@@ -135,7 +135,8 @@ export const pointFragmentShader = [
   'vec4 brightnessContrast(vec4 source) {',
   '  vec3 rgb = safe_srgb(source.rgb);',
   '  float b = uBrightness * 0.5;',
-  '  float slant = tan((uContrast + 1.0) * PI / 4.0);',
+  // In 32-bit floats PI / 2 lands past the pole of tan, whose sign flips there: full contrast drew a negative.
+  '  float slant = tan(min((uContrast + 1.0) * PI / 4.0, 1.5707));',
   '  rgb = mix(rgb * (1.0 + b), rgb + (1.0 - rgb) * b, step(0.0, b));',
   '  rgb = (rgb - 0.5) * slant + 0.5;',
   '  return vec4(srgb_to_linear(clamp(rgb, 0.0, 1.0)), source.a);',

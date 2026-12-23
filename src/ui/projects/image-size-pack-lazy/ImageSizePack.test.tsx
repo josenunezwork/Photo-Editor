@@ -344,6 +344,8 @@ it('hands focus from Prepare to Stop and on to the results, and shows progress a
   const prepare = screen.getByRole('button', { name: COPY.prepare(1) });
   prepare.focus(); fireEvent.click(prepare);
   expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.stop }));
+  // Prepare and the saves arrive at the footer's end, so Stop is at its start.
+  expect(screen.getByRole('group', { name: COPY.delivery }).firstElementChild).toBe(document.activeElement);
   const bar = screen.getByRole('progressbar', { name: COPY.preparing });
   expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['0', '1']);
   await act(async () => worker.onmessage?.({ data: { generation: request.generation, outcome: { id: '0:0', sourceIndex: 0, targetIndex: 0, sourceName: 'a.png', target: request.targets[0]!, state: 'held', reason: 'upscale-required' } } } as MessageEvent<WorkerReply>));

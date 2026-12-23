@@ -98,6 +98,14 @@ export const ENGINE_SPENDING_COPY = Object.freeze({
   saved: 'Spending limits saved.',
   unavailable: 'Could not read the engine’s spending limits.',
   saveFailed: 'Could not confirm the change. Close and reopen Spending limits to check the current limits.',
+  raiseTitle: 'Raise the spending limit?',
+  raiseSession: (from: string, to: string) => `Raise the session limit for paid image work from ${from} to ${to}?`,
+  raiseDaily: (from: string, to: string) => `Raise the daily limit for paid image work from ${from} to ${to}?`,
+  alsoLowersSession: (from: string, to: string) => `The session limit goes down from ${from} to ${to} at the same time.`,
+  alsoLowersDaily: (from: string, to: string) => `The daily limit goes down from ${from} to ${to} at the same time.`,
+  raiseConfirm: 'Raise limit',
+  raiseExpired: 'That question is out of date, so the limits have not changed. Press Save to ask again.',
+  raiseOldEngine: 'This image engine is too old to raise a limit from here. Update it, then try again.',
 });
 
 /** The single engine state model: what the indicator says and which next step it offers. */

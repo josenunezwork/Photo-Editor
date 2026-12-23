@@ -1,6 +1,7 @@
 import { mkdir, open, readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isProjectMethodAuthoringRecipient, isProjectMethodAuthoringRunId, parseProjectMethodAuthoringRequest, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringReceipt, type ProjectMethodAuthoringResult } from '@/lib/automation/generalImage/methodAuthoringProtocol';
+import { recordAuthoringCall } from '../spendTotal/record';
 import { ensureDurableJournalDirectory } from './durableJournalDirectory';
 import { createMethodAuthoringRun, installedMethodAuthoringCatalog, MethodAuthoringBeforePaidDispatch, MethodAuthoringCapExceeded, MethodAuthoringProposalRejected, type MethodAuthorLedger, type MethodAuthoringAdmission, type MethodAuthorTransport } from './methodAuthoring';
 
@@ -29,7 +30,7 @@ async function persistReceipt(directory: string, receipt: StoredReceipt) {
   await syncDirectory(directory);
 }
 
-export function createMethodAuthoringRoute(author: MethodAuthorTransport | undefined, stateDirectory: string | undefined) {
+export function createMethodAuthoringRoute(author: MethodAuthorTransport | undefined, stateDirectory: string | undefined, spendLog: string | null = null) {
   const active = new Set<string>();
   const recipient = isProjectMethodAuthoringRecipient(author?.recipient) ? author.recipient : null;
   const ready = stateDirectory !== undefined && recipient !== null;
@@ -66,7 +67,9 @@ export function createMethodAuthoringRoute(author: MethodAuthorTransport | undef
       let run: ReturnType<typeof createMethodAuthoringRun>;
       try {
         run = createMethodAuthoringRun(admission, { persist: async receipt => {
-          await persistReceipt(directory, { calls, ledger: receipt });
+          try { await persistReceipt(directory, { calls, ledger: receipt }); }
+          // Recorded even when the receipt could not be written: the shared record is then the only trace of the call.
+          finally { await recordAuthoringCall(spendLog, 'method-authoring', sent.runId, receipt.calls.at(-1), calls); }
           ledger = receipt;
         } });
       } catch { return { status: 'invalid', spend: EMPTY_SPEND }; }

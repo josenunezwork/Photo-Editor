@@ -39,6 +39,11 @@ export const ASK_REFUSAL_CAUSE_COPY = Object.freeze({
   'nothing-visible': SUBJECT_BACKGROUND_REFUSAL_COPY.translucent,
   'detection-failed': SUBJECT_BACKGROUND_REFUSAL_COPY.unavailable,
   'needs-connection': MODEL_START_COPY.message,
+  'shadow-with-part': 'A shadow and a change to one part can’t share a draft. Keep this draft first, then ask for the next change.',
+  'crop-with-product-frame': 'A crop and a shadow or new margin can’t share a draft. Keep this draft first, then ask for the next change.',
+  'margins-with-part': 'New margins and a change to one part can’t share a draft. Keep this draft first, then ask for the next change.',
+  'crop-with-part': 'A crop, a whole-photo look and a change to one part can’t all share a draft. Keep this draft first, then ask for the next change.',
+  'too-many-places': 'This draft already works in three places. Keep this draft first, then ask for the next change.',
 });
 
 /** `project`: the project's own instructions block the change, and the project's sentence says so. */

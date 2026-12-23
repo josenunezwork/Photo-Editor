@@ -8,10 +8,12 @@ export const ASK_DRAFT_PARTS_COPY = Object.freeze({
   moreParts: (count: number) => `+${String(count)}`,
   morePartsLabel: (count: number) => `Show ${String(count)} more ${count === 1 ? 'change' : 'changes'}`,
   morePartsRegion: 'More draft changes',
-  /** Accessible name for the × button on the newest unkept part. */
+  /** Accessible name for the × button on the last unkept part. */
   removePart: (name: string) => `Remove ${name}`,
-  /** Existing newest-request withdrawal phrase sent when no custom withdrawal callback is provided. */
+  /** Takes back the newest request, all of its parts. */
   withdrawNewestWords: 'Undo that',
+  /** Takes back one named change, as a person would type it. */
+  withdrawNamedWords: (change: string) => `Undo the ${change}`,
   withAmount: (label: string, amount: string) => `${label} ${amount}`,
   warmer: 'Warmer',
   cooler: 'Cooler',
