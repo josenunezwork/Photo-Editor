@@ -252,6 +252,11 @@ export interface AgyProcessResult {
   readonly ownPromptRefused?: true;
   /** With `ownPromptRefused`: that turn's own prompt error (JSON, at most 512 chars), the only text its cause is read from. */
   readonly ownPromptError?: string;
+  /**
+   * Set only by a runner that knows this turn's session/prompt was never written to agy, so nothing of it left this
+   * process. Absent means it may have been sent: a failure without this mark keeps its hold.
+   */
+  readonly promptNeverSent?: true;
 }
 
 /** Session updates that are session bookkeeping, not the start of a model reply. */
@@ -1204,6 +1209,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       let reusedSession: WarmAcpSession | null = null;
       let newWarmSessionCandidate: WarmAcpSession | null = null;
       let sessionReused = false;
+      let promptWritten = false;
       const turnAbort = new AbortController();
       const turn: WarmTurnState = {
         frames: [],
@@ -1439,7 +1445,8 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
           }
         }
 
-        // 4. session/prompt
+        // 4. session/prompt. Marked before the write: a write that fails half way may still have reached agy.
+        promptWritten = true;
         const promptRpc = sendRpc(
           server,
           'session/prompt',
@@ -1572,6 +1579,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         ...(usageLimited ? { usageLimited: true as const } : {}),
         ...(quotaExhausted ? { quotaExhausted: true as const } : {}),
         ...(!succeeded && turn.promptErrored && !turn.replyStarted ? { ownPromptRefused: true as const, ownPromptError: turn.promptErrorText } : {}),
+        ...(promptWritten ? {} : { promptNeverSent: true as const }),
       });
     },
 

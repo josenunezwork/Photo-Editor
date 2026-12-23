@@ -145,7 +145,7 @@ vi.mock('./useProjectWaiting', async (original) => ({
 }));
 vi.mock('./useProjectPhotoLookStates', async (original) => ({
   ...(await original<typeof import('./useProjectPhotoLookStates')>()),
-  useProjectPhotoLookSnapshot: () => ({ states: mocks.states, resolvedStates: mocks.states, fixedPhotoIds: new Set(), status: 'ready' }),
+  useProjectPhotoLookSnapshot: () => ({ states: mocks.states, resolvedStates: mocks.states, fixKinds: new Map(), status: 'ready' }),
 }));
 // The pass itself is proven in its own files; here it is the page's join: its counts, its pending photos, its set.
 // `realPass` mounts the real hook instead, over a pass chunk that fails to load (an app update while the page is open).

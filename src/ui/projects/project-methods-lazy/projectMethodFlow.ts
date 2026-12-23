@@ -592,6 +592,8 @@ export interface ProjectMethodResultRow {
   readonly failure?: ProjectMethodFailureSummary;
   readonly hasCandidate?: true;
   readonly candidateDigest?: string;
+  /** When the run made the result that a Ready row (`changed`) shows. */
+  readonly madeAt?: number;
   readonly recordedHead?: ProjectMethodSourceHead;
   readonly missing?: true;
   readonly undoneOperationId?: string;
@@ -762,6 +764,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       : undefined;
     rows.push({ ordinal, documentRefId, state,
       ...(item.methodResult ? { hasCandidate: true, candidateDigest: item.methodResult.payloadDigest } : {}),
+      ...(state === 'changed' && item.endedAt ? { madeAt: item.endedAt } : {}),
       ...(resultSize ? { resultSize } : {}),
       ...(recordedHead ? { recordedHead } : {}),
       ...(peerBusy ? { peerBusy: true } : {}),

@@ -6,6 +6,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImag
 import { CLAUDE_CLI_NOT_SIGNED_IN, createClaudeCliGeneralImageProviderBackend, createClaudeCliRoutingPolicy, type ClaudeCliGeneralImageProviderOptions, type ClaudeCliTurnDiagnostic } from './claudeCliProvider';
 import { projectClaudeRequest } from './claudeCliProtocol';
 import { runClaudeCliProcess, verifyClaudeExecutable, type ClaudeProcessResult, type VerifiedClaudeExecutable } from './claudeCliProcess';
+import { UnsentModelTurnError } from './unsentModelTurnError';
 
 vi.mock('./claudeCliProtocol', async importOriginal => { const actual = await importOriginal<typeof import('./claudeCliProtocol')>(); return { ...actual, projectClaudeRequest: vi.fn(actual.projectClaudeRequest) }; });
 vi.mock('./claudeCliProcess', async importOriginal => ({ ...await importOriginal<typeof import('./claudeCliProcess')>(), verifyClaudeExecutable: vi.fn(), runClaudeCliProcess: vi.fn() }));
@@ -156,6 +157,18 @@ describe('Claude CLI planner/critic backend with injected process results', () =
     const deadline = vi.mocked(runClaudeCliProcess).mock.calls[0]![0].deadline;
     expect(deadline - before).toBeLessThanOrEqual(30_100); expect(deadline - before).toBeGreaterThan(29_000);
     await expect(backend().propose(request, signal(), Date.now() - 1)).rejects.toMatchObject({ name: 'AbortError' });
+  });
+  it('gives the hold back only when no CLI process ever started', async () => {
+    const failed = (receipt: Partial<ClaudeProcessResult['receipt']>): ClaudeProcessResult => ({ stdout: new Uint8Array(), receipt: { ...processReceipt, exitCode: null, ...receipt } });
+    const end = async () => await backend().propose(request, signal()).then(() => 'answered', (error: unknown) => error instanceof UnsentModelTurnError ? 'unsent' : 'uncertain');
+    vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(failed({ pid: null, failure: 'spawn-error' }));
+    expect(await end()).toBe('unsent');
+    for (const receipt of [{ failure: 'spawn-error' }, { failure: 'deadline' }, { pid: null, failure: 'deadline' }, { exitCode: 1, failure: null }] as const) {
+      vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(failed(receipt));
+      expect(await end(), JSON.stringify(receipt)).toBe('uncertain');
+    }
+    vi.mocked(runClaudeCliProcess).mockImplementationOnce(async input => { input.onStart?.(7); throw new Error('late'); });
+    expect(await end()).toBe('uncertain');
   });
   it('turns a setup failure before any spawn into a provider refusal without a hold, never a plain Error', async () => {
     vi.mocked(runClaudeCliProcess).mockRejectedValueOnce(new Error('The planner arguments exceed the bound.'));

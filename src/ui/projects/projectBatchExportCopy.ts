@@ -32,13 +32,16 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   photoScopes: {
     all: 'All photos',
     'except-rejects': 'All except rejects',
-    'edited-kept': 'Edited or kept photos',
+    'edited-kept': 'Finished photos',
     kept: 'Kept photos',
     selected: 'Selected photos',
     shown: 'Shown photos',
     changed: 'Changed or new since last export',
   },
   shownPicks: 'Shown picks',
+  /** An export asked for photos that were all left out: why nothing opens. */
+  onlyLeftOut: (count: number) => count === 1 ? 'You chose Leave Out for this photo, so it is not exported.'
+    : 'You chose Leave Out for these photos, so they are not exported.',
   lookScope: (lookName: string) => `Photos kept with “${lookName}”`,
   retryScope: 'Remaining photos',
   retryKeptScope: 'Remaining kept photos',

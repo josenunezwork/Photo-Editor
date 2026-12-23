@@ -26,6 +26,7 @@ import {
   PROJECT_METHOD_LEGACY_REASONS,
 } from '@/lib/automation/project/jobs/projectMethodCopy';
 import type { Size } from '@/lib/marketplace/types';
+import { ledgerAnswerStands } from '@/ui/projects/photoAnswers';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import {
   PROJECT_METHODS_COPY,
@@ -799,6 +800,22 @@ interface ReviewedDeliveryPhoto {
 export interface ReviewedDeliveryFixes {
   readonly jobId: string;
   readonly fixes: readonly ProjectMethodFix[];
+  /** `projectMethodRunEndedAt` of the job. */
+  readonly endedAt: number;
+}
+
+/**
+ * Whether a ledger record about `row` still counts in its own run. A Use the Original on a photo that still needs a
+ * check, or on a Ready card, goes by the project page's rule (`ledgerAnswerStands`): not once it was taken back or the
+ * run made a result after it, nor while Review's decisions cannot be read. Every other record counts as it is.
+ */
+export function ledgerFixStands(fix: ProjectMethodFix, row: ProjectMethodResultRow, decisions: GroupDecisionRead, endedAt: number): boolean {
+  const held = row.state === 'needs-check' || row.state === 'uncertain';
+  if (fix.kind !== 'original' || row.staleLook || row.peerBusy || row.missing || !(held || row.state === 'changed')) return true;
+  if (!decisions.ok) return false;
+  const decision = held && row.recordedHead ? decisions.records.get(groupDecisionRowKey(row)) : undefined;
+  return decision?.kind === 'original' && sameProjectMethodSourceHead(decision.recordedHead, row.recordedHead!)
+    || ledgerAnswerStands(fix.decidedAt, { ready: !held, madeAt: row.madeAt ?? -Infinity, endedAt });
 }
 
 interface DeliveryChoice {
@@ -809,20 +826,29 @@ interface DeliveryChoice {
   readonly fromLedger: boolean;
 }
 
+type NeedCheckPartition = ReturnType<typeof splitNeedCheckDecisions>;
+
 /**
  * Ledger `original` and `left-out` records that still describe the photo: the record is for this job, its ordinal's
  * target is this photo, the photo still has the head the fix finished on, and the run's recorded head is the
- * target's head and still current. Anything else is ignored, as the ledger's own head rule requires.
+ * target's head and still current. Anything else is ignored, as the ledger's own head rule requires, and so is a
+ * record that no longer counts (`ledgerFixStands`). So is one whose result is gone from the run: Full Review lists
+ * that photo as needing a check, whatever was decided about it.
  */
 function currentLedgerChoices(
   project: LibraryProject,
   scope: ProjectMethodScope,
   refById: ReadonlyMap<string, LibraryDocumentRef | null>,
-  { jobId, fixes }: ReviewedDeliveryFixes,
+  rows: readonly ProjectMethodResultRow[],
+  decisions: GroupDecisionRead,
+  { jobId, fixes, endedAt }: ReviewedDeliveryFixes,
 ): Map<string, DeliveryChoice> {
   const choices = new Map<string, DeliveryChoice>();
+  const rowByOrdinal = new Map(rows.map(row => [row.ordinal, row]));
   for (const fix of fixes) {
     if (fix.jobId !== jobId || (fix.kind !== 'original' && fix.kind !== 'left-out')) continue;
+    const row = rowByOrdinal.get(fix.ordinal);
+    if (row?.missing || row?.documentRefId === fix.documentRefId && !ledgerFixStands(fix, row, decisions, endedAt)) continue;
     const target = scope.targets[fix.ordinal];
     const ref = refById.get(fix.documentRefId);
     const head = ref && projectMethodFixHead(ref);
@@ -845,17 +871,19 @@ function currentLedgerChoices(
 /**
  * Photos a valid Fix ledger `original` record would deliver unedited, after the same head checks and the same
  * newer-than-the-group-decision rule `captureReviewedDelivery` applies. Review uses it to decide whether the
- * export button shows and which originals it passes on.
+ * export button shows and which originals it passes on; the page's check queue, to leave out photos already settled.
  */
 export function ledgerDeliveryOriginalIds(
   project: LibraryProject,
   scope: ProjectMethodScope,
-  resolved: readonly { readonly row: { readonly documentRefId: string }; readonly record: { readonly decidedAt: number } }[],
+  rows: readonly ProjectMethodResultRow[],
+  decisions: GroupDecisionRead,
+  partition: Pick<NeedCheckPartition, 'original' | 'omit'>,
   ledger: ReviewedDeliveryFixes,
 ): readonly string[] {
   if (!ledger.fixes.length || project.createdAt !== scope.projectCreatedAt) return [];
-  const groupAt = new Map(resolved.map(entry => [entry.row.documentRefId, entry.record.decidedAt]));
-  const choices = currentLedgerChoices(project, scope, uniquePhotoRefs(project), ledger);
+  const groupAt = new Map([...partition.original, ...partition.omit].map(entry => [entry.row.documentRefId, entry.record.decidedAt]));
+  const choices = currentLedgerChoices(project, scope, uniquePhotoRefs(project), rows, decisions, ledger);
   return [...choices].filter(([id, choice]) => choice.kind === 'original' && (!groupAt.has(id) || choice.decidedAt > groupAt.get(id)!)).map(([id]) => id);
 }
 
@@ -884,7 +912,7 @@ export function captureReviewedDelivery(
   const itemsByOrdinal = new Map(items.map(item => [item.ordinal, item]));
   if (itemsByOrdinal.size !== items.length || targetOrdinals.size !== scope.targets.length) return null;
   const photos = new Map<string, ReviewedDeliveryPhoto>();
-  const ledgerChoices = ledger?.fixes.length ? currentLedgerChoices(project, scope, refById, ledger) : new Map<string, DeliveryChoice>();
+  const ledgerChoices = ledger?.fixes.length ? currentLedgerChoices(project, scope, refById, rows, decisions, ledger) : new Map<string, DeliveryChoice>();
 
   for (const id of new Set(keptIds)) {
     const ordinal = targetOrdinals.get(id);
