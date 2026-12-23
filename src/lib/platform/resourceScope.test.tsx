@@ -2,7 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AutomationJobCoordinatorProvider } from '@/automationRuntime/AutomationJobCoordinatorProvider';
-import { automationExecutionGate, AutomationExecutionGate, type AutomationLockManager } from '@/lib/automation/recipe/executionGate';
+import { automationExecutionGate, AutomationExecutionGate, automationRunHostGate, type AutomationLockManager } from '@/lib/automation/recipe/executionGate';
 import { AutomationJobCoordinator } from '@/lib/automation/project/jobs/coordinator';
 import { subscribeProjectContextChangedV1 } from '@/lib/library/creativeContinuityDb';
 import { withTileIntegrityLock } from '@/lib/library/tileIntegrity';
@@ -96,6 +96,7 @@ describe('process coordination resource scope', () => {
 
   it('gives a visible tab the first pump and promotes a waiting pump on visibility', async () => {
     vi.spyOn(automationExecutionGate, 'runExclusive').mockImplementation(async work => work());
+    vi.spyOn(automationRunHostGate, 'runExclusive').mockImplementation(async work => work());
     const run = vi.spyOn(AutomationJobCoordinator.prototype, 'runNext').mockResolvedValue({ status: 'idle' });
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     await openProductResources();
