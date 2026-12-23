@@ -1089,7 +1089,8 @@ export async function runCatalogue(
   const losses = new WorkerLosses(log), tally = emptyTally();
   // The guard's resume answers live beside the stage journals and are keyed by content, so a changed file is a miss.
   const markGuard = createPrepareMarkGuard(planned.length, {
-    read: async name => (await batchRead(join(root, 'mark-guard', name), 4 * 1024 ** 2).catch(error => { if (missing(error)) return null; throw error; }))?.toString('utf8') ?? null,
+    // --fresh takes no earlier answer either.
+    read: async name => options.fresh ? null : (await batchRead(join(root, 'mark-guard', name), 4 * 1024 ** 2).catch(error => { if (missing(error)) return null; throw error; }))?.toString('utf8') ?? null,
     write: async (name, text) => { await directory(join(root, 'mark-guard')); await batchWrite(join(root, 'mark-guard'), name, text); },
   });
   try {
