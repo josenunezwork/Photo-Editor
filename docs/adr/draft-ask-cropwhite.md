@@ -36,7 +36,10 @@ shadow, or colour a product throws on the white, has colour too, and counting it
 
 Those edges must also be sharp. Grain makes the slope of a soft shadow pass for an edge here and there, so the rim is
 measured again as a whole: its sharpest one-pixel step must make 45% of the change across twelve pixels, by two standard
-errors. A shadow blurred by one pixel makes 38%.
+errors. A shadow blurred by one pixel makes 38%. The step is found on the rows beside a pixel and measured on its own, so
+this assumes that neighbouring rows have separate grain.
+
+`leftOut` is measured the first time it is read. A look asked alone never reads it and pays nothing.
 
 Where the mask holds nothing at all, the crop or turn is drafted and the reply names the look as not applied.
 
@@ -57,6 +60,8 @@ Scored for "darken it and crop to square" against `main`, all on drawn pictures:
 - Known limit: a hard-edged shadow closed in by an open product looks like a pale panel. In a harder set of 3240 checks,
   2 of 2740 white backgrounds were newly tinted, both a desk lamp with a hard-edged shadow against its post and no stored
   cutout.
+- Known limit: where neighbouring rows share their grain, as in heavy JPEG or clumped noise, a faint and nearly hard
+  shadow can still be tinted: in a reviewer's drawings 22 of 1973 at JPEG quality 75, none of 4210 at 85 and 95.
 - A pale panel whose edge is blurred by a pixel or more, as in a photo slightly out of focus, reads as a shadow, so its
   seam stays as on `main`.
 
