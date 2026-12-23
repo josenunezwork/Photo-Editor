@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { Select } from '@/ui/primitives/Select';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
@@ -23,7 +24,7 @@ export function AskSetEnginePhotoChoice({ photos, onChoose, onCancel }: Readonly
   // A photo can leave the set while this is open. No other photo stands in for it: the person picks again.
   const refId = photos.some(photo => photo.refId === picked) ? picked : '';
   const labels = photos.map(photo => shortenName(photo.name));
-  useEffect(() => { root.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { focusUnlessTyping(root.current?.querySelector<HTMLElement>('button')); }, []);
   return <div ref={root} role="group" aria-label={COPY.enginePhotoLabel} data-ask-set-engine-photo="true" className="grid w-full gap-2">
     <p className="text-primary">{COPY.enginePhotoFirst}</p>
     <div className="flex min-w-0 flex-wrap items-center gap-2">

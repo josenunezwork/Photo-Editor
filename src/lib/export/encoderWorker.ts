@@ -36,7 +36,7 @@ export function encodeInWorker(pixels: PixelBuffer, options: EncodeOptions, tran
 }
 
 /**
- * Encodes exact straight-alpha RGBA8 PNG bytes (`encodeRgba8Png`) off the main thread via the
+ * Encodes straight-alpha RGBA8 pixels to a lossless PNG off the main thread via the
  * bounded export worker pool, falling back inline when `Worker` is unavailable (e.g. Node tests)
  * or the worker fails, so a save that worked inline before never fails because of the worker.
  * Caller buffers are never transferred so shared/retained readbacks stay intact.
@@ -47,7 +47,7 @@ export async function encodeExactPngInWorker(pixels: PixelBuffer): Promise<Uint8
       const blob = await send({ pixels, options: { format: 'png' }, exactPng: true });
       return new Uint8Array(await blob.arrayBuffer());
     } catch {
-      // Fall through to the inline encoder, which produces the same bytes.
+      // Fall through to the inline encoder: other bytes, the same decoded pixels.
     }
   }
   const { encodeRgba8Png } = await import('./pngWriter');

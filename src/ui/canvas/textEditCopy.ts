@@ -12,6 +12,9 @@ export function textInputRefusalMessage(reason: TextInputRejectionReason): strin
 /** The editor closes here, so this must not say the draft is still open. */
 export const textDraftClosedMessage = 'The text you were editing is no longer open, so your draft was closed without being applied.';
 
+/** The words go on as new text, so nothing typed is lost. */
+export const textLayerGoneMessage = 'The layer you were editing is gone. Your words are still open here as new text.';
+
 export function textCommitRefusalMessage(status: Exclude<TextSpliceCommitStatus, 'committed' | 'unchanged'>): string {
   if (status === 'publication-unconfirmed') return 'Could not confirm the text edit. Your draft is still open. Check the photo and History before trying again.';
   if (status === 'run-cap-exceeded' || status === 'paragraph-cap-exceeded') return 'This text has too many different styles for one layer. Use fewer font or color changes, then try again. The draft is still open.';

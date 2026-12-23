@@ -1,5 +1,6 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { ChevronRight } from 'lucide-react';
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, steerGeneralImageUpscale } from '@/lib/automation/generalImage/upscale';
 import { CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { isAskKeepConfirmation, isAskRepeatOnOtherPhotos } from '@/lib/automation/agent/creativePartner/steeringPhrases';
@@ -829,7 +830,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const startDisabledReason = startAllowanceDisabledReason(1) ?? startNonAllowanceDisabledReason;
 
   useEffect(() => {
-    if (sourceSeed) goalInput.current?.focus();
+    if (sourceSeed) focusUnlessTyping(goalInput.current, {});
   }, [sourceSeed]);
   // When the critic rejected the arrived result, default focus lands on the conversation input rather than Keep.
   useEffect(() => {
@@ -840,8 +841,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (!input || input.disabled) return;
     const active = document.activeElement;
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
-    focusedRejectedCandidate.current = key;
-    input.focus({ preventScroll: true });
+    if (focusUnlessTyping(input)) focusedRejectedCandidate.current = key;
   }, [criticRejected, focusIntentRevision, livePhase, liveTaskId, selectedCandidateId]);
   useEffect(() => { setSelectedMethods([]); setSelectedFence(null); }, [projectId]);
   useEffect(() => {
@@ -2154,7 +2154,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const refiningResult = !!followups?.snapshot().count && !!view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase);
   useEffect(() => {
     if (markedAnswerKey && markedAnswerKey === areaAnswerKey && activeAskArea.source === 'ask') {
-      markedAreaButton.current?.focus({ preventScroll: true });
+      focusUnlessTyping(markedAreaButton.current);
     }
   }, [markedAnswerKey, areaAnswerKey, activeAskArea.source]);
   async function applyMarkedArea() {

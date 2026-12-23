@@ -156,6 +156,9 @@ On Windows and Linux it reads *Esc cancels · Ctrl+Enter applies*.
 - **Cmd+Enter** (Ctrl+Enter works too) or the **Apply** button writes the new content.
 - **Cancel** is equivalent to Esc.
 - Clicking away, or choosing another tool, applies the edit. The click does nothing else.
+- Nothing else takes the keyboard while you type: an answer from Ask or a panel that finishes loading
+  waits until you go there yourself. If the photo changes meanwhile, the edit carries on and still
+  applies. If its layer goes, your words stay open as new text.
 - **Cmd+B** and **Cmd+I** (Ctrl on Windows and Linux) turn bold and italic on and off for the
   selected letters, or for all of the text when none are selected.
 - Drag the frame to move the text, or hold **Cmd** (Ctrl on Windows and Linux) and drag from

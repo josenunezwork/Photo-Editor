@@ -308,6 +308,8 @@ export interface InlineTextEditState {
   bounds: SelectionBounds;
   baseContent: string;
   baseRevision: number;
+  /** The layer's own text when the edit opened, by identity; none for text not placed yet. */
+  baseText?: TextContent;
   currentText: TextContent;
   documentId: string;
   expectedDocument: EditorDocument;
