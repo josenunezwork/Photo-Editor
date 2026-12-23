@@ -639,6 +639,21 @@ describe('a box the canvas closed', () => {
     }
   });
 
+  it.each([false, true])('closing Search Commands with a path open leaves focus on something usable (Hub open: %s)', async (hubOpen) => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Palette focus'), experienceMode: 'pro', hubOpen });
+    // CanvasView makes the canvas inert while the Hub covers it.
+    render(<><section id="canvas-workspace" tabIndex={-1} ref={(node) => { if (node) node.inert = hubOpen; }} /><MenuBar /></>);
+    const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+    act(() => noteCanvasDraft({ kind: 'pen', label: 'Pen anchor', points: [{}, {}] }));
+    try {
+      fireEvent.keyDown(window, { key: 'k', metaKey: true });
+      fireEvent.click(await screen.findByRole('button', { name: 'Close command palette' }));
+      const active = globalThis.document.activeElement as HTMLElement;
+      // jsdom focuses inert elements; a browser does not and leaves focus on the page.
+      expect({ canvas: active.id === 'canvas-workspace', inert: Boolean(active.inert) }).toEqual({ canvas: !hubOpen, inert: false });
+    } finally { act(() => noteCanvasDraft(null)); rects.mockRestore(); useEditorStore.setState({ hubOpen: false }); }
+  });
+
   it('gives the keyboard back to the Transform Selection box when the palette closes over it', async () => {
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Palette focus'), experienceMode: 'pro', hubOpen: false });
     render(<><section id="canvas-workspace"><div data-testid="selection-box" data-transform-selection="box" tabIndex={0} /></section><MenuBar /></>);

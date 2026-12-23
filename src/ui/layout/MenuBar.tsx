@@ -1235,15 +1235,17 @@ export function MenuBar() {
   const focusCommandPaletteLauncher = useCallback(() => {
     const launcher = commandPaletteLauncherRef.current;
     const canvasWorkspace = globalThis.document.getElementById('canvas-workspace');
+    // Under the Project Hub the canvas is inert: focus sent there would be lost.
+    const canvasTakesKeys = canvasWorkspace !== null && !canvasWorkspace.inert;
     // Transform Selection's box works from the keyboard, and the next arrow key must reach it.
-    const selectionBox = canvasWorkspace?.querySelector<HTMLElement>('[data-transform-selection="box"]');
+    const selectionBox = canvasTakesKeys && canvasWorkspace.querySelector<HTMLElement>('[data-transform-selection="box"]');
 
     if (selectionBox) {
       selectionBox.focus({ preventScroll: true });
       return;
     }
     // An open path is finished with Enter, which the launcher would take for itself.
-    if (canvasWorkspace && canvasPathIsOpen()) {
+    if (canvasTakesKeys && canvasPathIsOpen()) {
       canvasWorkspace.focus({ preventScroll: true });
       return;
     }
