@@ -1,14 +1,16 @@
 {
-  "base": "c86f0016b6a05d15fa2c24d73fcda044443724a04f828a7389c27d759288373c",
-  "accepted": "d88b410b165d6b95a5a14d3b2933e564f1cbeac36439253498ddf508cedb27a6",
+  "base": "d88b410b165d6b95a5a14d3b2933e564f1cbeac36439253498ddf508cedb27a6",
+  "accepted": "705c3ccfd5fc1e3fce2699a55bbbe0b908c74553d15ea2d5d629618f4bc28e6f",
   "declarations": [
     {
-      "lane": "cx-mb-f0-lock-narrow",
+      "lane": "mb-op-refuse",
       "files": [
-        "src/lib/automation/project/jobs/database.ts"
+        "src/lib/automation/generalImage/cpuAdjustmentOps.ts",
+        "src/lib/automation/generalImage/layerProgramAdjustments.ts",
+        "src/lib/automation/generalImage/layerProgramRunner.ts"
       ],
       "kind": "equivalent",
-      "reason": "Comment only: the documentation of recoverStaleRunning now names the two locks its caller must hold. No statement in the file changed."
+      "reason": "applyAdjustmentNodeToRaster now throws for the 38 operations it has no kernel for, and for Curves or Levels that edit alpha, where it returned the photo unchanged; and it draws black-white for role programs, where it returned the photo unchanged. The other operations run the same code. No saved Look reaches any of these: Look recipes carry no adjustment node, the only nodes compileMethodV6ToRoleProgram emits are exposure (roleProgram.ts match-catalogue-tone and match-set-tone), and the native Look runner emits only patches and draws tone through its own exposure and temperature tables (methodLocalRunner.ts). Recorded automations and project role methods, which can carry these operations, are not keyed on this digest."
     }
   ],
   "legacyIdentity": []

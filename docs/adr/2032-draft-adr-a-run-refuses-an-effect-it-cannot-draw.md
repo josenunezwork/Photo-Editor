@@ -1,4 +1,4 @@
-# Draft ADR: a run refuses an effect it cannot draw
+# ADR 2032 — Draft ADR: a run refuses an effect it cannot draw
 
 Date: 2026-12-22
 
