@@ -21,7 +21,10 @@ crashed; the allocation throws.
 3. More photos start only while the window can still hold what they may need. The run asks the allocator, because no page
    API reports what workers hold.
 4. A failed allocation does not always surface: a worker can answer with a hold or a plainer outline. So a photo made
-   beside others is made again alone when it failed, or when the window was short of space while it was made.
+   beside others is made again alone when it failed, or when the window was short of space while it was made. The attempt
+   alone waits for room and is repeated if the window ran short again. All such waits and repeats of one window (a block
+   of photos) share 30 seconds; after that each photo's next answer stands. While memory is short, idle workers but one
+   are ended, because the memory they keep is what the photo made alone needs.
 5. Review's prepared photos, Keep All and the full-size check keep their own limits. Review works beside a run, and the
    others need their own measurements.
 
@@ -35,12 +38,25 @@ Twelve synthetic 4032x3024 photos with a 2000x2000 Look, through the product's o
 | 16 GB | 2 | 6.5 s |
 | 32 GB | 4 | 3.2 to 4.3 s in 11 runs |
 
-Every stored result was the same in all runs, also with 9 to 13.75 GiB taken by the page. When the page took all but
-60 MiB six times during the run, the same code without rule 4 lost 9 of 12 photos. With it all 12 came out the same,
-in 6.6 s.
+Every stored result was the same in all of these, also with 9 to 13.75 GiB taken by the page.
+
+Then the page took all array-buffer space but 60 MiB during the run (32 GB stand-in, 4 at once). "Lost" is a photo stored
+as skipped; main, at one at a time, lost none:
+
+| Shortage | Runs | Runs that lost a photo | Run time |
+|---|---|---|---|
+| Six of 120 ms (first version of rule 4) | 1 | 0 | 6.6 s |
+| Six of 600 ms, one a second (first version of rule 4) | 9 | 8 | 8 to 11 s |
+| Six of 600 ms, one a second | 9 | 0 | 11.3 to 13.4 s |
+| One of 400 ms | 12 | 0 | 7.0 to 9.2 s |
+| One of 3 or 7.3 s, or three of 1.5 to 2 s | 4 | 0 | 8.8 to 13.6 s |
+| One that never ended, workers not ended | 2 | 2 | 132 s |
+| One that never ended | 4 | 0 | 41 to 45 s (main: 11 s) |
 
 ## Consequences
 
 - Six at once was checked by its arithmetic only, not in Electron, and no run used a real 8 or 16 GB Mac.
 - The look for a shortage runs ten times a second and takes under 1 ms. A shortage that begins and ends between two looks
-  can still go unseen.
+  can still go unseen. So can one during a photo that had the window to itself from the start: it is stored as it came,
+  as it is in the browser.
+- A shortage that never ends makes the run slower than one photo at a time would be, by the 30 seconds once.

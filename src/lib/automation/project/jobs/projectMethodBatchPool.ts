@@ -109,6 +109,8 @@ export function browserProjectBatchPoolLimits(maxTargetPixels: number, targetCou
 }
 
 const SHORTAGE_LOOK_MS = 100;
+/** The time a window may spend on waits for room and repeats of photos made alone; then each one's next answer stands. */
+const ALONE_LIMIT_MS = 30_000;
 
 type Settled<T> = { readonly value: T } | { readonly error: unknown };
 
@@ -123,9 +125,12 @@ function isAbortError(error: unknown): boolean {
  * rejection becomes that ordinal's own outcome instead of ending the window. `lookAhead` (default `workers`) is how
  * many ordinals may start beyond `workers` while earlier ones wait for their commit; 0 with one worker means ordinal
  * N+1 does not start before N's commit has returned. With `shared`, running work and reserved results are held to
- * one budget together, and memory that runs short may cost time but never a result: a preparation that was not alone
- * is made again with nothing beside it when it failed, or when the window was short of space while it was made. The
- * second case matters because a worker can absorb a failed allocation and answer with a hold or a plainer outline.
+ * one budget together, and a preparation that was not alone is made again with nothing beside it when the window was
+ * short of space while it was made, or (with `isolate`) when it failed. The first case matters because a worker can
+ * absorb a failed allocation and answer with a hold or a plainer outline. The attempt alone waits for room and is
+ * repeated while the window runs short, both within `ALONE_LIMIT_MS`. `beforeAlone` must give up whatever the photo
+ * holds that others wait for: the attempt alone starts only after those others have ended. `makeRoom` is called before
+ * a photo starts alone in a short window; idle workers keep memory that a run with one worker would not have lost.
  */
 export async function runOrderedProjectMethodWindow<T>(input: {
   readonly from: number;
@@ -140,10 +145,12 @@ export async function runOrderedProjectMethodWindow<T>(input: {
   readonly estimateRunningBytes?: (ordinal: number) => number;
   readonly isolate?: (ordinal: number, error: unknown) => T;
   readonly shared?: ProjectWorkBudget;
+  readonly beforeAlone?: (ordinal: number) => void;
+  readonly makeRoom?: () => void;
   readonly signal?: AbortSignal;
 }): Promise<void> {
   const { from, end, workers, lookAhead = workers, byteLimit, estimateBytes, prepare, commit, signal,
-    runningByteLimit = Infinity, estimateRunningBytes, isolate, shared } = input;
+    runningByteLimit = Infinity, estimateRunningBytes, isolate, shared, beforeAlone, makeRoom } = input;
   const window = new Map<number, { bytes: number; result?: Settled<T> }>();
   let next = from;
   let active = 0;
@@ -160,16 +167,33 @@ export async function runOrderedProjectMethodWindow<T>(input: {
   // Attempts that wait for, or have, the window to themselves; none starts beside them, and they go one by one.
   let solos = 0;
   let soloTail: Promise<unknown> = Promise.resolve();
+  let patience = ALONE_LIMIT_MS;
   let quiet: (() => void) | undefined;
   const checkQuiet = () => { if (active === solos) { quiet?.(); quiet = undefined; } };
-  const alone = (attempt: () => Promise<T>): Promise<T> => {
+  const assertOpen = () => { if (stopped || signal?.aborted) throw new DOMException(undefined, 'AbortError'); };
+  const alone = (ordinal: number, attempt: () => Promise<T>, bytes: number): Promise<T> => {
+    beforeAlone?.(ordinal);
     solos++;
     checkQuiet();
     const turn = soloTail.then(async () => {
       if (active > solos) await new Promise<void>(resolve => { quiet = resolve; });
-      signal?.throwIfAborted();
-      if (stopped) throw new Error('The photo window has ended.');
-      return attempt();
+      const until = Date.now() + patience;
+      const roomy = () => shared!.hasRoom(bytes + PROJECT_WORK_SLACK_BYTES);
+      for (;;) {
+        assertOpen();
+        if (!roomy()) makeRoom?.();
+        while (Date.now() < until && !roomy()) {
+          await new Promise(resolve => setTimeout(resolve, SHORTAGE_LOOK_MS));
+          assertOpen();
+        }
+        const seen = shortages;
+        const result = await attempt().then((value): Settled<T> => ({ value }), (error: unknown): Settled<T> => ({ error }));
+        look();
+        if (shortages !== seen && Date.now() < until && !('error' in result && isAbortError(result.error))) continue;
+        patience = Math.max(0, until - Date.now());
+        if ('error' in result) throw result.error;
+        return result.value;
+      }
     }).finally(() => { solos--; });
     soloTail = turn.catch(() => undefined);
     return turn;
@@ -191,6 +215,7 @@ export async function runOrderedProjectMethodWindow<T>(input: {
       const start = ++starts;
       const seen = shortages;
       const joined = active++ > 0;
+      if (shared && !joined && !shared.hasRoom(bytes + runningBytes + PROJECT_WORK_SLACK_BYTES)) makeRoom?.();
       const settle = (result: Settled<T>) => {
         active--;
         running -= runningBytes;
@@ -204,12 +229,12 @@ export async function runOrderedProjectMethodWindow<T>(input: {
       const isolated = (last: boolean) => (error: unknown): T | Promise<T> => {
         // A stop is not a fault of this photo: it ends the window exactly as it does without isolation.
         if (!isolate || stopped || signal?.aborted || isAbortError(error)) throw error;
-        return last ? isolate(ordinal, error) : (shared ? alone(attempt) : attempt()).catch(isolated(true));
+        return last ? isolate(ordinal, error) : (shared ? alone(ordinal, attempt, bytes + runningBytes) : attempt()).catch(isolated(true));
       };
       const first = () => attempt().then(value => {
         if (stopped || !joined && starts === start) return value;
         look();
-        return shortages === seen ? value : alone(attempt);
+        return shortages === seen ? value : alone(ordinal, attempt, bytes + runningBytes);
       });
       void (shared ? first() : attempt()).catch(isolated(false)).then(value => settle({ value }), error => settle({ error }));
     }
@@ -385,8 +410,21 @@ export class ProjectMethodBatchPool {
     for (const { worker } of this.slots) worker.postMessage({ kind: 'configure', config } satisfies ProjectMethodWorkerRequest);
   }
 
+  /** The photo's turn at the shared services is over, though it may still be made again. */
+  releasePorts(ordinal: number): void { this.turns?.finish(ordinal); }
+
+  /** Ends every idle worker but the one the next photo would get, and gives their memory back. */
+  dropIdleWorkers(): void {
+    const next = this.slots.find(slot => !slot.pending && !slot.failed);
+    for (const slot of this.slots) {
+      if (slot === next || slot.pending || slot.failed) continue;
+      slot.worker.terminate();
+      slot.failed = true;
+    }
+  }
+
   completePorts(ordinal: number): void {
-    this.turns?.finish(ordinal);
+    this.releasePorts(ordinal);
     // A closed pool leaves the shared record to the resumed pool of the same job.
     if (this.config && !this.closed) workerProgressByJob.get(this.config.jobId)?.failed.delete(ordinal);
   }

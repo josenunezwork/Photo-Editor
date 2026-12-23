@@ -33,6 +33,8 @@ function projectMethodPoolDriver(pool: ProjectMethodBatchPool): ProjectMethodPho
     configure: (config, startOrdinal, onRetry) => pool.configure(config, startOrdinal, onRetry),
     prepare: (ordinal, { source, sam, capabilitySessions, preparedPhoto, openModel, deadlineMs }) =>
       pool.prepare(ordinal, source, sam, capabilitySessions, preparedPhoto, openModel, deadlineMs),
+    releasePorts: ordinal => pool.releasePorts(ordinal),
+    dropIdleWorkers: () => pool.dropIdleWorkers(),
     completePorts: ordinal => pool.completePorts(ordinal),
     dispose: reason => pool.dispose(reason),
   };
@@ -141,6 +143,9 @@ export async function applyProjectMethodItems(input: {
         estimateBytes: ordinal => 14 * sourcePixels[ordinal]! + 8 * outputPixels,
         estimateRunningBytes: ordinal => projectBatchWorkerPeakBytes(workPixels(ordinal)),
         isolate: (ordinal, error) => committer.photoFailed(ordinal, error, error instanceof ProjectMethodWorkerTimeoutError),
+        // A photo that never reached a worker still holds its turn, and a photo beside it may be waiting for that turn.
+        beforeAlone: driver.releasePorts,
+        makeRoom: driver.dropIdleWorkers,
         async prepare(ordinal) {
           // Do not start reading or preparing another look-ahead photo once this run's own results have filled storage.
           if (committer.storageExhaustedReason !== null) return { kind: 'skip', reason: committer.storageExhaustedReason };
