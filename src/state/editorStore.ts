@@ -451,6 +451,8 @@ export interface EditorDocumentSession {
   savedProjectName: string | null;
   savedProjectDestination?: DocumentSaveDestination | null;
   viewport: Viewport;
+  /** The canvas box `viewport` was kept against; null while it waited for the editor's. */
+  viewportBox?: EditorState['canvasSize'] | null;
   activeLayerId: string | null;
   selectedLayerIds: string[];
   history: HistoryState;
@@ -2458,6 +2460,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         // A restored tab's view is its own: box changes translate it rather than
         // re-fit it, exactly as a hand-held view is treated.
         viewportFollowsCanvas: false,
+        // This view was kept against the box on screen, unlike a saved view that was still waiting for the editor's.
+        ...(get().measuredCanvasSize === null && hasMeasuredCanvas(get().canvasSize) ? { measuredCanvasSize: get().canvasSize } : {}),
         opacityDraft: restoredLayerOpacityDraft(session.opacityDraft, document),
         effectDraft: restoredEffectDraft(session.effectDraft, document),
         selectedEffectId: normalizedLayerState?.selectedEffectId ?? null,
@@ -4970,6 +4974,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         savedProjectName: state.savedProjectName,
         savedProjectDestination: state.savedProjectDestination,
         viewport: state.viewport,
+        viewportBox: state.measuredCanvasSize,
         activeLayerId: state.activeLayerId,
         selectedLayerIds: state.selectedLayerIds,
         history: state.history,

@@ -120,6 +120,7 @@ import { detachedProjectPhotos, getProjectDocumentLink, type ProjectDocumentLink
 import { readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { openProjectHub, type OpenProjectHubOptions } from '@/lib/shell/projectHub';
+import { hasMeasuredCanvas } from '@/state/slices/viewportSlice';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
@@ -151,6 +152,7 @@ import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
 import { recordSavedRevertFile } from './savedRevertSource';
+import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { DOCUMENT_TAB_MENU_COPY } from '@/ui/layout/documentTabStripCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
 import {
@@ -423,7 +425,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
   const setDocument = useEditorStore((state) => state.setDocument);
   const setHubOpen = useEditorStore((state) => state.setHubOpen);
-  const setViewport = useEditorStore((state) => state.setViewport);
+  const restoreSavedViewport = useEditorStore((state) => state.restoreSavedViewport);
   const setDocumentTabsBusy = useDocumentTabsStore((state) => state.setBusy);
   // A close prompt is an asynchronous capability boundary. Keep one promise
   // per tab so a second close cannot replace the first dialog resolver.
@@ -938,7 +940,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             reopenSource: { kind: 'project', file },
           },
         );
-        setViewport(project.viewport);
+        restoreSavedViewport(project.viewport);
 
         deferOpenPublication(runtimeOptions, () => {
           if (runtimeOptions.recordRecent !== false && runtimeOptions.rememberRecent !== false) {
@@ -958,7 +960,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, showToast, tabTransitionRef, noteOpened],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, restoreSavedViewport, showToast, tabTransitionRef, noteOpened],
   );
 
   const openOpenRaster = useCallback(
@@ -1539,6 +1541,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
 
     useEditorStore.getState().restoreDocumentSession(tab.session, undefined, transitionToken);
+    // The box may have changed while the tab was away: Projects covers a larger one, and a panel may have opened.
+    const { viewport, viewportBox } = tab.session;
+    const { canvasSize } = useEditorStore.getState();
+    if (viewportBox && hasMeasuredCanvas(viewportBox) && hasMeasuredCanvas(canvasSize)) {
+      const moveX = Math.round((canvasSize.width - viewportBox.width) / 2);
+      const moveY = Math.round((canvasSize.height - viewportBox.height) / 2);
+      if (moveX || moveY) useEditorStore.getState().setViewport({ panX: viewport.panX + moveX, panY: viewport.panY + moveY });
+    }
     compositorRef.current?.invalidate();
     dirtyRef.current = true;
   }, [compositorRef, dirtyRef, setDocument]);
@@ -2200,13 +2210,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     try {
       const { openOversizedCopy } = await import('./oversizedOpen');
       return await openOversizedCopy(file, kind, refusal, {
-        compositorRef, runAsNewDocumentTab, setLoadedDocument, setViewport, showToast: showInstalledDocumentToast,
+        compositorRef, runAsNewDocumentTab, setLoadedDocument, setViewport: restoreSavedViewport, showToast: showInstalledDocumentToast,
       });
     } catch (error) {
       showToast(fileOpenFailure(error, IO_COPY.openTab, file.name), 'error');
       return false;
     }
-  }, [compositorRef, runAsNewDocumentTab, setLoadedDocument, setViewport, showInstalledDocumentToast, showToast]);
+  }, [compositorRef, runAsNewDocumentTab, setLoadedDocument, restoreSavedViewport, showInstalledDocumentToast, showToast]);
 
   const openProjectInDocumentTab = useCallback(async (
     file: File,
@@ -3971,6 +3981,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     activeDocumentTabIdRef,
     assertSnapshotResourcePixels,
     compositorRef,
+    documentFileHandlesRef,
     documentTabsRef,
     fileInputRef,
     filePickerModeRef,
@@ -3994,6 +4005,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     setLoadedDocument,
     showToast,
     snapshotRgbaToMask,
+    switchDocumentTab,
     withTransientDocumentLease,
   } = ports;
   const recentAccessNoticeRef = useRef<object | null>(null);
@@ -4003,6 +4015,19 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
   const openFileByMode = useCallback(
     async (file: File, mode: FilePickerMode, options: BatchOpenFileOptions = {}, handle?: FileSystemFileHandle): Promise<OpenFileResult> => {
+      if (options.goToOpenTab && mode === 'open' && handle && switchDocumentTab && !useDocumentTabsStore.getState().busy) {
+        const tabId = await findTabShowingFile(file, handle, documentTabsRef.current, activeDocumentTabIdRef.current, documentFileHandlesRef.current);
+        if (tabId) {
+          clearHubOpenTransitionFrame();
+          // A refused switch says why itself, and a second tab on the file would be no better answer.
+          await switchDocumentTab(tabId);
+          if (activeDocumentTabIdRef.current !== tabId) return createOpenFileResult(false);
+          useEditorStore.getState().setHubOpen(false);
+          showToast(IO_COPY.alreadyOpen(file.name), 'info');
+          return createOpenFileResult(true);
+        }
+        rememberOpenedFileHandle(file, handle);
+      }
       // Every successful same-name open participates in ordering, including a
       // hidden-input/drop open with no File System Access handle. Otherwise a
       // later no-handle B could leave A's old re-grantable capability behind.
@@ -4114,7 +4139,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
       }
   },
-    [activeRecentCaptureTokensRef, compositorRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, showToast],
+    [activeDocumentTabIdRef, activeRecentCaptureTokensRef, compositorRef, documentFileHandlesRef, documentTabsRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, showToast, switchDocumentTab],
   );
 
   // Open a batch of picked/imported files, each into its own document tab. Stops
@@ -4141,6 +4166,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     for (const { file, handle } of openable) {
       const batchOptions: BatchOpenFileOptions = {
         ...options,
+        goToOpenTab: true,
         onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
         onOpenedSmallerCopy: (name) => { smallerCopies.push(name); },
       };
@@ -4149,10 +4175,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         continue;
       }
       const tabs = documentTabsRef.current;
+      const isOpen = handle !== null && switchDocumentTab !== undefined
+        && await findTabShowingFile(file, handle, tabs, activeDocumentTabIdRef.current, documentFileHandlesRef.current) !== null;
       const activeTab = tabs.find((tab) => tab.id === activeDocumentTabIdRef.current);
       const canReuseEmptyTab = !useEditorStore.getState().document && activeTab?.kind === 'empty';
 
-      if (!canReuseEmptyTab && !hasDocumentTabCapacity(tabs)) {
+      if (!isOpen && !canReuseEmptyTab && !hasDocumentTabCapacity(tabs)) {
         skipped += 1;
         continue;
       }
@@ -4168,7 +4196,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (skipped > 0) {
       showToast(openTabLimitMessage(skipped, MAX_DOCUMENT_TABS), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
-  }, [activeDocumentTabIdRef, documentTabsRef, isOpenableFile, isProjectArchiveFileCandidate, openFileByMode, showToast]);
+  }, [activeDocumentTabIdRef, documentFileHandlesRef, documentTabsRef, isOpenableFile, isProjectArchiveFileCandidate, openFileByMode, showToast, switchDocumentTab]);
 
   // Every pick here opens in a tab of its own, so a full strip says so before the person hunts for a file.
   const refuseAtTabLimit = useCallback((): boolean => {
@@ -4249,7 +4277,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         if (picked && first && picked.length === 1) {
           const openingPhoto = beginHubPhotoOpen([first.file]);
           try {
-            await openFileByMode(first.file, 'open', {}, first.handle);
+            await openFileByMode(first.file, 'open', { goToOpenTab: true }, first.handle);
           } finally {
             settleHubPhotoOpen(openingPhoto);
           }
@@ -4294,7 +4322,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
             if (asset?.thumbnail && useEditorStore.getState().hubOpen) {
               setHubOpenTransitionFrame({ src: asset.thumbnail, width: 0, height: 0 });
             }
-            const opened = await openFileByMode(file, 'open', {}, handle);
+            const opened = await openFileByMode(file, 'open', { goToOpenTab: true }, handle);
             if (!opened.opened) {
               clearHubOpenTransitionFrame();
             }
@@ -4495,7 +4523,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           && !isPhotoshopFileCandidate(file)
           ? 'place'
           : 'open',
-        {},
+        { goToOpenTab: true },
         handle ?? undefined,
       );
       return;

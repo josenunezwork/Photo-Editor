@@ -188,7 +188,8 @@ measured yet — for example the window is still laying out — the fit is defer
 rather than landing on an arbitrary zoom.
 
 One exception: a native `.gimpshop` project stores its viewport, so opening one restores the zoom and
-pan it was saved with instead of fitting. Press **Cmd/Ctrl+0** if you would rather start framed.
+pan it was saved with instead of fitting. A photo that was at Fit when it was saved is fitted to the window
+you have now. Press **Cmd/Ctrl+0** if you would rather start framed.
 
 Each open document tab keeps its own viewport, so switching tabs returns you to the zoom and pan you
 left behind.

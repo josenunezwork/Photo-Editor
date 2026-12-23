@@ -9725,6 +9725,7 @@ export function CanvasView() {
     recentCaptureStatesRef,
     remapImportedProjectIds,
     runAsNewDocumentTab,
+    switchDocumentTab,
     withTransientDocumentLease,
     setLoadedDocument,
     showToast,

@@ -94,6 +94,8 @@ export interface DocumentIOPorts {
   /** `layeredTiff` is a TIFF's Photoshop layers already read by `readTiffPhotoshopLayersFromFile`. */
   readonly openPhotoshop: (file: File, options?: BatchOpenFileOptions, layeredTiff?: ParsedPhotoshopDocument) => Promise<boolean | void>;
   readonly showToast: ShowNotification;
+  /** Without it a file that is already open opens again in a tab of its own. */
+  readonly switchDocumentTab?: (tabId: string) => Promise<void>;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly librarySnapshotIdentityMatches: (
     liveDocument: EditorDocument | null,
