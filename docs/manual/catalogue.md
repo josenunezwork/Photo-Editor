@@ -326,6 +326,10 @@ Five local commands inspect or package a finished release:
 # (decodes PNG, JPEG, WebP, HEIC/HEIF, camera RAW and profiled CMYK previews)
 npm run catalogue:review -- --release "$BATCH_WORK/release"
 
+# Record your answers: the file the review page saved, or photos by name
+npm run catalogue:review -- --release "$BATCH_WORK/release" --answers ~/Downloads/release-answers-20260101120000000.json
+npm run catalogue:review -- --release "$BATCH_WORK/release" --accept mug.jpg --reject lamp.jpg
+
 # Count each held photo once by the last stage that held it (flat or --recursive release)
 npm run catalogue:holds -- --report "$BATCH_WORK/release"
 
@@ -340,6 +344,18 @@ npm run catalogue:package -- --release "$BATCH_WORK/release" --dir "$BATCH_WORK/
 npm run catalogue:package -- --release "$BATCH_WORK/release" --file "$BATCH_WORK/catalogue.zip" --sku-map "$BATCH_WORK/sku-map.json"
 ```
 
+The review page shows a held photo's finished draft beside its original, marked **Draft, not released**, when a stage
+finished one. The draft comes from the last stage that made a picture, and `report.json` names it under `draft`. Press
+**Accept** or **Reject** on any picture, then **Save answers**, and run the command the page shows. The page keeps
+unsaved answers in the browser until they are recorded. `--accept` and `--reject` do the same by photo name, for the
+picture the last review page showed (in a `--recursive` release, name the photo with its folder).
+
+Answers are kept in `review-decisions.json` in the release folder, which rerunning the release does not touch. An answer
+is about the exact picture and original you saw. If either changes, the answer no longer counts and the photo asks again.
+Answers that cannot be tied to a present picture are listed and not recorded (exit **2**); the others are saved. The
+newest answer about a picture stands. To carry answers to a fresh `--out`, pass the old `review-decisions.json` to
+`--answers`: only identical pictures take them. The release's own verdict in `report.json` never changes.
+
 `catalogue:holds` accepts a flat `report.json`, a recursive `release-tree.json`, or a release
 folder (aggregating across `folders[].report` with folder-prefixed photo paths when
 `release-tree.json` is present). `catalogue:drift` exits `0` after printing the JSON receipt and
@@ -353,8 +369,12 @@ without writing into the release or overwriting existing files. By default it ke
 path with the real output extension (`.jpg` from Prepare, `.png` from Method or paid outline) and skips `.gimpshop`
 editable projects; pass `--include-gimpshop` to copy them too, or `--sku-map FILE` (a JSON object from
 release-relative source paths to unique portable SKUs) to name outputs by SKU. No format conversion is performed.
-It prints the JSON receipt to stdout and a short summary to stderr; exit **0** means every photo released,
-**2** means released photos were packaged while held or skipped photos remain, and **1** refuses incomplete,
+It leaves out held photos, released pictures still marked for review (`smaller` or `overEnlarged` with `review`, or a
+logo kept because removing it was unsafe), pictures you rejected, and photos whose picture changed after you answered.
+A held draft or a marked picture goes in once you accept it on the review page. The receipt lists the photos left out
+under `leftOut`, with the reason, and the summary names them.
+It prints the JSON receipt to stdout and a short summary to stderr; exit **0** means every photo is in the package,
+**2** means some photos were left out or not read, and **1** refuses incomplete,
 empty, tampered or colliding packages without writing output.
 
 ## Prepare from existing listings

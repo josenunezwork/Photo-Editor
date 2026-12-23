@@ -1,27 +1,41 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { refuseHeldOutPath } from './batchJournal';
-import { writeReleaseReview } from './catalogueReleaseReview';
+import { answerRelease, writeReleaseReview, type ReleaseAnswers } from './catalogueReleaseReview';
 import { message } from './storage';
 
-export const RELEASE_REVIEW_USAGE = `npm run catalogue:review -- --release DIR
+export const RELEASE_REVIEW_USAGE = `npm run catalogue:review -- --release DIR [--answers FILE | --accept PHOTO ... --reject PHOTO ...]
 
 Writes review.html and review.json in a finished catalogue release folder (or in every folder of a --recursive
-release): what each photo released, by which route, and why held photos were held. Local only: reads the release
-folder and its originals, writes nothing outside the release folder, sends nothing anywhere.`;
+release): what each photo released, by which route, and why held photos were held, with the finished draft of a held
+photo beside its original. Local only: reads the release folder and its originals, writes nothing outside the release
+folder, sends nothing anywhere.
 
-export function parseReleaseReviewArgs(args: readonly string[]): { release: string } | 'help' {
-  let release: string | undefined;
+Accept or reject pictures on the page, press Save answers, and run the command it shows. Or name photos here:
+--accept PHOTO, --reject PHOTO  Record your answer about the picture the last sheet showed. Repeat for more photos.
+--answers FILE  Record the answers saved by the page, or another release's review-decisions.json.
+Answers are kept in review-decisions.json in the release folder; catalogue:package follows them. An answer is about the
+exact picture you saw: if the picture changes, you are asked again. Exit 2 when some answers could not be recorded.`;
+
+export function parseReleaseReviewArgs(args: readonly string[]): { release: string; answers?: ReleaseAnswers } | 'help' {
+  let release: string | undefined, file: string | undefined;
+  const accept: string[] = [], reject: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const key = args[i]!;
     if (key === '--') continue;
     if (key === '--help' || key === '-h') return 'help';
     const value = args[++i];
-    if (key !== '--release' || release !== undefined || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
-    release = refuseHeldOutPath(resolve(value));
+    const repeated = key === '--release' ? release !== undefined : key === '--answers' && file !== undefined;
+    if (!['--release', '--answers', '--accept', '--reject'].includes(key) || repeated || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
+    if (key === '--release') release = refuseHeldOutPath(resolve(value));
+    else if (key === '--answers') file = refuseHeldOutPath(resolve(value));
+    else (key === '--accept' ? accept : reject).push(refuseHeldOutPath(value));
   }
   if (!release) throw new Error('--release is required.');
-  return { release };
+  const both = accept.find(source => reject.includes(source));
+  if (both !== undefined) throw new Error('Both accepted and rejected: ' + both);
+  if (file !== undefined && accept.length + reject.length) throw new Error('Pass either --answers or --accept and --reject.');
+  return { release, ...(file !== undefined || accept.length + reject.length ? { answers: { accept, reject, ...(file !== undefined ? { file } : {}) } } : {}) };
 }
 
 export async function main(args: readonly string[]): Promise<number> {
@@ -30,10 +44,15 @@ export async function main(args: readonly string[]): Promise<number> {
   catch (error) { console.error(message(error) + '\n\n' + RELEASE_REVIEW_USAGE); return 64; }
   if (parsed === 'help') { console.log(RELEASE_REVIEW_USAGE); return 0; }
   try {
+    const outcome = parsed.answers && await answerRelease(parsed.release, parsed.answers);
+    if (outcome) {
+      console.log(`Recorded ${outcome.recorded.length} answer(s).`);
+      for (const { source, why } of outcome.refused) console.error(`Not recorded: ${source} (${why})`);
+    }
     const written = await writeReleaseReview(parsed.release);
     if (!written.length) console.error('No release folder with a report was found.');
     for (const sheet of written) console.log(`${sheet.html} (${sheet.rows} photos)`);
-    return written.length ? 0 : 1;
+    return !written.length ? 1 : outcome?.refused.length ? 2 : 0;
   } catch (error) { console.error(message(error)); return 1; }
 }
 
