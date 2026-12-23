@@ -1,0 +1,6 @@
+{
+  "lane": "cx-mb-open-guard",
+  "files": ["src/lib/image/colorProfile.ts", "src/lib/image/open.ts"],
+  "kind": "equivalent",
+  "reason": "colorProfile.ts unpacks a PNG profile through inflateWithin: up to 64 KB of compressed profile makes the same fflate call as before, a larger one is unpacked in slices to the same bytes (hostileFiles.test.ts compares them), and one past 16 MiB is refused as before, only sooner. open.ts refuses images over 2^29 pixels, eight times what the Method source reader admits, so no saved Look can reach that line."
+}
