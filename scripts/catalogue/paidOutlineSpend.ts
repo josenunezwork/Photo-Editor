@@ -46,6 +46,10 @@ export interface PaidOutlineLedger {
   /** Records the reservation and returns true, or returns false, writing nothing, when it would pass the cap. */
   reserve(id: string, micros: number): Promise<boolean>;
   settle(id: string, micros: number, status: PaidOutlineSettlement, usage?: unknown): Promise<void>;
+  /** What an earlier run left on record for this photo: a call it never finished recording, or a charge above zero. */
+  earlierCall(id: string): 'open' | 'charged' | null;
+  /** Charges in full a reservation an earlier run left open, so a repeat has its own beside it. Both count. */
+  chargeEarlier(id: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -58,6 +62,7 @@ export async function openPaidOutlineLedger(path: string, capMicros: number, spe
   if (!Number.isSafeInteger(capMicros) || capMicros < 1) throw new Error('Invalid paid outline spend cap.');
   const file = await open(path, 'a', 0o600);
   const open_ = new Map<string, number>();
+  const charged = new Set<string>();
   const held = new Map<string, { at: string; micros: number }>();
   const share = (event: SpendEvent, id: string, micros: number, at: string) => recordSpend(spendLog, { event, tool: 'paid-outline', run: spendRunKey(dirname(path)),
     call: spendCallKey('paid-outline', spendRunKey(dirname(path)), id, 1, held.get(id)!.at), micros, reservedMicros: held.get(id)!.micros, at });
@@ -66,7 +71,7 @@ export async function openPaidOutlineLedger(path: string, capMicros: number, spe
   const apply = (entry: LedgerEntry) => {
     if (typeof entry.id !== 'string' || !Number.isSafeInteger(entry.micros) || entry.micros < 0) throw new Error('Invalid paid outline ledger entry.');
     if (entry.event === 'reserved' && !open_.has(entry.id)) open_.set(entry.id, entry.micros);
-    else if (entry.event === 'settled' && open_.has(entry.id)) { open_.delete(entry.id); settled += entry.micros; }
+    else if (entry.event === 'settled' && open_.has(entry.id)) { open_.delete(entry.id); settled += entry.micros; if (entry.micros > 0) charged.add(entry.id); }
     else throw new Error('Invalid paid outline ledger sequence.');
   };
   const committed = () => settled + [...open_.values()].reduce((a, b) => a + b, 0);
@@ -78,8 +83,20 @@ export async function openPaidOutlineLedger(path: string, capMicros: number, spe
   try {
     for (const line of (await readFile(path, 'utf8')).split('\n').filter(Boolean)) apply(JSON.parse(line) as LedgerEntry);
   } catch (error) { await file.close(); throw error; }
+  const settle: PaidOutlineLedger['settle'] = async (id, micros, status, usage) => {
+    const at = new Date().toISOString();
+    try { await append({ event: 'settled', id, micros, capMicros, at, status, ...(usage === undefined ? {} : { usage }) }); }
+    finally { if (held.has(id)) await share('settled', id, micros, at); }
+  };
+  const leftOpen = new Map(open_);
+  const chargedEarlier = new Set(charged);
   return {
     committedMicros: committed,
+    earlierCall: id => leftOpen.has(id) ? 'open' : chargedEarlier.has(id) ? 'charged' : null,
+    async chargeEarlier(id) {
+      const micros = leftOpen.get(id);
+      if (micros !== undefined && leftOpen.delete(id)) await settle(id, micros, 'upper-bound');
+    },
     async reserve(id, micros) {
       if (!Number.isSafeInteger(micros) || micros < 1) throw new Error('Invalid paid outline reservation.');
       // Checked and applied in one synchronous step, so concurrent calls cannot both take the last of the cap.
@@ -90,11 +107,7 @@ export async function openPaidOutlineLedger(path: string, capMicros: number, spe
       await share('reserved', id, micros, at);
       return true;
     },
-    async settle(id, micros, status, usage) {
-      const at = new Date().toISOString();
-      try { await append({ event: 'settled', id, micros, capMicros, at, status, ...(usage === undefined ? {} : { usage }) }); }
-      finally { if (held.has(id)) await share('settled', id, micros, at); }
-    },
+    settle,
     close: async () => { await queue.catch(() => undefined); await file.close(); },
   };
 }

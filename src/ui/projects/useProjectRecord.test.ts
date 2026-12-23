@@ -175,6 +175,27 @@ describe('useProjectRecord: what it reads', () => {
   }, 10_000);
 });
 
+describe('useProjectRecord: a run from before taught steps were recorded with their digests', () => {
+  it('shows its rows with the digest its own saved look gives the step, and leaves the stored rows alone', async () => {
+    const [job] = useAutomationJobsStore.getState().jobs;
+    const scope = job!.plan.projectMethod!;
+    const version = JSON.parse(scope.versionJson) as { definition: { artifact: object } };
+    const mark = { capabilityId: 'cap-1', outputKind: 'exclusion-mask' };
+    const versionJson = JSON.stringify({ ...version, definition: { ...version.definition, artifact: { ...version.definition.artifact, capabilities: [{ ...mark, contentDigest: H('7') }] } } });
+    const applied = (acted: boolean) => JSON.stringify({ ...JSON.parse(draftJson) as object, appliedCapabilities: [{ ...mark, name: 'Corner mark', acted }] });
+    items = [item(0, { methodResult: { executionJson: applied(true) } } as Partial<AutomationJobItem>), item(1, { methodResult: { executionJson: applied(false) } } as Partial<AutomationJobItem>)];
+    const write = projectRecord().writeResultEvidence;
+    vi.spyOn(projectRecord(), 'writeResultEvidence').mockImplementation(row =>
+      write({ ...row, resultClass: 'computed-with-taught-step', actedSteps: [{ stepId: 'cap-1', stepDigest: null }] }));
+    useAutomationJobsStore.setState({ jobs: [{ ...job!, plan: { ...job!.plan, projectMethod: { ...scope, versionJson } } }] });
+    const { result } = renderHook(() => useProjectRecord(project, jobId));
+    await waitFor(() => expect(result.current.evidence).toHaveLength(2));
+    expect(result.current.evidence.map(row => [row.resultClass, row.actedSteps])).toEqual([
+      ['computed-with-taught-step', [{ stepId: 'cap-1', stepDigest: H('7') }]], ['computed', []]]);
+    expect((await projectRecord().readResultEvidenceOfJob(jobId)).rows.map(row => row.actedSteps[0]?.stepDigest)).toEqual([null, null]);
+  });
+});
+
 describe('useProjectRecord: the full-size pass', () => {
   it('records a pass measurement after that photo\'s draft row, without Keep, and resolves when written', async () => {
     const { result } = renderHook(() => useProjectRecord(project, jobId));

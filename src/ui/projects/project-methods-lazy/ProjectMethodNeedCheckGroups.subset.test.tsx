@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useDecide } from '@/ui/projects/decide/useDecide';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as COPY } from './projectMethodGroupDecisionCopy';
-import { useProjectMethodGroupDecisions } from './projectMethodGroupDecisions';
 import { splitNeedCheckDecisions } from './projectMethodNeedCheckModel';
 import { ProjectMethodNeedCheckGroups, type ProjectMethodNeedCheckGroupsProps } from './ProjectMethodNeedCheckGroups';
 
@@ -40,9 +43,14 @@ const scope: ProjectMethodScope = {
 };
 const base = { jobId: 'subset-job', project, terminal: true, busy: false, connected: false };
 
+beforeEach(() => {
+  useLibraryStore.setState({ projects: [project] });
+  useAutomationJobsStore.setState({ jobs: [{ id: 'subset-job', status: 'succeeded', fencingEpoch: 1, plan: { projectMethod: scope } }] as unknown as AutomationJobRecord[] });
+});
+
 let lastOriginalIds: readonly string[] = [];
 function DeliveryGroups(props: ProjectMethodNeedCheckGroupsProps) {
-  const decisions = useProjectMethodGroupDecisions(props.project, props.jobId);
+  const decisions = useDecide(props.project, props.jobId, useAutomationJobsStore(state => state.jobs[0] ?? null));
   const partition = splitNeedCheckDecisions(props.rows, decisions.read, { project: props.project, scope, terminal: props.terminal });
   // The same derivation Review uses for Export Reviewed Selection's unedited originals.
   lastOriginalIds = [...new Set(partition.original.map(({ row }) => row.documentRefId))];

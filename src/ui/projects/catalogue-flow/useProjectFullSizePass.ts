@@ -3,6 +3,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectMethodReviewIsLive } from '@/ui/projects/projectMethodReviewModel';
+import { quickLookReadsFullSize, subscribeQuickLookFullSize } from '@/ui/projects/page-frame/quickLookFullSize';
 import type { FullSizePassPorts } from '@/ui/projects/project-methods-lazy/projectMethodFullSizePass';
 
 type PassModule = typeof import('@/ui/projects/project-methods-lazy/projectMethodFullSizePass');
@@ -102,11 +103,12 @@ export function useProjectFullSizePass(project: LibraryProject, job: AutomationJ
     });
     const handle = pass.startFullSizePass(current, walk.ordinals, {
       ...real,
-      mayWork: () => !pausedRef.current && real.mayWork(),
+      mayWork: () => !pausedRef.current && !quickLookReadsFullSize() && real.mayWork(),
       subscribeMayWork(listener) {
         const off = real.subscribeMayWork?.(listener);
+        const offQuickLook = subscribeQuickLookFullSize(listener);
         pauseListeners.add(listener);
-        return () => { off?.(); pauseListeners.delete(listener); };
+        return () => { off?.(); offQuickLook(); pauseListeners.delete(listener); };
       },
     });
     return () => {

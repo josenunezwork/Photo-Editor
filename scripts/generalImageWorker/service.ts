@@ -62,6 +62,7 @@ import { withImageEscalationAudit } from './imageEscalationReceipt';
 import { withImageDispatchSize, type ImageDispatchSize } from './imageDispatchSize';
 import { parseImageRepeatAccept, withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
 import { DEFAULT_IMAGE_FAILURE_MESSAGE, ImageServiceFailure } from './imageServiceFailure';
+import { modelAllowanceRefusal } from './modelAllowanceRefusal';
 import { UnsentModelTurnError } from './unsentModelTurnError';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
@@ -2563,10 +2564,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (grant.calls >= generalImageModelCallCap(grant.maxModelCalls) || grant.maxModelCost - grant.modelCost < ceiling) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
         const modelCallId = randomBytes(16).toString('hex');
         const record = { reservationId: modelCallId, assignmentId: grant.assignmentId, taskId: parsed.taskId, reservedMicros: ceiling };
-        if (!await reservationLedger.reserveAssignmentCall('model', record, opSignal)) {
-          send(response, 409, { code: 'model-budget-exhausted' }, origin);
-          return;
-        }
+        const refusal = () => modelAllowanceRefusal(reservationLedger.assignmentSnapshot(grant.assignmentId));
+        if (!await reservationLedger.reserveAssignmentCall('model', record, opSignal)) { send(response, 409, refusal(), origin); return; }
         const current = () => beforeDeadline(grant) && !opSignal.aborted && liveGrant(parsed.taskId) === grant
           && (!child || child.current() && !child.dispatchSignal.aborted);
         let reservation: FiniteChildReservation | null = null;
@@ -2583,7 +2582,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             await reservation?.settle(0);
           }
         }
-        if (!dispatched) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
+        if (!dispatched) { send(response, 409, refusal(), origin); return; }
         grant.calls += 1;
         grant.modelCost += ceiling;
         grant.repairCalls += Number(parsed.routing.route === 'repair');

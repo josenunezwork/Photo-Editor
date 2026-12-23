@@ -14,6 +14,7 @@ import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectRecordDb, type ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
 import type { RecordEventType } from '@/lib/automation/project/record/recordEvents';
 import { exportContentKeysFromRecord } from '@/lib/library/exportRecord/exportRecordWriter';
+import { NO_PHOTO_DECISIONS } from '@/lib/library/deliverables/photoStanding';
 import { captureDeliveryHeads, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { recordProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -91,7 +92,7 @@ it('the band reads "Export 5 Changed" when 20 were written as they are but the l
   }
   // Five were retouched by hand after that export: same kept look, new head, so a different file would be written.
   const now = written.map((ref, index) => index < 5 ? { ...ref, source: { kind: 'snapshot' as const, tileDocumentId: `retouched-${index}`, fidelity: 'editable' as const } } : ref);
-  const { result } = renderHook(() => useCatalogueDelivery(project, now));
+  const { result } = renderHook(() => useCatalogueDelivery(project, now, NO_PHOTO_DECISIONS));
   await waitFor(() => expect(result.current?.changed).toHaveLength(5));
   expect(CATALOGUE_BAND_COPY.exportChangedNow(result.current!.changed!.length)).toBe('Export 5 Changed');
 });
