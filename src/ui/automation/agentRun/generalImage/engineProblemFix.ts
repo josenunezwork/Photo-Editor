@@ -53,6 +53,7 @@ export function engineProblemFix(problem: GeneralImageEngineProblem, { desktop, 
       const wait: EngineProblemFixAction[] = until === null ? [] : [{ kind: 'wait-until', until }];
       return desktop ? [...wait, OPEN_ACCOUNTS] : wait;
     }
+    case 'sandbox-recovering':
     case 'offline':
       return [CHECK_AGAIN];
     case 'provider-refused':

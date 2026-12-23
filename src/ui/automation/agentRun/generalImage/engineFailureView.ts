@@ -7,7 +7,7 @@ import { ENGINE_FAILURE_COPY as COPY, engineProblemFixTime, engineProblemWaitLab
  * path can reach the sentence.
  */
 export const ENGINE_FAILURE_KINDS = Object.freeze([
-  'offline', 'interrupted', 'signed-out', 'missing', 'updated', 'not-accepted', 'key', 'sandbox', 'page-address', 'usage-limit', 'refused', 'timed-out', 'paused',
+  'offline', 'interrupted', 'signed-out', 'missing', 'updated', 'not-accepted', 'key', 'sandbox', 'page-address', 'usage-limit', 'refused', 'recovering', 'timed-out', 'paused',
 ] as const);
 export type EngineFailureKind = typeof ENGINE_FAILURE_KINDS[number];
 
@@ -87,6 +87,7 @@ export function engineFailureView(failure: EngineFailure, options: EngineFailure
         engineProblemWaitLabel(until, options.now, options.locale), until);
     }
     case 'refused': return view(COPY.refused, action('reword'));
+    case 'recovering': return view(COPY.recovering, action('try-again'));
     case 'timed-out': return view(COPY.timedOut, action('try-again'));
     case 'paused': return failure.available === true ? view(COPY.back, action('send-again')) : view(COPY.paused, action('engine'));
   }
@@ -104,6 +105,7 @@ export function engineFailureFromProblem(problem: GeneralImageEngineProblem): En
     case 'sandbox-down': return { kind: 'sandbox' };
     case 'offline': return { kind: 'offline' };
     case 'provider-refused': return { kind: 'refused' };
+    case 'sandbox-recovering': return { kind: 'recovering' };
     case 'timed-out': return { kind: 'timed-out' };
     case 'usage-limit': return problem.until === undefined ? { kind: 'usage-limit' } : { kind: 'usage-limit', until: problem.until };
   }
@@ -117,7 +119,7 @@ export function engineFailureFromProblem(problem: GeneralImageEngineProblem): En
 export function engineFailureForTask(view: Readonly<{ phase: string; terminalReason?: string | null; engineProblem?: GeneralImageEngineProblem | null }>, retryable: boolean): EngineFailure | null {
   if (view.terminalReason === 'provider-unavailable' && view.engineProblem) {
     const failure = engineFailureFromProblem(view.engineProblem);
-    const sends = failure.kind === 'offline' || failure.kind === 'timed-out' || failure.kind === 'usage-limit';
+    const sends = failure.kind === 'offline' || failure.kind === 'timed-out' || failure.kind === 'recovering' || failure.kind === 'usage-limit';
     return sends && !retryable ? null : failure;
   }
   return retryable && (view.phase === 'expired' || view.terminalReason === 'expired') ? { kind: 'timed-out' } : null;

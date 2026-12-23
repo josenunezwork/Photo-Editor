@@ -76,6 +76,9 @@ describe('engine side: the problem the status reports before Send', () => {
     expect(generalImageEngineProblemForStatus({ ...claude, engineProblem: { kind: 'cli-missing' } }, true, NOW)).toEqual({ kind: 'cli-missing', tool: 'claude-cli', checked: true });
     expect(generalImageEngineProblemForStatus({ provider: 'openai', engineProblem: { kind: 'key-missing' } }, true, NOW)).toEqual({ kind: 'key-missing', tool: 'openai', checked: true });
     expect(generalImageEngineProblemForStatus(claude, false, NOW)).toEqual({ kind: 'sandbox-down', checked: true });
+    expect(generalImageEngineProblemForStatus(claude, false, NOW, true)).toEqual({ kind: 'sandbox-recovering', checked: true });
+    // Waiting cures the pause but never a planner that needs the person, so the planner's problem is said first.
+    expect(generalImageEngineProblemForStatus({ ...claude, engineProblem: { kind: 'cli-missing', tool: 'claude-cli', checked: true } }, false, NOW, true)).toMatchObject({ kind: 'cli-missing' });
     expect(generalImageEngineProblemForStatus(claude, true, NOW)).toBeNull();
   });
   it('carries the side whose pin refused the tool, on that problem only', () => {
@@ -89,8 +92,8 @@ describe('engine side: the problem the status reports before Send', () => {
     expect(() => formatGeneralImageEngineProblemHeader({ kind: 'cli-updated', pin: 'critic' })).toThrow();
   });
   it('names a changed tool before a sandbox that is not running: waiting for the sandbox never cures a changed build', () => {
-    for (const kind of ['cli-updated', 'cli-not-accepted'] as const) {
-      expect(generalImageEngineProblemForStatus({ provider: 'agy-cli', engineProblem: { kind } }, false, NOW)).toEqual({ kind, tool: 'agy-cli', checked: true });
+    for (const kind of ['cli-missing', 'cli-updated', 'cli-not-accepted'] as const) for (const recovering of [false, true]) {
+      expect(generalImageEngineProblemForStatus({ provider: 'agy-cli', engineProblem: { kind } }, false, NOW, recovering)).toEqual({ kind, tool: 'agy-cli', checked: true });
     }
   });
   it('reports a remembered sign-out, refused key or used-up quota unchecked, for every tool', () => {
@@ -117,7 +120,7 @@ describe('engine side: the problem the status reports before Send', () => {
 
 describe('whether Send is offered', () => {
   it('is withheld only for a problem checked just now', () => {
-    for (const kind of ['cli-missing', 'cli-updated', 'cli-not-accepted', 'key-missing', 'sandbox-down'] as const) expect(generalImageEngineProblemBlocksSend({ kind, checked: true })).toBe(true);
+    for (const kind of ['cli-missing', 'cli-updated', 'cli-not-accepted', 'key-missing', 'sandbox-down', 'sandbox-recovering'] as const) expect(generalImageEngineProblemBlocksSend({ kind, checked: true })).toBe(true);
     expect(parseGeneralImageEngineProblemHeader('cli-signed-out;tool=claude-cli;checked')).toBeUndefined();
   });
   it('is offered on remembered news of every kind, and with no problem', () => {
