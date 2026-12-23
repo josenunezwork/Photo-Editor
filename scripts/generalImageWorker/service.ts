@@ -56,7 +56,7 @@ import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, 
 import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { DESKTOP_APP_ORIGIN } from '@/lib/platform/host/desktopBridgeContract';
-import { createInMemoryImageReservationLedger, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
+import { createInMemoryImageReservationLedger, isSpendRecordDiskError, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
 import { withImageEscalationAudit } from './imageEscalationReceipt';
 import { withImageDispatchSize, type ImageDispatchSize } from './imageDispatchSize';
@@ -71,6 +71,7 @@ import {
   serializeGeneralImageSetAllowanceResponse,
   serializeGeneralImageWorkerSpendLedgerResponse,
   type GeneralImageSpendLedgerSnapshot,
+  SPEND_RECORD_BLOCKED,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 // 1. Contracts and request helpers — worker interfaces and bounded input helpers
@@ -2138,7 +2139,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           send(response, 400, { code: 'invalid-request' }, origin);
           return;
         }
-        const reset = await reservationLedger.resetUnreadable();
+        const reset = await reservationLedger.resetUnreadable().catch((error: unknown) => {
+          if (isSpendRecordDiskError(error)) return { ok: false, blocked: SPEND_RECORD_BLOCKED.disk } as const;
+          throw error;
+        });
         if (!reset.ok) {
           send(response, 409, reset.blocked ? { code: 'spend-ledger-unreadable', message: reset.blocked } : { code: 'spend-ledger-not-unreadable' }, origin);
           return;
@@ -3449,7 +3453,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if(!cleanupError)cleanupError=collectionCleanup.find(result=>result.status==='rejected')?.status==='rejected'?(collectionCleanup.find(result=>result.status==='rejected') as PromiseRejectedResult).reason:undefined;
       if (!cleanupError) cleanupError = shutdown.find(result => result.status === 'rejected')?.status === 'rejected' ? (shutdown.find(result => result.status === 'rejected') as PromiseRejectedResult).reason : undefined;
       server.closeAllConnections();
-      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+      // Nothing to close when the start failed before listening, for example because the spending record could not be opened.
+      if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       if (cleanupError) throw cleanupError;
     },
   };

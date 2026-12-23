@@ -152,6 +152,11 @@ function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
+/** Opening or resetting the record failed on the disk itself, not on a taken service port or a fault in the code. */
+export function isSpendRecordDiskError(error: unknown): boolean {
+  return errorCode(error) !== undefined && !(isRecord(error) && error.syscall === 'listen');
+}
+
 /** Every link followed; parts that do not exist yet are kept as given. Null when a link leads nowhere or a part cannot be entered. */
 async function resolveLinks(path: string): Promise<string | null> {
   try {
@@ -508,10 +513,12 @@ async function replaceFile(path: string, body: string | Uint8Array, flush = fals
   await rename(tempPath, path);
 }
 
-async function atomicWriteState(filePath: string, state: LedgerDiskState, flush = false): Promise<void> {
+const atomicWriteState = (filePath: string, state: LedgerDiskState, flush = false): Promise<void> => replaceFile(filePath, recordText(state), flush);
+
+function recordText(state: LedgerDiskState): string {
   const ordinaryModels = [...state.modelReservations].some(id => !state.sharedLimits.has(state.records.get(id)!.assignmentId));
   const audited = ordinaryModels || state.imageEscalations.size > 0;
-  const body = JSON.stringify({
+  return JSON.stringify({
     // Older workers must refuse a ledger they cannot enforce.
     version: audited ? AUDITED_LEDGER_VERSION : state.spendCaps ? CAPPED_LEDGER_VERSION : state.sharedLimits.size ? LEDGER_VERSION + 1 : LEDGER_VERSION,
     ...(state.spendCaps ? { spendCaps: state.spendCaps } : {}),
@@ -528,7 +535,6 @@ async function atomicWriteState(filePath: string, state: LedgerDiskState, flush 
     records: [...state.records.values()].map(serializeGeneralImageSpendCallEntry),
     ...(state.unmatched.length > 0 ? { unmatched: state.unmatched.map(serializeGeneralImageSpendUnmatchedReceipt) } : {}),
   });
-  await replaceFile(filePath, body, flush);
 }
 
 async function hasMarkerOrUnknown(filePath: string): Promise<boolean> {
@@ -560,12 +566,12 @@ async function markSeen(...paths: readonly string[]): Promise<void> {
 type DiskLedgerReadResult =
   | Readonly<{ state: 'missing'; realPath: string }>
   | Readonly<{ state: 'ready'; realPath: string; parsed: LedgerDiskState; migrated: boolean }>
-  | Readonly<{ state: 'unreadable' }>;
+  | Readonly<{ state: 'unreadable'; realPath: string | null }>;
 
 /** The only source of an unreadable read. It leaves a marker, so that the record's loss is never taken for a first run. */
-async function unreadable(...paths: readonly string[]): Promise<Extract<DiskLedgerReadResult, { state: 'unreadable' }>> {
-  await markSeen(...paths);
-  return { state: 'unreadable' };
+async function unreadable(realPath: string | null, openedPath: string): Promise<Extract<DiskLedgerReadResult, { state: 'unreadable' }>> {
+  await markSeen(realPath ?? openedPath, openedPath);
+  return { state: 'unreadable', realPath };
 }
 
 /**
@@ -574,7 +580,7 @@ async function unreadable(...paths: readonly string[]): Promise<Extract<DiskLedg
  */
 async function readDiskLedgerAtPath(openedPath: string, transitionHeldToUnconfirmed: boolean): Promise<DiskLedgerReadResult> {
   const realPath = await resolveRecordPath(openedPath);
-  if (realPath === null) return await unreadable(openedPath);
+  if (realPath === null) return await unreadable(null, openedPath);
   let raw: string;
   try {
     raw = await readFile(realPath, 'utf8');
@@ -785,49 +791,44 @@ type OpenDiskLedgerResult =
   | Readonly<{ state: 'opened'; disk: DiskBacking; health: 'ready' | 'unreadable'; ledger: LedgerDiskState }>
   | Readonly<{ state: 'unreadable' | 'locked' }>;
 
-/** Null when cancelled, before anything was written. */
-async function loadDiskLedgerAfterLock(disk: DiskBacking, signal?: AbortSignal): Promise<OpenDiskLedgerResult | null> {
-  // Ignore and remove any leftover lock files from the older file-lock scheme.
-  await removeLeftoverLockFiles(disk.filePath);
-  const read = await readDiskLedgerAtPath(disk.openedPath, true);
-  if (signal?.aborted) return null;
-  if (read.state === 'unreadable') return { state: 'opened', disk, health: 'unreadable', ledger: emptyState() };
-  // No file and no marker: the first run, at zero.
-  const ledger = read.state === 'ready' ? read.parsed : emptyState();
-  if (read.state === 'ready') await requireMarkers(disk.filePath, disk.openedPath);
-  if (read.state === 'missing' || read.migrated) await atomicWriteState(disk.filePath, ledger);
-  // A first record comes before its marker: a crash in between leaves an empty record, not one that seems lost.
-  if (read.state === 'missing') await requireMarkers(disk.filePath, disk.openedPath);
-  return { state: 'opened', disk, health: 'ready', ledger };
-}
-
 /**
- * Takes the lock, re-checks the real path before touching disk, then reads the record.
- * If the real path changed while waiting for the lock, releases it and retries inside the same 1 s limit.
- * Any cancellation or read/write failure gives the lock back.
+ * Reads the record, which also marks it, before waiting for the lock, and again while holding it. When the path then leads
+ * elsewhere or the record is gone, nothing is opened or written. Everything but an opened record gives the lock back.
  */
 async function openDiskLedger(filePath: string, signal?: AbortSignal): Promise<OpenDiskLedgerResult> {
   const openedPath = resolve(filePath);
-  const deadline = performance.now() + LOCK_RETRY_MS;
-  do {
-    const realPath = await resolveRecordPath(openedPath);
-    if (realPath === null) return await unreadable(openedPath);
-    const lockServer = await acquireLoopbackLockWithRetry(realPath, deadline, signal);
-    if (!lockServer) break;
-    let opened: OpenDiskLedgerResult | null = null;
-    try {
-      if (await resolveRecordPath(openedPath) === realPath && !signal?.aborted) {
-        opened = await loadDiskLedgerAfterLock({ filePath: realPath, openedPath, lockServer }, signal);
-      }
-    } finally {
-      if (!opened) await releaseLoopbackLock(lockServer);
+  const seen = await readDiskLedgerAtPath(openedPath, false);
+  if (seen.realPath === null) return { state: 'unreadable' };
+  const disk = { filePath: seen.realPath, openedPath };
+  const lockServer = await acquireLoopbackLockWithRetry(disk.filePath, performance.now() + LOCK_RETRY_MS, signal);
+  if (!lockServer) return await resolveRecordPath(openedPath) === null ? await unreadable(null, openedPath) : { state: 'locked' };
+  let opened: OpenDiskLedgerResult | null = null;
+  try {
+    // Ignore and remove any leftover lock files from the older file-lock scheme.
+    await removeLeftoverLockFiles(disk.filePath);
+    const read = await readDiskLedgerAtPath(openedPath, true);
+    if (signal?.aborted) return { state: 'locked' };
+    // Another inode at the same path is no loss: every write of an engine replaces the file.
+    if (read.realPath !== disk.filePath || read.state === 'missing' && seen.state !== 'missing') return await unreadable(null, openedPath);
+    // Out of scope: a file or link changed by hand between that read and the writes below.
+    if (read.state === 'ready') {
+      await requireMarkers(disk.filePath, openedPath);
+      if (read.migrated) await atomicWriteState(disk.filePath, read.parsed);
+    } else if (read.state === 'missing') {
+      // Fails if a file exists. The marker comes second: a crash in between leaves an empty record, not one that seems lost.
+      await mkdir(dirname(disk.filePath), { recursive: true });
+      await writeFile(disk.filePath, recordText(emptyState()), { mode: 0o600, flag: 'wx', flush: true });
+      await requireMarkers(disk.filePath, openedPath);
     }
-    if (opened) return opened;
-  } while (!signal?.aborted && performance.now() < deadline);
-  // Whatever is there now was seen, also when it was only waited for.
-  if (await resolveRecordPath(openedPath) === null) return await unreadable(openedPath);
-  await readDiskLedgerAtPath(openedPath, false);
-  return { state: 'locked' };
+    opened = {
+      state: 'opened', disk: { ...disk, lockServer },
+      health: read.state === 'unreadable' ? 'unreadable' : 'ready',
+      ledger: read.state === 'ready' ? read.parsed : emptyState(),
+    };
+    return opened;
+  } finally {
+    if (!opened) await releaseLoopbackLock(lockServer);
+  }
 }
 
 /** What stands in the way of a new record is not the engine's to move. The message tells the person what to do. */

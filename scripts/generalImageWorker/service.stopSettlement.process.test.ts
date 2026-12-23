@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -8,10 +8,10 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelR
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalImage/imageVariantTypes';
 import { GENERAL_IMAGE_WORKER_ORIGIN, createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
-import { parseGeneralImageWorkerSpendLedgerResponse, SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
+import { parseGeneralImageWorkerSpendLedgerResponse, SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE, SPEND_RECORD_BLOCKED } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHoldTestHelper';
-import { deriveSpendLedgerLockPort, openImageReservationLedger, resolveSpendLedgerRealPath } from './imageReservationLedger';
+import { deriveSpendLedgerLockPort, isSpendRecordDiskError, openImageReservationLedger, resolveSpendLedgerRealPath } from './imageReservationLedger';
 import { attachAdapterSettlementEvidence } from './paidImageCall';
 import { createGeneralImageWorkerService, WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 import { admitImageRequest } from './postedImageRequests';
@@ -1253,6 +1253,38 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       expect(call.chargedMicros).toBe(221_435);
       expect(call.estimated).toBe(true);
       expect(call.invalidUsageFlag).toBe(true);
+    }
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says what to do when the spending record cannot be saved, at a reset and at the start', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-disk-'));
+    const ledgerPath = join(tempDir, 'image-reservations.json');
+    await writeFile(ledgerPath, '{');
+    const f = await startFixture({ ledgerPath, skipInitialTask: true });
+    const workerOrigin = new URL(f.service.pairUri).origin;
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      headers.set('Origin', origin);
+      return realFetch(String(input).replace(GENERAL_IMAGE_WORKER_ORIGIN, workerOrigin), { ...init, headers });
+    });
+    const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(`${GENERAL_IMAGE_WORKER_ORIGIN}/#${token}`), {} as never, { createPreview: async () => { throw new Error('unused'); } });
+    try {
+      await controller.refreshSpendLedger!();
+      await chmod(tempDir, 0o500);
+      expect(await controller.resetUnreadableSpendLedger!()).toBe(false);
+      expect(controller.getSnapshot()).toMatchObject({ ledgerState: 'unreadable', ledgerMessage: SPEND_RECORD_BLOCKED.disk });
+      await services.pop()!.close();
+      expect(await controller.resetUnreadableSpendLedger!()).toBe(false);
+      expect(controller.getSnapshot().ledgerMessage).toBe(SPEND_RECORD_BLOCKED.other);
+
+      const failure = await startFixture({ ledgerPath: join(tempDir, 'first.json'), skipInitialTask: true }).catch((error: unknown) => error);
+      expect(isSpendRecordDiskError(failure)).toBe(true);
+      await services.pop()!.close();
+    } finally {
+      await chmod(tempDir, 0o700);
+      controller.dispose();
+      vi.unstubAllGlobals();
     }
   });
 });

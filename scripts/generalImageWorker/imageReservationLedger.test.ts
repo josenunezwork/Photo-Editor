@@ -90,10 +90,16 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
 
 /** Counts every change to the disk; from number `crashAt` on they all fail, as if the engine had died there. */
-const disk = vi.hoisted(() => ({ writes: 0, crashAt: Infinity, noMarkers: false }));
+const disk = vi.hoisted(() => ({ writes: 0, crashAt: Infinity, noMarkers: false, onLocked: null as null | (() => Promise<void>) }));
 vi.mock('node:fs/promises', async importOriginal => {
   const real = await importOriginal<typeof import('node:fs/promises')>();
   const guarded = Object.fromEntries((['writeFile', 'rename', 'symlink', 'mkdir', 'unlink'] as const).map(name => [name, async (...args: never[]) => {
+    // Leftover lock files are removed first thing once the lock is held.
+    if (name === 'unlink' && String(args[0]).endsWith('.lock') && disk.onLocked) {
+      const change = disk.onLocked;
+      disk.onLocked = null;
+      await change();
+    }
     if (disk.noMarkers && name === 'writeFile' && String(args[0]).includes('.initialized.')) throw Object.assign(new Error('no marker'), { code: 'ENOSPC' });
     if (++disk.writes >= disk.crashAt) throw Object.assign(new Error('crashed'), { code: 'EIO' });
     return await (real[name] as (...given: never[]) => Promise<unknown>)(...args);
@@ -867,7 +873,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       await ledger.close();
       return ledger;
     };
-    afterEach(() => { disk.crashAt = Infinity; disk.noMarkers = false; });
+    afterEach(() => { disk.crashAt = Infinity; disk.noMarkers = false; disk.onLocked = null; });
 
     it.each(Object.entries(rows).flatMap(([name, row]) => Object.entries(markers)
       .filter(([marker]) => !row.folderLost || marker === 'absent')
@@ -1061,6 +1067,45 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
           expect((await readSpendLedgerFile(path)).state).toBe('unreadable');
         }
       },
+      'the path leads elsewhere once the lock is held: the locked record is not written over': async (path, kept) => {
+        const other = `${kept}.other`;
+        const empty = JSON.stringify({ version: 1, active: [] });
+        await writeFile(other, empty);
+        for (const to of [null, other]) {
+          await Promise.all([rm(path, { force: true }), rm(`${path}.initialized`, { force: true })]);
+          await writeFile(kept, spent);
+          await symlink(kept, path);
+          disk.onLocked = async () => { await unlink(path); if (to) await symlink(to, path); };
+          const engine = await openTracked(path);
+          expect(disk.onLocked).toBeNull();
+          expect(engine.health()).toBe('unreadable');
+          expect(await readFile(other, 'utf8')).toBe(empty);
+          expect(await readFile(kept, 'utf8')).toBe(spent);
+          await engine.close();
+        }
+      },
+      'the record goes while an engine waits for the lock': async (path, kept) => {
+        const clock = performance.now.bind(performance);
+        for (const linked of [false, true]) {
+          await Promise.all([rm(path, { force: true }), rm(`${path}.initialized`, { force: true })]);
+          await writeFile(linked ? kept : path, version1);
+          if (linked) await symlink(kept, path);
+          const holder = (await acquireLoopbackLock(await realpath(path)))!;
+          let late = 0;
+          const time = vi.spyOn(performance, 'now').mockImplementation(() => clock() + late);
+          let engine: ImageReservationLedger;
+          try {
+            const opening = openTracked(path);
+            await new Promise(resume => { setTimeout(resume, 60); });
+            await unlink(path);
+            late = 2_000;
+            engine = await opening;
+          } finally { time.mockRestore(); await closeServer(holder); }
+          expect(engine.health()).toBe('locked');
+          expect(await engine.retryLock()).toBe('unreadable');
+          await engine.close();
+        }
+      },
       'a lost target comes back after another engine started again': async (path, kept) => {
         await rm(path);
         await writeFile(kept, JSON.stringify({ version: 2, assignments: [], records: [] }));
@@ -1091,7 +1136,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect((await lstat(link)).isSymbolicLink()).toBe(true);
   });
 
-  it('re-checks the real path after acquiring the lock so a record symlinked during retry stays locked', async () => {
+  it('re-checks the real path after acquiring the lock so a record symlinked during the wait is not opened', async () => {
     tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-toctou-'));
     const target = join(tempDir, 'target.json');
     const entry = join(tempDir, 'entry.json');
@@ -1110,7 +1155,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     await closeServer(foreign);
 
     const engineB = await openingB;
-    expect(engineB.health()).toBe('locked');
+    expect(engineB.health()).toBe('unreadable');
     expect((await lstat(entry)).isSymbolicLink()).toBe(true);
     expect(engineA.get('res-a')?.status).toBe('held');
   });
