@@ -5135,7 +5135,7 @@ export function MenuBar() {
                 return createOpenFileResult(false);
               }
 
-              return actions.openFileByMode(file, 'open', undefined, handle);
+              return actions.openFileByMode(file, 'open', { goToOpenTab: true }, handle);
             }}
             onPickFile={() => {
               setRecentDialogOpen(false);

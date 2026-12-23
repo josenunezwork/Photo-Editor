@@ -9704,6 +9704,7 @@ export function CanvasView() {
   } = useDocumentIO({
     activeDocumentTabIdRef,
     assertSnapshotResourcePixels,
+    captureRecentAssetRef,
     compositorRef,
     documentTabsRef,
     fileInputRef,
@@ -9726,6 +9727,7 @@ export function CanvasView() {
     recentCaptureStatesRef,
     remapImportedProjectIds,
     runAsNewDocumentTab,
+    switchDocumentTab,
     withTransientDocumentLease,
     setLoadedDocument,
     showToast,

@@ -54,7 +54,7 @@ describe('files the installed web app is opened with', () => {
     receiveLaunchedFiles(queue, () => actions);
     await settle();
     expect(actions.openFileByMode).toHaveBeenCalledTimes(1);
-    expect(actions.openFileByMode).toHaveBeenCalledWith(expect.objectContaining({ name: 'a.jpg' }), 'open', {}, photo);
+    expect(actions.openFileByMode).toHaveBeenCalledWith(expect.objectContaining({ name: 'a.jpg' }), 'open', { goToOpenTab: true }, photo);
     expect(actions.showToast).not.toHaveBeenCalled();
   });
 

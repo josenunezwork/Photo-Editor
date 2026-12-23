@@ -379,13 +379,13 @@ For documents opened outside a Library project, use these file commands.
   otherwise it downloads a copy.
 - **File ▸ Save Project As…** opens the **Save Project As** dialog: a **File name** field with a
   preview (`Downloads as My Photo.gimpshop`, or `Blank names download as Untitled.gimpshop`) shown
-  only when the download name differs from what you typed, the note *"This downloads a copy, and
+  only when the download name differs from what you typed, the note *"This downloads a new file, and
   Save stops updating any file on this device that this document was opened from."*, and a
-  **Save Copy** button (**Save Copy as Download** in a browser). While saving, the dialog shows progress and prevents duplicate
+  **Save** button (**Save as Download** where the browser has no Save dialog; **Save Copy** for a photo from a project). While saving, the dialog shows progress and prevents duplicate
   submission or dismissal. Before delivery, refusal keeps the typed name and a retryable error.
   After delivery, the dialog closes and a notice names the file and where it went. When the result is
   uncertain, or the editor could not finish every step, the dialog stays open to say so until you
-  choose **Done**; a new copy requires reopening Save As. **Cancel** remains available before submission.
+  choose **Done**; saving again requires reopening Save As. **Cancel** remains available before submission.
 
 An unfinished effect adjustment blocks saving with guidance to **Adjust**. Finish or cancel the
 adjustment, or choose **Keep Current State** if its context changed, then save again. Recovery does
@@ -440,8 +440,8 @@ layers, masks, effects, styles, text metadata, guides, and pinned canvas annotat
 ### Reopening
 
 Opening a `.gimpshop` restores the document, the saved viewport, and the stored selections. Layer
-ids are remapped on import, so the same project file can be open in two tabs at once without the
-two copies colliding.
+ids are remapped on import, so a duplicate, or a newer version of the same file, can be open beside it without the
+two colliding. A photo saved at Fit opens at Fit in the window you have now; any other zoom and pan comes back as saved. A file from an older version does not say whether it was at Fit, so its zoom and pan come back as saved too.
 
 Reading is bounded, and a breach is an error, not a silent truncation: **512 MB** compressed
 archive, **4,096** entries, **512 MB** per expanded entry, **1 GiB** total expanded, and a

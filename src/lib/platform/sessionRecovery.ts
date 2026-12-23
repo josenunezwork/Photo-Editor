@@ -21,7 +21,7 @@ import { normalizeLayoutFrames } from '@/model/LayoutFrame';
 import { cloneTextContent, layerSourceSize, normalizeLayerTextStyles, type Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import { EMPTY_SAVED_SELECTIONS, type SavedSelection } from '@/model/SavedSelection';
-import type { Viewport } from '@/model/EditorValueTypes';
+import type { SavedViewport } from '@/model/EditorValueTypes';
 import { isRecord } from '@/lib/guards';
 
 import { forgetAutosaveTab, reportAutosaveOutcome } from './autosaveStatus';
@@ -242,7 +242,7 @@ export interface StoredTiledSession extends SessionRecoveryMeta {
   selectionResource: RecoveryTileReference | null;
   tabId: string;
   tileDocumentId: string;
-  viewport: Viewport;
+  viewport: SavedViewport;
 }
 
 export type StoredSession = LegacyStoredSession | StoredTiledSession;
@@ -319,7 +319,7 @@ export interface SaveTiledRecoverySessionOptions {
   /** Stored with the checkpoint so a restore can reconnect the tab to its project photo. */
   projectLink?: RecoveryProjectLink;
   tabId: string;
-  viewport: Viewport;
+  viewport: SavedViewport;
 }
 
 export type TiledRecoverySaveStatus =
@@ -2314,8 +2314,8 @@ function emptySaveResult(status: TiledRecoverySaveStatus): TiledRecoverySaveResu
   };
 }
 
-function cloneViewport(viewport: Viewport): Viewport {
-  return { panX: viewport.panX, panY: viewport.panY, zoom: viewport.zoom };
+function cloneViewport(viewport: SavedViewport): SavedViewport {
+  return { panX: viewport.panX, panY: viewport.panY, zoom: viewport.zoom, ...(viewport.fit === true ? { fit: true } : {}) };
 }
 
 function cloneDocumentMetadata(document: Document): RecoveryDocumentMetadata {
@@ -3303,9 +3303,9 @@ function isTileReference(value: unknown): value is RecoveryTileReference {
   return true;
 }
 
-function validViewport(value: unknown): value is Viewport {
+function validViewport(value: unknown): value is SavedViewport {
   if (!value || typeof value !== 'object') return false;
-  const viewport = value as Partial<Viewport>;
+  const viewport = value as Partial<SavedViewport>;
   return typeof viewport.zoom === 'number'
     && Number.isFinite(viewport.zoom)
     && typeof viewport.panX === 'number'

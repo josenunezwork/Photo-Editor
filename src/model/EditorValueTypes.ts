@@ -19,6 +19,11 @@ export interface Viewport {
   panY: number;
 }
 
+/** A view as a project file or recovery copy keeps it. `fit` means the photo was at Fit, so it opens at Fit in any window. */
+export interface SavedViewport extends Viewport {
+  fit?: true;
+}
+
 export interface CanvasSize {
   width: number;
   height: number;
