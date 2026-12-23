@@ -1,4 +1,4 @@
-# Draft ADR: an opening that took a smaller one whole is not surely a gap
+# ADR 2050 — Draft ADR: an opening that took a smaller one whole is not surely a gap
 
 Date: 2026-12-22
 
