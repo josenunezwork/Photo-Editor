@@ -15,7 +15,7 @@ export interface RunFolder {
   append(name: string, text: string): Promise<void>;
 }
 
-export interface RunStart extends Pick<RunRecord, 'runId' | 'tool' | 'toolVersion' | 'details'> {
+export interface RunStart extends Pick<RunRecord, 'runId' | 'tool' | 'toolVersion' | 'details' | 'leftOut' | 'answers'> {
   readonly kind: 'make' | 'check';
   readonly settings: string;
   /** Digest of `runInputText`. */
@@ -77,6 +77,7 @@ export class RunWriter {
       state: 'running', startedAt: continued ? before.startedAt : now().toISOString(), finishedAt: null,
       settings: { sha256: start.settings }, inputs: { sha256: start.inputSha256, photos: planned.size }, totals: runTotals(lines.values()),
       exit: null, ...(start.details ? { details: start.details } : {}),
+      ...(start.leftOut?.length ? { leftOut: start.leftOut } : {}), ...(start.answers ? { answers: start.answers } : {}),
     }, now);
     await writer.save({});
     await writer.saveLines();

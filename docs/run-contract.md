@@ -74,6 +74,8 @@ Any other code, or a signal, means the same as 1. A tool that was killed leaves 
 | `cost` | Left out when nothing was paid. See below |
 | `exit` | `code` and `meaning`. Null while it runs |
 | `problem` | Why it stopped (optional) |
+| `leftOut` | Files and subfolders in the input folder that were no photos of this run (optional): `path` relative to that folder, and `why` in one word, such as `not-an-image`, `unsupported-format` or `subfolder-not-read`. They are not in `totals` and never change the exit code |
+| `answers` | What a person answered once for the whole run (optional), by the name of the question: `smallPhotos`, `beside` or `pieces` |
 | `details` | The tool's own reports (optional). Their format can change at any time |
 
 ## A line of `photos.ndjson`
@@ -83,13 +85,19 @@ Any other code, or a signal, means the same as 1. A tool that was killed leaves 
 | `key` | Names the photo, in this run and in the next one with the same input folder. Do not take it apart |
 | `source.path`, `source.sha256` | The original, relative to the input folder, and the digest of its bytes. The digest is null when the file could not be read. Match photos by digest, not by name |
 | `settings` | Digest of everything except the photo that decides the result |
+| `size` | `width` and `height` of the original as it is shown, after the turn its file asks for (optional). Every box below is in these pixels |
 | `verdict` | See above |
 | `code` | Why, as a word your program can compare. Null for a `pass` |
 | `reason` | Why, as a sentence for a person. The wording can change; do not compare it |
 | `outputs` | Files made: `path` relative to the output folder (not to `run-v1/`), `sha256`, and optionally `width`, `height`, `role`. Always empty for `failed` |
+| `outputs[].placed` | How the original sits in that picture (optional): its point (px, py) is at (px × `scale` + `x`, py × `scale` + `y`) |
 | `replaced` | Earlier files made for this photo that a newer result took the place of (optional). They are kept, most of them in `<out>/.replaced-outputs/`, and are not the answer |
 | `ms` | Working time, or null |
 | `notes` | More codes and reasons (optional). They do not change the verdict, and a `pass` can have them |
+| `at` | What was found for `code` and for the notes (optional), the deciding one first: `code`, and a `box` on the original, a `value`, or both. `limit` is what the value was held against. For `photo-too-small` and `enlarged` they count times larger |
+| `cleared` | What the tool moved, joined or took away on purpose (optional): `box`, `what` (`logo`, `words`, `piece`) and `how` (`erased`, `left-out`, `moved`, `kept-together`). It is not damage |
+| `question` | What a person has to answer before the photo can go on (optional): `about` names the run answer that settles it, or is `engine` for a question of the image engine, with the question in `text` |
+| `from` | Set when the photo was made from another run's result (optional): that `runId`, and the `sha256` of the file it took. `source` stays the original |
 | `steps` | What was done, in order, each with its own `verdict`, `code`, `reason`, and optionally `ms`, `effect` and `cost` (optional). An `effect` of `sends` or `spends` means that something left this computer |
 | `cost`, `timings`, `detail` | Optional. `detail` is the tool's own wording, for support |
 
@@ -123,65 +131,78 @@ One that was sent on to the image engine has another entry in `steps`.
 
 ## Reason codes
 
-| Code | Comes with | Usual sentence |
-| --- | --- | --- |
-| `file-unreadable` | failed | The photo file is damaged or could not be read. |
-| `file-not-supported` | failed | This kind of file is not supported. |
-| `file-too-large` | failed | The photo file is too large. |
-| `file-unsafe` | failed | The file asks for far more memory or time than a photo needs, so it was not opened. |
-| `color-unknown` | failed | The colors in this file cannot be read reliably. Save it as an sRGB JPEG or PNG. |
-| `photo-changed` | failed | The photo file changed during the run. |
-| `tool-error` | failed | Something went wrong in the tool, so this photo was not judged. |
-| `tool-part-missing` | failed | A part this tool needs is not installed or did not start. |
-| `took-too-long` | failed | This photo took too long, so it was not judged. |
-| `not-reached` | failed | The run stopped before it got to this photo. |
-| `outcome-unknown` | failed | It is not known whether this photo finished. Check it before you run it again. |
-| `result-not-saved` | failed | The result could not be saved. |
-| `recipe-invalid` | failed | The Look or settings cannot be used, so this photo was not judged. |
-| `check-unavailable` | held, look, failed | A check could not run, so a person should see this photo. |
-| `product-not-found` | held, look | No product was found in the photo. |
-| `not-cut-out` | held, look | The product could not be separated from its backdrop. |
-| `outline-uncertain` | held, look | It is not certain where the product ends. |
-| `more-than-one-product` | held, look | There is more than one product in the photo. |
-| `person-in-photo` | held, look | There is a person or an animal in the photo. |
-| `scene-photo` | held, look | The product is in a room or a busy scene, not on a plain backdrop. |
-| `backdrop-not-plain` | held, look | The backdrop is not plain enough to continue or replace. |
-| `product-cut-off` | held, look | The product reaches the edge of the photo and may be cut off. |
-| `needs-marks` | held, look | Nothing says where the product is. Mark it, or supply a mask or a box. |
-| `mask-unusable` | held, look | The supplied mask or box is missing or does not fit this photo. |
-| `part-gone` | held, look | A line of text or another part of the product is gone. |
-| `pale-turned-white` | held, look | Pale parts of the product turned white. |
-| `lettering-damaged` | held, look | Lettering or another fine outline got ragged. |
-| `product-changed` | held, look | The product itself was changed. |
-| `color-changed` | held, look | The color of the product changed. |
-| `backdrop-left` | held, look | Patches of the old backdrop are left. |
-| `backdrop-not-clean` | held, look | The backdrop is not clean and even. |
-| `edge-rim` | held, look | A rim or a color cast shows around the product. |
-| `loose-bits` | held, look | Loose specks or pieces are left beside the product. |
-| `shadow-wrong` | held, look | The shadow does not look right or breaks the rule. |
-| `photo-too-small` | held, look | The photo is too small for the size asked for. |
-| `enlarged` | held, look | The photo was enlarged a lot, so it may look soft. |
-| `made-smaller` | held, look | The picture is smaller than asked, because the photo is small. |
-| `does-not-fit` | held, look | The product does not fit in the shape or size asked for. |
-| `wrong-size` | held, look | The picture does not have the size or shape asked for. |
-| `wrong-position` | held, look | The product is off center or not the usual size in the frame. |
-| `crop-too-close` | held, look | The crop runs close to or through something. |
-| `logo-or-text` | held, look | There is a logo, a watermark or added text on the photo. |
-| `logo-not-removed` | held, look | A logo or text could not be removed cleanly. |
-| `logo-kept` | held, look | A logo was kept, because removing it was not safe. |
-| `added-logo-problem` | held, look | The logo to add does not fit, cannot be seen well or came out different. |
-| `clean-original-needed` | held, look | What is behind the mark cannot be recovered. Ask for a clean original. |
-| `light-not-matched` | held, look | Light or color could not be matched to the other photos. |
-| `unlike-the-rest` | held, look | This photo stands out from the rest of the set. |
-| `corrected-in-part` | held, look | Only some of the corrections could be made. |
-| `step-not-possible` | held, look | A step cannot be done on this photo here. Open the photo in the app. |
-| `nothing-to-do` | held, look | Nothing in this run changes this photo. |
-| `waiting-for-permission` | held, look | This photo needs your permission before it is sent. |
-| `spending-limit` | held, look | The spending limit or photo limit was reached before this photo. |
-| `service-refused` | held, look | The outside service gave no answer that could be used. |
-| `service-failed` | failed | The outside service could not be reached or failed. |
-| `check-not-passed` | held, look | The result did not pass a check. |
-| `needs-a-look` | held, look | A person should look at this photo. |
+Each code has one next step. Its kind says what the step needs:
+
+- `free`: another choice for a command on this computer. Nothing is sent.
+- `person`: a look, a mark, another photo or an answer.
+- `sends`: a photo leaves this computer for the image engine, after the person approves it.
+- `set-up`: repair the computer, the tool or the recipe, then run again.
+
+**When it is not known whether a photo was charged, there is no other next step than to find that out.** That is so for the
+code `outcome-unknown`, on the line, a note or a step, and for any `unsureUsdMicros`. Do not run or send such a photo again.
+In this repository `nextStep` in [`remedies.ts`](../src/lib/run/contract/remedies.ts) applies the rule.
+
+| Code | Comes with | Usual sentence | Next step |
+| --- | --- | --- | --- |
+| `file-unreadable` | failed | The photo file is damaged or could not be read. | `person`: Open the photo. If it is damaged, get a new copy of the file. |
+| `file-not-supported` | failed | This kind of file is not supported. | `person`: Save the photo as a JPEG or PNG. |
+| `file-too-large` | failed | The photo file is too large. | `person`: Save a smaller copy of the photo. |
+| `file-unsafe` | failed | The file asks for far more memory or time than a photo needs, so it was not opened. | `person`: Open the photo in an editor you trust and save it again as a JPEG or PNG. |
+| `color-unknown` | failed | The colors in this file cannot be read reliably. Save it as an sRGB JPEG or PNG. | `person`: Save the photo as an sRGB JPEG or PNG. |
+| `photo-changed` | failed | The photo file changed during the run. | `free`: Run the same command again. |
+| `tool-error` | failed | Something went wrong in the tool, so this photo was not judged. | `free`: Run the same command again. If it stops here again, leave this photo out. |
+| `tool-part-missing` | failed | A part this tool needs is not installed or did not start. | `set-up`: Install or start the missing part, then run the same command again. |
+| `took-too-long` | failed | This photo took too long, so it was not judged. | `free`: Run the same command again, with fewer photos at the same time. |
+| `not-reached` | failed | The run stopped before it got to this photo. | `free`: Run the same command again to go on. |
+| `outcome-unknown` | failed | It is not known whether this photo finished. Check it before you run it again. | `person`: Find out first whether this photo was made or charged. Do not send it again before you know. |
+| `result-not-saved` | failed | The result could not be saved. | `set-up`: Make room on the disk or choose another output folder, then run the same command again. |
+| `recipe-invalid` | failed | The Look or settings cannot be used, so this photo was not judged. | `set-up`: Correct the Look or the settings, then run again. |
+| `check-unavailable` | held, look, failed | A check could not run, so a person should see this photo. | `person`: Compare the photo with its original yourself. |
+| `product-not-found` | held, look | No product was found in the photo. | `person`: Mark the product, or use a clearer photo of it. |
+| `not-cut-out` | held, look | The product could not be separated from its backdrop. | `person`: Supply a mask of the product, or mark it in the app. |
+| `outline-uncertain` | held, look | It is not certain where the product ends. | `person`: Look at the edge of the product. If it is wrong, supply a mask or mark the product. |
+| `more-than-one-product` | held, look | There is more than one product in the photo. | `person`: Choose the product to keep, or use a photo of it on its own. |
+| `person-in-photo` | held, look | There is a person or an animal in the photo. | `person`: Decide whether this photo belongs in the set. |
+| `scene-photo` | held, look | The product is in a room or a busy scene, not on a plain backdrop. | `person`: Use a photo on a plain backdrop, or keep this one as it is. |
+| `backdrop-not-plain` | held, look | The backdrop is not plain enough to continue or replace. | `sends`: Ask the image engine for a plain backdrop. You approve before the photo is sent. |
+| `product-cut-off` | held, look | The product reaches the edge of the photo and may be cut off. | `person`: Use a photo that shows the whole product, or accept that it is cut off. |
+| `needs-marks` | held, look | Nothing says where the product is. Mark it, or supply a mask or a box. | `person`: Mark the product, or supply a mask or a box. |
+| `mask-unusable` | held, look | The supplied mask or box is missing or does not fit this photo. | `person`: Supply a mask with the same size as the photo. |
+| `part-gone` | held, look | A line of text or another part of the product is gone. | `person`: Compare it with the original. If the part matters, use the original or supply a mask that covers it. |
+| `pale-turned-white` | held, look | Pale parts of the product turned white. | `person`: Compare it with the original. If a pale part is gone, use the original or supply a mask. |
+| `lettering-damaged` | held, look | Lettering or another fine outline got ragged. | `person`: Read the lettering at full size. If it is ragged, use the original. |
+| `product-changed` | held, look | The product itself was changed. | `person`: Compare it with the original. If the product looks different, use the original. |
+| `color-changed` | held, look | The color of the product changed. | `person`: Compare the color with the original. If it is wrong, use the original. |
+| `backdrop-left` | held, look | Patches of the old backdrop are left. | `person`: Look at the backdrop at full size. If a patch shows, supply a mask of the product. |
+| `backdrop-not-clean` | held, look | The backdrop is not clean and even. | `person`: Look at the backdrop at full size. |
+| `edge-rim` | held, look | A rim or a color cast shows around the product. | `person`: Look at the edge of the product at full size. If a rim shows, supply a mask. |
+| `loose-bits` | held, look | Loose specks or pieces are left beside the product. | `person`: Look beside the product. If something is left there, supply a mask of the product. |
+| `shadow-wrong` | held, look | The shadow does not look right or breaks the rule. | `free`: Run again with another shadow setting. |
+| `photo-too-small` | held, look | The photo is too small for the size asked for. | `free`: Ask for a smaller size, allow a smaller product in the frame, or use a larger original. |
+| `enlarged` | held, look | The photo was enlarged a lot, so it may look soft. | `person`: Look at the picture at full size. If it is soft, use a larger original. |
+| `made-smaller` | held, look | The picture is smaller than asked, because the photo is small. | `person`: Check that the smaller size is enough, or use a larger original. |
+| `does-not-fit` | held, look | The product does not fit in the shape or size asked for. | `free`: Choose a shape or size that the product fits in. |
+| `wrong-size` | held, look | The picture does not have the size or shape asked for. | `free`: Ask for a size that this photo can reach. |
+| `wrong-position` | held, look | The product is off center or not the usual size in the frame. | `person`: Look at how the product sits in the frame. |
+| `crop-too-close` | held, look | The crop runs close to or through something. | `free`: Choose a wider crop. |
+| `logo-or-text` | held, look | There is a logo, a watermark or added text on the photo. | `person`: Look at the logo or text. If it has to go, use a clean original or ask the image engine. |
+| `logo-not-removed` | held, look | A logo or text could not be removed cleanly. | `sends`: Ask the image engine to remove it. You approve before the photo is sent. |
+| `logo-kept` | held, look | A logo was kept, because removing it was not safe. | `person`: Look at the logo that was kept. If it may not stay, use a clean original. |
+| `added-logo-problem` | held, look | The logo to add does not fit, cannot be seen well or came out different. | `set-up`: Check the logo file, its size and its corner, then run again. |
+| `clean-original-needed` | held, look | What is behind the mark cannot be recovered. Ask for a clean original. | `person`: Ask for a clean original. |
+| `light-not-matched` | held, look | Light or color could not be matched to the other photos. | `person`: Compare the light with the other photos of this product. |
+| `unlike-the-rest` | held, look | This photo stands out from the rest of the set. | `person`: Compare it with the rest of the set. |
+| `corrected-in-part` | held, look | Only some of the corrections could be made. | `person`: Look at what was not corrected. |
+| `step-not-possible` | held, look | A step cannot be done on this photo here. Open the photo in the app. | `person`: Open the photo in the app and do this step there. |
+| `nothing-to-do` | held, look | Nothing in this run changes this photo. | `person`: Keep the original, or choose a step that changes this photo. |
+| `waiting-for-permission` | held, look | This photo needs your permission before it is sent. | `sends`: Approve sending this photo, or leave it out. |
+| `spending-limit` | held, look | The spending limit or photo limit was reached before this photo. | `sends`: Set a new limit to send this photo, or leave it out. |
+| `service-refused` | held, look | The outside service gave no answer that could be used. | `sends`: Change the words before you send it again, or do this photo by hand. |
+| `service-failed` | failed | The outside service could not be reached or failed. | `sends`: Check the connection, then send it again. |
+| `needs-an-answer` | held, look | There is a question about this photo that a person has to answer first. | `person`: Answer the question. |
+| `engine-paused` | held, look | The image engine paused on this photo and waits for a person. | `person`: Open the photo in the app and decide how it goes on. |
+| `check-not-passed` | held, look | The result did not pass a check. | `person`: Look at what the check found. |
+| `needs-a-look` | held, look | A person should look at this photo. | `person`: Look at this photo and decide. |
 
 ## The older words
 
@@ -209,6 +230,7 @@ So is one that the tool broke on. A tool's own count of `held` is therefore `hel
 | Project grid | ready | | needs-check | |
 | Ask on a set | | ready | needs-engine | error |
 | Image engine task | | ready, partial | unsupported | failed, expired |
+| Image engine task that a command sent | | ready, partial | unsupported, needs-input, held | failed, expired |
 
 Words for work that is still going (queued, running, planning and so on) and for a person's decision (kept, fixed, set
 aside) have no verdict. The grid shows a photo that a person set aside as `held`; here that is not `held`.

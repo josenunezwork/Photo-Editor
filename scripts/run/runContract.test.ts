@@ -13,7 +13,7 @@ import { PHOTO_LOOK_MOVES } from '@/lib/automation/project/record/lookStates';
 import { RECORDED_HOLD_REASON_COPY } from '@/lib/automation/recorded/recordedAutomationCopy';
 import type { RuleId } from '@/lib/marketplace';
 import {
-  checkRunPhoto, checkRunPhotoToWrite, checkRunRecord, checkRunRecordToWrite, readRun, reasonCodeOf, runAnswer, RUN_OUTCOMES, RUN_REASONS, RunWriter,
+  checkRunPhoto, checkRunPhotoToWrite, checkRunRecord, checkRunRecordToWrite, nextStep, readRun, reasonCodeOf, runAnswer, RUN_OUTCOMES, RUN_REASONS, RUN_REMEDIES, RunWriter,
   type RunOutcomeGroup, type RunPhoto, type RunRecord, type RunStart,
 } from '@/lib/run/contract';
 import type { AskSetTileStatus } from '@/ui/automation/agentRun/creative/partner/askSetTypes';
@@ -65,6 +65,10 @@ describe('the format', () => {
     ['a path out of the folder', { outputs: [{ path: '../x.png', sha256: B }] }], ['an absolute path', { outputs: [{ path: '/x.png', sha256: B }] }],
     ['a Windows path', { outputs: [{ path: 'C:x.png', sha256: B }] }], ['a file without a digest', { outputs: [{ path: 'x.png' }] }],
     ['a negative cost', { cost: { usdMicros: -1, requests: 1 } }],
+    ['a box outside the photo', { size: { width: 100, height: 80 }, at: [{ code: 'logo-or-text', box: { x: 90, y: 0, width: 11, height: 5 } }] }],
+    ['a cleared area outside the photo', { size: { width: 100, height: 80 }, cleared: [{ box: { x: 0, y: 70, width: 5, height: 11 }, what: 'logo', how: 'moved' }] }],
+    ['a place that says nothing', { at: [{ code: 'logo-or-text' }] }], ['a picture placed at no size', { outputs: [{ path: 'x.png', sha256: B, placed: { scale: 0, x: 0, y: 0 } }] }],
+    ['an earlier result without its digest', { from: { runId: 'one' } }], ['a question about nothing', { question: { text: 'Which one?' } }],
   ])('refuses %s', (_, change) => {
     expect(checkRunPhoto({ ...photo('a.jpg'), ...change })).toMatchObject({ ok: false });
   });
@@ -75,9 +79,26 @@ describe('the format', () => {
       { contract: 'run-v2' }, { exit: { code: 0, meaning: 'Fine.' } }, { inputs: { ...run.inputs, photos: 6 } }, { finishedAt: null },
       { state: 'running' }, { state: 'stopped', exit: { code: 0, meaning: 'Fine.' } },
     ]) expect(checkRunRecord({ ...run, ...change })).toMatchObject({ ok: false });
+    expect(checkRunRecord({ ...run, leftOut: [{ path: '/notes.txt', why: 'not-an-image' }] })).toMatchObject({ ok: false });
     const lines = files.photos.split('\n');
     expect(readRun({ ...files, photos: lines.slice(1).join('\n') })).toMatchObject({ ok: false });
     expect(readRun({ ...files, photos: files.photos.slice(0, -1) })).toMatchObject({ ok: false });
+  });
+});
+
+describe('the next step', () => {
+  it('never offers to run or send a photo again that may already be paid for', () => {
+    expect(RUN_REMEDIES['outcome-unknown'].kind).toBe('person');
+    const unsure = { usdMicros: 0, requests: 1, unsureUsdMicros: 40_000 }, step = { step: 'engine', verdict: 'held', reason: 'No.' } as const;
+    for (const code of Object.keys(RUN_REASONS)) for (const change of [
+      { cost: unsure }, { steps: [{ ...step, code, cost: unsure }] }, { steps: [{ ...step, code: 'outcome-unknown' }] }, { notes: [{ code: 'outcome-unknown', reason: 'No.' }] },
+    ]) expect(nextStep({ verdict: 'held', code, ...change })).toBe(RUN_REMEDIES['outcome-unknown']);
+  });
+
+  it('is one for each photo that needs a person, also for a code from a newer tool', () => {
+    expect(nextStep({ verdict: 'held', code: 'photo-too-small' })).toMatchObject({ kind: 'free' });
+    expect(nextStep({ verdict: 'held', code: 'invented-later' })).toBe(RUN_REMEDIES['needs-a-look']);
+    expect(nextStep({ verdict: 'pass', code: null })).toBeNull();
   });
 });
 
@@ -110,6 +131,13 @@ describe('writing a run', () => {
     expect(done.photos.trim().split('\n')).toHaveLength(2);
     expect(readRun(done)).toMatchObject({ ok: true, value: { finished: true } });
     await expect(next.record(photo('a.jpg'))).rejects.toThrow('ended');
+  });
+
+  it('names what it left out without a word in the exit code', async () => {
+    const leftOut = [{ path: 'scans/', why: 'subfolder-not-read' }], answers = { smallPhotos: 'finish' };
+    const run = await RunWriter.open(await openRunFolder(await out()), start(['a.jpg'], { leftOut, answers }));
+    await run.record(photo('a.jpg'));
+    expect(await run.finish()).toMatchObject({ exit: { code: 0 }, inputs: { photos: 1 }, leftOut, answers });
   });
 
   it('takes no answer a tool may not give, and one bad answer does not end the run', async () => {
@@ -155,6 +183,7 @@ describe('the words the tools use today', () => {
       words<PaidOutlinePhoto['status']>(o.paidOutline), words<MethodRunRow['status']>(o.methodRun), words<RecordedRunRow['status']>(o.recordedRun),
       words<Photo['status']>(o.cropPhoto), words<Row['status']>(o.cropSize), words<AutomationJobItemStatus>(o.appJobItem),
       words<ProjectPhotoResolvedLookState>(o.appGrid), words<AskSetTileStatus>(o.askSetTile), words<GeneralImageTaskPhase>(o.engineTask),
+      words<GeneralImageTaskPhase>(o.engineSend),
     ];
     expect(groups.every(group => group.length > 0)).toBe(true);
     expect(Object.keys(o.appPhotoUnderLook).sort()).toEqual(Object.keys(PHOTO_LOOK_MOVES).sort());
@@ -209,8 +238,24 @@ describe('the words the tools use today', () => {
       ['cataloguePrepare', 'held', ['qualification:halo(value=3)', 'vendor-mark-present'], { code: 'edge-rim', notes: [{ code: 'logo-or-text' }] }],
       ['catalogueRelease', 'released', ['logo kept: removal unsafe'], { verdict: 'pass', code: null, notes: [{ code: 'logo-kept' }] }],
       ['recordedRun', 'held', ['part-missing'], { verdict: 'held', code: 'product-not-found' }],
+      ['engineSend', 'needs-input', [], { verdict: 'held', code: 'needs-an-answer' }],
+      ['engineSend', 'held', [], { verdict: 'held', code: 'engine-paused' }],
     ];
     for (const [group, word, reasons, expected] of cases) expect(runAnswer(group, word, reasons)).toMatchObject(expected);
+  });
+
+  it('keep the place and the number of each reason beside its code', () => {
+    const box = { x: 5, y: 6, width: 7, height: 8 };
+    const found = [{ reason: 'vendor mark touches product: kept', box }, 'subject-fill', { reason: 'Source too small: 3.8x', value: 3.8, limit: 2 }, { reason: 'a word from next year', value: 1 }];
+    const places = [{ code: 'logo-or-text', box }, { code: 'photo-too-small', value: 3.8, limit: 2 }];
+    const look = runAnswer('answer', 'look', found);
+    expect(look).toMatchObject({ code: 'logo-or-text', notes: [{ code: 'wrong-position' }, { code: 'photo-too-small' }], at: places });
+    expect(runAnswer('answer', 'look', found.slice(3))).toMatchObject({ code: 'needs-a-look', at: [{ code: 'needs-a-look', value: 1 }] });
+    expect(runAnswer('answer', 'pass', found)!.at).toEqual(places);
+    for (const answer of [look, runAnswer('answer', 'pass', found), runAnswer('batchJournal', 'failed', found)]) {
+      expect(checkRunPhotoToWrite({ ...photo('a.jpg', { size: { width: 100, height: 80 }, outputs: [] }), ...answer })).toMatchObject({ ok: true });
+    }
+    expect(checkRunPhotoToWrite({ ...photo('a.jpg'), at: places })).toMatchObject({ ok: false });
   });
 });
 
