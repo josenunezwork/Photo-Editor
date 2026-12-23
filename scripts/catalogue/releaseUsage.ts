@@ -11,14 +11,15 @@ Input is a flat folder of PNG, JPEG, WebP, HEIC or DNG originals. --recursive al
   the count). \`audit-set\` shows the same size.
 Other files are not processed but are listed under "skipped" in the plan and report: TIFF, AVIF and other
   photo formats, and subfolders without --recursive, count as not released (exit 2); dotfiles are ignored.
-The fallback Look enlarges a product by at most 1.5x to fill the frame. A photo that needs more is released on a
-  smaller frame of the same shape (no larger than the original), as long as its shorter edge is at least 1000 px,
-  or, when the original fills the frame, at native scale without enlarging; report.json says so on the row and the
-  summary counts them. Below that it is held as source-too-small with the
-  factor it needs, and wants a larger original or a --look with a smaller size.
---no-smaller  Hold every photo too small for the frame instead (the behaviour before the smaller-frame default).
+The fallback Look enlarges a product by at most 1.5x to fill the frame. One that needs more is finished within that
+  limit, on a smaller frame of the same shape (shorter edge at least 1000 px) or with a wider margin; report.json says
+  so on the row, and the summary counts those to review for size. If only Prepare's larger picture could be made, it is
+  released and marked for review.
+--no-smaller  Never change the size: a product past the limit is released at full size and marked for review when
+  Prepare finished it, and held as source-too-small otherwise.
 --baseline FRACTION  Align product ground lines at this fraction of output height (greater than 0, at most 1)
-  in both Prepare and Method. Bound to the saved run on resume.
+  in both Prepare and Method. Bound to the saved run on resume. Prepare does not limit enlargement here; a product
+  enlarged past the limit, or shown well under the usual size, is marked for review.
 A photo with a person or a hand in it is held as a lifestyle photo (room-scene:lifestyle-source), whichever stage
   made it; a person-model mask on the product is set aside only when SAM 3.1 confidently sees no person or animal.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.

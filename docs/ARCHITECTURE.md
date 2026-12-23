@@ -949,6 +949,11 @@ owns native `.gimpshop` and interchange codecs. `src/lib/platform/` owns feature
 APIs, preferences, diagnostics, service-worker state, allocation limits, tiled storage, and crash
 recovery plumbing.
 
+`src/lib/run/` holds what happened in one run, photo by photo. `src/lib/run/contract/` is the versioned `run-v1` format:
+types, reason codes, checks, reader and writer, with nothing imported from outside it; `src/lib/run/contract/samples/`
+has a small finished run. No tool writes the format yet, and it is not in the web bundle. See
+[run-contract.md](run-contract.md).
+
 `src/lib/referenceImages/` stores sanitized generated-reference records on-device, while
 `src/lib/hosted/` contains optional hosted access and explicit opt-in Cloud-backup clients.
 `src/types/` contains compiler-only browser API declaration shims; it contributes no runtime code,

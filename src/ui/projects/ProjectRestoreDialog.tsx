@@ -68,7 +68,7 @@ export function ProjectRestoreResultDialog({ result, onClose }: { result: Projec
       </DialogDetails>
     </div>
     <div className={`${DIALOG_FOOTER_CLASS} mt-4`}>
-      <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} ref={open} type="button">Open Local Project</button>
+      <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} ref={open} type="button">Done</button>
     </div>
   </Dialog>;
 }
