@@ -78,8 +78,8 @@ function scopedExportPixels16Inner(compositor: Compositor, document: EditorDocum
  * the same photo can land in place. `null` when the active layer has nothing visible to copy. A
  * selection also limits a layer copy.
  *
- * The reader draws `document` and submits the whole read before it first yields, so an edit, Undo or
- * tab switch while the pixels arrive cannot reach them.
+ * Call it with the compositor's `loadAsyncReadback()` settled: the reader then draws `document` and submits the
+ * whole read before it first yields, so an edit, Undo or tab switch while the pixels arrive cannot reach them.
  */
 export async function clipboardCopyPixels(
   compositor: Compositor, document: EditorDocument, scope: ClipboardCopyScope

@@ -1,6 +1,6 @@
 import { useMemo, type MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
-import { ImageCopyRefusal, writeImageToClipboard } from '@/lib/clipboard/clipboardImageWrite';
+import { ImageCopyRefusal, imageCopyInProgress, writeImageToClipboard } from '@/lib/clipboard/clipboardImageWrite';
 import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY, type ClipboardCopyScope, type ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryCopy';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
@@ -147,13 +147,18 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         if (!document) return Promise.resolve();
         // Holding the keys down repeats the press; a second read of the same picture would add nothing.
         const running = runningCopy;
-        if (running && running.document === document && running.epoch === documentReplacementEpoch
+        if (running && imageCopyInProgress() && running.document === document && running.epoch === documentReplacementEpoch
           && running.scale === scale && running.scope === scope) return running.done;
-        const prepared = load().catch(() => { throw new ImageCopyRefusal(''); }).then(actions => {
+        // The reader loads before the check below: from there to the submitted read nothing waits for a task, so no
+        // edit, Undo or tab switch can come between.
+        const prepared = Promise.all([
+          load().catch(() => { throw new ImageCopyRefusal(''); }), compositorRef.current?.loadAsyncReadback(),
+        ]).then(([actions, reader]) => {
           const current = useEditorStore.getState();
           if (current.document !== document || current.documentReplacementEpoch !== documentReplacementEpoch) {
             throw new ImageCopyRefusal(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.changed : CLIPBOARD_COPY_IMAGE_COPY.changed);
           }
+          if (reader === false) throw new Error('The pixel reader did not load.');
           return actions.prepareClipboardCopy(document.id, scale, scope);
         });
         const written = writeImageToClipboard(prepared);

@@ -11,12 +11,16 @@ export interface PreparedImageCopy {
 /** A copy stopped for a reason to tell the person. An empty message was already shown. */
 export class ImageCopyRefusal extends Error {}
 
+/** How long a paste or a later copy waits for the browser to answer once it has the PNG. */
+const BROWSER_ANSWER_MS = 4000;
+
 /** Settles with the image the clipboard holds from this page once the newest write ends; never rejects. */
 let newestWrite: Promise<Blob | null> | null = null;
 
 /**
  * The image a copy or cut is still putting on the clipboard, or `null` when none is on its way. Until then the browser
- * still offers the previous clipboard, so a paste waits for this; it settles with `null` when nothing was copied.
+ * still offers the previous clipboard, so a paste waits for this; it settles with `null` when nothing was copied or the
+ * browser never answers.
  */
 export function imageCopyInProgress(): Promise<Blob | null> | null {
   return newestWrite;
@@ -53,7 +57,14 @@ export async function writeImageToClipboard(prepared: Promise<PreparedImageCopy>
     rememberCopiedRegion(copy.region);
     return copy.blob;
   })();
-  const settled = written.catch(() => earlier).finally(() => { if (newestWrite === settled) newestWrite = null; });
+  let answerTimer = undefined as ReturnType<typeof setTimeout> | undefined;
+  const unanswered = png.catch(() => {}).then(() => new Promise<null>(resolve => {
+    answerTimer = setTimeout(() => resolve(null), BROWSER_ANSWER_MS);
+  }));
+  const settled = Promise.race([written.catch(() => earlier), unanswered]).finally(() => {
+    clearTimeout(answerTimer);
+    if (newestWrite === settled) newestWrite = null;
+  });
   newestWrite = settled;
   await written;
 }

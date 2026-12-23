@@ -34,6 +34,7 @@ it('starts the write inside the press, before the picture is ready', async () =>
   await written;
   expect(held).toHaveLength(1);
   expect(lastCopiedRegion()).toBe(region);
+  await imageCopyInProgress();
   expect(imageCopyInProgress()).toBeNull();
 });
 
@@ -61,4 +62,21 @@ it('reports why a picture was not prepared, copies nothing, and pastes the copy 
   await first;
   expect(held).toHaveLength(1);
   expect(await (await pasted)!.text()).toBe('first');
+});
+
+it('stops holding pastes and later copies when the browser never answers', async () => {
+  vi.useFakeTimers();
+  try {
+    write.mockImplementationOnce(async (items) => { await items[0]!.items['image/png']; await new Promise(() => {}); });
+    void writeImageToClipboard(Promise.resolve(copyOf('unanswered')));
+    const pasted = imageCopyInProgress()!;
+    const next = writeImageToClipboard(Promise.resolve(copyOf('next')));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await pasted).toBeNull();
+    await next;
+    expect(held).toHaveLength(1);
+    expect(imageCopyInProgress()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });

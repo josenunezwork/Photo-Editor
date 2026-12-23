@@ -79,7 +79,7 @@ describe('useCompositeExport', () => {
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ]);
     const compositor = {
-      readCompositePixelsSrgbAsync: vi.fn(async () => ({ width: 3, height: 2, data: source })),
+      loadAsyncReadback: async () => true, readCompositePixelsSrgbAsync: vi.fn(async () => ({ width: 3, height: 2, data: source })),
     } as unknown as Compositor;
     const blob = new Blob(['selection'], { type: 'image/png' });
     const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(blob);
@@ -128,7 +128,7 @@ describe('useCompositeExport', () => {
     const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x']));
     const { held } = stubClipboard();
     const showToast = vi.fn();
-    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: { readCompositePixelsSrgbAsync: read } as unknown as Compositor }, showToast })));
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: { loadAsyncReadback: async () => true, readCompositePixelsSrgbAsync: read } as unknown as Compositor }, showToast })));
     try {
       await result.current.copyCompositeToClipboard(undefined, 'active-layer');
       expect(read.mock.calls[0]![0].layers.map((layer) => layer.id)).toEqual([document.activeLayerId]);
@@ -156,7 +156,7 @@ describe('useCompositeExport', () => {
     const { held, write } = stubClipboard();
     const showToast = vi.fn();
     const { result } = renderHook(() => useCompositeExport(ports({
-      compositorRef: { current: { readCompositePixelsSrgbAsync: async () => ({ width: 2, height: 1, data }) } as unknown as Compositor }, showToast,
+      compositorRef: { current: { loadAsyncReadback: async () => true, readCompositePixelsSrgbAsync: async () => ({ width: 2, height: 1, data }) } as unknown as Compositor }, showToast,
     })));
     rememberCopiedRegion(null);
     try {
@@ -188,7 +188,7 @@ describe('useCompositeExport', () => {
     const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x']));
     const { held, write } = stubClipboard();
     const showToast = vi.fn();
-    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: { readCompositePixelsSrgbAsync: read } as unknown as Compositor }, showToast })));
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: { loadAsyncReadback: async () => true, readCompositePixelsSrgbAsync: read } as unknown as Compositor }, showToast })));
     try {
       const copying = result.current.copyCompositeToClipboard();
       expect(write).toHaveBeenCalledOnce();
