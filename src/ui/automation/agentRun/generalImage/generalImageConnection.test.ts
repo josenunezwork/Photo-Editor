@@ -486,6 +486,52 @@ describe('another tab, and a link opened in a running tab (ADR 0097 as amended)'
     expect(holder.connection.get().phase).toBe('connected');
   });
 
+  /** Holds the engine's answer about one link; the engine is asked about it before `asked` settles. */
+  function slowAnswer(token: string) {
+    let answer!: () => void, reached!: () => void;
+    const held = new Promise<void>(resolve => { answer = resolve; }), asked = new Promise<void>(resolve => { reached = resolve; });
+    return { answer, asked, wait: async () => { if (probedAddresses.at(-1) === addressOf(token)) { reached(); await held; } } };
+  }
+
+  it.each([['the new link', two], ['the link it held, as the new one gave no answer', one]])('stays disconnected when Disconnect is pressed while a link opened there is taken in and the engine is still checking %s', async (_what, checked) => {
+    const page = await connectedTab();
+    live = two;
+    const slow = slowAnswer(checked);
+    let answers = checked === two;
+    status.mockImplementation(async () => {
+      const link = probedAddresses.at(-1);
+      if (!answers) { answers = true; throw Error('no answer'); }
+      await slow.wait();
+      if (link !== addressOf(two)) throw Error('forbidden');
+      return { provider: 'fixture' };
+    });
+    const opened = page.connection.takeLink(two);
+    await slow.asked;
+    const pressed = page.connection.disconnect();
+    slow.answer();
+    await opened; await pressed; await page.connection.discover();
+    expect(page.connection.get().phase).toBe('proof-required');
+    expect(page.address()).toBeNull();
+    expect(everywhere()).not.toContain(two);
+    // Opened again after that Disconnect, the same link connects.
+    await page.connection.takeLink(two);
+    expect(page.connection.get().phase).toBe('connected');
+  });
+
+  it('keeps the link opened last when an earlier one is answered after it', async () => {
+    const three = '33'.repeat(32);
+    const page = await connectedTab();
+    const slow = slowAnswer(two);
+    status.mockImplementation(async () => { await slow.wait(); return { provider: 'fixture' }; });
+    const earlier = page.connection.takeLink(two);
+    await slow.asked;
+    await page.connection.takeLink(three);
+    slow.answer();
+    await earlier;
+    expect(page.address()).toBe(addressOf(three));
+    expect(page.connection.get().phase).toBe('connected');
+  });
+
   it('takes a new link in place: the tab that lost its engine still needs its one press, and its sharing choices are cleared', async () => {
     const page = await connectedTab();
     page.setup.set(choices(one));

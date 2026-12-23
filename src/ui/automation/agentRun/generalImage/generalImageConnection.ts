@@ -29,6 +29,8 @@ let disconnectedHere = false;
 let withdrawn: string | null = null;
 /** Moves on every Disconnect in any tab, so a link already on its way here is dropped. */
 let disconnects = 0;
+/** Moves when the person opens a link or presses Disconnect in this tab. A link still being checked by then is dropped: the later act stands. */
+let linkActs = 0;
 let lastOffer: string | null = generalImageSessionSetup.getOffer();
 // A fresh offer supersedes an earlier in-memory pairing (for example, a desktop restart or hash link in the same tab).
 generalImageSessionSetup.subscribe(() => {
@@ -186,13 +188,16 @@ export const generalImageConnection = {
     publish({ phase: 'connected', worker, needsReconnect: false });
   },
   /**
-   * Wins in every tab. This one lets go of the link and asks no other tab for it; no other tab hands it on. Those tabs
-   * keep their own connections, as a set, a method or a send may be running on them, until their own Disconnect.
+   * This tab lets go of the link, drops one it is still checking and asks no other tab for one. Every other tab where
+   * this module has loaded stops handing on the link it holds, but keeps its own connection until its own Disconnect, as
+   * a set, a method or a send may be running on it. This is all held in memory: a tab that loads the module later, or is
+   * reloaded, with the link in tab storage can hand it on again, still only to a press.
    */
   disconnect() {
     pairedAddress = null;
     disconnectedHere = true;
     disconnects += 1;
+    linkActs += 1;
     linkChannel?.postMessage('disconnected');
     generalImageSessionSetup.clear();
     publish({ phase: 'checking', worker: null, needsReconnect: false });
@@ -200,15 +205,16 @@ export const generalImageConnection = {
   },
   /** The engine's own link, opened by the person in this running tab: the same offer as at boot, taken in place. */
   async takeLink(token: string): Promise<void> {
-    const held = heldLink();
+    const held = heldLink(), act = linkActs += 1;
     disconnectedHere = false; withdrawn = null;
     if (token === held) return this.discover();
     if (held !== null && current.phase === 'connected') {
       const answer = await probeEngineConnection({ kind: 'status', address: `${GENERAL_IMAGE_WORKER_ORIGIN}#${token}` });
+      if (act !== linkActs) return;
       if (answer?.kind !== 'status' && answer?.kind !== 'wrong-version') {
         // A link that doesn't work may not end a connection that does, or the work and choices on it.
         await this.discover();
-        if (heldLink() !== null) return;
+        if (act !== linkActs || heldLink() !== null) return;
       } else if (heldLink() === held) this.transportFailed(); // Forms here are bound to the engine that is gone; Reconnect rebinds them.
     }
     generalImageSessionSetup.offer(token);

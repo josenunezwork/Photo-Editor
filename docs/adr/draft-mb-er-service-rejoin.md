@@ -27,10 +27,12 @@ read the link only while a page was loading, so:
 3. **A handed link is stored nowhere.** It stays in that page's memory, and so does a setup that holds it. Reloading
    the page asks for one more press. A link the person opened themselves keeps ADR 0097's tab storage, so a reload still
    keeps that connection. As before, nothing goes to `localStorage`, IndexedDB, a project or a server.
-4. **Disconnect wins in every tab.** The tab it was pressed in asks no other tab for the link until the person brings it
-   one, and every other tab stops handing on the link it holds at that moment. A link already on its way is dropped.
-   Other tabs keep their own connections: a set, a method's cut-outs or a send read the pairing while they run, and a
-   press in one tab must not cut off work in another. They end with their own Disconnect, as before.
+4. **Disconnect wins over a link that is still coming.** The tab it was pressed in lets go of its link and drops one it
+   is still checking or that another tab is sending. Until the person opens a link there, or reloads it, it asks no other
+   tab for one. Every other tab where the engine connection is running hears it and stops handing on the link it holds at
+   that moment, until the person opens a link in that tab too. Those tabs keep their own connections: a set, a method's
+   cut-outs or a send read the pairing while they run, and a press in one tab must not cut off work in another. They end
+   with their own Disconnect, as before.
 5. **Every new pairing clears the sharing choices**, in place or through another tab, so the next request stops at the
    Send card. The documents, drafts and words in the tab are untouched.
 
@@ -49,5 +51,9 @@ read the link only while a page was loading, so:
   still reaches only the engine on this computer and dies with it.
 - A tab that no other tab answers waits a quarter of a second longer before it says where the link is.
 - A tab the browser has frozen does not answer, so the door shows the Terminal link as before.
-- Disconnect's effect on other tabs is held in their memory. If every such tab is reloaded, a tab that is reloaded too
-  can be offered Connect again; it still takes the person's press.
+- Disconnect is remembered only in memory, by the tab it was pressed in and by the tabs that heard it. A tab hears it only
+  once the engine connection has loaded there. That comes with Ask, or with a project screen that uses the engine, and not
+  with the page itself. So one tab is enough to bring a disconnected link back into reach: a tab that still has it in tab
+  storage, and that had not loaded the connection yet or is reloaded afterwards. Once that tab is connected, a new tab is
+  offered Connect on that link, and so is the tab Disconnect was pressed in once it is reloaded. It always takes the
+  person's press. Disconnect in the tab that holds the link, or stopping the engine, ends it.
