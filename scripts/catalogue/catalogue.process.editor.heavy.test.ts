@@ -223,6 +223,14 @@ it.each([{ withBaseline: false }, { withBaseline: true }])('exports approved cro
   }
 }, 370_000 * loadScale);
 
+/** The PNG with an Exif chunk (a big-endian TIFF header, empty directory): the editor then opens it as a bitmap only. */
+function withExif(png: Buffer): Buffer {
+  const body = Buffer.concat([Buffer.from('eXIf', 'latin1'), Buffer.from([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0])]);
+  const head = Buffer.alloc(4), tail = Buffer.alloc(4);
+  head.writeUInt32BE(body.length - 4); tail.writeUInt32BE(crc32(body));
+  return Buffer.concat([png.subarray(0, 33), head, body, tail, png.subarray(33)]);
+}
+
 it('never cuts or shows the colour hidden under the clear pixels of a transparent PNG, with or without an Exif chunk', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-hidden-colour-'));
   try {
@@ -232,13 +240,6 @@ it('never cuts or shows the colour hidden under the clear pixels of a transparen
     // White with a dark block beside the product: read as the photo itself, the block was cut out and released.
     const hides = { black: () => [0, 0, 0], white: () => [255, 255, 255], colour: () => [20, 190, 60],
       block: (x: number, y: number) => x > 40 && x < 280 && y > 50 && y < 210 ? [150, 150, 145] : [255, 255, 255] };
-    const chunk = (type: string, data: Buffer) => {
-      const body = Buffer.concat([Buffer.from(type, 'latin1'), data]), head = Buffer.alloc(4), tail = Buffer.alloc(4);
-      head.writeUInt32BE(data.length); tail.writeUInt32BE(crc32(body));
-      return Buffer.concat([head, body, tail]);
-    };
-    // A big-endian TIFF header with an empty directory: with it, the editor opens the PNG as a bitmap only.
-    const exif = chunk('eXIf', Buffer.from([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0]));
     const images: { id: string; path: string }[] = [];
     for (const [name, hidden] of Object.entries(hides)) {
       const data = new Uint8Array(width * height * 4);
@@ -247,7 +248,7 @@ it('never cuts or shows the colour hidden under the clear pixels of a transparen
         data.set(alpha ? [60, 90 + (x >> 3), 150, alpha] : [...hidden(x, y), 0], (y * width + x) * 4);
       }
       const png = Buffer.from(encodeRgba8Png({ width, height, data }));
-      for (const [kind, bytes] of [['plain', png], ['exif', Buffer.concat([png.subarray(0, 33), exif, png.subarray(33)])]] as const) {
+      for (const [kind, bytes] of [['plain', png], ['exif', withExif(png)]] as const) {
         await writeFile(join(assets, `${kind}-${name}.png`), bytes);
         images.push({ id: `${kind}-${name}`, path: `${kind}-${name}.png` });
       }
@@ -265,6 +266,47 @@ it('never cuts or shows the colour hidden under the clear pixels of a transparen
     }
     const shown = redecode({ format: 'png', bytes: await readFile(join(out, rows.find(row => row.image.id === 'exif-block')!.outputs[0]!.path)), encoder: { name: 'disk-reopen' } });
     expect([...shown.rgba.subarray((60 * 300 + 35) * 4, (60 * 300 + 35) * 4 + 4)]).toEqual([255, 255, 255, 255]);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+}, 55_000 * loadScale);
+
+it('separates a photo with a stray clear pixel from its own backdrop, and holds one with small rounded corners, with or without an Exif chunk', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'catalogue-nearly-opaque-'));
+  try {
+    const out = join(base, 'out'), assets = join(base, 'assets'), specFile = join(base, 'spec.json'), listings = join(base, 'listings.json');
+    await mkdir(assets);
+    const width = 640, height = 520, radius = 30;
+    const outside = (x: number, y: number) => Math.hypot(Math.max(radius - x, 0, x - (width - 1 - radius)), Math.max(radius - y, 0, y - (height - 1 - radius))) > radius;
+    const alphas = { faint: (x: number, y: number) => x || y ? 255 : 254, round: (x: number, y: number) => outside(x, y) ? 0 : 255 };
+    const images: { id: string; path: string }[] = [];
+    for (const [name, alphaAt] of Object.entries(alphas)) {
+      const data = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const alpha = alphaAt(x, y), product = x >= 180 && x < 460 && y >= 140 && y < 380;
+        data.set(!alpha ? [20, 190, 60, 0] : product ? [60, 90 + (x >> 4), 150, alpha] : [226, 226, 226, alpha], (y * width + x) * 4);
+      }
+      const png = Buffer.from(encodeRgba8Png({ width, height, data }));
+      for (const [kind, bytes] of [['plain', png], ['exif', withExif(png)]] as const) {
+        await writeFile(join(assets, `${kind}-${name}.png`), bytes);
+        images.push({ id: `${kind}-${name}`, path: `${kind}-${name}.png` });
+      }
+    }
+    await writeFile(listings, JSON.stringify({ listings: [{ id: 'case', title: 'Case', images }] }));
+    await writeFile(specFile, JSON.stringify({ version: 1, background: '#ffffff', format: 'png', quality: 95, sizes: [{ name: 'shop', width: 300, height: 300 }],
+      framing: { rule: 'centre', margin: 0.1 }, mark: null, filename: '{imageId}-{size}.{ext}', blockingQc: ['segmentation'], stages: { separation: 'editor', tone: 'none' } }));
+    await cli(out, [], specFile, listings, assets);
+    const { rows } = await read(out);
+    // A photo with rounded corners looks the same as a box trimmed to its edge, whose print alone would be cut out.
+    expect(rows.map(row => row.status)).toEqual(['prepared', 'prepared', 'held', 'held']);
+    for (const row of rows.slice(0, 2)) {
+      const shown = redecode({ format: 'png', bytes: await readFile(join(out, row.outputs[0]!.path)), encoder: { name: 'disk-reopen' } });
+      // The 280x240 product fills the 240 px frame, 206 px high. Taken as the outline, the whole photo would: a small product on grey.
+      const at = (x: number, y: number) => [...shown.rgba.subarray((y * 300 + x) * 4, (y * 300 + x) * 4 + 3)];
+      expect(at(150, 40), row.image.id).toEqual([255, 255, 255]);
+      expect(at(150, 58)[0], row.image.id).toBeLessThan(100);
+      expect(at(40, 150)[0], row.image.id).toBeLessThan(100);
+    }
   } finally {
     await rm(base, { recursive: true, force: true });
   }

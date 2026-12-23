@@ -3,7 +3,7 @@ import { srgbToLinearChannel } from '@/lib/color/color';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import { readReleasePerson } from './releasePersonCheck';
-import { detectAlphaInput, flattenStraightAlphaOverColor } from './sourceAlpha';
+import { flattenStraightAlphaOverColor, hasTransparency, hasUnsureOutline, isCutoutPhoto, preparePixels } from './sourceAlpha';
 
 const W = 16, H = 12, PRODUCT = [60, 90, 150] as const;
 /** A product with a half-transparent top row on clear pixels that hide `hidden`. */
@@ -36,8 +36,46 @@ it('flattens what is visible, in linear light, whatever the clear pixels hide', 
   expect([...flat.subarray((6 * W + 6) * 4, (6 * W + 6) * 4 + 4)]).toEqual([...PRODUCT, 255]);
   const edge = (3 * W + 6) * 4, a = 128 / 255;
   PRODUCT.forEach((value, c) => expect(srgbToLinearChannel(flat[edge + c]! / 255)).toBeCloseTo(a * srgbToLinearChannel(value / 255) + 1 - a, 2));
-  expect(detectAlphaInput(cutout([0, 0, 0]))).toBe(true);
-  expect(detectAlphaInput(flat)).toBe(false);
+  expect(hasTransparency(cutout([0, 0, 0]))).toBe(true);
+  expect(hasTransparency(flat)).toBe(false);
+});
+
+it('takes alpha as the outline only when a real share of the frame is clear, and otherwise shows the photo on white', () => {
+  const photo = (alphaAt: (i: number) => number, side = 40) => {
+    const rgba = new Uint8Array(side * side * 4);
+    for (let i = 0; i < side * side; i++) rgba.set([200, 40, 90, alphaAt(i)], i * 4);
+    return rgba;
+  };
+  const cut = cutout([0, 0, 0]), opaque = photo(() => 255);
+  expect(isCutoutPhoto(cut)).toBe(true);
+  for (const photo of [{ width: W, height: H, data: cut }, { width: 40, height: 40, data: opaque }]) expect(preparePixels(photo)).toBe(photo);
+  // One faint pixel, one clear pixel, noise, a half-clear edge line, 15 clear pixels (under 1%), and a frame with nothing visible.
+  for (const alphaAt of [(i: number) => i ? 255 : 254, (i: number) => i ? 255 : 0, (i: number) => 252 + i % 4,
+    (i: number) => i < 40 ? 128 : 255, (i: number) => i < 15 ? 0 : 255, () => 0]) {
+    const rgba = photo(alphaAt), { data: shown, unsureOutline } = preparePixels({ width: 40, height: 40, data: rgba });
+    expect(unsureOutline).toBeUndefined();
+    expect(isCutoutPhoto(rgba)).toBe(false);
+    expect(hasTransparency(shown)).toBe(false);
+    if (alphaAt(0) === 0) expect([...shown.subarray(0, 4)]).toEqual([255, 255, 255, 255]);
+  }
+  expect(isCutoutPhoto(photo(i => i < 16 ? 0 : 255))).toBe(true);
+});
+
+it('is unsure of a photo whose few clear pixels turn round the corners, and not of a clear line or one clear corner', () => {
+  const S = 400, unsure = (clearAt: (x: number, y: number) => boolean) => {
+    const data = new Uint8Array(S * S * 4).fill(255);
+    for (let i = 0; i < S * S; i++) if (clearAt(i % S, Math.floor(i / S))) data[i * 4 + 3] = 0;
+    return hasUnsureOutline(data, S, S);
+  };
+  const L = S - 1, corner = (x: number, y: number) => Math.min(x, L - x) + Math.min(y, L - y) < 5;
+  expect(unsure(corner)).toBe(true);
+  expect(unsure((x, y) => corner(x, y) && y < 200)).toBe(true);
+  expect(unsure((x, y) => x === 0 || y === 0 || x === L || y === L)).toBe(true);
+  expect(unsure((_x, y) => y === 0)).toBe(false);
+  expect(unsure((x, y) => corner(x, y) && x < 200 && y < 200)).toBe(false);
+  expect(unsure(() => false)).toBe(false);
+  // A real share is clear: the alpha is the outline, and there is nothing to be unsure of.
+  expect(unsure((_x, y) => y < 40)).toBe(false);
 });
 
 it('shows the person check a transparent photo on white, not on the colours its clear pixels hide', async () => {

@@ -49,7 +49,7 @@ import type { ApprovedCropAnchor } from '@/lib/automation/generalImage/framing';
 import type { BaselineEvidence } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
-import { detectAlphaInput, flattenStraightAlphaOverColor, readTransparentBitmap } from './sourceAlpha';
+import { flattenStraightAlphaOverColor, isCutoutPhoto, preparePixels, readTransparentBitmap, type PreparePixels } from './sourceAlpha';
 
 /**
  * Options every Prepare render passes to `frameSubjectOnBackground`, as the Method's renders do: a product's body is
@@ -226,7 +226,7 @@ async function fetchSourceDocument(
 ): Promise<{
   readonly document: Document;
   readonly layerId: string;
-  readonly openedPixels: { width: number; height: number; data: Uint8Array } | null;
+  readonly openedPixels: PreparePixels | null;
   readonly resized: boolean;
   readonly originalWidth: number;
   readonly originalHeight: number;
@@ -246,11 +246,12 @@ async function fetchSourceDocument(
     height: opened.height,
     layers: [layer],
   });
-  let openedPixels = opened.pixels && !opened.resized ? opened.pixels : null;
+  let openedPixels: PreparePixels | null = opened.pixels && !opened.resized ? opened.pixels : null;
   try {
     // A bitmap alone says nothing about transparency: read on, its hidden colours would be cut as if they were the photo.
     if (!openedPixels && !await isJpegBlob(blob)) openedPixels = readTransparentBitmap(opened.bitmap, opened.width, opened.height);
     if (openedPixels) {
+      openedPixels = preparePixels(openedPixels);
       compositor.uploadPixelsToLayer(layer.id, opened.width, opened.height, openedPixels.data);
     } else {
       compositor.uploadImageToLayer(layer.id, opened.bitmap);
@@ -284,7 +285,7 @@ export function measureWorkingSweepAndEnvelope(working: { width: number; height:
 async function computeWorkingAnalysisForDocument(
   compositor: Compositor,
   doc: Document,
-  openedPixels: { width: number; height: number; data: Uint8Array } | null,
+  openedPixels: PreparePixels | null,
   originalWidth: number,
   originalHeight: number,
   colorProfile: ColorProfileSummary,
@@ -294,7 +295,7 @@ async function computeWorkingAnalysisForDocument(
 ): Promise<{ analysis: WorkingAnalysis; cutoutMs: number }> {
   const tCutout0 = performance.now();
 
-  if (openedPixels && detectAlphaInput(openedPixels.data)) {
+  if (openedPixels && isCutoutPhoto(openedPixels.data)) {
     const sample = compositor.captureCompositeSample(doc, 1500);
     const w = sample.width, h = sample.height;
     const workingAlpha = new Uint8Array(w * h);
@@ -450,7 +451,7 @@ async function computeWorkingAnalysisForDocument(
 
   const review = reviewCatalogueSegmentation({
     method: cutoutMethod,
-    matteConfidence: assessSubjectMatteConfidenceV1({ width: workingW, height: workingH, rgba: workingRgba, subjectAlpha: workingAlpha, method: cutoutMethod, hasFace }),
+    matteConfidence: openedPixels?.unsureOutline ? 'low' : assessSubjectMatteConfidenceV1({ width: workingW, height: workingH, rgba: workingRgba, subjectAlpha: workingAlpha, method: cutoutMethod, hasFace }),
     sanity,
     sourceBorderContact,
     featureless,

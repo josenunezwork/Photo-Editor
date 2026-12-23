@@ -11,7 +11,7 @@ import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { decodeSourceSrgbOrRaw } from './rawSource';
-import { detectAlphaInput, flattenStraightAlphaOverColor } from './sourceAlpha';
+import { flattenStraightAlphaOverColor, hasTransparency } from './sourceAlpha';
 import { batchRead } from './batchJournal';
 import type { SharedMethodSamPort } from './methodWorker';
 import { samWorkerPlan, SAM_PERSON_WORKERS_PER_CHILD } from './samWorkerPlan';
@@ -63,7 +63,7 @@ export const RELEASE_PERSON_SPECK_SHARE = 0.01;
  * white: given its raw colours they saw the product on whatever is hidden under the clear pixels.
  */
 export async function readReleasePerson(original: Frame, ports: ReleasePersonPorts): Promise<ReleasePersonReading> {
-  const source = detectAlphaInput(original.rgba)
+  const source = hasTransparency(original.rgba)
     ? { width: original.width, height: original.height, rgba: flattenStraightAlphaOverColor(original.rgba, [255, 255, 255]) } : original;
   const working = localMethodWorkingSource(source);
   const frame = { width: working.width, height: working.height, rgba: working.data };
