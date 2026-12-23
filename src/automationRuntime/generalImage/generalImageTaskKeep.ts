@@ -88,9 +88,31 @@ export function createGeneralImageTaskKeep<RequestToken>(
   lifecycle: GeneralImageTaskLifecycle,
   ports: GeneralImageTaskKeepPorts<RequestToken>,
 ) {
+  /** Latched and shown even after Stop: until the photo is checked, no later press may treat this Keep as undone. */
+  function settleUncertain() {
+    lifecycle.publicationUncertain = true;
+    lifecycle.epoch += 1;
+    ports.releaseHeld();
+    ports.set({
+      phase: 'failed',
+      terminalReason: 'internal',
+      holdPoint: null,
+      error: 'Publication is uncertain and cannot be retried automatically.',
+      notice: { kind: 'publication-uncertain', text: 'Publication is uncertain and cannot be retried automatically.' },
+    });
+    ports.journal('failure', 'Publication is uncertain.');
+  }
+  /** What an earlier Keep of this result already decided; null when none started, or the ones that did are proved off the photo. */
+  function earlierKeep(taskId: string | null, candidateId: string | null): GeneralImagePublication | null {
+    if (lifecycle.publicationUncertain) return { status: 'uncertain' };
+    if (lifecycle.keeping) return { status: 'running' };
+    return ports.view().steps.some(step => step.taskId === taskId && step.candidateId === candidateId) ? { status: 'already-kept' } : null;
+  }
   return async function keep(review?: 'human', retained?: RetainedCompositeKeep): Promise<GeneralImagePublication> {
     const input = ports.input();
     const candidateId = retained?.candidate.id ?? ports.view().selectedCandidateId;
+    const earlier = earlierKeep(ports.view().taskId, candidateId);
+    if (earlier) return earlier;
     const deadlineDelivery = ports.deadlineDelivery();
     const stoppedResult = ports.view().phase === 'stopped' && ports.view().terminalReason === 'stopped' && !lifecycle.running;
     const delivered =
@@ -106,11 +128,8 @@ export function createGeneralImageTaskKeep<RequestToken>(
           || ports.view().delivery?.candidateId === deadlineDelivery.candidateId));
     if (
       ports.stopped()
-      || lifecycle.publicationUncertain
-      || ports.view().steps.some(step => step.taskId === ports.view().taskId && step.candidateId === candidateId)
       || ports.disposed()
       || ports.invalidReceipt()
-      || lifecycle.keeping
       || lifecycle.transition !== null
       || input === null
       || !['ready', 'partial', 'unsupported', 'held', 'reviewing', 'planning', 'experimenting', 'stopped'].includes(ports.view().phase)
@@ -147,13 +166,12 @@ export function createGeneralImageTaskKeep<RequestToken>(
       const admissionEpoch = lifecycle.epoch;
       const rawGate = ports.gateOf(candidate);
       const gateResult = rawGate instanceof Promise ? await rawGate : rawGate;
-      if (lifecycle.keeping || lifecycle.transition !== null || ports.view().steps.some(step => step.taskId === keepTask && step.candidateId === candidate.id)) {
-        return { status: 'invalid' };
-      }
+      const during = earlierKeep(keepTask, candidate.id);
+      if (during) return during;
       if (
-        ports.disposed()
+        lifecycle.transition !== null
+        || ports.disposed()
         || ports.stopped()
-        || lifecycle.publicationUncertain
         || ports.invalidReceipt()
         || lifecycle.epoch !== admissionEpoch
         || ports.input() !== keepInput
@@ -459,17 +477,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
         }
         if (!stopReview) ports.abortWorker();
       } else if (result.status === 'uncertain') {
-        lifecycle.publicationUncertain = true;
-        lifecycle.epoch += 1;
-        ports.releaseHeld();
-        ports.set({
-          phase: 'failed',
-          terminalReason: 'internal',
-          holdPoint: null,
-          error: 'Publication is uncertain and cannot be retried automatically.',
-          notice: { kind: 'publication-uncertain', text: 'Publication is uncertain and cannot be retried automatically.' },
-        });
-        ports.journal('failure', 'Publication is uncertain.');
+        settleUncertain();
       } else if (result.status === 'stale') {
         lifecycle.epoch += 1;
         ports.releaseHeld();
@@ -497,19 +505,8 @@ export function createGeneralImageTaskKeep<RequestToken>(
     } catch {
       // Any throw at or after canvas.publish may have mutated the document; only throws proved before publish are 'failed'.
       if (publishCalled) {
-        lifecycle.publicationUncertain = true;
-        if (keepEpoch === lifecycle.epoch && !ports.disposed()) {
-          lifecycle.epoch += 1;
-          ports.releaseHeld();
-          ports.set({
-            phase: 'failed',
-            terminalReason: 'internal',
-            holdPoint: null,
-            error: 'Publication is uncertain and cannot be retried automatically.',
-            notice: { kind: 'publication-uncertain', text: 'Publication is uncertain and cannot be retried automatically.' },
-          });
-          ports.journal('failure', 'Publication is uncertain.');
-        }
+        if (ports.disposed()) lifecycle.publicationUncertain = true;
+        else settleUncertain();
         return { status: 'uncertain' };
       }
       if (keepEpoch === lifecycle.epoch && !ports.disposed()) {

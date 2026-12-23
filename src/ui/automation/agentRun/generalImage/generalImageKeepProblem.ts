@@ -12,6 +12,7 @@ export const GENERAL_IMAGE_KEEP_PROBLEM_COPY = {
   unavailable: 'Your photo was not ready, so the result was not kept. Press Keep again.',
   unavailableNoKeep: 'Your photo was not ready, so the result was not kept. Ask again for a new result.',
   uncertain: 'Keep may have finished, but this could not be confirmed. Check History before you ask again.',
+  alreadyKept: 'This result was already kept. Check History if you do not see it.',
   /** The press never reached Keep: the result on screen was being replaced, or its checks were still running. */
   moved: 'The result was still changing, so it was not kept. Look at it again, then press Keep.',
   /** Typed "keep it" on a settled upscale result while viewing Before. */
@@ -22,12 +23,14 @@ export const GENERAL_IMAGE_KEEP_PROBLEM_COPY = {
 } as const;
 
 /**
- * What to tell the person after a Keep; null only when it was kept. The switch has no default, so a new outcome does
+ * What to tell the person after a Keep; null when it was kept, and when an earlier press is still running and will say
+ * how it ended. "Your photo has not changed" is said only for outcomes that prove it. The switch has no default, so a new outcome does
  * not compile until it has a sentence. Only name the Keep button when `canKeepAgain` says it is shown.
  */
 export function generalImageKeepProblem(publication: GeneralImagePublication, canKeepAgain = true): string | null {
   switch (publication.status) {
-    case 'published': return null;
+    case 'published': case 'running': return null;
+    case 'already-kept': return GENERAL_IMAGE_KEEP_PROBLEM_COPY.alreadyKept;
     case 'invalid':
       if (!publication.reason) return GENERAL_IMAGE_KEEP_PROBLEM_COPY.invalid;
       // This reason already ends with what to do.
@@ -39,6 +42,12 @@ export function generalImageKeepProblem(publication: GeneralImagePublication, ca
     case 'stale': case 'uncertain':
       return GENERAL_IMAGE_KEEP_PROBLEM_COPY[publication.status];
   }
+}
+
+/** What an earlier Keep of this result decided, for a press the panel refuses itself; null when none may have landed. */
+export function generalImageEarlierKeep(view: GeneralImageTaskView, candidateId: string | null, reported?: GeneralImagePublication): GeneralImagePublication | null {
+  if (view.notice?.kind === 'publication-uncertain' || reported?.status === 'uncertain') return { status: 'uncertain' };
+  return view.steps.some(step => step.taskId === view.taskId && step.candidateId === candidateId) ? { status: 'already-kept' } : null;
 }
 
 /** The failure card already says these two in full, so the Keep sentence is not said twice. */

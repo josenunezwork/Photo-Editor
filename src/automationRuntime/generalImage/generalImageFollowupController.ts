@@ -561,7 +561,11 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       const selectedStep = chosen();
       const step = selectedStep ?? (selected === 0 && steps[0] && original ? { ...steps[0], compositeKeep: undefined, candidate: { ...steps[0].candidate, composition: undefined, nativeAdjustmentStep: undefined, stagedCompositionId: undefined }, pixels: original.assets.find(asset => asset.role === 'source')!, full: original.assets.find(asset => asset.role === 'source')!, strength: 0 } : null);
       const activeView = active.getSnapshot();
-      if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || strengthChanging || kept || !step || !original?.binding || step.candidate.hardChecks !== 'passed' || (activeView.imageVariantsPending && !activeView.humanCandidates)) return { status: 'invalid' };
+      if (uncertain) return { status: 'uncertain' };
+      if (publishing) return { status: 'running' };
+      if (kept) return { status: 'already-kept' };
+      if (sourceChanged) return { status: 'stale' };
+      if (disposed || invalidReceipt || pending || strengthChanging || !step || !original?.binding || step.candidate.hardChecks !== 'passed' || (activeView.imageVariantsPending && !activeView.humanCandidates)) return { status: 'invalid' };
       if (selectedStep && stepKeepCheck(selectedStep, activeView) !== undefined) return { status: 'invalid' };
       if (keepViaOwner(step, activeView)) {
         publishing = true; const ticket = ++generation; emit();
@@ -580,14 +584,14 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
           const result = rawResult.status === 'failed' && step.owner.getSnapshot().error === 'Publication failed.'
             ? ({ status: 'uncertain' } as const)
             : rawResult;
+          if (result.status === 'uncertain') { uncertain = true; notice = COPY.uncertain; }
           if (!disposed && ticket === generation) {
             if (result.status === 'published') { kept = true; keptSourceKey = result.sourceKey; keptPixels = step.candidate.pixels; notice = COPY.kept; }
-            if (result.status === 'uncertain') { uncertain = true; notice = COPY.uncertain; }
             if (result.status === 'stale') { sourceChanged = true; notice = COPY.closed; }
           }
           return result;
         } catch {
-          if (!disposed && ticket === generation) { uncertain = true; notice = COPY.uncertain; }
+          uncertain = true; notice = COPY.uncertain;
           return { status: 'uncertain' };
         } finally { publishing = false; if (!disposed && ticket === generation) emit(); }
       }
@@ -640,7 +644,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         if (result.status === 'stale') { sourceChanged = true; notice = COPY.closed; }
         return result;
       } catch {
-        if (!disposed && ticket === generation) { uncertain = true; notice = COPY.uncertain; }
+        uncertain = true; notice = COPY.uncertain;
         return { status: 'uncertain' };
       } finally { publishing = false; publishAbort = null; if (!disposed && ticket === generation) emit(); }
     },

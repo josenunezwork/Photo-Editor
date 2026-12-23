@@ -70,7 +70,7 @@ import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spend
 import { engineFailFastGuard, engineProviderOutcome, isEngineProviderError } from './engineFailFastGuard';
 import { currentGeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
-import { failureCardSaysKeepProblem, generalImageKeepProblem, GENERAL_IMAGE_KEEP_PROBLEM_COPY as KEEP_PROBLEM_COPY } from './generalImageKeepProblem';
+import { failureCardSaysKeepProblem, generalImageEarlierKeep, generalImageKeepProblem, GENERAL_IMAGE_KEEP_PROBLEM_COPY as KEEP_PROBLEM_COPY } from './generalImageKeepProblem';
 import { GeneralImageActionBar, canKeepGeneralImageSelection, firstDraftWithDirection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
@@ -462,6 +462,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const [assignmentAllowanceInput, setAssignmentAllowanceInput] = useState<string | null>(null);
   const [state, setState] = useState<PanelState>({ controller: null, worker: null, view: null, error: null });
   const [keepProblem, setKeepProblem] = useState<Readonly<{ taskId: string | null; candidateId: string | null; text?: string; publication?: GeneralImagePublication }> | null>(null);
+  /** The controller whose Keep has not ended yet; that press reports how it ended, a further press says nothing. */
+  const keepRunning = useRef<GeneralImageTaskController | null>(null);
   const imageService = state.worker?.imageService ?? null;
   const startedImageChoice = state.view?.taskId ? startedWith.current?.allowImageServices : undefined;
   const allowImageServices = imageService !== null && !localFrameCapture && !autoStartLocalUpscale
@@ -957,6 +959,14 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   function reportKeepPublication(publication: GeneralImagePublication, candidateId: string | null = presentedSelected?.id ?? null) {
     setKeepProblem(publication.status === 'published' ? null : { taskId: state.controller?.getSnapshot().taskId ?? null, candidateId, publication });
   }
+  /** A press refused here, before any Keep: an earlier Keep of the same result that landed or may have is named instead. */
+  function reportKeepRefused(reason: 'moved' | 'invalid', candidateId: string | null = presentedSelected?.id ?? null) {
+    const live = state.controller?.getSnapshot();
+    const reported = live && keepProblem?.taskId === live.taskId && keepProblem.candidateId === candidateId ? keepProblem.publication : undefined;
+    const earlier = live ? generalImageEarlierKeep(live, candidateId, reported) : null;
+    if (earlier) reportKeepPublication(earlier, candidateId);
+    else reportKeepProblem(KEEP_PROBLEM_COPY[reason], candidateId);
+  }
   function setError(error: string | null) { setState(previous => ({ ...previous, error })); }
   function revokeCapture() {
     const request = captureRequest.current;
@@ -1358,8 +1368,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   }
   async function keepCandidate(review?: 'human', finishWith?: GeneralImageFinishTool) {
     const targetCandidate = presentedSelected;
+    if (state.controller && keepRunning.current === state.controller) return;
     if (!state.controller || state.controller !== currentController.current || !state.view || !targetCandidate || resultSwapPending) {
-      reportKeepProblem(KEEP_PROBLEM_COPY.moved); return;
+      reportKeepRefused('moved'); return;
     }
     // If a paid upgrade arrived while hovering Keep on the local draft, re-select the displayed local draft before keeping.
     if (deferredLocalCandidate && targetCandidate.id === deferredLocalCandidate.id) {
@@ -1374,16 +1385,21 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     const liveSelected = selectedCandidate(live);
     if (live.taskId !== state.view.taskId || live.intentRevision !== state.view.intentRevision || live.transitionPending
       || liveSelected?.id !== targetCandidate.id || liveSelected.pixels !== targetCandidate.pixels
-      || !canKeepGeneralImageSelection({ view: live, selected: liveSelected })) { reportKeepProblem(KEEP_PROBLEM_COPY.moved, liveSelected?.id ?? null); return; }
+      || !canKeepGeneralImageSelection({ view: live, selected: liveSelected })) { reportKeepRefused('moved', liveSelected?.id ?? null); return; }
     const beforeDocumentId = useEditorStore.getState().document?.id;
     if (finishWith && (!beforeDocumentId || revisionHandoff || activeCollectionHandoff
-      || !canFinishPartial(live, liveSelected))) { reportKeepProblem(KEEP_PROBLEM_COPY.invalid); return; }
+      || !canFinishPartial(live, liveSelected))) { reportKeepRefused('invalid'); return; }
     const controller = state.controller;
     // A Keep that throws may have landed, so it is reported as unconfirmed.
-    const settle = (keeping: Promise<GeneralImagePublication>) => keeping.catch(() => ({ status: 'uncertain' as const })).then(publication => {
-      if (mounted.current && currentController.current === controller) reportKeepPublication(publication, targetCandidate.id);
-      return publication;
-    });
+    const settle = (keeping: Promise<GeneralImagePublication>) => {
+      keepRunning.current = controller;
+      return keeping.catch(() => ({ status: 'uncertain' as const })).then(publication => {
+        if (keepRunning.current === controller) keepRunning.current = null;
+        // The Keep that is running reports its own outcome.
+        if (publication.status !== 'running' && mounted.current && currentController.current === controller) reportKeepPublication(publication, targetCandidate.id);
+        return publication;
+      });
+    };
     if (revisionHandoff) {
       await settle(revisionHandoff.session.keep(controller, review));
       if (mounted.current) setHasRevisionReplacement(revisionHandoff.session.canAddReplacement());
@@ -1534,7 +1550,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       if (current.taskId !== state.view?.taskId || current.selectedCandidateId !== selected.id) return;
       if (reason === undefined && isAskKeepConfirmation(text)) {
         if (!canKeepGeneralImageSelection({ selected, view: current })) {
-          reportKeepProblem(current.selectedKeepCheck === 'pending' ? KEEP_PROBLEM_COPY.moved : KEEP_PROBLEM_COPY.invalid);
+          reportKeepRefused(current.selectedKeepCheck === 'pending' ? 'moved' : 'invalid');
         } else if (canvasReviewRef.current?.before) {
           reportKeepProblem(KEEP_PROBLEM_COPY.showingBefore);
         } else if (!resultOnPhoto || !canvasReviewRef.current) {
