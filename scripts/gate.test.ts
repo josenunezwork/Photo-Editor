@@ -1395,7 +1395,7 @@ describe('the production build and the checks that read it', () => {
   it('are needed by anything the build or those checks take in', () => {
     for (const file of ['src/App.tsx', 'src/App.test.tsx', 'src/index.css', 'public/_headers', 'index.html', 'package.json', 'package-lock.json', 'tailwind.config.js', 'postcss.config.js',
       'vite.config.ts', 'tsconfig.app.json', '.env.production', 'native/heal-wasm/heal.wasm', 'scripts/bundle-baseline.json', 'scripts/bundle-growth-allowances.json',
-      'scripts/chunk-policy.ts', 'scripts/sw-build.ts', 'scripts/check-bundle-budget.ts', 'scripts/worker-closure-guard.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/gate/build.mjs']) {
+      'scripts/chunk-policy.ts', 'scripts/sw-build.ts', 'scripts/check-bundle-budget.ts', 'scripts/worker-closure-guard.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts', 'scripts/remote-model-artifacts.ts', 'scripts/gate/build.mjs']) {
       expect(artifactReason({}, ['docs/example.md', file]), file).toBe(`changed: ${file}`);
     }
     expect(artifactReason({ full: true }, [])).toBe('full');
@@ -1411,21 +1411,31 @@ describe('the production build and the checks that read it', () => {
     expect(staticSteps({ full: false, artifact: false }).map(step => step.name)).toEqual(staticSteps({ full: false }).map(step => step.name).filter(name => name !== 'build'));
     expect(staticSteps({ full: true, artifact: false }).map(step => step.name)).toContain('build');
     const quiet = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'docs/example.md' });
-    expect(quiet.stdout).toContain('SKIP build, bundle-budget, chunk-evaluation: no changed file');
+    expect(quiet.stdout).toContain('SKIP build, privacy-inspection, bundle-budget, chunk-evaluation: no changed file');
     const touched = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/App.tsx' });
-    expect(touched.stdout).toContain('SELECT build, bundle-budget, chunk-evaluation: changed: src/App.tsx');
+    expect(touched.stdout).toContain('SELECT build, privacy-inspection, bundle-budget, chunk-evaluation: changed: src/App.tsx');
     // Nothing in the build imports this file, but its name selects the agentic steps, which start after the web build.
     const agentic = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'scripts/chunk-policy.json' });
     expect(agentic.stdout).toContain('SELECT agentic: changed: scripts/chunk-policy.json');
-    expect(agentic.stdout).toContain('SELECT build, bundle-budget, chunk-evaluation: the agentic steps follow it');
+    expect(agentic.stdout).toContain('SELECT build, privacy-inspection, bundle-budget, chunk-evaluation: the agentic steps follow it');
   });
 
   it('a gate run without them stays green, and says so', () => {
     const run = gateCli([], 'exit 0', 'echo ok', undefined, { changedPath: 'docs/example.md' });
     expect(run.stdout, run.stderr).toContain('GATE_RESULT=GREEN');
-    expect(run.stdout).not.toMatch(/=== (?:build|bundle-budget|chunk-evaluation)\b/);
+    expect(run.stdout).not.toMatch(/=== (?:build|privacy-inspection|bundle-budget|chunk-evaluation)\b/);
   }, 120_000);
 });
+
+it('a failing privacy inspection of either artifact turns the landing red', () => {
+  const leak = (when: string) => `case "$*" in *inspect-client-privacy-dist*) if [ ${when} ]; then echo "Client privacy dist inspection failed:"; exit 1; fi;; esac; echo ok`;
+  const web = gateCli([], 'exit 0', leak('-z "$GIMPSHOP_PRIVACY_DIST"'), undefined, { changedPath: 'src/App.tsx' });
+  expect(web.status).toBe(1);
+  expect(web.stdout).toContain('GATE_RESULT=RED:privacy-inspection scope');
+  const agentic = gateCli([], 'exit 0', leak('"$GIMPSHOP_PRIVACY_DIST" = .tmp/gate-agentic'), undefined, { changedPath: 'src/lib/security/cspPolicy.ts' });
+  expect(agentic.status).toBe(1);
+  expect(agentic.stdout).toContain('GATE_RESULT=RED:agentic:privacy-inspection scope');
+}, 120_000);
 
 describe('the agentic chunk step', () => {
   const askSource = 'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx';
@@ -1433,24 +1443,26 @@ describe('the agentic chunk step', () => {
   it('is selected by an Ask, image-engine or chunk-policy change and by --full, and by nothing else', () => {
     for (const file of [askSource, 'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts', 'src/lib/automation/generalImage/types.ts',
       'src/lib/automation/agent/creativePartner/documentUnits.ts', 'src/automationRuntime/generalImage/generalImageMethods.ts',
-      'vite.config.ts', 'scripts/chunk-policy.ts', 'scripts/check-chunk-evaluation.ts']) {
+      'vite.config.ts', 'scripts/chunk-policy.ts', 'scripts/check-chunk-evaluation.ts', 'src/lib/security/cspPolicy.ts', 'scripts/inspect-client-privacy-dist.ts']) {
       expect(agenticSteps({}, [file]).lines).toEqual([`SELECT agentic: changed: ${file}`]);
     }
     expect(agenticSteps({ full: true }, ['docs/example.md']).lines).toEqual(['SELECT agentic: full']);
     expect(agenticSteps({}, null).lines).toEqual(['SELECT agentic: changed files unknown']);
     for (const file of ['src/App.tsx', 'src/ui/panels/ColorPanel.tsx', 'scripts/chunk-policy.test.ts', askSource.replace('.tsx', '.test.tsx'), 'docs/vite.config.ts']) {
-      expect(agenticSteps({}, [file])).toEqual({ lines: ['SKIP agentic: no Ask, image-engine or chunk-policy file changed'], steps: [] });
+      expect(agenticSteps({}, [file])).toEqual({ lines: ['SKIP agentic: no Ask, image-engine, chunk-policy or network-policy file changed'], steps: [] });
     }
     expect(agenticSteps({ only: 'editor-unit' }, [askSource])).toEqual({ lines: [], steps: [] });
     // A moved folder would leave its trigger matching nothing, and the step would never run again.
     for (const path of AGENTIC_TRIGGER_PATHS) expect(existsSync(resolve(path)) || existsSync(resolve(`${path}.ts`)), path).toBe(true);
   });
 
-  it('builds the agentic artifact in its own folder after the web build, then checks every static cycle in it', () => {
+  it('builds the agentic artifact in its own folder after the web build, then checks every static cycle and the privacy boundary in it', () => {
     const { steps } = agenticSteps({}, [askSource]);
-    expect(steps.map(step => [step.name, step.after])).toEqual([['agentic:build', ['build']], ['agentic:chunk-cycles', ['agentic:build']]]);
+    expect(steps.map(step => [step.name, step.after])).toEqual([['agentic:build', ['build']], ['agentic:chunk-cycles', ['agentic:build']], ['agentic:privacy-inspection', ['agentic:build']]]);
     expect(steps[1].args).toEqual(['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', '.tmp/gate-agentic']);
     for (const step of steps) expect(step.env).toMatchObject({ VITE_AGENTIC_BUILD: 'true', GIMPSHOP_BUILD_OUT_DIR: '.tmp/gate-agentic' });
+    // Without this the inspection would read the web dist and pass on the wrong artifact.
+    expect(steps[2].env).toMatchObject({ GIMPSHOP_PRIVACY_DIST: '.tmp/gate-agentic' });
   });
 
   it('turns the landing red when the agentic chunks form a cycle, and leaves other landings alone', () => {
