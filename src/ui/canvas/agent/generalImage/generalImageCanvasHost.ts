@@ -1446,6 +1446,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       if (!generalImageSignalIsLive(signal) || !generalImagePixelsAreAdmissible(pixels)) {
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
       }
+      let commitAttempted = false;
       return automationExecutionGate.runExclusive(async () => {
         // Keep lands on its own schedule: a stroke in progress finishes first, and the checks below judge the photo as it then is.
         await liveRasterGestureSettled();
@@ -2306,7 +2307,6 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           || !modelOnlyResourcesAbsent() || maskVerified && !maskVerified()
           || !generalImageBindingMatches(binding, beforeCommit.document, environment.generation())) { dispose(); return Object.freeze({ status: 'stale' as const }); }
         const label = upscaleKeep ? GENERAL_IMAGE_UPSCALE_COPY.keepHistory : GENERAL_IMAGE_KEEP_HISTORY_LABEL;
-        let commitAttempted = false;
         try {
           commitAttempted = true;
           const witness = commitKeepDocument({
@@ -2380,13 +2380,14 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           if (addedLayers.some(added => published.document?.layers.some(candidateLayer => candidateLayer.id === added.id))
             || (command !== null && published.history.undoStack.includes(command))) return Object.freeze({ status: 'uncertain' as const });
         } catch {
+          if (commitAttempted) return Object.freeze({ status: 'uncertain' as const });
           const live = useEditorStore.getState();
-          if (commitAttempted || addedLayers.some(added => live.document?.layers.some(candidateLayer => candidateLayer.id === added.id))) return Object.freeze({ status: 'uncertain' as const });
+          if (addedLayers.some(added => live.document?.layers.some(candidateLayer => candidateLayer.id === added.id))) return Object.freeze({ status: 'uncertain' as const });
         }
         dispose();
         return Object.freeze({ status: 'failed' as const });
       }, { signal })
-        .catch(() => Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'unavailable' as const }))
+        .catch(() => Object.freeze({ status: commitAttempted ? 'uncertain' as const : signal.aborted ? 'cancelled' as const : 'unavailable' as const }))
         .finally(() => emitKeepProgress(null));
     },
     // ── 6. Staged Native Compositions ─────────────────────────────────────────
@@ -2756,6 +2757,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     publishComposition: async ({ stagedId, signal }: Parameters<NonNullable<GeneralImageCanvasPort['publishComposition']>>[0],
       mutation?: Parameters<NonNullable<GeneralImageCanvasPort['publishComposition']>>[1]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal)) { await releaseStagedComposition(stagedId).catch(() => undefined); return Object.freeze({ status: 'cancelled' as const }); }
+      let attempted = false;
       return automationExecutionGate.runExclusive(async () => {
         // Keep lands on its own schedule: a stroke in progress finishes first, and the checks below judge the photo as it then is.
         await liveRasterGestureSettled();
@@ -2865,7 +2867,6 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const undo = preparedCallbacks?.undo ?? (() => {
           releaseCompositionResources(useEditorStore.getState().resourceBridge ?? retainedBridge, retainedLayers);
         });
-        let attempted = false;
         try {
           prepared?.publishResources();
           attempted = true;
@@ -2927,6 +2928,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         releaseStagedInsideGate(stagedId);
         return Object.freeze({ status: 'failed' as const });
       }, { signal }).catch(() => {
+        if (attempted) return Object.freeze({ status: 'uncertain' as const });
         if (signal.aborted) {
           // Waiting cancellation never enters the gate. Queue resource release
           // after its inert slot so it cannot race the current owner.

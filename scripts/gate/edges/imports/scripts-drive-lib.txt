@@ -1,0 +1,4 @@
+type scripts/drive/lib/browser.ts -> src/driver/driverApi.ts
+type scripts/drive/lib/session.ts -> src/driver/driverApi.ts
+value scripts/drive/lib/browser.ts -> src/driver/driverAnchors.ts
+value scripts/drive/lib/scenario.ts -> src/driver/driverAnchors.ts
