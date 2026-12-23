@@ -10,6 +10,7 @@ import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceM
 import { hostedAccessConfig } from './lib/hosted/config';
 import { isRetiredOfflineCacheName } from './lib/hosted/retiredOfflineCaches';
 import { bootPlatformHost } from './lib/platform/host/platformHost';
+import { announceOpenWindow } from './lib/platform/openWindows';
 import { startDesktopFileOpen } from './lib/platform/desktopFileOpen';
 import {
   markServiceWorkerUpdateReady,
@@ -30,6 +31,7 @@ consumeEngineOfferFromLocation();
 // anywhere — the buffer only feeds the user-triggered "Copy diagnostics" UI.
 installGlobalErrorHandlers();
 startProjectTabPresence();
+announceOpenWindow();
 
 // Announce the running build once so a bug report screenshot of the console
 // pins the exact bundle — the PWA can serve a stale shell long after a deploy.

@@ -8,6 +8,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/lib/platform/localStores.contract.test.ts",
+      "reason": "Scans src/ so nothing opens a database, private folder, cache or storage key that Erase does not know about.",
+      "include": ["^src/.*\\.tsx?$", "^public/sw\\.js$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "scripts/drive/page/storedRuns.test.ts",
       "reason": "Scans src/ so the app never imports the drive's stored-run seed.",
       "include": ["^src/.*\\.tsx?$"],
@@ -303,6 +310,10 @@
     }
   ],
   "nonScanners": [
+    {
+      "test": "scripts/run/runContract.test.ts",
+      "reason": "Lists the temporary output folders its own cases write."
+    },
     {
       "test": "scripts/marketplaceBatch/batch.test.ts",
       "reason": "Lists the temporary output folders its own runs write."

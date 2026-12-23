@@ -119,7 +119,8 @@ export async function batchLock(root: string): Promise<() => Promise<void>> {
   return () => unlink(path);
 }
 
-export async function batchWrite(root: string, name: string, bytes: string | Uint8Array): Promise<void> {
+/** `beforeReplace` runs once the new bytes are on disk; when it throws, the file at `name` stays as it was. */
+export async function batchWrite(root: string, name: string, bytes: string | Uint8Array, beforeReplace?: () => Promise<void>): Promise<void> {
   const path = resolve(root, refuseHeldOutPath(name));
   if (!inside(root, path) || path === root || await realpath(dirname(path)) !== dirname(path)) {
     throw new Error('Unsafe batch output path: ' + name);
@@ -131,6 +132,7 @@ export async function batchWrite(root: string, name: string, bytes: string | Uin
   try {
     try { await handle.writeFile(bytes); await handle.sync(); }
     finally { await handle.close(); }
+    await beforeReplace?.();
     await rename(pending, path);
   } finally {
     await unlink(pending).catch(error => { if (!missing(error)) throw error; });
@@ -234,6 +236,7 @@ export async function batchOutputRoot(path: string, source: string): Promise<str
 
 export class BatchJournal<T> {
   private readonly latest = new Map<string, BatchRow<T>>();
+  private readonly makers = new Map<string, string>();
   private tail: Promise<void> = Promise.resolve();
 
   private constructor(private readonly root: string) {}
@@ -252,7 +255,7 @@ export class BatchJournal<T> {
       if (typeof row.key !== 'string' || typeof row.configSha256 !== 'string' || !Array.isArray(row.outputs)) {
         throw new Error('Invalid batch journal row');
       }
-      journal.latest.set(row.key, row);
+      journal.keep(row);
     }
     // An interrupted append has no newline and therefore commits no row.
     if (repair && end !== bytes.length) {
@@ -263,7 +266,15 @@ export class BatchJournal<T> {
     return journal;
   }
 
+  private keep(row: BatchRow<T>): void {
+    this.latest.set(row.key, row);
+    for (const output of row.outputs) this.makers.set(output.path + '\n' + output.sha256, row.key);
+  }
+
   rows(): IterableIterator<BatchRow<T>> { return this.latest.values(); }
+
+  /** The photo that a file with these bytes was made for, in any run: a name can pass from one photo to another. */
+  maker(path: string, sha256: string): string | undefined { return this.makers.get(path + '\n' + sha256); }
 
   async reuse(key: string, inputSha256: string | null, configSha256: string): Promise<BatchRow<T> | undefined> {
     const row = this.latest.get(key);
@@ -276,7 +287,7 @@ export class BatchJournal<T> {
       const handle = await open(join(this.root, 'rows.ndjson'), constants.O_CREAT | constants.O_APPEND | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
       try { await handle.writeFile(JSON.stringify(row) + '\n'); await handle.sync(); }
       finally { await handle.close(); }
-      this.latest.set(row.key, row);
+      this.keep(row);
     });
     this.tail = write;
     return write;
