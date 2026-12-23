@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "135287e84b1cdf3ea83acac64b557a24eaf3423b",
-  "editorRevision": "135287e84b1cdf3ea83acac64b557a24eaf3423b",
+  "qualifiedBase": "3377c05b74f625f2add2ff8a41afb903783ed902",
+  "editorRevision": "3377c05b74f625f2add2ff8a41afb903783ed902",
   "files": [
     {
       "path": "index.html",
@@ -916,8 +916,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "73fa33c066f54402248019c2b325ba49af8227e058fc77d1707a409fe40f09ff",
-      "bytes": 83987
+      "sha256": "dd54ac6a3f365379959cea3075387c4cdd3a6c73f89296a9812d1c09b8b1d177",
+      "bytes": 84768
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -15266,8 +15266,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/resultScreenCanvas.browserFixture.ts",
-      "sha256": "e9ac9f4ef0fe80a630dde00fc74cef5830ab372c1fca4ee1cf6ab1eac5eb453a",
-      "bytes": 17033
+      "sha256": "7ab2a6e1b8d7672edf2411d85447ae3eeabd212f5a971cf685a07f05934a66c4",
+      "bytes": 17039
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/resultScreenCanvas.tsx",
