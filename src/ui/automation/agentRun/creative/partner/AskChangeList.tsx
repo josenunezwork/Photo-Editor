@@ -1,6 +1,7 @@
-import { useRef, type CSSProperties } from 'react';
+import { useId, useRef, useState, type CSSProperties } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askGlyphs';
+import { ChevronRight } from 'lucide-react';
 import { BUTTON_ICON_MINI } from '@/ui/primitives/buttonStyles';
 import { ASK_COPY, askWithdrawLabel } from './askCopy';
 import { ASK_CHANGE_LIST_COPY } from './askChangeListCopy';
@@ -19,6 +20,8 @@ export interface AskChangeOpenRow {
   /** Why it is open, in Ask's words; carried by the row's tooltip and read by screen readers. */
   readonly note: string;
   readonly onWithdraw: (() => void) | null;
+  /** Left open by a request before the latest one: two or more of these fold into one line. */
+  readonly earlier?: boolean;
 }
 
 export interface AskChangeListProps {
@@ -49,6 +52,7 @@ function CrossMark() {
 }
 
 const ROW_CLASS = 'group relative grid min-h-7 min-w-0 grid-cols-[12px_1fr_auto] items-center gap-2 rounded-sm px-1 transition-colors duration-150';
+const LIST_CLASS = 'grid min-w-0 divide-y divide-border empty:hidden';
 const HEADING_CLASS = 'flex h-7 min-w-0 items-center gap-2 px-1 text-[11px] font-medium leading-4 text-secondary';
 
 /**
@@ -58,6 +62,8 @@ const HEADING_CLASS = 'flex h-7 min-w-0 items-center gap-2 px-1 text-[11px] font
  */
 export function AskChangeList({ open, withdrawEnabled, onAnswer, answerDisabledReason = null }: AskChangeListProps) {
   const reduced = usePrefersReducedMotion();
+  const earlierId = useId();
+  const [earlierOpen, setEarlierOpen] = useState(false);
   const ghosts = useRef<HTMLDivElement>(null);
   const atMount = useRef<ReadonlySet<string> | null>(null);
   atMount.current ??= new Set(open.map(row => `o:${row.id}`));
@@ -96,30 +102,40 @@ export function AskChangeList({ open, withdrawEnabled, onAnswer, answerDisabledR
   };
 
   if (open.length === 0) return <div ref={ghosts} hidden />;
+  const earlier = open.filter(row => row.earlier);
+  const folded = earlier.length >= 2;
+  const openRow = (row: AskChangeOpenRow) => {
+    const motion = entrance(`o:${row.id}`);
+    const withdraw = row.onWithdraw;
+    return <li key={row.id} className={`${ROW_CLASS} hover:bg-ask-muted focus-within:bg-ask-muted${motion.className}`} style={motion.style}>
+      <OpenMark />
+      <div className="grid min-w-0">
+      {onAnswer ? <button type="button" data-ask-change-answer="true" aria-label={ASK_CHANGE_LIST_COPY.answerOpen(row.wording)}
+        title={answerDisabledReason ?? ASK_CHANGE_LIST_COPY.answerOpen(row.wording)} disabled={answerDisabledReason !== null}
+        onClick={event => onAnswer(row.wording, event.currentTarget)}
+        className="focus-ring min-w-0 break-words rounded-sm text-left text-[13px] leading-5 text-primary disabled:cursor-not-allowed">{row.wording}</button>
+        : <span className="min-w-0 break-words text-[13px] leading-5 text-primary">{row.wording}</span>}
+      {row.note ? <span className="min-w-0 break-words text-[11px] leading-4 text-secondary">{row.note}</span> : null}
+      </div>
+      {/* CP1 §5: removes only this clause; the same correction a person could type, as one control. */}
+      {withdraw ? <button type="button" title={ASK_COPY.withdraw} aria-label={askWithdrawLabel(row.wording)} disabled={!withdrawEnabled}
+        onClick={event => { const owner = event.currentTarget.closest('li'); withdraw(); dismiss(owner); }}
+        className={BUTTON_ICON_MINI}>
+        <CrossMark /><span className="sr-only">{ASK_COPY.withdraw}</span>
+      </button> : null}
+    </li>;
+  };
   return <div data-ask-change-list="true" className="relative grid min-w-0 gap-1">
     <section aria-label={ASK_STEP_COPY.notDone} data-ask-unmet-steps="true" className="grid min-w-0">
       <h3 className={HEADING_CLASS}>{ASK_STEP_COPY.notDone}</h3>
-      <ul className="grid min-w-0 divide-y divide-border">{open.map(row => {
-        const motion = entrance(`o:${row.id}`);
-        const withdraw = row.onWithdraw;
-        return <li key={row.id} className={`${ROW_CLASS} hover:bg-ask-muted focus-within:bg-ask-muted${motion.className}`} style={motion.style}>
-          <OpenMark />
-          <div className="grid min-w-0">
-          {onAnswer ? <button type="button" data-ask-change-answer="true" aria-label={ASK_CHANGE_LIST_COPY.answerOpen(row.wording)}
-            title={answerDisabledReason ?? ASK_CHANGE_LIST_COPY.answerOpen(row.wording)} disabled={answerDisabledReason !== null}
-            onClick={event => onAnswer(row.wording, event.currentTarget)}
-            className="focus-ring min-w-0 break-words rounded-sm text-left text-[13px] leading-5 text-primary disabled:cursor-not-allowed">{row.wording}</button>
-            : <span className="min-w-0 break-words text-[13px] leading-5 text-primary">{row.wording}</span>}
-          {row.note ? <span className="min-w-0 break-words text-[11px] leading-4 text-secondary">{row.note}</span> : null}
-          </div>
-          {/* CP1 §5: removes only this clause; the same correction a person could type, as one control. */}
-          {withdraw ? <button type="button" title={ASK_COPY.withdraw} aria-label={askWithdrawLabel(row.wording)} disabled={!withdrawEnabled}
-            onClick={event => { const owner = event.currentTarget.closest('li'); withdraw(); dismiss(owner); }}
-            className={BUTTON_ICON_MINI}>
-            <CrossMark /><span className="sr-only">{ASK_COPY.withdraw}</span>
-          </button> : null}
-        </li>;
-      })}</ul>
+      {folded ? <button type="button" data-ask-unmet-earlier="true" aria-expanded={earlierOpen} aria-controls={earlierOpen ? earlierId : undefined}
+        onClick={() => setEarlierOpen(value => !value)}
+        className="focus-ring flex min-h-7 min-w-0 items-center gap-2 rounded-sm px-1 text-left text-[13px] leading-5 text-secondary transition-colors duration-150 hover:bg-button-fill">
+        <ChevronRight aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth className={`shrink-0 transition-transform duration-150 motion-reduce:transition-none ${earlierOpen ? 'rotate-90' : ''}`} />
+        <span className="min-w-0">{ASK_CHANGE_LIST_COPY.earlier(earlier.length)}</span>
+      </button> : null}
+      {folded && earlierOpen ? <ul id={earlierId} className={LIST_CLASS}>{earlier.map(openRow)}</ul> : null}
+      <ul className={LIST_CLASS}>{(folded ? open.filter(row => !row.earlier) : open).map(openRow)}</ul>
     </section>
     <div ref={ghosts} aria-hidden="true" className="pointer-events-none absolute inset-0" />
   </div>;

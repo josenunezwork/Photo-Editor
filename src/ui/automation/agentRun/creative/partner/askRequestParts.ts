@@ -24,6 +24,18 @@ export function askRequestParts(words: string): readonly string[] | null {
   return parts.length < 2 ? null : parts;
 }
 
+const plainWords = (words: string): string => ` ${words.toLowerCase().replace(/[’‘]/gu, "'").replace(/[^\p{L}\p{N}']+/gu, ' ').trim()} `;
+
+/**
+ * The open wordings the latest message holds. A clause Ask could not draft stays in the brief through later turns, and
+ * asking about it again would answer words the person has moved on from. With no message yet, all of them count.
+ */
+export function wordingsOfLatest(wordings: readonly string[], latestWords: string): readonly string[] {
+  if (!latestWords.trim()) return wordings;
+  const latest = plainWords(latestWords);
+  return wordings.filter(wording => latest.includes(plainWords(wording)));
+}
+
 interface PartStarter { readonly label: string; readonly text: string }
 
 /**

@@ -18,8 +18,16 @@ export function finishTriageReview(review: AbortController): void { if (activeRe
 
 export function clearProjectTriage() { activeReview?.abort(); activeReview = null; useProjectTriageStore.setState({ view: null }); }
 
-export async function reviewProjectPhotos(projectId: string, request: PhotoTriageRequest): Promise<void> {
-  return (await import('./projectTriageReview')).reviewProjectPhotos(projectId, request);
+export interface PhotoTriageAnswer { readonly line: string; readonly found: number; readonly token: object }
+
+/**
+ * Resolves with the answer in a sentence, or null when the review was replaced, closed or failed (the page says which).
+ * A review that found nothing leaves the page: its empty list would hide every photo to say what Ask just said.
+ */
+export async function reviewProjectPhotos(projectId: string, request: PhotoTriageRequest): Promise<string | null> {
+  const answer = await (await import('./projectTriageReview')).reviewProjectPhotos(projectId, request);
+  if (answer?.found === 0 && request.kind !== 'eyes' && useProjectTriageStore.getState().view?.token === answer.token) clearProjectTriage();
+  return answer?.line ?? null;
 }
 
 /** Runs the shown review's request again on the same photos. Like the first run it measures on this device only. */

@@ -624,7 +624,7 @@ export function computeReframeHash(
 }
 
 /** Adjust nodes whose radii `applyAdjustmentNodeToRaster` multiplies by the draft grid's scale (an inline test there, not exported). */
-const SCALE_READING_NODES: ReadonlySet<string> = new Set(['gaussian-blur', 'unsharp-mask', 'sharpen', 'clarity']);
+const SCALE_READING_NODES: ReadonlySet<string> = new Set(['gaussian-blur', 'unsharp-mask', 'sharpen', 'clarity', 'shadows-highlights']);
 
 /**
  * Bounded LRU implementation of the frozen `LayerRenderCache` contract keyed by `(parentDigest, layerHash)`.
@@ -2182,7 +2182,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       if (structuralConstraint) {
         layerHash += `|structural-lines:${structuralConstraint.strictMarginPx}`;
       }
-      // These four nodes scale their radii by the draft grid (applyAdjustmentNodeToRaster), so one layer over the same
+      // These nodes scale their radii by the draft grid (applyAdjustmentNodeToRaster), so one layer over the same
       // pixels at another scale is another render. Every other key keeps main's string.
       if (layer.kind === 'adjust' && sectionScale !== 1 && SCALE_READING_NODES.has(layer.node.type)) {
         layerHash += `|scale:${sectionScale}`;

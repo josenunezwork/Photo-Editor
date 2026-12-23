@@ -167,6 +167,13 @@ function matchCase(original: string, repaired: string): string {
   return repaired;
 }
 
+/** Chat shorthand and run-together words, read as what they stand for. Never reported as a spelling repair. */
+const SHORTHAND: Readonly<Record<string, string>> = Object.freeze({
+  u: 'you', ur: 'your', pls: 'please', plz: 'please', bg: 'background', alot: 'a lot', abit: 'a bit', alittle: 'a little',
+  sorta: 'sort of', wanna: 'want to', thats: "that's", dont: "don't", doesnt: "doesn't", isnt: "isn't",
+});
+const SHORTHAND_RE = new RegExp(`(?<![\\p{L}\\p{N}'’.-])(?:${Object.keys(SHORTHAND).join('|')})(?![\\p{L}\\p{N}'’-])`, 'giu');
+
 /**
  * Repairs standalone misspellings over the compiler vocabulary: edit distance 1 for words of 5+ letters
  * and edit distance 2 for words of 8+ letters, only when a single vocabulary word matches and never for
@@ -177,7 +184,7 @@ export function repairAskSpellingV1(text: string): AskSpellingRepairResultV1 {
     return { text: typeof text === 'string' ? text : '', repairs: Object.freeze([]) };
   }
   const repairs: AskSpellingRepairV1[] = [];
-  const repairedText = text.replace(/(?<![a-zA-Z'-])[a-zA-Z]{5,}(?![a-zA-Z'-])/gu, token => {
+  const repairedText = text.replace(SHORTHAND_RE, word => SHORTHAND[word.toLowerCase()]!).replace(/(?<![a-zA-Z'-])[a-zA-Z]{5,}(?![a-zA-Z'-])/gu, token => {
     const lower = token.toLowerCase();
     const target = findUniqueRepairTarget(lower);
     if (!target) return token;

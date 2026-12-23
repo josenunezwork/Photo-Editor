@@ -705,12 +705,12 @@
     {
       "file": "scripts/catalogue/methodRun.ts",
       "row": "13a8b9ce95dd4b827df854c8c0a55633a390e40b1bd8a69cf80f5ed6e0fe3fad",
-      "accepted": "13a8b9ce95dd4b827df854c8c0a55633a390e40b1bd8a69cf80f5ed6e0fe3fad"
+      "accepted": "4b74229be2f33912037890fc7b32d4414446821f403c1d278ecb3330293ab518"
     },
     {
       "file": "scripts/catalogue/methodRecurringCaptions.ts",
       "row": "634e5aba7c5123941729f6ee2c902837d3c9f42a0c33c0d5b760dfea12dce107",
-      "accepted": "634e5aba7c5123941729f6ee2c902837d3c9f42a0c33c0d5b760dfea12dce107"
+      "accepted": "81634eeb34e39100edac6a1fca4b90d467d09c8844e115782ea809060ee4787f"
     },
     {
       "file": "scripts/catalogue/methodSubjectAdmission.ts",
