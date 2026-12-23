@@ -377,6 +377,7 @@ const KEPT = ['src/ui/dialogs/RecentFilesDialog.tsx', 'src/ui/dialogs/ShortcutsD
 // Optional surfaces moved from install to the background store, each keeping its own first-use chunk.
 const BACKGROUND_SURFACES = [
   ['src/ui/canvas/overlay/AnnotationOverlay.tsx', 'menu-rare-annotations', 'menu-rare-lazy'],
+  ['src/ui/layout/TwoUpPane.tsx', 'menu-rare-two-up', 'menu-rare-lazy'],
   ['src/ui/canvas/overlay/GradientLineOverlay.tsx', 'gradient-line-overlay', 'gradient-ramp-lazy'],
   ['src/engine/gl/idleProgramWarmup.ts', 'menu-rare-shader-warmup', 'menu-rare-lazy'],
   ['src/ui/projects/ScheduleRunDialog.tsx', 'menu-rare-desktop-runs', 'menu-rare-lazy'],
