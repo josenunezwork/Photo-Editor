@@ -1,15 +1,15 @@
 {
-  "base": "d1dc9e061c16429231bd3736e432cebde4ff68d0ffb6e85ece4b142c1607396b",
-  "accepted": "4cbfeb7f0540fe37f0df9e445d79bc0fcc2c7f4dbb121751d2028d3112267c52",
+  "base": "4cbfeb7f0540fe37f0df9e445d79bc0fcc2c7f4dbb121751d2028d3112267c52",
+  "accepted": "9bb1fa1778e51c0e1fcf8a5e7f86a650cb61a7962e82a8837653f4632d041eec",
   "declarations": [
     {
-      "lane": "revert-f3f07dc65",
+      "lane": "bat-enlarge",
       "files": [
         "scripts/catalogue/localMethod.ts",
         "scripts/catalogue/methodWorker.ts"
       ],
       "kind": "identity-change",
-      "reason": "Automatic revert of f3f07dc65 (Merge branch cx/bat-enlarge) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+      "reason": "In a catalogue release without a ground line, a product past the Look's enlargement limit is finished within the limit (smaller frame or wider margin) instead of being kept at native scale or held. Other runs are unchanged."
     }
   ],
   "legacyIdentity": []
