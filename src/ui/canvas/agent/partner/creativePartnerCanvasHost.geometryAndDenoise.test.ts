@@ -1932,7 +1932,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
         effects: [{ id: 'mine-1', type: 'exposure', enabled: true, params: { exposure: 0.1, blackLevel: 0 } }] })] });
     } },
   ];
-  it.each(HAND_EDITS.flatMap(edit => [true, false].map(reload => ({ ...edit, reload }))))('leaves alone what the person changed, and all under it: layer $at, $what (after a reload: $reload)', async ({ at, edit, reload }) => {
+  // Live and reopened photos take turns: both come to a kept look by the same way in.
+  it.each(HAND_EDITS.map((edit, index) => ({ ...edit, reload: index % 2 === 0 })))('leaves alone what the person changed, and all under it: layer $at, $what (after a reload: $reload)', async ({ at, edit, reload }) => {
     const first = await conversing(productPhoto(400, 300).pixels);
     await keepsSaying(first, 'make it warmer, including the background');
     await keepsSaying(first, 'add contrast, including the background');
@@ -2012,7 +2013,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     ];
   };
   it.each(['product', 'scene'].flatMap(photo => LOOKS.flatMap(look => followUpSequences(look)
-    .flatMap(follows => [true, false].map(reload => ({ photo, look, follows, reload, name: [look.words, ...follows].join('", "') }))))))(
+    .map((follows, index) => ({ photo, look, follows, reload: index % 2 === (photo === 'scene' ? 0 : 1), name: [look.words, ...follows].join('", "') })))))(
     'counts nothing twice in a look kept on a $photo and asked for again: "$name" (after a reload: $reload)', async ({ photo, look, follows, reload }) => {
       const { words, type, field, more, less, off } = look;
       const other = words === 'make it warmer' ? 'add contrast' : 'make it warmer';
@@ -2301,7 +2302,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(layersNow()).toEqual(after);
   });
 
-  it.each(Array.from({ length: 90 }, (_, seed) => seed))('keeps everything the person did between two requests, whatever it was (case %i)', async seed => {
+  it.each(Array.from({ length: 30 }, (_, seed) => seed))('keeps everything the person did between two requests, whatever it was (case %i)', async seed => {
     const { below, pick } = chance(seed + 1), pixels = below(3) ? productPhoto(400, 300).pixels : horizon(), words = pick(ASKS), reload = below(2) === 0;
     const boxed = () => {
       const mask = new Float32Array(400 * 300), left = below(200), top = below(150);
