@@ -1520,6 +1520,28 @@ export function iconFilesNamedBy(
   return files;
 }
 
+/**
+ * Where each icon goes, for one build: `icons` with start-up, `icons-lazy` stored with the app, or `menu-rare-icons`
+ * beside the background screens when no other source names it. An unreadable importer keeps every icon in the first two.
+ */
+export function createIconChunkRule(cache: Map<string, boolean>, isBackground: (source: string) => boolean) {
+  let startup: ReadonlySet<string> | 'unknown' | undefined;
+  let installed: ReadonlySet<string> | 'unknown' | undefined;
+  return (id: string, getInfo: GetChunkPolicyModuleInfo): 'icons' | 'icons-lazy' | 'menu-rare-icons' => {
+    const icon = /\/dist\/esm\/icons\/([\w-]+)\.js$/u.exec(id)?.[1];
+    if (icon && icon !== 'index') {
+      const barrelId = id.replace(/icons\/[\w-]+\.js$/u, 'lucide-react.js');
+      startup ??= startupIconFiles(barrelId, getInfo, cache);
+      if (startup !== 'unknown') {
+        if (startup.has(icon)) return 'icons';
+        installed ??= iconFilesNamedBy(barrelId, getInfo, importer => !isBackground(importer));
+        return installed === 'unknown' || installed.has(icon) ? 'icons-lazy' : 'menu-rare-icons';
+      }
+    }
+    return isEagerReachable(id, getInfo, cache) ? 'icons' : 'icons-lazy';
+  };
+}
+
 interface WalkResult {
   eager: boolean;
   /**

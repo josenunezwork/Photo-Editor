@@ -32,8 +32,7 @@ import {
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
-  iconFilesNamedBy,
-  startupIconFiles,
+  createIconChunkRule,
   isLutPickerOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
   isPerformanceOnDemandChunkName,
@@ -2901,8 +2900,7 @@ export default defineConfig(({ command }) => {
   const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
   const chunkPolicyCache = new Map<string, boolean>();
-  let startupIcons: ReadonlySet<string> | 'unknown' | undefined;
-  let installedIcons: ReadonlySet<string> | 'unknown' | undefined;
+  const iconChunk = createIconChunkRule(chunkPolicyCache, source => isBackgroundSource(source, cspBuildMode));
   const sharedLazyWasmState = createSharedLazyWasmBuildState();
   const speed = buildSpeedOptions(process.env);
   return {
@@ -3027,19 +3025,7 @@ export default defineConfig(({ command }) => {
           if (id.includes('@radix-ui')) {
             return isEagerReachable(id, getModuleInfo, chunkPolicyCache) ? 'radix' : 'radix-lazy';
           }
-          if (id.includes('lucide-react')) {
-            const icon = /\/dist\/esm\/icons\/([\w-]+)\.js$/u.exec(id)?.[1];
-            if (icon && icon !== 'index') {
-              const barrelId = id.replace(/icons\/[\w-]+\.js$/u, 'lucide-react.js');
-              startupIcons ??= startupIconFiles(barrelId, getModuleInfo, chunkPolicyCache);
-              if (startupIcons !== 'unknown') {
-                if (startupIcons.has(icon)) return 'icons';
-                installedIcons ??= iconFilesNamedBy(barrelId, getModuleInfo, importer => !isBackgroundSource(importer, cspBuildMode));
-                return installedIcons === 'unknown' || installedIcons.has(icon) ? 'icons-lazy' : 'menu-rare-icons';
-              }
-            }
-            return isEagerReachable(id, getModuleInfo, chunkPolicyCache) ? 'icons' : 'icons-lazy';
-          }
+          if (id.includes('lucide-react')) return iconChunk(id, getModuleInfo);
           return 'vendor';
         },
       },
