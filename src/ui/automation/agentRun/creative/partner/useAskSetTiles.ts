@@ -305,6 +305,9 @@ export function useAskSetTiles(needs: AskSetTilesNeeds) {
     internal.engineRepublish = undefined;
     internal.engineKept = undefined;
     internal.engineFailed = false;
+    // The person's own word: whatever became of the last call, this photo may be sent again.
+    internal.engineSent = undefined;
+    internal.engineOutcomeUnknown = undefined;
     internal.errorNote = undefined;
     internal.queuedNote = undefined;
     internal.revision += 1;

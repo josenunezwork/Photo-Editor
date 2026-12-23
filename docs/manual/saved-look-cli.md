@@ -77,12 +77,32 @@ the same two as `verdict` and `reason` on each row, and `verdicts` in the summar
 project where the method produced a result. The full `receipt.json` has all
 output hashes and reasons. `exceptions.json` lists the failed checks.
 
-Use `--allow-smaller` when enlargement is the only failed check. If the source is smaller than
+A photo whose product would need more enlargement than the Look allows is held as `source-enlargement-required`. The last
+line of the run counts these photos, and `--small-photos` answers for all of them at once:
+
+| Answer | What the held photos become |
+| --- | --- |
+| `ask` | They stay held. This is what a run without the option does. |
+| `finish` | The size the Look asks for, enlarged to the Look's limit, with the product smaller in the frame. |
+| `larger` | The Look's own framing, enlarged up to 1.5 times. A photo that needs more stays held. |
+| `keep-size` | The size the Look asks for, with the product at the size it has in the photo. |
+
+The answer belongs to this run and is not saved in the Look. It is only used on photos that size alone holds, so every
+other picture comes out as before, and a photo that fails another check stays held for that. `run.json` and `receipt.json`
+record the answer. Each photo it finished has `smallPhoto` with the product's `scale` and its `margin` to the frame, and
+`notes` in the receipt and the summary say in one sentence what the answer did. To answer after a run, repeat the command
+with the answer and `--resume`. `finish` cannot be combined with `--baseline`, and an answer takes the place of
+`--allow-smaller`: pictures that option made smaller are then made at the Look's size. The last line of the run names the
+change that fits the options you gave.
+
+`--allow-smaller` is the older option, for a picture that may be smaller than the Look's size. It cannot be combined with
+`--small-photos`. If the source is smaller than
 the target on either axis, the run tries a smaller frame at the same aspect ratio. If the source
 is at least target size on both axes and the product meets the minimum fill, the run retries at
 the original target size with the product at native scale. Successful fallback rows record
 the actual dimensions and `smaller-frame` or `keep-size`. A `keep-size` row also records
 `outputFill`, the fraction of the output spanned by the product on its most filled axis.
+
 `exceptions.json` groups holds by reason and suggests the next action. Open `needs-check.html`
 to inspect each held photo. `--escalate --image-cost-micros N` plans requests for possible or
 confirmed on-product text overlays. Adding `--yes` writes `engine-queue.json` locally. Each request
@@ -252,11 +272,14 @@ identifies each folder and its look digest.
 
 ## Continue a run
 
-Run the same command again to continue an interrupted run. A finished photo is kept only while its original, the
-settings and its output files are the ones on record; anything else is made again. The shared corner marks and captions
-are learned from the whole folder, so adding, removing or changing a photo usually makes every photo again. The same
-happens when a `--witness-sources` photo changed, or when the last run had to learn them without a photo because its worker
-died. A photo is also made again when its file in `--mattes` was added, changed or removed.
+Ctrl+C stops a run cleanly: it starts no new photo and finishes those in hand, which can take a minute. A second Ctrl+C
+ends at once. Either way the command ends by that signal and not with an exit code, so one Ctrl+C also ends a shell loop
+over folders. Run the same command again to continue an interrupted run. If it had `--fresh`, leave that out, or the
+photos it already made are made again; the message after Ctrl+C says how to go on. A finished photo is kept only while
+its original, the settings and its output files are the ones on record; anything else is made again. The shared corner
+marks and captions are learned from the whole folder, so adding, removing or changing a photo usually makes every photo
+again. The same happens when a `--witness-sources` photo changed, or when the last run had to learn them without a photo
+because its worker died. A photo is also made again when its file in `--mattes` was added, changed or removed.
 
 - If the look, an option or an on-device model setting changed, the command stops, names the change and leaves the
   folder as it was. Add `--resume` to make the photos again with the new settings.

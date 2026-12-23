@@ -444,11 +444,15 @@ function useAskThreadGlide(root: { readonly current: HTMLElement | null }): void
   measure.current = () => {
     const element = root.current;
     if (!element) return;
+    const rows = element.querySelectorAll<HTMLElement>('[data-ask-row-id], [data-ask-glide]');
+    // Every edit to the photo commits here, and reading a place makes the browser lay the page out: with no rows there
+    // is none to read. The old places go too, so a row that comes later stands where it is and does not glide.
+    if (rows.length === 0) { places.current = new Map(); return; }
     const scroller = element.closest<HTMLElement>('[data-ask-conversation-scroll]');
     const origin = scroller ? scroller.getBoundingClientRect().top - scroller.scrollTop : 0;
     const still = motionStill();
     const next = new Map<string, AskGlidePlace>();
-    for (const row of element.querySelectorAll<HTMLElement>('[data-ask-row-id], [data-ask-glide]')) {
+    for (const row of rows) {
       // The engine's rows under a request glide with it, so the request never slides across the result it brought.
       const id = row.dataset.askRowId ?? row.dataset.askGlide!;
       const previous = places.current.get(id);

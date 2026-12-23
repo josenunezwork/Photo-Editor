@@ -6,6 +6,7 @@ import {
   GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
 } from '@/lib/automation/generalImage/methodJsonBudgets';
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
+import { isSmallPhotosAnswer, SMALL_PHOTOS_ANSWERS, SMALL_PHOTOS_WORDS } from '@/lib/automation/generalImage/methodRunAnswers';
 import { readRegularMethodFile } from './catalogue/methodFileIO';
 import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 import { EXIT_CODES_HELP, exitCodes } from './run/exitCodes';
@@ -54,10 +55,14 @@ const usage = [
   '  --dry-run              List inputs and validate settings without decoding photos or writing files. Prints JSON.',
   '                         Running the same command again continues the run: finished photos whose original, settings and',
   '                         outputs are unchanged are kept. A photo whose worker process dies is tried once more.',
+  '                         Ctrl+C lets the photos in hand finish and stops; a second one ends at once.',
   '  --resume               Continue although the look or a setting changed. Every photo is made again with the new settings.',
   '  --fresh                Make every photo again. A file that comes out different replaces the old one, which is kept in',
-  '                         .replaced-outputs inside --out.',
+  '                         .replaced-outputs inside --out. After Ctrl+C, leave it out to go on with the photos that are left.',
+  '  --small-photos ANSWER  One answer for every photo held only because its product is too small for the Look:',
+  ...SMALL_PHOTOS_ANSWERS.map(answer => `                         ${(answer + (answer === 'ask' ? ' (default)' : '')).padEnd(15)} ${SMALL_PHOTOS_WORDS[answer]}`),
   '  [--allow-smaller]      After an enlargement-only hold, try a smaller frame or keep the product at native scale.',
+  '                         Unlike --small-photos, the picture can come out smaller than the size asked for.',
   '  --sources PATH,PATH|@FILE.json  Run only these exact paths relative to --in. JSON lists are limited to 1 MB.',
   '  --witness-sources PATH,PATH|@FILE.json  Learn set marks and captions from these paths (including every --sources path).',
   '  --parameters JSON      Override the look’s bounded scalar parameters.',
@@ -190,6 +195,7 @@ function photoSummary(row: MethodRunRow) {
     ...(row.fallback ? { fallback: row.fallback, outputWidth: row.outputWidth, outputHeight: row.outputHeight } : {}),
     ...(row.outputFill !== undefined ? { outputFill: row.outputFill } : {}),
     ...(row.keptOwnSize ? { keptOwnSize: row.keptOwnSize } : {}),
+    ...(row.smallPhoto ? { smallPhoto: row.smallPhoto } : {}),
     verdict: row.verdict,
     verdictReason: row.reason ?? null,
   };
@@ -329,13 +335,18 @@ async function main() {
   if (subcommand !== 'run') throw usageError('Choose create, upgrade, margin-marks, run, proof-sheet, package, review-project or audit-set.');
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--baseline',
-    '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources', '--witness-sources',
+    '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources', '--witness-sources', '--small-photos',
   ], ['--resume', '--fresh', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes', '--layer-program', '--keep-captions', '--catalogue-release']);
   if (flags.has('--catalogue-release') && flags.has('--layer-program')) {
     throw usageError('--catalogue-release cannot be combined with --layer-program.');
   }
   for (const flag of ['--sources', '--witness-sources']) if (flags.has(flag) && flags.has('--layer-program')) {
     throw usageError(`${flag} cannot be combined with --layer-program.`);
+  }
+  const smallPhotos = flags.get('--small-photos');
+  if (smallPhotos !== undefined && !isSmallPhotosAnswer(smallPhotos)) throw usageError(`--small-photos accepts ${SMALL_PHOTOS_ANSWERS.join(', ')}.`);
+  for (const flag of ['--allow-smaller', '--layer-program']) if (smallPhotos !== undefined && flags.has(flag)) {
+    throw usageError(`--small-photos cannot be combined with ${flag}.`);
   }
   const input = requiredFlag(flags, '--in');
   const out = requiredFlag(flags, '--out');
@@ -372,6 +383,7 @@ async function main() {
 
   const options: MethodRunOptions = {
     method, input, out, parameters, allowSmaller: flags.has('--allow-smaller'),
+    ...(smallPhotos !== undefined ? { answers: { smallPhotos } } : {}),
     keepCaptions: flags.has('--keep-captions'),
     catalogueRelease: flags.has('--catalogue-release'),
     ...(flags.has('--sources') ? { sources: await readSources(requiredFlag(flags, '--sources')) } : {}),
@@ -411,7 +423,11 @@ async function main() {
   exit.accepted();
   const json = flags.has('--json');
   let resumed = 0;
-  const { continueMethodRun } = await import('./catalogue/methodContinue');
+  // Everything a stopped run still needs is loaded before Ctrl+C is taken: a terminal's Ctrl+C also ends the compiler that loads modules here.
+  const [{ continueMethodRun }, { smallPhotosNote }, { writeMethodProofSheet }, escalation] = await Promise.all([
+    import('./catalogue/methodContinue'), import('./catalogue/methodVerdict'), import('./catalogue/proofSheet'),
+    flags.has('--escalate') ? import('./catalogue/methodEscalate') : null, import('@/lib/automation/generalImage/roleProgram'),
+  ]);
   const { receipt, tally } = await continueMethodRun({
     ...options,
     onProgress: progress => {
@@ -428,27 +444,26 @@ async function main() {
   }, { resume: flags.has('--resume'), fresh: flags.has('--fresh') });
   const verdicts = { pass: 0, look: 0, held: 0 };
   for (const { verdict } of receipt.rows) if (verdict) verdicts[verdict]++;
+  const note = smallPhotosNote(receipt.rows, options, { makesAgain: flags.has('--resume') || flags.has('--fresh'), savesMarks: flags.has('--save-brand-marks') });
   const totals = { methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written,
     needsCheck: receipt.needsCheck, keptOwnSize: receipt.keptOwnSize, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0,
-    ...(receipt.holdGroups ? { holdGroups: receipt.holdGroups } : {}), verdicts, thisRun: tally };
+    ...(receipt.holdGroups ? { holdGroups: receipt.holdGroups } : {}), ...(note ? { notes: [note] } : {}), verdicts, thisRun: tally };
   if (json) console.error(`Kept at own size: ${receipt.keptOwnSize}`);
   else console.log(JSON.stringify(totals));
 
   let proofSheet;
   if (flags.has('--proof-sheet')) {
-    const { writeMethodProofSheet } = await import('./catalogue/proofSheet');
     proofSheet = { type: 'proof-sheet', ...await writeMethodProofSheet({
       method, input, out, file: flags.get('--proof-sheet')!, rows: receipt.rows,
     }) };
     if (!json) console.log(JSON.stringify(proofSheet));
   }
   let escalationPlan;
-  if (flags.has('--escalate')) {
-    const { escalateMethodRun } = await import('./catalogue/methodEscalate');
+  if (escalation) {
     const { parseStoredGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
     const parsed = parseStoredGeneralImageMethodDefinition(method);
     const target = parsed?.schema === 'general-image-method-v6' ? parsed.artifact.targetProfile : undefined;
-    const { plan, groups, queue, followUpHint } = await escalateMethodRun({ input, out, receipt, method: methodPath, target, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
+    const { plan, groups, queue, followUpHint } = await escalation.escalateMethodRun({ input, out, receipt, method: methodPath, target, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
     escalationPlan = { type: 'escalation-plan', recipient: 'engine', photos: plan?.requests.length ?? 0,
       perPhotoCapMicros: cap, totalCapMicros: plan?.totalCapMicros ?? 0, requests: plan?.requests ?? [], groups, sent: 0, queue,
       ...(followUpHint ? { followUpHint } : {}),
@@ -459,6 +474,8 @@ async function main() {
     console.log(JSON.stringify({ type: 'summary', ...totals, resumed, photos: receipt.rows.map(photoSummary),
       ...(proofSheet ? { proofSheet } : {}), ...(escalationPlan ? { escalationPlan } : {}) }));
   }
+  // Last, so it is the line a person is left with.
+  if (note) console.error(note);
   process.exitCode = receipt.needsCheck ? 2 : 0;
 }
 

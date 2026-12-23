@@ -256,7 +256,7 @@ describe('IndexedDB recovery persistence', () => {
       readLayerPixels,
       readMaskPixels,
       tabId: 'tab-tiled',
-      viewport: { zoom: 1.5, panX: 12, panY: -4 },
+      viewport: { zoom: 1.5, panX: 12, panY: -4, fit: true },
     })).resolves.toMatchObject({ status: 'saved', writtenTiles: 2, unchangedTiles: 1 });
 
     const stored = await loadRecoverySession('tab-tiled');
@@ -264,7 +264,7 @@ describe('IndexedDB recovery persistence', () => {
       kind: 'tiled-v2',
       name: 'Tile recovery',
       tabId: 'tab-tiled',
-      viewport: { zoom: 1.5, panX: 12, panY: -4 },
+      viewport: { zoom: 1.5, panX: 12, panY: -4, fit: true },
       document: { selection: { width: 2, height: 2, feather: 3 } },
     });
 

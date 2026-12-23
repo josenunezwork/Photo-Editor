@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CatalogueOutlierReason } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { GeneralImageMethodRecipeCheck } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -13,14 +14,16 @@ import { PHOTO_LOOK_MOVES } from '@/lib/automation/project/record/lookStates';
 import { RECORDED_HOLD_REASON_COPY } from '@/lib/automation/recorded/recordedAutomationCopy';
 import type { RuleId } from '@/lib/marketplace';
 import {
-  checkRunPhoto, checkRunPhotoToWrite, checkRunRecord, checkRunRecordToWrite, readRun, reasonCodeOf, runAnswer, RUN_OUTCOMES, RUN_REASONS, RunWriter,
+  checkRunPhoto, checkRunPhotoToWrite, checkRunRecord, checkRunRecordToWrite, nextStep, readRun, reasonCodeOf, runAnswer, RUN_OUTCOMES, RUN_REASONS, RUN_REMEDIES, RunWriter,
   type RunOutcomeGroup, type RunPhoto, type RunRecord, type RunStart,
 } from '@/lib/run/contract';
 import type { AskSetTileStatus } from '@/ui/automation/agentRun/creative/partner/askSetTypes';
 import type { RecordedRunHoldReason, RecordedRunRow } from '../automation/recordedRun';
 import type { BatchRow } from '../catalogue/batchJournal';
 import type { TriageStatus } from '../catalogue/batchTriage';
-import type { correct } from '../catalogue/consistency';
+import { MARK_TOUCH_REASON, type ConsistencyMarkEvidence } from '../catalogue/consistencyMarks';
+import { WB_KEPT_NO_REFERENCE, type correct } from '../catalogue/consistency';
+import { fixFindings } from '../catalogue/fixVerdict';
 import type { MethodRunRow } from '../catalogue/methodRun';
 import type { PaidOutlinePhoto } from '../catalogue/paidOutline';
 import type { PhotoDamageKind, PhotoVerdict } from '../catalogue/photoDamage';
@@ -30,9 +33,12 @@ import type { ReleasePersonReading } from '../catalogue/releasePersonCheck';
 import type { ImageRow } from '../catalogue/report';
 import type { SheetVerdict } from '../marketplaceBatch/contactSheet';
 import type { Photo, Row } from '../photoCrops/contract';
-import { fixAnswer, marketplaceAnswer, methodAnswer, oneShapeAnswer } from './answers';
-import { sharedExitCode } from './exitCodes';
+import { consistencyAnswer, fixAnswer, marketplaceAnswer, methodAnswer, oneShapeAnswer } from './answers';
+import { exitCodes, sharedExitCode } from './exitCodes';
+import { readRunIn } from './live';
 import { runText } from './readCli';
+import { withRunRecord, type ToolPhoto } from './record';
+import type { RunRequest } from './request';
 import { replacedFiles, replaceOutput, setAside } from './replaced';
 import { openRunFolder } from './runFolder';
 
@@ -65,6 +71,10 @@ describe('the format', () => {
     ['a path out of the folder', { outputs: [{ path: '../x.png', sha256: B }] }], ['an absolute path', { outputs: [{ path: '/x.png', sha256: B }] }],
     ['a Windows path', { outputs: [{ path: 'C:x.png', sha256: B }] }], ['a file without a digest', { outputs: [{ path: 'x.png' }] }],
     ['a negative cost', { cost: { usdMicros: -1, requests: 1 } }],
+    ['a box outside the photo', { size: { width: 100, height: 80 }, at: [{ code: 'logo-or-text', box: { x: 90, y: 0, width: 11, height: 5 } }] }],
+    ['a cleared area outside the photo', { size: { width: 100, height: 80 }, cleared: [{ box: { x: 0, y: 70, width: 5, height: 11 }, what: 'logo', how: 'moved' }] }],
+    ['a place that says nothing', { at: [{ code: 'logo-or-text' }] }], ['a picture placed at no size', { outputs: [{ path: 'x.png', sha256: B, placed: { scale: 0, x: 0, y: 0 } }] }],
+    ['an earlier result without its digest', { from: { runId: 'one' } }], ['a question about nothing', { question: { text: 'Which one?' } }],
   ])('refuses %s', (_, change) => {
     expect(checkRunPhoto({ ...photo('a.jpg'), ...change })).toMatchObject({ ok: false });
   });
@@ -75,9 +85,47 @@ describe('the format', () => {
       { contract: 'run-v2' }, { exit: { code: 0, meaning: 'Fine.' } }, { inputs: { ...run.inputs, photos: 6 } }, { finishedAt: null },
       { state: 'running' }, { state: 'stopped', exit: { code: 0, meaning: 'Fine.' } },
     ]) expect(checkRunRecord({ ...run, ...change })).toMatchObject({ ok: false });
+    expect(checkRunRecord({ ...run, leftOut: [{ path: '/notes.txt', why: 'not-an-image' }] })).toMatchObject({ ok: false });
     const lines = files.photos.split('\n');
     expect(readRun({ ...files, photos: lines.slice(1).join('\n') })).toMatchObject({ ok: false });
     expect(readRun({ ...files, photos: files.photos.slice(0, -1) })).toMatchObject({ ok: false });
+  });
+});
+
+describe('the next step', () => {
+  it('never offers to run or send a photo again that may already be paid for', () => {
+    expect(RUN_REMEDIES['outcome-unknown'].kind).toBe('person');
+    const unsure = { usdMicros: 0, requests: 1, unsureUsdMicros: 40_000 }, step = { step: 'engine', verdict: 'held', reason: 'No.' } as const;
+    for (const code of Object.keys(RUN_REASONS)) for (const change of [
+      { cost: unsure }, { steps: [{ ...step, code, cost: unsure }] }, { steps: [{ ...step, code: 'outcome-unknown' }] }, { notes: [{ code: 'outcome-unknown', reason: 'No.' }] },
+    ]) expect(nextStep({ verdict: 'held', code, ...change })).toBe(RUN_REMEDIES['outcome-unknown']);
+  });
+
+  it('never calls it free to run again for a photo that was sent before, and says what it can cost', () => {
+    const paid = { usdMicros: 40_000, requests: 1 }, step = { step: 'engine', verdict: 'failed', code: 'tool-error', reason: 'No.' } as const;
+    for (const [code, own] of Object.entries(RUN_REMEDIES)) {
+      for (const change of [{ cost: paid }, { cost: { usdMicros: 0, requests: 1 } }, { steps: [{ ...step, cost: paid }] }, { notes: [{ code: 'service-refused', reason: 'No.' }] },
+        { steps: [{ ...step, code: 'service-failed' }] }, ...['sends', 'spends', 'a-newer-word'].map(effect => ({ steps: [{ ...step, effect }] }))]) {
+        const next = nextStep({ verdict: 'failed', code, ...change })!;
+        expect([code, next.kind]).toEqual([code, own.kind === 'free' ? 'sends' : own.kind]);
+        // What has to be repaired first is still said, and so is that the photo can be sent and paid for again.
+        expect([code, next.sentence.startsWith(own.sentence), next.sentence !== own.sentence]).toEqual([code, true, own.kind === 'free' || own.kind === 'set-up']);
+      }
+      for (const change of [{ cost: { usdMicros: 0, requests: 0 } }, { steps: [{ ...step, effect: 'none' }, { ...step, effect: 'files' }] }]) expect(nextStep({ verdict: 'failed', code, ...change })).toBe(own);
+    }
+    for (const line of [{ ...runAnswer('engineSend', 'failed')!, cost: paid }, runAnswer('engineSend', 'failed', ['paid-outline-refused'])!]) expect([line.code, nextStep(line)!.kind]).toEqual(['tool-error', 'sends']);
+  });
+
+  it('holds for an original that was only measured: no size was tried, and there is no picture to compare', () => {
+    for (const [reason, start] of [['aspect', 'Make the picture'], ['pixel-size', 'Make the picture'], ['View approval has no source SHA-256.', 'Look at this photo']] as const) {
+      expect(nextStep(consistencyAnswer('review', [reason], [reason], { width: 1600, height: 1200 }))!.sentence.slice(0, start.length)).toBe(start);
+    }
+  });
+
+  it('is one for each photo that needs a person, also for a code from a newer tool', () => {
+    expect(nextStep({ verdict: 'held', code: 'photo-too-small' })).toMatchObject({ kind: 'free' });
+    expect(nextStep({ verdict: 'held', code: 'invented-later' })).toBe(RUN_REMEDIES['needs-a-look']);
+    expect(nextStep({ verdict: 'pass', code: null })).toBeNull();
   });
 });
 
@@ -112,6 +160,13 @@ describe('writing a run', () => {
     await expect(next.record(photo('a.jpg'))).rejects.toThrow('ended');
   });
 
+  it('names what it left out without a word in the exit code', async () => {
+    const leftOut = [{ path: 'scans/', why: 'subfolder-not-read' }], answers = { smallPhotos: 'finish' };
+    const run = await RunWriter.open(await openRunFolder(await out()), start(['a.jpg'], { leftOut, answers }));
+    await run.record(photo('a.jpg'));
+    expect(await run.finish()).toMatchObject({ exit: { code: 0 }, inputs: { photos: 1 }, leftOut, answers });
+  });
+
   it('takes no answer a tool may not give, and one bad answer does not end the run', async () => {
     const run = await RunWriter.open(await openRunFolder(await out()), start(['a.jpg']));
     await expect(run.record(photo('a.jpg', { outputs: [] }))).rejects.toThrow('no file');
@@ -130,6 +185,82 @@ describe('writing a run', () => {
     await expect(run.record(photo('b.jpg'))).rejects.toThrow('disk');
     await run.stop('The disk is full.');
     expect(await real.read('photos.ndjson')).toBe('');
+  });
+
+  it('keeps the last five records that a new run replaces, and one copy of the same answers', async () => {
+    const root = await out(), at = join(root, 'run-v1/earlier'), ended = (minute: number) => () => new Date(Date.UTC(2026, 0, 1, 0, minute));
+    const once = async (runId: string, minute: number, ms: number, settings = SETTINGS) => {
+      const run = await RunWriter.open(await openRunFolder(root), start(['a.jpg'], { runId, settings }), ended(minute));
+      await run.record({ ...photo('a.jpg'), ms, settings });
+      return run;
+    };
+    const kept = async () => (await readdir(at)).sort();
+    for (let run = 1; run <= 7; run++) await (await once(`run-${run}`, run, run)).finish();
+    expect(await kept()).toEqual(['run-2', 'run-3', 'run-4', 'run-5', 'run-6']);
+    // The same command again: its answers are the ones of run-7, and stay one copy.
+    for (let run = 8; run <= 12; run++) await (await once(`run-${run}`, run, 7)).finish();
+    expect(await kept()).toEqual(['run-11', 'run-3', 'run-4', 'run-5', 'run-6']);
+    // A name that would lead out of the folder, on a run that was stopped and then started with other settings.
+    await (await once('../../out', 13, 8)).stop('The disk is full.');
+    await (await once('last', 14, 9, B)).finish();
+    expect(await readdir(root)).toEqual(['run-v1']);
+    const outside = createHash('sha256').update('../../out').digest('hex'), copy = (name: string) => readFile(join(at, outside, name), 'utf8');
+    expect(readRun({ run: await copy('run.json'), photos: await copy('photos.ndjson') })).toMatchObject({ ok: true, value: { finished: false, run: { runId: '../../out' }, photos: [{ ms: 8 }] } });
+    expect(await kept()).toHaveLength(5);
+  });
+
+  it('goes on when the earlier record cannot be kept', async () => {
+    const root = await out(), said = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const first = await RunWriter.open(await openRunFolder(root), start(['a.jpg']));
+    await first.record(photo('a.jpg'));
+    await first.finish();
+    await writeFile(join(root, 'run-v1/earlier'), 'mine');
+    const next = await RunWriter.open(await openRunFolder(root), start(['a.jpg'], { runId: 'two' }));
+    expect([next.runId, await readFile(join(root, 'run-v1/earlier'), 'utf8'), said.mock.calls.length]).toEqual(['two', 'mine', 1]);
+    said.mockRestore();
+  });
+
+  it('saves the command with full paths and copies of the files it read, and never a key', async () => {
+    const root = await realpath(await out()), said = vi.spyOn(process.stderr, 'write').mockReturnValue(true), key = 'AIza' + 'b'.repeat(35);
+    vi.stubEnv('GEMINI_API_KEY', key);
+    const run = (folder: string) => withRunRecord(folder, { tool: 'method run', version: '1', kind: 'check', settings: {}, details: [], photos: [{ key: 'a.jpg', sha256: A }] },
+      recorder => recorder.photo({ key: 'a.jpg', sha256: A, outputs: [], answer: { verdict: 'pass', code: null, reason: null } }));
+    const request = () => readFile(join(root, 'out/run-v1/request.json'), 'utf8').catch(() => null);
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(root);
+    try {
+      for (const name of ['out', 'other']) await mkdir(join(root, name));
+      await writeFile(join(root, 'white look.json'), '{"look":1}');
+      await writeFile(join(root, 'list.json'), '["a.jpg"]');
+      exitCodes(['run', '--method', 'white look.json', '--in', 'photos', '--out=out', '--sources', '@list.json', '--brand-marks', 'off', '--jobs', '2']);
+      await run(join(root, 'out'));
+      const saved = JSON.parse((await request())!) as RunRequest, { runId } = JSON.parse(await readFile(join(root, 'out/run-v1/run.json'), 'utf8')) as RunRecord;
+      expect(saved).toMatchObject({ runId, tool: 'method run', script: 'method', cwd: root, input: join(root, 'photos'), out: join(root, 'out'),
+        args: ['run', '--method', join(root, 'white look.json'), '--in', join(root, 'photos'), `--out=${join(root, 'out')}`, '--sources', '@' + join(root, 'list.json'), '--brand-marks', 'off', '--jobs', '2'],
+        files: [{ option: '--method', path: join(root, 'white look.json') }, { option: '--sources', path: join(root, 'list.json') }] });
+      for (const { path, sha256, copy } of saved.files) {
+        const bytes = await readFile(join(root, 'out/run-v1', copy!));
+        expect([bytes.equals(await readFile(path)), createHash('sha256').update(bytes).digest('hex')]).toEqual([true, sha256]);
+      }
+      expect(await request()).not.toContain(key);
+      // The Look changes twice. The first run's request keeps the copy it names; one that no request names goes.
+      const copies = async () => (await readdir(join(root, 'out/run-v1/request'))).length;
+      expect(await copies()).toBe(2);
+      await writeFile(join(root, 'white look.json'), '{"look":2}');
+      await run(join(root, 'out'));
+      expect(await copies()).toBe(3);
+      // The next run in the folder is not this command's: the request goes with the record it belongs to.
+      exitCodes(['run', '--in', 'photos', '--out', 'other']);
+      await run(join(root, 'out'));
+      expect([await request(), (await readdir(join(root, 'out/run-v1/earlier'))).length]).toEqual([null, 1]);
+      await writeFile(join(root, 'out/run-v1/request', '0'.repeat(16) + '-gone.json'), '{}');
+      exitCodes(['run', '--method', 'white look.json', '--in', 'photos', '--out', 'out']);
+      await run(join(root, 'out'));
+      expect((await readdir(join(root, 'out/run-v1/request'))).filter(name => name.includes('gone'))).toEqual([]);
+      expect(said).not.toHaveBeenCalled();
+      exitCodes(['run', '--in', 'photos', '--out', 'out', '--parameters', `{"note":"${key}"}`]);
+      await run(join(root, 'out'));
+      expect([await request(), String(said.mock.calls[0]![0]).includes(key)]).toEqual([null, false]);
+    } finally { cwd.mockRestore(); said.mockRestore(); vi.unstubAllEnvs(); }
   });
 
   it('leaves a folder that is not a run alone', async () => {
@@ -155,6 +286,7 @@ describe('the words the tools use today', () => {
       words<PaidOutlinePhoto['status']>(o.paidOutline), words<MethodRunRow['status']>(o.methodRun), words<RecordedRunRow['status']>(o.recordedRun),
       words<Photo['status']>(o.cropPhoto), words<Row['status']>(o.cropSize), words<AutomationJobItemStatus>(o.appJobItem),
       words<ProjectPhotoResolvedLookState>(o.appGrid), words<AskSetTileStatus>(o.askSetTile), words<GeneralImageTaskPhase>(o.engineTask),
+      words<GeneralImageTaskPhase>(o.engineSend),
     ];
     expect(groups.every(group => group.length > 0)).toBe(true);
     expect(Object.keys(o.appPhotoUnderLook).sort()).toEqual(Object.keys(PHOTO_LOOK_MOVES).sort());
@@ -209,8 +341,24 @@ describe('the words the tools use today', () => {
       ['cataloguePrepare', 'held', ['qualification:halo(value=3)', 'vendor-mark-present'], { code: 'edge-rim', notes: [{ code: 'logo-or-text' }] }],
       ['catalogueRelease', 'released', ['logo kept: removal unsafe'], { verdict: 'pass', code: null, notes: [{ code: 'logo-kept' }] }],
       ['recordedRun', 'held', ['part-missing'], { verdict: 'held', code: 'product-not-found' }],
+      ['engineSend', 'needs-input', [], { verdict: 'held', code: 'needs-an-answer' }],
+      ['engineSend', 'held', [], { verdict: 'held', code: 'engine-paused' }],
     ];
     for (const [group, word, reasons, expected] of cases) expect(runAnswer(group, word, reasons)).toMatchObject(expected);
+  });
+
+  it('keep the place and the number of each reason beside its code', () => {
+    const box = { x: 5, y: 6, width: 7, height: 8 };
+    const found = [{ reason: 'vendor mark touches product: kept', box }, 'subject-fill', { reason: 'Source too small: 3.8x', value: 3.8, limit: 2 }, { reason: 'a word from next year', value: 1 }];
+    const places = [{ code: 'logo-or-text', box }, { code: 'photo-too-small', value: 3.8, limit: 2 }];
+    const look = runAnswer('answer', 'look', found);
+    expect(look).toMatchObject({ code: 'logo-or-text', notes: [{ code: 'wrong-position' }, { code: 'photo-too-small' }], at: places });
+    expect(runAnswer('answer', 'look', found.slice(3))).toMatchObject({ code: 'needs-a-look', at: [{ code: 'needs-a-look', value: 1 }] });
+    expect(runAnswer('answer', 'pass', found)!.at).toEqual(places);
+    for (const answer of [look, runAnswer('answer', 'pass', found), runAnswer('batchJournal', 'failed', found)]) {
+      expect(checkRunPhotoToWrite({ ...photo('a.jpg', { size: { width: 100, height: 80 }, outputs: [] }), ...answer })).toMatchObject({ ok: true });
+    }
+    expect(checkRunPhotoToWrite({ ...photo('a.jpg'), at: places })).toMatchObject({ ok: false });
   });
 });
 
@@ -291,11 +439,44 @@ describe('what a command says at the end', () => {
     expect(methodAnswer({ ...row, execution: { failures: [error] } }, undefined)).toMatchObject({ verdict: 'held' });
   });
 
+  it('names what decided first, and says where it is', () => {
+    const box = { x: 1, y: 2, width: 3, height: 4 }, damage = { kind: 'part-gone', reason: 'A line is gone', box, measure: { name: 'outlineLost', value: 0.6, limit: 0.4 } } as const;
+    const mark = { paddedBox: box, reason: MARK_TOUCH_REASON } as unknown as ConsistencyMarkEvidence, flag = (metric: string) => ({ metric, measured: null, target: null, tolerance: 0 });
+    const tooSmall = 'Source too small: 3.79x enlargement exceeds 2.00x (needs-clean-source)';
+    const found = fixFindings({ withheld: [WB_KEPT_NO_REFERENCE, MARK_TOUCH_REASON, tooSmall], marks: [mark], enlargement: 3.7918, flags: [flag('exposure-unmeasurable'), flag('subject-fill')] });
+    expect(found.leftAlone).toEqual([WB_KEPT_NO_REFERENCE, 'exposure-unmeasurable']);
+    expect(fixAnswer('look', found.deciding, null, false)).toMatchObject({ code: 'photo-too-small', notes: [{ code: 'logo-or-text' }, { code: 'wrong-position' }],
+      at: [{ code: 'photo-too-small', value: 3.79, limit: 2 }, { code: 'logo-or-text', box }] });
+    const quiet = fixFindings({ withheld: [WB_KEPT_NO_REFERENCE], flags: [] });
+    expect(fixAnswer('pass', quiet.deciding, quiet.leftAlone.join('; '), false)).toEqual({ verdict: 'pass', code: null, reason: null, detail: WB_KEPT_NO_REFERENCE });
+    const place = { code: 'part-gone', box, value: 0.6, limit: 0.4 }, size = { width: 40, height: 30 };
+    expect(fixAnswer('held', fixFindings({ damage: [damage], withheld: [tooSmall], flags: [] }).deciding, null, false)).toMatchObject({ code: 'part-gone', at: [place] });
+    const image = { error: null, outputs: [], verdict: 'held', reason: 'A line is gone', damage: [damage], source: size } as unknown as Parameters<typeof marketplaceAnswer>[0];
+    expect(marketplaceAnswer(image, true, false).answer).toMatchObject({ code: 'part-gone', at: [place], size });
+    const failures = ['source-enlargement-required'], execution = { failures, source: size, requiredEnlargement: 1.52, enlargementLimit: 1.25 };
+    expect(methodAnswer({ source: 'a.jpg', status: 'needs-check', verdict: 'held', failures, outputs: [], execution } as unknown as MethodRunRow, undefined))
+      .toMatchObject({ code: 'photo-too-small', at: [{ code: 'photo-too-small', value: 1.52, limit: 1.25 }], size });
+  });
+
+  it('keeps the record when a tool rounds a box past the edge of the photo', async () => {
+    const out = await mkdtemp(join(tmpdir(), 'run-box-')), code = 'logo-or-text', reason = 'A logo.';
+    const line = (key: string, box: ToolPhoto['answer']['at']) => ({ key, sha256: A, outputs: [], answer: { verdict: 'look', code, reason, at: box, size: { width: 100, height: 80 } } }) as ToolPhoto;
+    try {
+      await withRunRecord(out, { tool: 'test:tool', version: '1', kind: 'check', settings: {}, details: [], photos: ['a.jpg', 'b.jpg'].map(key => ({ key, sha256: A })) }, async recorder => {
+        await recorder.photo(line('a.jpg', [{ code, box: { x: -1, y: 75, width: 20, height: 6 } }]));
+        await recorder.photo(line('b.jpg', [{ code, box: { x: 100, y: 0, width: 5, height: 5 } }]));
+      });
+      const { finished, photos } = (await readRunIn(out))!;
+      expect([finished, ...photos.map(photo => photo.at)]).toEqual([true, [{ code, box: { x: 0, y: 75, width: 19, height: 5 } }], undefined]);
+    } finally { await rm(out, { recursive: true }); }
+  });
+
   it('shows every photo that needs a person, and says when the run did not finish', async () => {
     const files = await sample(), read = readRun(files);
     if (!read.ok) throw new Error(read.problem);
     const text = runText(read.value);
     for (const { key, verdict, reason } of read.value.photos) expect([key, text.includes(`  ${key}: ${reason}`)]).toEqual([key, verdict !== 'pass']);
+    expect(text.match(/^ {6}next: /gmu)).toHaveLength(read.value.photos.filter(({ verdict }) => verdict !== 'pass').length);
     expect(runText({ ...read.value, finished: false })).toContain('did not finish');
   });
 });

@@ -25,8 +25,9 @@ export interface ProjectOverviewView {
 export function useProjectOverview(project: LibraryProject, looks: {
   readonly states: ReadonlyMap<string, ProjectPhotoLookState>;
   readonly resolvedStates: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
+  readonly fixKinds: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly status: ProjectPhotoLookStatus;
-}, fixKinds: ReadonlyMap<string, ProjectMethodFixKind>, sameContent: ReadonlySet<string> | undefined): ProjectOverviewView {
+}, sameContent: ReadonlySet<string> | undefined): ProjectOverviewView {
   const receipts = useSyncExternalStore(subscribeExports, readProjectExportActivity, readProjectExportActivity);
   const read = () => readProjectDeliveryHeads(project.id, project.createdAt);
   const heads = useSyncExternalStore(subscribeExports, read, read);
@@ -36,7 +37,7 @@ export function useProjectOverview(project: LibraryProject, looks: {
   const readFor = useRef<string | null>(null);
   if (looks.status === 'ready') readFor.current = key;
   const looksKnown = looks.status !== 'unavailable' && readFor.current === key;
-  const { states, resolvedStates } = looks;
+  const { states, resolvedStates, fixKinds } = looks;
   const overview = useMemo(() => projectOverview({
     documents: project.documents, lookStates: states, resolvedStates, fixKinds, looksKnown, receipt, heads, ...(sameContent ? { sameContent } : {}),
   }), [project.documents, states, resolvedStates, fixKinds, looksKnown, receipt, heads, sameContent]);

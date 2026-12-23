@@ -119,6 +119,62 @@ describe('Quick Selection on constructed pictures', () => {
   });
 });
 
+/** FNV-1a over the bytes, so one value in the last bit shows. */
+function checksum(values: Float32Array): string {
+  let hash = 0x811c9dc5;
+  for (const byte of new Uint8Array(values.buffer, values.byteOffset, values.byteLength)) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+  return hash.toString(16);
+}
+
+/** Grain that needs no random numbers. */
+const speck = (x: number, y: number): number => ((Math.imul(x * 374761393 + y * 668265263, 1274126177) >>> 24) / 255 - 0.5) * 14;
+
+describe('Quick Selection to the last bit', () => {
+  // Written down from the plain version, which looked at every cell again on every pass. Settling only near a change, and
+  // the running sums, must not move a single value.
+  const grainy = (width: number, height: number, inside: (x: number, y: number) => number) => picture(width, height, (x, y) => (
+    over(inside(x, y), RED, sky(x, y)).map((value) => value + speck(x, y)) as unknown as Color
+  ));
+  const cases: readonly { readonly name: string; readonly run: () => Float32Array; readonly sum: string }[] = [
+    { name: 'a wide soft edge, settled over many passes', sum: '79df73b7', run: () => paint(grainy(400, 300, disc(200, 150, 70, 30)), [[190, 150], [210, 150]], 12) },
+    {
+      name: 'the same turned half round', sum: '910c597', run: () => {
+        const pixels = grainy(400, 300, disc(200, 150, 70, 30)), data = new Uint8Array(pixels.data.length);
+        for (let at = 0; at < 400 * 300; at += 1) data.set(pixels.data.slice(at * 4, at * 4 + 4), (400 * 300 - 1 - at) * 4);
+        return paint({ ...pixels, data }, [[209, 149], [189, 149]], 12);
+      },
+    },
+    { name: 'an object cut by two borders', sum: '467a8bc0', run: () => paint(grainy(300, 220, disc(20, 30, 90, 24)), [[12, 12], [40, 40]], 10) },
+    { name: 'an object cut by the far corner', sum: '2b7fe790', run: () => paint(grainy(300, 220, disc(280, 200, 90, 24)), [[290, 210], [260, 180]], 10) },
+    { name: 'a picture of two pixels to the cell', sum: 'b38243fa', run: () => paint(grainy(1500, 500, disc(700, 250, 160, 40)), [[660, 250], [740, 250]], 30) },
+    {
+      name: 'a soft cutout', sum: '9ef07f4', run: () => {
+        const inside = disc(150, 120, 60, 20), pixels = grainy(300, 240, () => 1), data = Uint8Array.from(pixels.data);
+        for (let at = 0; at < 300 * 240; at += 1) data[at * 4 + 3] = Math.round(inside(at % 300, Math.floor(at / 300)) * 255);
+        return paint({ ...pixels, data }, [[140, 120], [160, 120]], 12);
+      },
+    },
+    {
+      name: 'many small pictures with soft shapes at every side', sum: 'abbfe084', run: () => {
+        let seed = 11;
+        const next = (most: number) => { seed = seed * 16807 % 2147483647; return seed / 2147483647 * most; };
+        const sums = new Float32Array(90 * 80);
+        for (let round = 0; round < 60; round += 1) {
+          const cx = next(90), cy = next(80), first = disc(cx, cy, 12 + next(25), 4 + next(26)), second = disc(next(90), next(80), 5 + next(20), 1 + next(12));
+          const pixels = grainy(90, 80, (x, y) => Math.max(0, first(x, y) - second(x, y)));
+          paint(pixels, [[cx, cy], [cx + next(6), cy + next(6)]], 3 + next(8)).forEach((value, at) => { sums[at] = Math.max(value, sums[at]! * 0.75 + value * 0.5); });
+        }
+        return sums;
+      },
+    },
+  ];
+  it.each(cases)('$name', ({ run, sum }) => {
+    const mask = run();
+    expect(mask.some((value) => value === 1)).toBe(true);
+    expect(checksum(mask)).toBe(sum);
+  });
+});
+
 describe('Quick Selection on a 24 MP picture', () => {
   it('keeps each dab within a frame and lands the edge on the pixel', () => {
     const width = 6000, height = 4000;

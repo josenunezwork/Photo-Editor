@@ -28,6 +28,10 @@ that layer's mask when a mask edit target is active. The rules are:
   pixels.** They refuse while a mask edit target is active.
 - If a selection is active, brush coverage, bucket coverage, and gradient alpha are all multiplied by
   the selection value, so feathered selection edges produce feathered paint edges.
+- A stroke or fill that falls wholly outside the selection changes nothing. The app says that the
+  selection limits painting and offers **Deselect**. It says so once, then again only after some paint has
+  landed or the selection has changed. **Mask from Selection** leaves the selection active, so painting
+  the rest of the new mask needs **Deselect** first.
 - Brush, Pencil, Eraser, Dodge / Burn, Sponge, Blur / Sharpen, Smudge and Gradient drags may start beside
   the photo or beside a smaller layer: they work from where they enter it. A stroke that never reaches the
   layer changes nothing and adds no Undo step. A layer with a perspective shape must be pressed on directly.

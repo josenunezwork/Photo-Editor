@@ -148,6 +148,6 @@ describe('model routing wire contracts', () => {
   });
   it('never retries exhaustion, a changed policy, or provider failure as malformed output', () => {
     expect(isRepairableGeneralImageModelTurnFailure('invalid-json')).toBe(true);
-    for (const reason of ['provider-refused', 'model-budget-exhausted', 'model-repair-limit-reached', 'routing-policy-changed', 'model-provider-unavailable', 'invalid-model-receipt'] as const) expect(isRepairableGeneralImageModelTurnFailure(reason)).toBe(false);
+    for (const reason of ['provider-refused', 'model-budget-exhausted', 'model-allowance-unconfirmed', 'model-repair-limit-reached', 'routing-policy-changed', 'model-provider-unavailable', 'invalid-model-receipt'] as const) expect(isRepairableGeneralImageModelTurnFailure(reason)).toBe(false);
   });
 });

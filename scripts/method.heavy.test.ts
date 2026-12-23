@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,7 +35,24 @@ async function setup() {
   broken[broken.length - 1] = broken[broken.length - 1]! ^ 1;
   await writeFile(join(input, 'broken.png'), broken);
   const run = (...flags: string[]) => cli(['run', '--method', method, '--in', input, '--out', out, ...flags], settings);
-  return { input, out, run };
+  /** Presses Ctrl+C once `due` accepts what the run has said so far. As on a terminal, every process of the command gets it, not just the first. */
+  const interrupted = (due: (said: string) => boolean | Promise<boolean>, ...flags: string[]) => new Promise<{ ended: number | string | null; stdout: string; stderr: string }>((done, failed) => {
+    const child = spawn(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/method.ts', 'run', '--method', method, '--in', input, '--out', out, ...flags], {
+      env: { ...process.env, GIMPSHOP_ENGINE_SETTINGS: settings, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' }, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '', stderr = '', pressed = false;
+    const look = async () => {
+      if (pressed || !await due(stderr) || pressed) return;
+      pressed = true;
+      process.kill(-child.pid!, 'SIGINT');
+    };
+    const looking = setInterval(() => { void look(); }, 10);
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; void look(); });
+    child.on('error', failed);
+    child.on('close', (code, signal) => { clearInterval(looking); done({ ended: code ?? signal, stdout, stderr }); });
+  });
+  return { input, method, out, run, interrupted };
 }
 
 async function cli(args: string[], settings?: string) {
@@ -110,6 +127,65 @@ it.concurrent.each([
   expect(result.code).toBe(1);
   expect(result.stderr).toMatch(message);
   await expect(access(out)).rejects.toMatchObject({ code: 'ENOENT' });
+}, CLI_PROCESS_TIMEOUT_MS);
+
+async function tenPhotos() {
+  const fixture = await setup();
+  const bytes = await readFile(join(fixture.input, 'product', 'good.png'));
+  for (let i = 0; i < 8; i++) await writeFile(join(fixture.input, 'product', `${i}.png`), bytes);
+  return fixture;
+}
+
+it.concurrent.each([
+  { when: 'after a photo', flags: [] },
+  { when: 'after a photo', flags: ['--fresh'] },
+  { when: 'before the first photo', flags: ['--fresh'] },
+])('Ctrl+C $when finishes the photos in hand, and the command it names goes on with the rest: $flags', async ({ when, flags }) => {
+  const { out, run, interrupted } = await tenPhotos();
+  // The photos of an earlier run are the ones --fresh is there to make again.
+  if (flags.length) await run('--json', '--jobs', '1');
+  const stopped = await interrupted(when === 'after a photo' ? said => said.includes('[1/10]')
+    : () => access(join(out, '.batch-locks')).then(() => true, () => false), '--json', '--jobs', '1', ...flags);
+  // By the signal, not with a code: a shell loop over folders goes on after any code.
+  expect(stopped.ended, stopped.stderr).toBe('SIGINT');
+  const again = /Run (?:the same command again|it again without (--\S+)) to go on/.exec(stopped.stderr);
+  expect(again, stopped.stderr).not.toBeNull();
+  const continued = await run('--json', '--jobs', '1', ...flags.filter(flag => flag !== again![1]));
+  const done = stopped.stderr.match(/^\[\d+\/10\]/gm)?.length ?? 0;
+  expect(done).toBeLessThan(10);
+  expect(JSON.parse(continued.stdout)).toMatchObject({ count: 10, written: 9, thisRun: { alreadyDone: done } });
+}, CLI_PROCESS_TIMEOUT_MS);
+
+it.concurrent('Ctrl+C while the last photo is being made still ends the run with its reports, and the command by the signal', async () => {
+  const { out, interrupted } = await tenPhotos();
+  const last = await interrupted(said => said.includes('[9/10]'), '--json', '--jobs', '1');
+  expect(last.ended, last.stderr).toBe('SIGINT');
+  expect(JSON.parse(last.stdout)).toMatchObject({ count: 10, written: 9 });
+  await expect(access(join(out, 'needs-check.html'))).resolves.toBeUndefined();
+}, CLI_PROCESS_TIMEOUT_MS);
+
+it.concurrent.each([
+  '--allow-smaller',
+  '--baseline 0.9',
+  '--baseline 0.9 --small-photos larger',
+  '--small-photos ask --resume',
+  '--fresh',
+])('the last line of a run with %s names a change that the same command takes, and it finishes the small photo', async flags => {
+  const { input, method, run } = await setup();
+  await rm(join(input, 'broken.png'));
+  // 50 px wide, it needs more than --allow-smaller and the larger limit give it.
+  const small = { width: 200, height: 160, data: new Uint8Array(200 * 160 * 4) };
+  for (let y = 50; y < 100; y++) for (let x = 70; x < 120; x++) small.data.set([80, 100, 120, 255], (y * 200 + x) * 4);
+  await writeFile(join(input, 'product', 'good.png'), encodeRgba8Png(small));
+  const look = await localMethodFixture();
+  await writeFile(method, JSON.stringify({ ...look, artifact: { ...look.artifact, targetProfile: { ...look.artifact.targetProfile, width: 160, height: 160 } } }));
+  const held = await run('--jobs', '1', ...flags.split(' '));
+  expect(held.code, held.stderr).toBe(2);
+  const [, replaced = '', added] = /(?:Add|Replace (--.+?) with) (--small-photos .+?) to finish/.exec(held.stderr.trimEnd().split('\n').at(-1)!)!;
+  expect(flags).toContain(replaced);
+  const finished = await run('--json', '--jobs', '1', ...`${flags.replace(replaced, '')} ${added}`.trim().split(/ +/));
+  expect(finished.code, finished.stderr).toBe(0);
+  expect(JSON.parse(finished.stdout)).toMatchObject({ written: 1, photos: [{ outputWidth: 160, outputHeight: 160 }] });
 }, CLI_PROCESS_TIMEOUT_MS);
 
 it.concurrent('audit-set is a method subcommand: --help exits 0 and the audit runs', async () => {

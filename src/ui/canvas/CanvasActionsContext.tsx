@@ -193,6 +193,8 @@ export interface OpenImageFileOptions {
   interactiveOpenFromHub?: boolean;
   /** Automation-owned transient sources must not pollute the operator's Recents. */
   recordRecent?: boolean;
+  /** The person chose this file themselves: when a tab already shows it, go to that tab instead of opening another. */
+  goToOpenTab?: boolean;
   /** The image came from the clipboard, so `pastePlacement` decides where it lands. */
   pasted?: boolean;
   /** Place only: the share of the photo's width and height the layer may fill. All of it when left out. */

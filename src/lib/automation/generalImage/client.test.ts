@@ -265,8 +265,10 @@ describe('paired image worker transport', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'model-turn-refused', reason: 'invalid-json', receipt }), { status: 422 })));
     const client = createGeneralImageWorkerClient(uri);
     await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'invalid-json', receipt });
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'model-repair-limit-reached' }), { status: 409 })));
-    await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'model-repair-limit-reached', receipt: null });
+    for (const code of ['model-repair-limit-reached', 'model-allowance-unconfirmed']) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code }), { status: 409 })));
+      await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: code, receipt: null });
+    }
   });
   it('reads a closed refusal cause and refuses an unknown cause or key as an unrecognised body', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

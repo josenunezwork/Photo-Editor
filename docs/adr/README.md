@@ -372,3 +372,18 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2047 | [Draft ADR: a background change paints over only what the backdrop reaches](2047-draft-adr-a-background-change-paints-over-only-what-the.md) |
 | 2048 | [Draft: package order, network doors and giant files are held by a check](2048-draft-package-order-network-doors-and-giant-files-are-held.md) |
 | 2049 | [Draft ADR eng-secondtry: a removal's second try goes to whichever call needs it first](2049-draft-adr-eng-secondtry-a-removal-s-second-try-goes-to.md) |
+| 2050 | [Draft ADR: an opening that took a smaller one whole is not surely a gap](2050-draft-adr-an-opening-that-took-a-smaller-one-whole-is-not.md) |
+| 2051 | [Draft ADR mb-er-taughtkeep: "Keep N" takes what a taught step changed once 20 of its results were looked at and none was turned down](2051-draft-adr-mb-er-taughtkeep-keep-n-takes-what-a-taught-step.md) |
+| 2052 | [An unconfirmed charge stops a spending limit, and the person may go on with what is left](2052-an-unconfirmed-charge-stops-a-spending-limit-and-the-person.md) |
+| 2053 | [Draft ADR mb-er-originals: every settled photo goes out, by one rule](2053-draft-adr-mb-er-originals-every-settled-photo-goes-out-by.md) |
+| 2054 | [Draft ADR mb-er-service-settings: saving one engine setting keeps the others](2054-draft-adr-mb-er-service-settings-saving-one-engine-setting.md) |
+| 2055 | [ADR draft mb-er-engine-pick: a draft is no longer replaced because the other one "leaves less mark"](2055-adr-draft-mb-er-engine-pick-a-draft-is-no-longer-replaced.md) |
+| 2056 | [Draft ADR mb-er-projects-seats: Review opens the photos it names, and Quick Look shows the result](2056-draft-adr-mb-er-projects-seats-review-opens-the-photos-it.md) |
+| 2057 | [Draft ADR mb-er-looks-damage: a photo that cuts its own product off asks for a look](2057-draft-adr-mb-er-looks-damage-a-photo-that-cuts-its-own.md) |
+| 2058 | [Draft ADR mb-er-looks-size: one answer finishes the photos of a Look run whose product is too small](2058-draft-adr-mb-er-looks-size-one-answer-finishes-the-photos-of.md) |
+| 2059 | [Draft ADR mb-er-batch-line: a photo's line says the reason, the place and the one next step](2059-draft-adr-mb-er-batch-line-a-photo-s-line-says-the-reason.md) |
+| 2060 | [Draft ADR mb-er-service-rejoin: one press on Connect brings a tab back to the engine](2060-draft-adr-mb-er-service-rejoin-one-press-on-connect-brings-a.md) |
+| 2061 | [Draft ADR mb-er-projects-decide: one writer for a person's answers about held photos](2061-draft-adr-mb-er-projects-decide-one-writer-for-a-person-s.md) |
+| 2062 | [Draft ADR — mb-er-ask-picture: an added image stays with its request, and words that mean one are not sent without it](2062-draft-adr-mb-er-ask-picture-an-added-image-stays-with-its.md) |
+| 2063 | [Draft ADR mb-er-looks-keepdraft: a held photo keeps the picture that was made](2063-draft-adr-mb-er-looks-keepdraft-a-held-photo-keeps-the.md) |
+| 2064 | [Draft ADR — A batch run says whether it lives, and one Ctrl+C stops it cleanly](2064-draft-adr-a-batch-run-says-whether-it-lives-and-one-ctrl-c.md) |
