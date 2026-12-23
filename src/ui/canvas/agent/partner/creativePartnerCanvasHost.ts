@@ -4,7 +4,7 @@ import { isContactShadowV1, readContactShadowIntentV1 } from '@/lib/automation/a
 import { checkCreativePartnerProductDraftV1, documentIsFlatProductRasterV1, productOnAskedWhiteV1, shopEditsInGraphV1, whiteAskedLastV1, type InterpretedMessageV1 } from './creativePartnerProductDraft';
 import { createCreativePartnerProductStepsV1, type PhotoStepRequest } from './creativePartnerProductSteps';
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
-import { areaMaskAlpha8V1, checkNamedObjectV1, namedRecolorCheckV1, readNamedObjectStepV1, unsettledNamedObjectV1, withoutNamedQuestionV1, withPersonsWordsV1, type NamedObjectRequestV1 } from './creativePartnerNamedObject';
+import { areaMaskAlpha8V1, checkNamedObjectV1, namedRecolorCheckV1, readNamedObjectStepV1, unsettledNamedObjectV1, withoutNamedQuestionV1, withPersonsWordsV1, noteMarkedObjectV1, type MarkedObjectRegionsV1, type NamedObjectRequestV1 } from './creativePartnerNamedObject';
 import { ASK_REFUSAL_CAUSE_COPY, PRODUCT_DRAFT_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
 import { readCreativeAssignmentCompoundStepsV1, readPlacedStepsV1, type CreativeAssignmentCompoundStepsV1, type CreativeAssignmentPlacedStepV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
@@ -291,7 +291,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const backgroundRegionIds = new Set<string>();
   const paleBackgroundRegionIds = new Set<string>();
   const subjectRecolors = new Map<string, SubjectRecolorRequest>();
-  const markedObjectRegions = new Set<string>(); // Made from the person's own mark: a reply may call them what the words call them.
+  const markedObjectRegions: MarkedObjectRegionsV1 = new Map();
   const inferredBackdropAcceptanceIds = new Set<string>();
   let cropBounds: Readonly<{ key: string; bounds: CreativeAssignmentSubjectBoundsV1 | null }> | null = null;
   let cropAlternative: Readonly<{ key: string; frameInstanceId: string; crop: CropOperationValueV1 }> | null = null;
@@ -1440,7 +1440,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               region = admitted.region;
             }
             if (!recolorRevision) subjectRecolors.set(region.acceptanceId, target.recolor);
-            if (confirmedTargetAlpha) markedObjectRegions.add(region.acceptanceId); else markedObjectRegions.delete(region.acceptanceId);
+            if (confirmedTargetAlpha) noteMarkedObjectV1(markedObjectRegions, region, request.text); else markedObjectRegions.delete(region.acceptanceId);
             const recolorOperation = prepared.operation.kind === 'recolor' && recolorRevision?.amountPermille !== undefined
               ? { ...prepared.operation, amountPermille: recolorRevision.amountPermille } : prepared.operation;
             bindings.push({ target: 'subject', region, recolorOperation });
@@ -1475,7 +1475,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             ?? (customAlpha ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, customAlpha) : null);
           forgetUnadmittedRegion(target.target);
           let region = subjectBackgroundRegions.get(target.target);
-          if (customDigest && region?.maskDigest !== customDigest) region = undefined;
+          if (customDigest && region?.maskDigest !== customDigest || unsettled && region && markedObjectRegions.has(region.acceptanceId)) region = undefined;
           // Darkening and replacement can share working coverage but require different full-size mattes.
           if (replacementBg && region && !inferredBackdropAcceptanceIds.has(region.acceptanceId)) region = undefined;
           if (!region) {
@@ -1520,7 +1520,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (signal.aborted) return refused('cancelled');
             if (sample?.sample && analyseLightBackground(sample.sample)) paleBackgroundRegionIds.add(region.regionId);
           }
-          if (confirmedTargetAlpha) markedObjectRegions.add(region.acceptanceId);
+          if (confirmedTargetAlpha) noteMarkedObjectV1(markedObjectRegions, region, request.text);
           bindings.push({ target: target.target, region });
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');

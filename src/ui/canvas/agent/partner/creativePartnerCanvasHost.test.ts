@@ -847,6 +847,32 @@ describe('source-bound subject proposals through the canvas host', () => {
       expect(cleared.adopted).toHaveLength(1);
     });
 
+    it.each([['subject'], ['bottle'], ['clock'], ['chair']])('a later look uses the area marked for "%s" again only for the same object', async drafted => {
+      for (const asked of ['it', 'subject', 'bottle', 'clock', 'armchair', 'chair']) for (const removed of [false, true]) {
+        const label = `${drafted} then ${asked}, mark ${removed ? 'removed' : 'present'}`;
+        const s = await ask(null, [BOTTLE, CHAIR]);
+        const marked = await s.again(CHAIR, `make the ${drafted} brighter`);
+        const words = asked === 'it' ? 'make it darker' : `make the ${asked} darker`;
+        const { view, operations } = removed ? await s.clearThen(words) : await s.again(CHAIR, words);
+        const everyday = ['clock', 'armchair', 'chair'].includes(asked);
+        if (removed && everyday && asked !== drafted) {
+          expect(view.reply?.text, label).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject(asked));
+          expect(operations, label).toEqual(marked.operations);
+        } else if (asked !== 'it') expect(operations, label).toEqual([{ ...marked.operations[0]!, exposureMilliEv: -350 }]);
+        else expect(view.reply?.kind, label).toBe('draft');
+      }
+    }, 60_000);
+
+    it('gives another object its own area when nothing on the photo speaks against it', async () => {
+      const HALF: Box = { ...LONE_CHAIR, at: [18, 8, 30, 34] };
+      const s = await ask(null, [LONE_CHAIR]);
+      await s.again(HALF, 'make the clock brighter');
+      const other = await s.clearThen('make the chair darker');
+      expect(other.operations.map(operation => operation.kind === 'exposure' && operation.exposureMilliEv)).toEqual([350, -350]);
+      expect(other.adopted).toHaveLength(2);
+      expect(other.view.reply!.text).toContain('the main product');
+    });
+
     it.each(['make the chair blue', 'brighten the chair', 'brighten the bottle'])('refuses a photo whose mask hides part of it before it looks for a product: %s', async text => {
       const hidden = await ask(null, [LONE_CHAIR]);
       Object.assign(hidden.adapter, { maskHidesPhoto: true });

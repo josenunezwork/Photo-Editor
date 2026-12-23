@@ -1,7 +1,7 @@
 import type { CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
-  namedObjectFitV1, namedProductLooksLikePersonV1, namedProductV1, namedRecolorShowsV1, readNamedObjectRequestV1, type NamedObjectRequestV1,
+  namedObjectFitV1, namedProductLooksLikePersonV1, namedProductV1, namedRecolorShowsV1, readNamedObjectRequestV1, namedThingV1, type NamedObjectRequestV1,
 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import type { createCreativePartnerSubjectBackground } from './creativePartnerSubjectBackground';
 
@@ -15,6 +15,14 @@ type Interpreted = ReturnType<typeof interpretCreativeAssignmentLocallyV1>;
 
 export const readNamedObjectStepV1 = (request: Readonly<{ text: string; scope: CreativeAssignmentScopeV1; attempt: Readonly<{ origin: string }> }>): NamedObjectRequestV1 | null =>
   request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' ? readNamedObjectRequestV1(request.text) : null;
+
+/** Regions made from the person's own mark, by acceptance id, with the object their request named, or null when it named none. */
+export type MarkedObjectRegionsV1 = Map<string, string | null>;
+
+/** A later request that names nothing ("brighten the subject") leaves the name the area already has. */
+export function noteMarkedObjectV1(regions: MarkedObjectRegionsV1, { acceptanceId }: CreativeAssignmentRegionV1, text: string): void {
+  regions.set(acceptanceId, namedThingV1(text) ?? regions.get(acceptanceId) ?? null);
+}
 
 /** An area mask as bytes, or null when it leaves nothing to edit or nothing to protect. */
 export function areaMaskAlpha8V1(mask: Float32Array): Uint8Array | null {
@@ -34,15 +42,15 @@ const setsApart = (mask: Float32Array | null): boolean => mask !== null && mask.
 
 /**
  * The one place that says whether Ask must still check the object: the request to check, or null once it is settled. A
- * mark settles it, and so does a look that goes on adjusting the draft on screen in the area a mark gave it, as main's
- * own words do after that mark is removed. Once settled nothing may ask for the click again, and what cannot be drafted
+ * mark settles it, and so does a look that goes on adjusting the draft on screen in the area a mark gave it, but only
+ * when it names the object that area was marked for: another name is another object, checked like a first request. Once settled nothing may ask for the click again, and what cannot be drafted
  * is refused as for main's own names.
  */
 export function unsettledNamedObjectV1({ named, mark, graph, region, markedRegions }: Readonly<{
   named: NamedObjectRequestV1 | null; mark: Float32Array | null; graph: CreativeAssignmentGraphV1;
-  region: CreativeAssignmentRegionV1 | undefined; markedRegions: ReadonlySet<string> }>): NamedObjectRequestV1 | null {
+  region: CreativeAssignmentRegionV1 | undefined; markedRegions: MarkedObjectRegionsV1 }>): NamedObjectRequestV1 | null {
   if (!named || setsApart(mark)) return null;
-  const adjustsMarkedDraft = !named.recolor && region !== undefined && markedRegions.has(region.acceptanceId)
+  const adjustsMarkedDraft = !named.recolor && region !== undefined && markedRegions.get(region.acceptanceId) === named.noun
     && graph.operations.some(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId);
   return adjustsMarkedDraft ? null : named;
 }
