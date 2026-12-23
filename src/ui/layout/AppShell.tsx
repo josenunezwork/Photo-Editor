@@ -3,6 +3,7 @@ import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { useAfterFirstScreen } from './useAfterFirstScreen';
+import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { useAskStageFit } from './useAskStageFit';
 import { useLostFocusReturn } from './useLostFocusReturn';
 import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
@@ -1295,6 +1296,7 @@ export function AppShell() {
               <AutomationRoot />
             </Suspense>
           ) : null}
+          <ScheduledRunsSeat />
           <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
               aria-hidden={creativeStudioOpen || undefined}
