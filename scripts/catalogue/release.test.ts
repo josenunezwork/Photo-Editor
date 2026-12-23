@@ -882,12 +882,12 @@ describe('release.smaller', () => {
       expect(report.rows[2]?.smaller).toMatchObject({ width: 2000, height: 2000, fill: 0.534 });
       expect(report.rows[0]).not.toHaveProperty('smaller');
       expect(releaseSummaryText(report, '/r/report.json').split('\n')).toEqual([
-        'Release complete: 3 of 4 photos released (2 released smaller: source too small), 1 held.',
+        'Release complete: 3 of 4 photos released (2 released smaller), 1 held.',
         '  held 1: source-too-small', 'Report: /r/report.json (exit 2)']);
       const tree = combineReleaseTree([{ folder: '', report }, { folder: 'x', report }], []);
       expect(tree.releasedSmaller).toBe(4);
       expect(releaseTreeSummaryText(tree, '/r/t.json').split('\n')[0])
-        .toBe('Release complete: 6 of 8 photos released in 2 folder(s) (4 released smaller: source too small), 2 held.');
+        .toBe('Release complete: 6 of 8 photos released in 2 folder(s) (4 released smaller), 2 held.');
     });
     it('keeps the summary line as before when nothing was released smaller', () => {
       const report = combineReleaseReport([prepared('a.jpg', 'prepared')], [], undefined, [], undefined, frame);
