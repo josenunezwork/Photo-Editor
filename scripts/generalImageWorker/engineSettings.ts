@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { isGeneralImageEngineCarry, type GeneralImageEnginePinFix, type GeneralImageEnginePinSide } from '@/lib/automation/generalImage/engineProblem';
+import { isGeneralImageEngineCarry, type GeneralImageEnginePinSide, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_EFFORTS } from './agyCliProcess';
 import { AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT, resolveAgyCliRoutes } from './agyCliProvider';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
@@ -242,21 +242,23 @@ function modelSideFlags(args: readonly string[], without?: string): string[] {
 }
 
 /**
- * What was typed for this start and is not in the saved settings, apart from the model choices (acceptInstalledSides) and
- * the page's address (the command names its own). `carry` goes into the copied command: a time limit, reasoning efforts,
- * or no image service. `omits` is only named: an image service or limit is a spending permission the person did not save,
- * and paths stay on this computer.
+ * What was typed for this start and is not in the saved settings, except the page's address (a command names its own).
+ * `carry` goes into the copied command. A time limit, effort or `installed` version belongs to the planner and reviewer it
+ * was typed for, so it is repeated only when the saved settings start those; "no image service" always is. `omits` is only
+ * named: an image service or limit is a spending permission the person did not save, and paths stay on this computer.
  */
-function unsavedSettings(running: readonly string[], saved: EngineSettings): Pick<GeneralImageEnginePinFix, 'carry' | 'omits'> {
+function unsavedSettings(running: readonly string[], saved: EngineSettings): GeneralImageEngineRestart {
   const alone = mergeEngineSettings([], saved), carry: string[] = [], omits = new Set<'image' | 'other'>();
+  const models = (args: readonly string[]) => modelSideFlags(args).filter(entry => !entry.includes('-executable-profile ')).join('\n');
+  const sameModels = models(running) === models(alone);
   running.forEach((entry, at) => {
-    if (!entry.startsWith('--') || MODEL_SIDE_FLAG.test(entry) || entry === '--origin' || entry === '--port') return;
+    if (!entry.startsWith('--') || entry === '--origin' || entry === '--port') return;
     const name = entry.slice(2), value = flag(running, name);
     if (running.indexOf(entry) !== at || (alone.includes(entry) && flag(alone, name) === value)) return;
-    if (isGeneralImageEngineCarry(`${name}:${String(value)}`)) carry.push(`${name}:${String(value)}`);
+    if (isGeneralImageEngineCarry(`${name}:${String(value)}`) && (sameModels || name === 'image-provider')) carry.push(`${name}:${String(value)}`);
     else omits.add(/(?:^|-)image-/.test(name) ? 'image' : 'other');
   });
-  return { ...(carry.length ? { carry: carry.join(',') } : {}), ...(omits.size ? { omits: [...omits].sort().join(',') as GeneralImageEnginePinFix['omits'] } : {}) };
+  return { ...(carry.length ? { carry: carry.join(',') } : {}), ...(omits.size ? { omits: [...omits].sort().join(',') as GeneralImageEngineRestart['omits'] } : {}) };
 }
 
 /**
@@ -281,12 +283,11 @@ export function acceptInstalledSides(running: readonly string[], saved: EngineSe
   });
 }
 
-/** The worker flags that say what a copied start command surely fixes; none when it would not start the same engine. */
-export function acceptInstalledFlags(running: readonly string[], saved: EngineSettings): string[] {
-  const sides = acceptInstalledSides(running, saved);
-  if (sides.length === 0) return [];
-  const { carry, omits } = unsavedSettings(running, saved);
-  return ['--accept-installed', sides.join(','), ...(carry ? ['--accept-installed-carry', carry] : []), ...(omits ? ['--accept-installed-omits', omits] : [])];
+/** The worker flags that say what a copied start or restart command does: which refused version it surely clears, and what becomes of typed settings. */
+export function restartFlags(running: readonly string[], saved: EngineSettings): string[] {
+  const sides = acceptInstalledSides(running, saved), { carry, omits } = unsavedSettings(running, saved);
+  return [...(sides.length ? ['--accept-installed', sides.join(',')] : []),
+    '--restart-settings', [carry && `carry=${carry}`, omits && `omits=${omits}`].filter(Boolean).join(';') || 'none'];
 }
 
 export interface EngineCheck { readonly name: string; readonly ok: boolean; readonly detail: string; readonly fix?: string; readonly missingImageCredentials?: true }

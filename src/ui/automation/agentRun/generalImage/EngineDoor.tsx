@@ -19,6 +19,7 @@ import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
 import { plannerDisplayName } from './generalImageDisplayNames';
 import { engineEstimate } from './generalImageEstimate';
 import { ENGINE_CHECK_MIN_MS, ENGINE_DOOR_COPY as COPY } from './engineDoorCopy';
+import { engineRestartNote } from './engineProblemCopy';
 import { engineDoorView, type EngineDoorAction } from './engineDoorView';
 import { usesAppEngineSetup } from './generalImageSetupCopy';
 import { returnEngineDoorFocus } from './engineDoorFocus';
@@ -94,6 +95,8 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
     surface: desktop ? 'desktop' : 'browser',
     supervised: desktopEngine !== null,
     startCommand: ENGINE_CONNECTION_COPY.command,
+    restartCommand: ENGINE_CONNECTION_COPY.restartCommand(state.worker?.engineProblem?.carry),
+    restartNote: engineRestartNote(state.worker?.engineProblem),
     checkCommand: ENGINE_CONNECTION_COPY.doctorCommand,
     hostMismatch: phase === 'proof-required' || phase === 'origin-refused' ? engineHostMismatch() : null,
     providerSentence: phase === 'provider-limited' || phase === 'working' || phase === 'connected'

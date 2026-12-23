@@ -9,10 +9,12 @@ vi.mock('./agyCliProcess', async original => ({ ...await original<typeof import(
 vi.mock('./codexCliProcess', async original => ({ ...await original<typeof import('./codexCliProcess')>(), CODEX_CLI_DEFAULT_EXECUTABLE: `${usual.folder}/codex` }));
 import { DESKTOP_APP_ORIGIN } from '@/lib/platform/host/desktopBridgeContract';
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { formatGeneralImageEngineProblemHeader, parseGeneralImageEngineProblemHeader } from '@/lib/automation/generalImage/engineProblem';
 import { engineProblemFix } from '@/ui/automation/agentRun/generalImage/engineProblemFix';
-import { engineProblemSentence } from '@/ui/automation/agentRun/generalImage/engineProblemCopy';
-import { acceptInstalledFlags, acceptInstalledSides, defaultEngineImageService, mergeEngineSettings, resolveInstalledProfiles, type EngineSettings } from './engineSettings';
-import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './launcherBackend';
+import { engineDoorView } from '@/ui/automation/agentRun/generalImage/engineDoorView';
+import { engineProblemSentence, engineRestartNote } from '@/ui/automation/agentRun/generalImage/engineProblemCopy';
+import { restartFlags, acceptInstalledSides, defaultEngineImageService, mergeEngineSettings, resolveInstalledProfiles, type EngineSettings } from './engineSettings';
+import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImageLauncherRestart } from './launcherBackend';
 
 // Each row starts an engine the way engine.ts does, reads the refusal, takes the command the page would copy, and starts
 // again with exactly that command's flags. The tools are stand-ins that only answer --version.
@@ -29,12 +31,18 @@ const place = async (path: string) => { await writeFile(path, `#!/bin/sh\necho 1
 const OLD = `5:${'0'.repeat(64)}:0.9`;
 const commandFlags = (command: string) => (command.split(' -- ')[1] ?? '').split(' ').map(part => part.replace(/^'|'$/g, ''));
 
-async function start(typed: readonly string[], saved: EngineSettings) {
+async function start(typed: readonly string[], saved: EngineSettings, whileRunning?: () => Promise<void>) {
   const merged = mergeEngineSettings(typed, saved);
   const { args } = await resolveInstalledProfiles(defaultEngineImageService(merged, { hasGeminiKey: true, hasOpenAIKey: true }));
-  const configuration = generalImageLauncherBackendConfiguration([...args, ...acceptInstalledFlags(merged, saved)]);
+  const started = [...args, ...restartFlags(merged, saved)], configuration = generalImageLauncherBackendConfiguration(started);
   const backend = createGeneralImageLauncherBackend(configuration, { OPENAI_API_KEY: 'placeholder', GEMINI_API_KEY: 'placeholder' }, 'worker', (async () => { throw new Error('no network'); }) as typeof fetch);
-  try { return { status: await backend.status(new AbortController().signal), configuration }; } finally { await backend.close?.(); }
+  try {
+    await whileRunning?.();
+    const status = await backend.status(new AbortController().signal);
+    // As the page reads it: the service adds what a copied command does with typed settings.
+    const problem = status.engineProblem && parseGeneralImageEngineProblemHeader(formatGeneralImageEngineProblemHeader({ ...status.engineProblem, ...generalImageLauncherRestart(started) }));
+    return { status: { ...status, engineProblem: problem }, configuration };
+  } finally { await backend.close?.(); }
 }
 const copied = (problem: Awaited<ReturnType<typeof start>>['status']['engineProblem']) => {
   const [fix] = problem ? engineProblemFix(problem, { desktop: false, now: 0 }) : [];
@@ -80,7 +88,7 @@ describe('the start command copied for an engine set to one fixed version', () =
     // Typed once and never saved: the copied command would start another engine.
     const typed = ['--planner-provider', 'gemini', '--critic-provider', 'agy-cli', '--critic-executable', tool('agy')];
     const unsaved = await start(typed, {});
-    expect(unsaved.status.engineProblem).toEqual({ kind: 'cli-not-accepted', tool: 'agy-cli' });
+    expect(unsaved.status.engineProblem).toEqual({ kind: 'cli-not-accepted', tool: 'agy-cli', omits: 'other' });
     expect(copied(unsaved.status.engineProblem)).toBeNull();
   });
 
@@ -152,6 +160,50 @@ describe('the start command copied for an engine set to one fixed version', () =
     const plain = engineProblemSentence({ kind: 'cli-not-accepted', tool: 'agy-cli', pin: 'planner' }, { desktop: false });
     expect(engineProblemSentence(problem, { desktop: false }) === plain).toBe(omits === undefined);
     expect(engineProblemSentence(problem, { desktop: true })).toBe(plain);
+  });
+
+  // Money: turning images off for one start must survive the command either button copies.
+  it.each(['Copy Start Command', 'Copy Restart Command'])('%s keeps images off when they were turned off for this start, and never adds spending', async label => {
+    const path = tool('agy-updated'), restarts = label === 'Copy Restart Command';
+    await place(path);
+    const saved: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': path, ...(restarts ? { 'planner-executable-profile': 'installed' } : {}), 'image-provider': 'gemini', 'image-cost-micros': '1500000' };
+    const update = restarts ? () => writeFile(path, '#!/bin/sh\necho 2.0.0\n') : undefined;
+    for (const [typed, imageCost, omits] of [
+      [['--image-provider', 'none', '--planner-turn-timeout-sec', '60', '--critic-reasoning-effort', 'low'], null, undefined],
+      [['--image-provider', 'gemini', '--image-cost-micros', '1700000', '--planner-turn-timeout-sec', '60', '--critic-reasoning-effort', 'low'], 1_500_000, 'image'],
+    ] as const) {
+      if (restarts) await place(path);
+      const before = await start(typed, saved, update), problem = before.status.engineProblem!;
+      expect(problem.kind).toBe(restarts ? 'cli-updated' : 'cli-not-accepted');
+      expect(engineProblemFix(problem, { desktop: false, now: 0 })).toMatchObject([{ label }]);
+      const command = copied(problem)!, after = await start(commandFlags(command), saved);
+      expect(after.configuration.imageCost).toBe(imageCost);
+      expect(command).not.toMatch(/cost|gemini|openai/);
+      expect([after.configuration.reasoningEffort, after.configuration.plannerTurnTimeoutSec]).toEqual([{ critic: 'low' }, 60]);
+      expect(problem.omits).toBe(omits);
+      expect(engineProblemSentence(problem, { desktop: false }).includes('leaves out')).toBe(omits !== undefined);
+    }
+  });
+
+  it('the engine door’s Copy Restart Command keeps images off too, and says so when it cannot know', () => {
+    const door = (problem?: Parameters<typeof engineRestartNote>[0]) => {
+      const { action, sentence } = engineDoorView({ state: 'provider-limited', surface: 'browser', startCommand: '', checkCommand: '', restartCommand: ENGINE_CONNECTION_COPY.restartCommand(problem?.carry), restartNote: engineRestartNote(problem) });
+      return { command: action.kind === 'copy-command' ? action.command.copy : null, sentence };
+    };
+    expect(door({ kind: 'usage-limit', carry: 'image-provider:none' }).command).toContain(' --image-provider none');
+    expect(door({ kind: 'usage-limit', omits: 'image' }).sentence).toContain('leaves out');
+    expect(door().sentence).toContain('turning images off');
+  });
+
+  it('a restart repeats a typed "installed" version, but no effort or time limit meant for a planner it does not start', async () => {
+    const restart = (typed: string[], saved: EngineSettings) => generalImageLauncherRestart(restartFlags(mergeEngineSettings(typed, saved), saved));
+    const agy = { 'planner-provider': 'agy-cli', 'planner-executable': tool('agy') } as const;
+    expect(restart([], agy)).toEqual({});
+    expect(restart(['--planner-executable-profile', 'installed'], agy)).toEqual({ carry: 'planner-executable-profile:installed' });
+    expect(restart(['--planner-provider', 'agy-cli', '--planner-executable', tool('agy'), '--planner-executable-profile', 'installed', '--routine-reasoning-effort', 'max', '--planner-turn-timeout-sec', '60', '--image-provider', 'none'], { 'planner-provider': 'gemini' }))
+      .toEqual({ carry: 'image-provider:none', omits: 'other' });
+    // The raw worker reads no settings file, so what was typed is unknown; images that are off stay off.
+    expect(generalImageLauncherRestart(['--planner-provider', 'agy-cli'])).toEqual({ carry: 'image-provider:none', omits: 'other' });
   });
 
   it('gives the desktop app, at its own address, no command and no error', () => {

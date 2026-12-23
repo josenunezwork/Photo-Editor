@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { currentGeneralImageProviderState, generalImageProviderStateKindForCause, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
-import { generalImageMissingCommandProblem, type GeneralImageEnginePinFix, type GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
+import { generalImageMissingCommandProblem, type GeneralImageEnginePinSide, type GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
 import { GEMINI_4_CARBON_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -138,7 +138,7 @@ export interface AgyCliGeneralImageProviderOptions {
   /** The profile was read from the installed build at this start, so a restart accepts an updated one; false for a fixed pin. */
   readonly profileFollowsInstall?: boolean;
   /** Set when accepting the installed build for this side in the saved settings surely clears a refusal (see acceptInstalledSides). */
-  readonly pinFix?: GeneralImageEnginePinFix;
+  readonly pinSide?: GeneralImageEnginePinSide;
   readonly onDiagnostic?: (value: AgyCliTurnDiagnostic) => unknown;
   readonly onProcessStart?: (pid: number) => unknown;
   readonly beforeDispatch?: () => void;
@@ -365,7 +365,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       // A fixed pin refuses this build after a restart too, so only a pin read at start may say that restarting helps.
       ? options.profileFollowsInstall
         ? { kind: 'cli-updated', tool: AGY_CLI_PLANNER_PROVIDER }
-        : { kind: 'cli-not-accepted', tool: AGY_CLI_PLANNER_PROVIDER, ...options.pinFix }
+        : { kind: 'cli-not-accepted', tool: AGY_CLI_PLANNER_PROVIDER, ...(options.pinSide ? { pin: options.pinSide } : {}) }
       : generalImageMissingCommandProblem(error, AGY_CLI_PLANNER_PROVIDER);
   const warmupAbort = new AbortController();
   let warming = null as Promise<void> | null;

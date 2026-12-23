@@ -16,9 +16,9 @@ import { dirname } from 'node:path';
 import { AGY_CLI_DEFAULT_EXECUTABLE } from './agyCliProcess';
 import { CODEX_CLI_DEFAULT_EXECUTABLE } from './codexCliProcess';
 import {
-  ENGINE_SETTINGS_FLAGS, acceptInstalledFlags, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, resolveInstalledProfiles,
+  ENGINE_SETTINGS_FLAGS, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, resolveInstalledProfiles,
   installedPythonTools, mergeEngineSettings, readEngineSettings, writeEngineSettings,
-  prepareEngineLaunch,
+  prepareEngineLaunch, restartFlags,
 } from './engineSettings';
 
 const given = process.argv.slice(2);
@@ -72,8 +72,8 @@ if (!checks.every(check => check.ok)) { process.stderr.write('The engine was not
 const installed = await resolveInstalledProfiles(args);
 args = installed.args;
 for (const note of installed.notes) process.stdout.write(note + '\n');
-// A copied command reads the usual settings file, so it is offered only when this engine did too.
-if (!process.env.GIMPSHOP_ENGINE_SETTINGS) args = [...args, ...acceptInstalledFlags(merged, saved)];
+// A copied command reads the usual settings file, so this start is compared with that one, whichever it read itself.
+args = [...args, ...restartFlags(merged, process.env.GIMPSHOP_ENGINE_SETTINGS ? await readEngineSettings(engineSettingsPath({})).catch(() => ({})) : saved)];
 const tools = await installedPythonTools(args, { ...doctorPorts, temporaryDirectory: tmpdir() });
 if (tools) {
   args = tools.args;

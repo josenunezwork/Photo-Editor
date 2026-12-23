@@ -1,4 +1,4 @@
-import { isGeneralImageEnginePinFix, type GeneralImageEnginePinFix, type GeneralImageEnginePinSide } from '@/lib/automation/generalImage/engineProblem';
+import { isGeneralImageEngineRestart, type GeneralImageEnginePinSide, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import type { GeneralImageRoutingConfiguration } from './providerRouting';
 import { isAbsolute } from 'node:path';
 import { createGeneralImageProviderBackend } from './provider';
@@ -55,7 +55,7 @@ export interface GeneralImageLauncherBackendConfiguration {
   /** CLI critics only: approved executable profile `<bytes>:<sha256>[:<version line>]` for the critic CLI. */
   readonly criticExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string; followsInstall?: true }>;
   /** Sides whose fixed pin the saved settings can drop on their own (see acceptInstalledSides); set by the engine launcher. */
-  readonly acceptInstalled?: readonly GeneralImageEnginePinFix[];
+  readonly acceptInstalled?: readonly GeneralImageEnginePinSide[];
   /** CLI planners/critics only: upper bound in seconds for a single planner/critic turn (default 300, range 10..900). */
   readonly plannerTurnTimeoutSec?: number;
   /** Planner/critic service tier (default: 'fast'). */
@@ -98,6 +98,20 @@ function allowedReasoningEffortsFor(provider: GeneralImagePlannerProvider): read
 
 /** Put before a profile the launcher read from the installed build at this start, as opposed to one fixed in the settings. */
 export const FOLLOWS_INSTALL_PREFIX = 'installed:';
+
+/**
+ * What a copied start or restart command does with settings typed for this start; the service sends it with every
+ * problem. `--restart-settings` is `none` or `carry=<…>;omits=<…>`, from the engine launcher (restartFlags). The raw worker reads no settings file, so what a start with
+ * the saved ones would change is unknown; images that are off here are still kept off.
+ */
+export function generalImageLauncherRestart(args: readonly string[]): GeneralImageEngineRestart {
+  const at = args.indexOf('--restart-settings'), raw = at < 0 ? null : args[at + 1] ?? '';
+  if (raw === null) return { ...(args.includes('--image-cost-micros') ? {} : { carry: 'image-provider:none' }), omits: 'other' };
+  const match = /^(?:none|(?=.)(?:carry=([^;=]+))?;?(?:omits=([^;=]+))?)$/.exec(raw);
+  const value = match ? { ...(match[1] ? { carry: match[1] } : {}), ...(match[2] ? { omits: match[2] } : {}) } : null;
+  if (!value || !isGeneralImageEngineRestart(value)) throw new Error('Invalid --restart-settings value.');
+  return value;
+}
 
 function parseExecutableProfile(
   rawProfile: string | null,
@@ -143,9 +157,8 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   if (effectiveCriticProvider === 'claude-cli' && effectiveCriticProvider !== plannerProvider && criticExecutable === null) throw new Error('--critic-provider claude-cli needs --critic-executable.');
   const criticExecutableProfile = parseExecutableProfile(stringArgument('--critic-executable-profile'), effectiveCriticProvider, '--critic-executable-profile');
   const rawAcceptInstalled = stringArgument('--accept-installed');
-  const acceptCarry = stringArgument('--accept-installed-carry'), acceptOmits = stringArgument('--accept-installed-omits');
-  const acceptInstalled = rawAcceptInstalled?.split(',').map(pin => ({ pin, ...(acceptCarry === null ? {} : { carry: acceptCarry }), ...(acceptOmits === null ? {} : { omits: acceptOmits }) }));
-  if (acceptInstalled && !acceptInstalled.every(isGeneralImageEnginePinFix)) throw new Error('--accept-installed takes planner, critic or both.');
+  const acceptInstalled = rawAcceptInstalled === null ? undefined : rawAcceptInstalled.split(',') as GeneralImageEnginePinSide[];
+  if (acceptInstalled && !acceptInstalled.every(side => side === 'planner' || side === 'critic')) throw new Error('--accept-installed takes planner, critic or both.');
   const plannerModel = stringArgument('--planner-model');
   const routineModel = stringArgument('--routine-model');
   if (plannerModel !== null && routineModel !== null && plannerModel !== routineModel) throw new Error('Cannot set both --planner-model and --routine-model to different values.');
@@ -202,7 +215,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
     ...(criticModel === undefined ? {} : { criticModel }),
     ...(criticExecutable === null ? {} : { criticExecutable }),
     ...(criticExecutableProfile === null ? {} : { criticExecutableProfile }),
-    ...(acceptInstalled ? { acceptInstalled: acceptInstalled as GeneralImageEnginePinFix[] } : {}),
+    ...(acceptInstalled ? { acceptInstalled } : {}),
     ...(plannerTurnTimeoutSec === null ? {} : { plannerTurnTimeoutSec }),
     ...(modelServiceTier === null ? {} : { modelServiceTier }),
     imageProvider,
@@ -263,7 +276,7 @@ function createSingleModelBackend(options: Readonly<{
   readonly reasoningEffort?: GeneralImageRoutingConfiguration['reasoningEffort'];
   readonly executable?: string;
   readonly executableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string; followsInstall?: true }>;
-  readonly pinFix?: GeneralImageEnginePinFix;
+  readonly pinSide?: GeneralImageEnginePinSide;
   readonly modelServiceTier?: GeneralImageModelServiceTier;
   readonly turnTimeoutMs?: number;
   readonly maxRepairCallsPerTask: number;
@@ -310,7 +323,7 @@ function createSingleModelBackend(options: Readonly<{
       ...cli,
       ...(options.onAgyDiagnostic ? { onDiagnostic: options.onAgyDiagnostic } : {}),
       ...(approved?.followsInstall ? { profileFollowsInstall: true } : {}),
-      ...(options.pinFix ? { pinFix: options.pinFix } : {}),
+      ...(options.pinSide ? { pinSide: options.pinSide } : {}),
       ...(options.executable ? { executablePath: options.executable } : {}),
       ...(approved ? { executableProfile: { version: 'approved at launch', versionLine: approved.versionLine ?? '', bytes: approved.bytes, sha256: approved.sha256 } } : {}),
     });
@@ -344,7 +357,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   const turnTimeoutMs = configuration.plannerTurnTimeoutSec === undefined ? undefined : configuration.plannerTurnTimeoutSec * 1000;
   const effectiveCriticProvider = configuration.criticProvider ?? configuration.plannerProvider;
   const isHybrid = effectiveCriticProvider !== configuration.plannerProvider;
-  const pinFix = (side: GeneralImageEnginePinSide) => ({ pinFix: configuration.acceptInstalled?.find(fix => fix.pin === side) });
+  const pinSide = (side: GeneralImageEnginePinSide) => configuration.acceptInstalled?.includes(side) ? { pinSide: side } : {};
   let modelBackend: GeneralImageWorkerBackend;
   const agyCriticProviderCap = configuration.criticProvider === 'agy-cli';
   if (!isHybrid) {
@@ -362,7 +375,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       operationPlanEffort: configuration.operationPlanEffort,
       executable: configuration.plannerExecutable,
       executableProfile: configuration.plannerExecutableProfile,
-      ...pinFix('planner'),
+      ...pinSide('planner'),
       modelServiceTier: configuration.modelServiceTier,
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
@@ -394,7 +407,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       operationPlanEffort: configuration.operationPlanEffort,
       executable: configuration.plannerExecutable,
       executableProfile: configuration.plannerExecutableProfile,
-      ...pinFix('planner'),
+      ...pinSide('planner'),
       modelServiceTier: configuration.modelServiceTier,
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
@@ -411,7 +424,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       reasoningEffort: criticEfforts && Object.keys(criticEfforts).length > 0 ? criticEfforts : undefined,
       executable: configuration.criticExecutable,
       executableProfile: configuration.criticExecutableProfile,
-      ...pinFix('critic'),
+      ...pinSide('critic'),
       modelServiceTier: configuration.modelServiceTier,
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,

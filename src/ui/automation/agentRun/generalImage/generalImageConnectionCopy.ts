@@ -17,6 +17,10 @@ export function engineSetupCommand(folder: string | null, script: 'engine' | 'en
   return `cd '${quotedFolder}' && npm run ${script}${passed ? ` -- ${passed}` : ''}`;
 }
 
+/** The one builder of a copied start or restart command. */
+const startAgain = (carry = '', first = ''): string => engineSetupCommand(repositoryFolder, 'engine', undefined,
+  [first, ...carry.split(',')].filter(Boolean).map(entry => `--${entry.replace(':', ' ')}`).join(' '));
+
 const connected = 'The image engine is ready.';
 
 export interface EngineHostMismatch { readonly sentence: string; readonly linkText: string; readonly href: string }
@@ -65,8 +69,10 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   repositoryLocation: repositoryFolder === null ? 'Replace /path/to/gimpshop-web with your repository folder’s location.' : null,
   // The worker origin may live in a cyclic chunk; read it when setup is shown, after modules initialize.
   get command() { return engineSetupCommand(repositoryFolder, 'engine'); },
-  /** Starts the engine accepting the installed build on the side that refused it, in place of a fixed version in its settings, with the typed settings it can repeat. */
-  acceptInstalledCommand: (side: GeneralImageEnginePinSide, carry = '') => engineSetupCommand(repositoryFolder, 'engine', undefined, [`${side}-executable-profile:installed`, ...carry.split(',').filter(Boolean)].map(entry => `--${entry.replace(':', ' ')}`).join(' ')),
+  /** Starts the engine again with the saved settings, and the typed ones it can repeat (engineProblem.ts, `carry`). */
+  restartCommand: startAgain,
+  /** The same, accepting the installed build on the side that refused it in place of a fixed version in its settings. */
+  acceptInstalledCommand: (side: GeneralImageEnginePinSide, carry?: string) => startAgain(carry, `${side}-executable-profile:installed`),
   copyStart: 'Copy Start Command',
   troubleshooting: 'Image generation and troubleshooting',
   doctor: 'For connection or model setup problems:',

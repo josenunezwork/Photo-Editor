@@ -130,7 +130,7 @@ describe('whether Send is offered', () => {
   });
 });
 
-describe('what the copied start command carries', () => {
+describe('what a copied start or restart command carries', () => {
   const full = { kind: 'cli-not-accepted', tool: 'agy-cli', pin: 'planner', carry: 'planner-turn-timeout-sec:900,routine-reasoning-effort:medium,repair-reasoning-effort:medium,critic-reasoning-effort:medium,expert-critic-reasoning-effort:medium,image-provider:none', omits: 'image,other', checked: true } as const;
   it('round-trips with the side that refused', () => {
     expect(parseGeneralImageEngineProblemHeader(formatGeneralImageEngineProblemHeader(full))).toEqual(full);
@@ -143,8 +143,8 @@ describe('what the copied start command carries', () => {
       expect(parseGeneralImageEngineProblemHeader(`cli-not-accepted;pin=planner;carry=${carry}`), carry).toBeUndefined();
       expect(() => formatGeneralImageEngineProblemHeader({ kind: 'cli-not-accepted', pin: 'planner', carry }), carry).toThrow();
     }
-    expect(parseGeneralImageEngineProblemHeader('cli-not-accepted;carry=image-provider:none')).toBeUndefined();
-    expect(parseGeneralImageEngineProblemHeader('cli-updated;omits=image')).toBeUndefined();
+    expect(parseGeneralImageEngineProblemHeader('cli-updated;omits=limit')).toBeUndefined();
+    expect(parseGeneralImageEngineProblemHeader('cli-updated;carry=image-provider:none;omits=image')).toEqual({ kind: 'cli-updated', carry: 'image-provider:none', omits: 'image' });
   });
 });
 
