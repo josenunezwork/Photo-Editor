@@ -26,6 +26,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/segmentation/sam31Protocol.ts',
   'src/lib/automation/generalImage/methodLocalPixels.ts',
   'src/lib/automation/generalImage/methodLocalFraming.ts',
+  'src/lib/automation/generalImage/methodSmallPhoto.ts',
   'src/lib/automation/generalImage/methodLocalOperations.ts',
   'src/lib/automation/generalImage/methodRecipeProtocol.ts',
   'src/lib/automation/generalImage/methodRecipeSchema.ts',

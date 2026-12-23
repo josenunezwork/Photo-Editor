@@ -20,7 +20,8 @@ import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_TOOL_ON_CLASS } from './askConversationStyle';
 import { preloadAskMarkMenu, useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
 import { toggleAskAreaLiveHoverOutlines, toggleAskAreaToolMode } from './area/askAreaState';
-import { ASK_REFERENCE_ATTACHMENT_COPY, chooseAskReferenceUse, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceUnused, useAskReferenceUse, useStagedAskReference, type AskReferenceRoute } from './askReferenceAttachmentState';
+import { ASK_REFERENCE_ATTACHMENT_COPY, chooseAskReferenceUse, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceMissing, useAskReferenceUnused, useAskReferenceUse, useStagedAskReference, type AskReferenceRoute } from './askReferenceAttachmentState';
+import { ASK_REFERENCE_DROP_COPY } from './askReferenceDropCopy';
 import { ASK_REFERENCE_ATTACHMENT_MAX_BYTES } from './askReferenceAttachmentState';
 import { dragCarriesImage, droppedImageFile } from './AskReferenceDrop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
@@ -181,6 +182,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const attachedUnused = useAskReferenceUnused(attachDocumentId);
   const attachedUse = useAskReferenceUse(attachDocumentId);
   const attachedPreview = useObjectUrl(attached?.file ?? null);
+  const imageMissing = useAskReferenceMissing(attachDocumentId, text);
   // A file that could not be read as an image is named in one line instead of being dropped without a word.
   const [unreadable, setUnreadable] = useState<string | null>(null);
   const [dropReady, setDropReady] = useState(false);
@@ -513,7 +515,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       previewUrl={readPending ? null : attachedPreview} width={readPending ? 0 : attached!.width} height={readPending ? 0 : attached!.height}
       unused={!readPending && attachedUnused} disabled={compositionActive} onRemove={() => { if (!composing.current) removeAttachment(); }}
       route={sendRoute} use={attachedUse} onUse={readPending ? undefined : use => { chooseAskReferenceUse(attachDocumentId, use, text, onChange, fieldRef.current); }} /></Suspense> : null}
-    {unreadable !== null ? <Suspense fallback={null}><AskReferenceRefusal line={unreadable} /></Suspense> : null}
+    {unreadable !== null || imageMissing && !readPending ? <Suspense fallback={null}><AskReferenceRefusal line={unreadable ?? (attached ? ASK_REFERENCE_DROP_COPY.taken : ASK_REFERENCE_DROP_COPY.missing)} /></Suspense> : null}
     <div className="relative min-w-0" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
       className={`peer block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent pb-1 pl-3 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted ${recalledAt !== null && text.length > 0 ? 'pr-14' : 'pr-3'}`}

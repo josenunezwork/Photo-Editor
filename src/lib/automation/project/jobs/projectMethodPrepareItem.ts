@@ -9,8 +9,10 @@ import { methodJobJson } from './projectMethodPlan';
 import { measureProjectMethodTiming } from './projectMethodTiming';
 
 export type ProjectMethodSkip = { readonly kind: 'skip'; readonly reason: string; readonly failureJson?: string };
+/** `picture` is what the Look drew before it held the photo, when it got that far. */
+export type HeldProjectMethodItem = ProjectMethodSkip & { readonly picture?: LocalMethodReviewDraft['candidate']['preview'] };
 export type ProjectMethodMarkError = { readonly kind: 'mark-error'; readonly error: string };
-export type PreparedProjectMethodItem = ProjectMethodSkip | ProjectMethodMarkError
+export type PreparedProjectMethodItem = HeldProjectMethodItem | ProjectMethodMarkError
   | { readonly kind: 'passed'; readonly result: Extract<LocalMethodResult, { status: 'checks-passed' }> | LocalMethodReviewDraft };
 
 export function formatMarkCheckError(error: unknown): string {
@@ -103,7 +105,7 @@ export async function prepareProjectMethodItem(input: {
       holdReason: receipt.failures[0] ?? receipt.failedCapability?.code ?? reason,
     });
   }
-  return { kind: 'skip', reason, failureJson: methodJobJson(result.receipt) };
+  return { kind: 'skip', reason, failureJson: methodJobJson(result.receipt), ...(result.draft ? { picture: result.draft.preview } : {}) };
 }
 
 /** `prepareProjectMethodItem`, and with `captureContext` the context it reported for the photo (null if none). */
