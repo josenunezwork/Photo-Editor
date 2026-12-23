@@ -29,7 +29,7 @@ interface Row { readonly photo: Photo; readonly route: typeof ROUTES[number]; re
 interface ReportRow {
   readonly source: string; readonly sourceSha256: string; readonly status: string; readonly verdict?: string; readonly reason?: string;
   readonly outputs?: readonly Picture[]; readonly draft?: { readonly outputs?: readonly Picture[] };
-  readonly methodReasons?: readonly string[] | null; readonly prepareReasons?: readonly string[] | null; readonly failures?: readonly string[];
+  readonly reasons?: readonly string[]; readonly personCheck?: unknown; readonly methodReasons?: readonly string[] | null; readonly prepareReasons?: readonly string[] | null; readonly failures?: readonly string[];
   readonly smaller?: { readonly review?: boolean }; readonly overEnlarged?: unknown;
 }
 
@@ -96,6 +96,12 @@ function runDevice(bank: string, run: string, set: PhotoSet, checkout: string): 
   }
 }
 
+/** The check that stopped a held photo last, without its measurements. The person check runs after both stages and is named only in `reasons`. */
+export function holdReason(row: Omit<ReportRow, 'source' | 'sourceSha256' | 'status'>): string {
+  const last = (row.personCheck ? row.reasons?.[0] : undefined) ?? row.methodReasons?.[0] ?? row.prepareReasons?.at(-1) ?? row.reason ?? row.failures?.[0] ?? 'unnamed';
+  return last.split(/[(;:]/u)[0]!.trim();
+}
+
 function readRun(run: string, set: PhotoSet): Row[] {
   return ROUTES.flatMap(route => Object.keys(set.looks).flatMap(folder => {
     const root = join(run, `${route}-${folder}`), report = readJson<{ rows: ReportRow[] }>(join(root, route === 'release' ? 'report.json' : 'receipt.json'));
@@ -105,10 +111,7 @@ function readRun(run: string, set: PhotoSet): Row[] {
       // Released with a note to check its size is not Ready: the person still has to look.
       const forReview = Boolean(row.smaller?.review || row.overEnlarged), ready = !forReview && ['released', 'pass'].includes(row.verdict ?? row.status.replace('written', 'pass'));
       const output = (row.outputs?.length ? row.outputs : row.draft?.outputs ?? []).find(file => /\.(?:png|jpe?g|webp)$/iu.test(file.path));
-      // The check that stopped the photo last, without its measurements.
-      const last = forReview ? 'review-for-size' : row.methodReasons?.[0] ?? row.prepareReasons?.at(-1) ?? row.reason ?? row.failures?.[0] ?? 'unnamed';
-      const reason = last.split(/[(;:]/u)[0]!.trim();
-      return { photo, route, ready, reason: ready ? '' : reason, ...(output ? { picture: { path: join(root, output.path), sha256: output.sha256 } } : {}) };
+      return { photo, route, ready, reason: ready ? '' : forReview ? 'review-for-size' : holdReason(row), ...(output ? { picture: { path: join(root, output.path), sha256: output.sha256 } } : {}) };
     });
   }));
 }

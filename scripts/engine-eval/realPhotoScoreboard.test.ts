@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pairedInterval, refuseHeldOut, shareInterval } from './realPhotoScoreboard';
+import { holdReason, pairedInterval, refuseHeldOut, shareInterval } from './realPhotoScoreboard';
 
 const photos = (count: number, value: (i: number) => number, cluster: (i: number) => string = String) =>
   Array.from({ length: count }, (_, i) => ({ cluster: cluster(i), value: value(i) }));
@@ -42,5 +42,11 @@ describe('real photo scoreboard intervals', () => {
   it('refuses every spelling of a held-out path', () => {
     for (const path of ['/a/heldout/b.jpg', '/a/held-out', '/a/hold_out/x', '/a/Holdout-fixtures/x', 'full-HELD out']) expect(() => refuseHeldOut(path)).toThrow('held-out');
     expect(refuseHeldOut('/a/held/out.jpg')).toBe('/a/held/out.jpg');
+  });
+
+  it('names the person check for a photo that only it held, not what Prepare said before Method made the picture', () => {
+    const held = { reasons: ['room-scene:lifestyle-source'], prepareReasons: ['overlay-text'], methodReasons: [] };
+    expect(holdReason({ ...held, personCheck: { verdict: 'person' } })).toBe('room-scene');
+    expect(holdReason({ prepareReasons: ['overlay-text'], methodReasons: ['margin-text: 0.4'] })).toBe('margin-text');
   });
 });
