@@ -18,6 +18,9 @@ import { hardwareToneReceipt, isAnchorEvidence, measureHardwareTone, NO_HARDWARE
 import type { HeroSpecReport } from './heroSpec';
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { canonical, decodedToneCaptureIdentity, isDecodedToneCaptureIdentity } from './identity';
+import { consistencyAnswer, consistencyReasons, fixAnswer, fixReasons } from '../run/answers';
+import { photoDigests, withRunRecord } from '../run/record';
+import { replaceOutput } from '../run/replaced';
 import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, type BatchJournal, type BatchRow } from './batchJournal';
 import { withContinuedBatch, type BatchContinueOptions, type BatchRun } from './batchContinue';
 import { directory } from './storage';
@@ -195,7 +198,8 @@ async function journalWork(journal: BatchJournal<WorkResult>, run: BatchRun, wor
     });
     const outputs = [];
     for (const { path, bytes } of files) {
-      await batchWrite(work.out, path, bytes);
+      // The previews are part of the report; only a picture is the person's to keep.
+      await (path.startsWith('images/') ? replaceOutput(work.out, path, bytes, key) : batchWrite(work.out, path, bytes));
       outputs.push({ path, sha256: hash(bytes) });
     }
     return { result, outputs, status: !work.target || result.status === 'corrected-fully' ? 'completed' : 'abstained', reason: result.withheld.join('; ') || null };
@@ -408,7 +412,10 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
     '--comparable-views contents': comparableViewsPath ? hash(await batchRead(comparableViewsPath)) : null,
   };
   return withContinuedBatch<WorkResult, { images: number; sets: number; flags: number; errors: number; unverifiedViews: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number } }>(
-    out, { stage: 'consistency-measure-v1', input }, settings, { ...continuing, resume }, async (journal, run) => {
+    out, { stage: 'consistency-measure-v1', input }, settings, { ...continuing, resume }, async (journal, run) => withRunRecord(out, {
+      tool: 'catalogue:consistency', version: CONSISTENCY_PHOTO_RULES, kind: 'check', settings, details: ['report.json', 'triage.html'],
+      photos: await photoDigests(files.map(({ path }) => ({ key: path, path: join(input, path) }))),
+    }, async recorder => {
     const losses = new WorkerLosses();
     const workers = Array.from({ length: Math.min(concurrency, files.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency', undefined, undefined, losses));
     try {
@@ -498,6 +505,11 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       run.judge(triage);
       await writeBatchTriage(out, 'Catalogue Consistency', triage, localTriage);
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
+      for (const [index, row] of report.rows.entries()) {
+        const { status, reasons } = triage[index]!;
+        await recorder.photo({ key: row.path, sha256: row.sha256 || null, outputs: [], ms: receipts[index]!.row.durationMs,
+          answer: consistencyAnswer(status, consistencyReasons(row.error, approvalReason(row.comparableViewApproval), row.flags), reasons) });
+      }
       return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0),
         errors: rows.filter(row => row.error !== null).length,
         unverifiedViews: rows.filter(row => row.error === null && hasUnverifiedView(row)).length,
@@ -505,7 +517,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
     } finally {
       await Promise.all(workers.map(worker => worker.close()));
     }
-  });
+  }));
 }
 function parseReport(value: unknown): Report {
   if (!isRecord(value) || value.schema !== SCHEMA || typeof value.input !== 'string' || !isRecord(value.policy) || !Array.isArray(value.rows) || !isRecord(value.sets)) throw new Error('Invalid consistency report');
@@ -675,7 +687,10 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
     'the report\'s hero look contents': report.spec ? batchDigest(report.spec) : null,
   };
   return withContinuedBatch<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; toneKept: number; needsReview: number; needsCleanSource: number; unverifiedFolders: number; verdicts: Record<PhotoVerdict, number>; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
-    out, { stage: 'consistency-fix-v1', input }, settings, { ...continuing, resume }, async (journal, run) => {
+    out, { stage: 'consistency-fix-v1', input }, settings, { ...continuing, resume }, async (journal, run) => withRunRecord(out, {
+      tool: 'catalogue:fix', version: [CONSISTENCY_PHOTO_RULES, DAMAGE_CHECK_REVISION].join(' '), kind: 'make', settings, details: ['manifest.json', 'triage.html'],
+      photos: report.rows.map(row => ({ key: row.path, sha256: row.sha256 || null })),
+    }, async recorder => {
     const markLearning = await learnConsistencyMarks(report.rows.filter(row => !stale.has(row.path)), input);
     const losses = new WorkerLosses();
     const workers = Array.from({ length: Math.min(concurrency, report.rows.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency', undefined, undefined, losses));
@@ -769,6 +784,13 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
       await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, answers, failures));
       await writeBatchTriage(out, 'Catalogue Corrections', triage, localTriage);
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
+      for (const [index, row] of report.rows.entries()) {
+        const result = results.get(row.path), { verdict, reason } = answers[index]!;
+        await recorder.photo({ key: row.path, sha256: row.sha256 || null, ms: receipts[index]?.receipt.durationMs,
+          outputs: result?.output ? [{ path: result.output, sha256: result.outputSha256! }] : [],
+          answer: fixAnswer(verdict, fixReasons({ failure: failures.get(row.path), damage: result?.damage, withheld: result?.withheld, view: approvalReason(row.comparableViewApproval),
+            conflicts: row.anchorAdjustment?.conflictFlags, flags: outputFindings.get(row.path) ?? row.flags }), reason) });
+      }
       const corrections = [...results.values()];
       const fixed = corrections.filter(result => result.output !== null).length;
       const skipped = rows.length - fixed;
@@ -783,5 +805,5 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
     } finally {
       await Promise.all(workers.map(worker => worker.close()));
     }
-  });
+  }));
 }

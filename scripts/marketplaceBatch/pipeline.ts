@@ -33,6 +33,9 @@ import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild'
 import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
 import { chooseMasks, suppliedCutout, type MaskChoice } from './suppliedMask';
 import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, type BatchJournal } from '../catalogue/batchJournal';
+import { marketplaceAnswer } from '../run/answers';
+import { photoDigests, withRunRecord, type RunRecorder } from '../run/record';
+import { replaceOutput } from '../run/replaced';
 import { withContinuedBatch, type BatchRun, type BatchSettings } from '../catalogue/batchContinue';
 import { findPhotoDamage, type PhotoDamage, type PhotoVerdict } from '../catalogue/photoDamage';
 import { directory, environmentError, message } from '../catalogue/storage';
@@ -280,13 +283,18 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
     await directory(outDir);
     return runBatch(args, deps, outDir, plan);
   }
-  return withContinuedBatch<CachedWork, BatchResult>(outDir, { stage: 'marketplace-v1', input }, await batchSettings(args),
+  const settings = await batchSettings(args);
+  return withContinuedBatch<CachedWork, BatchResult>(outDir, { stage: 'marketplace-v1', input }, settings,
     { resume: args.resume, fresh: args.fresh, log: deps.log ?? (() => undefined) },
-    (journal, run) => runBatch(args, deps, outDir, plan, { journal, run }));
+    async (journal, run) => withRunRecord(outDir, {
+      tool: 'marketplace:batch', version: [MARKETPLACE_BATCH_CLI_REVISION, HOLD_CHECK_REVISION, PLAIN_CUT_REVISION].join(' '), kind: 'make', settings,
+      photos: await photoDigests((await listInputs(args.inDir, args.limit, args.includeWebp ?? false)).files.map(key => ({ key, path: join(args.inDir, key) }))),
+      details: ['report.json', 'report.csv', 'exceptions.jsonl'],
+    }, recorder => runBatch(args, deps, outDir, plan, { journal, run, recorder })));
 }
 
 async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string, { preset, profiles, promptMap }: BatchPlan,
-  recorded?: { readonly journal: BatchJournal<CachedWork>; readonly run: BatchRun }): Promise<BatchResult> {
+  recorded?: { readonly journal: BatchJournal<CachedWork>; readonly run: BatchRun; readonly recorder: RunRecorder }): Promise<BatchResult> {
   const log = deps.log ?? (() => undefined);
   const journal = recorded?.journal;
   const layoutMode: LayoutMode = 'centre';
@@ -350,7 +358,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
       const isolated = workers[workerIndex];
       const publish = async (path: string, bytes: Uint8Array) => {
         if (path.startsWith(join('held', sep))) { await directory(join(outDir, 'held')); await directory(dirname(join(outDir, path))); }
-        await batchWrite(outDir, path, bytes);
+        await (recorded ? replaceOutput(outDir, path, bytes, file) : batchWrite(outDir, path, bytes));
       };
       const run = async () => {
         if (!isolated) return processImage({ ...work, deps, getChild, samPorts, samLock, getBrowserDecoder, publish });
@@ -384,7 +392,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
           const artifacts = [imageWork.image.segmentation?.mattePath, imageWork.image.segmentation?.foregroundPath, ...imageWork.image.outputs.map(output => output.path)];
           const outputs = [{ path: cellPath, sha256: sha256Hex(encoded) }];
           for (const artifact of artifacts) if (artifact) outputs.push(await batchArtifact(outDir, artifact));
-          outputs.push(...await withdrawPictures(outDir, earlier, outputs.map(output => output.path), Boolean(imageWork.hold || imageWork.image.error)));
+          outputs.push(...await withdrawPictures(outDir, file, earlier, outputs.map(output => output.path), Boolean(imageWork.hold || imageWork.image.error)));
           const reason = imageWork.image.error ?? imageWork.image.segmentation?.reason ?? null;
           return { result: { cellPath }, outputs, status: imageWork.image.error ? 'failed' : reason ? 'abstained' : 'completed', reason };
         }, !recorded.run.fresh);
@@ -458,6 +466,14 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
     });
     recorded.run.judge(judged);
     await writeBatchTriage(outDir, 'Marketplace Batch', [...judged, ...omitted]);
+    const kept = new Map([...recorded.journal.rows()].map(row => [row.key, row]));
+    for (const [index, image] of images.entries()) {
+      const key = files[index]!, digests = new Map(kept.get(key)?.outputs.map(file => [file.path, file.sha256]));
+      const { answer, outputs } = marketplaceAnswer(image, Boolean(works[index]!.hold), args.maskDir !== null);
+      await recorded.recorder.photo({ key, sha256: image.source.sha256 || null, answer, outputs: outputs.map(file => ({ ...file, sha256: digests.get(file.path)! })),
+        earlier: [...digests].filter(([path]) => path.startsWith('held' + sep) && !outputs.some(file => file.path === path)).map(([path, sha256]) => ({ path, sha256 })),
+        ms: duration.get(key) });
+    }
   }
   const s = report.summary;
   const verdicts = { pass: 0, look: 0, held: 0 };
