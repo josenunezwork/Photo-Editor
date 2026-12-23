@@ -474,6 +474,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         'src/lib/segmentation/localSamRaster.ts',
         'src/lib/automation/generalImage/methodSamProtocol.ts',
         'src/lib/automation/generalImage/methodLocalSam.ts',
+        'src/lib/automation/generalImage/methodLocalPrintedPanel.ts',
         'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts',
         'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts',
       ]) {

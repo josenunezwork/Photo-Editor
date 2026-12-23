@@ -6,7 +6,7 @@ interface Box { readonly x0: number; readonly x1: number; readonly y0: number; r
 
 /** A step this deep in the kept shade, with under half as much of a step in the photo, is a tear. */
 const SHADOW_TEAR_STEP = 0.05;
-/** Tears per pixel of product outline past which the shadow is not kept. On 371 pictures whole shadows measured under 0.04, torn ones 0.13 to 1.6. */
+/** Tears per pixel of product outline past which the shadow is not kept. On 371 pictures whole ones measured under 0.08, torn ones 0.13 to 1.6 and one 0.09. */
 const SHADOW_TEAR_MAX = 0.1;
 
 type ShadeReaders = Pick<typeof frameRenderHelpersForTest,
