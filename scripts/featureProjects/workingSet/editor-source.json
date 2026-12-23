@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e43a2d5e48de4e573a8e6ad42cdd2a473bf6e480",
-  "editorRevision": "e43a2d5e48de4e573a8e6ad42cdd2a473bf6e480",
+  "qualifiedBase": "9a5eba566b69e1006c8e251198123f1ba3e430ef",
+  "editorRevision": "9a5eba566b69e1006c8e251198123f1ba3e430ef",
   "files": [
     {
       "path": "index.html",
@@ -916,8 +916,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "0559ff4e8e90fd4087d964a0737d8914ff300e49e9fb91b144251e95be73806e",
-      "bytes": 82348
+      "sha256": "7e2a8bb44a137eb71cc70d4bc6d580d4909c66f5821783154dff3c234b194d66",
+      "bytes": 81567
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -1596,8 +1596,8 @@
     },
     {
       "path": "scripts/generalImageWorker/liveTask.ts",
-      "sha256": "2610f3b62668cf0c0816dec3803df8273a460e2baa9f393144273661613d63c2",
-      "bytes": 54391
+      "sha256": "49efa07ec6a0cc137f0804426547d77f5786d7ca8b5a2425a17ee8e63f999e8a",
+      "bytes": 54599
     },
     {
       "path": "scripts/generalImageWorker/localDetailGuard.ts",
@@ -1841,8 +1841,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "4ef9ec86992a58065eb523a4eda91d7feaedbd96145715ef1946161e88a2a6cd",
-      "bytes": 267379
+      "sha256": "0c53a732bebe8625e7f6ca227802d14b78d8ff3d5b8800c91561ecdd89e26e29",
+      "bytes": 268098
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -15171,8 +15171,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/resultScreenCanvas.browserFixture.ts",
-      "sha256": "7ab2a6e1b8d7672edf2411d85447ae3eeabd212f5a971cf685a07f05934a66c4",
-      "bytes": 17039
+      "sha256": "e9ac9f4ef0fe80a630dde00fc74cef5830ab372c1fca4ee1cf6ab1eac5eb453a",
+      "bytes": 17033
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/resultScreenCanvas.tsx",

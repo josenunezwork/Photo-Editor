@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { machineSpendLogPath, spendCallKey, spendRunKey } from '../spendTotal/read';
+import { recordSpend } from '../spendTotal/record';
 import type { BudgetLedgerEntry, BudgetLedgerSnapshot } from './types';
 
 export const DEFAULT_EVAL_BUDGET_MICROS = 8_000_000;
@@ -203,6 +205,7 @@ export class EvalBudgetTracker {
   private readonly attemptCalls = new Set<string>();
   private readonly ledgerPath: string | null;
   private readonly memoryMutexKey: string;
+  private loaded: readonly BudgetLedgerEntry[] = [];
 
   constructor(options: { readonly budgetMicros?: number; readonly settledStopMicros?: number | null; readonly ledgerPath?: string | null; readonly initial?: BudgetLedgerSnapshot } = {}) {
     const budgetMicros = options.budgetMicros ?? options.initial?.budgetMicros ?? DEFAULT_EVAL_BUDGET_MICROS;
@@ -379,6 +382,7 @@ export class EvalBudgetTracker {
         this.budgetMicros = Math.min(this.budgetMicros, parsed.budgetMicros);
       }
       this.entries = [...parsed.entries];
+      this.loaded = parsed.entries;
       this.sequence = maxCallSequence(this.entries);
     } catch (error) {
       if (isErrno(error, 'ENOENT')) return;
@@ -389,6 +393,14 @@ export class EvalBudgetTracker {
   private async writeToDiskUnlocked(): Promise<void> {
     if (!this.ledgerPath) return;
     await writeEvalJsonAtomic(this.ledgerPath, this.snapshot());
+    // Judge calls are also counted, not capped, in the shared record. Image calls go through a worker, whose ledger has them.
+    const run = spendRunKey(dirname(this.ledgerPath));
+    for (const entry of this.entries.filter(item => item.kind === 'judge' && !this.loaded.includes(item))) {
+      await recordSpend(machineSpendLogPath(), { event: entry.status === 'held' ? 'reserved' : entry.status === 'released' ? 'released' : 'settled', tool: 'eval-judge',
+        run, call: spendCallKey('eval-judge', run, entry.callId, entry.startedAt),
+        micros: entry.settledMicros ?? entry.holdMicros, reservedMicros: entry.holdMicros, at: entry.finishedAt ?? entry.startedAt });
+    }
+    this.loaded = this.entries;
   }
 
   /** Reloads the latest persisted ledger state under lock so cross-process holds and settlements are visible. */
