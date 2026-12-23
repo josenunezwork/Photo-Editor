@@ -699,11 +699,11 @@ const undoes = (wording: string): boolean => isUndoSentence(wording, UNDO_READER
 export const namesCreativeAssignmentChangeToUndoV1 = (wording: string): boolean => UNDO_READER.names(wording)
   || stripClauseEdges(wording) !== '' && splitLocalCreativeAssignmentSubmissionV1(wording, true).every(UNDO_READER.names);
 
-/** A treatment an undo left at zero is off the photo: asking for it again is a first request. */
-function draftedOperation(request: ProgramInput, kind: OperationKind, scope: CreativeAssignmentScopeV1) {
+/** A treatment a named undo left at zero is off the photo: asking for it again is a first request. Steering counts "undo that" too. */
+function draftedOperation(request: ProgramInput, kind: OperationKind, scope: CreativeAssignmentScopeV1, isUndo = UNDO_READER.names) {
   const held = findOperation(request.program, kind, scope);
   return held && isNeutralOperationValue(held) && request.brief.clauses.some(clause => clause.operation?.kind === kind
-    && sameScope(clause.scope, scope) && undoes(clause.wording)) ? undefined : held;
+    && sameScope(clause.scope, scope) && isUndo(clause.wording)) ? undefined : held;
 }
 
 /**
@@ -1623,7 +1623,7 @@ function steerComparativeDraft(wording: string, request: ProgramInput): ParsedIt
   const allowed = kind === 'floor-shadow'
     ? field === 'softnessPermille' ? [field, 500, 2200] as const : [field, 100, 1000] as const
     : creativeAssignmentFieldRangesV1('local')[kind]?.find(([name]) => name === field);
-  const values = valuesOf(draftedOperation(request, kind, scope));
+  const values = valuesOf(draftedOperation(request, kind, scope, undoes));
   const current = values?.[field];
   if (!allowed || !values || current === undefined || current < allowed[1] || current > allowed[2]) return null;
   const fallback = (phrase.axis === 'reverse' || phrase.axis === 'intensity')

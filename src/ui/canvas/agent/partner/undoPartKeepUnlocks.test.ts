@@ -332,14 +332,14 @@ describe('Keep after taking one change out of a draft', () => {
     });
 
     it.each([
-      [['more brightness and more contrast', 'undo the brightness and the contrast'], 'more contrast'],
-      [['make it warmer', 'add grain', 'undo the grain look and the warmth'], 'make it warmer'],
-      [['make it warmer and brighter', 'undo that and the brightness'], 'make it warmer'],
-    ])('plans the same words as on a draft that never had them: %j, %s', async (words, again) => {
+      [['more brightness and more contrast', 'undo the brightness and the contrast'], 'more contrast', []],
+      [['make it warmer', 'add grain', 'undo the grain look and the warmth'], 'make it warmer', []],
+      [['make it warmer and brighter', 'undo that and the brightness'], 'make it warmer', ['make it warmer and brighter', 'undo that', 'undo the brightness']],
+    ])('plans the same words after %j, %s, as after %j', async (words, again, separate) => {
       const planned = (ask: Ask) => ask.view().currentDraft!.graph.operations.filter(operation => !askOperationChangesNothing(operation))
         .map(({ instanceId: _id, ...operation }) => operation).sort((a, b) => a.kind.localeCompare(b.kind));
       const first = await openAsk(lightPhoto());
-      for (const text of ['add a vignette', again]) await first.send(text);
+      for (const text of ['add a vignette', ...separate, again]) await first.send(text);
       const wanted = planned(first);
       const ask = await openAsk(lightPhoto());
       for (const text of ['add a vignette', ...words, again]) await ask.send(text);
