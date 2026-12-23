@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, writeFile, rm, realpath, link, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +6,12 @@ import { unzipSync } from 'fflate';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { prepare, render, publish, verify, stop, type Job, type Render } from './workflow';
 import { framing, selection, hash, json, type Framing, type Selection } from './contract';
+// The tool's own source digest and page script cannot change while this file runs. Each step reads hundreds of files for
+// them again, which took most of the time here and passed the hook's limit on a busy machine: read them once.
+vi.mock('./io', async original => { const io = await original<typeof import('./io')>(); let once: Promise<string> | undefined;
+  return { ...io, implementation: () => once ??= io.implementation() }; });
+vi.mock('./presentation', async original => { const page = await original<typeof import('./presentation')>(); let once: Promise<string> | undefined;
+  return { ...page, script: () => once ??= page.script() }; });
 let root: string, job: Job, result: Render, frames: Framing, choices: Selection;
 const ts = [{ name: 'landscape', width: 12, height: 8 }, { name: 'square', width: 10, height: 10 }];
 const read = async <T>(name: string): Promise<T> => JSON.parse(await readFile(join(root, name), 'utf8')) as T;
@@ -19,7 +25,7 @@ beforeAll(async () => {
     width: p.width, height: p.height, orientation: 1, regions: p.status === 'admitted' ? [{ left: 1, top: 1, right: 29, bottom: 19 }] : [],
     focus: null, margin: 0, grant: p.status === 'admitted', scope: 'Synthetic test subject' })) };
   await writeFile(join(root, 'framing.json'), json(frames));
-}, 30_000); // The tests' own limit: on a busy machine this passes the default 10 s for hooks.
+}, 30_000);
 afterAll(async () => { await rm(root, { recursive: true, force: true }); });
 describe.sequential('checked ordinary workflow', () => {
   it('verifies prepare, renders once per photo with ready siblings, seals only selected bytes and exact ZIP', async () => {

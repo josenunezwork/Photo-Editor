@@ -12,7 +12,7 @@ import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalIm
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { creativeAssignmentRefusalExamplesV1 } from '@/lib/automation/agent/creativePartner/workingExamples';
-import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
+import { PRODUCT_DRAFT_COPY, SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 // @vitest-environment jsdom
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -951,6 +951,12 @@ describe('Ask after a request (UX10)', () => {
 
 
 describe('subject and background limitations', () => {
+  it('records why a request was refused, not that a tool can do it, on a photo with no earlier request', () => {
+    const lasso = [{ id: 'tool:lasso', title: 'Lasso', group: 'Tools', enabled: true, run: vi.fn() }], onReply = vi.fn();
+    render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' }), subjectBackgroundFailure: PRODUCT_DRAFT_COPY.layered,
+      messages: [{ id: 'request', role: 'user', text: 'center the product' }], editorCommands: lasso, getEditorCommands: () => lasso, onReply })} />);
+    expect(onReply).toHaveBeenLastCalledWith(PRODUCT_DRAFT_COPY.layered, false);
+  });
   it.each(['none', 'committed'] as const)('offers selection tools and a connected engine without hiding the current refusal behind %s work', publication => {
     const onOpenEngine = vi.fn(), onInput = vi.fn(), run = vi.fn();
     const view = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported', publication });

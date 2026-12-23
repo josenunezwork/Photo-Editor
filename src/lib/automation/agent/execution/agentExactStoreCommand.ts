@@ -1,4 +1,5 @@
 import type { Document } from '@/model/Document';
+import type { MaskOrigin } from '@/state/maskOrigins';
 import {
   useEditorStore,
   type CompletedDocumentResourceReplayRecovery,
@@ -77,6 +78,8 @@ export interface ExecuteExactAgentDocumentCommandOptions<TReceipt extends object
 
   /** Exact local step retained with the command for the operator-only history recorder. */
   readonly historyRecipeMintWitness?: HistoryRecipeMintWitnessV1;
+  /** Trusted local origin for the one mask this command creates from an area. */
+  readonly maskOrigin?: MaskOrigin;
 }
 
 function frozen<T extends object>(value: T): Readonly<T> {
@@ -394,7 +397,7 @@ async function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends o
     const [beforeFinal, afterFinal] = documentFingerprints([before, plan.after], maximumBytes, 'final');
     if (beforeFinal !== beforeFingerprint || afterFinal !== afterFingerprint) return result('plan-rejected');
     try {
-      const mutationOptions = options.isolationToken || options.historyRecipeMintWitness || options.resourceDisposeRetainedData || options.resourceReplayRecovery
+      const mutationOptions = options.isolationToken || options.historyRecipeMintWitness || options.maskOrigin || options.resourceDisposeRetainedData || options.resourceReplayRecovery
         ? {
           ...(options.isolationToken ? { isolationToken: options.isolationToken } : {}),
           ...(options.resourceDisposeRetainedData ? { disposeRetainedSnapshots: options.resourceDisposeRetainedData } : {}),
@@ -402,6 +405,7 @@ async function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends o
           ...(options.historyRecipeMintWitness ? {
             recipeMintWitness: options.historyRecipeMintWitness,
           } : {}),
+          ...(options.maskOrigin ? { maskOrigin: options.maskOrigin } : {}),
         }
         : undefined;
       const witness = options.resourceRedo && options.resourceUndo

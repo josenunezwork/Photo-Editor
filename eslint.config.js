@@ -2,6 +2,7 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
+import { eslintPlugin as edges } from './scripts/gate/edges/edges.mjs';
 
 /**
  * The lint tier (IMP56 Stage A).
@@ -133,6 +134,14 @@ export default tseslint.config(
 
   js.configs.recommended,
   ...tseslint.configs.recommended,
+
+  // Package order, network doors and giant files. A landing lints only its changed files, so this is where a new
+  // violation stops before merge; `npm run edges:check` holds the whole tree to the same records.
+  {
+    files: ['{src,scripts,desktop}/**/*.{ts,tsx,js,mjs}', 'vite.config.ts'],
+    plugins: { edges },
+    rules: { 'edges/structure': 'error' },
+  },
 
   {
     files: ['**/*.{ts,tsx,js,mjs}'],

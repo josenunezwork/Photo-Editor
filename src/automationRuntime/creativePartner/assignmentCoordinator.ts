@@ -92,6 +92,10 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   readonly getOrigin?: (text: string, graph: CreativeAssignmentGraphV1) => CreativeAssignmentAttemptV1['origin'];
   readonly targetForSubjectBackgroundRegion?: (region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
   readonly isSubjectBackgroundFeatureless?: () => boolean;
+  /** Whether centring or a floor shadow would have to wait for a flat photo, before anything is drafted on it. */
+  readonly photoNeedsFlattening?: (graph: CreativeAssignmentGraphV1) => boolean;
+  /** Why a clause of the latest request was left out of the draft, when a specific reason was recorded. */
+  readonly reasonForSkippedClause?: (wording: string) => string | null;
   /**
    * `graph` with the looks a Keep left inside the photo that `like` changes, at the values they were kept with. Those
    * looks are in no graph until they are asked for again, so going back from there means going back to them.
@@ -911,8 +915,20 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             }
             // MAGIC1 L2 item 2: a partly understood request names what it skipped.
             const skipped = ownClauses.filter((clause) => clause.support !== 'executable').map((clause) => clause.wording);
+            const skippedProductEdits = ownClauses.flatMap(({ support, operation, wording }) => support === 'guided'
+              && (operation?.kind === 'frame-subject' || operation?.kind === 'floor-shadow') ? [{ wording, kind: operation.kind }] : []);
+            const skippedReasons: Record<string, string> = {};
+            if (options.reasonForSkippedClause) {
+              for (const clause of ownClauses) {
+                if (clause.support === 'executable') continue;
+                const reason = options.reasonForSkippedClause(clause.wording);
+                if (reason) skippedReasons[clause.wording] = reason;
+              }
+            }
             reply = describeCreativeAssignmentDraftReplyV1({
-              text: input.text, before: beforeGraph, after: settledGraph, skipped,
+              text: input.text, before: beforeGraph, after: settledGraph, skipped, skippedProductEdits,
+              ...(Object.keys(skippedReasons).length > 0 ? { skippedReasons } : {}),
+              photoNeedsFlattening: options.photoNeedsFlattening?.(settledGraph) === true,
               ...(clauseBudgetOverflow ? { overflow: clauseBudgetOverflow } : {}),
               requestedScope: request.scope, targetForRegion: options.targetForSubjectBackgroundRegion,
               backgroundAlreadySoft: options.isSubjectBackgroundFeatureless?.() === true,
@@ -1007,7 +1023,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         retain(nativeCandidate); keptResources = true;
         const nativeCompleteness = projectCreativeAssignmentCompletenessV1(brief, projectCreativeAssignmentEvidenceV1({
           ...nativeCandidate, currentAttempt: attempt, contextManifestDigest: brief.context?.manifestDigest ?? null }));
-        finishShown = presentationDismissed ? null : () => write({ reply: recordDraft(draft), strength: strengthView() });
+        finishShown = presentationDismissed ? null : () => write({ reply: recordDraft(draft), strength: strengthView(), photoNeedsFlattening: options.photoNeedsFlattening?.(draft.graph) === true });
         update({ execution: 'evaluating', currentDraft: draft, displayedFrame: frame,
           retainedDrafts: Object.freeze([...retained.values()].map((item) => item.draft)),
           presentation: presentationDismissed ? 'live-document' : 'exact-draft',
@@ -1190,7 +1206,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         presentation: presentationDismissed ? 'live-document' : 'exact-draft', publication: 'none', publicationReview: null,
         inputContext: Object.freeze({ ...context(), parentBranchId: selected.draft.branchId, decisionId: decision?.decisionId ?? null }),
         announcement: announce(decision?.kind === 'partial' || settledRefusal ? 'partial' : decision ? 'choice-required' : 'draft-ready'),
-        reply, strength: strengthView() }, { graph: selected.draft.graph });
+        reply, strength: strengthView(), photoNeedsFlattening: options.photoNeedsFlattening?.(selected.draft.graph) === true }, { graph: selected.draft.graph });
       if (presentationDismissed && current(attempt)) options.stages.dismissPreview();
 
     } catch {

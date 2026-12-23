@@ -1,0 +1,4 @@
+src/lib/hosted/api.ts | fetch | hosted | The gateway from the hosted page to its own functions, with the signed-in person's token.
+src/lib/hosted/config.ts | host:supabase.co | sends-nothing | Checks that the hosted address is the expected host.
+src/lib/hosted/localPrivacy.ts | key | key-custody | Erases saved keys with the rest of the private data.
+src/lib/hosted/projectSync.ts | hosted-client | hosted | Cloud backup: uploads, downloads and deletes whole projects, photos included, for a signed-in person who turned backup on.

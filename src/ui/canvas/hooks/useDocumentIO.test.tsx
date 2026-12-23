@@ -2231,6 +2231,8 @@ describe('useDocumentLifecycle close ordering', () => {
 
     await expect(result.current.saveProject()).resolves.toBe(true);
     expect(showToast).toHaveBeenCalledWith(DOCUMENT_DEPTH_COPY.savedReduced('Deep.gimpshop', 2), 'info');
+    // The 16-bit values are in no file, so closing still asks.
+    expect(useEditorStore.getState().dirty).toBe(true);
   });
 
   it('keeps a completed save published when recovery cleanup fails and gives the user a storage-only retry', async () => {
@@ -3482,8 +3484,8 @@ describe('saving to a file chosen in the browser Save dialog', () => {
   });
   afterEach(() => {
     delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
-    releaseRecoveryCopy('source');
-    releaseRecoveryCopy('b');
+    releaseRecoveryCopy('source', 'file-lost');
+    releaseRecoveryCopy('b', 'file-lost');
     detachedProjectPhotos.clear();
   });
 

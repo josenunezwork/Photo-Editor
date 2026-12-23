@@ -92,6 +92,8 @@ export interface LayerResourceBridge {
     },
   ) => Promise<boolean>;
   deleteMask: (layerId: string) => void;
+  /** Changes whenever the mask's stored pixels may have changed; null when they are not on the canvas. */
+  maskPixelToken?: (layerId: string) => string | null;
   copyLayer: (sourceId: string, targetId: string) => void;
   /** GPU-only pre-gesture backup copy without synchronous readback stall. */
   stageLayerBackup?: (sourceId: string, targetId: string) => boolean;

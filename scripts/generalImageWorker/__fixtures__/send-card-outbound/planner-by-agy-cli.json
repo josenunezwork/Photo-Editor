@@ -1,0 +1,57 @@
+{
+ "systemAppend": [
+  "CRITICAL OUTPUT AND TOOL RULES:\n",
+  "- Do NOT call any tool, run any command, read or write any file, browse the web, search, or spawn subagents.\n",
+  "- Return ONLY one raw JSON object matching the required JSON Schema. ",
+  "No prose, no markdown fences, and no text outside the JSON object."
+ ],
+ "schemaLead": [
+  "Return ONLY one raw JSON object conforming strictly to this JSON Schema. ",
+  "Do not wrap it in prose and do not call any tool:\n",
+  "<answer format>"
+ ],
+ "promptBlocks": [
+  {
+   "type": "text",
+   "text": "<declarations>"
+  },
+  {
+   "type": "text",
+   "text": [
+    "Return ONLY one raw JSON object conforming strictly to this JSON Schema. ",
+    "Do not wrap it in prose and do not call any tool:\n",
+    "<answer format>"
+   ]
+  },
+  {
+   "type": "text",
+   "text": "<instructions>"
+  },
+  {
+   "type": "text",
+   "text": "<input part 1>"
+  },
+  {
+   "type": "text",
+   "text": "<input part 2>"
+  },
+  {
+   "type": "image",
+   "mimeType": "image/png",
+   "data": "<png 100x80>"
+  },
+  {
+   "type": "text",
+   "text": "<input part 4>"
+  },
+  {
+   "type": "image",
+   "mimeType": "image/png",
+   "data": "<png 40x40>"
+  },
+  {
+   "type": "text",
+   "text": ""
+  }
+ ]
+}

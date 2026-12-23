@@ -1,0 +1,1 @@
+public/sw.js | fetch | own-files | Service worker: same-origin GETs only. It keeps a file only when its bytes match this build.

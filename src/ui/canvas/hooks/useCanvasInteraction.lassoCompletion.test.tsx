@@ -4,11 +4,17 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
+import { canvasDraftRedoLabel, canvasDraftUndoLabel } from '@/lib/shell/canvasDraftUndo';
+import { useGlobalKeymap } from '@/lib/shell/keymap';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { rasterizePolygon } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { Toolbar } from '@/ui/layout/Toolbar';
+import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
+import { MenuBar } from '@/ui/layout/MenuBar';
+import { ToolOptionsBar } from '@/ui/layout/ToolOptionsBar';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import {
@@ -69,9 +75,16 @@ function Canvas({ compositor = null }: { readonly compositor?: Compositor | null
   );
 }
 
+const dialogs = {
+  toggleCommandPalette: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(),
+  openNewLayer: vi.fn(), openExport: vi.fn(), openMergeDown: vi.fn(), copyEditorHandoffPack: vi.fn(),
+};
+// The editor keymap owns Undo and Redo; the canvas owns its drafts.
+function Keymap() { useGlobalKeymap(null, dialogs); return null; }
+
 function openEditor(tool: 'lasso' | 'magneticLasso' = 'lasso', compositor: Compositor | null = null) {
   useEditorStore.getState().setActiveTool(tool);
-  render(<TooltipProvider><Toolbar /><Canvas compositor={compositor} /></TooltipProvider>);
+  render(<TooltipProvider><Toolbar /><Keymap /><Canvas compositor={compositor} /></TooltipProvider>);
   const canvas = screen.getByRole('region', { name: 'Canvas' });
   screen.getByRole('toolbar', { name: 'Editor tools' }).scrollTo = vi.fn();
   const toolButton = screen.getByRole('button', { name: tool === 'lasso' ? /^Lasso tool/ : /^Magnetic Lasso tool/i });
@@ -145,6 +158,82 @@ describe('anchored lasso completion', () => {
     useEditorStore.getState().setDocument(null);
   });
 
+  const TOOLS = [['pen', /^Pen tool/], ['lasso', /^Lasso tool/], ['magneticLasso', /^Magnetic Lasso tool/i]] as const;
+  const PICKS = ['mouse', 'Enter', 'Space', 'options button', 'body'] as const;
+  const layerCount = () => useEditorStore.getState().document!.layers.length;
+  const steps = () => useEditorStore.getState().history.undoStack.length;
+  const pick = (name: RegExp, how: (typeof PICKS)[number]) => {
+    render(<CanvasActionsProvider><TooltipProvider><Toolbar /><ToolOptionsBar /><Keymap /><Canvas compositor={null} /></TooltipProvider></CanvasActionsProvider>);
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    screen.getByRole('toolbar', { name: 'Editor tools' }).scrollTo = vi.fn();
+    canvas.setPointerCapture = vi.fn(); canvas.hasPointerCapture = () => true; canvas.releasePointerCapture = vi.fn();
+    const button = screen.getByRole('button', { name });
+    act(() => button.focus());
+    if (how === 'Enter' || how === 'Space') { if (fireEvent.keyDown(button, { key: how === 'Enter' ? 'Enter' : ' ' })) fireEvent.click(button); } else fireEvent.click(button);
+    if (how === 'options button') {
+      const rail = screen.getByRole('toolbar', { name: 'Editor tools' });
+      const option = [...document.querySelectorAll('button')].find((b) => !rail.contains(b))!;
+      expect(option).toBeTruthy();
+      act(() => option.focus());
+      expect(document.activeElement).toBe(option);
+    }
+    if (how === 'body') act(() => (document.activeElement as HTMLElement).blur());
+    return canvas;
+  };
+  it.each(TOOLS.flatMap(([tool, name]) => PICKS.map((how) => [tool, how, name] as const)))(
+    'Enter finishes a %s path started after picking by %s', (tool, how, name) => {
+      const canvas = pick(name, how);
+      expect(useEditorStore.getState().activeTool).toBe(tool);
+      const [layers, before] = [layerCount(), steps()];
+      corners.slice(0, 3).forEach((point) => click(canvas, point));
+      expect(document.activeElement).toBe(canvas);
+      fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+      expect({ steps: steps() - before, layers: layerCount() - layers, live: liveInteractionRef.current ?? null })
+        .toEqual({ steps: 1, layers: tool === 'pen' ? 1 : 0, live: null });
+    });
+  it.each(TOOLS)('with a %s path open, Enter on a button only presses it, and Enter on the canvas still finishes', (tool, name) => {
+    const canvas = pick(name, 'mouse');
+    const before = steps();
+    corners.slice(0, 3).forEach((point) => click(canvas, point));
+    const button = screen.getByRole('button', { name });
+    act(() => button.focus());
+    if (fireEvent.keyDown(button, { key: 'Enter' })) fireEvent.click(button);
+    expect({ steps: steps() - before, live: liveInteractionRef.current?.type }).toEqual({ steps: 0, live: tool });
+    act(() => canvas.focus());
+    fireEvent.keyDown(canvas, { key: 'Enter' });
+    expect(steps() - before).toBe(1);
+  });
+
+  it.each(TOOLS.flatMap(([tool, name]) => (['close', 'undo'] as const).map((what) => [tool, what, name] as const)))(
+    'Enter still finishes a %s path after Search Commands closes (%s)', async (tool, what, name) => {
+    Element.prototype.scrollIntoView ??= () => undefined;
+    const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList);
+    try {
+      const canvas = pick(name, 'mouse');
+      render(<CanvasActionsProvider><EditorCommandRegistryProvider><TooltipProvider><MenuBar /></TooltipProvider></EditorCommandRegistryProvider></CanvasActionsProvider>);
+      const before = steps();
+      corners.forEach((point) => click(canvas, point));
+      expect(document.activeElement).toBe(canvas);
+      // The harness keymap stubs the palette toggle, so the launcher opens it here.
+      fireEvent.click(screen.getAllByRole('button', { name: /Search commands/i })[0]!);
+      const dialog = await screen.findByRole('dialog', {}, { timeout: 4000 });
+      const input = dialog.querySelector('input')!;
+      if (what === 'close') fireEvent.keyDown(input, { key: 'Escape' });
+      else {
+        fireEvent.change(input, { target: { value: 'undo' } });
+        const row = (await screen.findAllByRole('option')).find((o) => /^Undo (Pen|Lasso)/.test(o.textContent ?? ''))!;
+        expect(row).toBeTruthy();
+        fireEvent.click(row);
+      }
+      await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 4000 });
+      await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+      const focused = document.activeElement as HTMLElement;
+      if (fireEvent.keyDown(focused, { key: 'Enter' }) && focused.tagName === 'BUTTON') fireEvent.click(focused);
+      expect({ focus: focused.getAttribute('aria-label') ?? focused.id, steps: steps() - before, live: liveInteractionRef.current?.type ?? null, palette: screen.queryByRole('dialog') !== null })
+        .toEqual({ focus: expect.any(String), steps: 1, live: null, palette: false });
+    } finally { rects.mockRestore(); }
+  }, 15000);
+
   it.each([
     ['lasso', 'Polygon lasso select'],
     ['magneticLasso', 'Magnetic lasso select'],
@@ -162,6 +251,39 @@ describe('anchored lasso completion', () => {
 
     expect(document.activeElement).toBe(canvas);
     expectOneSelectionAndUndo(canvas, before, label);
+  });
+
+  it.each([['lasso', 'shift'], ['lasso', 'none'], ['magneticLasso', 'shift'], ['magneticLasso', 'none']] as const)(
+    '%s (%s) points all undone, all redone, then Enter selects as if nothing was undone', (tool, mod) => {
+    const run = (undoFirst: boolean) => {
+      useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Combine'));
+      const { canvas } = openEditor(tool);
+      const chord = (shiftKey = false) => fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true, shiftKey });
+      act(() => useEditorStore.getState().selectAll());
+      const far = [[60, 60], [90, 60], [90, 90]] as const;
+      act(() => useEditorStore.getState().invertSelection?.());
+      act(() => useEditorStore.getState().selectAll());
+      far.forEach((point, i) => click(canvas, point, 1, i === 0 && mod === 'shift' ? { altKey: true } : {}));
+      const latched = canvas.dataset.vertices;
+      if (undoFirst) {
+        for (let round = 0; round < 2; round += 1) {
+          chord(); chord();
+          fireEvent.keyDown(document.activeElement!, { key: 'Backspace' });
+          expect(canvas.dataset.vertices).toBe('0');
+          pointer(canvas, 'pointermove', [30, 30]);
+          chord(true); chord(true); chord(true);
+          expect(canvas.dataset.vertices).toBe('3');
+        }
+      }
+      fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+      const sel = useEditorStore.getState().document!.selection;
+      const out = { latched, bounds: sel?.bounds, sum: sel?.data ? Array.from(sel.data as unknown as number[]).reduce((a, b) => a + b, 0) : null, label: useEditorStore.getState().history.undoStack.at(-1)?.label };
+      cleanup();
+      return out;
+    };
+    const plain = run(false);
+    expect(plain.sum).not.toBeNull();
+    expect(run(true)).toEqual(plain);
   });
 
   it.each([
@@ -195,8 +317,65 @@ describe('anchored lasso completion', () => {
     click(canvas, corners[0]);
     expect(chord()).toBe(false);
     expect(canvas.dataset.vertices).toBe('0');
-    expect(chord()).toBe(true);
+    chord();
+    expect(useEditorStore.getState().document!.selection?.bounds ?? null).toBeNull();
   });
+
+  it.each(['lasso', 'magneticLasso'] as const)(
+    'redoes all three undone %s points then the older undone guide, naming each truly, and drops them on Escape or tool change',
+    (tool) => {
+      const { canvas } = openEditor(tool);
+      const chord = (shiftKey = false) => fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true, shiftKey });
+      const guides = () => useEditorStore.getState().document!.guides.length;
+      const redoName = () => canvasDraftRedoLabel() ?? useEditorStore.getState().history.redoStack.at(-1)?.label ?? null;
+
+      act(() => useEditorStore.getState().addGuide('vertical', 20));
+      chord();
+      expect([guides(), redoName()]).toEqual([0, 'Add vertical guide']);
+
+      corners.slice(0, 3).forEach((point) => click(canvas, point));
+      expect(canvas.dataset.vertices).toBe('3');
+      chord();
+      chord();
+      chord();
+      expect([canvas.dataset.vertices, guides(), redoName()]).toEqual(['0', 0, 'Lasso point']);
+
+      const afterRedo = [];
+      for (let step = 0; step < 4; step += 1) {
+        const label = redoName();
+        chord(true);
+        afterRedo.push([label, canvas.dataset.vertices, guides()]);
+      }
+      expect(afterRedo).toEqual([
+        ['Lasso point', '1', 0],
+        ['Lasso point', '2', 0],
+        ['Lasso point', '3', 0],
+        ['Add vertical guide', '3', 1],
+      ]);
+
+      // Escape drops undone points for good.
+      chord();
+      chord();
+      expect(canvasDraftRedoLabel()).toBe('Lasso point');
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect([canvas.dataset.vertices, canvasDraftRedoLabel()]).toEqual(['0', null]);
+      chord(true);
+      expect(canvas.dataset.vertices).toBe('0');
+
+      // Leaving the tool drops undone points even after returning to it.
+      corners.slice(0, 3).forEach((point) => click(canvas, point));
+      chord();
+      chord();
+      chord();
+      expect(canvasDraftRedoLabel()).toBe('Lasso point');
+      act(() => useEditorStore.getState().setActiveTool('brush'));
+      expect(canvasDraftRedoLabel()).toBeNull();
+      act(() => useEditorStore.getState().setActiveTool(tool));
+      expect(canvasDraftRedoLabel()).toBeNull();
+      chord(true);
+      expect(canvas.dataset.vertices).toBe('0');
+    },
+  );
 
   it.each(['lasso', 'magneticLasso'] as const)('drops an unfinished %s trace when the photo changes, so Undo is the new photo\'s', (tool) => {
     const { canvas } = openEditor(tool);
@@ -204,7 +383,7 @@ describe('anchored lasso completion', () => {
     expect(canvas.dataset.vertices).toBe('3');
     act(() => useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Next photo')));
     expect(canvas.dataset.vertices).toBe('0');
-    expect(fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true })).toBe(true);
+    expect(canvasDraftUndoLabel()).toBeNull();
     click(canvas, corners[0]);
     expect(canvas.dataset.vertices).toBe('1');
   });

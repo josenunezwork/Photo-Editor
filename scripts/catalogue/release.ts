@@ -239,6 +239,11 @@ interface ReleaseRow {
   imageIds: string[];
   sourceSha256: string | null;
   outputs: { path: string; sha256: string }[];
+  /**
+   * The finished picture of a held photo, from the last stage that made one. It is not released: it is here so a person
+   * can look at it and accept it. `width` and `height` are its frame, when the stage recorded one.
+   */
+  draft?: { stage: 'prepare' | 'method' | 'outline'; outputs: { path: string; sha256: string }[]; width?: number; height?: number };
   reasons: string[];
   prepareReasons: string[];
   methodReasons: string[];
@@ -338,8 +343,23 @@ function smallerRelease(size: ReleasedSize, row: MethodRunRow | undefined, frame
   // Another rule, such as keeping clear of a corner logo, can also show a product smaller; the source is not to blame there.
   const why = tooSmall || smallerFrame ? ': source too small' : ': less than the Look asks for';
   if (smallerFrame) return { width, height, note: `released at ${width}x${height}, smaller than ${of}${spans}${why}`, ...fill, ...review };
-  const how = !tooSmall ? '' : row?.fallback === 'limited-enlargement' ? ' enlarged only to the limit' : ' at native scale, not enlarged';
+  // A product cut off at one edge can stay at native scale although Method was asked to enlarge it to the limit.
+  const enlarged = row?.fallback === 'limited-enlargement' && !(size.scale !== undefined && size.scale <= 1 + 1e-6);
+  const how = !tooSmall ? '' : enlarged ? ' enlarged only to the limit' : ' at native scale, not enlarged';
   return { width, height, note: `released in ${of}${how}${spans}${why}`, ...fill, ...review };
+}
+
+const PICTURE = /\.(png|jpe?g|webp)$/iu;
+const STAGE_FOLDER = { prepare: 'prepared/', method: 'method/', outline: 'outline/method/' } as const;
+
+/** The first of these that finished a picture, given last stage first. */
+function heldDraft(made: readonly (readonly [stage: keyof typeof STAGE_FOLDER, outputs: readonly { path: string; sha256: string }[] | undefined, size?: ReleasedSize])[]): ReleaseRow['draft'] {
+  for (const [stage, outputs, { width, height } = {}] of made) {
+    if (!outputs?.some(output => PICTURE.test(output.path))) continue;
+    return { stage, outputs: outputs.map(output => ({ path: STAGE_FOLDER[stage] + output.path, sha256: output.sha256 })),
+      ...(width !== undefined && height !== undefined ? { width, height } : {}) };
+  }
+  return undefined;
 }
 
 /**
@@ -396,12 +416,21 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const size = !released ? undefined : finished ? preparedSize(finished) : methodSize(written!);
     const overEnlarged = size && overEnlargedRelease(size, frame, approved ? undefined : finished, methodReasons);
     const smaller = size && smallerRelease(size, finished ? undefined : written, frame);
+    const second = outline?.rows.find(row => sourceName(row.source) === source);
+    const drafted = finished ?? entries.find(row => row.outputs.length > 0);
+    const draft = released ? undefined : heldDraft([
+      // A photo held only by the person check already has the picture its stage would have released.
+      ...(finished ? [['prepare', finished.outputs, preparedSize(finished)] as const] : []),
+      ['outline', second?.outputs, second && methodSize(second)], ['method', fallback?.outputs, fallback && methodSize(fallback)],
+      ['prepare', drafted?.outputs, drafted && preparedSize(drafted)],
+    ]);
     return {
       source, status: released ? 'released' : 'held', route: !released ? null : finished ? 'prepare' : 'method',
       listingIds: [...new Set(entries.map(row => row.listingId))], imageIds: entries.map(row => row.imageId),
       sourceSha256: finished?.sourceSha256 ?? fallback?.sourceSha256 ?? entries[0]!.sourceSha256,
       outputs: !released ? [] : finished ? finished.outputs.map(output => ({ path: 'prepared/' + output.path, sha256: output.sha256 }))
         : written!.outputs.map(output => ({ path: (outlined ? 'outline/method/' : 'method/') + output.path, sha256: output.sha256 })),
+      ...(draft ? { draft } : {}),
       // Prepare's format refusal is not a reason to show once Method has taken the photo over.
       reasons: personHold ? [personHold] : released ? [] : [...new Set([...prepareReasons.filter(reason => !fallback || reason !== 'unsupported-extension'),
         ...methodReasons, ...(error && !fallback ? ['run-incomplete'] : [])])],
@@ -435,7 +464,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
 /** A few plain lines for the terminal; stdout keeps the full JSON report. */
 export function releaseSummaryText(report: ReturnType<typeof combineReleaseReport>, path: string): string {
   const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released`
-    + (report.releasedSmaller ? ` (${report.releasedSmaller} released smaller: source too small)` : '')
+    + (report.releasedSmaller ? ` (${report.releasedSmaller} released smaller)` : '')
     + (report.releasedForReview ? `, ${report.releasedForReview} of them to review for size` : '') + `, ${report.held} held`
     + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '') + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '') + '.'];
   for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
@@ -880,7 +909,7 @@ export function combineReleaseTree(results: readonly { folder: string; report: R
 /** The terminal lines for a recursive release: the totals, then one line per folder that did not fully release. */
 export function releaseTreeSummaryText(report: ReleaseTreeReport, path: string): string {
   const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released in `
-    + `${report.folders.length} folder(s)` + (report.releasedSmaller ? ` (${report.releasedSmaller} released smaller: source too small)` : '')
+    + `${report.folders.length} folder(s)` + (report.releasedSmaller ? ` (${report.releasedSmaller} released smaller)` : '')
     + (report.releasedForReview ? `, ${report.releasedForReview} of them to review for size` : '') + `, ${report.held} held` + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '')
     + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '') + '.'];
   for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);

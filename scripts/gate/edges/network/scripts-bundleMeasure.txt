@@ -1,0 +1,2 @@
+scripts/bundleMeasure/measure-first-use.mjs | fetch | loopback | Polls the preview server it started, and reads that build's file list from inside the page.
+scripts/bundleMeasure/measure-startup-and-offline.mjs | fetch | loopback | Polls the preview server it started, and reads that build's file list from inside the page.
