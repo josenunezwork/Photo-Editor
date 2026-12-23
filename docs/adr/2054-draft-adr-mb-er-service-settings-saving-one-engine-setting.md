@@ -1,4 +1,4 @@
-# Draft ADR mb-er-service-settings: saving one engine setting keeps the others
+# ADR 2054 — Draft ADR mb-er-service-settings: saving one engine setting keeps the others
 
 Status: draft (lane mb-er-service-settings, 2026-12-23), decided by the engine round's manager under the owner's delegation.
 
