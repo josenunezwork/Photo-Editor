@@ -2150,7 +2150,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     [WHITE_FRAME]: [[255, 255, 255, 255], 'on white'],
   } as const;
   type Backdrop = keyof typeof BACKDROPS;
-  const ORDERS = (Object.keys(BACKDROPS) as Backdrop[]).flatMap((a, _, all) => all.flatMap(b => all.flatMap(c => all.map(d => [a, b, c, d])))).filter(order => new Set(order).size === 4);
+  const ORDERS = (Object.keys(BACKDROPS) as Backdrop[]).flatMap((a, _, all) => all.flatMap(b => all.flatMap(c => all.map(d => [a, b, c, d] as const)))).filter(order => new Set(order).size === 4);
   const endsOn = async (ask: Asked, text: string, last: Backdrop) => {
     const reply = ask.view().reply!.text, [corner, name] = BACKDROPS[last];
     const named = Object.values(BACKDROPS).map(([, word]) => word).filter(word => reply.toLowerCase().includes(word));
