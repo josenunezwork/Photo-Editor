@@ -350,3 +350,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0350 | [Draft ADR: supplied masks, one shape, and no tone change](0350-draft-adr-supplied-masks-one-shape-and-no-tone-change.md) |
 | 2026 | [the sandbox recovers in place, and one large program at a time may use 1 GiB](2026-12-22-the-sandbox-recovers-in-place-and-one-large-program-at-a.md) |
 | 2027 | [Draft ADR: a file from anywhere cannot freeze or exhaust the editor](2027-draft-adr-a-file-from-anywhere-cannot-freeze-or-exhaust-the.md) |
+| 2028 | [Draft ADR — A brand kit's look is optional](2028-draft-adr-a-brand-kit-s-look-is-optional.md) |

@@ -1,4 +1,4 @@
-# Draft ADR — A brand kit's look is optional
+# ADR 2028 — Draft ADR — A brand kit's look is optional
 
 Status: draft (lane cx/mb-tour-fixes), 2026-12-22. Decided by the lane on the coordinator's word. Amends ADR 0212 and
 the last consequence of ADR 0329 ("a kit still needs a saved look").
