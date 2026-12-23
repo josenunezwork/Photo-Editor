@@ -124,29 +124,32 @@ export function namedProductV1(sample: Pixels, matte: Uint8Array, matteWidth: nu
 
 /**
  * Whether the main product the cutout found can be the object the words name, as far as pixels tell. `several`: the photo
- * shows more than one thing, so the words may mean another. `other-colour`: the words give a colour the product does not
- * have. `no-change`: the product is too dark or too light for the change to show. `unknown` never claims the object is the
- * one named, only that nothing says otherwise, so the reply names what was changed instead.
+ * shows more than one thing, so the words may mean another. `busy-backdrop`: the backdrop cannot be read, so Ask cannot
+ * check for a second object. `other-colour`: the words give a colour the product does not have. `no-change`: the product
+ * is too dark or too light for the change to show. `unknown` never claims the object is the one named, only that nothing
+ * says otherwise, so the reply names what was changed instead.
  */
 export function namedObjectFitV1(input: Readonly<{ request: NamedObjectRequestV1; sample: Pixels; subject: Uint8Array; width: number; height: number }>)
-  : 'several' | 'other-colour' | 'no-change' | 'unknown' {
+  : 'several' | 'busy-backdrop' | 'other-colour' | 'no-change' | 'unknown' {
   const { request, sample, subject } = input;
   const { width, height, data } = sample;
   const product = namedProductV1(sample, subject, input.width, input.height);
   const foreground = width >= 8 ? foregroundOf(sample) : null;
+  if (!foreground) return 'busy-backdrop';
   const pieces = (mask: Uint8Array) => labelComponents(dilate(mask, width, height, 1), width, height).components
     .filter(part => part.pixels >= Math.max(12, width * height * 0.0015)).length;
   // The foreground is also counted alone: a cutout can join two objects into one piece, as after a kept edit.
-  if (pieces(foreground ? Uint8Array.from(product, (value, i) => value || foreground[i]!) : product) > 1 || foreground && pieces(foreground) > 1) return 'several';
+  if (pieces(Uint8Array.from(product, (value, i) => value || foreground[i]!)) > 1 || pieces(foreground) > 1) return 'several';
   const wanted = request.source ? srgb8ToLab(...request.source) : null;
   const wantedChroma = wanted ? Math.hypot(wanted.a, wanted.b) : 0;
   const darker = /\b(?:darken|dim|darker|dimmer)\b/u.test(request.wording);
+  const lighter = /\b(?:brighten|lighten|brighter|lighter)\b/u.test(request.wording);
   let total = 0, matching = 0, movable = 0;
   for (let i = 0; i < product.length; i++) {
     if (!product[i]) continue;
     total++;
     const { l, a, b } = srgb8ToLab(data[i * 4]!, data[i * 4 + 1]!, data[i * 4 + 2]!);
-    if (darker ? l > 8 : l > 5 && l < 96) movable++;
+    if (darker ? l > 8 : lighter ? l > 5 && l < 96 : l > 5) movable++;
     if (!wanted) continue;
     const chroma = Math.hypot(a, b);
     const hueApart = Math.abs((Math.atan2(b, a) - Math.atan2(wanted.b, wanted.a)) * 180 / Math.PI);
@@ -174,11 +177,11 @@ export function namedProductLooksLikePersonV1(sample: Pixels, product: Uint8Arra
     const isSkin = l >= 20 && l <= 92 && chroma >= 10 && chroma <= 42 && hue >= 38 && hue <= 78;
     total++;
     if (isSkin) skin++;
-    if (i >= upper * width) continue;
+    if (Math.floor(i / width) >= upper) continue;
     above++;
     if (isSkin) skinAbove++;
   }
-  return skinAbove >= above * 0.12 && skin <= total * 0.5;
+  return skinAbove > 0 && skinAbove >= above * 0.12 && skin <= total * 0.5;
 }
 
 /** Whether a prepared recolour would be seen: it covers most of the product (not only the tea in a white mug) and moves its colour. */

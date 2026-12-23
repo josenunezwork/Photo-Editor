@@ -3,6 +3,7 @@ import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/cr
 import { canDraftCreativeAssignmentInRegionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { askEngineOpenLabel, askEngineOpenTarget } from './askEngineOpenRoute';
 import { askNamesUnreadObjectV1, askOnDeviceGraphV1, askOnDeviceServesV1 } from './askOnDevice';
 
 const photo = { documentId: 'document-1', width: 1200, height: 800 } as const;
@@ -75,4 +76,10 @@ describe('askNamesUnreadObjectV1', () => {
       expect(askNamesUnreadObjectV1(words), words).toBe(false);
     }
   });
+});
+
+it('routes an express open to review when paid images are on', () => {
+  expect(askEngineOpenTarget('express', () => false, false)).toBe('express');
+  expect(askEngineOpenTarget('express', () => false, true)).toBe('review');
+  expect(askEngineOpenLabel(askEngineOpenTarget('express', () => false, true))).toBe(askEngineOpenLabel('review'));
 });

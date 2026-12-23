@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readCreativeAssignmentTargetPartV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { EVERYDAY_OBJECT_WORDS, namedObjectFitV1, readNamedObjectRequestV1 } from './namedObject';
+import { EVERYDAY_OBJECT_WORDS, namedObjectFitV1, namedProductLooksLikePersonV1, readNamedObjectRequestV1 } from './namedObject';
 import { PART_NOUN } from './subjectRecolor';
 import { readSubjectBackgroundRequest } from './subjectBackgroundRequest';
 
@@ -74,14 +74,55 @@ describe('namedObjectFitV1', () => {
   });
 
   it('checks the colour the words give, and that a look can show', () => {
+    const PURE_WHITE = [250, 250, 250] as const;
     expect(fit('make the red mug blue', [[BIG, RED]])).toBe('unknown');
     expect(fit('make the red mug blue', [[BIG, GREEN]])).toBe('other-colour');
     expect(fit('make the white mug blue', [[BIG, WHITE]], () => 150)).toBe('unknown');
     expect(fit('make the white mug blue', [[BIG, RED]])).toBe('other-colour');
     expect(fit('darken the black mug', [[BIG, BLACK]])).toBe('no-change');
+    expect(fit('brighten the white vase', [[BIG, PURE_WHITE]], () => 150)).toBe('no-change');
+    expect(fit('warm the vase', [[BIG, PURE_WHITE]], () => 150)).toBe('unknown');
+    expect(fit('darken the white vase', [[BIG, PURE_WHITE]], () => 150)).toBe('unknown');
   });
 
-  it('does not count a busy scene as several objects, and says it cannot tell', () => {
-    expect(fit('darken the sofa', [[BIG, GREEN]], (x, y) => (Math.floor(x / 9) * 37 + Math.floor(y / 7) * 53) % 200 + 30)).toBe('unknown');
+  it('asks when the backdrop cannot be read', () => {
+    expect(fit('darken the sofa', [[BIG, GREEN]], (x, y) => (Math.floor(x / 9) * 37 + Math.floor(y / 7) * 53) % 200 + 30)).toBe('busy-backdrop');
+  });
+
+  it('keeps a single mug with handle, chair with legs, glasses and scissors as one object', () => {
+    const rect = (x: number, y: number, l: number, t: number, r: number, b: number) => x >= l && x < r && y >= t && y < b;
+    const ell = (x: number, y: number, cx: number, cy: number, rx: number, ry: number) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
+    const fitShape = (words: string, shape: (x: number, y: number) => boolean) => {
+      const data = new Uint8Array(width * height * 4), subject = new Uint8Array(width * height);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const on = shape(x, y);
+        data.set([...(on ? GREEN : [240, 240, 240]), 255], (y * width + x) * 4);
+        if (on) subject[y * width + x] = 255;
+      }
+      return namedObjectFitV1({ request: readNamedObjectRequestV1(words)!, sample: { width, height, data }, subject, width, height });
+    };
+    const mug = (x: number, y: number) => rect(x, y, 60, 35, 115, 115) || (ell(x, y, 115, 75, 22, 24) && !ell(x, y, 115, 75, 15, 17) && x >= 115);
+    const chair = (x: number, y: number) => rect(x, y, 65, 20, 135, 50) || rect(x, y, 65, 50, 71, 78) || rect(x, y, 129, 50, 135, 78)
+      || rect(x, y, 60, 78, 140, 92) || rect(x, y, 63, 92, 70, 138) || rect(x, y, 130, 92, 137, 138);
+    const glasses = (x: number, y: number) => ell(x, y, 60, 75, 26, 21) || ell(x, y, 140, 75, 26, 21) || rect(x, y, 82, 62, 118, 68);
+    const scissors = (x: number, y: number) => ell(x, y, 52, 58, 22, 14) || ell(x, y, 52, 92, 22, 14)
+      || rect(x, y, 70, 62, 96, 69) || rect(x, y, 70, 81, 96, 88) || rect(x, y, 92, 66, 112, 84)
+      || (x >= 112 && x < 175 && Math.abs(y - 75) <= 9 * (1 - (x - 112) / 65));
+    for (const [words, shape] of [['make the mug blue', mug], ['darken the chair', chair], ['make the vase blue', glasses], ['make the vase blue', scissors]] as const) {
+      expect(fitShape(words, shape), words).toBe('unknown');
+    }
+  });
+});
+
+describe('namedProductLooksLikePersonV1', () => {
+  it('never mistakes a thin horizontal blue pen with no skin pixels for a person', () => {
+    const w = 60, h = 40;
+    const data = new Uint8Array(w * h * 4), product = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, inPen = x >= 44 && x < 58 && y >= 20 && y < 22;
+      data.set([...(inPen ? [30, 80, 210] : [238, 238, 238]), 255], i * 4);
+      if (inPen) product[i] = 1;
+    }
+    expect(namedProductLooksLikePersonV1({ width: w, height: h, data }, product)).toBe(false);
   });
 });

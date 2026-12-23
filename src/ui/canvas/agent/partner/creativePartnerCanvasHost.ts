@@ -949,8 +949,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           targets = [{ target: 'subject', operations: [], recolor }];
         }
       }
+      // One condition decides both: any request that checks for a person or a second object before acting must also be able to run on the mark the person clicks.
+      const checksNamedObject = targets !== null && request.attempt.origin === 'local' && (named !== null || namedThingV1(request.text) !== null);
       // A named subject can use the confirmed mask. “Them” can refer to the current marked-area draft.
-      const namesMaskedTarget = named !== null || correctedWording !== null || targets?.some(target => target.recolor
+      const namesMaskedTarget = checksNamedObject || correctedWording !== null || targets?.some(target => target.recolor
         || target.target === 'background' && target.operations.some(operation => operation.kind === 'color-fill')
         || target.target === 'subject' && target.operations.some(operation => operation.kind === 'exposure')
           && !/\bthem\b/iu.test(request.text));
@@ -1034,7 +1036,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           : refused(recordCreativeAssignmentRefusalV1('needs-area-brief', creativeAssignmentParseRefusalV1({ clauses: consolidated })));
       };
       // The name of a thing never acts on a person: with one in the photo, or no way to check, the person clicks what they mean.
-      if (targets && !hasMarkedAskArea && request.attempt.origin === 'local' && (named || namedThingV1(request.text))) {
+      if (checksNamedObject && !hasMarkedAskArea) {
         const [preparation, statistics] = await Promise.all([loadSubjectBackground(), readSample()]);
         const sample = statistics?.sample ?? null;
         const people = sample && await photoPeople(sample, signal);

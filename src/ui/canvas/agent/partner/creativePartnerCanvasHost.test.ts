@@ -632,10 +632,10 @@ describe('source-bound subject proposals through the canvas host', () => {
     const LONE_MUG: Box = { at: [18, 8, 42, 34], rgb: [190, 40, 40] };
     const inside = ({ at: [left, top, right, bottom] }: Box, i: number) => i % width >= left && i % width < right && i >= top * width && i < bottom * width;
     /** Draws the objects on a plain backdrop; the cutout finds only `found`, as a real one can with a small second object. */
-    const ask = async (text: string, drawn: readonly Box[], found: readonly Box[] = drawn.slice(0, 1)) => {
+    const ask = async (text: string, drawn: readonly Box[], found: readonly Box[] = drawn.slice(0, 1), backdrop: (x: number, y: number) => readonly [number, number, number] = () => [238, 238, 238]) => {
       const f = fixture(width, height);
       const data = new Uint8Array(width * height * 4);
-      for (let i = 0; i < width * height; i++) data.set([...(drawn.find(box => inside(box, i))?.rgb ?? [238, 238, 238]), 255], i * 4);
+      for (let i = 0; i < width * height; i++) data.set([...(drawn.find(box => inside(box, i))?.rgb ?? backdrop(i % width, Math.floor(i / width))), 255], i * 4);
       f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
       subjectCutout.compute.mockResolvedValue({ alpha: Uint8Array.from({ length: width * height }, (_, i) => found.some(box => inside(box, i)) ? 255 : 0), method: 'portrait' });
       let capability: SubjectBackgroundCapabilityV1 | undefined;
@@ -729,6 +729,41 @@ describe('source-bound subject proposals through the canvas host', () => {
         expect(adopted).toEqual([]);
         expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
       }
+    });
+
+    it.each(['make the bottle blue', 'brighten the bottle', 'darken the bottle', 'warm the bottle', 'make the bottle pop', 'make the bottle more contrasty'])(
+      'changes only the clicked bottle after a detected person made %s ask', async text => {
+        peopleCheck.run.mockResolvedValue('detected');
+        const { view, operations, adopted, again } = await ask(text, [BOTTLE, MUG]);
+        expect(operations).toEqual([]);
+        expect(adopted).toEqual([]);
+        expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('bottle') });
+        const picked = await again(BOTTLE);
+        expect(picked.operations.length).toBeGreaterThan(0);
+        expect(picked.adopted).toHaveLength(1);
+        expect(picked.adopted[0]!.some((coverage, i) => coverage > 0 && !inside(BOTTLE, i))).toBe(false);
+        expect(picked.adopted[0]!.some((coverage, i) => coverage > 200 && inside(BOTTLE, i))).toBe(true);
+        const regionId = picked.view.currentDraft?.graph.regions[0]?.regionId;
+        expect(regionId).toBeDefined();
+        expect(picked.operations.every(operation => operation.scope.kind === 'region' && operation.scope.regionId === regionId)).toBe(true);
+      });
+
+    it('asks on a busy backdrop for new names while keeping main names working', async () => {
+      const busy = (x: number, y: number) => {
+        const shade = (Math.floor(x / 4) * 37 + Math.floor(y / 3) * 53) % 200 + 30;
+        return [shade, shade, shade] as const;
+      };
+      const vase = await ask('warm the vase', [LONE_MUG], [LONE_MUG], busy);
+      expect(vase.operations).toEqual([]);
+      expect(vase.view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
+      const bottle = await ask('warm the bottle', [LONE_MUG], [LONE_MUG], busy);
+      expect(bottle.operations).toHaveLength(1);
+    });
+
+    it('edits a thin blue pen instead of taking it for a person', async () => {
+      const PEN: Box = { at: [42, 20, 56, 22], rgb: [30, 80, 210] };
+      const { operations } = await ask('make the pen red', [PEN]);
+      expect(operations).toHaveLength(1);
     });
 
     it.each(['make the mug blue', 'brighten the mug'])('asks when the colours look like a person the check did not see: %s', async text => {
