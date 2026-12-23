@@ -809,7 +809,7 @@ describe('evaluateBundleBudget', () => {
   it('pins the ADR 0162 experience-tied ceilings, per-change alarms, and first-use caps', () => {
     expect(ENTRY_HARD_CEILING_GZIP_BYTES).toBe(450 * KB);
     expect(BOOT_HARD_CEILING_GZIP_BYTES).toBe(950 * KB);
-    expect(PRECACHE_JS_HARD_CEILING_GZIP_BYTES).toBe(2_600 * KB);
+    expect(PRECACHE_JS_HARD_CEILING_GZIP_BYTES).toBe(2_500 * KB);
     expect(PRECACHE_TOTAL_RAW_CEILING_BYTES).toBe(10_000 * KB);
     expect(ENTRY_ALARM_DELTA_GZIP_BYTES).toBe(10 * KB);
     expect(BOOT_ALARM_DELTA_GZIP_BYTES).toBe(15 * KB);
@@ -1057,7 +1057,7 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       const modeBudget = defaultBundleBudgetForMode(mode);
       expect(modeBudget.entryGzipBytes).toBe(450 * KB);
       expect(modeBudget.bootGzipBytes).toBe(950 * KB);
-      expect(modeBudget.precachedGzipBytes).toBe(2_600 * KB);
+      expect(modeBudget.precachedGzipBytes).toBe(2_500 * KB);
       expect(modeBudget.firstUseChunkHardCeilingGzipBytes).toBe(500 * KB);
       expect(modeBudget.firstUseClosureHardCeilingGzipBytes).toBe(1_750 * KB);
     }
