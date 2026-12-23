@@ -1,4 +1,4 @@
-# Draft ADR: one format for what happened in a run
+# ADR 2029 — Draft ADR: one format for what happened in a run
 
 Date: 2026-12-22
 
