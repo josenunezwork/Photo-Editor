@@ -4,6 +4,7 @@ import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { waitForState } from '@/test/waitForState';
+import { namesCreativeAssignmentChangeToUndoV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
 import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDependenciesV1, type CreativePartnerCanvasSessionWithProgressiveV1 } from './creativePartnerCanvasHost';
@@ -254,10 +255,12 @@ describe('Keep after taking one change out of a draft', () => {
     type Ask = Awaited<ReturnType<typeof openAsk>>;
     const ASKED: Readonly<Record<string, string>> = { warmth: 'make it warmer', coolness: 'make it cooler', brightness: 'make it brighter', darkness: 'make it darker',
       contrast: 'more contrast', saturation: 'more saturation', vibrance: 'more vibrance', clarity: 'more clarity', sharpness: 'make it sharper', sharpening: 'sharpen it',
-      grain: 'add grain', 'film grain': 'add film grain', vignette: 'add a vignette', sepia: 'sepia', glow: 'add glow', blur: 'blur it' };
+      grain: 'add grain', 'film grain': 'add film grain', vignette: 'add a vignette', sepia: 'sepia', glow: 'add glow', blur: 'blur it',
+      exposure: 'make it brighter', temperature: 'make it warmer', shadows: 'lift the shadows', 'black and white': 'make it black and white', 'bright and airy': 'make it bright and airy' };
     const NAMES = Object.keys(ASKED);
-    const FORMS = [(name: string) => `the ${name}`, (name: string) => name, (name: string) => `the ${name} look`, (name: string) => `the ${name} edit`];
-    const JOINS = [(items: string[]) => items.join(' and '), (items: string[]) => items.join(', '), (items: string[]) => `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`];
+    const FORMS = [(name: string) => `the ${name}`, (name: string) => name.includes(' and ') ? `the ${name}` : name, (name: string) => `the ${name} look`, (name: string) => `the ${name} edit`];
+    const JOINS = [(items: string[]) => items.join(' and '), (items: string[]) => items.join(', '), (items: string[]) => `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`,
+      (items: string[]) => items.join(', also please '), (items: string[]) => items.join(', please, and ')];
     const draft = (ask: Ask) => {
       const graph = ask.view().currentDraft?.graph;
       return graph && { operations: graph.operations.map(({ instanceId: _id, scope, ...operation }) => ({ ...operation, scope: scope.kind })),
@@ -266,9 +269,9 @@ describe('Keep after taking one change out of a draft', () => {
     const notDone = (ask: Ask) => ask.view().brief!.clauses.filter(clause => clause.support !== 'executable' && clause.wording.startsWith('undo '))
       .map(clause => clause.wording).sort();
 
-    // Of the 680 pairs and triples, a spread that meets every name, form and join, with and without an absent effect.
+    // Of the 1540 pairs and triples, a spread that meets every name, form and join, with and without an absent effect.
     const lists = NAMES.flatMap((a, i) => NAMES.slice(i + 1).flatMap((b, j) => [[b, a], ...NAMES.slice(i + j + 2).map(c => [b, c, a])]))
-      .flatMap((names, at) => at % 23 === 0 ? [{ names, at: at / 23 }] : []);
+      .flatMap((names, at) => at % 47 === 0 ? [{ names, at: at / 47 }] : []);
     it.each([['plain', drawnPhoto], ['light', lightPhoto], ['pale-backdrop', productPhoto]] as const)('on a %s photo', async (_name, photo) => {
       for (const { names, at } of lists) {
         const items = names.map((name, place) => FORMS[(at + (at % 3 === 0 ? place : 0)) % FORMS.length]!(name));
@@ -294,6 +297,14 @@ describe('Keep after taking one change out of a draft', () => {
       ['undo the warmth, the contrast, and make it brighter', ['vignette', 'exposure'], ['undo the contrast']],
       ['undo the warmth, then sepia', ['vignette', 'sepia'], []],
       ['undo the warmth and add sepia', ['vignette', 'sepia'], []],
+      ['undo the warmth, now sepia', ['vignette', 'sepia'], []],
+      ['undo the warmth and I want sepia', ['vignette', 'sepia'], []],
+      ["undo the warmth, let's sepia", ['vignette', 'sepia'], []],
+      ['undo the warmth, also please brighter', ['vignette', 'exposure'], []],
+      ['undo the warmth and the vignette then add sepia', ['sepia'], []],
+      ['undo the warmth and the vignette but add sepia', ['sepia'], []],
+      ['undo the warmth and the vignette. Add sepia', ['sepia'], []],
+      ['undo the warmth, the logo and the vignette, then sepia', ['sepia'], ['undo the logo']],
     ])('ends at a new request: %s', async (command, kinds, skipped) => {
       const ask = await openAsk();
       await ask.send('add a vignette and make it warmer');
@@ -323,6 +334,7 @@ describe('Keep after taking one change out of a draft', () => {
     it.each([
       [['more brightness and more contrast', 'undo the brightness and the contrast'], 'more contrast'],
       [['make it warmer', 'add grain', 'undo the grain look and the warmth'], 'make it warmer'],
+      [['make it warmer and brighter', 'undo that and the brightness'], 'make it warmer'],
     ])('plans the same words as on a draft that never had them: %j, %s', async (words, again) => {
       const planned = (ask: Ask) => ask.view().currentDraft!.graph.operations.filter(operation => !askOperationChangesNothing(operation))
         .map(({ instanceId: _id, ...operation }) => operation).sort((a, b) => a.kind.localeCompare(b.kind));
@@ -332,6 +344,19 @@ describe('Keep after taking one change out of a draft', () => {
       const ask = await openAsk(lightPhoto());
       for (const text of ['add a vignette', ...words, again]) await ask.send(text);
       expect(planned(ask)).toEqual(wanted);
+    });
+
+    it('counts one limit over the whole message and says what is over it', async () => {
+      const ask = await openAsk();
+      await ask.send('make it warmer and brighter');
+      await ask.send('undo the warmth and the brightness, then more contrast, more saturation, more vibrance, more clarity, sharpen it, add grain, sepia, add glow, add a vignette');
+      expect(JSON.stringify(ask.view().reply)).toContain('One part was left out');
+      const crowded = await openAsk();
+      await crowded.send('make it warmer');
+      await crowded.send('remove the logo, make it fly, erase the sign, add a dragon, draw a hat, paint a moon, remove the car, undo the warmth, the brightness, the contrast, the saturation, '
+        + 'remove the tree, add a boat, draw a cat, paint a star, add a bird, remove the fence, draw a house');
+      expect([crowded.view().refusal, draft(crowded)?.operations ?? []]).toEqual(['clause-budget', []]);
+      expect(['', '  '].map(namesCreativeAssignmentChangeToUndoV1)).toEqual([false, false]);
     });
   });
 });

@@ -6,7 +6,7 @@ import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
 import { repairAskSpellingV1 } from './spellingRepair';
-import { CHANGE_NAMES, EFFECT_NAMES, expandUndoList, interpretUndoList, NAMED_CHANGE_RE, UNDO_ALL_RE, UNDO_BOTH_RE, undoVerbOf } from './undoList';
+import { CHANGE_NAMES, EFFECT_NAMES, expandUndoList, interpretUndoList, isUndoSentence, NAMED_CHANGE_RE, UNDO_ALL_RE, UNDO_BOTH_RE, type UndoReader } from './undoList';
 import { isCreativeAssignmentExplorationRequestV1, namesCreativeAssignmentSelectedAreaV1, namesCreativeAssignmentWholePhotoV1 } from './wordingQuestions';
 import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollowUpPhraseV1, stepSteeringValueV1 } from './steeringPhrases';
 import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
@@ -693,15 +693,17 @@ function readNamedChange(wording: string): Readonly<{ property: CreativeAssignme
   // A noun such as "contrast" names the change whichever way it went.
   return known ? { property: known[0], implied: vocabulary.adjectives[tokens[0]!] ? known[1] : 0 } : null;
 }
+const UNDO_READER: UndoReader = { names: wording => readNamedChange(wording) !== null, vocabulary: CREATIVE_ASSIGNMENT_VOCABULARY_V1 };
+const undoes = (wording: string): boolean => isUndoSentence(wording, UNDO_READER);
 /** Whether the words name one change to take out of a draft, or a list of them, for the reply that says it was undone. */
-export const namesCreativeAssignmentChangeToUndoV1 = (wording: string): boolean => readNamedChange(wording) !== null
-  || splitLocalCreativeAssignmentSubmissionV1(wording, true).every(item => undoVerbOf(item) !== null && readNamedChange(item) !== null);
+export const namesCreativeAssignmentChangeToUndoV1 = (wording: string): boolean => UNDO_READER.names(wording)
+  || stripClauseEdges(wording) !== '' && splitLocalCreativeAssignmentSubmissionV1(wording, true).every(UNDO_READER.names);
 
-/** A treatment a named undo left at zero is off the photo: asking for it again is a first request. */
+/** A treatment an undo left at zero is off the photo: asking for it again is a first request. */
 function draftedOperation(request: ProgramInput, kind: OperationKind, scope: CreativeAssignmentScopeV1) {
   const held = findOperation(request.program, kind, scope);
   return held && isNeutralOperationValue(held) && request.brief.clauses.some(clause => clause.operation?.kind === kind
-    && sameScope(clause.scope, scope) && readNamedChange(clause.wording) !== null) ? undefined : held;
+    && sameScope(clause.scope, scope) && undoes(clause.wording)) ? undefined : held;
 }
 
 /**
@@ -2221,7 +2223,7 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
   // A leading amount governs bare comparative siblings. An explicit amount, new target, or "then" starts its own step.
   const qualified = text.replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
     phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));
-  const pieces = splitCreativeAssignmentSubmissionV1(expandUndoList(qualified), hasDraftContext);
+  const pieces = splitCreativeAssignmentSubmissionV1(expandUndoList(qualified, UNDO_READER), hasDraftContext);
   // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first.
   return pieces.map((piece, index) => index > 0 && readPhotoComplaint(pieces[0]!) && !readPhotoComplaint(piece) && readPhotoComplaint(`it's ${piece}`)
     ? `it's ${piece}` : piece);
@@ -2466,8 +2468,8 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
     }, 'local');
   }
   const listAt = route === 'local' && attempt.origin === 'local'
-    ? words.findIndex((word, index) => index > 0 && undoVerbOf(words[index - 1]!) !== null && undoVerbOf(word) !== null) - 1 : -1;
-  if (listAt >= 0) return interpretUndoList(request, words, listAt, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, { interpret: item => interpretCreativeAssignmentV1(item, 'local'), stepsBack: (text, item) => contextualFollowUp(text, item)?.kind === 'undo',
+    ? words.findIndex((word, index) => index > 0 && undoes(words[index - 1]!) && undoes(word)) - 1 : -1;
+  if (listAt >= 0) return interpretUndoList(request, words, listAt, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, { undoes, interpret: item => interpretCreativeAssignmentV1(item, 'local'), stepsBack: (text, item) => contextualFollowUp(text, item)?.kind === 'undo',
     moved: (before, after) => creativeAssignmentFieldChangesV1(before, after).length > 0 });
   // Wording that splits into nothing at all is not a request this grammar can read; it was never
   // a budget question, so it does not borrow a budget's answer either.
@@ -2683,7 +2685,7 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
       r => r.provenance !== 'local-match' || !preFoldRegionIds.has(r.regionId) || postFoldRegionIds.has(r.regionId),
     );
   }
-  const ordered = route === 'local' && (program.operationOrder === 'request' || request.stepOffset !== undefined && undoVerbOf(input.text) === null
+  const ordered = route === 'local' && (program.operationOrder === 'request' || request.stepOffset !== undefined && !undoes(input.text)
     || (words.length > 1 && operations.length > 1));
   if (!ordered) sortOperations({ regions: nextRegions }, operations);
   const nextProgram = updateCreativeAssignmentProgramV1(program, operations, nextRegions, ordered ? 'request' : undefined);
