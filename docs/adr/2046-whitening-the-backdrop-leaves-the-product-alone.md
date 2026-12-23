@@ -1,4 +1,4 @@
-# Whitening the backdrop leaves the product alone
+# ADR 2046 — Whitening the backdrop leaves the product alone
 
 - Status: proposed
 - Date: 2026-12-22
