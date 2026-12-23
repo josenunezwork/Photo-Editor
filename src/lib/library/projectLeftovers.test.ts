@@ -221,6 +221,36 @@ it('keeps a step that failed queued, and finishes it at the next Library check',
   expect(await everything()).toEqual(expected);
 });
 
+it('still knows a deleted project’s runs when only a key could not be written', async () => {
+  const expected = await withoutA([[B, 'b']]);
+  await fill([[A, 'a'], [B, 'b']]);
+  await saveProject(library(A, photo('p', original('a'))));
+  await saveProject(library(B));
+  const setItem = localStorage.setItem.bind(localStorage);
+  const refused = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+    if (key === 'gimpshop.runStoppedByQuit.v1') throw new Error('Refused.');
+    setItem(key, value);
+  });
+  await deleteProjectWithTileIntegrity(A.id);
+  expect(localStorage.getItem('gimpshop.runStoppedByQuit.v1')).toContain('job-a');
+  refused.mockRestore();
+  await reconcileTileIntegrity([]);
+  await vi.waitFor(async () => expect(await journal()).toEqual([]));
+  expect(await everything()).toEqual(expected);
+});
+
+it('leaves what names a project by id alone when another project has that id now', async () => {
+  await fill([[A, 'a'], [A_AGAIN, 'again']]);
+  await saveProject(library(A_AGAIN));
+  await putInLibrary({ id: ['project-removal-v1', 'a', A.createdAt], deletedAt: 3_000, originals: [] });
+  await reconcileTileIntegrity([]);
+  await vi.waitFor(async () => expect(await journal()).toEqual([]));
+  const { databases, keys } = await everything();
+  expect(databases['gimpshop-automation-jobs/jobs']).toMatchObject([{ id: 'job-again' }, { id: 'legacy-again' }]);
+  expect(Object.keys(keys)).toEqual(expect.arrayContaining([...idKeysOf('a'), ...keysOf(A_AGAIN)]));
+  expect(keysOf(A).filter(key => key in keys)).toEqual([]);
+});
+
 /** Stops everything the moment the clean-up reaches `step`, as a closed tab does: nothing more is stored until a reload. */
 function closeTabAt(step: string): () => void {
   let dead = false;
