@@ -28,6 +28,9 @@ function raiseQuestion({ from, to }: GeneralImageWorkerSpendCapsRaise): string {
   return [
     to.sessionMicros > from.sessionMicros ? COPY.raiseSession(exactDollars(from.sessionMicros), exactDollars(to.sessionMicros)) : '',
     to.dailyMicros > from.dailyMicros ? COPY.raiseDaily(exactDollars(from.dailyMicros), exactDollars(to.dailyMicros)) : '',
+    // The engine holds the whole request back, so Cancel also leaves the lowered limit unsaved.
+    to.sessionMicros < from.sessionMicros ? COPY.alsoLowersSession(exactDollars(from.sessionMicros), exactDollars(to.sessionMicros)) : '',
+    to.dailyMicros < from.dailyMicros ? COPY.alsoLowersDaily(exactDollars(from.dailyMicros), exactDollars(to.dailyMicros)) : '',
   ].filter(Boolean).join(' ');
 }
 

@@ -46,6 +46,12 @@ it('asks with both amounts, and Cancel sends nothing more', async () => {
   expect(posts).toEqual([{ ...twenty, confirmation: null }]);
 });
 
+it('says that a lowered limit waits for the same answer', async () => {
+  replies = [answer(409, { ...question, to: { sessionMicros: 5_000_000, dailyMicros: 20_000_000 }, from: { sessionMicros: 9_000_000, dailyMicros: 5_000_000 } })];
+  await saveDaily('20');
+  expect((await screen.findByRole('alertdialog')).textContent).toMatch(/\$5 to \$20\?.*\$9 to \$5/);
+});
+
 it('sends the confirmation with the same amounts only after the person says yes', async () => {
   replies = [answer(409, question), answer(200, twenty)];
   await saveDaily('20');
