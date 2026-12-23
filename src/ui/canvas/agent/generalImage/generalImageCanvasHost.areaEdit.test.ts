@@ -93,7 +93,7 @@ describe('generalImageCanvasHost area edits', () => {
     const host = createStatefulRasterTestHost(width, height, basePixels);
     const captureCompositeSample = vi.fn((doc: { width: number; height: number; layers: readonly Layer[] }) => host.renderComposite(doc));
     useEditorStore.getState().setDocument(createDocument({
-      id: 'half-empty', width, height, layers: [createRasterLayer({ id: 'base', name: 'Background', width, height })], activeLayerId: 'base',
+      id: 'half-empty', name: 'Half empty', width, height, layers: [createRasterLayer({ id: 'base', name: 'Background', width, height })], activeLayerId: 'base',
     }));
     useEditorStore.setState({ resourceBridge: host.bridge });
     const mask = Float32Array.from({ length: width * height }, (_, at) => at % width >= 40 && at % width < 100 && at >= 40 * width && at < 100 * width ? 1 : 0);
