@@ -162,6 +162,20 @@ describe('run scheduler', () => {
     expect(crashed.deps.start).not.toHaveBeenCalled();
   });
 
+  it('starts nothing it cannot first mark as starting, however often it looks at the clock', async () => {
+    const t = setup({ seed: [1, 2].map(id => ({ id: `r${id}`, projectId: 'p1', methodId: 'm1', at: T0 - id * HOUR, runIfMissed: true, state: 'waiting' as const })) });
+    let full = true;
+    const storage = { getItem: t.storage.getItem, setItem: (key: string, value: string) => { if (full) throw new Error('full'); t.storage.setItem(key, value); } };
+    const scheduler = createRunScheduler({ ...t.deps, storage });
+    await scheduler.wake();
+    await scheduler.wake();
+    expect(t.deps.start).not.toHaveBeenCalled();
+    full = false;
+    await scheduler.wake();
+    expect(t.states()).toEqual(['r1:started', 'r2:missed']);
+    expect(t.deps.start).toHaveBeenCalledTimes(1);
+  });
+
   it('writes `starting` before the run begins', async () => {
     const t = setup();
     let seen = null as string[] | null;

@@ -200,12 +200,14 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
     timer = deps.setTimer(() => { timer = null; void wake(); }, ms);
   };
 
-  /** Marks a stored `waiting` entry `starting`; false when it is gone (cancelled) or no longer waiting. */
+  /**
+   * Marks a stored `waiting` entry `starting`; false when it is gone (cancelled), no longer waiting, or the mark could
+   * not be stored: a run started without its mark would start again at every later look at the clock.
+   */
   const claim = (id: string): boolean => {
     const list = readRunSchedule(deps.storage);
     if (!list.some(entry => entry.id === id && entry.state === 'waiting')) return false;
-    save(list.map(entry => (entry.id === id ? { ...entry, state: 'starting' as const } : entry)));
-    return true;
+    return save(list.map(entry => (entry.id === id ? { ...entry, state: 'starting' as const } : entry)));
   };
 
   const runOne = async (entry: ScheduledRun): Promise<void> => {
