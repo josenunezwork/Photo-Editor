@@ -6,6 +6,7 @@
  */
 import type { ProjectAdjustmentOutcome } from '@/lib/automation/project/context/projectInference';
 import type { ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { lookStepsOf, type LookStepLike } from './actedSteps';
 import { sourceWitnessKeyFromTarget } from './photoIdentity';
 import type { ProjectRecordDb } from './projectRecordDb';
 import type { RecordEventV1 } from './recordEvents';
@@ -38,6 +39,8 @@ export interface LookRunTargetLike {
 export interface LookRunFactsV1 {
   readonly checks: readonly LookCheckLike[];
   readonly parameters: Readonly<Record<string, unknown>> | null;
+  /** The taught steps the saved look binds; a result a step outside this list changed is never part of "Keep N". */
+  readonly steps?: readonly LookStepLike[];
   readonly look: BasisLookV1;
   readonly code: BasisCodeV1;
   /** By ordinal. */
@@ -71,6 +74,8 @@ export interface FullSizeResultInput {
   readonly replacementEpoch: number;
   /** The run's resolved parameters, for checks whose limit is a parameter. */
   readonly parameters?: Readonly<Record<string, unknown>> | null;
+  /** The run's `LookRunFactsV1.steps`. */
+  readonly steps?: readonly LookStepLike[];
   /** The review choice the full-size result was made with, when it differs from the draft's. */
   readonly override?: ProjectAdjustmentOutcome | null;
 }
@@ -99,6 +104,7 @@ export function lookRunFactsFromScope(scope: {
       checks: checks.filter((c): c is LookCheckLike => isObject(c) && typeof c.metric === 'string'),
       parameters: resolveLookParameters(declared.filter(isObject).filter((p): p is { name: string; default: unknown } => typeof p.name === 'string'),
         proof.parameters as Readonly<Record<string, unknown>> | undefined),
+      steps: lookStepsOf(version),
       look: { lookMethodId: methodId, lookContentDigest: contentDigest, invocationDigest: proof.invocationDigest },
       code: { implementationDigest, catalogDigest: proof.catalogDigest },
       targets: scope.targets,
@@ -150,7 +156,7 @@ async function catchUpItem(db: ProjectRecordDb, project: ProjectKeyV1, jobId: st
       const basis: LookBasisFactsV1 = { source, look: facts.look, override: null, setInputs: NO_SET_INPUTS, code: facts.code };
       const row = await lookEvidenceFrom({
         project, refId, jobId, ordinal: item.ordinal, stage: 'draft', receipt, checks: facts.checks, parameters: facts.parameters,
-        basis, replacementEpoch: epoch, writtenAt: Date.now(),
+        ...(facts.steps ? { steps: facts.steps } : {}), basis, replacementEpoch: epoch, writtenAt: Date.now(),
       });
       const result = await db.writeResultEvidence(row);
       if (result.ok) counts.wrote += 1;
@@ -242,7 +248,7 @@ export function catchUpLookRunItem(db: ProjectRecordDb, source: LookRunSource, p
       const measured = counts.waiting ? undefined : fullSize;
       await catchUpItem(db, project, jobId, facts, item, epoch, source.resultIsCurrent(item), written, counts, measured && (() => fullSizeInTurn(db, {
         project, refId: item.documentRefId, jobId, ordinal, receipt: measured.receipt, checks: facts.checks, parameters: facts.parameters,
-        replacementEpoch: epoch, ...(measured.override !== undefined ? { override: measured.override } : {}),
+        ...(facts.steps ? { steps: facts.steps } : {}), replacementEpoch: epoch, ...(measured.override !== undefined ? { override: measured.override } : {}),
       })));
     } catch { counts.failed += 1; }
     return counts;
@@ -266,6 +272,7 @@ async function fullSizeInTurn(db: ProjectRecordDb, input: FullSizeResultInput): 
     const { parts } = draftBasis;
     const row = await lookEvidenceFrom({
       project, refId, jobId, ordinal, stage: 'full-size', receipt: input.receipt, checks: input.checks, parameters: input.parameters ?? null,
+      ...(input.steps ? { steps: input.steps } : {}),
       basis: { source: parts.source, look: parts.look, override: input.override !== undefined ? input.override : parts.override, setInputs: parts.setInputs, code: parts.code },
       replacementEpoch: input.replacementEpoch, writtenAt: Date.now(),
     });

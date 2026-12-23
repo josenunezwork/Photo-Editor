@@ -10,15 +10,15 @@ import { decodeSource, startBrowserColorDecoder, type DecodeResult } from '../ma
 import { isCatalogueSourceFileName } from './catalogueFolderInput';
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import { CONSISTENCY_MARK_POLICY, detectConsistencyMarks, isConsistencyMarkReason, pasteConsistencyMarks, planConsistencyMarks, prepareConsistencyMarks, type ConsistencyMarkEvidence } from './consistencyMarks';
-import { CONSISTENCY_CLEAN_SOURCE_SUFFIX, CONSISTENCY_ENLARGEMENT_MAX, CONSISTENCY_PHOTO_RULES, consistencyBackdropTarget, keepToneTarget, correct, cutout, EVIDENCE_ONLY_TONE_REASONS, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Finding, type Measurement, type SetTarget } from './consistency';
-import { DAMAGE_CHECK_REVISION, findFixDamage, fixVerdict } from './fixVerdict';
+import { CONSISTENCY_CLEAN_SOURCE_SUFFIX, CONSISTENCY_ENLARGEMENT_MAX, CONSISTENCY_PHOTO_RULES, consistencyBackdropTarget, keepToneTarget, correct, cutout, findings, measure, needsPerson, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Finding, type Measurement, type SetTarget } from './consistency';
+import { DAMAGE_CHECK_REVISION, findFixDamage, fixFindings, fixVerdict } from './fixVerdict';
 import type { PhotoDamage, PhotoVerdict } from './photoDamage';
 import { countNewClipping, planAnchorToneMatch, productToneGroup, type AnchorToneAdjustment, type ToneAnchorEvidence, type ToneScope, type ToneTarget } from './toneMatch';
 import { hardwareToneReceipt, isAnchorEvidence, measureHardwareTone, NO_HARDWARE_EVIDENCE, renderHardwareTone } from './hardwareTone';
 import type { HeroSpecReport } from './heroSpec';
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { canonical, decodedToneCaptureIdentity, isDecodedToneCaptureIdentity } from './identity';
-import { consistencyAnswer, consistencyReasons, fixAnswer, fixReasons } from '../run/answers';
+import { consistencyAnswer, consistencyReasons, fixAnswer } from '../run/answers';
 import { photoDigests, withRunRecord } from '../run/record';
 import { replaceOutput } from '../run/replaced';
 import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, type BatchJournal, type BatchRow } from './batchJournal';
@@ -245,9 +245,11 @@ function rowNeedsReview(row: SourceRow, result: WorkResult, afterFlags: readonly
   if (report.toneAnchors) return Boolean(row.anchorAdjustment?.abstainReason || row.anchorAdjustment?.conflictFlags.length);
   return !result.grades?.background.applied || !backgroundMatches(result, report.spec)
     || !result.grades?.framing.applied || !result.grades?.size.applied
-    || result.withheld.some(reason => !EVIDENCE_ONLY_TONE_REASONS.has(reason))
-    || afterFlags.some(flag => flag.metric !== 'white-balance-unmeasurable' && flag.metric !== 'exposure-unmeasurable');
+    || result.withheld.some(needsPerson) || afterFlags.some(needsPerson);
 }
+
+/** Measurements that only say light or color could not be compared come after those that found something. */
+const decidingFirst = (flags: readonly Finding[]): readonly Finding[] => [...flags.filter(needsPerson), ...flags.filter(flag => !needsPerson(flag))];
 
 function contactSheet(report: Report, results?: Map<string, WorkResult>, answers?: readonly ReturnType<typeof fixVerdict>[], failures = new Map<string, string>()): string {
   const { targets } = comparableTargets(report.rows, report.sets);
@@ -413,7 +415,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
   };
   return withContinuedBatch<WorkResult, { images: number; sets: number; flags: number; errors: number; unverifiedViews: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number } }>(
     out, { stage: 'consistency-measure-v1', input }, settings, { ...continuing, resume }, async (journal, run) => withRunRecord(out, {
-      tool: 'catalogue:consistency', version: CONSISTENCY_PHOTO_RULES, kind: 'check', settings, details: ['report.json', 'triage.html'],
+      tool: 'catalogue:consistency', version: CONSISTENCY_PHOTO_RULES, kind: 'check', settings, input, details: ['report.json', 'triage.html'],
       photos: await photoDigests(files.map(({ path }) => ({ key: path, path: join(input, path) }))),
     }, async recorder => {
     const losses = new WorkerLosses();
@@ -498,7 +500,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
           photo: row.path, before: join(input, row.path),
           status: row.error ? 'failed' : row.flags.length || viewReason ? 'review' : 'completed',
           stage: 'measure', action: row.error ? 'Measurement failed' : 'Measured the original',
-          reasons: row.error ? [row.error] : [...(viewReason ? [viewReason] : []), ...row.flags.map(flag => flag.reason ?? flag.metric)],
+          reasons: row.error ? [row.error] : [...(viewReason ? [viewReason] : []), ...decidingFirst(row.flags).map(flag => flag.reason ?? flag.metric)],
           severity: flagSeverity(row.flags),
         };
       });
@@ -508,7 +510,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       for (const [index, row] of report.rows.entries()) {
         const { status, reasons } = triage[index]!;
         await recorder.photo({ key: row.path, sha256: row.sha256 || null, outputs: [], ms: receipts[index]!.row.durationMs,
-          answer: consistencyAnswer(status, consistencyReasons(row.error, approvalReason(row.comparableViewApproval), row.flags), reasons) });
+          answer: consistencyAnswer(status, consistencyReasons(row.error, approvalReason(row.comparableViewApproval), decidingFirst(row.flags)), reasons, row.measurement) });
       }
       return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0),
         errors: rows.filter(row => row.error !== null).length,
@@ -688,7 +690,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   };
   return withContinuedBatch<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; toneKept: number; needsReview: number; needsCleanSource: number; unverifiedFolders: number; verdicts: Record<PhotoVerdict, number>; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
     out, { stage: 'consistency-fix-v1', input }, settings, { ...continuing, resume }, async (journal, run) => withRunRecord(out, {
-      tool: 'catalogue:fix', version: [CONSISTENCY_PHOTO_RULES, DAMAGE_CHECK_REVISION].join(' '), kind: 'make', settings, details: ['manifest.json', 'triage.html'],
+      tool: 'catalogue:fix', version: [CONSISTENCY_PHOTO_RULES, DAMAGE_CHECK_REVISION].join(' '), kind: 'make', settings, input, details: ['manifest.json', 'triage.html'],
       photos: report.rows.map(row => ({ key: row.path, sha256: row.sha256 || null })),
     }, async recorder => {
     const markLearning = await learnConsistencyMarks(report.rows.filter(row => !stale.has(row.path)), input);
@@ -759,20 +761,24 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
         });
       }
       const comparableViews = targets.size ? { eligiblePairs: plan?.eligibleComparablePairs ?? eligiblePairs, subjectCorrections } : undefined;
+      const said = new Map(report.rows.map(row => {
+        const result = results.get(row.path);
+        return [row.path, fixFindings({ damage: result?.damage, withheld: result?.withheld, marks: result?.marks, enlargement: result?.operations?.enlargement,
+          view: approvalReason(row.comparableViewApproval), conflicts: row.anchorAdjustment?.conflictFlags, flags: outputFindings.get(row.path) ?? row.flags })] as const;
+      }));
       const triage = report.rows.map((row): TriagePhoto => {
         const result = results.get(row.path);
         const size = result?.grades?.size;
         const needsCleanSource = size?.applied === false && size.reason.endsWith(CONSISTENCY_CLEAN_SOURCE_SUFFIX);
         const afterFlags = outputFindings.get(row.path) ?? row.flags;
         const reason = failures.get(row.path);
-        const viewReason = approvalReason(row.comparableViewApproval);
+        const { deciding, leftAlone } = said.get(row.path)!;
         return {
           photo: row.path, before: join(input, row.path), after: result?.output ? join(out, result.output) : undefined,
           status: reason ? 'failed' : !result?.output ? 'abstained' : needsCleanSource ? 'needs-clean-source'
             : result.damage || rowNeedsReview(row, result, afterFlags, report) ? 'review' : 'completed',
           stage: 'correct', action: result?.operations?.mode ?? (result?.output ? 'Corrected tone' : 'No candidate'),
-          reasons: reason ? [reason] : [...(result?.damage?.map(item => 'Held: ' + item.reason) ?? []), ...(result?.withheld ?? []), ...(viewReason ? [viewReason] : []),
-            ...(row.anchorAdjustment?.conflictFlags ?? []), ...afterFlags.map(flag => flag.reason ?? flag.metric)],
+          reasons: reason ? [reason] : [...new Set([...deciding.map(({ text }) => text), ...leftAlone])],
           severity: flagSeverity(afterFlags),
         };
       });
@@ -785,11 +791,14 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
       await writeBatchTriage(out, 'Catalogue Corrections', triage, localTriage);
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
       for (const [index, row] of report.rows.entries()) {
-        const result = results.get(row.path), { verdict, reason } = answers[index]!;
+        const result = results.get(row.path), { verdict, reason } = answers[index]!, error = failures.get(row.path), { deciding, leftAlone } = said.get(row.path)!;
+        const moved = result?.operations?.transform;
         await recorder.photo({ key: row.path, sha256: row.sha256 || null, ms: receipts[index]?.receipt.durationMs,
-          outputs: result?.output ? [{ path: result.output, sha256: result.outputSha256! }] : [],
-          answer: fixAnswer(verdict, fixReasons({ failure: failures.get(row.path), damage: result?.damage, withheld: result?.withheld, view: approvalReason(row.comparableViewApproval),
-            conflicts: row.anchorAdjustment?.conflictFlags, flags: outputFindings.get(row.path) ?? row.flags }), reason, failures.has(row.path)) });
+          // Without a transform the picture kept the frame of the original: only light and color were changed.
+          outputs: result?.output ? [{ path: result.output, sha256: result.outputSha256!, placed: moved ? { scale: moved.scale, x: moved.translateX, y: moved.translateY } : { scale: 1, x: 0, y: 0 } }] : [],
+          answer: fixAnswer(verdict, error === undefined ? deciding : [error], reason ?? (leftAlone.join('; ') || null), error !== undefined, { size: result?.measurement,
+            // At its own size a corner mark no longer sits where the rest of the photo went.
+            cleared: moved && result?.marks?.filter(mark => mark.applied).map(mark => ({ box: mark.paddedBox, what: 'logo', how: 'moved' })) }) });
       }
       const corrections = [...results.values()];
       const fixed = corrections.filter(result => result.output !== null).length;

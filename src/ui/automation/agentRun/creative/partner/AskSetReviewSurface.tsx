@@ -16,6 +16,8 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { ignoreHeldKeyUntilRelease } from '@/ui/automation/agentRun/generalImage/generalImageSendCardKeys';
 import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, engineProviderNames, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
+import { AskSetEngineBlocked } from './AskSetEngineBlocked';
+import { askSetEngineBlock, type AskSetEngineContinue } from './askSetEngineAllowance';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { busyRefusal, BUSY_REFUSED_CLASS } from '@/ui/primitives/busyRefusal';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
@@ -105,7 +107,8 @@ export interface AskSetReviewSurfaceProps {
   readonly onChangeScope: (scope: AskSetResolvedScope) => void;
   readonly onChangeFidelity: (fidelity: SnapshotFidelity) => void;
   readonly onStop: () => void;
-  readonly onStartEngine?: (consentKey: string) => void;
+  /** `press`: the person's Continue on a stopped spending limit, for what is left of it. */
+  readonly onStartEngine?: (consentKey: string, press?: AskSetEngineContinue) => void;
   readonly onAuthorizeEngineWholePhoto?: (tileId: string, question: NonNullable<AskSetTileView['engineWholePhotoQuestion']>) => void;
   readonly onAnswerEngineQuestion?: (tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => void;
   readonly onEnginePreviewPresented?: (tileId: string, url: string, candidateId: string) => void;
@@ -1818,11 +1821,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       ? engineCost.perPhotoCostMicros * activeEnginePhotos
       : null;
   const formattedEngineCost = totalEngineMicros !== null ? generalImageMoney(totalEngineMicros) : null;
-  const overEngineBudget =
-    totalEngineMicros !== null
-    && engineCost?.spendingLimitMicros !== null
-    && engineCost?.spendingLimitMicros !== undefined
-    && totalEngineMicros > engineCost.spendingLimitMicros;
   const engineStatus = engineState ? ENGINE_CONNECTION_STATES[engineState] : null;
   const groupLocked = Boolean(groupLockedProp || (waitingTurnTileIds && waitingTurnTileIds.size > 0));
   const unkeptEngineDraftCount = view.tiles.filter(
@@ -1840,13 +1838,23 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     if (engineWorkAtRisk) setConfirmClose(true);
     else leave();
   };
+  // A stopped spending limit sends nothing: Continue, for what is left of it, stands in for the ordinary send until the
+  // person confirms other limits, which is the ordinary send again.
+  const engineBlock = askSetEngineBlock(view.engineSpend);
+  const blockGoverns = engineBlock !== null && view.engineSpend?.consentKey === engineCost?.consentKey;
+  const engineLimitMicros = blockGoverns ? engineBlock.leftMicros
+    : view.engineSpend?.earlierMicros && view.engineSpend.consentKey === engineCost?.consentKey ? view.engineSpend.allowanceMicros : engineCost?.spendingLimitMicros ?? null;
+  const overEngineBudget = totalEngineMicros !== null && engineLimitMicros !== null && totalEngineMicros > engineLimitMicros;
+  const canContinueEngine = blockGoverns && !groupCard && Boolean(engineWords && canReviewEngine && onStartEngine && engineCost?.recipients && engineCost.consentKey);
+  const continueShown = canContinueEngine && engineBlock.canContinue && waitingEnginePhotos > 0;
   const hasRunEngineAbove = !groupCard
     && Boolean(engineWords)
     && !view.engineStarted
     && !nothingToRun
+    && !blockGoverns
     && Boolean(engineCost && canReviewEngine && onStartEngine && engineCost.spendingLimitMicros !== null && engineCost.recipients && engineCost.consentKey);
 
-  const confirmShown = !groupCard && confirmEngine && Boolean(engineCost?.recipients) && engineCost?.spendingLimitMicros !== null
+  const confirmShown = !groupCard && confirmEngine && Boolean(engineCost?.recipients) && engineCost?.spendingLimitMicros !== null && (!blockGoverns || continueShown)
     && ((Boolean(engineWords) && !view.engineStarted) || Boolean(view.engineSpend) || Boolean(view.engineSpendUnavailable));
   const cancelConfirmEngine = () => {
     setConfirmEngine(false);
@@ -2139,8 +2147,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   : COPY.engineCost(activeEnginePhotos, formattedEngineCost)}
               </p>
               {/* Cost and limit sit together before the choice; the open send confirmation says the limit itself, where consent is given. */}
-              {engineCost && engineCost.spendingLimitMicros !== null && !confirmShown
-                ? <p className="text-[11px] text-secondary">{COPY.engineLimit(generalImageMoney(engineCost.spendingLimitMicros))}</p> : null}
+              {engineLimitMicros !== null && !confirmShown && !blockGoverns
+                ? <p className="text-[11px] text-secondary">{COPY.engineLimit(generalImageMoney(engineLimitMicros, 'left'))}</p> : null}
               {overEngineBudget ? (
                 <p className="text-[11px] font-medium text-primary">{onStartEngine && engineCost?.consentKey ? COPY.engineSetOverBudget : COPY.engineOverBudget}</p>
               ) : null}
@@ -2148,7 +2156,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           </div> : null}
           {hasRunEngineAbove ? (
             <button ref={runEngineButton} type="button" aria-expanded={confirmShown} className={ASK_CONTROL_CLASS} disabled={view.engineRunning || view.keepingAll || view.preparing} onClick={() => setConfirmEngine(true)}>{COPY.runEngine}</button>
-          ) : groupCard || !engineWords || view.engineStarted || nothingToRun ? null : engineCost && canReviewEngine ? (
+          ) : groupCard || !engineWords || view.engineStarted || nothingToRun || blockGoverns ? null : engineCost && canReviewEngine ? (
             <button
               ref={reviewEngineButton}
               type="button"
@@ -2169,15 +2177,20 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           ) : null}
           {choosingShown && engineWords ? <div ref={scrollStripToEnd} className="w-full"><AskSetEnginePhotoChoice photos={enginePhotos}
             onChoose={refId => openEngineFor(engineWords, refId)} onCancel={cancelChoosingPhoto} /></div> : null}
-          {!groupCard && confirmEngine && engineCost?.recipients && engineCost.spendingLimitMicros !== null ? <div ref={scrollStripToEnd} className="w-full grid gap-1" role="group" aria-label={COPY.runEngine}>
+          {engineBlock ? <AskSetEngineBlocked block={engineBlock} photos={canContinueEngine ? waitingEnginePhotos : null} open={confirmShown} buttonRef={runEngineButton}
+            disabled={Boolean(view.engineRunning) || view.keepingAll || view.preparing} onContinue={() => setConfirmEngine(true)} /> : null}
+          {!groupCard && confirmEngine && engineCost?.recipients && engineLimitMicros !== null && (!blockGoverns || continueShown) ? <div ref={scrollStripToEnd} className="w-full grid gap-1" role="group" aria-label={COPY.runEngine}>
             <p>{COPY.engineRecipient(engineProviderNames(engineCost.recipients))}</p>
             <p>{engineCost.sharePreviews ? COPY.enginePreviewSharing : COPY.engineNoPreviewSharing}</p>
             {engineCost.imageServiceEnabled ? <p>{COPY.engineImageSharing}</p> : null}
-            <p>{COPY.engineLimit(generalImageMoney(engineCost.spendingLimitMicros))}</p>
+            <p>{COPY.engineLimit(generalImageMoney(engineLimitMicros, 'left'))}</p>
             <p>{COPY.engineConcurrency}</p>
-            <div className="flex gap-2"><button type="button" className={ASK_PRIMARY_CLASS} onClick={() => { setConfirmEngine(false); if (engineCost.consentKey) onStartEngine?.(engineCost.consentKey); }}>{COPY.confirmEngine}</button><button type="button" className={ASK_CONTROL_CLASS} onClick={cancelConfirmEngine}>{COPY.cancelEngine}</button></div>
+            <div className="flex gap-2"><button type="button" className={ASK_PRIMARY_CLASS} onClick={() => { setConfirmEngine(false);
+              if (engineCost.consentKey && continueShown) onStartEngine?.(engineCost.consentKey, { assignmentId: view.engineSpend!.assignmentId, leftMicros: engineBlock!.leftMicros });
+              else if (engineCost.consentKey) onStartEngine?.(engineCost.consentKey); }}>{COPY.confirmEngine}</button><button type="button" className={ASK_CONTROL_CLASS} onClick={cancelConfirmEngine}>{COPY.cancelEngine}</button></div>
           </div> : null}
           {view.engineSpend ? <p className="w-full" role="status">{(engineState === 'replay' ? COPY.engineSpendStandIn : COPY.engineSpend)(generalImageMoney(view.engineSpend.heldMicros + view.engineSpend.unconfirmedMicros), generalImageMoney(view.engineSpend.settledMicros + (view.engineSpend.unmatchedMicros ?? 0)), generalImageMoney(view.engineSpend.remainingMicros))}</p> : null}
+          {view.engineSpend?.earlierMicros ? <p className="w-full text-[11px] text-secondary">{COPY.engineEarlierSpend(generalImageMoney(view.engineSpend.earlierMicros))}</p> : null}
           {view.engineSpendUnavailable ? <p className="w-full" role="status">{COPY.engineSpendUnavailable}</p> : null}
           {engineStatus && setupOpen && !canReviewEngine ? (
             <div className="w-full" id={`${headingId}-engine-setup`}>

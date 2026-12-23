@@ -393,6 +393,19 @@ describe('askAgainLines', () => {
     }]);
   });
 
+  it('learns nothing from a choice the person took back, until they make it again', () => {
+    const input = { lookMethodId: LOOK, lookOfJob: lookMap(['job-1', 'job-2']), fixes: [], now: NOW };
+    const three = [
+      choiceEvent({ seq: 1, jobId: 'job-1', ordinal: 0, reason: LOW_CONTRAST, outcome: 'original' }),
+      choiceEvent({ seq: 2, jobId: 'job-1', ordinal: 1, reason: LOW_CONTRAST, outcome: 'original' }),
+      choiceEvent({ seq: 3, jobId: 'job-2', ordinal: 0, reason: LOW_CONTRAST, outcome: 'original' }),
+    ];
+    const back = [...three, choiceEvent({ seq: 4, jobId: 'job-2', ordinal: 0, reason: LOW_CONTRAST, outcome: 'undone' })];
+    expect(askAgainLines({ ...input, events: back })).toEqual([]);
+    const again = [...back, choiceEvent({ seq: 5, jobId: 'job-2', ordinal: 0, reason: LOW_CONTRAST, outcome: 'original' })];
+    expect(askAgainLines({ ...input, events: again })).toEqual(askAgainLines({ ...input, events: three }));
+  });
+
   it('gives no line when a newer contrary choice follows 3 original choices over 2 runs', () => {
     const events = [
       choiceEvent({ seq: 1, at: 100, jobId: 'job-1', ordinal: 0, reason: LOW_CONTRAST, outcome: 'original' }),
@@ -547,6 +560,15 @@ describe('secondThoughts', () => {
       choiceEvent({ seq: 3, actor: 'person', jobId: 'job-1', ordinal: 0, outcome: 'original' }),
     ];
     expect(secondThoughts({ events, bindings }).get('fix-1')).toBe(1);
+  });
+
+  it('reports 0 once that later choice is taken back', () => {
+    const events: RecordEventV1[] = [
+      choiceEvent({ seq: 1, actor: 'remembered', jobId: 'job-1', ordinal: 0, outcome: 'keep-size' }),
+      choiceEvent({ seq: 2, actor: 'person', jobId: 'job-1', ordinal: 0, outcome: 'original' }),
+      choiceEvent({ seq: 3, actor: 'person', jobId: 'job-1', ordinal: 0, outcome: 'undone' }),
+    ];
+    expect(secondThoughts({ events, bindings }).size).toBe(0);
   });
 
   it('reports 2 across a later person choice and a person undo, counting each result at most once', () => {

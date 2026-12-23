@@ -13,6 +13,14 @@ export interface KeepJoin {
   readonly join: ReadonlySet<number>;
   readonly openEach: ReadonlySet<number>;
   readonly held: ReadonlySet<number>;
+  /**
+   * For ordinals in `openEach` that more clean spot checks would let join: how many more each of its taught steps
+   * needs, by step. An ordinal not here is only ever kept by opening it. Steps share a run, so these do not add up to
+   * a number a person can be told; `spotCheckWait` counts that along the run's plan.
+   */
+  readonly checksLeft?: ReadonlyMap<number, ReadonlyMap<string, number>>;
+  /** Of a run a taught step changed: ordinals whose spot check or turn-down is in the count already, so looking at one again adds nothing. */
+  readonly counted?: ReadonlySet<number>;
 }
 
 /**

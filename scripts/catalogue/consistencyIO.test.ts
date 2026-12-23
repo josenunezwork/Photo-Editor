@@ -8,6 +8,7 @@ import { chromium } from '@playwright/test';
 import { afterEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
+import type { RunPhoto } from '@/lib/run/contract';
 import { decodeSource, decodeSourceSrgb } from '../marketplaceBatch/decode';
 import { PersistentPhotoWorker } from './batchSupervisor';
 import * as consistency from './consistency';
@@ -277,6 +278,13 @@ it('requires review for layout grades, hero or unknown withholds, and measurable
       expect.objectContaining({ metric: 'pixel-size' }),
     ]) }));
     expect(triage.rows).toContainEqual(expect.objectContaining({ photo: 'residual.png', reasons: expect.arrayContaining(['pixel-size']) }));
+    // What was only left alone in light and color never leads: it sends no photo to a person.
+    const lines = (await readFile(join(fix, 'run-v1/photos.ndjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as RunPhoto);
+    expect(Object.fromEntries(lines.map(line => [line.key, line.code]))).toEqual({ 'retained.png': 'needs-a-look', 'border.png': 'needs-a-look', 'size.png': 'needs-a-look',
+      'hero.png': 'wrong-position', 'unknown.png': 'needs-a-look', 'residual.png': 'wrong-size', 'tone.png': null });
+    expect(lines.flatMap(line => line.notes ?? []).map(note => note.code)).not.toContain('light-not-matched');
+    const said = (photo: string) => (manifest.rows as { path: string; reason: string | null }[]).find(row => row.path === photo)!.reason;
+    expect([said('hero.png'), said('residual.png')]).toEqual([expect.stringMatching(/^Hero baseline clamped; /u), expect.stringMatching(/^pixel-size; /u)]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
