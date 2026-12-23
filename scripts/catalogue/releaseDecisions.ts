@@ -1,14 +1,14 @@
-import { lstat, realpath } from 'node:fs/promises';
+import { lstat, readdir, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { batchInput, batchJson, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { canonical, hash } from './identity';
-import { refuseWorkingRelease } from './releaseState';
+import { refuseWorkingRelease, RELEASE_STAGES } from './releaseState';
 import { inside, message } from './storage';
 
 /**
- * A person's accept and reject answers, kept in the release folder they are about. The same format is what the review
- * sheet saves, so an answers file from another folder can be read in too: only answers about identical pictures count.
+ * A person's accept and reject answers: one record at the root of the release, flat or recursive. The same format is what
+ * the review sheet saves, so an answers file from another release can be read in too: only answers about identical pictures count.
  */
 export const RELEASE_DECISIONS = 'review-decisions.json';
 export const RELEASE_DECISIONS_SCHEMA = 'catalogue-release-decisions-v1';
@@ -26,6 +26,8 @@ export interface ReleaseDecision {
   readonly decidedAt: string;
   /** Monotonic order in which this machine recorded the answer; absent in browser downloads and older files. */
   readonly recordedOrder?: number;
+  /** Two answers whose order nobody recorded disagreed, so this reject counts until the person looks again. */
+  readonly disputed?: true;
   /** In a review-page download only: the `answerId` of every answer this one was given over, '' for none. Never saved. */
   readonly over?: readonly string[];
 }
@@ -67,6 +69,9 @@ export async function containedReleasePath(root: string, base: string, target: s
 export function rowPictures(row: Pick<DecidableRow, 'status' | 'outputs' | 'draft'>): readonly ReleaseFile[] {
   return (row.status === 'released' ? row.outputs : row.draft?.outputs ?? []).filter(output => IMAGE_OUTPUT.test(output.path));
 }
+
+/** What a person is told about a `disputed` answer. */
+export const DISPUTED = 'two of your earlier answers about this picture disagree, and nothing says which came last; it stays out until you look and answer again';
 
 /** Why a released picture still needs a person's look. The review sheet and the package must agree on this. */
 export function releaseReviewMarks(row: Pick<DecidableRow, 'advisory' | 'smaller' | 'overEnlarged'>): string[] {
@@ -138,17 +143,75 @@ export function parseReleaseDecisions(bytes: Uint8Array, label: string): Release
       source: item.source, decision: item.decision, sourceSha256: item.sourceSha256,
       pictures: item.pictures, decidedAt: item.decidedAt,
       ...(item.recordedOrder !== undefined ? { recordedOrder: item.recordedOrder } : {}),
+      ...(!fromPage && item.disputed === true ? { disputed: true as const } : {}),
       ...(fromPage && item.over !== undefined ? { over: item.over } : {}),
     };
   });
 }
 
-/** The answers saved in one release folder. A damaged file is an error, never "no answers". */
-export async function readReleaseDecisions(folder: string): Promise<ReleaseDecision[]> {
-  const path = join(folder, RELEASE_DECISIONS);
-  const bytes = await batchRead(path, MAX_DECISIONS_BYTES).catch(error => { if (missing(error)) return null; throw error; });
-  return bytes ? parseReleaseDecisions(bytes, path) : [];
+/** A release's one answers record. Photos are named by their path in the release. */
+interface AnswersRecord {
+  readonly decisions: readonly ReleaseDecision[];
+  /** The answers files of single folders, from before there was one record, that are already in it. */
+  readonly readIn: readonly string[];
 }
+
+/** The answers files recursive releases once kept in each folder, also in folders whose photos have left the release. */
+async function folderAnswers(root: string): Promise<{ id: string; decisions: ReleaseDecision[] }[]> {
+  const found: { id: string; decisions: ReleaseDecision[] }[] = [];
+  const visit = async (folder: string) => {
+    const at = refuseHeldOutPath(join(root, folder));
+    const entries = await readdir(at, { withFileTypes: true });
+    if (folder && entries.some(entry => entry.name === RELEASE_DECISIONS)) {
+      const path = join(at, RELEASE_DECISIONS), bytes = await batchRead(path, MAX_DECISIONS_BYTES);
+      found.push({ id: hash(folder + '\0' + hash(bytes)), decisions: parseReleaseDecisions(bytes, path).map(item => rowIn(folder, item)) });
+    }
+    const stages = entries.some(entry => entry.name === 'release-run.json');
+    for (const { name } of entries.filter(entry => entry.isDirectory()).sort((a, b) => a.name < b.name ? -1 : 1)) {
+      if (!name.startsWith('.') && !(stages && RELEASE_STAGES.has(name))) await visit(folder ? folder + '/' + name : name);
+    }
+  };
+  await visit('');
+  return found;
+}
+
+/**
+ * Reads the record, with any folder's old answers file taken in after it. Such files share no order, so when the last
+ * answers of two of them about the same picture differ, the reject counts and is marked `disputed`. Writes nothing.
+ */
+async function readAnswers(root: string): Promise<AnswersRecord> {
+  const path = join(root, RELEASE_DECISIONS);
+  const bytes = await batchRead(path, MAX_DECISIONS_BYTES).catch(error => { if (missing(error)) return null; throw error; });
+  const own = bytes ? parseReleaseDecisions(bytes, path) : [];
+  const saved: unknown = bytes ? (JSON.parse(bytes.toString('utf8')) as { readIn?: unknown }).readIn : undefined;
+  const readIn = Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [];
+  const fresh = (await folderAnswers(root)).filter(({ id }) => !readIn.includes(id));
+  if (!fresh.length) return { decisions: own, readIn };
+  const decisions: ReleaseDecision[] = [], last = new Map<string, ReleaseDecision[]>();
+  for (const list of [own, ...fresh.map(file => file.decisions)]) {
+    const ordered = list.map((item, index) => ({ item, rank: item.recordedOrder ?? index + 1 }))
+      .sort((a, b) => a.rank - b.rank || Number(a.item.decision === 'reject') - Number(b.item.decision === 'reject'));
+    const mine = new Map<string, ReleaseDecision>();
+    for (const { item } of ordered) {
+      decisions.push({ ...item, recordedOrder: decisions.length + 1 });
+      mine.set(subject(item, item.pictures), item);
+    }
+    for (const [key, item] of mine) last.set(key, [...(last.get(key) ?? []), item]);
+  }
+  for (const answers of last.values()) {
+    const reject = answers.find(item => item.decision === 'reject');
+    if (reject && answers.some(item => item.decision === 'accept')) decisions.push({ ...reject, disputed: true, recordedOrder: decisions.length + 1 });
+  }
+  return { decisions, readIn: [...readIn, ...fresh.map(({ id }) => id)] };
+}
+
+/** Every answer of a release, given its root (`releaseRoot`). A damaged file is an error, never "no answers". */
+export async function readReleaseDecisions(root: string): Promise<readonly ReleaseDecision[]> {
+  return (await readAnswers(root)).decisions;
+}
+
+/** A row or answer under the name its photo has in the whole release. */
+export const rowIn = <T extends { readonly source: string }>(folder: string, row: T): T => folder ? { ...row, source: folder + '/' + row.source } : row;
 
 export interface DecisionOutcome {
   readonly recorded: readonly string[];
@@ -175,7 +238,7 @@ function onePerPicture(answers: readonly ReleaseDecision[], about: (answer: Rele
 }
 
 /**
- * Saves answers beside the release they are about. Each is kept only while the picture on disk is byte for byte the one
+ * Saves answers at the root of the release they are about. Each is kept only while the picture on disk is byte for byte the one
  * it names; the others are returned as refused, are not remembered, and can be tried again. Earlier answers are never
  * removed: the whole file is replaced in one step, under the lock a running release holds, so neither a crash nor a
  * second writer can lose one.
@@ -186,11 +249,11 @@ function onePerPicture(answers: readonly ReleaseDecision[], about: (answer: Rele
  * `decidedAt` identifies an answer and never orders two: it is a file's clock.
  */
 export async function recordReleaseDecisions(
-  folder: string,
+  release: string,
   answers: readonly ReleaseDecision[],
   origin: 'named' | 'file' = 'named',
 ): Promise<DecisionOutcome> {
-  const requested = refuseHeldOutPath(resolve(folder));
+  const requested = refuseHeldOutPath(resolve(release));
   const info = await lstat(requested).catch(error => {
     if (missing(error)) throw new Error(`Release directory not found: ${requested}`);
     throw error;
@@ -199,16 +262,21 @@ export async function recordReleaseDecisions(
   const root = await batchInput(requested);
   const unlock = await batchLock(root);
   try {
-    const report = JSON.parse((await batchRead(join(root, 'report.json'), MAX_DECISIONS_BYTES)).toString('utf8')) as
-      { schema?: unknown; complete?: unknown; rows?: DecidableRow[] };
-    if (report.schema !== 'catalogue-release-v1' || !Array.isArray(report.rows)) throw new Error('Not a catalogue release report: ' + join(root, 'report.json'));
     await refuseWorkingRelease(root);
-    if (report.complete !== true) throw new Error('This release is not finished. Finish it, look at its new review sheet, then answer. Nothing was saved.');
-    const rows = new Map(report.rows.map(row => [row.source, row]));
+    const tree = await batchRead(join(root, 'release-tree.json'), MAX_DECISIONS_BYTES).catch(error => { if (missing(error)) return null; throw error; });
+    const folders = tree ? (JSON.parse(tree.toString('utf8')) as { folders: { folder: string }[] }).folders.map(({ folder }) => folder === '.' ? '' : folder) : [''];
+    const rows = new Map<string, DecidableRow>(), bases = new Map<string, string>();
+    for (const folder of folders) {
+      const base = await containedReleasePath(root, root, folder || '.'), path = join(base, 'report.json');
+      const report = JSON.parse((await batchRead(path, MAX_DECISIONS_BYTES)).toString('utf8')) as { schema?: unknown; complete?: unknown; rows?: DecidableRow[] };
+      if (report.schema !== 'catalogue-release-v1' || !Array.isArray(report.rows)) throw new Error('Not a catalogue release report: ' + path);
+      if (report.complete !== true) throw new Error('This release is not finished. Finish it, look at its new review sheet, then answer. Nothing was saved.');
+      for (const row of report.rows.map(item => rowIn(folder, item))) { rows.set(row.source, row); bases.set(row.source, base); }
+    }
     // The photo may have another name since the person saw it; of two identical photos, the one they named.
     const shown = (answer: ReleaseDecision) => [...rows.has(answer.source) ? [rows.get(answer.source)!] : [], ...rows.values()]
       .find(row => isAbout(answer, row, rowPictures(row).map(picture => picture.sha256)));
-    const saved = await readReleaseDecisions(root);
+    const { decisions: saved, readIn } = await readAnswers(root);
     let nextOrder = saved.reduce((max, item, index) => Math.max(max, item.recordedOrder ?? index + 1), 0);
     const recorded: string[] = [], refused: { source: string; why: string }[] = [], added: ReleaseDecision[] = [];
     for (const { answer, unclear } of onePerPicture(answers, item => subject(shown(item) ?? item, item.pictures))) {
@@ -223,7 +291,7 @@ export async function recordReleaseDecisions(
       let problem: string | null = null;
       for (const picture of pictures) {
         let path: string;
-        try { path = await containedReleasePath(root, root, picture.path); }
+        try { path = await containedReleasePath(root, bases.get(row.source)!, picture.path); }
         catch (error) {
           const text = message(error);
           if (/held-out/u.test(text)) throw error;
@@ -248,35 +316,7 @@ export async function recordReleaseDecisions(
       added.push({ source: row.source, decision, sourceSha256, pictures: answer.pictures, decidedAt, recordedOrder: ++nextOrder });
       recorded.push(row.source);
     }
-    if (added.length) await batchJson(root, RELEASE_DECISIONS, { schema: RELEASE_DECISIONS_SCHEMA, decisions: [...saved, ...added] });
+    if (added.length) await batchJson(root, RELEASE_DECISIONS, { schema: RELEASE_DECISIONS_SCHEMA, ...(readIn.length ? { readIn } : {}), decisions: [...saved, ...added] });
     return { recorded, refused };
   } finally { await unlock(); }
-}
-
-/**
- * Brings a recursive release's answers along with photos that moved to another of its folders, or were copied there: each
- * folder keeps its own answers file. A folder's own answer about a picture is never replaced, and when other folders
- * disagree the reject counts. `held` is the folder the caller already holds the lock of.
- */
-export async function carryReleaseDecisions(root: string, folders: readonly { readonly folder: string; readonly rows: readonly DecidableRow[] }[],
-  earlier: readonly string[], held: string): Promise<void> {
-  const at = (folder: string) => containedReleasePath(root, root, folder || '.');
-  const last = async (folder: string) => onePerPicture(await readReleaseDecisions(await at(folder)), item => subject(item, item.pictures))
-    .map(({ answer: { recordedOrder: _order, ...answer } }) => ({ folder, answer }));
-  const all = (await Promise.all([...new Set([...earlier, ...folders.map(item => item.folder)])].map(last))).flat();
-  for (const { folder, rows } of folders) {
-    const names = new Map(rows.flatMap(row => row.sourceSha256 ? [[row.sourceSha256, row.source] as const] : []));
-    const moved = onePerPicture(all.flatMap(({ folder: from, answer }) => {
-      const source = from !== folder && answer.sourceSha256 ? names.get(answer.sourceSha256) : undefined;
-      return source === undefined ? [] : [{ ...answer, source }];
-    }), item => subject(item, item.pictures)).map(({ answer }) => answer);
-    if (!moved.length) continue;
-    const path = await at(folder), unlock = folder === held ? undefined : await batchLock(path);
-    try {
-      const saved = await readReleaseDecisions(path), own = new Set(saved.map(item => subject(item, item.pictures)));
-      let order = saved.reduce((max, item, index) => Math.max(max, item.recordedOrder ?? index + 1), 0);
-      const added = moved.filter(item => !own.has(subject(item, item.pictures))).map(item => ({ ...item, recordedOrder: ++order }));
-      if (added.length) await batchJson(path, RELEASE_DECISIONS, { schema: RELEASE_DECISIONS_SCHEMA, decisions: [...saved, ...added] });
-    } finally { await unlock?.(); }
-  }
 }

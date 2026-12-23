@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -15,20 +16,18 @@ import type { MethodRunRow } from './methodRun';
 import { planCatalogueRelease, runCatalogueRelease, type combineReleaseReport } from './release';
 import { readReleaseDecisions, recordReleaseDecisions, RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA, REVIEW_PAGE, standingDecision, type ReleaseDecision } from './releaseDecisions';
 
-/** Every write of a run, counted; the run dies after the one numbered `at`, and writes nothing more. */
-const writes = vi.hoisted(() => ({ at: Infinity, done: 0, async through<T>(write: () => Promise<T>): Promise<T> {
+/** Every write of a run, counted. The run dies after the one numbered `at`, or `inside` it, and writes nothing more. */
+const writes = vi.hoisted(() => ({ at: Infinity, inside: false, done: 0, async through<T>(write: () => Promise<T>, half: () => Promise<unknown>): Promise<T> {
   if (writes.done >= writes.at) throw new Error('killed');
+  if (writes.inside && writes.done + 1 === writes.at) { writes.done++; await half(); throw new Error('killed'); }
   const result = await write();
   if (++writes.done >= writes.at) throw new Error('killed');
   return result;
 } }));
 vi.mock('./storage', async original => {
   const real = await original<typeof import('./storage')>();
-  return { ...real, atomic: (...args: Parameters<typeof real.atomic>) => writes.through(() => real.atomic(...args)) };
-});
-vi.mock('./batchJournal', async original => {
-  const real = await original<typeof import('./batchJournal')>();
-  return { ...real, batchJson: (...args: Parameters<typeof real.batchJson>) => writes.through(() => real.batchJson(...args)) };
+  return { ...real, atomic: (root: string, name: string, value: unknown) => writes.through(() => real.atomic(root, name, value),
+    () => writeFile(join(root, `${name}.pending-${randomUUID()}`), real.json(value).slice(0, 9))) };
 });
 
 const roots: string[] = [];
@@ -146,8 +145,8 @@ async function released(recursive = false) {
     const files = Object.fromEntries(await Promise.all(result.files.map(async file => [file.name, await readFile(join(dir, file.name))] as const)));
     return { result, files, names: result.files.map(file => file.name).sort(), leftOut: Object.fromEntries(result.leftOut.map(item => [item.source, item.why])) };
   };
-  const answered = async (at = join(out, folder)) => JSON.parse(await readFile(join(at, RELEASE_DECISIONS), 'utf8')) as { decisions: ReleaseDecision[] };
-  return { root, out, folder, shades, run, pack, answered, file: join(out, folder, RELEASE_DECISIONS) };
+  const answered = async (at = out) => JSON.parse(await readFile(join(at, RELEASE_DECISIONS), 'utf8')) as { decisions: ReleaseDecision[] };
+  return { root, out, folder, shades, run, pack, answered, file: join(out, RELEASE_DECISIONS) };
 }
 
 /**
@@ -166,7 +165,7 @@ async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.p
   };
   for (const [index, name] of names.entries()) await put(name, index + 1);
   const made = { prepare: [] as string[], method: [] as string[], people: [] as string[] };
-  const set = { engine: 'v1', templates: 1, killMethod: false, prepareFails: '' };
+  const set = { engine: 'v1', logo: 1, overlay: false, killMethod: false, prepareFails: '' };
   const render = (by: string, source: Buffer) => Buffer.concat([Buffer.from(picture(200)), Buffer.from(by), source]);
   const emit = async (folder: string, path: string, by: string, source: Buffer) => {
     const bytes = render(by, source);
@@ -201,16 +200,21 @@ async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.p
       },
       method: async options => {
         const rows: MethodRunRow[] = [];
+        // Always one logo; what it looks like and how many photos carry it change.
+        const photos = options.witnessSources!.length, about = { id: '', witnesses: photos, members: photos }, bytes = Uint8Array.of(set.logo);
+        await options.onSetLearned!({ markSet: { photos, templates: [{ ...about, corner: 'top-left', patchRgba: bytes, patchInk: bytes, sample: { width: 1, height: 1, rgba: bytes },
+          scaleAnchors: [{ widthFraction: 0.1, heightFraction: 0.1, insetXFraction: 0, insetYFraction: 0, count: photos }] }],
+          ...(set.overlay ? { overlayTemplates: [{ ...about, space: 'frame', boxFraction: { x: 0, y: 0, width: 1, height: 1 }, patchWidth: 1, patchHeight: 1, patchRgba: bytes, patchMask: bytes }] } : {}) } });
         for (const source of options.sources!) {
           const bytes = await readFile(join(options.input, source));
           made.method.push(source);
-          rows.push({ source, status: 'written', failures: [], sourceSha256: hash(bytes), originalUnchanged: true,
-            outputs: [{ ...await emit(options.out, source + '-result.png', set.engine + set.templates, bytes), verified: true }] });
-          await writes.through(() => writeFile(join(options.out, 'rows.ndjson'), rows.map(row => JSON.stringify(row) + '\n').join('')));
+          const held = source.includes('hold');
+          rows.push({ source, status: held ? 'needs-check' : 'written', failures: held ? ['background-residual'] : [], sourceSha256: hash(bytes), originalUnchanged: true,
+            outputs: [{ ...await emit(options.out, source + '-result.png', set.engine + set.logo, bytes), verified: true }] });
+          await writes.through(() => writeFile(join(options.out, 'rows.ndjson'), rows.map(row => JSON.stringify(row) + '\n').join('')),
+            () => writeFile(join(options.out, 'rows.ndjson'), JSON.stringify(rows[0]).slice(0, 40)));
           if (set.killMethod) throw new Error('killed');
         }
-        await writes.through(() => writeFile(join(options.out, 'run.json'), JSON.stringify({ recurringCaptions: { digest: null } })));
-        await writes.through(() => writeFile(join(options.out, 'receipt.json'), JSON.stringify({ brandMarks: { mode: 'auto', photos: options.witnessSources!.length, templates: set.templates } })));
         return rows;
       },
       personCheck: async options => { made.people.push(...options.sources); return new Map(options.sources.map(source => [source, { verdict: 'clear' as const }])); },
@@ -223,7 +227,7 @@ async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.p
   const stale = async ({ destination, files }: Awaited<ReturnType<typeof pack>>) => {
     const wrong: string[] = [];
     for (const { source, name } of files) {
-      const by = set.engine + (/p[1-4]/u.test(source) ? '' : set.templates);
+      const by = set.engine + (/p[1-4]/u.test(source) ? '' : set.logo);
       if (!(await readFile(join(destination, name))).equals(render(by, await readFile(join(input, source))))) wrong.push(source);
     }
     return wrong;
@@ -271,12 +275,19 @@ describe('a release whose photos change', () => {
     expect((await run() as ReleaseReport).rows[5]!.outputs[0]!.sha256).toBe(first.rows[5]!.outputs[0]!.sha256);
     expect(made).toEqual({ prepare: [], method: ['p6.png'], people: [] });
 
-    set.templates = 2;
+    set.logo = 2;
     await put('p5.png', 105);
     await run();
     expect(made.method).toEqual(['p5.png', 'p6.png', 'p7.png', 'p8.png']);
     await run();
     expect(made).toEqual(NOTHING);
+    set.overlay = true;
+    await put('p1.png', 111);
+    await run();
+    expect(made.method).toEqual(['p5.png', 'p6.png', 'p7.png', 'p8.png']);
+    await put('p1.png', 112);
+    await run();
+    expect(made.method).toEqual(['p5.png']);
 
     // Killed after another version started: the older pictures stay unproven until each one is made again.
     set.engine = 'v2'; set.killMethod = true;
@@ -320,7 +331,8 @@ describe('a release whose photos change', () => {
   const FLAT = ['p1.png', 'p2.png', 'p3.png', 'p5.png', 'p6.png'], TREE = ['p1.png', 'p5.png', 'A/p2.png', 'A/p6.png'];
   type World = Awaited<ReturnType<typeof changing>>;
   const reject = async ({ run, out }: World, ...sources: string[]) => { await run(); await writeReleaseReview(out); await answerRelease(out, { reject: sources }); };
-  it.each<{ name: string; photos: string[]; before?: (world: World) => Promise<void>; packaged: string[]; leftOut: string[][] }>([
+  interface Stopped { name: string; photos: string[]; before?: (world: World) => Promise<void>; packaged: string[]; leftOut: string[][] }
+  it.each(([
     { name: 'the first run, flat', photos: FLAT, packaged: FLAT, leftOut: [] },
     { name: 'the first run, recursive', photos: TREE, packaged: TREE, leftOut: [] },
     // Every changed photo passes Prepare, and together they teach another logo.
@@ -331,7 +343,7 @@ describe('a release whose photos change', () => {
         await rename(join(world.input, 'p2.png'), join(world.input, 'p1.png'));
         await rename(join(world.input, 'x'), join(world.input, 'p2.png'));
         await world.put('p3.png', 103);
-        world.set.templates = 2;
+        world.set.logo = 2;
       } },
     // The second one is made with the new logo there, so it is asked about again.
     { name: 'rejected photos moving to another folder, recursive', photos: TREE, packaged: ['p5.png', 'A/p2.png'],
@@ -339,26 +351,30 @@ describe('a release whose photos change', () => {
         await reject(world, 'p1.png', 'A/p6.png');
         await rename(join(world.input, 'p1.png'), join(world.input, 'A/p4.png'));
         await rename(join(world.input, 'A/p6.png'), join(world.input, 'p7.png'));
-        world.set.templates = 2;
+        world.set.logo = 2;
       } },
     ...[false, true].map(recursive => ({ name: `a new tool version while Prepare fails on one photo, ${recursive ? 'recursive' : 'flat'}`,
       photos: recursive ? TREE : FLAT, packaged: recursive ? TREE : FLAT, leftOut: [], before: async (world: World) => {
         await world.run();
         Object.assign(world.set, { engine: 'v2', prepareFails: 'p2.png' });
       } })),
-  ])('stopped after any write, is never packaged half done, and the next run finishes it: $name', async ({ photos, before, packaged, leftOut }) => {
+  ] satisfies Stopped[] as Stopped[]).flatMap(item => [{ ...item, inside: false, where: 'after' },
+    // Inside a write, the flat runs and one recursive run make every kind there is.
+    ...(item.photos === FLAT || !item.before ? [{ ...item, inside: true, where: 'inside' }] : [])]))(
+  'stopped $where any write, is never packaged half done, and the next run finishes it: $name', async ({ photos, before, packaged, leftOut, inside }) => {
     const packageable: number[] = [];
     let at = 1;
     for (let last = false; !last; at++) {
       const world = await changing(photos, photos === TREE);
       await before?.(world);
-      Object.assign(writes, { at, done: 0 });
+      Object.assign(writes, { at, inside, done: 0 });
       await world.run().catch(() => null);
       last = writes.done < at;
       writes.at = Infinity;
-      const label = `killed after write ${at}`;
+      const label = `killed at write ${at}`;
       // The last write is the one that says the release is complete.
-      const early = await world.pack().catch(String);
+      // Inside the first one nothing has changed yet: what was there before, if anything, still stands.
+      const early = inside && at === 1 ? 'This release is not finished' : await world.pack().catch(String);
       if (typeof early === 'string') expect(early, label).toContain('This release is not finished');
       else { packageable.push(at); expect(await world.stale(early), label).toEqual([]); }
       world.set.prepareFails = '';
@@ -368,9 +384,140 @@ describe('a release whose photos change', () => {
       expect(done.files.map(file => file.source).sort(), label).toEqual([...packaged].sort());
       expect(done.leftOut.map(item => [item.source, item.why]), label).toEqual(leftOut);
     }
-    // Only the last write, and the run nobody stopped.
-    expect(packageable).toEqual([at - 2, at - 1]);
+    // Only after the last write, and the run nobody stopped.
+    expect(packageable).toEqual(inside ? [at - 1] : [at - 2, at - 1]);
   }, 120_000);
+
+  it('gives no photo the number, and with it the older picture, of one that was removed', async () => {
+    const { input, put, set, run, pack, stale } = await changing(['p1.png', 'p2.png', 'p3.png']);
+    await run();
+    Object.assign(set, { engine: 'v2', prepareFails: 'p3.png' });
+    await run();
+    set.prepareFails = '';
+    await rm(join(input, 'p3.png'));
+    await run();
+    await put('p3.png', 3);
+    await run();
+    const packed = await pack();
+    expect([packed.files.map(file => file.source), await stale(packed)]).toEqual([['p1.png', 'p2.png', 'p3.png'], []]);
+  });
+
+  it('takes a folder with anything but its own unfinished files for no release', async () => {
+    const { input, out, run } = await changing(['p1.png']);
+    await mkdir(out);
+    for (const name of ['release-run.json.pending-mine', 'notes.txt']) {
+      await writeFile(join(out, name), '');
+      await expect(planCatalogueRelease({ input, out })).rejects.toThrow('not a release run');
+      await expect(run()).rejects.toThrow('not a release run');
+      await rm(join(out, name));
+    }
+    await run();
+  });
+
+  it('is only continued in the form it was started in, also when it stopped or is older than its state record', async () => {
+    for (const recursive of [true, false]) for (const stopped of [true, false]) {
+      const world = await changing(['p1.png', 'A/p1.png'], recursive);
+      if (stopped) Object.assign(writes, { at: 9, inside: false, done: 0 });
+      await world.run().catch(() => null);
+      writes.at = Infinity;
+      if (!stopped) await rm(join(world.out, 'release-state.json'));
+      const files = async () => (await readdir(world.out, { recursive: true })).sort(), before = await files();
+      const other = { input: world.input, out: world.out, ...(recursive ? {} : { recursive: true as const }) };
+      const advice = recursive ? /holds a release made with --recursive\. Run the command again with --recursive/u : /made without --recursive\. Run the command again without/u;
+      await expect(planCatalogueRelease(other)).rejects.toThrow(advice);
+      await expect(runCatalogueRelease(other as { input: string; out: string })).rejects.toThrow(advice);
+      if (recursive) await expect(runCatalogueRelease({ input: join(world.input, 'A'), out: join(world.out, 'A') })).rejects.toThrow('one folder of the recursive release');
+      expect(await files()).toEqual(before);
+      expect(await world.run()).toMatchObject({ complete: true });
+    }
+  });
+
+  it('takes no answer and packages nothing from any folder of a recursive release that stopped between folders', async () => {
+    const { input, out, put, run, pack } = await changing(['A/p1.png', 'B/p2.png', 'B/p3.png'], true);
+    await run(); await writeReleaseReview(out); await answerRelease(out, { reject: ['B/p2.png'] });
+    await rename(join(input, 'B/p2.png'), join(input, 'A/p2.png'));
+    await put('B/p3.png', 103);
+    // Folder B's first write comes after A is complete.
+    let at = 0;
+    for (let stopped = false; !stopped;) {
+      Object.assign(writes, { at: ++at, inside: false, done: 0 });
+      await run().catch(() => null);
+      writes.at = Infinity;
+      stopped = JSON.parse(await readFile(join(out, 'A', 'release-state.json'), 'utf8')).state === 'complete' && at > 2;
+    }
+    await writeReleaseReview(out);
+    for (const [release, accept] of [[out, 'A/p2.png'], [out, 'B/p3.png'], [join(out, 'A'), 'p2.png'], [join(out, 'B'), 'p3.png']] as const) {
+      await expect(answerRelease(release, { accept: [accept] })).rejects.toThrow('This release is not finished');
+      await expect(packageCatalogueRelease({ release, dir: join(out, '..', 'none') })).rejects.toThrow('This release is not finished');
+    }
+    await run();
+    expect((await pack()).files.map(file => file.source)).toEqual(['A/p1.png', 'B/p3.png']);
+  });
+
+  // The person answers twice about one held photo. In between it stays, moves, moves away and back, gets a copy, or leaves for a while.
+  type Step = (world: World, to: (from: string, to: string) => Promise<void>) => Promise<string>;
+  const PLACES: Record<string, { step: Step; after?: Step; ends: string[] }> = {
+    'in the same folder': { step: async () => 'A/hold.png', ends: ['A/hold.png'] },
+    moved: { step: async (_, move) => { await move('A/hold.png', 'B/hold.png'); return 'B/hold.png'; }, ends: ['B/hold.png'] },
+    'moved, then moved back': { step: async (_, move) => { await move('A/hold.png', 'B/hold.png'); return 'B/hold.png'; },
+      after: async (_, move) => { await move('B/hold.png', 'A/hold.png'); return ''; }, ends: ['A/hold.png'] },
+    copied: { step: async world => { await copyFile(join(world.input, 'A/hold.png'), join(world.input, 'B/hold.png')); await world.run(); return 'B/hold.png'; }, ends: ['A/hold.png', 'B/hold.png'] },
+    'removed, then put back': { step: async (_, move) => { await move('A/hold.png', '../aside.png'); await move('../aside.png', 'A/hold.png'); return 'A/hold.png'; }, ends: ['A/hold.png'] },
+    'removed after both answers, then put in another folder': { step: async () => 'A/hold.png',
+      after: async (_, move) => { await move('A/hold.png', '../aside.png'); await move('../aside.png', 'B/hold.png'); return ''; }, ends: ['B/hold.png'] },
+  };
+  it.each(Object.keys(PLACES).flatMap(place => (['accept', 'reject'] as const).flatMap(second => [false, true].map(rerun =>
+    ({ place, second, rerun, when: rerun ? 'after a rerun' : 'at once' })))))('follows the last answer, $second, about a photo $place, packaged $when', async ({ place, second, rerun }) => {
+    const world = await changing(['A/hold.png', 'B/p2.png'], true), { step, after, ends } = PLACES[place]!;
+    const move = async (from: string, to: string) => {
+      await mkdir(dirname(join(world.input, to)), { recursive: true });
+      await rename(join(world.input, from), join(world.input, to));
+      await world.run();
+    };
+    const answer = async (decision: 'accept' | 'reject', source: string) => {
+      await writeReleaseReview(world.out);
+      // The clock says the opposite of the order.
+      expect(await answerRelease(world.out, { [decision]: [source] }, new Date(decision === second ? 0 : 1e12))).toEqual({ recorded: [source], refused: [] });
+    };
+    await world.run();
+    await answer(second === 'accept' ? 'reject' : 'accept', 'A/hold.png');
+    await answer(second, await step(world, move));
+    await after?.(world, move);
+    if (rerun) await world.run();
+    const packed = await world.pack();
+    expect(packed.files.map(file => file.source)).toEqual(second === 'accept' ? [...ends, 'B/p2.png'].sort() : ['B/p2.png']);
+    expect(packed.leftOut.map(item => [item.source, item.why])).toEqual(second === 'accept' ? [] : ends.map(source => [source, 'rejected']));
+    // One folder of the release says the same.
+    const one = await packageCatalogueRelease({ release: join(world.out, 'B'), dir: join(world.out, '..', 'one') });
+    expect(one.files.map(file => file.source)).toEqual(second === 'accept' && ends.includes('B/hold.png') ? ['hold.png', 'p2.png'] : ['p2.png']);
+  });
+
+  it('reads in the answers each folder used to keep, and asks about two that disagree', async () => {
+    const world = await changing(['A/hold.png', 'B/hold.png', 'C/hold.png', 'C/p1.png'], true);
+    for (const name of ['B/hold.png', 'C/hold.png']) await world.put(name, 1);
+    await world.run();
+    // As the version before left it: no state, and an answers file in each folder, one of a folder that has since gone.
+    const { rows } = await releaseReviewRows(join(world.out, 'A'));
+    const old = (folder: string, ...decisions: ('accept' | 'reject')[]) => writeFile(join(world.out, folder, RELEASE_DECISIONS), JSON.stringify({ schema: RELEASE_DECISIONS_SCHEMA,
+      decisions: decisions.map((decision, index) => ({ ...rows[0]!.answer!, decision, decidedAt: new Date(index).toISOString(), recordedOrder: index + 1 })) }));
+    await rm(join(world.out, 'release-state.json'));
+    await old('A', 'reject', 'accept'); await old('B', 'accept');
+    expect((await world.pack()).files.map(file => file.source)).toEqual(['A/hold.png', 'B/hold.png', 'C/hold.png', 'C/p1.png']);
+    await old('B', 'accept', 'reject');
+    await rm(join(world.input, 'B'), { recursive: true });
+    await world.run();
+    const packed = await world.pack();
+    expect(packed.leftOut.map(item => [item.source, item.why, item.reasons.join().includes('earlier answers')])).toEqual([['A/hold.png', 'needs-review', true], ['C/hold.png', 'needs-review', true]]);
+    expect((await releaseReviewRows(join(world.out, 'A'))).rows[0]).toMatchObject({ status: 'review' });
+    await writeReleaseReview(world.out);
+    await answerRelease(join(world.out, 'C'), { accept: ['hold.png'] });
+    expect((await world.pack()).leftOut).toEqual([]);
+    // Read in once: the old files stay as they were and do not speak again.
+    await answerRelease(world.out, { reject: ['A/hold.png'] });
+    const saved = await readReleaseDecisions(world.out);
+    expect(saved.map(item => item.recordedOrder)).toEqual(saved.map((_, index) => index + 1));
+    expect((await world.pack()).leftOut.map(item => item.why)).toEqual(['rejected', 'rejected']);
+  });
 });
 
 describe("a person's answers about a release", () => {
@@ -637,14 +784,14 @@ describe("a person's answers about a release", () => {
     expect(Object.entries(seen).filter(([, times]) => times < 2)).toEqual([]);
   });
 
-  it('keeps the answers of a recursive release in the folder they are about, and carries them to a new release of the same pictures', async () => {
+  it('keeps the answers of a recursive release in one record, and carries them to a new release of the same pictures', async () => {
     const { root, out, folder, pack } = await released(true);
     expect((await answerRelease(out, { accept: [`${folder}/held.png`, 'held.png'] }))).toMatchObject({ recorded: [`${folder}/held.png`], refused: [{ source: 'held.png' }] });
     expect((await pack()).names).toEqual(['lockers/held.png', 'lockers/plain.png']);
-    // A recursive release whose top folder has no report still refuses --answers at the top folder.
     const other = await released();
-    await copyFile(join(out, folder, RELEASE_DECISIONS), join(other.root, 'before.json'));
-    await expect(answerRelease(out, { file: join(other.root, 'before.json') })).rejects.toThrow('Pass that folder to --release');
+    await copyFile(join(out, RELEASE_DECISIONS), join(other.root, 'before.json'));
+// Read at the top of the release, it says nothing new.
+    expect(await answerRelease(out, { file: join(other.root, 'before.json') })).toEqual({ recorded: [], refused: [] });
     await answerRelease(other.out, { file: join(other.root, 'before.json') });
     expect((await other.pack()).names).toEqual(['held.png', 'plain.png']);
     void root;

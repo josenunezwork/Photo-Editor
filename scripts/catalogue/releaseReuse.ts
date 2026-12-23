@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { isRecord } from '@/lib/guards';
 import { batchRead, missing, verifyBatchArtifacts } from './batchJournal';
 import { canonical, hash } from './identity';
-import type { MethodRunRow } from './methodRun';
+import type { MethodRunRow, MethodSetLearned } from './methodRun';
 import type { ReleasePersonReading } from './releasePersonCheck';
 import { atomic, directory } from './storage';
 import { exists } from '../run/replaced';
@@ -23,7 +23,7 @@ interface MethodPart {
   readonly inputs: string;
   readonly sources: readonly string[];
   done?: true;
-  /** Digest of the shared logos and captions each of these photos was checked with; absent when the run did not say. */
+  /** Digest of the shared logos and captions each of these photos is checked with; absent when the run did not say. */
   learned?: string;
 }
 export interface ReleaseWork {
@@ -33,6 +33,8 @@ export interface ReleaseWork {
   /** Prepare must make every photo again, or the ones with these listing ids: their earlier work is not proven. */
   prepareAgain?: true | string[];
   method: MethodPart[];
+  /** The highest photo number ever given out: a removed photo's number, and the work kept under it, is not used again. */
+  lastNumber?: number;
   /** Person-check readings by the original's SHA-256. */
   people: Record<string, ReleasePersonReading>;
   /** SHA-256 of the report of a run that left nothing to try again. */
@@ -122,16 +124,16 @@ async function savedRows(out: string, part: MethodPart): Promise<Map<string, Met
   return rows;
 }
 
-/** Digest of the logos and captions a Method run learned from the whole folder, or undefined when it did not finish saying so. */
-async function learned(out: string, folder: string): Promise<string | undefined> {
-  try {
-    const [receipt, run] = await Promise.all(['receipt.json', 'run.json'].map(async name =>
-      JSON.parse((await batchRead(join(out, folder, name), Number.MAX_SAFE_INTEGER)).toString('utf8')) as Record<string, unknown>));
-    const marks = receipt!.brandMarks, captions = run!.recurringCaptions;
-    return hash(canonical({ marks: isRecord(marks) ? { mode: marks.mode, digest: marks.digest ?? null, templates: marks.templates, checked: marks.checked ?? true } : marks ?? null,
-      captions: isRecord(captions) ? { digest: captions.digest ?? null, overflow: captions.overflow ?? null } : null,
-      set: run!.capabilitySummariesDigest ?? null }));
-  } catch { return undefined; }
+/**
+ * One digest of everything a run learned or was given that a photo is checked against: logos, overlays, captions and set
+ * summaries. How many photos carry each one is left out, so one more photo with a known logo changes nothing.
+ */
+function learnedDigest({ markSet, captions, capabilitySummariesDigest }: MethodSetLearned): string {
+  return hash(canonical({
+    marks: markSet?.templates.map(({ corner, patchRgba, patchInk, scaleAnchors }) => ({ corner, patch: hash(patchRgba), ink: hash(patchInk),
+      anchors: scaleAnchors.map(({ count: _count, ...place }) => place) })) ?? null,
+    overlays: markSet?.overlayTemplates?.map(({ space, boxFraction, patchRgba, patchMask }) => ({ space, boxFraction, patch: hash(patchRgba), mask: hash(patchMask) })) ?? [],
+    captions: captions ? { digest: captions.digest, overflow: captions.overflow } : null, set: capabilitySummariesDigest ?? null }));
 }
 
 /**
@@ -142,7 +144,7 @@ async function learned(out: string, folder: string): Promise<string | undefined>
  */
 export async function releaseMethodRows(options: {
   readonly out: string; readonly work: ReleaseWork; readonly sources: readonly ReleaseSource[]; readonly held: readonly string[];
-  readonly run: (part: { readonly out: string; readonly sources: string[] }) => Promise<readonly MethodRunRow[]>;
+  readonly run: (part: { readonly out: string; readonly sources: string[]; readonly onSetLearned: (learned: MethodSetLearned) => Promise<void> }) => Promise<readonly MethodRunRow[]>;
 }): Promise<ReleaseMethodRow[]> {
   const { out, work, sources, held } = options;
   const { retryMethodHold } = await import('./methodRun');
@@ -150,9 +152,9 @@ export async function releaseMethodRows(options: {
   const rows = new Map<string, { row: ReleaseMethodRow; part: MethodPart }>();
   const again = new Set<string>();
   const run = async (part: MethodPart) => {
-    const made = await options.run({ out: join(out, part.folder), sources: [...part.sources] });
+    const made = await options.run({ out: join(out, part.folder), sources: [...part.sources],
+      onSetLearned: async learned => { part.learned = learnedDigest(learned); await saveReleaseWork(out, work); } });
     part.done = true;
-    part.learned = await learned(out, part.folder);
     await saveReleaseWork(out, work);
     for (const row of made) rows.set(row.source, { row: { ...row, folder: part.folder }, part });
   };

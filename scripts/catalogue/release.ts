@@ -19,10 +19,9 @@ import { STALE_METHOD_FILE } from './methodSubjectAdmission';
 import type { PaidOutlineOutcome, PaidOutlineSummary } from './paidOutline';
 import { releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
 import { paidOutlineSpendCap } from './paidOutlineSpend';
-import { decisiveReading, METHOD_UPDATES, newReleaseWork, readReleaseWork, RELEASE_WORK, releaseEngine, releaseMethodRows, saveReleaseWork,
+import { decisiveReading, newReleaseWork, readReleaseWork, RELEASE_WORK, releaseEngine, releaseMethodRows, saveReleaseWork,
   type ReleaseMethodRow, type ReleaseSource } from './releaseReuse';
-import { carryReleaseDecisions } from './releaseDecisions';
-import { markRelease, RELEASE_STATE } from './releaseState';
+import { markRelease, refuseOtherForm, RELEASE_STAGES, RELEASE_STATE } from './releaseState';
 import { parseSpec } from './spec';
 import { atomic, directory, inside, json, message, outputPath } from './storage';
 
@@ -584,21 +583,22 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
     ...(options.baseline === undefined ? { maxEnlargement: limit } : {}) });
   // A photo keeps its number for the life of the release: its file names come from it, and an added photo must not move them.
   const numbers = new Map(saved?.numbers);
-  let next = Math.max(0, ...numbers.values());
+  let next = Math.max(0, saved && (await readReleaseWork(out))?.lastNumber || 0, ...numbers.values());
   for (const { source } of sources) if (!numbers.has(source)) numbers.set(source, ++next);
   const listings = { listings: sources.map(({ source }) => ({ id: `product-${numbers.get(source)}`, title: `Product ${numbers.get(source)}`,
     images: [{ path: source, ...(options.baseline !== undefined ? { role: 'product', view: 'catalogue' } : {}) }] })) };
   // Worker numbers are deliberately not part of the binding: a resumed run may use different ones.
+  const lastNumber = next;
   const binding = { schema: 'catalogue-release-run-v1', input, sources, method: invocation.method, spec, listings,
     ...(options.noSmaller ? {} : { allowSmaller: true as const }),
     ...(importedMarks ? { brandMarksDigest: importedMarks.digest } : {}),
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}) };
   const existed = await lstat(out).catch(error => { if (!missing(error)) throw error; });
   if (existed && (!existed.isDirectory() || existed.isSymbolicLink())) throw new Error('Unsafe release output directory.');
-  // A first run stopped before it saved its binding leaves only its state and work record, and may start over.
+  // A first run stopped before it saved its binding leaves only these, or one of them half written, and may start over.
   const ownEntry = (name: string) => name !== '.batch-locks' && !tree?.nested.includes(name)
-    && ![RELEASE_STATE, RELEASE_WORK].includes(name.split('.pending-')[0]!);
-  return { input, out, sources, skipped, invocation, spec, listings, binding, existed: Boolean(existed), ownEntry,
+    && name !== RELEASE_STATE && name !== RELEASE_WORK && !/^release-(?:state|work|run)\.json\.pending-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u.test(name);
+  return { input, out, sources, skipped, invocation, spec, listings, lastNumber, binding, existed: Boolean(existed), ownEntry,
     brandMarksPath, importedMarks, saveBrandMarksPath, limit,
     frame: { width: target.width, height: target.height },
     look: { background: target.background, margin, shadow: target.shadow, allowSmaller: !options.noSmaller,
@@ -727,8 +727,12 @@ async function refusePaidChanges(options: ReleaseOptions, out: string, changes: 
   throw new Error('Photos were added, removed or replaced, and this release uses paid outlines; use a fresh --out.');
 }
 
+const refuseSavedForm = async (options: ReleaseOptions) =>
+  refuseOtherForm(refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(options.out)))), options.recursive ? 'recursive' : 'flat');
+
 /** Validates everything a release would, writes nothing to the output folder, and returns the plan. */
 export async function planCatalogueRelease(options: ReleaseOptions) {
+  await refuseSavedForm(options);
   if (options.recursive) return planReleaseTree(options);
   return planReleaseFolder(options);
 }
@@ -761,6 +765,7 @@ async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) 
 export async function runCatalogueRelease(options: ReleaseOptions & { recursive: true }, ports?: ReleaseDependencies): Promise<ReleaseTreeReport>;
 export async function runCatalogueRelease(options: ReleaseOptions & { recursive?: false }, ports?: ReleaseDependencies): Promise<ReturnType<typeof combineReleaseReport>>;
 export async function runCatalogueRelease(options: ReleaseOptions, ports: ReleaseDependencies = dependencies) {
+  await refuseSavedForm(options);
   if (options.recursive) return runReleaseTree(options, ports);
   return runReleaseFolder(options, ports);
 }
@@ -783,7 +788,7 @@ async function settled(report: ReturnType<typeof combineReleaseReport>, prepared
 }
 
 async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependencies, tree?: ReleaseFolder) {
-  const { input, out, sources, skipped, invocation, spec, listings, binding, existed, ownEntry, frame: size, limit, brandMarksPath, saveBrandMarksPath } = await resolveRelease(options, tree);
+  const { input, out, sources, skipped, invocation, spec, listings, lastNumber, binding, existed, ownEntry, frame: size, limit, brandMarksPath, saveBrandMarksPath } = await resolveRelease(options, tree);
   const frame: ReleaseFrame = { ...size, fill: 1 - 2 * spec.framing.margin, limit };
   const smaller = options.noSmaller ? {} : { allowSmaller: true };
   const brandMarksOption = brandMarksPath ? { brandMarks: brandMarksPath } : {};
@@ -792,9 +797,10 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
   if (!existed) await directory(out);
   // The tree holds the lock and the state of its own top folder: that folder being done does not finish the release.
   const top = tree?.folder === '';
-  const mark = async (state: 'working' | 'complete') => { if (!top) await markRelease(out, state); };
+  const mark = async (state: 'working' | 'complete') => { if (!top) await markRelease(out, 'flat', state); };
   const unlock = top ? async () => {} : await batchLock(out);
   try {
+    if (!tree) await refuseOtherForm(out, 'flat');
     const saved = await batchRead(join(out, 'release-run.json')).catch(error => { if (!missing(error)) throw error; });
     const changes = saved ? assertSameRelease(JSON.parse(saved.toString('utf8')), binding) : null;
     await refusePaidChanges(options, out, changes);
@@ -824,7 +830,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
     await mark('working');
     // In this order: a run killed between two of these never leaves a finished report, or older work, beside new photos.
     if (saved) await atomic(out, 'report.json', combineReleaseReport(prepared, [], 'Release in progress.', skipped));
-    if (work) await saveReleaseWork(out, work);
+    if (work) await saveReleaseWork(out, Object.assign(work, { lastNumber }));
     if (!saved || changes) await atomic(out, 'release-run.json', binding);
     await atomic(out, 'listings.json', listings);
     await atomic(out, 'spec.json', spec);
@@ -854,7 +860,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       const held = heldReleaseSources(candidate);
       prepared = candidate;
       await atomic(out, 'prepare-held-sources.json', held);
-      const runMethod = (part: { out: string; sources: string[] }) => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs,
+      const runMethod = (part: Pick<MethodRunOptions, 'out' | 'onSetLearned'> & { sources: string[] }) => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs,
         ...smaller, ...brandMarksOption, ...baselineOption, ...(saveBrandMarksPath ? { saveBrandMarks: saveBrandMarksPath } : {}) });
       if (held.length) method = work ? await releaseMethodRows({ out, work, sources, held, run: runMethod }) : await runMethod({ out: join(out, 'method'), sources: held });
       else if (saveBrandMarksPath) {
@@ -950,9 +956,8 @@ async function releaseTree(options: ReleaseOptions) {
     nested: [...new Set(names.filter(other => other !== folder && under(folder, other)).map(other => below(folder, other).split('/')[0]!)),
       ...(folder === '' ? [RELEASE_TREE_REPORT] : [])],
   }));
-  const reservedStageDirs = new Set(['prepared', 'method', METHOD_UPDATES, 'outline']);
   for (const folder of folders) {
-    const conflict = folder.nested.find(child => reservedStageDirs.has(child));
+    const conflict = folder.nested.find(child => RELEASE_STAGES.has(child));
     if (conflict) {
       const where = folder.folder ? `folder "${folder.folder}"` : 'the input root';
       throw new Error(`Recursive release cannot combine photos in ${where} with a subfolder named "${conflict}" because it collides with the "${conflict}" stage directory.`);
@@ -992,8 +997,8 @@ async function runReleaseTree(options: ReleaseOptions, ports: ReleaseDependencie
   await directory(tree.out);
   const unlock = await batchLock(tree.out);
   try {
-    const before = await batchRead(join(tree.out, RELEASE_TREE_REPORT)).catch(error => { if (!missing(error)) throw error; });
-    await markRelease(tree.out, 'working');
+    await refuseOtherForm(tree.out, 'recursive');
+    await markRelease(tree.out, 'recursive', 'working');
     const results: { folder: string; report: ReturnType<typeof combineReleaseReport> }[] = [];
     for (let index = 0; index < tree.folders.length; index++) {
       const folder = tree.folders[index]!;
@@ -1002,12 +1007,9 @@ async function runReleaseTree(options: ReleaseOptions, ports: ReleaseDependencie
       for (const part of folder.folder ? folder.folder.split('/') : []) await directory(path = join(path, part));
       results.push({ folder: folder.folder, report: await runReleaseFolder(folderOptions(options, tree.input, tree.out, folder.folder), ports, folder) });
     }
-    // Before the new report: the old one is what names the folders photos may have moved from.
-    const earlier = before ? (JSON.parse(before.toString('utf8')) as Pick<ReleaseTreeReport, 'folders'>).folders.map(({ folder }) => folder === '.' ? '' : folder) : [];
-    await carryReleaseDecisions(tree.out, results.map(({ folder, report }) => ({ folder, rows: report.rows })), earlier, '');
     const report = combineReleaseTree(results, tree.skipped);
     await atomic(tree.out, RELEASE_TREE_REPORT, report);
-    if (report.complete) await markRelease(tree.out, 'complete');
+    if (report.complete) await markRelease(tree.out, 'recursive', 'complete');
     return report;
   } finally { await unlock(); }
 }

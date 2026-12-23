@@ -1,9 +1,10 @@
-import { basename, join, posix, resolve } from 'node:path';
+import { basename, join, posix, relative, resolve, sep } from 'node:path';
 import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { writeBatchTriage, type TriageAnswer, type TriagePhoto, type TriageVariant } from './batchTriage';
 import { hash } from './identity';
-import { containedReleasePath, parseReleaseDecisions, readReleaseDecisions, recordReleaseDecisions, releaseReviewMarks, rowPictures, standingDecision, type DecisionOutcome, type ReleaseDecision } from './releaseDecisions';
+import { containedReleasePath, DISPUTED, parseReleaseDecisions, readReleaseDecisions, recordReleaseDecisions, releaseReviewMarks, rowIn, rowPictures, standingDecision, type DecisionOutcome, type ReleaseDecision } from './releaseDecisions';
 import { readRegularMethodFile } from './methodFileIO';
+import { releaseForm, releaseRoot } from './releaseState';
 import { parseSpec } from './spec';
 import { inside } from './storage';
 
@@ -56,8 +57,11 @@ async function changed(root: string, output: { path: string; sha256: string }): 
   } catch { return true; }
 }
 
-/** The rows of one release folder's sheet, in report order. */
-export async function releaseReviewRows(out: string): Promise<{ rows: TriagePhoto[]; report: ReleaseReviewReport }> {
+/** A folder's path in its release, `''` for the release itself. */
+const folderIn = (release: string, folder: string) => relative(release, folder).split(sep).join('/');
+
+/** The rows of one release folder's sheet, in report order. `answers` are the whole release's, when already read. */
+export async function releaseReviewRows(out: string, answers?: readonly ReleaseDecision[]): Promise<{ rows: TriagePhoto[]; report: ReleaseReviewReport }> {
   const root = await batchInput(refuseHeldOutPath(resolve(out)));
   const report = await readJson(root, 'report.json') as ReleaseReviewReport;
   if (report?.schema !== 'catalogue-release-v1' || !Array.isArray(report.rows)) throw new Error('Not a catalogue release report: ' + join(out, 'report.json'));
@@ -65,7 +69,8 @@ export async function releaseReviewRows(out: string): Promise<{ rows: TriagePhot
   if (typeof input !== 'string') throw new Error('release-run.json has no input folder.');
   refuseHeldOutPath(input);
   const size = parseSpec(await readJson(out, 'spec.json')).sizes[0]!;
-  const decisions = await readReleaseDecisions(out);
+  const release = await releaseRoot(root), folder = folderIn(release, root);
+  const decisions = answers ?? await readReleaseDecisions(release);
   const rows: TriagePhoto[] = [];
   for (const row of report.rows) {
     const images = rowPictures(row);
@@ -84,12 +89,13 @@ export async function releaseReviewRows(out: string): Promise<{ rows: TriagePhot
     const extra = [...outputChanged, ...(row.advisory ? [row.advisory] : []), ...(row.smaller ? [row.smaller.note] : []), ...(row.overEnlarged ? [row.overEnlarged.note] : [])];
     const held = row.status === 'held';
     const marked = releaseReviewMarks(row).length > 0;
-    const standing = standingDecision(row, decisions);
+    const standing = standingDecision(rowIn(folder, row), decisions);
     const answered = standing === 'changed' ? null : standing;
-    const note = standing === 'changed' ? ['The picture has changed since your answer. Look at it and answer again.'] : [];
+    const note = standing === 'changed' ? ['The picture has changed since your answer. Look at it and answer again.']
+      : answered?.disputed ? [DISPUTED] : [];
     rows.push({
       photo: row.source, before: join(input, row.source), variants,
-      status: held && row.reasons.includes('run-incomplete') ? 'failed' : answered?.decision === 'reject' ? 'rejected'
+      status: held && row.reasons.includes('run-incomplete') ? 'failed' : answered?.disputed ? 'review' : answered?.decision === 'reject' ? 'rejected'
         : answered ? 'completed' : held || marked || note.length ? 'review' : 'completed',
       stage: row.route ?? 'held',
       action: (answered ? answered.decision === 'accept' ? 'Accepted by you: goes in the package. ' : 'Rejected by you: left out of the package. ' : '') + action(row),
@@ -105,8 +111,8 @@ export async function releaseReviewRows(out: string): Promise<{ rows: TriagePhot
 }
 
 /** Writes one release folder's sheet; returns the page path. */
-async function writeFolderReview(out: string): Promise<{ folder: string; html: string; rows: number }> {
-  const { rows, report } = await releaseReviewRows(out);
+async function writeFolderReview(out: string, answers: readonly ReleaseDecision[]): Promise<{ folder: string; html: string; rows: number }> {
+  const { rows, report } = await releaseReviewRows(out, answers);
   await writeBatchTriage(out, 'Catalogue Release', rows,
     { providerRequests: report.providerRequests, providerSpend: report.providerSpend, fileStem: RELEASE_REVIEW_STEM });
   return { folder: out, html: join(out, RELEASE_REVIEW_STEM + '.html'), rows: rows.length };
@@ -121,7 +127,8 @@ const hasFile = async (path: string) => batchRead(path).then(() => true, error =
 export async function writeReleaseReview(release: string): Promise<{ folder: string; html: string; rows: number }[]> {
   const out = await batchInput(refuseHeldOutPath(resolve(release)));
   const tree = await batchRead(join(out, 'release-tree.json')).catch(error => { if (missing(error)) return null; throw error; });
-  if (!tree) return [await writeFolderReview(out)];
+  const answers = await readReleaseDecisions(await releaseRoot(out));
+  if (!tree) return [await writeFolderReview(out, answers)];
   const { schema, folders } = JSON.parse(tree.toString('utf8')) as { schema?: unknown; folders?: { folder?: unknown }[] };
   if (schema !== 'catalogue-release-tree-v1' || !Array.isArray(folders)) throw new Error('Not a catalogue release tree: ' + join(out, 'release-tree.json'));
   const written = [];
@@ -133,7 +140,7 @@ export async function writeReleaseReview(release: string): Promise<{ folder: str
     // Only a folder with a saved binding: a release with release-run.json accepts extra entries on resume
     // (release.ts runReleaseFolder), while a folder without one would refuse its next run as "not a release run".
     if (!await hasFile(join(path, 'release-run.json')) || !await hasFile(join(path, 'report.json'))) continue;
-    written.push(await writeFolderReview(path));
+    written.push(await writeFolderReview(path, answers));
   }
   return written;
 }
@@ -159,20 +166,15 @@ async function shownAnswer(folder: string, source: string, decision: 'accept' | 
   return { source, decision, sourceSha256: row.answer.sourceSha256, pictures: row.answer.pictures, decidedAt: now.toISOString() };
 }
 
-/** Records a person's answers in the release folder they are about. Answers that cannot be tied to a present picture are returned as refused. */
+/** Records a person's answers in the release they are about, whether it or one of its folders is given. Answers that cannot be tied to a present picture are returned as refused. */
 export async function answerRelease(release: string, answers: ReleaseAnswers, now = new Date()): Promise<DecisionOutcome> {
   const out = await batchInput(refuseHeldOutPath(resolve(release)));
-  const recursive = await hasFile(join(out, 'release-tree.json'));
-  const byFolder = new Map<string, ReleaseDecision[]>();
-  const refused: { source: string; why: string }[] = [];
-  const add = (folder: string, answer: ReleaseDecision) => { byFolder.set(folder, [...(byFolder.get(folder) ?? []), answer]); };
+  const root = await releaseRoot(out), within = folderIn(root, out);
+  const recursive = await releaseForm(out) === 'recursive';
+  const refused: { source: string; why: string }[] = [], given: ReleaseDecision[] = [];
   if (answers.file !== undefined) {
-    if (recursive && !await hasFile(join(out, 'report.json'))) {
-      throw new Error('An answers file is about one folder of this release. Pass that folder to --release, as the review sheet shows.');
-    }
     const path = refuseHeldOutPath(resolve(answers.file));
-    const parsed = parseReleaseDecisions(await readRegularMethodFile(path, 64 * 1024 ** 2), path);
-    for (const answer of parsed) add(out, answer);
+    given.push(...parseReleaseDecisions(await readRegularMethodFile(path, 64 * 1024 ** 2), path).map(answer => rowIn(within, answer)));
   }
   for (const [decision, sources] of [['accept', answers.accept ?? []], ['reject', answers.reject ?? []]] as const) {
     for (const source of sources) {
@@ -182,15 +184,12 @@ export async function answerRelease(release: string, answers: ReleaseAnswers, no
       if (!inside(out, folder) || !await hasFile(join(folder, 'report.json')).catch(() => false)) { refused.push({ source, why: 'no such photo in this release' }); continue; }
       const answer = await shownAnswer(folder, name, decision, now);
       if (typeof answer === 'string') refused.push({ source, why: answer });
-      else add(folder, answer);
+      else given.push(rowIn(folderIn(root, folder), answer));
     }
   }
-  const recorded: string[] = [];
-  for (const [folder, list] of byFolder) {
-    const at = (source: string) => folder === out ? source : folder.slice(out.length + 1) + '/' + source;
-    const outcome = await recordReleaseDecisions(folder, list, answers.file !== undefined ? 'file' : 'named');
-    recorded.push(...outcome.recorded.map(at));
-    refused.push(...outcome.refused.map(item => ({ ...item, source: at(item.source) })));
-  }
-  return { recorded, refused };
+  if (!given.length) return { recorded: [], refused };
+  const outcome = await recordReleaseDecisions(root, given, answers.file !== undefined ? 'file' : 'named');
+  // Named as the person knows them: from the folder they gave.
+  const at = (source: string) => within && source.startsWith(within + '/') ? source.slice(within.length + 1) : source;
+  return { recorded: outcome.recorded.map(at), refused: [...refused, ...outcome.refused.map(item => ({ ...item, source: at(item.source) }))] };
 }
