@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "244d1c73626bfead0c882dff9560380fb915edb7",
-  "editorRevision": "244d1c73626bfead0c882dff9560380fb915edb7",
+  "qualifiedBase": "3a1b6628012ca4f1cd8d39845d509d21c3b53fe4",
+  "editorRevision": "3a1b6628012ca4f1cd8d39845d509d21c3b53fe4",
   "files": [
     {
       "path": "index.html",
@@ -3861,8 +3861,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/cropOperationRect.ts",
-      "sha256": "c3b73678b3ac6afcca2912043200676e3c657833e0137d03c094e4e00436c8bb",
-      "bytes": 3292
+      "sha256": "f6e1e979cb4d104e7d9791d9ea32989ef371e368e66bcdb13d49fb1973f5a48d",
+      "bytes": 6285
     },
     {
       "path": "src/lib/automation/agent/creativePartner/demonstration/demonstrationInterpretation.ts",
@@ -3896,8 +3896,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/geometryAndNoise.ts",
-      "sha256": "742cb83f7dabc7ba9e7d375eed763a2825083083c63721231a082192b9a848ff",
-      "bytes": 32468
+      "sha256": "e74fee98305da50c90ce1a7c94d5dde59a1fbe649c91f46400fe491ed3eb322c",
+      "bytes": 29641
     },
     {
       "path": "src/lib/automation/agent/creativePartner/glareHonesty.ts",
@@ -16161,7 +16161,7 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/askSetWorkerOps.ts",
-      "sha256": "5a08f4c2fdf7a9f5025e7237fa93d2f1260ee6ccabb031b76bc0645ab410f650",
+      "sha256": "f56770e46652d25018145ab677a691134c53b21a7ebf9991691f39096fce9519",
       "bytes": 32192
     },
     {
