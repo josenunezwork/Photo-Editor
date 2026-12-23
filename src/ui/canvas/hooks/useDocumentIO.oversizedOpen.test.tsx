@@ -65,6 +65,7 @@ function engine() {
     resources: {
       createLayerSourceTexture: vi.fn(), uploadMaskDataTopDown: vi.fn(), disposeAll: vi.fn(),
       documentResourceIds: () => null, hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false,
+      residentLayerResourceIds: () => [], rememberDocumentResourceIds: vi.fn(),
     },
   } as unknown as Compositor;
   return { calls, compositor };
