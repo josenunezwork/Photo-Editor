@@ -1,0 +1,11 @@
+{
+  "lane": "er-shops-printed",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalPrintedPanel.ts",
+    "src/lib/automation/generalImage/methodLocalSam.ts",
+    "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
+    "src/lib/automation/generalImage/methodLocalSubject.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "When the object model's outline lies inside a larger four-sided object off the backdrop, a Look now cuts out that object (its own outline holds and its face is printed) or holds the photo, instead of releasing only what is printed on it. Every other outline is unchanged."
+}

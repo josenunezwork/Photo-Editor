@@ -51,11 +51,10 @@ export type SmoothBackdropSubject =
 
 /**
  * The product matte at source size, or why not. After the cutout's own leak guards the matte passes the same sanity,
- * frame-contact, interior and one-product checks as a plain-background matte.
+ * frame-contact, interior and one-product checks as a plain-background matte. `cut` is this grid's cutout when the caller has it.
  */
 export function deriveSmoothBackdropSubject(source: { width: number; height: number },
-  working: { width: number; height: number; data: Uint8Array }): SmoothBackdropSubject {
-  const cut = smoothBackdropCutout(working);
+  working: { width: number; height: number; data: Uint8Array }, cut = smoothBackdropCutout(working)): SmoothBackdropSubject {
   if ('refusal' in cut) {
     return { status: 'refused', reason: 'not-separated', quietBackdrop: cut.quietBackdrop, ...(cut.refusal === 'stray-edges' ? { clutter: true } : {}),
       ...(cut.quietBackdrop && FAINT_OUTLINE_REFUSALS.has(cut.refusal) ? { lowContrast: true } : {}) };

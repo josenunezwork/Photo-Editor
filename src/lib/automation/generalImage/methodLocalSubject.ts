@@ -762,7 +762,7 @@ export function consolidateSubjectMatte(mask: Uint8Array, width: number, height:
   return { mask: out, pieces };
 }
 
-function sourceGradient(working: { width: number; height: number; data: Uint8Array }): Float32Array {
+export function sourceGradient(working: { width: number; height: number; data: Uint8Array }): Float32Array {
   const { width: w, height: h, data } = working;
   const gradient = new Float32Array(w * h);
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {

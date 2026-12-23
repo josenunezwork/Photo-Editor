@@ -4,6 +4,7 @@ import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/m
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { SMOOTH_BACKDROP, smoothBackdropCutout, type SmoothBackdropCutout, type SmoothBackdropRefused } from '@/lib/marketplace/smoothBackdropCutout';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
+import { readPrintedPanel } from './methodLocalPrintedPanel';
 import { deriveSmoothBackdropSubject, smoothBackdropMayAnswer, smoothBackdropRefusalReason, SMOOTH_BACKDROP_ROUTE } from './methodLocalSmoothBackdrop';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import type { Sam31InteractivePrompts } from '@/lib/segmentation/sam31Protocol';
@@ -531,6 +532,24 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     if (!smoothBackdropMayAnswer(refusalReason, classical, attempts.map(attempt => attempt.reason))) return false;
     return leakedStudioOutline(smoothBackdropCutout(working), (busyScene ?? measureBusyScene(working))?.contrastFrameContact ?? null);
   };
+  /**
+   * The object model's admitted outline as this photo's answer, unless it is only what is printed on a larger product:
+   * then that product's own outline answers, or the photo is held because the whole product was not found.
+   */
+  const settleObject = (object: { readonly alpha: Uint8Array; readonly confidence: number }, attempt: Attempt) => {
+    const outline = resampleAlphaArea(object.alpha, source.width, source.height, working.width, working.height);
+    const reading = readPrintedPanel(working, outline, classical.workingAlpha);
+    if (reading.kind === 'none') {
+      attempts.push(attempt);
+      return outcome(LOCAL_OBJECT_ROUTE, { alpha: object.alpha, confidence: object.confidence });
+    }
+    attempts.push({ ...attempt, reason: 'contradicts-classical-mask' });
+    const panel = reading.kind === 'panel' ? deriveSmoothBackdropSubject(cleanSource, working, reading.cut) : null;
+    if (panel) attempts.push({ route: SMOOTH_BACKDROP_ROUTE, reason: panel.status === 'admitted' ? null : panel.reason });
+    // Not the smooth-backdrop fallback: it would answer with the very object this reading could not call the product.
+    return panel?.status === 'admitted' ? outcome(SMOOTH_BACKDROP_ROUTE, { alpha: panel.alpha, confidence: panel.confidence })
+      : refuse(LOCAL_OBJECT_ROUTE, 'contradicts-classical-mask');
+  };
   const tryObject = async (route: string, samReason?: string, excludedMasks?: readonly Uint8Array[]) => {
     const priorReason = samReason ?? classicalReason ?? 'no-subject';
     // A different model cannot overturn positive evidence of an excluded subject or rival product.
@@ -549,10 +568,9 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     const attempt = object?.attempt ?? { route: LOCAL_OBJECT_ROUTE, reason: 'local-object-model-unavailable' };
     if (leaked) {
       if (object?.status === 'admitted') {
-        attempts.push(attempt);
         // A studio backdrop is not a room: the busy-scene reading is dropped, as the smooth route drops it.
         busyScene = null;
-        return tryPostSubjectCapability(outcome(LOCAL_OBJECT_ROUTE, { alpha: object.alpha, confidence: object.confidence }), excludedMasks);
+        return tryPostSubjectCapability(settleObject(object, attempt), excludedMasks);
       }
       // Refused: main's smooth-backdrop answer, reading the attempts it read on main; the model's attempt is recorded after it.
       const fallback = refuseUnlessSmoothBackdrop(route, priorReason);
@@ -560,10 +578,8 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       return tryPostSubjectCapability(fallback, excludedMasks);
     }
     if (object) {
+      if (object.status === 'admitted') return tryPostSubjectCapability(settleObject(object, attempt), excludedMasks);
       attempts.push(object.attempt);
-      if (object.status === 'admitted') {
-        return tryPostSubjectCapability(outcome(LOCAL_OBJECT_ROUTE, { alpha: object.alpha, confidence: object.confidence }), excludedMasks);
-      }
     } else {
       attempts.push({ route: LOCAL_OBJECT_ROUTE, reason: 'local-object-model-unavailable' });
     }
