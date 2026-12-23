@@ -1937,6 +1937,29 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       totals(layersNow(), ask.h.maskStore, type, field).forEach((value, index) => expect(value).toBeCloseTo(expected[index]!, 2));
     });
 
+  it.each([
+    // Kept over the whole photo, asked again for the product alone: the backdrop keeps what it had.
+    { photo: 'product', first: 'make the whole photo brighter', then: ['brighten it, but not the background'], adds: [0.35, 0, 0] },
+    // A part of a product photo leaves its white alone until the backdrop is asked for.
+    { photo: 'product', first: 'make the whole photo brighter', then: ['brighten it', 'only the top'], adds: [0.35, 0, 0] },
+    { photo: 'product', first: 'brighten it', then: ['brighten it, including the background'], adds: [0.35, 0.35, 0.35] },
+    { photo: 'scene', first: 'brighten it', then: ['brighten it', 'crop to square'], adds: [0.35, 0.35, 0.35] },
+    { photo: 'scene', first: 'brighten it', then: ['crop to square', 'brighten it'], adds: [0.35, 0.35, 0.35] },
+    { photo: 'scene', first: 'brighten it', then: ['crop to square and brighten it'], adds: [0.35, 0.35, 0.35] },
+    // Ask cannot move a look to a part of the frame a crop makes: it says so, and the draft stays.
+    { photo: 'scene', first: 'brighten it', then: ['crop to square and brighten it', 'only the top'], adds: [0.35, 0.35, 0.35], refused: true },
+    { photo: 'scene', first: 'brighten it', then: ['crop to square and add a vignette', 'brighten it', 'brighten it'], adds: [0.7, 0.7, 0.7] },
+  ].flatMap(item => [true, false].map(reload => ({ ...item, reload, name: item.then.join('", "') }))))('adds $adds to "$first" kept on a $photo: "$name" (after a reload: $reload)', async ({ photo, first, then, adds, reload, ...item }) => {
+    const start = await conversing(photo === 'product' ? productPhoto(400, 300).pixels : horizon());
+    await keepsSaying(start, first);
+    const ask = await reopened(start.h, undefined, reload), kept = totals(layersNow(), ask.h.maskStore, 'exposure', 'exposure');
+    for (const text of then) await ask.say(text);
+    expect(ask.view().refusal !== null).toBe('refused' in item && item.refused === true);
+    const draft = ask.view().currentDraft!.graph.operations.map(({ kind }) => kind);
+    expect(await ask.h.session.keep(ask.view().publicationReview!), draft.join()).toMatchObject({ code: 'committed' });
+    totals(layersNow(), ask.h.maskStore, 'exposure', 'exposure').forEach((value, index) => expect(value, `place ${index}`).toBeCloseTo(kept[index]! + adds[index]!, 2));
+  });
+
   it.each(Array.from({ length: 90 }, (_, seed) => seed))('keeps everything the person did between two requests, whatever it was (case %i)', async seed => {
     const { below, pick } = chance(seed + 1), pixels = below(3) ? productPhoto(400, 300).pixels : horizon(), words = pick(ASKS), reload = below(2) === 0;
     const boxed = () => {
