@@ -28,6 +28,8 @@ export const transformSelectionStart = (): SelectionTransformBox | null => opene
 
 export const closeTransformSelection = (): void => publish(false);
 
+export const isTransformSelectionOpen = (): boolean => open;
+
 export function useTransformSelectionOpen(): boolean {
   return useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => open);
 }

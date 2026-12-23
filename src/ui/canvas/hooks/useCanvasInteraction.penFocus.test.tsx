@@ -191,6 +191,60 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history.undoStack.length - 1);
   });
 
+  it('redoes all three undone pen points then the older undone guide, naming each truly, and drops them on Escape or tool change', () => {
+    const { canvas } = selectPen();
+    const chord = (shiftKey = false) => fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true, shiftKey });
+    const guides = () => useEditorStore.getState().document!.guides.length;
+    const redoName = () => canvasDraftRedoLabel() ?? useEditorStore.getState().history.redoStack.at(-1)?.label ?? null;
+
+    act(() => useEditorStore.getState().addGuide('vertical', 20));
+    expect(guides()).toBe(1);
+    chord();
+    expect([guides(), redoName()]).toEqual([0, 'Add vertical guide']);
+
+    anchors.forEach((point) => press(canvas, point));
+    expect(canvas.dataset.anchors).toBe('3');
+    chord();
+    chord();
+    chord();
+    expect([canvas.dataset.anchors, guides(), redoName()]).toEqual(['0', 0, 'Pen anchor']);
+
+    const afterRedo = [];
+    for (let step = 0; step < 4; step += 1) {
+      const label = redoName();
+      chord(true);
+      afterRedo.push([label, canvas.dataset.anchors, guides()]);
+    }
+    expect(afterRedo).toEqual([
+      ['Pen anchor', '1', 0],
+      ['Pen anchor', '2', 0],
+      ['Pen anchor', '3', 0],
+      ['Add vertical guide', '3', 1],
+    ]);
+
+    // Escape after undoing points drops the path's Redo entries for good.
+    chord();
+    chord();
+    expect(canvasDraftRedoLabel()).toBe('Pen anchor');
+    key('Escape');
+    expect([canvas.dataset.anchors, canvasDraftRedoLabel()]).toEqual(['0', null]);
+    chord(true);
+    expect(canvas.dataset.anchors).toBe('0');
+
+    // Switching tools drops undone points even after returning to Pen.
+    anchors.forEach((point) => press(canvas, point));
+    chord();
+    chord();
+    chord();
+    expect(canvasDraftRedoLabel()).toBe('Pen anchor');
+    act(() => useEditorStore.getState().setActiveTool('brush'));
+    expect(canvasDraftRedoLabel()).toBeNull();
+    act(() => useEditorStore.getState().setActiveTool('pen'));
+    expect(canvasDraftRedoLabel()).toBeNull();
+    chord(true);
+    expect(canvas.dataset.anchors).toBe('0');
+  });
+
   it.each([
     ['a text field', '<input data-target>'],
     ['the Ask composer', '<div data-automation-workspace-host data-ask-document-shortcuts><textarea data-target></textarea></div>'],

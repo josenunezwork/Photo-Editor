@@ -19,7 +19,7 @@ import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
 import { HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { noteCanvasDraft, registerCanvasDraftUndo } from '@/lib/shell/canvasDraftUndo';
-import { closeTransformSelection, openTransformSelection, transformSelectionStart } from '@/ui/canvas/transformSelectionState';
+import { closeTransformSelection, isTransformSelectionOpen, openTransformSelection, transformSelectionStart } from '@/ui/canvas/transformSelectionState';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { TRANSFORM_SELECTION_COPY as COPY } from './transformSelectionCopy';
@@ -101,12 +101,21 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
   /** Undo closes the box; Redo opens it where it was, while the outline is still the one it was drawn around. */
   const stepBack = () => {
     const closed = live.current;
+    const fromDocumentId = useEditorStore.getState().document?.id ?? null;
     close();
-    return () => {
-      const now = useEditorStore.getState().document?.selection?.bounds;
-      if (!closed || !now || now.x !== bounds.x || now.y !== bounds.y || now.w !== bounds.w || now.h !== bounds.h) return false;
-      openTransformSelection(closed);
-      return true;
+    const canRestore = (): boolean | 'never' => {
+      const doc = useEditorStore.getState().document;
+      if (!closed || !fromDocumentId || doc?.id !== fromDocumentId) return 'never';
+      const now = doc.selection?.bounds;
+      return Boolean(!isTransformSelectionOpen() && now && now.x === bounds.x && now.y === bounds.y && now.w === bounds.w && now.h === bounds.h);
+    };
+    return {
+      canRestore,
+      restore: () => {
+        if (canRestore() !== true) return false;
+        openTransformSelection(closed!);
+        return true;
+      },
     };
   };
   const stepBackRef = useRef(stepBack);

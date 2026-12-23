@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
-import { canvasDraftUndoLabel } from '@/lib/shell/canvasDraftUndo';
+import { canvasDraftRedoLabel, canvasDraftUndoLabel } from '@/lib/shell/canvasDraftUndo';
 import { useGlobalKeymap } from '@/lib/shell/keymap';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
@@ -207,6 +207,62 @@ describe('anchored lasso completion', () => {
     chord();
     expect(useEditorStore.getState().document!.selection?.bounds ?? null).toBeNull();
   });
+
+  it.each(['lasso', 'magneticLasso'] as const)(
+    'redoes all three undone %s points then the older undone guide, naming each truly, and drops them on Escape or tool change',
+    (tool) => {
+      const { canvas } = openEditor(tool);
+      const chord = (shiftKey = false) => fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true, shiftKey });
+      const guides = () => useEditorStore.getState().document!.guides.length;
+      const redoName = () => canvasDraftRedoLabel() ?? useEditorStore.getState().history.redoStack.at(-1)?.label ?? null;
+
+      act(() => useEditorStore.getState().addGuide('vertical', 20));
+      chord();
+      expect([guides(), redoName()]).toEqual([0, 'Add vertical guide']);
+
+      corners.slice(0, 3).forEach((point) => click(canvas, point));
+      expect(canvas.dataset.vertices).toBe('3');
+      chord();
+      chord();
+      chord();
+      expect([canvas.dataset.vertices, guides(), redoName()]).toEqual(['0', 0, 'Lasso point']);
+
+      const afterRedo = [];
+      for (let step = 0; step < 4; step += 1) {
+        const label = redoName();
+        chord(true);
+        afterRedo.push([label, canvas.dataset.vertices, guides()]);
+      }
+      expect(afterRedo).toEqual([
+        ['Lasso point', '1', 0],
+        ['Lasso point', '2', 0],
+        ['Lasso point', '3', 0],
+        ['Add vertical guide', '3', 1],
+      ]);
+
+      // Escape drops undone points for good.
+      chord();
+      chord();
+      expect(canvasDraftRedoLabel()).toBe('Lasso point');
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect([canvas.dataset.vertices, canvasDraftRedoLabel()]).toEqual(['0', null]);
+      chord(true);
+      expect(canvas.dataset.vertices).toBe('0');
+
+      // Leaving the tool drops undone points even after returning to it.
+      corners.slice(0, 3).forEach((point) => click(canvas, point));
+      chord();
+      chord();
+      chord();
+      expect(canvasDraftRedoLabel()).toBe('Lasso point');
+      act(() => useEditorStore.getState().setActiveTool('brush'));
+      expect(canvasDraftRedoLabel()).toBeNull();
+      act(() => useEditorStore.getState().setActiveTool(tool));
+      expect(canvasDraftRedoLabel()).toBeNull();
+      chord(true);
+      expect(canvas.dataset.vertices).toBe('0');
+    },
+  );
 
   it.each(['lasso', 'magneticLasso'] as const)('drops an unfinished %s trace when the photo changes, so Undo is the new photo\'s', (tool) => {
     const { canvas } = openEditor(tool);

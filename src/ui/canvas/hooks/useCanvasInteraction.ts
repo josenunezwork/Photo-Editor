@@ -63,7 +63,7 @@ import {
   snapResizeDeltaToGuides,
   type RectGuideSnap,
 } from '@/lib/shell/guides';
-import { noteCanvasDraft, registerCanvasDraftUndo, takeBackCanvasDraft, type CanvasDraft, type RestoreCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { hasLiveCanvasDraft, noteCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo, takeBackCanvasDraft, type CanvasDraft, type RestoreCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
@@ -5797,7 +5797,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     });
   }, [magneticSourceKey]);
 
-  const finishLassoTrace = useCallback(() => {
+  const steppedDraftEpochRef = useRef(0);
+  const retireSteppedDraft = useCallback(() => {
+    steppedDraftEpochRef.current += 1;
+    refreshCanvasDraftLabels();
+  }, []);
+
+  const clearLassoTrace = useCallback(() => {
     lassoGestureRef.current = null;
     lassoTracePressRef.current = null;
     lassoTraceClickRef.current = null;
@@ -5805,6 +5811,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     interactionRef.current = null;
     setInteraction(null);
   }, [interactionRef, setInteraction]);
+
+  const finishLassoTrace = useCallback(() => {
+    retireSteppedDraft();
+    clearLassoTrace();
+  }, [clearLassoTrace, retireSteppedDraft]);
 
   const settleDraftStep = useCallback((draft: SteppedDraft, shiftKey: boolean) => {
     let next: CanvasInteraction = draft;
@@ -5827,15 +5838,36 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [interactionRef, polygonCorner, requestMagneticPath, setInteraction]);
 
   const endDraftSteps = useCallback((draft: SteppedDraft) => {
-    if (draft.type !== 'pen') finishLassoTrace();
+    if (draft.type !== 'pen') clearLassoTrace();
     if (draft.type === 'magneticLasso') releaseMagneticSession();
     interactionRef.current = null;
     setInteraction(null);
-  }, [finishLassoTrace, interactionRef, releaseMagneticSession, setInteraction]);
+  }, [clearLassoTrace, interactionRef, releaseMagneticSession, setInteraction]);
 
-  const takeBackPoint = useCallback((live: SteppedDraft, shiftKey = false) => takeBackDraftPoint(live, {
-    interactionRef, settle: (draft) => settleDraftStep(draft, shiftKey), end: endDraftSteps,
-  }), [endDraftSteps, interactionRef, settleDraftStep]);
+  const takeBackPoint = useCallback((live: SteppedDraft, shiftKey = false) => {
+    const epoch = steppedDraftEpochRef.current;
+    const fromDocumentId = useEditorStore.getState().document?.id ?? null;
+    const savedLassoGesture = live.type === 'pen' ? null : lassoGestureRef.current;
+    const isAlive = () => {
+      if (steppedDraftEpochRef.current !== epoch) return false;
+      const state = useEditorStore.getState();
+      if (!fromDocumentId || state.document?.id !== fromDocumentId) return false;
+      if (live.type === 'pen') return state.activeTool === 'pen';
+      if (live.type === 'magneticLasso') return state.activeTool === 'magneticLasso';
+      return state.activeTool === 'lasso' && state.toolOptions.lassoMode === 'polygon';
+    };
+    return takeBackDraftPoint(live, {
+      interactionRef,
+      settle: (draft) => settleDraftStep(draft, shiftKey),
+      end: endDraftSteps,
+      restart: (draft) => {
+        if (draft.type !== 'pen') lassoGestureRef.current = savedLassoGesture;
+        settleDraftStep(draft, shiftKey);
+      },
+      isAlive,
+      canRestart: () => !interactionRef.current && !hasLiveCanvasDraft(),
+    });
+  }, [endDraftSteps, interactionRef, settleDraftStep]);
 
   // A tool, Lasso mode or photo change drops an unfinished polygon draft, so
   // Enter can never close it onto another photo.
@@ -6042,8 +6074,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const commitPenPath = useCallback((session: PenInteraction) => {
     const path = penDraftToVectorPath(session.anchors, session.closed);
+    retireSteppedDraft();
 
     if (!path) {
+      interactionRef.current = null;
       setInteraction(null);
       return;
     }
@@ -6058,11 +6092,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       : { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) };
 
     useEditorStore.getState().addPathLayer(path, { fill: style.fill, stroke });
+    interactionRef.current = null;
     setInteraction(null);
     if (!rendersSomething && style.fill.enabled) {
       showToast('A straight line has nothing to fill, so it got a stroke.', 'info');
     }
-  }, [setInteraction, showToast, vectorStyleFromToolOptions]);
+  }, [interactionRef, retireSteppedDraft, setInteraction, showToast, vectorStyleFromToolOptions]);
 
   // Abandons an unfinished path on a tool or document switch, exactly as the
   // magnetic-lasso effect above abandons an unfinished boundary.
@@ -9144,13 +9179,25 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setInteraction(next);
     const from = useEditorStore.getState().document;
     if (next || live.drag || !from) return;
-    return () => {
-      const target = useEditorStore.getState().document;
-      // The box belongs to Crop; another tool would put it away again.
-      if (interactionRef.current || useEditorStore.getState().activeTool !== 'crop' || target?.id !== from.id || target.width !== from.width || target.height !== from.height) return false;
-      interactionRef.current = live;
-      setInteraction(live);
-      return true;
+    const canRestore = (): boolean | 'never' => {
+      const state = useEditorStore.getState();
+      const target = state.document;
+      if (target?.id !== from.id) return 'never';
+      // The box belongs to Crop; another tool keeps it waiting until Crop is active again.
+      return !interactionRef.current
+        && !hasLiveCanvasDraft()
+        && state.activeTool === 'crop'
+        && target.width === from.width
+        && target.height === from.height;
+    };
+    return {
+      canRestore,
+      restore: () => {
+        if (canRestore() !== true) return false;
+        interactionRef.current = live;
+        setInteraction(live);
+        return true;
+      },
     };
   }, [containerRef, interactionRef, setInteraction]);
 
@@ -9372,6 +9419,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // Pen keys mirror the magnetic lasso: Escape abandons, Enter commits what is there.
       if (interaction?.type === 'pen') {
         if (event.key === 'Escape') {
+          retireSteppedDraft();
+          interactionRef.current = null;
           setInteraction(null);
           event.preventDefault();
           return;
@@ -9534,6 +9583,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (liveInteraction.points.length >= 3) commitPolygonLasso(liveInteraction.points);
         event.preventDefault();
         return;
+      }
+
+      // Escape or Enter after every point was undone still ends the path for good and drops its Redo entries.
+      if ((event.key === 'Escape' || event.key === 'Enter') && !liveInteraction && !event.isComposing && event.keyCode !== 229
+        && (activeTool === 'pen' || activeTool === 'magneticLasso' || (activeTool === 'lasso' && toolOptions.lassoMode === 'polygon'))) {
+        retireSteppedDraft();
       }
 
       // Delete or Backspace removes the selected anchor, as the Properties button does.
@@ -9747,7 +9802,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // this is a realistic edit, not a hypothetical.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, takeBackPoint, zoomRegionGesture, quickSelect]);
+  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, retireSteppedDraft, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, takeBackPoint, toolOptions.lassoMode, zoomRegionGesture, quickSelect]);
 
   const applyWheelStep = (step: WheelStep) => {
     if (step.kind === 'zoom') {

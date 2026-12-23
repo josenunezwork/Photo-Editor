@@ -1014,6 +1014,47 @@ describe('Cmd/Ctrl+Z over an unfinished draft', () => {
     expect([canvas.dataset.interaction, canvasDraftRedoLabel()]).toEqual(['none', null]);
   });
 
+  it('redoes an older brush stroke under its own name from another tool, and keeps the crop box for Crop unless a newer edit cleared it', () => {
+    useEditorStore.getState().setResourceBridge(bridgeRecorder());
+    const { canvas } = openEditor('brush');
+    pointer(canvas, 'pointerdown', [20, 20]);
+    pointer(canvas, 'pointermove', [45, 35]);
+    pointer(canvas, 'pointerup', [45, 35]);
+    const strokeLabel = undoLabels().at(-1)!;
+    expect(strokeLabel).toMatch(/brush/i);
+    undo();
+    expect(useEditorStore.getState().history.redoStack.at(-1)?.label).toBe(strokeLabel);
+
+    act(() => useEditorStore.getState().setActiveTool('crop'));
+    pointer(canvas, 'pointerdown', [10, 10]);
+    pointer(canvas, 'pointermove', [60, 50]);
+    pointer(canvas, 'pointerup', [60, 50]);
+    const box = canvas.dataset.crop;
+    expect(canvas.dataset.interaction).toBe('crop');
+    undo();
+    expect([canvas.dataset.interaction, canvasDraftRedoLabel()]).toEqual(['none', 'Crop box']);
+
+    // Leaving Crop hides the box from Redo so the older brush stroke is offered under its own name.
+    act(() => useEditorStore.getState().setActiveTool('move'));
+    expect([canvasDraftRedoLabel(), useEditorStore.getState().history.redoStack.at(-1)?.label]).toEqual([null, strokeLabel]);
+    redo();
+    expect([undoLabels().at(-1), canvas.dataset.interaction]).toEqual([strokeLabel, 'none']);
+
+    // Returning to Crop brings the waiting box back on Redo, unless a newer edit cleared it.
+    act(() => useEditorStore.getState().setActiveTool('crop'));
+    expect(canvasDraftRedoLabel()).toBe('Crop box');
+    redo();
+    expect([canvas.dataset.interaction, canvas.dataset.crop]).toEqual(['crop', box]);
+
+    undo();
+    act(() => useEditorStore.getState().setActiveTool('move'));
+    key({ key: '5', code: 'Digit5' });
+    act(() => useEditorStore.getState().setActiveTool('crop'));
+    expect(canvasDraftRedoLabel()).toBeNull();
+    redo();
+    expect(canvas.dataset.interaction).toBe('none');
+  });
+
   it.each(['Escape', 'back to the start'])('a crop drag ended by %s is not a newer step than the edit before it', (how) => {
     const { canvas } = openEditor('crop', cropDraft);
     key({ key: '5', code: 'Digit5' });

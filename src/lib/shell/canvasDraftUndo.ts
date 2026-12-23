@@ -21,8 +21,18 @@ export interface CanvasDraft {
   readonly mark?: unknown;
 }
 
-/** Puts back the point or box Undo took; false when it no longer fits. */
-export type RestoreCanvasDraft = () => boolean;
+/**
+ * How an undone draft step comes back on Redo.
+ * `canRestore` has no side effects: `true` offers and runs it now, `false` keeps it for later without
+ * blocking older document Redos, and `'never'` drops it for good.
+ */
+export interface CanvasDraftRestore {
+  readonly canRestore: () => boolean | 'never';
+  readonly restore: () => boolean;
+}
+
+/** Puts back the point or box Undo took; a plain function is always offered until it succeeds. */
+export type RestoreCanvasDraft = CanvasDraftRestore | (() => boolean);
 
 interface CanvasDraftPort {
   readonly read: () => CanvasDraft | null;
@@ -45,6 +55,13 @@ interface OwnedDraft {
   steps: { readonly mark: unknown; readonly time: number }[];
 }
 
+interface UndoneDraft {
+  readonly label: string;
+  readonly time: number;
+  readonly canRestore: () => boolean | 'never';
+  readonly restore: () => boolean;
+}
+
 let clock = 0;
 const editTimes = new WeakMap<Command, number>();
 const undoTimes = new WeakMap<Command, number>();
@@ -54,7 +71,7 @@ const owned: Record<CanvasDraftOwner, OwnedDraft> = {
 };
 let dragPort = null as CanvasDragPort | null;
 /** Points and boxes Undo took, oldest first. A new edit or a new draft step clears them, as it clears Redo. */
-let undone: { readonly label: string; readonly time: number; readonly restore: RestoreCanvasDraft }[] = [];
+let undone: UndoneDraft[] = [];
 let restoring = false;
 let undoLabel = null as string | null;
 let redoLabel = null as string | null;
@@ -72,14 +89,27 @@ const newestDraft = (): OwnedDraft | null => {
   return newest;
 };
 
-/** The point or box Redo brings back, when it was undone after the document edit Redo would replay. */
-const newestUndone = () => {
+function pruneUndone(): void {
+  for (let index = undone.length - 1; index >= 0; index -= 1) {
+    if (undone[index]!.canRestore() === 'never') undone.splice(index, 1);
+  }
+}
+
+/** The point or box Redo brings back, when it can restore now and was undone after the document edit Redo would replay. */
+const newestUndone = (): UndoneDraft | null => {
+  pruneUndone();
   const edit = useEditorStore.getState().history.redoStack.at(-1);
-  const box = undone.at(-1);
-  return box && box.time > ((edit && undoTimes.get(edit)) ?? 0) ? box : null;
+  const editTime = (edit && undoTimes.get(edit)) ?? 0;
+  for (let index = undone.length - 1; index >= 0; index -= 1) {
+    const entry = undone[index]!;
+    if (entry.time <= editTime) break;
+    if (entry.canRestore() === true) return entry;
+  }
+  return null;
 };
 
 const refreshLabels = () => {
+  pruneUndone();
   const text = useCanvasDraftHistoryStore.getState().draft;
   const nextUndo = text ? text.canUndo ? text.stepLabel : '' : dragPort?.label() ?? newestDraft()?.draft?.label ?? null;
   const nextRedo = text ? text.canRedo ? text.stepLabel : '' : newestUndone()?.label ?? null;
@@ -91,17 +121,24 @@ const refreshLabels = () => {
 
 // An edit, or a Redo, puts an entry on top that was not in the stack before. An Undo only uncovers an older one.
 useEditorStore.subscribe((state, previous) => {
-  if (state.document?.id !== previous.document?.id) undone = [];
-  else if (state.history === previous.history) return;
-  const before = previous.history;
-  const top = state.history.undoStack.at(-1);
-  if (top && !before.undoStack.includes(top)) {
-    editTimes.set(top, ++clock);
-    if (!before.redoStack.includes(top)) undone = [];
+  const documentChanged = state.document?.id !== previous.document?.id;
+  if (documentChanged) undone = [];
+  const historyChanged = state.history !== previous.history;
+  if (historyChanged) {
+    const before = previous.history;
+    const top = state.history.undoStack.at(-1);
+    if (top && !before.undoStack.includes(top)) {
+      editTimes.set(top, ++clock);
+      if (!before.redoStack.includes(top)) undone = [];
+    }
+    const replayable = state.history.redoStack.at(-1);
+    if (replayable && !before.redoStack.includes(replayable)) undoTimes.set(replayable, ++clock);
   }
-  const replayable = state.history.redoStack.at(-1);
-  if (replayable && !before.redoStack.includes(replayable)) undoTimes.set(replayable, ++clock);
-  refreshLabels();
+  if (documentChanged || historyChanged
+    || state.activeTool !== previous.activeTool
+    || state.toolOptions.lassoMode !== previous.toolOptions.lassoMode) {
+    refreshLabels();
+  }
 });
 
 useCanvasDraftHistoryStore.subscribe(refreshLabels);
@@ -161,6 +198,13 @@ export function registerCanvasDrag(port: CanvasDragPort): () => void {
 /** The canvas calls this when the menu may be read during a drag; a press alone never re-renders the menu. */
 export const refreshCanvasDraftLabels = refreshLabels;
 
+/** True while any unfinished draft (tool interaction, Transform Selection, open text or live drag) is open. */
+export function hasLiveCanvasDraft(): boolean {
+  return useCanvasDraftHistoryStore.getState().draft !== null
+    || (dragPort?.label() ?? null) !== null
+    || Object.values(owned).some((own) => (own.port ? own.port.read() : own.draft) !== null);
+}
+
 /** Drops the drag that is live on the canvas; false when there is none, or an edit made since is newer. */
 export function dropCanvasDrag(): boolean {
   if (!dragPort || dragPort.label() === null) return false;
@@ -195,7 +239,12 @@ function takeBack(own: OwnedDraft, step: CanvasDraftPort['stepBack']): void {
   const label = own.draft?.label ?? '';
   const restore = step();
   if (own.port) timeDraft(own, own.port.read());
-  if (restore) undone.push({ label, time: ++clock, restore });
+  if (restore) {
+    const entry: CanvasDraftRestore = typeof restore === 'function'
+      ? { canRestore: () => true, restore }
+      : restore;
+    undone.push({ label, time: ++clock, ...entry });
+  }
   refreshLabels();
 }
 
@@ -209,12 +258,14 @@ export function redoCanvasDraft(): boolean {
   if (stepOpenText('redo')) return true;
   const box = newestUndone();
   if (!box) return false;
-  undone.pop();
   restoring = true;
   try {
-    const restored = box.restore();
-    readDrafts();
-    return restored;
+    if (box.restore()) {
+      const index = undone.indexOf(box);
+      if (index >= 0) undone.splice(index, 1);
+      readDrafts();
+    }
+    return true;
   } finally {
     restoring = false;
     refreshLabels();

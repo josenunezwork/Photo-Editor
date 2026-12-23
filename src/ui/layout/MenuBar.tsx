@@ -1351,8 +1351,9 @@ export function MenuBar() {
   const documentUndoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const draftUndoLabel = useSyncExternalStore(subscribeCanvasDraftUndo, canvasDraftUndoLabel);
   const undoLabel = draftUndoLabel ?? documentUndoLabel;
+  const documentRedoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
   const draftRedoLabel = useSyncExternalStore(subscribeCanvasDraftUndo, canvasDraftRedoLabel);
-  const redoLabel = draftRedoLabel ?? history.redoStack[history.redoStack.length - 1]?.label ?? null;
+  const redoLabel = draftRedoLabel ?? documentRedoLabel;
   // The menu tree needs three facts from `document` and `history`, not the objects.
   // Depending on the objects rebuilt the whole ~1,500-line tree on every pixel edit,
   // because an immutable store replaces both on any change; these scalars only move
@@ -4628,11 +4629,17 @@ export function MenuBar() {
         ...(canUndo || !command.enabled ? {} : { enabled: false, disabledReason: 'Nothing to undo' }),
         run: () => { if (!openTextEditRefusesUndo()) undo('press'); },
       };
+      if (command.id === 'editor.edit.redo' || command.id === 'editor.edit.step-forward') return {
+        ...command,
+        ...(command.id === 'editor.edit.redo' ? { title: documentRedoLabel ? 'Redo ' + documentRedoLabel : 'Redo' } : {}),
+        ...(canRedo || !command.enabled ? {} : { enabled: false, disabledReason: 'Nothing to redo' }),
+        run: () => { if (!openTextEditRefusesUndo()) redo('press'); },
+      };
       // Automation awaits the whole selection in one call; only manual entry points offer a choice.
       if (command.id === 'editor.select.subject') return { ...command, run: () => actions?.openLocalSegmentationSelection('subject', undefined, false) };
       return command;
     }),
-    [actions, canUndo, documentUndoLabel, hubScopedPaletteCommands, undo],
+    [actions, canRedo, canUndo, documentRedoLabel, documentUndoLabel, hubScopedPaletteCommands, redo, undo],
   );
 
   // MAGIC2 N1 — the newest change, read off History (the top entry, only while

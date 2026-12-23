@@ -1,6 +1,6 @@
 import type { MutableRefObject } from 'react';
 
-import type { RestoreCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import type { CanvasDraftRestore } from '@/lib/shell/canvasDraftUndo';
 import type { PointShape } from '@/model/Selection';
 
 import type { CanvasInteraction, MagneticLassoInteraction, PenInteraction } from './interactionTypes';
@@ -31,24 +31,57 @@ function draftWithStepBack(live: SteppedDraft, fuller: SteppedDraft): SteppedDra
   return { ...fuller, cursor, livePath: [], livePathFallback: false };
 }
 
+/** First point put back on an empty canvas: keeps `live`'s vertex array so later Redo entries still match it. */
+function restartedDraft(live: SteppedDraft): SteppedDraft {
+  if (live.type === 'lasso') return { ...live };
+  if (live.type === 'pen') return { ...live, drag: undefined };
+  return { ...live, livePath: [], livePathFallback: false };
+}
+
 /**
  * Removes the last point of an unfinished Pen path or clicked lasso, and returns the way to put it back. That
- * holds only while the draft still has the vertex array this removal left: placing or reshaping a point makes a
- * new one. Taking the last point ends the draft for good.
+ * holds only while the draft stays on its tool and document, has not been ended, and keeps the vertex array this
+ * removal left. Taking the last point ends the draft for now, and Redo can start it again with that point.
  */
-export function takeBackDraftPoint(live: SteppedDraft, { interactionRef, settle, end }: {
+export function takeBackDraftPoint(live: SteppedDraft, { interactionRef, settle, end, restart, isAlive, canRestart }: {
   readonly interactionRef: MutableRefObject<CanvasInteraction>;
   /** Shows the draft after a step. It must keep the draft's vertex array. */
   readonly settle: (draft: SteppedDraft) => void;
   readonly end: (draft: SteppedDraft) => void;
-}): RestoreCanvasDraft | void {
+  /** Starts the draft again with its first point, keeping that point's vertex array. */
+  readonly restart: (draft: SteppedDraft) => void;
+  /** False once Escape, Enter, a tool change or a document switch has ended the path for good. */
+  readonly isAlive: () => boolean;
+  /** True when no other draft is live on the canvas. */
+  readonly canRestart: () => boolean;
+}): CanvasDraftRestore {
   const next = draftWithoutLastStep(live);
-  if (!next) { end(live); return; }
+  if (!next) {
+    end(live);
+    const canRestore = (): boolean | 'never' => (!isAlive() ? 'never' : canRestart());
+    return {
+      canRestore,
+      restore: () => {
+        if (canRestore() !== true) return false;
+        restart(restartedDraft(live));
+        return true;
+      },
+    };
+  }
   settle(next);
-  return () => {
+  const canRestore = (): boolean | 'never' => {
+    if (!isAlive()) return 'never';
     const now = steppedDraft(interactionRef.current);
-    if (!now || verticesOf(now) !== verticesOf(next)) return false;
-    settle(draftWithStepBack(now, live));
-    return true;
+    return Boolean(now && verticesOf(now) === verticesOf(next));
+  };
+  return {
+    canRestore,
+    restore: () => {
+      if (canRestore() !== true) return false;
+      const now = steppedDraft(interactionRef.current);
+      if (!now) return false;
+      settle(draftWithStepBack(now, live));
+      return true;
+    },
   };
 }

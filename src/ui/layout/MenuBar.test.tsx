@@ -350,6 +350,7 @@ import { LazySurfaceFailure } from './LazySurfaceBoundary';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
+import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
 import { noteCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { SHORTCUTS, shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
@@ -536,6 +537,102 @@ describe('a box the canvas closed', () => {
       expect([box, row().label, row().disabled]).toEqual([null, 'Redo Crop box', false]);
       act(() => { row().onSelect?.(); });
       expect([box?.mark, row().label, redo.mock.calls.length]).toEqual(['a', 'Redo', 0]);
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ redo: nativeRedo });
+    }
+  });
+
+  it('REVIEW 3: automation Redo keeps to the document while a box the person closed waits', () => {
+    const nativeRedo = useEditorStore.getState().redo;
+    const redo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft redo'), experienceMode: 'pro', hubOpen: false, redo });
+    let box = { kind: 'crop', label: 'Crop box', mark: 'a' } as { kind: string; label: string; mark: string } | null;
+    const release = registerCanvasDraftUndo({ read: () => box, stepBack: () => { const closed = box; box = null; return () => { box = closed; return true; }; } });
+    const automationCommand = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id);
+    try {
+      render(<MenuBar />);
+      act(() => { noteCanvasDraft(box); undoCanvasDraft(); });
+      expect(automationCommand('editor.edit.redo')?.title).toBe('Redo');
+      act(() => { void automationCommand('editor.edit.redo')?.run(); });
+      expect(box).toBeNull();
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ redo: nativeRedo });
+    }
+  });
+
+  it('REVIEW 3: Redo never runs a document step under the name of a box that cannot come back', () => {
+    const nativeRedo = useEditorStore.getState().redo;
+    const redo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft redo'), experienceMode: 'pro', hubOpen: false, redo });
+    let box = { kind: 'crop', label: 'Crop box', mark: 'a' } as { kind: string; label: string; mark: string } | null;
+    const release = registerCanvasDraftUndo({ read: () => box, stepBack: () => { box = null; return () => false; } });
+    const row = () => capturedMenu('Edit').find((item) => item.commandId === 'editor.edit.redo')!;
+    try {
+      render(<MenuBar />);
+      act(() => { noteCanvasDraft(box); undoCanvasDraft(); });
+      expect(row().label).toBe('Redo Crop box');
+      act(() => { row().onSelect?.(); });
+      expect(redo).not.toHaveBeenCalled();
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ redo: nativeRedo });
+    }
+  });
+
+  it('automation Redo and Step Forward keep to the document, name and disable from History, and refuse while text is open', () => {
+    const nativeRedo = useEditorStore.getState().redo;
+    const redo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft redo'), experienceMode: 'pro', hubOpen: false, redo });
+    let box = { kind: 'crop', label: 'Crop box', mark: 'a' } as { kind: string; label: string; mark: string } | null;
+    const release = registerCanvasDraftUndo({
+      read: () => box,
+      stepBack: () => {
+        const closed = box;
+        box = null;
+        return {
+          canRestore: () => useEditorStore.getState().activeTool === 'crop',
+          restore: () => { box = closed; return true; },
+        };
+      },
+    });
+    const automationCommand = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id);
+    const edit = { label: 'Brush', do: () => undefined, undo: () => undefined };
+    const row = () => capturedMenu('Edit').find((item) => item.commandId === 'editor.edit.redo')!;
+    try {
+      act(() => useEditorStore.getState().setActiveTool('crop'));
+      render(<MenuBar />);
+      act(() => { noteCanvasDraft(box); undoCanvasDraft(); });
+      expect(automationCommand('editor.edit.redo')).toMatchObject({ title: 'Redo', enabled: false, disabledReason: 'Nothing to redo' });
+      expect(automationCommand('editor.edit.step-forward')).toMatchObject({ enabled: false, disabledReason: 'Nothing to redo' });
+      expect(row().label).toBe('Redo Crop box');
+
+      // A document Redo exists alongside a newer closed crop box: automation sees the document; switching tools refreshes the menu.
+      act(() => { row().onSelect?.(); });
+      expect(box?.mark).toBe('a');
+      act(() => useEditorStore.setState(({ history }) => ({ history: { ...history, redoStack: [edit] } })));
+      act(() => { undoCanvasDraft(); });
+      expect(row().label).toBe('Redo Crop box');
+      expect(automationCommand('editor.edit.redo')).toMatchObject({ title: 'Redo Brush', enabled: true });
+      act(() => { void automationCommand('editor.edit.step-forward')?.run(); });
+      expect([redo.mock.calls, box]).toEqual([[['press']], null]);
+
+      act(() => useEditorStore.getState().setActiveTool('move'));
+      expect(row().label).toBe('Redo Brush');
+      act(() => useEditorStore.getState().setActiveTool('crop'));
+      expect(row().label).toBe('Redo Crop box');
+
+      // Open text refuses automation Redo and Step Forward.
+      const refused = vi.fn();
+      const releaseText = publishCanvasDraftHistory({ stepLabel: 'Text edit', canUndo: false, canRedo: true, step: vi.fn(), refuseDocumentUndo: refused });
+      try {
+        act(() => { void automationCommand('editor.edit.redo')?.run(); });
+        act(() => { void automationCommand('editor.edit.step-forward')?.run(); });
+        expect([redo.mock.calls.length, refused.mock.calls.length]).toEqual([1, 2]);
+      } finally {
+        act(releaseText);
+      }
     } finally {
       act(() => { release(); noteCanvasDraft(null); });
       useEditorStore.setState({ redo: nativeRedo });
