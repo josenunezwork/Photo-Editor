@@ -39,6 +39,8 @@ type Rgb = readonly [red: number, green: number, blue: number];
 export interface NamedObjectRequestV1 {
   /** The person's own word for it. */
   readonly noun: string;
+  /** The words before it that tell it from another one: "red", "wooden", or empty. */
+  readonly described: string;
   /** The same request for the photo's main product, in words `readSubjectBackgroundRequest` serves. */
   readonly wording: string;
   /** The colour the words give the object now, or null when they give none. */
@@ -69,7 +71,7 @@ export function readNamedObjectRequestV1(text: string): NamedObjectRequestV1 | n
   if (requests?.length !== 1 || requests[0]!.target !== 'subject') return null;
   const recolor = requests[0]!.recolor ?? null;
   if (look ? recolor !== null : !recolor || recolor.namesPart || recolor.preserve !== null || recolor.destinationText !== groups.colour) return null;
-  return Object.freeze({ noun: groups.noun!, wording, source, recolor });
+  return Object.freeze({ noun: groups.noun!, described: groups.words!.trim(), wording, source, recolor });
 }
 
 const PRODUCT_NAME = new RegExp(`\\b(?:${SUBJECT_PRODUCT_NOUN_SOURCE.replace('products?|items?|', '')})\\b`, 'u');

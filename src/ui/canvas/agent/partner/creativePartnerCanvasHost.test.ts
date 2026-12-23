@@ -863,6 +863,32 @@ describe('source-bound subject proposals through the canvas host', () => {
       }
     }, 60_000);
 
+    it.each([
+      ['make the red chair brighter', 'make the blue chair darker', false], ['make the chair brighter', 'make the blue chair darker', false],
+      ['make the red chair brighter', 'make the red chair darker', true], ['make the red chair brighter', 'make the chair darker', true],
+      ['make the red chair blue', 'make the blue chair darker', true], ['make the red chair blue', 'make the green chair darker', false],
+    ])('takes a chair described another way for another chair: %s, remove the area, %s', async (first, then, same) => {
+      const s = await ask(null, [{ ...BOTTLE, rgb: [40, 70, 190] }, CHAIR]);
+      const marked = await s.again(CHAIR, first);
+      const { view, operations } = await s.clearThen(then);
+      if (!same) {
+        expect(view.reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('chair'));
+        expect(operations).toEqual(marked.operations);
+      } else {
+        expect(operations.find(operation => operation.kind === 'exposure')).toMatchObject({ exposureMilliEv: -350, scope: marked.operations[0]!.scope });
+        expect(operations.filter(operation => operation.kind !== 'exposure')).toEqual(marked.operations.filter(operation => operation.kind !== 'exposure'));
+      }
+    });
+
+    it('adjusts the look already on a marked chair instead of laying a second one over its new colour', async () => {
+      const s = await ask(null, [BOTTLE, CHAIR]);
+      const chair = Float32Array.from({ length: width * height }, (_, i) => inside(CHAIR, i) ? 1 : 0);
+      await s.again(chair, 'make the red chair brighter');
+      await s.again(chair, 'make the red chair blue');
+      const { operations } = await s.clearThen('make the blue chair darker');
+      expect(operations.flatMap(operation => operation.kind === 'exposure' ? [operation.exposureMilliEv] : [])).toEqual([-350]);
+    });
+
     it('gives another object its own area when nothing on the photo speaks against it', async () => {
       const HALF: Box = { ...LONE_CHAIR, at: [18, 8, 30, 34] };
       const s = await ask(null, [LONE_CHAIR]);

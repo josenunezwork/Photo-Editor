@@ -4,7 +4,7 @@ import { isContactShadowV1, readContactShadowIntentV1 } from '@/lib/automation/a
 import { checkCreativePartnerProductDraftV1, documentIsFlatProductRasterV1, productOnAskedWhiteV1, shopEditsInGraphV1, whiteAskedLastV1, type InterpretedMessageV1 } from './creativePartnerProductDraft';
 import { createCreativePartnerProductStepsV1, type PhotoStepRequest } from './creativePartnerProductSteps';
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
-import { areaMaskAlpha8V1, checkNamedObjectV1, namedRecolorCheckV1, readNamedObjectStepV1, unsettledNamedObjectV1, withoutNamedQuestionV1, withPersonsWordsV1, noteMarkedObjectV1, type MarkedObjectRegionsV1, type NamedObjectRequestV1 } from './creativePartnerNamedObject';
+import { areaMaskAlpha8V1, checkNamedObjectV1, namedRecolorCheckV1, readNamedObjectStepV1, settleNamedObjectV1, withoutNamedQuestionV1, withPersonsWordsV1, noteMarkedObjectV1, type MarkedObjectRegionsV1, type NamedObjectRequestV1 } from './creativePartnerNamedObject';
 import { ASK_REFUSAL_CAUSE_COPY, PRODUCT_DRAFT_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
 import { readCreativeAssignmentCompoundStepsV1, readPlacedStepsV1, type CreativeAssignmentCompoundStepsV1, type CreativeAssignmentPlacedStepV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
@@ -957,7 +957,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       // One everyday object, named in one plain sentence: the marked object, or else the photo's main product.
       const named = namedObject && !correctedWording && (hasMarkedAskArea || !activeAskArea?.hasArea) ? namedObject : null;
       if (named) forgetUnadmittedRegion('subject');
-      const unsettled = unsettledNamedObjectV1({ named, mark: hasMarkedAskArea ? activeAskArea.featheredMask : null, graph: request.graph, region: subjectBackgroundRegions.get('subject'), markedRegions: markedObjectRegions });
+      const { unsettled, area } = settleNamedObjectV1({ named, mark: hasMarkedAskArea ? activeAskArea.featheredMask : null, graph: request.graph, region: subjectBackgroundRegions.get('subject'), markedRegions: markedObjectRegions });
       const subjectRequest = named ? { ...request, text: named.wording } : correctedWording ? { ...request, text: correctedWording } : markedRecolor ? { ...request, text: markedRecolor } : request;
       let targets = readSubjectBackgroundRequest(subjectRequest.text, request.attempt.origin, request.attempt.source);
       const palette = !targets && request.attempt.origin === 'local' && stepOffset === undefined && request.currentDraft
@@ -1389,7 +1389,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             ? (target.target === 'background' ? regionComplementMaskV1(markedSubject) : markedSubject)
             : null;
           // The mark that settled the object was removed while this request ran.
-          if (named && !unsettled && hasMarkedAskArea && !confirmedTargetAlpha) return refused('stale-region');
+          if (named && !unsettled && !area && !confirmedTargetAlpha) return refused('stale-region');
           if (correctedWording && target.target === 'background') {
             const awaitingCorrection = request.brief.clauses.some(clause =>
               clause.support === 'needs-target' && clause.wording === request.text);
@@ -1440,7 +1440,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               region = admitted.region;
             }
             if (!recolorRevision) subjectRecolors.set(region.acceptanceId, target.recolor);
-            if (confirmedTargetAlpha) noteMarkedObjectV1(markedObjectRegions, region, request.text); else markedObjectRegions.delete(region.acceptanceId);
+            if (confirmedTargetAlpha) noteMarkedObjectV1(markedObjectRegions, region, request.text, activeAskArea?.featheredMask ?? null); else markedObjectRegions.delete(region.acceptanceId);
             const recolorOperation = prepared.operation.kind === 'recolor' && recolorRevision?.amountPermille !== undefined
               ? { ...prepared.operation, amountPermille: recolorRevision.amountPermille } : prepared.operation;
             bindings.push({ target: 'subject', region, recolorOperation });
@@ -1474,7 +1474,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const customDigest = precomputed?.digest
             ?? (customAlpha ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, customAlpha) : null);
           forgetUnadmittedRegion(target.target);
-          let region = subjectBackgroundRegions.get(target.target);
+          let region = area ?? subjectBackgroundRegions.get(target.target);
           if (customDigest && region?.maskDigest !== customDigest || unsettled && region && markedObjectRegions.has(region.acceptanceId)) region = undefined;
           // Darkening and replacement can share working coverage but require different full-size mattes.
           if (replacementBg && region && !inferredBackdropAcceptanceIds.has(region.acceptanceId)) region = undefined;
@@ -1520,7 +1520,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (signal.aborted) return refused('cancelled');
             if (sample?.sample && analyseLightBackground(sample.sample)) paleBackgroundRegionIds.add(region.regionId);
           }
-          if (confirmedTargetAlpha) noteMarkedObjectV1(markedObjectRegions, region, request.text);
+          if (confirmedTargetAlpha) noteMarkedObjectV1(markedObjectRegions, region, request.text, activeAskArea?.featheredMask ?? null);
           bindings.push({ target: target.target, region });
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
