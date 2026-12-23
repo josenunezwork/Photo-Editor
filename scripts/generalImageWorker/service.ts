@@ -42,6 +42,8 @@ import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAu
 import { PROJECT_CAPABILITY_AUTHORING } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
 import type { MethodAuthorTransport } from './methodAuthoring';
 import { createMethodAuthoringRoute } from './methodAuthoringRoute';
+import { spendLogBeside } from '../spendTotal/read';
+import { spendLedgerMirror } from '../spendTotal/record';
 import type { CapabilityAuthorTransport } from './capabilityAuthoringProvider';
 import { createCapabilityAuthoringRoute } from './capabilityAuthoringRoute';
 import { isRecord } from '@/lib/guards';
@@ -200,7 +202,7 @@ export interface GeneralImageWorkerServiceOptions {
   readonly measuredRemovalVentGuard?: boolean;
   readonly computePool?: WorkerComputePool;
   readonly maxActiveTasks?: number;
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number; /** Tests inject a smaller memo; the service otherwise makes its own. */ readonly sceneSamMemo?: SceneSamMemo; /** Tests inject a smaller source store. */ readonly sceneSamSources?: SceneSamSourceStore }
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; /** For a worker with no ledger on disk: the shared record its charges are also added to. Off unless named, so a test or stand-in engine never adds pretend charges. */ readonly uncappedSpendLogPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number; /** Tests inject a smaller memo; the service otherwise makes its own. */ readonly sceneSamMemo?: SceneSamMemo; /** Tests inject a smaller source store. */ readonly sceneSamSources?: SceneSamSourceStore }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void>; unconfirmedOnStartup?(): readonly ImageReservationRecord[]; spendLedgerSnapshot?(assignmentId: string): import('@/lib/automation/generalImage/types').GeneralImageSpendLedgerSnapshot; allUnconfirmedHolds?(): readonly ImageReservationRecord[] }
 /** Maximum time a graceful worker stop keeps the ledger lock while waiting for in-flight upstream image calls to settle. */
 export const WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS = 120_000;
@@ -1580,8 +1582,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   };
   const pairing = createEnginePairing(hasServiceProof);
   const requestJournal = new WorkerRequestJournal();
-  const methodAuthoring = createMethodAuthoringRoute(options.methodAuthor, options.methodAuthoringDirectory);
-  const capabilityAuthoring = createCapabilityAuthoringRoute(options.capabilityAuthor, options.capabilityAuthoringDirectory);
+  // Counted, not capped: these charges go beside the ledger, never into it, where they would use up the daily cap.
+  const uncappedSpendLog = options.reservationLedgerPath ? spendLogBeside(options.reservationLedgerPath) : options.uncappedSpendLogPath ?? null;
+  const methodAuthoring = createMethodAuthoringRoute(options.methodAuthor, options.methodAuthoringDirectory, uncappedSpendLog);
+  const capabilityAuthoring = createCapabilityAuthoringRoute(options.capabilityAuthor, options.capabilityAuthoringDirectory, uncappedSpendLog);
   const cacheOutput = (pixels: GeneralImageAsset | { width: number; height: number; rgbaBase64: string }, response: ServerResponse) => {
     const digest = sourceDigest(pixels);
     if (!digest) return null;
@@ -3395,7 +3399,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     listen: async () => {
       reservationLedger = options.reservationLedgerPath
         ? await openImageReservationLedger(options.reservationLedgerPath)
-        : createInMemoryImageReservationLedger();
+        : createInMemoryImageReservationLedger(options.uncappedSpendLogPath ? spendLedgerMirror(options.uncappedSpendLogPath, 'live-task') : undefined);
       await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); void nativeReadiness.start().catch(error=>{if(error instanceof SamCleanupUncertainError){quarantine();}});resolve(); }); });
     },
     async close() {
