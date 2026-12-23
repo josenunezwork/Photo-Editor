@@ -1,25 +1,18 @@
 {
-  "base": "096f5db2446d3ce19e1f1a04ebada3827e9e37a18ca58a0d3d96a8f99af38ab3",
-  "result": "745ea9f1237b56f31206fbaf1ef6bd7c5aaf2dd67acc9583d5f19ccc67804e9a",
+  "base": "745ea9f1237b56f31206fbaf1ef6bd7c5aaf2dd67acc9583d5f19ccc67804e9a",
+  "result": "4e45d8fd55a43940d5bff351ec0fe8127a02cdaace0a7ee5a554f453f69d3a9b",
   "declarations": [
     {
-      "lane": "cx-mb-f0-look-split-role",
+      "lane": "mb-op-parity",
       "files": [
-        "src/lib/automation/generalImage/projectMethodSynthesis.ts"
+        "src/engine/ops/curveMath.ts",
+        "src/engine/ops/gaussianPyramid.ts",
+        "src/lib/automation/generalImage/cpuAdjustmentOps.ts",
+        "src/lib/automation/generalImage/layerProgramAdjustments.ts",
+        "src/lib/automation/generalImage/layerProgramRunner.ts"
       ],
       "kind": "identity-change",
-      "reason": "mb-op-refuse makes a stored role method hold every photo when it has an operation the renderer cannot draw; before, the photo was marked done without the step. The same lane draws Black & White for role programs. No saved Look runs this file, and its part, role, is not bound by one, so no Look goes stale; command-line runs in progress must not mix photos made before and after."
-    },
-    {
-      "lane": "cx-mb-f0-look-split",
-      "files": [
-        "src/lib/image/jpegXmpOrientation.ts",
-        "scripts/catalogue/methodRun.ts",
-        "scripts/catalogue/methodWorkerRecovery.ts",
-        "src/lib/automation/generalImage/cpuAdjustmentOps.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "This lane starts covering these files; main changed them while no digest did. jpegXmpOrientation.ts (cx-mb-open-guard): only refuses a JPEG with more than 100 scans, which Chromium already fails to draw; the orientation found and the bytes written are computed as before. methodRun.ts and methodWorkerRecovery.ts (mb-method-retry): the bytes, method, parameters, marks and captions sent to the worker for a photo are unchanged, and the worker's bytes are delivered as they are; new are a second try after a worker dies, continuing a folder, and a verdict in words. Only in a continued run is a photo whose scan kills its worker left out of mark and caption learning, as an unreadable photo always was, and run.json records it, so a later run scans it again and, if that works, makes every photo again. That lane's clean run of 40 real photos matched main byte for byte. cpuAdjustmentOps.ts (mb-op-refuse): lists the operations the renderer refuses. A Look compiles to exposure nodes only (match-catalogue-tone in roleProgram.ts), which it allows and which take the same kernel as before."
+      "reason": "The CPU adjustment kernels were rewritten to compute what the editor's shaders compute, so pixels move for levels, curves, exposure, threshold, posterize, hue-saturation, color-balance, photo-filter, color-fill, split-toning, vignette, shadows-highlights, unsharp-mask, sharpen, clarity, brightness-contrast near full contrast, gaussian-blur on cut-outs and wide gaussian-blur. The only one a saved Look reaches is exposure, through match-catalogue-tone and match-set-tone (roleProgram.ts): without a black level it may round differently by one level, and it no longer clips before a soft mask or an opacity is mixed in. curveMath.ts changes a parameter type only; layerProgramRunner.ts keys a cached shadows-highlights layer by its scale; cpuAdjustmentOps.ts also refuses a short alpha curve and subject-safe fills and blurs. gaussianPyramid.ts is unchanged and joins the list because the kernels now read its plan for wide blurs."
     }
   ]
 }
