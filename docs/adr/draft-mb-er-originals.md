@@ -39,8 +39,9 @@ four numbers for one project.
 - **Two kinds of answer are in the ledger only and still count.** One is given on a Ready card, about the result it
   shows. The other is chosen in Full Review's one-photo menu while the run is still going, paused or stopped: no
   delivery decision can be saved before the run has ended, so Undo cannot have taken it back. It goes out from the
-  project page and from Full Review, and the page's check strip no longer lists the photo. A Ready card's answer stops
-  counting if the full-size pass later holds that photo: it waits again, named, though nobody took the answer back.
+  project page and from Full Review, and the page's check strip no longer lists the photo. A Ready card's answer given
+  after the run ended stops counting if the full-size pass later holds that photo: it waits again, though nobody took
+  the answer back. Where an older run has a Leave Out for the photo, that reads as the reason instead.
 - **A result made after the answer asks again.** When a run made a result for the photo after the person answered, and
   nobody has kept it, a Use the Original, hand fix or Ask fix no longer settles the photo: it is undecided, on its tile
   too. That holds for the run the answer was given in as well: Use a Smaller Size, Keep Size, leaving out margin text and
@@ -87,14 +88,14 @@ These still send photos whatever was decided about them, a Leave Out too, as bef
 - **Export all photos** in the editor's Project panel sends every photo of the project.
 - **Make Marketplace-Ready Images…** with **Add from project** takes in every photo of the project.
 
-The Leave Out confirmation says "out of every project export". That is the aim, and it is wider than the truth until
-these five read the answers.
+The Leave Out confirmation therefore names the exports that do follow it, and not every project export.
 
 And:
 
 - A photo kept from one look and then left out still says "Kept" on its tile, while exports leave it out and name it.
 - A Leave Out undone in Full Review before this change left the same kind of record. The photo stays out, named as left
-  out, until the person answers for it again.
+  out, until the person answers for it again. Before this change such a photo was sent if it had been kept from another
+  look.
 - An original chosen before its run ended has no delivery decision, so Full Review still lists that photo under "Need
   you", with "Using the original" on its card, as before. The project page and Activity count it as settled.
 - When two runs have the photo, undoing the answer given last can leave the other run's answer standing, and the photo

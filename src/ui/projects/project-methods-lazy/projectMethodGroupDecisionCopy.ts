@@ -7,7 +7,7 @@ export const PROJECT_METHOD_GROUP_DECISION_COPY = {
   omit: (count: number) => `Leave Out (${count})`,
   originalEffect: (count: number) => `Keep ${photos(count)} unedited. ${count === 1
     ? 'This photo was flagged' : 'These photos were flagged'} by the look’s checks.`,
-  omitEffect: (count: number) => `Leave ${photos(count)} out of every project export. ${count === 1 ? 'It stays' : 'They stay'} in the project.`,
+  omitEffect: (count: number) => `Leave ${photos(count)} out of Export, Export Photos and Destinations. ${count === 1 ? 'It stays' : 'They stay'} in the project.`,
   saving: 'Saving…',
   savingStatus: (count: number) => `Saving the decision for ${photos(count)}…`,
   waitingBusy: 'Another change to this Review is still saving. This choice will be ready when it finishes.',
