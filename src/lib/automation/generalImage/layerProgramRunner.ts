@@ -38,7 +38,7 @@ import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralIma
 import { groundedCropMarks, planSelectiveCrop } from './selectiveCrop';
 import { GENERAL_IMAGE_REMOVAL_GRID } from './operationRemoval';
 import { assertCompositeProductBytes, bindCompositeProductPreview, isGroundCompositeLayer, resolveCompositeProduct, restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
-import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
+import { applyAdjustmentNodeToRaster, carryLinearSteps, hasLinearSteps, lostLinearSteps } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { describeSourceKind, SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay, decontaminateMatteRim } from './matteEdge';
@@ -626,6 +626,10 @@ export function computeReframeHash(
 /** Adjust nodes whose radii `applyAdjustmentNodeToRaster` multiplies by the draft grid's scale (an inline test there, not exported). */
 const SCALE_READING_NODES: ReadonlySet<string> = new Set(['gaussian-blur', 'unsharp-mask', 'sharpen', 'clarity', 'shadows-highlights']);
 
+/** Layers drawn as adjustments, which read the half floats behind the layer before them. */
+const drawsTone = (layer: Layer): boolean => layer.kind === 'adjust'
+  || (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'match-reference-look');
+
 /**
  * Bounded LRU implementation of the frozen `LayerRenderCache` contract keyed by `(parentDigest, layerHash)`.
  * Always clones buffers on write and read so callers can never corrupt cached snapshots.
@@ -634,7 +638,11 @@ export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Read
   const limit = Math.max(1, Math.floor(maxEntries));
   const store = new Map<string, LayerRenderCacheEntry>();
   const keyOf = (parentDigest: string, layerHash: string) => `${parentDigest}|${layerHash}`;
-  const copyRaster = ({ width, height, data }: Raster): Raster => ({ width, height, data: data.slice() });
+  const copyRaster = (raster: Raster): Raster => {
+    const copy = { width: raster.width, height: raster.height, data: raster.data.slice() };
+    carryLinearSteps(raster, copy);
+    return copy;
+  };
   const copyEntry = ({ raster, reframe, patch, patchAlpha, placedAssetBox, nativeReplay, nativeRoi, preserveCoverage }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
     raster: copyRaster(raster),
     ...(reframe ? { reframe } : {}),
@@ -1774,6 +1782,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
 
   let current: Raster = { width: source.width, height: source.height, data: source.data.slice() };
   let parentDigest = await computeRasterDigest(current);
+  /** Names the values behind `current` that its bytes, and so `parentDigest`, do not show; empty when the bytes say it all. */
+  let linearKey = '';
+  const linearKeyAfter = async (drawn: Raster, layerHash: string) => hasLinearSteps(drawn) || lostLinearSteps(drawn)
+    ? sha256Bytes(new TextEncoder().encode(`${parentDigest}|${layerHash}`)) : '';
   let cacheHits = 0;
   let cacheMisses = 0;
   const traces: LayerExecutionTrace[] = [];
@@ -1842,7 +1854,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     const writePermission = frame
       ? reframeLayerProgramPermission(sourcePermission, frame, current, true) : sourcePermission;
     const priorRemovalWheres: MatteExpr[] = [];
-    for (const layer of layers) {
+    for (const [layerIndex, layer] of layers.entries()) {
       if (isStale()) return false;
       if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'upscale') {
         throw new SourceUnavailableError('op:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
@@ -2187,6 +2199,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       if (layer.kind === 'adjust' && sectionScale !== 1 && SCALE_READING_NODES.has(layer.node.type)) {
         layerHash += `|scale:${sectionScale}`;
       }
+      if (layer.kind === 'adjust' && linearKey) layerHash += `|linear:${linearKey}`;
+      // Keep draws at full size, so it holds one buffer of half floats at a time and none after the last adjustment.
+      const moreTone = target !== 'native-keep' || layers.slice(layerIndex + 1).some(drawsTone)
+        || (section === 'pre' && !program.reframe && program.post.some(drawsTone));
+      const stepOptions = { last: !moreTone, reuseSource: target === 'native-keep' };
 
       if (layer.kind === 'adjust') {
         const maskSize = { width: current.width, height: current.height };
@@ -2236,6 +2253,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       // A pre-rendered competition winner stays bound to the exact pixels that were ranked.
       const workingHash = layerHash;
       let cached = cacheable ? cache.get(parentDigest, layerHash) : null;
+      if (cached && layer.kind === 'adjust' && moreTone && lostLinearSteps(cached.raster)) cached = null;
       let native: NativeLayerRoi | undefined;
       if (!cached && !input.cacheOnly && target === 'preview' && section === 'pre' && traces.length === 0
         && layer.kind === 'patch' && !protectedProduct && (input.nativeSource || input.readNativeRoi)) {
@@ -2305,6 +2323,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           outsideMatteMaxDelta: 0,
         }));
         cacheHits += 1;
+        if (layer.kind === 'patch') carryLinearSteps(current, cached.raster);
+        if (layer.kind === 'adjust') linearKey = await linearKeyAfter(cached.raster, layerHash);
         current = cached.raster;
         parentDigest = outputDigest;
         recordPriorRemoval();
@@ -2330,7 +2350,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         next = current;
         changedPixels = 0;
       } else if (layer.kind === 'adjust') {
-        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, undefined, sectionScale);
+        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, undefined, sectionScale, stepOptions);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else if (referenceTone) {
         if (!('part' in layer.where) || layer.where.part !== 'whole-photo' || program.reframe) {
@@ -2356,7 +2376,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           tone.restrictMask?.(alpha, roi, next);
           if (!alpha.some(Boolean)) continue;
           const curveSampling = tone.node.type === 'curves' ? 'editor' : undefined;
-          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, curveSampling);
+          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, curveSampling, 1,
+            { ...stepOptions, last: !moreTone && index === tones.length - 1 });
           const mask = expandRoiMatteToFull({ ...effectiveMatte, alpha }, size);
           retainedAdjustments.push(Object.freeze({
             section, layerId: layer.id, id: `${layer.id}:reference:${index}`, name: tone.name, node: tone.node, roi, mask, maskSize: size,
@@ -2447,6 +2468,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }));
       }
 
+      if (layer.kind === 'patch' && !referenceTone) carryLinearSteps(current, next);
       if (cacheable) {
         cache.set(parentDigest, layerHash, { raster: next,
           ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha,
@@ -2468,6 +2490,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         changedPixels,
         outsideMatteMaxDelta: 0,
       }));
+      if (layer.kind === 'adjust' || referenceTone) linearKey = await linearKeyAfter(next, layerHash);
       current = next;
       parentDigest = outputDigest;
       recordPriorRemoval();
@@ -2592,6 +2615,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       current = reframed.raster;
       parentDigest = await computeRasterDigest(current);
     }
+    // A frame resamples bytes, so what follows starts from them.
+    linearKey = '';
     postReframeRaster = Object.freeze({ width: current.width, height: current.height, data: current.data.slice() });
     emitStepPartial('__reframe__', current);
   }

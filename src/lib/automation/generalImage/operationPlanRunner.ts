@@ -9,7 +9,7 @@ import { compositeDetailTransferPatch, sliceDestinationRoi } from './detailTrans
 import { compressionRepairNativeWindow, repairCompressionNativeRegion } from './compressionRepair';
 import { generalImageFramePreviewSize, mirrorGeneralImageFrameRgba, parseGeneralImageFrameTransform, sameFrameSize, validGeneralImageFrameMirror, type GeneralImageRetainedFrame } from './framing';
 import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, warpGeneralImageFrameMask } from './framingRaster';
-import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
+import { applyAdjustmentNodeToRaster, carryLinearSteps, type AdjustmentStepOptions } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
 import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from './matteExpr';
@@ -840,10 +840,10 @@ export function nativeRetainedAdjustmentMask(
 }
 
 export function applyNativeRetainedAdjustment(
-  current: RgbaImage, step: GeneralImageRetainedMaskedAdjustment, mask: Uint8Array,
+  current: RgbaImage, step: GeneralImageRetainedMaskedAdjustment, mask: Uint8Array, options?: AdjustmentStepOptions,
 ): RgbaImage {
   const roi = nativeAdjustmentRoi(step, current);
-  if (!step.roi) return applyAdjustmentNodeToRaster(current, roi, mask, step.node, step.curveSampling);
+  if (!step.roi) return applyAdjustmentNodeToRaster(current, roi, mask, step.node, step.curveSampling, 1, options);
   const { x, y, width: w, height: h } = roi;
   if (w === 0 || h === 0) return current;
   const alpha = new Uint8Array(w * h);
@@ -851,7 +851,7 @@ export function applyNativeRetainedAdjustment(
     const offset = (y + row) * current.width + x;
     alpha.set(mask.subarray(offset, offset + w), row * w);
   }
-  return applyAdjustmentNodeToRaster(current, roi, alpha, step.node, step.curveSampling);
+  return applyAdjustmentNodeToRaster(current, roi, alpha, step.node, step.curveSampling, 1, options);
 }
 
 /** Keep replays host-issued raster steps at native size. Its editable tone nodes are applied by the canvas. */
@@ -861,7 +861,7 @@ export function renderRetainedOperationRaster(source: RgbaImage, raster: General
     let exterior: Uint8Array | undefined;
     let expansion: GeneralImageRetainedFrame | undefined;
     const hasExteriorPatch = raster.programSteps.some(step => step.kind === 'masked-patch' && step.patch.frameExteriorOnly);
-    for (const step of raster.programSteps) {
+    for (const [index, step] of raster.programSteps.entries()) {
       if (step.kind === 'frame') {
         const output = step.frame.requestedSize ?? step.frame.transform.output;
         if (step.frame.nativeExpansion) expansion = step.frame;
@@ -870,10 +870,13 @@ export function renderRetainedOperationRaster(source: RgbaImage, raster: General
         }
         current = renderRetainedOperationFrame(current, output, step.frame);
       } else if (step.kind === 'masked-patch') {
-        current = applyRetainedMaskedPatch(current, step.patch, step.patch.frameExteriorOnly ? exterior : undefined,
+        const patched = applyRetainedMaskedPatch(current, step.patch, step.patch.frameExteriorOnly ? exterior : undefined,
           false, expansion);
+        carryLinearSteps(current, patched);
+        current = patched;
       } else {
-        current = applyNativeRetainedAdjustment(current, step.adjustment, nativeRetainedAdjustmentMask(step.adjustment, current));
+        current = applyNativeRetainedAdjustment(current, step.adjustment, nativeRetainedAdjustmentMask(step.adjustment, current),
+          { reuseSource: true, last: !raster.programSteps.slice(index + 1).some(later => later.kind === 'adjust') });
       }
     }
     return raster.productInterior ? restoreCompositeProduct(source, current, raster.productInterior) : current;

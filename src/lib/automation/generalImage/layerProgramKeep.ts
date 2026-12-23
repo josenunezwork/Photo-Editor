@@ -12,6 +12,7 @@ import {
 import { generalImageFrameExtensionMask, retainedFrameTransform, unwarpRetainedFrameMask, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto, warpRetainedFrameMaskOnto } from './framingRaster';
 import { unionLayerProgramPatchMask, type LayerProgramExecutionResult } from './layerProgramRunner';
 import type { PixelRect } from './layerProgramTypes';
+import { carryLinearSteps } from './layerProgramAdjustments';
 import {
   applyNativeRetainedAdjustment,
   applyRetainedMaskedPatch,
@@ -407,7 +408,7 @@ function* renderPublication(
   let activePermission = permission;
   let hasAdjustment = false;
   const layers: RetainedPublicationLayer[] = [];
-  for (const step of steps) {
+  for (const [index, step] of steps.entries()) {
     if (step.kind === 'frame') {
       preReframe = current;
       current = yield* frameRaster(current);
@@ -422,7 +423,8 @@ function* renderPublication(
     } else if (step.kind === 'adjust') {
       const mask = nativeRetainedAdjustmentMask(step.adjustment, current, activePermission);
       if (!mask.some(Boolean)) continue;
-      current = applyNativeRetainedAdjustment(current, step.adjustment, mask);
+      current = applyNativeRetainedAdjustment(current, step.adjustment, mask,
+        { reuseSource: true, last: !steps.slice(index + 1).some(later => later.kind === 'adjust') });
       const projection = postReframe ? mask : frameMask(mask);
       if (projection.some(Boolean)) {
         layers.push({
@@ -435,6 +437,7 @@ function* renderPublication(
       const before = current;
       current = applyRetainedMaskedPatch(current, step.patch,
         step.patch.frameExteriorOnly ? exterior : activePermission, false, postReframe ? frame : undefined);
+      carryLinearSteps(before, current);
       if (!hasAdjustment) base = current;
       else if (postReframe) layers.push(...patchLayers(before, current));
       else layers.push(...patchLayers(yield* frameRaster(before), yield* frameRaster(current)));
