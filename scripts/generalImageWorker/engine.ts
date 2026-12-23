@@ -2,7 +2,7 @@
  * `npm run engine`: the image worker with saved settings and a startup check.
  *
  *   npm run engine                         start with the saved settings
- *   npm run engine -- --save-settings ...  save the flags that follow as the settings, then exit
+ *   npm run engine -- --save-settings ...  save the settings that follow and keep the others, then exit
  *   npm run engine:doctor                  check what a start would need, then exit
  *
  * The raw `automation:image-worker` script is unchanged and reads no settings file.
@@ -16,17 +16,19 @@ import { dirname } from 'node:path';
 import { AGY_CLI_DEFAULT_EXECUTABLE } from './agyCliProcess';
 import { CODEX_CLI_DEFAULT_EXECUTABLE } from './codexCliProcess';
 import {
-  ENGINE_SETTINGS_FLAGS, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, resolveInstalledProfiles,
-  installedPythonTools, mergeEngineSettings, readEngineSettings, recordEngineLaunch, writeEngineSettings,
+  ENGINE_SETTINGS_FLAGS, engineDoctorPorts, engineDoctorReport, engineSettingsPath, resolveInstalledProfiles,
+  installedPythonTools, mergeEngineSettings, readEngineSettings, recordEngineLaunch,
   prepareEngineLaunch, restartFlags,
 } from './engineSettings';
+import { EngineSettingsSaveError, saveEngineSettings } from './engineSettingsSave';
 
 const given = process.argv.slice(2);
 if (given.includes('--help') || given.includes('-h')) {
   process.stdout.write([
     'Usage:',
     '  npm run engine                           Start the local image engine with saved settings.',
-    '  npm run engine -- --save-settings ...    Save the flags that follow as the settings, then exit.',
+    '  npm run engine -- --save-settings ...    Save the settings that follow and keep the others, then exit.',
+    '                                           --unset NAME takes one out. Each save keeps one copy of the file before it.',
     '  npm run engine -- --smoke                Run the offline replay smoke check, then exit.',
     '  npm run engine:doctor                    Check what a start would need, then exit.',
     '',
@@ -34,6 +36,13 @@ if (given.includes('--help') || given.includes('-h')) {
     ...ENGINE_SETTINGS_FLAGS.map(flag => `  --${flag} VALUE`),
   ].join('\n') + '\n');
   process.exit(0);
+} else if (given.includes('--save-settings') || given.includes('--unset')) {
+  try { process.stdout.write(await saveEngineSettings(engineSettingsPath(process.env), given)); }
+  catch (error) {
+    if (!(error instanceof EngineSettingsSaveError)) throw error;
+    process.stderr.write(`Nothing was saved. ${error.message}\n`);
+    process.exitCode = error.exitCode;
+  }
 } else if (given.includes('--bench-dry-run')) {
   const { runOfflineEvalWorker } = await import('../engine-eval/dryRunWorker');
   await runOfflineEvalWorker(given);
@@ -53,12 +62,6 @@ if (given.includes('--help') || given.includes('-h')) {
   else await runGeneralImageReplay(given);
 } else {
 const path = engineSettingsPath(process.env);
-if (given.includes('--save-settings')) {
-  const settings = engineSettingsFromArgs(given);
-  await writeEngineSettings(path, settings);
-  process.stdout.write(`Saved ${String(Object.keys(settings).length)} settings to ${path}. Start the engine with: npm run engine\n`);
-  process.exit(0);
-}
 const commandLine = given.filter(value => value !== '--doctor');
 const saved = await readEngineSettings(path);
 const merged = mergeEngineSettings(commandLine, saved);
