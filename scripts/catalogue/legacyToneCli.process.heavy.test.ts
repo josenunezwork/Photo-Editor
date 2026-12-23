@@ -20,16 +20,7 @@ async function cli(script: string, args: string[], expectedExit = 0): Promise<vo
   expect(expectedExit).toBe(0);
 }
 
-// Fix manifests gained two additive receipts after the 9eeaea790 pin: the top-level `markLearning` block
-// (6ca6b07c0, native vendor-mark handling) and a per-row `enlargement` measurement (5390c20a0, enlargement-cap
-// triage), which the contact sheet also embeds. Removing exactly those lines from the written text keeps every
-// image, report and pre-existing Fix manifest and contact-sheet byte locked to the original digests.
-function withoutAdditiveFixFields(text: string, quote: '"' | '&quot;'): string {
-  const rows = text.replace(new RegExp(`^[ \\t]*${quote}enlargement${quote}: [-+.\\de]+,\\n`, 'gmu'), '');
-  return quote === '"' ? rows.replace(/^ {2}"markLearning": \{\n(?: {4}"[A-Za-z]+": [^\n]*\n)+ {2}\},\n/mu, '') : rows;
-}
-
-async function outputDigest(root: string, input: string, reportHash?: string, relative = ''): Promise<string> {
+async function outputDigest(root: string, input: string, relative = ''): Promise<string> {
   const files: Record<string, string> = {};
   for (const entry of (await readdir(join(root, relative), { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
     const path = join(relative, entry.name);
@@ -40,19 +31,13 @@ async function outputDigest(root: string, input: string, reportHash?: string, re
       // Prepare's mark-guard resume cache (cx/batchlogo) is keyed by the saved-Look digest, so its bytes move with every
       // settle; markGuardResumeCache.test.ts covers what a resume reads back from it.
       if (relative === '' && entry.name === 'mark-guard') continue;
-      files[path] = await outputDigest(root, input, reportHash, path);
+      files[path] = await outputDigest(root, input, path);
     } else if (/\.(png|jpe?g|rgba|alpha|bin)$/iu.test(path)) {
       files[path] = digest(await readFile(join(root, path)));
     } else if (entry.name === 'contact-sheet.html') {
-      files[path] = digest(reportHash
-        ? withoutAdditiveFixFields(await readFile(join(root, path), 'utf8'), '&quot;')
-        : await readFile(join(root, path)));
+      files[path] = digest(await readFile(join(root, path)));
     } else if (['report.json', 'tone-plan.json', 'manifest.json'].includes(basename(path))) {
       let text = (await readFile(join(root, path), 'utf8')).replaceAll(input, '<fixtures>').replaceAll(root, '<output>');
-      if (reportHash && basename(path) === 'manifest.json') {
-        expect(JSON.parse(text).reportSha256).toBe(reportHash);
-        text = withoutAdditiveFixFields(text.replace(reportHash, '<verified-report>'), '"');
-      }
       if (basename(dirname(path)) === 'graphics-pack-shop' && entry.name === 'report.json') {
         const manifestHash = digest(await readFile(join(root, dirname(path), 'manifest.json')));
         expect(JSON.parse(text).manifestSha256).toBe(manifestHash);
@@ -79,6 +64,7 @@ async function outputDigest(root: string, input: string, reportHash?: string, re
   return digest(JSON.stringify(files));
 }
 
+// Fix is not pinned: since 2026-12-22 it clears leftover backdrop patches, so its photos differ on purpose.
 it('keeps existing catalogue CLI tone outputs byte-identical to 9eeaea790', async () => {
   await mkdir('.tmp', { recursive: true });
   const base = resolve(await mkdtemp('.tmp/catalogue-tone-parity-'));
@@ -86,15 +72,13 @@ it('keeps existing catalogue CLI tone outputs byte-identical to 9eeaea790', asyn
   try {
     // Every scope and tone writes to its own output directory and the CLIs share no state, so the two scopes
     // run concurrently, and within a scope the two prepare runs (which only read the shared fixtures) do too.
-    // Each chain keeps its own order: report, then fix from that report, then the prepare runs.
+    // Each chain keeps its own order: report, then the prepare runs.
     await Promise.all([[], ['--tone-scope=whole-set']].map(async scope => {
       const name = scope.length ? 'whole-set' : 'default';
-      const report = join(base, name + '-report'), fixed = join(base, name + '-fixed');
+      const report = join(base, name + '-report');
       const input = join(fixtures, 'inputs');
       await cli('consistencyCli.ts', ['--input', input, '--out', report, '--width', '256', '--height', '256', ...scope], 2);
-      await cli('consistencyCli.ts', ['--report', join(report, 'report.json'), '--out', fixed], 2);
       actual['report-' + name] = await outputDigest(report, input);
-      actual['fix-' + name] = await outputDigest(fixed, input, digest(await readFile(join(report, 'report.json'))));
       await Promise.all(['none', 'match'].map(async tone => {
         const out = join(base, name + '-' + tone);
         const specFile = out + '.json';

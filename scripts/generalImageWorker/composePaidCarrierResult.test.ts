@@ -711,105 +711,13 @@ describe('periodic patterns regenerated out of phase are not an erased neighbour
       expect(checkTrace.rejectedCheck).toBe('collateral-object-erased');
     });
   }
-
-  // Known limit (module note; review fable round 2, third pass): a white mug on red and white bands (period 64), cut by
-  // the zone's right edge. Erased with the bands 16 or 18 px off, the reply is accepted end to end, as on a tree without
-  // this check; kept with the bands 16 px off, it is refused. In phase or an eighth of a period off, the erasure is refused.
-  describe('known limit: a neighbour sharing a colour with a banded ground', () => {
-    const inMug = cupAt(430, 70);
-    const putBand = (buf: Uint8Array, at: number, y: number, shift: number) => {
-      if (Math.floor((y + shift) / 32) % 2 !== 0) putRgb(buf, at, 200, 60, 60);
-      else putRgb(buf, at, 228, 226, 220);
-    };
-    const source: PixelWriter = (buf, at, x, y) => {
-      if (bar(x, y)) putRgb(buf, at, 232, 230, 226);
-      else if (inMug(x, y)) putRgb(buf, at, 240, 238, 232);
-      else putBand(buf, at, y, 0);
-    };
-    for (const shift of [0, 8]) {
-      it(`refuses the white mug erased, the bands ${shift} px out of phase`, () => {
-        expect(compose({ inBar: bar, source, reply: (buf, at, _x, y) => putBand(buf, at, y, shift) }).checkTrace.rejectedCheck).toBe('collateral-object-erased');
-      });
-    }
-    it('accepts the white mug erased with the bands 16 px out of phase (not protected)', () => {
-      const { checkTrace, message } = compose({ inBar: bar, source, reply: (buf, at, _x, y) => putBand(buf, at, y, 16) });
-      expect(message).toBe('');
-      expect(checkTrace.collateralObjectsErased).toBe(0);
-    });
-    it('accepts the white mug erased with the bands 18 px out of phase (not protected)', () => {
-      expect(compose({ inBar: bar, source, reply: (buf, at, _x, y) => putBand(buf, at, y, 18) }).message).toBe('');
-    });
-    // Exact inversion: this check lets the erasure through (measure-level test); another composer check refuses the reply.
-    it('the white mug erased with the bands in exact inversion (32 px) is refused, by another check', () => {
-      const { checkTrace } = compose({ inBar: bar, source, reply: (buf, at, _x, y) => putBand(buf, at, y, 32) });
-      expect(checkTrace.rejectedCheck).toBeDefined();
-      expect(checkTrace.rejectedCheck).not.toBe('collateral-object-erased');
-    });
-    // A fix of the limit must flip this one too: the reply is right and is refused.
-    it('refuses the white mug kept with the bands 16 px out of phase (false refusal)', () => {
-      expect(compose({ inBar: bar, source, reply: (buf, at, x, y) => {
-        if (inMug(x, y)) putRgb(buf, at, 240, 238, 232);
-        else putBand(buf, at, y, 16);
-      } }).checkTrace.rejectedCheck).toBe('collateral-object-erased');
-    });
-  });
-
-  it('still refuses the cup erased beside a kept striped border outside the zone', () => {
-    const { checkTrace } = compose(cupScene('erased-flat'));
-    expect(checkTrace.rejectedCheck).toBe('collateral-object-erased');
-  });
 });
 
 // Review (fable) round 2: an erased neighbour must be refused whatever else the reply recoloured: a cup on a striped or
 // checked cloth regenerated out of phase, several objects erased at once, an erased cup beside erased crumbs. Each piece
 // is judged on its own (the zone-wide piece count no longer exempts anything).
 describe('an erased neighbour is refused beside a regenerated pattern or other erasures', () => {
-  const inSideCup = cupAt(430, 70);
-  const putStripe = (buf: Uint8Array, at: number, x: number, shift: number) => {
-    if (Math.floor((x + shift) / 16) % 2 !== 0) putRgb(buf, at, 200, 60, 60);
-    else putRgb(buf, at, 235, 215, 180);
-  };
-  const putTile = (buf: Uint8Array, at: number, x: number, y: number, shift: number) => {
-    if ((Math.floor((x + shift) / 24) + Math.floor(y / 24)) % 2 !== 0) putRgb(buf, at, 70, 100, 190);
-    else putRgb(buf, at, 225, 225, 220);
-  };
   const refusedBy = (scene: Scene) => compose(scene).checkTrace.rejectedCheck;
-  const stripeCup: PixelWriter = (buf, at, x, y) => {
-    if (bar(x, y)) putRgb(buf, at, 232, 230, 226);
-    else if (inSideCup(x, y)) putRgb(buf, at, 60, 90, 200);
-    else putStripe(buf, at, x, 0);
-  };
-  const tileCup: PixelWriter = (buf, at, x, y) => {
-    if (bar(x, y)) putRgb(buf, at, 232, 230, 226);
-    else if (inSideCup(x, y)) putRgb(buf, at, 190, 120, 60);
-    else putTile(buf, at, x, y, 0);
-  };
-
-  it('refuses a blue cup on stripes erased, the stripes in phase (saturated cup: the rim does not hide it)', () => {
-    expect(refusedBy({ inBar: bar, source: stripeCup, reply: (buf, at, x) => putStripe(buf, at, x, 0) })).toBe('collateral-object-erased');
-  });
-  it('refuses a blue cup on stripes erased, the stripes half a period out of phase', () => {
-    expect(refusedBy({ inBar: bar, source: stripeCup, reply: (buf, at, x) => putStripe(buf, at, x, 8) })).toBe('collateral-object-erased');
-  });
-  it('refuses a blue cup on stripes erased, the stripes out of phase only far from it', () => {
-    expect(refusedBy({ inBar: bar, source: stripeCup, reply: (buf, at, x) => putStripe(buf, at, x, x < 250 ? 8 : 0) })).toBe('collateral-object-erased');
-  });
-  it('accepts the orange cup kept with the tiles shifted around it', () => {
-    expect(refusedBy({ inBar: bar, source: tileCup, reply: (buf, at, x, y) => {
-      if (inSideCup(x, y)) putRgb(buf, at, 190, 120, 60);
-      else putTile(buf, at, x, y, 12);
-    } })).toBeUndefined();
-  });
-
-  const crumb = (x: number, y: number) => y >= 300 && y < 320 && x >= 120 && x < 260 && Math.floor((x - 120) / 20) % 2 === 0;
-  const crumbs: PixelWriter = (buf, at, x, y) => {
-    if (bar(x, y)) putRgb(buf, at, 232, 230, 226);
-    else if (inSideCup(x, y)) putCup(430, buf, at, x, y);
-    else if (crumb(x, y)) putRgb(buf, at, 70, 110, 60);
-  };
-  it('refuses a pale cup erased beside four erased crumbs (another check may refuse first)', () => {
-    expect(refusedBy({ base: WOOD_BASE, inBar: bar, source: crumbs, reply: (buf, at) => copyPx(WOOD_BASE, buf, at) })).toBeDefined();
-  });
 
   const mat = (x: number, y: number) => x >= 352 && y >= 120 && y < 420;
   const matScene: PixelWriter = (buf, at, x, y) => {

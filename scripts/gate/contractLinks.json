@@ -401,6 +401,10 @@
       "reason": "Reads temporary method-package output directories created inside each test."
     },
     {
+      "test": "scripts/catalogue/methodPackage.heavy.test.ts",
+      "reason": "Reads temporary method-package output directories created inside each test."
+    },
+    {
       "test": "scripts/catalogue/methodRun.test.ts",
       "reason": "Reads temporary method-run output directories created inside each test."
     },
@@ -461,7 +465,7 @@
       "reason": "Reads temporary worker settlement directories created inside each test."
     },
     {
-      "test": "scripts/graphicsIntake/main.test.ts",
+      "test": "scripts/graphicsIntake/main.heavy.test.ts",
       "reason": "Reads temporary graphics-intake output directories created inside each test."
     },
     {
@@ -474,6 +478,10 @@
     },
     {
       "test": "scripts/studioAssets/main.test.ts",
+      "reason": "Reads temporary studio-assets output directories created inside each test."
+    },
+    {
+      "test": "scripts/studioAssets/main.heavy.test.ts",
       "reason": "Reads temporary studio-assets output directories created inside each test."
     },
     {

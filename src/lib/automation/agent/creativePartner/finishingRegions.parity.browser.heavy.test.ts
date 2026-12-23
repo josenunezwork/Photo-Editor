@@ -153,7 +153,7 @@ describe('ADR 0102: native regional finishing effects', () => {
           out.push({ label: item.label, prepared: prepared.code, frameQuality: prepared.frame.quality,
             proven: prepared.evidence.length > 0 && prepared.evidence.every(evidence => evidence.channel === 'mechanical' && evidence.status === 'proven' && evidence.binding.frameId === prepared.frame.frameId),
             complementExact, alphaExact, kept: kept.code, commands: historyAfterKeep - historyBefore,
-            effects, expected: expected ? { type: expected.type, params: expected.params, enabled: expected.enabled, opacity: 1 } : null,
+            effects, expected: expected ? { type: expected.type, params: expected.type === 'film-grain' ? { evenGrain: 1, ...expected.params } : expected.params, enabled: expected.enabled, opacity: 1 } : null,
             draftHistoryUnchanged,
             operationsMatch,
             changed: keptPixels.some((value, index) => value !== sourcePixels[index]),

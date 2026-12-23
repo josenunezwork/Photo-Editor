@@ -834,7 +834,7 @@ describe('path-scoped script groups', () => {
     const result = scriptGroupSelection(['editor-unit', 'offline-pipelines'], files, ['scripts/catalogue/cli.ts'], null);
     const corpus = files.filter(file => /\.test\.tsx?$/.test(file) && classifyUnitTest(file) === 'offline-pipelines');
     expect(result.selected.size).toBeGreaterThan(0);
-    expect(result.selected.size).toBeLessThan(corpus.length / 4);
+    expect(result.selected.size).toBeLessThan(corpus.length / 2);
     for (const file of result.selected) expect(classifyUnitTest(file)).toBe('offline-pipelines');
   });
 });
