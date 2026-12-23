@@ -1,4 +1,4 @@
-# Draft ADR: the marketplace batch measures its own cutouts, and cuts along edges on a plain backdrop
+# ADR 2038 — Draft ADR: the marketplace batch measures its own cutouts, and cuts along edges on a plain backdrop
 
 - Status: proposed (decided by the lane under the owner's delegated product decisions, 2026-12-22)
 
