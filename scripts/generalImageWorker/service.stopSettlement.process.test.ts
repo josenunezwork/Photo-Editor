@@ -14,6 +14,7 @@ import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHol
 import { deriveSpendLedgerLockPort, openImageReservationLedger, resolveSpendLedgerRealPath } from './imageReservationLedger';
 import { attachAdapterSettlementEvidence } from './paidImageCall';
 import { createGeneralImageWorkerService, WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
+import { admitImageRequest } from './postedImageRequests';
 import { ImageServiceFailure } from './imageServiceFailure';
 
 const origin = 'http://127.0.0.1:38482';
@@ -156,12 +157,13 @@ async function startFixture(options?: Readonly<{
   });
   services.push(service);
   await service.listen();
-  const call = (path: string, body: unknown = null, signal?: AbortSignal) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+  const call = (path: string, body: unknown = null, signal?: AbortSignal, accept?: string) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
     method: body === null ? 'GET' : 'POST',
     headers: {
       Origin: origin,
       Authorization: `Bearer ${token}`,
       ...(body === null ? {} : { 'Content-Type': 'application/json' }),
+      ...(accept ? { Accept: accept } : {}),
     },
     body: body === null ? null : JSON.stringify(body),
     ...(signal ? { signal } : {}),
@@ -208,6 +210,55 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       finishRaster();
       await edit.catch(() => undefined);
     }
+  });
+
+  it('refuses an automatic second try that repeats a posted body in the same run, keeps memory per run and turn, and stays inside the spending limit across restart', async () => {
+    const f = await startFixture({ allowanceMicros: 1_690_000 });
+    const post = vi.fn();
+    const replyFor = async (request: { prompt: string }) => {
+      const markPosted = await admitImageRequest('https://image.example', request.prompt);
+      markPosted();
+      post();
+      return { pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 }, summary: 'Edited', measurements: {}, chargedMicros: 40_000, costStatus: 'actual' as const, reservedMicros: 1_500_000,
+        usage: { textInputTokens: 120, imageInputTokens: 258, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 } };
+    };
+    vi.mocked(f.backend.imageEdit).mockImplementation(replyFor);
+    const secondTry = 'application/json; repeats=refused';
+    const editA = makeEdit('task-stop');
+    const editB = { ...editA, prompt: 'Remove the sticker.' };
+    expect((await f.call('image-edit', editA)).status).toBe(200);
+    // Ordinary repeat of edit B (no run id: older client) never clears edit A; edit A's automatic second try is still refused.
+    expect((await f.call('image-edit', editB)).status).toBe(200);
+    expect((await f.call('image-edit', editB)).status).toBe(200);
+    const refused = await f.call('image-edit', editA, undefined, secondTry);
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({ code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
+    expect(post).toHaveBeenCalledTimes(3);
+    expect(f.service.spendLedgerSnapshot!('asg-stop')).toMatchObject({ heldMicros: 0, settledMicros: 120_000, unconfirmedMicros: 0 });
+    // Explicit Try Again (new run id) starts a fresh run; a new turn (advanceIntent) clears prior turns.
+    expect((await f.call('image-edit', editA, undefined, 'application/json; repeats=refused; run=try-2')).status).toBe(200);
+    expect((await f.call('image-edit', editA, undefined, 'application/json; repeats=refused; run=try-2')).status).toBe(422);
+    expect((await f.call('turn', { ...makeContext('task-stop', 'asg-stop', 1_690_000, 1_690_000), intentEpoch: 1 })).status).toBe(200);
+    expect((await f.call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-stop', turnId: 1 })).status).toBe(200);
+    expect((await f.call('image-edit', { ...editA, intentEpoch: 1 }, undefined, secondTry)).status).toBe(200);
+    expect(post).toHaveBeenCalledTimes(5);
+    // Engine restart between two calls: in-memory hashes are gone, old task is 409, and on a re-admitted task the repeat
+    // goes out while the on-disk spending limit still refuses calls once remaining allowance falls below the hold.
+    await f.service.close();
+    services.pop();
+    const restarted = await startFixture({ ledgerPath: f.ledgerPath, skipInitialTask: true });
+    vi.mocked(restarted.backend.imageEdit).mockImplementation(replyFor);
+    expect((await restarted.call('image-edit', editA, undefined, secondTry)).status).toBe(409);
+    expect(post).toHaveBeenCalledTimes(5);
+    // Allowance $1.69 - $0.20 already settled = $1.49 < $1.50 hold -> disk spending limit refuses even though nothing is remembered.
+    await restarted.admitTask('task-after-restart-cap', 'asg-stop', 1_690_000, 1_690_000);
+    expect((await restarted.call('image-edit', makeEdit('task-after-restart-cap'), undefined, secondTry)).status).toBe(409);
+    expect(post).toHaveBeenCalledTimes(5);
+    // With room in the allowance, nothing is remembered across restart so the same body is sent once, then refused in that run.
+    await restarted.admitTask('task-after-restart-room', 'asg-room', 1_600_000, 1_600_000);
+    expect((await restarted.call('image-edit', makeEdit('task-after-restart-room'), undefined, secondTry)).status).toBe(200);
+    expect((await restarted.call('image-edit', makeEdit('task-after-restart-room'), undefined, secondTry)).status).toBe(422);
+    expect(post).toHaveBeenCalledTimes(6);
   });
 
   it('settles a late-reporting single edit after Stop, discards pixels, and updates the disk ledger', async () => {
