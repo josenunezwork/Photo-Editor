@@ -3,7 +3,7 @@ import { EMBEDDED_SOURCE_PREFIX } from './embeddedSourceArchive';
 import { DEEP_RASTER_HEADER_BYTES } from './deepRasterArchive';
 import { scaleAdjustmentEffectsForPreview } from '@/engine/askDraftPreview';
 import type { Document } from '@/model/Document';
-import type { Viewport } from '@/model/EditorValueTypes';
+import type { SavedViewport } from '@/model/EditorValueTypes';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { Size } from '@/model/types';
@@ -62,7 +62,7 @@ export interface OversizedDocumentPlan {
   readonly archive: OversizedArchive;
   /** The document as the copy will hold it, under its new name. Its layer ids match `pictures`. */
   readonly document: Document;
-  readonly viewport: Viewport | null;
+  readonly viewport: SavedViewport | null;
   readonly savedSelections: readonly SavedSelection[];
   /** The `.gimpshop` version, which says how its selection and its adjustments belong together; null for other files. */
   readonly projectVersion: number | null;
@@ -227,7 +227,7 @@ function copyLayer(layer: Layer, picture: OversizedPicture | undefined): Layer {
 interface OversizedSource {
   readonly archive: OversizedArchive;
   readonly document: Document;
-  readonly viewport: Viewport | null;
+  readonly viewport: SavedViewport | null;
   readonly savedSelections: readonly SavedSelection[];
   /** The `.gimpshop` version, which says how its selection and its adjustments belong together; null for other files. */
   readonly projectVersion: number | null;

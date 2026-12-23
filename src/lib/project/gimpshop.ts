@@ -37,7 +37,7 @@ import {
   type SavedSelectionEncoding,
 } from '@/model/SavedSelection';
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
-import type { Viewport } from '@/model/EditorValueTypes';
+import type { SavedViewport } from '@/model/EditorValueTypes';
 import { maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { ArchiveLimitError, assertArchiveCompressedSize, assertArchiveReadable, assertPlannedArchiveReadable, DEFAULT_ARCHIVE_LIMITS, limitedUnzipSync, plannedEntries, zippableBytes } from '@/lib/platform/archiveLimits';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
@@ -221,13 +221,13 @@ export interface GimpshopManifest {
      */
     compositeAsset: string | null;
   };
-  viewport: Viewport;
+  viewport: SavedViewport;
   layers: GimpshopLayerManifest[];
 }
 
 export interface CreateProjectArchiveOptions {
   document: Document;
-  viewport: Viewport;
+  viewport: SavedViewport;
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
   /** Opt-in V8 deep pixels, additive to `readLayerPixels`; omitted or null keeps V2–V7 archives byte-identical. */
   readLayerDeepPixels?: (layer: Layer) => DeepProjectRasterPixels | null;
@@ -254,7 +254,7 @@ export interface CreateProjectArchiveOptions {
 export interface ParsedGimpshopProject {
   manifest: GimpshopManifest;
   document: Document;
-  viewport: Viewport;
+  viewport: SavedViewport;
   files: Record<string, Uint8Array>;
   /**
    * Flattened-composite asset path, mirrored from `manifest.document.compositeAsset`
@@ -1143,12 +1143,13 @@ function parseSavedSelectionBounds(value: unknown): SelectionBounds | null {
   return { x, y, w, h };
 }
 
-function parseViewport(value: unknown): Viewport {
+function parseViewport(value: unknown): SavedViewport {
   const record = value === null || value === undefined ? {} : expectRecord(value, 'viewport');
   return {
     zoom: positiveNumber(record.zoom, 'viewport.zoom', 1),
     panX: numberValue(record.panX, 0),
     panY: numberValue(record.panY, 0),
+    ...(record.fit === true ? { fit: true } : {}),
   };
 }
 

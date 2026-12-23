@@ -13,7 +13,7 @@ export interface QuickSelectGesturePorts {
 }
 
 export interface QuickSelectBrush {
-  /** Called as the pointer moves over the photo with no button down. */
+  /** Called as the pointer moves over the photo with no button down. Gets the photo ready for a press, once for each state of it. */
   hover: () => void;
   begin: (event: PointerEvent<HTMLElement>, point: LocalPoint, stroke: { readonly size: number; readonly subtract: boolean }) => void;
   move: (event: PointerEvent<HTMLElement>, point: LocalPoint) => boolean;
@@ -24,7 +24,10 @@ export interface QuickSelectBrush {
   pointerId: () => number | null;
 }
 
-/** The Quick Selection brush's press, drag and release. Everything that reads pixels loads with the first hover. */
+/** Long enough for the tool switch to paint first, and for a tool only passed through to read nothing. */
+const READY_AFTER_MS = 100;
+
+/** The Quick Selection brush's press, drag and release. The photo is read soon after the brush is picked, or at the first hover. */
 export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObject<QuickSelectGesturePorts>): QuickSelectBrush {
   const controllerRef = useRef<Promise<QuickSelectController> | null>(null);
   const warmedRef = useRef<Document | null>(null);
@@ -48,7 +51,7 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
     return {
       hover: () => {
         const { document } = useEditorStore.getState();
-        if (!document || warmedRef.current === document) return;
+        if (!document || warmedRef.current === document || !portsRef.current.source(document)) return;
         warmedRef.current = document;
         // The press reports a failure; getting ready early may fail quietly.
         void controller().then((ready) => ready.warm()).catch(() => undefined);
@@ -100,7 +103,9 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
   useEffect(() => {
     if (!active) return undefined;
     const gestures = gesturesRef.current;
+    const getReady = setTimeout(brush.hover, READY_AFTER_MS);
     return () => {
+      clearTimeout(getReady);
       const closing = controllerRef.current;
       controllerRef.current = null;
       warmedRef.current = null;
@@ -112,7 +117,7 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
       }
       void closing.then((controller) => controller.settled().then(controller.dispose), () => undefined);
     };
-  }, [active]);
+  }, [active, brush]);
 
   return brush;
 }

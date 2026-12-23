@@ -40,6 +40,15 @@ describe('per-tab checkpoint confirmation', () => {
     expect(await run([tab('First'), tab('Second')])).toEqual({ ok: false, saved: 1, failed: ['First'] });
     expect(saveTiledRecoverySession).toHaveBeenCalledTimes(2);
   });
+  it('says whether the photo was at Fit', async () => {
+    vi.mocked(saveTiledRecoverySession).mockResolvedValue(status('saved'));
+    const [fitted, chosen] = [tab('Fitted'), tab('Chosen')];
+    const view = { zoom: 2, panX: 56, panY: 90 };
+    Object.assign(fitted.session!, { viewport: view, viewportFollowsCanvas: true });
+    Object.assign(chosen.session!, { viewport: view, viewportFollowsCanvas: false });
+    await run([fitted, chosen]);
+    expect(vi.mocked(saveTiledRecoverySession).mock.calls.map(([options]) => options.viewport)).toEqual([{ ...view, fit: true }, view]);
+  });
   it('continues after a thrown write', async () => {
     vi.mocked(saveTiledRecoverySession).mockRejectedValueOnce(new Error('write')).mockResolvedValueOnce(status('saved'));
     expect(await run([tab('First'), tab('Second')])).toEqual({ ok: false, saved: 1, failed: ['First'] });

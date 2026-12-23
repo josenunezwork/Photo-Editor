@@ -20,10 +20,11 @@ import { createDocument, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type Layer, type TextContent } from '@/model/Layer';
 import { createLutAsset } from '@/model/LutAsset';
 import { createSelectionFromMask, rasterizeRectangle } from '@/model/Selection';
-import type { CreativeAssignmentCompilerPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { CreativeAssignmentCompilerPortV1, CreativeAssignmentNativeIdsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createCreativePartnerSelectionNeutralCompilerV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
 import { areasInSubjectFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
-import { createCreativePartnerKeptLookMemoryV1, type CreativePartnerKeptLookV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
+import { keptLooksAfterV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
 import { duplicateEffectNode } from './effectStateHelpers';
 import { cloneLayerForest } from './layerStateHelpers';
 import { planUniformTextScale } from './textUniformScale';
@@ -249,12 +250,12 @@ it('a look Ask kept inside a selection is not rewritten by a later request about
     const selection = selected ? createSelectionFromMask(4, 4, new Float32Array(16).fill(0.5), 0) : null;
     const added = addAdjustments({ ...plain, selection }, layer.id, [look]);
     if (!added.ok) throw new Error(added.message);
-    const memory = createCreativePartnerKeptLookMemoryV1(() => null);
-    memory.rebase(plain, added.document, () => [{
-      operation: { kind: 'exposure', exposureMilliEv: 500, instanceId: 'one', scope: { kind: 'whole-photo' } } as unknown as CreativePartnerKeptLookV1['operation'],
-      effectId: look.id, area: null, edge: 4,
-    }]);
-    return memory.looksIn(added.document).length;
+    const operation = { kind: 'exposure', exposureMilliEv: 500, instanceId: 'one', scope: { kind: 'whole-photo' } };
+    return keptLooksAfterV1({
+      prior: [], masks: [], source: plain, published: added.document,
+      graph: { operations: [operation], regions: [] } as unknown as CreativeAssignmentGraphV1,
+      ids: { globalEffects: [{ instanceId: 'one', effectId: look.id }], regionAdjustments: [] } as unknown as CreativeAssignmentNativeIdsV1,
+    }).length;
   };
   expect([kept(false), kept(true)]).toEqual([1, 0]);
 });

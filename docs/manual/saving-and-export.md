@@ -96,15 +96,17 @@ retains the writable handle for the `.gimpshop` it opened, Save requests permiss
 file in place; otherwise it downloads a copy. **File ▸ Save Project As…** always opens a small dialog
 with a **File name** field, a preview line ("Downloads as …") shown only when the download name
 differs from what you typed (an added extension, replaced characters, or a blank name), and one
-note: *"This downloads a copy, and Save stops updating any file on this device that this document
-was opened from."* Its action button is **Save Copy** in the desktop app and **Save Copy as Download** in a browser.
+note: *"This downloads a new file, and Save stops updating any file on this device that this document
+was opened from."* Its action button is **Save**, or
+**Save as Download** where the browser has no Save dialog. For a photo from a project the same dialog is
+**Save a Copy as File**, and its button is **Save Copy** or **Save Copy as Download**.
 
-After submission, **Preparing Copy…** appears and the dialog waits for the save outcome. Its controls
+After submission, **Preparing File…** (**Preparing Copy…** for a project photo) appears and the dialog waits for the save outcome. Its controls
 prevent duplicate submission and dismissal while saving. A refusal before delivery keeps your name
-and explains how to retry. Once the copy is sent, the dialog closes and a notice names the file and
+and explains how to retry. Once the file is sent, the dialog closes and a notice names the file and
 where it went; an uncertain result stays in the dialog with one **Done** button. Check browser
-downloads before making another copy. An uncertain request says the download may have started; incomplete editor bookkeeping keeps
-its reason visible and asks you to review the editor. Starting another copy requires a new Save As
+downloads before saving again. An uncertain request says the download may have started; incomplete editor bookkeeping keeps
+its reason visible and asks you to review the editor. Saving again requires a new Save As
 visit. Before submission, **Cancel** closes without saving.
 
 ### 16-bit photos
@@ -156,7 +158,7 @@ changed the opened file; an uncertain download may already have reached the brow
 
 Review the file or downloads before acknowledging another save, then deliberately choose **Save Again** or **Save Project As…**. The footer is **Close · Save Project As… · Save**
 (**Save Again** once an attempt exists), with the save as its one primary. Save As opens
-its existing Save Copy workflow. It can
+its usual dialog. It can
 stop ordinary Save from updating the original file even if a later editor step fails; review
 **Next Save** afterward. Closing details does not cancel an admitted save. No retry or recovery
 dialog opens automatically.

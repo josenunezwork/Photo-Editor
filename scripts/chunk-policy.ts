@@ -468,6 +468,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
  */
 export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-run',
+  'agent-ask-rules',
   'agent-leaf',
   'agent-reviewed-areas',
   'agent-ask-context',
@@ -1487,6 +1488,15 @@ export function startupIconFiles(
   getInfo: GetChunkPolicyModuleInfo,
   cache: Map<string, boolean>,
 ): ReadonlySet<string> | 'unknown' {
+  return iconFilesNamedBy(barrelId, getInfo, importer => isEagerReachable(importer, getInfo, cache));
+}
+
+/** The icon files the chosen importers of the package's barrel name, or `'unknown'` when one cannot be read. */
+export function iconFilesNamedBy(
+  barrelId: string,
+  getInfo: GetChunkPolicyModuleInfo,
+  counts: (importer: string) => boolean,
+): ReadonlySet<string> | 'unknown' {
   const barrel = getInfo(barrelId);
   if (!barrel?.code) return 'unknown';
   const fileOfName = new Map<string, string>();
@@ -1495,7 +1505,7 @@ export function startupIconFiles(
   }
   const files = new Set<string>();
   for (const importer of barrel.importers) {
-    if (!isEagerReachable(importer, getInfo, cache)) continue;
+    if (!counts(importer)) continue;
     const statements = [...(getInfo(importer)?.code ?? '').matchAll(ICON_IMPORT)];
     if (statements.length === 0) return 'unknown';
     for (const [, clause = ''] of statements) {
@@ -1509,6 +1519,28 @@ export function startupIconFiles(
     }
   }
   return files;
+}
+
+/**
+ * Where each icon goes, for one build: `icons` with start-up, `icons-lazy` stored with the app, or `menu-rare-icons`
+ * beside the background screens when no other source names it. An unreadable importer keeps every icon in the first two.
+ */
+export function createIconChunkRule(cache: Map<string, boolean>, isBackground: (source: string) => boolean) {
+  let startup: ReadonlySet<string> | 'unknown' | undefined;
+  let installed: ReadonlySet<string> | 'unknown' | undefined;
+  return (id: string, getInfo: GetChunkPolicyModuleInfo): 'icons' | 'icons-lazy' | 'menu-rare-icons' => {
+    const icon = /\/dist\/esm\/icons\/([\w-]+)\.js$/u.exec(id)?.[1];
+    if (icon && icon !== 'index') {
+      const barrelId = id.replace(/icons\/[\w-]+\.js$/u, 'lucide-react.js');
+      startup ??= startupIconFiles(barrelId, getInfo, cache);
+      if (startup !== 'unknown') {
+        if (startup.has(icon)) return 'icons';
+        installed ??= iconFilesNamedBy(barrelId, getInfo, importer => !isBackground(importer));
+        return installed === 'unknown' || installed.has(icon) ? 'icons-lazy' : 'menu-rare-icons';
+      }
+    }
+    return isEagerReachable(id, getInfo, cache) ? 'icons' : 'icons-lazy';
+  };
 }
 
 interface WalkResult {

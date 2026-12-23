@@ -11,6 +11,7 @@ import {
 import { storedAdjustmentAreas } from '@/model/AdjustmentArea';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
+import { viewportToSave } from '@/state/slices/viewportSlice';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { settleMissingMasks, type LayerMaskStore, type SettledMasks } from './missingLayerMasks';
 import { recoveryProjectLinkCopy } from './recoveryProjectLink';
@@ -99,7 +100,7 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
     const stored = await settleMissingMasks({ document, tabId: tab.id, masks, isCurrent: current });
     if (current()) onLostMasks(stored);
     const result = await saveTiledRecoverySession({
-      document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: current, tabId: tab.id, viewport: session.viewport,
+      document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: current, tabId: tab.id, viewport: viewportToSave(session),
       projectLink, ...storedAdjustmentAreas(stored.document), ...pixels,
     });
     return settled(result.status);

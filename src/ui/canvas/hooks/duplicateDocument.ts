@@ -3,6 +3,7 @@ import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
 import { useEditorStore } from '@/state/editorStore';
+import { viewportToSave } from '@/state/slices/viewportSlice';
 import { settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
 import { deepSaveOptions } from './documentDepth';
 
@@ -23,7 +24,7 @@ export async function captureDocumentCopy(compositor: Compositor, tabId: string,
   if (settled.unreadable.length > 0) throw new Error('A layer mask could not be read.');
   const archive = await createGimpshopArchive({
     document: { ...settled.document, name },
-    viewport: session.viewport,
+    viewport: viewportToSave(session),
     readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
     readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
     savedSelections: useEditorStore.getState().savedSelectionsForDocument(document.id),

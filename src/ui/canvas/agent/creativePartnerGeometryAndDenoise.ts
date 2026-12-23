@@ -1,4 +1,3 @@
-import { keptLookKeyV1, withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import { planDocumentGeometryResources, transformDocumentGeometryResourceBundle, type DocumentGeometryResourceWork } from '@/engine/documentGeometryResources';
 import { disposeAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
@@ -363,10 +362,10 @@ export function installOrderedFrameEffectsV1(
 ): Document {
   const border = graph.operations.findIndex(op => op.kind === 'crop' || op.kind === 'straighten');
   const trailingInstances = new Set(graph.operations.slice(border + 1).map(op => op.instanceId));
-  const trailingIds = new Set(effectIds.filter(effect => trailingInstances.has(effect.instanceId)).map(effect => keptLookKeyV1(effect.effectId)));
+  const trailingIds = new Set(effectIds.filter(effect => trailingInstances.has(effect.instanceId)).map(effect => effect.effectId));
   const trailing: AdjustmentNode[] = [];
   const beforeOnly = (effects: readonly AdjustmentNode[]) => effects.filter(effect => {
-    if (!trailingIds.has(keptLookKeyV1(effect.id))) return true;
+    if (!trailingIds.has(effect.id)) return true;
     trailing.push(effect);
     return false;
   });
@@ -375,9 +374,9 @@ export function installOrderedFrameEffectsV1(
   if (trailing.length) {
     // They leave the photo's own pixels for the framed picture, and their areas stay on the same part of it.
     const effects = rebaseAdjustmentAreas(trailing, layerUnitMap(after.layers[0]!, after.width, after.height), unitRectMap(0, 0, after.width, after.height));
-    layers.push(withLayerFingerprintV1(createAdjustmentLayer({
+    layers.push(createAdjustmentLayer({
       id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects, adjustmentSelection: 'ignore',
-    }), false, () => true));
+    }));
   }
   return { ...after, layers };
 }

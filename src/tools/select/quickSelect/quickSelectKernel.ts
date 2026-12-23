@@ -83,46 +83,59 @@ export function buildQuickSelectMap({ width: sourceWidth, height: sourceHeight, 
   let feature = labFeatures(mean);
   let scratch = new Float32Array(feature.length);
   for (let pass = 0; pass < 2; pass += 1) {
-    smoothAlong(feature, scratch, width, height, 1, width);
+    smoothAlong(feature, scratch, width, height, false);
     [feature, scratch] = [scratch, feature];
-    smoothAlong(feature, scratch, height, width, width, 1);
+    smoothAlong(feature, scratch, width, height, true);
     [feature, scratch] = [scratch, feature];
   }
   return { width, height, sourceWidth, sourceHeight, cell, feature, mean, grain: grainOf(feature, width, height) };
 }
 
+/** Photos repeat their colors, so converted ones are kept, by the low bits of the color. */
+const COLOR_SLOTS = 1 << 15;
+
 function labFeatures(mean: Float32Array): Float32Array<ArrayBuffer> {
   const out = new Float32Array(mean.length);
+  const known = new Int32Array(COLOR_SLOTS).fill(-1), lab = new Float32Array(COLOR_SLOTS * 3);
   for (let at = 0; at < mean.length; at += 4) {
     const alpha = mean[at + 3]!;
     // A clear cell has no color of its own; opacity alone separates it.
     if (alpha < 1) continue;
     const scale = 255 / alpha;
-    const r = LINEAR[Math.min(255, Math.round(mean[at]! * scale))]!;
-    const g = LINEAR[Math.min(255, Math.round(mean[at + 1]! * scale))]!;
-    const b = LINEAR[Math.min(255, Math.round(mean[at + 2]! * scale))]!;
-    const x = labCurve((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
-    const y = labCurve(0.2126 * r + 0.7152 * g + 0.0722 * b);
-    const z = labCurve((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
-    out[at] = 116 * y - 16; out[at + 1] = 500 * (x - y); out[at + 2] = 200 * (y - z); out[at + 3] = alpha / 255 * OPACITY_WEIGHT;
+    const red = Math.min(255, Math.round(mean[at]! * scale));
+    const green = Math.min(255, Math.round(mean[at + 1]! * scale));
+    const blue = Math.min(255, Math.round(mean[at + 2]! * scale));
+    const color = red << 16 | green << 8 | blue;
+    const slot = (red << 10 ^ green << 5 ^ blue) & (COLOR_SLOTS - 1);
+    if (known[slot] !== color) {
+      known[slot] = color;
+      const r = LINEAR[red]!, g = LINEAR[green]!, b = LINEAR[blue]!;
+      const x = labCurve((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+      const y = labCurve(0.2126 * r + 0.7152 * g + 0.0722 * b);
+      const z = labCurve((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+      lab[slot * 3] = 116 * y - 16; lab[slot * 3 + 1] = 500 * (x - y); lab[slot * 3 + 2] = 200 * (y - z);
+    }
+    out[at] = lab[slot * 3]!; out[at + 1] = lab[slot * 3 + 1]!; out[at + 2] = lab[slot * 3 + 2]!; out[at + 3] = alpha / 255 * OPACITY_WEIGHT;
   }
   return out;
 }
 
-/** One pass of a five-tap average that skips over edges, along lines of `length` cells `step` apart. */
-function smoothAlong(from: Float32Array, to: Float32Array, length: number, lines: number, step: number, lineStep: number): void {
-  for (let line = 0; line < lines; line += 1) {
-    const start = line * lineStep;
-    for (let i = 0; i < length; i += 1) {
-      const at = (start + i * step) * 4;
+/** One pass of a five-tap average that skips over edges, along rows or down columns. Either way it reads row by row. */
+function smoothAlong(from: Float32Array, to: Float32Array, width: number, height: number, down: boolean): void {
+  const step = (down ? width : 1) * 4, length = down ? height : width;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = (y * width + x) * 4, i = down ? y : x;
       const l = from[at]!, a = from[at + 1]!, b = from[at + 2]!, o = from[at + 3]!;
       let sum = 1, sl = l, sa = a, sb = b, so = o;
       for (let tap = -2; tap <= 2; tap += 1) {
         if (tap === 0 || i + tap < 0 || i + tap >= length) continue;
-        const other = at + tap * step * 4;
-        const dl = from[other]! - l, da = from[other + 1]! - a, db = from[other + 2]! - b, dO = from[other + 3]! - o;
-        const weight = 1 / (1 + (dl * dl + da * da + db * db + dO * dO) / 24) ** 2;
-        sum += weight; sl += from[other]! * weight; sa += from[other + 1]! * weight; sb += from[other + 2]! * weight; so += from[other + 3]! * weight;
+        const other = at + tap * step;
+        const ol = from[other]!, oa = from[other + 1]!, ob = from[other + 2]!, oo = from[other + 3]!;
+        const dl = ol - l, da = oa - a, db = ob - b, dO = oo - o;
+        const near = 1 + (dl * dl + da * da + db * db + dO * dO) / 24;
+        const weight = 1 / (near * near);
+        sum += weight; sl += ol * weight; sa += oa * weight; sb += ob * weight; so += oo * weight;
       }
       to[at] = sl / sum; to[at + 1] = sa / sum; to[at + 2] = sb / sum; to[at + 3] = so / sum;
     }
@@ -370,49 +383,66 @@ const EDGE_FAINT = 14;
 const SIDE_REACH = 6;
 const SETTLE_PASSES = 10;
 
-interface CellWindow { readonly left: number; readonly top: number; readonly w: number; readonly h: number }
+/** Claimed cells in the 5 by 5 around a cell: none or all of them is clear of the edge, and half is on it. */
+const ALL_AROUND = 25;
+const MOSTLY_IN = 22;
+const MOSTLY_OUT = 3;
+/** Values `sideColors` writes: the inside color, the outside color, and how far to trust them. */
+const SIDES = 9;
 
-/** How far inside each cell is, and the mean color on either side of the edge for the cells near it. */
-function edgeSides({ width, height, mean }: QuickSelectMap, cells: Uint8Array, { left, top, w, h }: CellWindow): { readonly soft: Float32Array; readonly sides: Float32Array } {
-  const inside = (x: number, y: number) => cells[Math.min(height - 1, Math.max(0, y)) * width + Math.min(width - 1, Math.max(0, x))]!;
-  // A 5 by 5 average: 0 and 1 are clear of the edge, and a half is on it.
-  const soft = new Float32Array(w * h);
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      let sum = 0;
-      for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) sum += inside(left + x + dx, top + y + dy);
-      soft[y * w + x] = sum / 25;
+/** Counts the claimed cells around every cell of `area`, repeating the picture's border past it. */
+function countAround(cells: Uint8Array, width: number, height: number, area: CellArea): Uint8Array {
+  const around = new Uint8Array(width * height);
+  const { left, right } = area, w = right - left + 1;
+  const rows = area.bottom - area.top + 5;
+  // Sums along rows, then down columns.
+  const across = new Uint8Array(w * rows);
+  const column = (x: number) => Math.min(width - 1, Math.max(0, x));
+  for (let y = 0; y < rows; y += 1) {
+    const from = Math.min(height - 1, Math.max(0, area.top + y - 2)) * width, into = y * w;
+    let sum = 0;
+    for (let dx = -2; dx <= 2; dx += 1) sum += cells[from + column(left + dx)]!;
+    across[into] = sum;
+    for (let x = 1; x < w; x += 1) {
+      sum += cells[from + column(left + x + 2)]! - cells[from + column(left + x - 3)]!;
+      across[into + x] = sum;
     }
   }
-  // The mean color on each side of the edge near a cell: opaque side color, clear side color, and how far to trust them.
-  const sides = new Float32Array(w * h * 9);
-  for (let y = 0; y < h; y += 1) {
+  for (let y = area.top; y <= area.bottom; y += 1) {
+    const from = (y - area.top) * w, into = y * width + left;
     for (let x = 0; x < w; x += 1) {
-      const level = soft[y * w + x]!;
-      if (level <= 0 || level >= 1) continue;
-      const slot = (y * w + x) * 9;
-      let ins = 0, outs = 0;
-      for (let ny = Math.max(0, y - SIDE_REACH); ny <= Math.min(h - 1, y + SIDE_REACH); ny += 1) {
-        for (let nx = Math.max(0, x - SIDE_REACH); nx <= Math.min(w - 1, x + SIDE_REACH); nx += 1) {
-          const there = soft[ny * w + nx]!;
-          const claimed = there > 0.85, clear = there < 0.15;
-          if (!claimed && !clear) continue;
-          const at = ((top + ny) * width + left + nx) * 4, into = claimed ? slot : slot + 4;
-          for (let channel = 0; channel < 4; channel += 1) sides[into + channel] = sides[into + channel]! + mean[at + channel]!;
-          if (claimed) ins += 1; else outs += 1;
-        }
-      }
-      if (ins === 0 || outs === 0) continue;
-      let apart = 0;
-      for (let channel = 0; channel < 4; channel += 1) {
-        sides[slot + channel] = sides[slot + channel]! / ins;
-        sides[slot + 4 + channel] = sides[slot + 4 + channel]! / outs;
-        apart += (sides[slot + channel]! - sides[slot + 4 + channel]!) ** 2;
-      }
-      sides[slot + 8] = Math.min(1, Math.max(0, (Math.sqrt(apart) - EDGE_FAINT) / (EDGE_CLEAR - EDGE_FAINT)));
+      const at = from + x;
+      around[into + x] = across[at]! + across[at + w]! + across[at + 2 * w]! + across[at + 3 * w]! + across[at + 4 * w]!;
     }
   }
-  return { soft, sides };
+  return around;
+}
+
+/** The mean color on each side of the edge near a cell, from the cells of `area` that are clear of it, and how far to trust them. */
+function sideColors({ width, mean }: QuickSelectMap, around: Uint8Array, area: CellArea, x: number, y: number, into: Float32Array, slot: number): void {
+  let ins = 0, outs = 0;
+  into.fill(0, slot, slot + SIDES);
+  const x0 = Math.max(area.left, x - SIDE_REACH), x1 = Math.min(area.right, x + SIDE_REACH);
+  const y0 = Math.max(area.top, y - SIDE_REACH), y1 = Math.min(area.bottom, y + SIDE_REACH);
+  for (let ny = y0; ny <= y1; ny += 1) {
+    for (let cell = ny * width + x0, end = ny * width + x1; cell <= end; cell += 1) {
+      const count = around[cell]!;
+      if (count > MOSTLY_OUT && count < MOSTLY_IN) continue;
+      const at = cell * 4;
+      let side = slot + 4;
+      if (count >= MOSTLY_IN) { side = slot; ins += 1; } else outs += 1;
+      into[side] = into[side]! + mean[at]!; into[side + 1] = into[side + 1]! + mean[at + 1]!;
+      into[side + 2] = into[side + 2]! + mean[at + 2]!; into[side + 3] = into[side + 3]! + mean[at + 3]!;
+    }
+  }
+  if (ins === 0 || outs === 0) return;
+  let apart = 0;
+  for (let channel = 0; channel < 4; channel += 1) {
+    into[slot + channel] = into[slot + channel]! / ins;
+    into[slot + 4 + channel] = into[slot + 4 + channel]! / outs;
+    apart += (into[slot + channel]! - into[slot + 4 + channel]!) ** 2;
+  }
+  into[slot + 8] = Math.min(1, Math.max(0, (Math.sqrt(apart) - EDGE_FAINT) / (EDGE_CLEAR - EDGE_FAINT)));
 }
 
 /** Where a premultiplied color falls between the outside color (0) and the inside color (1) of an edge. */
@@ -426,26 +456,104 @@ function placeBetween(own: ArrayLike<number>, at: number, sides: Float32Array, s
   return along / span;
 }
 
-/** The flood stops where a soft edge begins; this walks the mask's edge on to the middle of it. A crisp edge stays put. */
+/** For each cell of `area`: how far inside it is, and where in `sides` its colors are. Slot 0 is for cells clear of the edge, and trusts nothing. */
+function edgeSides(map: QuickSelectMap, cells: Uint8Array, area: CellArea): { readonly soft: Float32Array; readonly slots: Int32Array; readonly sides: Float32Array } {
+  const { left, top, right, bottom } = area, w = right - left + 1, h = bottom - top + 1;
+  const around = countAround(cells, map.width, map.height, area);
+  const soft = new Float32Array(w * h), slots = new Int32Array(w * h);
+  let edges = 0;
+  for (let index = 0; index < w * h; index += 1) {
+    const x = index % w, count = around[(top + (index - x) / w) * map.width + left + x]!;
+    soft[index] = count / ALL_AROUND;
+    if (count > 0 && count < ALL_AROUND) slots[index] = (edges += 1) * SIDES;
+  }
+  const sides = new Float32Array((edges + 1) * SIDES);
+  for (let index = 0; index < w * h; index += 1) {
+    const slot = slots[index]!, x = index % w;
+    if (slot > 0) sideColors(map, around, area, left + x, top + (index - x) / w, sides, slot);
+  }
+  return { soft, slots, sides };
+}
+
+/**
+ * The flood stops where a soft edge begins; this walks the mask's edge on to the middle of it. A crisp edge stays put.
+ * Each pass judges every cell on the mask as the last pass left it. A cell with nothing new in reach would be judged the
+ * same again, so after the first pass only cells near a change, or near a side of the area that moved out, are judged.
+ */
 function settleEdge(map: QuickSelectMap, data: Uint8Array, area: CellArea): void {
   const { width, height, mean } = map;
-  for (let pass = 0; pass < SETTLE_PASSES; pass += 1) {
-    const window = { left: area.left, top: area.top, w: area.right - area.left + 1, h: area.bottom - area.top + 1 };
-    const { soft, sides } = edgeSides(map, data, window);
-    let moved = 0;
-    for (let y = 0; y < window.h; y += 1) {
-      for (let x = 0; x < window.w; x += 1) {
-        const index = y * window.w + x;
-        if (soft[index]! <= 0 || soft[index]! >= 1 || sides[index * 9 + 8]! < 1) continue;
-        const at = (window.top + y) * width + window.left + x;
-        const next = placeBetween(mean, at * 4, sides, index * 9) > 0.5 ? 1 : 0;
-        if (data[at] !== next) { data[at] = next; moved += 1; }
+  // Cells further out than this have nothing claimed around them yet.
+  const around = countAround(data, width, height, {
+    left: Math.max(0, area.left - 2), top: Math.max(0, area.top - 2), right: Math.min(width - 1, area.right + 2), bottom: Math.min(height - 1, area.bottom + 2),
+  });
+  const sides = new Float32Array(SIDES);
+  /** The last pass each cell was judged in, and the last its count was renewed for. */
+  const judged = new Uint8Array(width * height), counted = new Uint8Array(width * height);
+  let changed: number[] = [], pass = 1;
+  const judge = (left: number, top: number, right: number, bottom: number) => {
+    const x0 = Math.max(area.left, left), x1 = Math.min(area.right, right), y1 = Math.min(area.bottom, bottom);
+    for (let y = Math.max(area.top, top); y <= y1; y += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        const at = y * width + x, count = around[at]!;
+        if (count === 0 || count === ALL_AROUND || judged[at] === pass) continue;
+        judged[at] = pass;
+        sideColors(map, around, area, x, y, sides, 0);
+        if (sides[8]! < 1) continue;
+        const next = placeBetween(mean, at * 4, sides, 0) > 0.5 ? 1 : 0;
+        if (data[at] !== next) { data[at] = next; changed.push(at); }
       }
     }
-    if (moved === 0) return;
-    area.left = Math.max(0, area.left - 2); area.top = Math.max(0, area.top - 2);
-    area.right = Math.min(width - 1, area.right + 2); area.bottom = Math.min(height - 1, area.bottom + 2);
+  };
+  judge(area.left, area.top, area.right, area.bottom);
+  while (changed.length > 0) {
+    const { left, top, right, bottom } = area;
+    area.left = Math.max(0, left - 2); area.top = Math.max(0, top - 2);
+    area.right = Math.min(width - 1, right + 2); area.bottom = Math.min(height - 1, bottom + 2);
+    if (pass === SETTLE_PASSES) return;
+    const { renewed, switched } = renewAround(data, around, width, height, changed, counted, pass);
+    changed = [];
+    pass += 1;
+    for (const at of renewed) {
+      const x = at % width, y = (at - x) / width;
+      judge(x, y, x, y);
+    }
+    for (const at of switched) {
+      const x = at % width, y = (at - x) / width;
+      judge(x - SIDE_REACH, y - SIDE_REACH, x + SIDE_REACH, y + SIDE_REACH);
+    }
+    if (area.left < left) judge(area.left, area.top, left + SIDE_REACH - 1, area.bottom);
+    if (area.right > right) judge(right - SIDE_REACH + 1, area.top, area.right, area.bottom);
+    if (area.top < top) judge(area.left, area.top, area.right, top + SIDE_REACH - 1);
+    if (area.bottom > bottom) judge(area.left, bottom - SIDE_REACH + 1, area.right, area.bottom);
   }
+}
+
+/** Which color a cell adds to: the inside, the outside, or neither. */
+const sideOf = (count: number): number => (count >= MOSTLY_IN ? 2 : count <= MOSTLY_OUT ? 1 : 0);
+
+/** Counts again around each changed cell: the cells whose count is new, and those of them that now add to another color. */
+function renewAround(data: Uint8Array, around: Uint8Array, width: number, height: number, changed: readonly number[], counted: Uint8Array, pass: number): { readonly renewed: number[]; readonly switched: number[] } {
+  const renewed: number[] = [], switched: number[] = [];
+  for (const cell of changed) {
+    const cx = cell % width, cy = (cell - cx) / width;
+    for (let y = Math.max(0, cy - 2); y <= Math.min(height - 1, cy + 2); y += 1) {
+      for (let x = Math.max(0, cx - 2); x <= Math.min(width - 1, cx + 2); x += 1) {
+        const at = y * width + x;
+        if (counted[at] === pass) continue;
+        counted[at] = pass;
+        let count = 0;
+        for (let dy = -2; dy <= 2; dy += 1) {
+          const row = Math.min(height - 1, Math.max(0, y + dy)) * width;
+          for (let dx = -2; dx <= 2; dx += 1) count += data[row + Math.min(width - 1, Math.max(0, x + dx))]!;
+        }
+        if (around[at] === count) continue;
+        if (sideOf(around[at]!) !== sideOf(count)) switched.push(at);
+        around[at] = count;
+        renewed.push(at);
+      }
+    }
+  }
+  return { renewed, switched };
 }
 
 function settleStrays(data: Uint8Array, width: number, height: number, area: CellArea): void {
@@ -473,7 +581,7 @@ export function refineQuickSelectMask(map: QuickSelectMap, pixels: QuickSelectPi
   const left = Math.max(0, bounds.x - 3), right = Math.min(width - 1, bounds.x + bounds.w + 2);
   const top = Math.max(0, bounds.y - 3), bottom = Math.min(height - 1, bounds.y + bounds.h + 2);
   const w = right - left + 1, h = bottom - top + 1;
-  const { soft, sides } = edgeSides(map, cells, { left, top, w, h });
+  const { soft, slots, sides } = edgeSides(map, cells, { left, top, right, bottom });
   const { data } = pixels;
   const mix = new Float32Array(8), own = new Float32Array(4);
   for (let sy = top * cell, endY = Math.min(sourceHeight, (bottom + 1) * cell); sy < endY; sy += 1) {
@@ -504,10 +612,10 @@ export function refineQuickSelectMask(map: QuickSelectMap, pixels: QuickSelectPi
         for (let corner = 0; corner < 4; corner += 1) {
           const index = corners[corner]!, weight = weights[corner]!;
           level += soft[index]! * weight;
-          const believed = weight * sides[index * 9 + 8]!;
+          const slot = slots[index]!, believed = weight * sides[slot + 8]!;
           if (believed <= 0) continue;
           trust += believed;
-          for (let channel = 0; channel < 8; channel += 1) mix[channel] = mix[channel]! + sides[index * 9 + channel]! * believed;
+          for (let channel = 0; channel < 8; channel += 1) mix[channel] = mix[channel]! + sides[slot + channel]! * believed;
         }
         // One pixel wide at full size, whatever the cell.
         const drawn = Math.min(1, Math.max(0, (level - 0.5) * 5 * cell + 0.5));
