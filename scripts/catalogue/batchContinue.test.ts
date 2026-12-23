@@ -111,6 +111,24 @@ it('finishes the photo in hand at Ctrl+C, says how far it got, gives the folder 
   expect(said.at(-1)).toMatch(/not checked in this one: 3\n {2}Left for the next run: 1$/u);
 }, 60_000);
 
+it('never says to leave out --fresh while the folder holds photos that it was to make again', async () => {
+  const out = join(root, 'out');
+  const measure = (fresh: boolean) => reportCatalogue(input, out, { width: 200, height: 200, margin: 0.1 }, 'product-groups', false, false, undefined, undefined, 1, undefined, { fresh });
+  stopAt = 'b.png';
+  await expect(measure(true)).rejects.toThrow('Run it again without --fresh to go on.');
+  stopAt = null; asked = [];
+  await measure(false);
+  expect(asked).toEqual(['c.png']);
+
+  stopAt = 'b.png';
+  await expect(measure(true)).rejects.toThrow('Run the same command again to make every photo again.');
+  expect(await told(out)).toMatchObject({ state: 'stopped-by-you', goOn: 'Run the same command again to make every photo again.' });
+  // Without the option the photo that was not made again passes for one that was.
+  stopAt = null; asked = [];
+  await measure(false);
+  expect(asked).toEqual([]);
+}, 60_000);
+
 it('tells a live run from one that was killed, and waits only for the live one', async () => {
   const out = join(root, 'out'), locks = join(out, '.batch-locks');
   dieAt = 'c.png';

@@ -10,7 +10,6 @@ import { isSmallPhotosAnswer, SMALL_PHOTOS_ANSWERS, SMALL_PHOTOS_WORDS } from '@
 import { readRegularMethodFile } from './catalogue/methodFileIO';
 import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 import { EXIT_CODES_HELP, exitCodes } from './run/exitCodes';
-import { onInterrupt } from './run/interrupt';
 
 const exit = exitCodes(process.argv.slice(2));
 
@@ -425,21 +424,12 @@ async function main() {
   const json = flags.has('--json');
   let resumed = 0;
   // Everything a stopped run still needs is loaded before Ctrl+C is taken: a terminal's Ctrl+C also ends the compiler that loads modules here.
-  const [{ continueMethodRun }, { BatchStoppedError }, { smallPhotosNote }, { writeMethodProofSheet }, escalation] = await Promise.all([
-    import('./catalogue/methodContinue'), import('./catalogue/batchSupervisor'), import('./catalogue/methodVerdict'), import('./catalogue/proofSheet'),
+  const [{ continueMethodRun }, { smallPhotosNote }, { writeMethodProofSheet }, escalation] = await Promise.all([
+    import('./catalogue/methodContinue'), import('./catalogue/methodVerdict'), import('./catalogue/proofSheet'),
     flags.has('--escalate') ? import('./catalogue/methodEscalate') : null, import('@/lib/automation/generalImage/roleProgram'),
   ]);
-  const stop = new AbortController();
-  // True once a --fresh run has put the earlier photos aside: from then on --fresh would make this run's own photos again.
-  let startedOver = false;
-  const released = onInterrupt(() => {
-    console.error('Stopping: the photos in hand are being finished. Press Ctrl+C again to end at once.');
-    stop.abort(new BatchStoppedError(`Stopped with Ctrl+C. Run ${startedOver ? 'it again without --fresh' : 'the same command again'} to go on with the photos that are left.`));
-  });
   const { receipt, tally } = await continueMethodRun({
     ...options,
-    signal: stop.signal,
-    onSetLearned: () => { startedOver = flags.has('--fresh'); },
     onProgress: progress => {
       if (progress.skipped) resumed++;
       if (!json) {
@@ -451,7 +441,7 @@ async function main() {
       const reason = photo.reason === null ? '' : ` (${JSON.stringify(photo.reason)})`;
       console.error(`[${progress.completed}/${progress.count}] ${status} ${JSON.stringify(photo.source)}${reason}`);
     },
-  }, { resume: flags.has('--resume'), fresh: flags.has('--fresh') }).finally(released);
+  }, { resume: flags.has('--resume'), fresh: flags.has('--fresh') });
   const verdicts = { pass: 0, look: 0, held: 0 };
   for (const { verdict } of receipt.rows) if (verdict) verdicts[verdict]++;
   const note = smallPhotosNote(receipt.rows, options, { makesAgain: flags.has('--resume') || flags.has('--fresh'), savesMarks: flags.has('--save-brand-marks') });

@@ -1,7 +1,7 @@
 import { join, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import type { RunVerdict } from '@/lib/run/contract';
-import { LiveRun, readRunIn } from '../run/live';
+import { GO_ON, LiveRun, readRunIn } from '../run/live';
 import { batchJson, batchRead, missing, withBatchJournal, type BatchJournal } from './batchJournal';
 import { BatchStoppedError } from './batchSupervisor';
 import { emptyTallyWithHeld, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
@@ -91,7 +91,9 @@ export async function withContinuedBatch<T, R>(
         + 'the new settings (photos they change are made again), --fresh to make every photo again, or another --out.');
     }
     await batchJson(root, SETTINGS_FILE, { schema: SETTINGS_SCHEMA, settings });
-    const live = new LiveRun(log, options.fresh);
+    const live = new LiveRun(log);
+    // Here --fresh leaves the rows of earlier photos in the journal until each is made again.
+    if (options.fresh) await live.goesOn(holdsPhotos ? GO_ON.startOver : GO_ON.withoutFresh);
     live.finishedEarlier(finishedEarlier);
     if (holdsPhotos && !options.fresh) log('Continuing the run in --out: finished photos are kept. Use --fresh to make every photo again.');
     const run = new BatchRun(options.fresh ?? false, photo => live.answered(photo));
@@ -99,8 +101,8 @@ export async function withContinuedBatch<T, R>(
     // worse. The photo workers have groups of their own: what they finish after a stop is as good as before it.
     const modelHere = !['none', undefined].includes(settings['--sam'] as string | undefined);
     journal.stopping = {
-      beforePhoto: () => live.throwIfStopped(),
-      afterPhoto: failed => { if (failed || modelHere) live.throwIfStopped(); },
+      beforePhoto: () => live.signal.throwIfAborted(),
+      afterPhoto: failed => { if (failed || modelHere) live.signal.throwIfAborted(); },
     };
     const report = async (finished: boolean) => {
       const record = await readRunIn(root).catch(() => null);

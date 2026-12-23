@@ -34,43 +34,58 @@ beforeEach(async () => {
 });
 afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); });
 
-const run = async (to = 'out', parameters = {}) => continueMethodRun(
-  { method: await localMethodFixture(), input: join(root, 'in'), out: join(root, to), brandMarks: 'off', jobs: 1, parameters }, { log: line => said.push(line) });
+const run = async (to = 'out', parameters = {}, fresh = false) => continueMethodRun(
+  { method: await localMethodFixture(), input: join(root, 'in'), out: join(root, to), brandMarks: 'off', jobs: 1, parameters }, { log: line => said.push(line), fresh });
 const rows = async () => (await readFile(join(out, 'rows.ndjson'), 'utf8')).trim().split('\n').map(line => (JSON.parse(line) as { source: string }).source);
 /** What `run:read` says when no process works in the folder. */
 const status = async () => runStatus(await readRunIn(out), [], await readNow(out));
 
-// A terminal's Ctrl+C reaches the workers too: one ends, another still answers, without what its models would have found.
-it.each(['ends', 'answers'])('keeps nothing of the photo a worker had at Ctrl+C when the worker %s, and makes only the rest on the next run', async worker => {
+it.each(['ends', 'answers'])('finishes the photo in hand at Ctrl+C when its worker %s, and makes only the rest on the next run', async worker => {
   making = photo => {
     if (photo !== 2) return;
     process.emit('SIGINT', 'SIGINT');
     if (worker === 'ends') throw new Error('method-worker-exited');
   };
   const before = process.listenerCount('SIGINT');
-  await expect(run()).rejects.toThrow('Stopped by you');
-  expect([made, await rows(), process.listenerCount('SIGINT')]).toEqual([2, ['1.png'], before]);
-  // The photo is not tried again, and nobody is told so.
-  expect(said.filter(line => line.startsWith('2.png'))).toEqual([]);
-  expect(await status()).toMatchObject({ state: 'stopped-by-you', done: 1, left: 2, total: 3 });
+  await expect(run()).rejects.toThrow('Stopped by you. Finished photos are saved. Run the same command again');
+  expect([await rows(), process.listenerCount('SIGINT')]).toEqual([['1.png', '2.png'], before]);
+  expect(await status()).toMatchObject({ state: 'stopped-by-you', done: 2, left: 1, total: 3 });
 
   making = () => {}; made = 0;
   const { receipt } = await run();
-  expect([made, await rows(), await readdir(join(out, 'run-v1'))]).toEqual([2, ['1.png', '2.png', '3.png'], expect.not.arrayContaining(['now.json'])]);
+  expect([made, await rows(), await readdir(join(out, 'run-v1'))]).toEqual([1, ['1.png', '2.png', '3.png'], expect.not.arrayContaining(['now.json'])]);
   expect(receipt.rows).toEqual((await run('clean')).receipt.rows);
+}, 60_000);
+
+it('says to leave out --fresh only once the run has started over, and what it says makes every photo again exactly once', async () => {
+  await run();
+  const stopped = async () => { const { goOn, problem } = await status(); return [goOn, problem]; };
+  // Before the first photo the journal is still the earlier run's: without --fresh its photos would all be kept.
+  searching = async () => { process.emit('SIGINT', 'SIGINT'); };
+  await expect(run('out', {}, true)).rejects.toThrow('Run the same command again to go on.');
+  expect(await rows()).toHaveLength(3);
+  expect(await stopped()).toEqual(['Run the same command again to go on.', expect.stringContaining('Run the same command again to go on.')]);
+
+  searching = async () => {}; made = 0;
+  making = photo => { if (photo === 1) process.emit('SIGINT', 'SIGINT'); };
+  await expect(run('out', {}, true)).rejects.toThrow('Run it again without --fresh to go on.');
+  expect(await stopped()).toEqual(['Run it again without --fresh to go on.', expect.stringContaining('without --fresh')]);
+  making = () => {};
+  await run();
+  expect([made, await rows()]).toEqual([3, ['1.png', '2.png', '3.png']]);
 }, 60_000);
 
 it('answers for itself, not for the run before, from the moment it has the folder until its first photo', async () => {
   making = photo => { if (photo === 2) process.emit('SIGINT', 'SIGINT'); };
   await expect(run()).rejects.toThrow('Stopped by you');
-  const counts = { done: 0, doneEarlier: 1, left: 2, total: 3 };
+  const counts = { done: 0, doneEarlier: 2, left: 1, total: 3 };
   // Killed now, a run leaves exactly these files.
   let killed: unknown;
   searching = async () => { killed ??= await status(); process.emit('SIGINT', 'SIGINT'); };
   await expect(run()).rejects.toThrow('Stopped by you');
   expect(killed).toMatchObject({ state: 'died', ...counts });
   expect(await status()).toMatchObject({ state: 'stopped-by-you', ...counts });
-  expect(said.at(-1)).toMatch(/not checked in this one: 1\n {2}Left for the next run: 2$/u);
+  expect(said.at(-1)).toMatch(/not checked in this one: 2\n {2}Left for the next run: 1$/u);
 
   // A run that is refused changes nothing, so what the last one did still stands.
   const last = await status();

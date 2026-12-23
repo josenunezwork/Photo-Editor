@@ -16,10 +16,11 @@ const START_MS = 30_000;
 const USAGE = `Usage: npm run run:read -- <out> [--json] [--wait [--timeout SECONDS]]
 <out> is the output folder of a batch command. Says whether its last run is running, finished, was stopped by you, died or did
 not finish, from <out>/${RUN_FOLDER}/ (docs/run-contract.md), and lists each photo that needs you: failed first, then held, then look.
---json     One object instead: state (running, finished, stopped-by-you, died, did-not-finish), process, problem, total, how many
-           photos this run has done, how many an earlier run finished and this one has not checked yet (doneEarlier) and how
-           many are left, and the record itself as run and photos. A count is null when it is not known. run is null when there
-           is no record: the first run is still getting ready, or its command keeps none (catalogue:release, catalogue:prepare).
+--json     One object instead: state (running, finished, stopped-by-you, died, did-not-finish), process, problem, goOn (what to run
+           to get the rest), total, how many photos this run has done, how many an earlier run finished and this one has not
+           checked yet (doneEarlier) and how many are left, and the record itself as run and photos. A count is null when it is
+           not known. run is null when there is no record: the first run is still getting ready, or its command keeps none
+           (catalogue:release, catalogue:prepare).
 --wait     Answer only when no run is working in the folder any more. Start the batch command first: a folder that holds no run
            yet is given ${START_MS / 1000} seconds, but one that holds an earlier run answers for that one until the new run has begun.
 --timeout  Answer after so many seconds at the latest.
@@ -60,7 +61,7 @@ export function runText(read: ReadRun | null, status: RunStatus = runStatus(read
     photos.length ? `${photos.length} of ${run.inputs.photos} photos have an answer: ${(['pass', 'look', 'held', 'failed'] as const)
       .map(verdict => `${photos.filter(photo => photo.verdict === verdict).length} ${verdict}`).join(', ')}` : 'No answers yet. Some commands judge all photos together at the end.',
     ...(photos.length && status.state !== 'finished' ? ['An answer below may be from an earlier run.'] : []),
-    ...(['finished', 'running'].includes(status.state) ? [] : ['Run the same command again to finish.']),
+    ...(['finished', 'running'].includes(status.state) ? [] : [status.goOn ?? 'Run the same command again to finish.']),
     ...(run.cost ? [`Paid: ${usd(run.cost.usdMicros)}${run.cost.unsureUsdMicros ? `, and up to ${usd(run.cost.unsureUsdMicros)} more that is not certain` : ''}`] : []),
   ];
   for (const [verdict, title] of [['failed', 'Failed: not judged'], ['held', 'Held: do not use'], ['look', 'Look at these first']] as const) {

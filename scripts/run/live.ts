@@ -22,11 +22,17 @@ const EXIT_CODES = { SIGINT: 130, SIGTERM: 143 } as const;
 type StopSignal = keyof typeof EXIT_CODES;
 const STOP_SIGNALS = Object.keys(EXIT_CODES) as StopSignal[];
 
+/** `--fresh` makes every photo again each time it is given, those that this run has made too. */
+export const GO_ON = {
+  same: 'Run the same command again to go on.',
+  withoutFresh: 'Run it again without --fresh to go on.',
+  /** For a `--fresh` run whose folder still holds earlier photos: without the option those would be kept as they are. */
+  startOver: 'Run the same command again to make every photo again.',
+} as const;
+
 /** A `BatchStoppedError`, so that nothing turns it into one more failed photo. */
 class StoppedByPersonError extends BatchStoppedError {
-  constructor(fresh: boolean) {
-    super(`Stopped by you. Finished photos are saved. Run ${fresh ? 'it again without --fresh' : 'the same command again'} to go on.`);
-  }
+  constructor(goOn: string) { super(`Stopped by you. Finished photos are saved. ${goOn}`); }
   override toString(): string { return this.message; }
 }
 
@@ -46,6 +52,8 @@ interface RunNow extends RunProgress {
   readonly process: number;
   readonly startedAt: string;
   readonly stopAsked: boolean;
+  /** One of `GO_ON`. */
+  readonly goOn: string | null;
   /** Why it did not get to its end. Null while it works, and for good when it was killed. */
   readonly problem: string | null;
 }
@@ -62,13 +70,15 @@ export class LiveRun {
   private earlier: ReadonlySet<string> = new Set();
   private readonly listeners = new Map(STOP_SIGNALS.map(signal => [signal, process.rawListeners(signal) as NodeJS.SignalsListener[]]));
   private askedAt: number | undefined;
+  private readonly stopping = new AbortController();
+  private goOn: string = GO_ON.same;
   private file: { readonly path: string; readonly folder: RunFolder; readonly before: string | null } | undefined;
   private timer: NodeJS.Timeout | undefined;
   private tail: Promise<unknown> = Promise.resolve();
   private ended = false;
   private problem: string | null = null;
 
-  constructor(private readonly log: (line: string) => void, private readonly fresh = false) {
+  constructor(private readonly log: (line: string) => void) {
     for (const signal of STOP_SIGNALS) {
       // vite-node's own server ends the process on SIGTERM.
       process.removeAllListeners(signal);
@@ -77,7 +87,14 @@ export class LiveRun {
     process.on('exit', this.onExit);
   }
 
-  get stopAsked(): boolean { return this.askedAt !== undefined; }
+  /** Aborted by the first Ctrl+C or SIGTERM: start no new photo, and finish those in hand. */
+  get signal(): AbortSignal { return this.stopping.signal; }
+
+  /** What a person is told to run after a stop. It can change while the run works, so say it as soon as it does. */
+  async goesOn(goOn: string): Promise<void> {
+    this.goOn = goOn;
+    await this.save();
+  }
 
   /**
    * Call it as soon as the folder is this run's: until then `run:read` answers for the run before. It makes `run-v1/`, so a folder
@@ -114,10 +131,8 @@ export class LiveRun {
     return { done, doneEarlier, left: open.length - doneEarlier, total: this.photos.length };
   }
 
-  throwIfStopped(): void { if (this.stopAsked) throw new StoppedByPersonError(this.fresh); }
-
   /** What the run ends with: after a stop the first thing to break is only its consequence. */
-  reason(error: unknown): unknown { return this.stopAsked && !(error instanceof BatchStoppedError) ? new StoppedByPersonError(this.fresh) : error; }
+  reason(error: unknown): unknown { return this.signal.aborted && !(error instanceof BatchStoppedError) ? this.signal.reason : error; }
 
   /** Without a `problem` the run is finished. Only the first call counts. */
   async end(problem?: unknown): Promise<void> {
@@ -134,7 +149,7 @@ export class LiveRun {
     if (!this.file) return;
     const { path, folder, before } = this.file;
     // A run that is refused, or breaks before it knows its photos, has made nothing: the one before it is still the folder's last run.
-    const madeNothing = problem !== undefined && !this.photos && !this.stopAsked;
+    const madeNothing = problem !== undefined && !this.photos && !this.signal.aborted;
     if (madeNothing && before !== null) await folder.replace(NOW_FILE, before).catch(() => undefined);
     else if (madeNothing || problem === undefined) await unlink(path).catch(() => undefined);
     else {
@@ -144,7 +159,8 @@ export class LiveRun {
   }
 
   private text(): string {
-    return JSON.stringify({ process: process.pid, startedAt: this.startedAt, ...this.progress, stopAsked: this.stopAsked, problem: this.problem } satisfies RunNow) + '\n';
+    return JSON.stringify({ process: process.pid, startedAt: this.startedAt, ...this.progress,
+      stopAsked: this.signal.aborted, goOn: this.goOn, problem: this.problem } satisfies RunNow) + '\n';
   }
 
   private save(): Promise<unknown> {
@@ -156,7 +172,8 @@ export class LiveRun {
     if (this.askedAt === undefined) {
       this.askedAt = now;
       endBySignal(signal);
-      this.log('Stopping: no new photo is started. Press Ctrl+C again to stop at once.');
+      this.log('Stopping: no new photo is started. Those in hand can take a minute. Press Ctrl+C again to end at once.');
+      this.stopping.abort(new StoppedByPersonError(this.goOn));
       void this.save();
     } else if (now - this.askedAt > SAME_PRESS_MS) process.exit(EXIT_CODES[signal as StopSignal]);
   };
@@ -184,9 +201,9 @@ export async function readNow(out: string): Promise<RunNow | null> {
   try {
     const now: unknown = JSON.parse(bytes?.toString('utf8') ?? 'null');
     if (!isRecord(now) || typeof now.process !== 'number' || typeof now.startedAt !== 'string') return null;
-    const count = (value: unknown) => typeof value === 'number' ? value : null;
+    const count = (value: unknown) => typeof value === 'number' ? value : null, words = (value: unknown) => typeof value === 'string' ? value : null;
     return { process: now.process, startedAt: now.startedAt, done: count(now.done), doneEarlier: count(now.doneEarlier), left: count(now.left),
-      total: count(now.total), stopAsked: now.stopAsked === true, problem: typeof now.problem === 'string' ? now.problem : null };
+      total: count(now.total), stopAsked: now.stopAsked === true, goOn: words(now.goOn), problem: words(now.problem) };
   } catch { return null; }
 }
 
@@ -196,6 +213,8 @@ export interface RunStatus extends RunProgress {
   readonly process: number | null;
   /** Why it did not finish. */
   readonly problem: string | null;
+  /** What to run to get the rest. Null while it works, when it finished, and when it is not known. */
+  readonly goOn: string | null;
   /** It was asked to stop, and is still working on that. */
   readonly stopping?: true;
 }
@@ -207,12 +226,12 @@ export function runStatus(read: ReadRun | null, holders: readonly number[] = [],
   if (holders.length) {
     // What is in the folder may be an earlier run's: `catalogue:release` and others take a folder and do not say how far they are.
     const mine = now && holders.includes(now.process) ? now : null;
-    return { state: 'running', process: mine?.process ?? holders[0]!, ...progressOf(mine ?? NOT_KNOWN), problem: null, ...(mine?.stopAsked ? { stopping: true } : {}) };
+    return { state: 'running', process: mine?.process ?? holders[0]!, ...progressOf(mine ?? NOT_KNOWN), problem: null, goOn: null, ...(mine?.stopAsked ? { stopping: true } : {}) };
   }
   const total = read?.run.inputs.photos ?? null;
   const ended = read !== null && read.run.finishedAt !== null && (!now || read.run.finishedAt >= now.startedAt);
-  if (ended && read.finished) return { state: 'finished', process: null, done: total, doneEarlier: 0, left: 0, total, problem: null };
+  if (ended && read.finished) return { state: 'finished', process: null, done: total, doneEarlier: 0, left: 0, total, problem: null, goOn: null };
   const problem = now?.problem ?? (ended ? read.run.problem ?? null : null);
   return { state: now?.stopAsked ? 'stopped-by-you' : ended || problem !== null ? 'did-not-finish' : 'died',
-    process: null, ...(now ? progressOf(now) : { ...NOT_KNOWN, total }), problem };
+    process: null, ...(now ? progressOf(now) : { ...NOT_KNOWN, total }), problem, goOn: now?.goOn ?? null };
 }

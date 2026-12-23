@@ -3,11 +3,11 @@ import { lstat, mkdir, readdir, realpath, rmdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { methodAnswer } from '../run/answers';
-import { LiveRun } from '../run/live';
+import { GO_ON, LiveRun } from '../run/live';
 import { openRunRecord, photoDigests, type OpenRunRecord } from '../run/record';
 import { REPLACED, replaceOutput, setAside as setAsideFor, type MadeFor } from '../run/replaced';
 import { batchLock, batchRead, batchWrite, clearPendingBatchWrites, missing } from './batchJournal';
-import { BatchStoppedError, WorkerLosses } from './batchSupervisor';
+import { BatchStoppedError } from './batchSupervisor';
 import { emptyTallyWithHeld, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import { readRegularMethodFile } from './methodFileIO';
 import {
@@ -239,46 +239,39 @@ const recordedPhoto = (row: MethodRunRow) => ({
 });
 
 /**
- * After a stop no photo starts, and one a worker still had is left for the next run, whatever became of it: a terminal's Ctrl+C
- * reaches the workers and their models too, so a worker may end, or answer without what its models would have found.
- */
-class StoppableLosses extends WorkerLosses {
-  constructor(private readonly live: LiveRun, log: (line: string) => void, retries: number) { super(log, retries); }
-  override check(): void { this.live.throwIfStopped(); super.check(); }
-  override answered(): void { this.live.throwIfStopped(); super.answered(); }
-  override retrying(photo: string, reason: string, retry: number): void { this.live.throwIfStopped(); super.retrying(photo, reason, retry); }
-  override setAside(photo: string, reason: string): void { this.live.throwIfStopped(); super.setAside(photo, reason); }
-}
-
-/**
  * `method run` over an output folder that may already hold a run: a photo is kept only while its original, the settings
  * and its output files are the ones on record. Everything else about the run is `runMethodFiles`.
  */
-export async function continueMethodRun(options: Omit<MethodRunOptions, 'resume' | 'continuation' | 'workerRecovery'>, how: MethodContinueOptions = {}) {
+export async function continueMethodRun(options: Omit<MethodRunOptions, 'resume' | 'continuation' | 'workerRecovery' | 'signal'>, how: MethodContinueOptions = {}) {
   const log = how.log ?? ((line: string) => console.error(line));
   const { input, destination: root, existing } = await resolveMethodPaths(options);
   if (existing) await holdsRun(root, input);
   // The first folder this call makes, so that a refused run leaves none behind.
   const made = existing ? undefined : await mkdir(root, { recursive: true });
   let release: (() => Promise<void>) | undefined;
-  const live = new LiveRun(log, how.fresh);
+  const live = new LiveRun(log);
   try {
     release = await batchLock(root);
     // Now, because the search for shared marks reads every photo before the record can be opened. A new folder waits for its first file.
     if (await holdsRun(root, input)) await live.open(root);
     await clearPendingBatchWrites(root);
     const tally: BatchTally = emptyTallyWithHeld();
-    const workers = new MethodWorkerRecovery(log);
-    const recovery: MethodWorkerRecovery = { ...workers, losses: new StoppableLosses(live, log, workers.losses.retries) };
+    const recovery = new MethodWorkerRecovery(log);
     let names: readonly string[] = [];
     let opening = undefined as Promise<OpenRunRecord> | undefined;
     const opened = () => opening ??= live.open(root).then(() => openMethodRecord(root, input, names));
     const moved = new Set<string>();
     try {
       const receipt = await runMethodFiles({
-        ...options, workerRecovery: recovery, continuation: await openContinuation(root, how, log, {
+        ...options, signal: live.signal, workerRecovery: recovery, continuation: await openContinuation(root, how, log, {
           photos: async (found, finished) => { names = found; live.finishedEarlier(finished); await live.expects(found); },
-          bound: async finished => { live.finishedEarlier(finished); await opened(); }, setAside: photo => { moved.add(photo); },
+          bound: async finished => {
+            live.finishedEarlier(finished);
+            // The journal has started over: from now on --fresh would make this run's own photos again.
+            if (how.fresh) await live.goesOn(GO_ON.withoutFresh);
+            await opened();
+          },
+          setAside: photo => { moved.add(photo); },
         }),
         onProgress: async progress => {
           const { row } = progress;
