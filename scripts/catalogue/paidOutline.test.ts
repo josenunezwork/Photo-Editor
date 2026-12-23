@@ -115,8 +115,9 @@ describe('paid outline: the flag', () => {
       { prepare: async () => [prepared('a.png'), prepared('b.png')], method, outline });
     expect(outline).toHaveBeenCalledWith(expect.objectContaining({ capMicros: 1_000_000 }));
     expect(method).toHaveBeenLastCalledWith(expect.objectContaining({ sources: ['a.png'], out: join(out, 'outline', 'method'), mattes: join(out, 'outline', 'mattes') }));
-    expect(report).toMatchObject({ localOnly: false, providerRequests: 2, providerSpend: 0.09, released: 1, held: 1, paidOutline: summary });
-    expect(report.rows[0]).toMatchObject({ status: 'released', route: 'method', paidOutline: true, outputs: [{ path: 'outline/method/a.jpg' }] });
+    expect(report).toMatchObject({ localOnly: false, providerRequests: 2, providerSpend: 0.09, released: 0, held: 2, exitCode: 2, paidOutline: summary });
+    expect(report.rows[0]).toMatchObject({ status: 'held', route: null, paidOutline: true, outputs: [], draft: { stage: 'outline', outputs: [{ path: 'outline/method/a.jpg' }] } });
+    expect(report.rows[0]!.reasons.length).toBeGreaterThan(0);
     expect(report.rows[1]?.reasons).toContain('paid-outline-refused: split-subject');
   });
 
