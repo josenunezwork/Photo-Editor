@@ -4,11 +4,11 @@ import { join, resolve } from 'node:path';
 import { batchRead, missing, refuseHeldOutPath } from '../batchJournal';
 import { canonical, hash } from '../identity';
 import { inside, json, outputPath } from '../storage';
-import { looksAt, readRounds, standingAnswers, type Standing } from './accepted';
+import { agentIsDone, looksAt, MOST_LOOKS, readRounds, standingAnswers, type Standing } from './accepted';
 import { FAULTS, seeded, shuffled, withFault, type Fault } from './faults';
 import { packJpeg, pictureReader, type Raster } from './picture';
 import type { ReviewCandidate, ReviewPhoto, ReviewRun } from './runs';
-import { AGENTS_MAY_ACCEPT, NOTICE } from './trust';
+import { AGENTS_MAY_ACCEPT, NOTICE, PERSON_ONLY } from './trust';
 import { readTruths, saveTruth, type PackTruth, type TruthItem } from './truth';
 
 /** Checks per pack: "more than one faulty" says little about a handful of pictures and is far too strict on hundreds, so a large batch gets further packs. */
@@ -16,8 +16,6 @@ export const PACK_PHOTOS = 60;
 const CHECKS = 8;
 export const FEWEST_CHECKS = 6;
 const CLEAN = 2;
-/** One look by an agent and one by a person. */
-const MOST_LOOKS = 2;
 /** The one date of every file and folder in a pack, so that none tells when it was made. */
 const FILE_DATE = new Date(Date.UTC(2020, 0, 1));
 
@@ -41,7 +39,9 @@ export interface ReviewPackResult {
   /** False when too few Ready pictures were left for the hidden checks: then an agent can only suggest. */
   readonly checked: boolean;
   /** Stuck photos that are not in the pack, by why. */
-  readonly leftOut: { readonly personOrRoom: number; readonly noPicture: number; readonly unreadable: number; readonly lookedAtTwice: number; readonly nextPack: number };
+  readonly leftOut: { readonly personOrRoom: number; readonly noPicture: number; readonly unreadable: number; readonly lookedAtTwice: number; readonly seenByAgent: number; readonly nextPack: number };
+  /** An agent's answers to this pack could not count: it has seen every photo, or failed the checks of this run. */
+  readonly personOnly: boolean;
 }
 
 /** Refuses a place where the pack could overwrite or end up among the photos. Run it before the batch. */
@@ -58,21 +58,23 @@ export async function packFolder(dir: string, apart: readonly string[]): Promise
 
 interface Planned { readonly photo: ReviewPhoto; readonly candidates: readonly ReviewCandidate[] }
 
-/** Suggested ones first, then the ones held only because the tool was not sure, then the rest; seen ones without a pick last. */
-function choose(run: ReviewRun, rounds: Awaited<ReturnType<typeof readRounds>>, standing: ReadonlyMap<string, Standing>) {
-  const left = { personOrRoom: 0, noPicture: 0, unreadable: 0, lookedAtTwice: 0, nextPack: 0 };
-  const chosen: (Planned & { readonly rank: number })[] = [];
+/** Suggested ones first, then the ones held only because the tool was not sure, then the rest; seen ones without a pick last. An agent gets only what it can still answer. */
+function choose(run: ReviewRun, rounds: Awaited<ReturnType<typeof readRounds>>, standing: ReadonlyMap<string, Standing>, forAgent: boolean) {
+  const failed = rounds.some(round => round.effect === 'check-failed');
+  const left = { personOrRoom: 0, noPicture: 0, unreadable: 0, lookedAtTwice: 0, seenByAgent: 0, nextPack: 0 };
+  const chosen: (Planned & { readonly rank: number; readonly agentDone: boolean })[] = [];
   for (const photo of run.photos) {
     const answer = standing.get(photo.source);
     if (photo.state !== 'stuck' || photo.answeredOnPage || answer?.state === 'accepted') continue;
-    const { looks } = looksAt(photo, rounds);
+    const { looks } = looksAt(photo, rounds), agentDone = failed || agentIsDone(photo, photo.candidates.map(({ picture }) => picture.sha256), rounds);
     if (photo.personOrRoom) left.personOrRoom++;
     else if (!photo.candidates.length || !photo.sourceSha256) left.noPicture++;
     else if (looks >= MOST_LOOKS) left.lookedAtTwice++;
+    else if (forAgent && agentDone) left.seenByAgent++;
     else {
       const first = answer && canonical(answer.files);
       const candidates = first ? [...photo.candidates].sort((a, b) => Number(canonical(b.files) === first) - Number(canonical(a.files) === first)) : photo.candidates;
-      chosen.push({ photo, candidates, rank: answer ? 0 : looks ? 3 : photo.onlyUnsure ? 1 : 2 });
+      chosen.push({ photo, candidates, agentDone, rank: answer ? 0 : looks ? 3 : photo.onlyUnsure ? 1 : 2 });
     }
   }
   chosen.sort((a, b) => a.rank - b.rank || (a.photo.source < b.photo.source ? -1 : 1));
@@ -90,19 +92,23 @@ function packed({ source, sourceSha256, photo, check, candidates }: Drawn): Pack
     candidates: candidates.map(({ from, fault }, index) => ({ shown: hash(rest[index]!), files: from.files, picture: from.picture.sha256, ...(fault ? { fault } : {}) })) };
 }
 
-/** Writes one pack for a finished run, under its lock. The same run gives the same pack until somebody answers it. */
-export async function writeReviewPack(run: ReviewRun, dir: string, showsPerson: (photo: ReviewPhoto) => Promise<boolean>, log: (line: string) => void): Promise<ReviewPackResult> {
+/**
+ * Writes one pack for a finished run, under its lock. The same run gives the same pack until somebody answers it.
+ * `forAgent`: an agent asked for it, so photos it can no longer answer are not sent to its provider again.
+ */
+export async function writeReviewPack(run: ReviewRun, dir: string, showsPerson: (photo: ReviewPhoto) => Promise<boolean>, log: (line: string) => void, forAgent = false): Promise<ReviewPackResult> {
   const rounds = await readRounds(run.root), truths = await readTruths(run.root);
   const last = truths.at(-1), open = last && !rounds.some(round => round.pack === last.pack) ? last : null;
-  const { chosen, left } = choose(run, rounds, await standingAnswers(run, rounds));
+  const { chosen, left } = choose(run, rounds, await standingAnswers(run, rounds), forAgent);
   if (chosen.length) log(`Review pack: looking for people in ${chosen.length > PACK_PHOTOS ? 'at least ' : ''}${Math.min(chosen.length, PACK_PHOTOS)} stuck photo(s) first, on this device.`);
-  const now: Planned[] = [];
+  const now: (typeof chosen)[number][] = [];
   for (const planned of chosen) {
     if (now.length === PACK_PHOTOS) left.nextPack++;
     else if (await showsPerson(planned.photo)) left.personOrRoom++;
     else now.push(planned);
   }
-  const nothing = { notice: NOTICE, dir: null, items: 0, pictures: 0, bytes: 0, checked: false, leftOut: left };
+  const personOnly = now.every(({ agentDone }) => agentDone);
+  const nothing = { notice: NOTICE, dir: null, items: 0, pictures: 0, bytes: 0, checked: false, leftOut: left, personOnly };
   if (!now.length) return nothing;
   const method = await readMethodText();
 
@@ -141,12 +147,13 @@ export async function writeReviewPack(run: ReviewRun, dir: string, showsPerson: 
 
   // Nothing is written before everything is drawn: the checks are drawn first, so the time between two folders would name them.
   const items = contents.map(({ pictures: _, ...item }, index): TruthItem => ({ item: String(index + 1).padStart(3, '0'), ...item }));
-  const pack = hash(canonical(items.map(({ item, photo, candidates }) => [item, photo, candidates.map(({ shown }) => shown)]))).slice(0, 32);
-  const again = open?.pack === pack ? open : null;
+  // With its number: two packs with the same pictures and no checks would otherwise share one name, and one folder's answers.
+  const idOf = (number: number) => hash(canonical([number, items.map(({ item, photo, candidates }) => [item, photo, candidates.map(({ shown }) => shown)])])).slice(0, 32);
+  const again = open && idOf(open.number) === open.pack ? open : null, number = again?.number ?? (last?.number ?? 0) + 1, pack = idOf(number);
   const files: (readonly [string, string | Uint8Array])[] = [
     ...contents.flatMap(({ pictures }, index) => pictures.map((bytes, at) => [`${items[index]!.item}/${at || 'photo'}.jpg`, bytes] as const)),
     ['method.txt', method],
-    ['0-READ-FIRST.txt', howTo(pack, run.kind)],
+    ['0-READ-FIRST.txt', howTo(pack, run.kind, personOnly)],
     // Last: a pack that was stopped half way has no list, so nobody can answer it.
     ['list.json', json({ notice: NOTICE, schema: 'review-pack-v1', pack, method: 'method.txt',
       answers: { candidate: 'the number of the candidate to publish, such as "1"', keep: 'publish none; the photo is better left as it is', none: 'publish none', unsure: 'cannot tell' },
@@ -154,13 +161,13 @@ export async function writeReviewPack(run: ReviewRun, dir: string, showsPerson: 
   ];
   const bytes = files.reduce((sum, [, content]) => sum + Buffer.byteLength(content), 0);
   log(`Review pack: writing ${(bytes / 1e6).toFixed(1)} MB to ${dir}`);
-  await saveTruth(run.root, { number: again?.number ?? (last?.number ?? 0) + 1, pack, seed, dir, items });
+  await saveTruth(run.root, { number, pack, seed, dirs: [...new Set([...again?.dirs ?? [], dir])], items });
   await mkdir(dir, { recursive: true });
   for (const { item } of items) await mkdir(join(dir, item));
   for (const [path, content] of files) await writeFile(join(dir, path), content, { flag: 'wx' });
   // Folders after what is in them, and the pack itself last: writing into a folder changes its date.
   for (const path of [...files.map(([name]) => name), ...items.map(({ item }) => item), '.']) await utimes(join(dir, path), FILE_DATE, FILE_DATE);
-  return { notice: NOTICE, dir, pack, items: items.length, pictures: files.length - 3, bytes, checked, leftOut: left };
+  return { notice: NOTICE, dir, pack, items: items.length, pictures: files.length - 3, bytes, checked, leftOut: left, personOnly };
 }
 
 /** The hidden checks: Ready pictures of this run, a few untouched and the others with a fault. None when there are too few to say anything. */
@@ -202,9 +209,9 @@ async function drawChecks(run: ReviewRun, now: readonly Planned[], used: Readonl
   return clean.length === CLEAN && clean.length + faulty.length >= FEWEST_CHECKS ? shuffled([...clean, ...faulty], random) : [];
 }
 
-const howTo = (pack: string, kind: ReviewRun['kind']) => {
+const howTo = (pack: string, kind: ReviewRun['kind'], personOnly: boolean) => {
   const command = `npm run ${kind === 'release' ? 'catalogue:release --' : 'method -- run'} --out "RUN" --answers "FILE"`;
-  return `${NOTICE}
+  return `${NOTICE}${personOnly ? '\n' + PERSON_ONLY : ''}
 
 What this is: photos the batch could not finish by itself, each with one or more pictures to choose from.
 Every folder has photo.jpg, the original, and 1.jpg, 2.jpg and so on, the candidates. list.json lists them.

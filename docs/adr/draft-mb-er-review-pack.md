@@ -33,6 +33,8 @@ model's yes is not proof.
   rest untouched. A reviewer that accepts two faulty ones, or refuses more than half of the untouched ones, has no picks in
   that run, and no agent gets a second try there. With fewer than six checks, or when a check's picture was changed or
   removed, an agent can only suggest.
+- An agent looks at a photo once. A pack that an agent asks for holds only photos it can still answer, and a pack with none
+  left says that it is for a person. Such answers are refused, so they cannot undo earlier ones.
 - One name stands for one kind of reviewer in a run: a name an agent has used is refused for a person, and the reverse.
 - `AGENTS_MAY_ACCEPT` in `scripts/catalogue/reviewPack/trust.ts` is the one switch. While it is off, an agent's picks are
   suggestions: shown first on the review page, in no package. What was recorded as a suggestion stays one.
@@ -58,6 +60,9 @@ model's yes is not proof.
 - Checks with several candidates are one picture with different faults, while a stuck photo's candidates have different
   outlines, so comparing them could tell the checks. Today's releases have one candidate for each photo; `method run` can
   have two.
+- Two untouched checks are few, and a Ready picture is not always fit to publish: in one real pack a careful reviewer refused
+  one of the two. More or better chosen ones are needed.
+- In a recursive release the folders can have different frame sizes, so the size of a picture is a faint hint of a check.
 - The first 30 pictures an agent accepts are listed apart for the owner to look at. That list is not built.
 
 ## Consequences

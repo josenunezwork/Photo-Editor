@@ -1,7 +1,7 @@
 /** `--review-pack`, `--answers` and their flags, the same for `catalogue:release` and `method run`. Imports only what `--help` can wait for. */
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { agentShell, NOTICE } from './trust';
+import { agentShell, NOTICE, PERSON_ONLY } from './trust';
 import type { ReviewPackResult } from './write';
 
 export const REVIEW_PACK_USAGE = `--review-pack DIR  When the run is finished, also write a folder to review its stuck photos from: each photo beside its
@@ -14,6 +14,10 @@ export const REVIEW_PACK_USAGE = `--review-pack DIR  When the run is finished, a
 
 const VALUES = ['--review-pack', '--answers', '--reviewer', '--owner-said'];
 const RESERVED = ['ready', 'you', 'person', 'owner', 'engine', 'gimpshop', 'item'];
+
+/** "Ready to sell", or "Ready" with a letter of another alphabet that looks the same. */
+const looksReady = (name: string) => name.normalize('NFKD').toLowerCase().split(/[^\p{L}\p{M}]+/u)
+  .some(word => word === 'ready' || /\p{Script=Latin}/u.test(word) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(word));
 
 interface ReviewFlags { readonly pack?: string; readonly answers?: string; readonly reviewer?: string; readonly ownerSaid?: string; readonly person: boolean }
 
@@ -75,7 +79,7 @@ export function reviewStep(args: readonly string[], has = true) {
       const [{ writeReviewPack }, { lockedRun }, { personFinder }] = await Promise.all([import('./write'), import('./runs'), import('./people')]), dir = folder;
       reviewPack = await lockedRun(resolve(out), async run => {
         const people = personFinder(run, valueOf(rest, '--method'));
-        try { return await writeReviewPack(run, dir, people, line => console.error(line)); } finally { await people.close(); }
+        try { return await writeReviewPack(run, dir, people, line => console.error(line), agentShell()); } finally { await people.close(); }
       });
       lines.push(...packText(reviewPack));
     }
@@ -121,12 +125,12 @@ export function reviewStep(args: readonly string[], has = true) {
   };
 }
 
-function packText({ dir, items, bytes, checked, leftOut }: ReviewPackResult): string[] {
-  const left = [[leftOut.personOrRoom, 'that show a person or a room'], [leftOut.noPicture, 'without a finished picture'], [leftOut.unreadable, 'that could not be read'], [leftOut.lookedAtTwice, 'looked at twice already'], [leftOut.nextPack, 'for the next pack, after this one is answered']] as const;
+function packText({ dir, items, bytes, checked, leftOut, personOnly }: ReviewPackResult): string[] {
+  const left = [[leftOut.personOrRoom, 'that show a person or a room'], [leftOut.noPicture, 'without a finished picture'], [leftOut.unreadable, 'that could not be read'], [leftOut.lookedAtTwice, 'looked at twice already'], [leftOut.seenByAgent, 'only for a person now, because an agent has had its look'], [leftOut.nextPack, 'for the next pack, after this one is answered']] as const;
   const missing = left.filter(([count]) => count).map(([count, why]) => `${count} ${why}`), rest = missing.length ? ` Not in it: ${missing.join(', ')}.` : '';
-  if (dir === null) return ['No review pack: there is no stuck photo to look at.' + rest];
+  if (dir === null) return [`No review pack: there is no stuck photo ${leftOut.seenByAgent ? 'left for an agent ' : ''}to look at.${rest}`];
   return [NOTICE, `Review pack: ${items} items, ${(bytes / 1e6).toFixed(1)} MB, in ${dir}.${rest} Delete the folder when you no longer need it.`,
-    ...(checked ? [] : ['There are too few Ready pictures left for hidden checks, so an agent\'s answers to this pack can only be suggestions.'])];
+    ...(personOnly ? [PERSON_ONLY] : checked ? [] : ['There are too few Ready pictures left for hidden checks, so an agent\'s answers to this pack can only be suggestions.'])];
 }
 
 async function answer(rest: readonly string[], { answers, reviewer, ownerSaid, person }: ReviewFlags): Promise<number> {
@@ -135,7 +139,7 @@ async function answer(rest: readonly string[], { answers, reviewer, ownerSaid, p
   if (own.length !== 2 || own[0] !== '--out' || !out) throw new Error('--answers reads a finished run and starts nothing: pass only --out, --answers, --reviewer and --owner-said or --person.');
   if (!/^\p{L}[\p{L}\p{M}\p{N} .-]{0,39}$/u.test(reviewer!)) throw new Error('--reviewer takes a name: a letter, then up to 39 letters, digits, spaces, dots or dashes.');
   const [{ recordAnswers, answersText }, { countsText, reviewerId }] = await Promise.all([import('./answers'), import('./accepted')]);
-  if (RESERVED.includes(reviewerId(reviewer!))) throw new Error(`--reviewer ${reviewer} says nothing about who looked. Use a name.`);
+  if (RESERVED.includes(reviewerId(reviewer!)) || looksReady(reviewer!)) throw new Error(`--reviewer ${reviewer} says nothing about who looked. Use a name.`);
   if (person) await confirmPerson(reviewer!);
   const recorded = await recordAnswers({ out: resolve(out), file: resolve(answers!), reviewer: { name: reviewer!, kind: person ? 'person' : 'agent' }, ...(ownerSaid !== undefined ? { ownerSaid } : {}) });
   const { round, replayed, counts, missing, unknown } = recorded;

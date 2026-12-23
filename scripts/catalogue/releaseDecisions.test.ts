@@ -433,7 +433,7 @@ describe('a release whose photos change', () => {
       await world.run();
       await writeReleaseReview(world.out);
       // What a review pack leaves there. These drawn photos cannot be packed: their stand-in stages write more than a picture.
-      await saveTruth(world.out, { number: 1, pack: '', seed: '', dir: '', items: [] });
+      await saveTruth(world.out, { number: 1, pack: '', seed: '', dirs: [], items: [] });
       await batchJson(world.out, ACCEPTED_BY, roundsRecord([]));
       await answerRelease(world.out, { reject: ['p1.png'], accept: [at + 'hold.png'] });
       await look(world.out, ['A']);

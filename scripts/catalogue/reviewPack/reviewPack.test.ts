@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { unzipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -18,16 +18,16 @@ import { ACCEPTED_BY, reviewerId, type ReviewerKind } from './accepted';
 import { answersText, recordAnswers } from './answers';
 import { confirmPerson, reviewStep, takeReviewFlags } from './command';
 import { FAULTS, seeded, withFault } from './faults';
-import type { Raster } from './picture';
+import { pictureReader, type Raster } from './picture';
 import { personFinder } from './people';
 import { namedAnswers, namedCounts, refreshNamed } from './report';
 import { lockedRun, type ReviewPhoto, type ReviewRun } from './runs';
 import { NOTICE } from './trust';
 import { readTruths, type PackTruth } from './truth';
-import { packFolder, writeReviewPack } from './write';
+import { PACK_PHOTOS, packFolder, writeReviewPack } from './write';
 
 const roots: string[] = [];
-afterEach(async () => { vi.restoreAllMocks(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
 /** A patterned bottle with a narrow neck, `shade` apart from every other one, on a plain backdrop. */
 function drawn(shade: number, backdrop: number, edge = 150): Raster {
@@ -62,9 +62,9 @@ async function release(ready = 9) {
   });
   await run();
   let packs = 0;
-  const pack = async () => {
+  const pack = async (forAgent = false) => {
     const dir = join(root, `pack-${packs++}`);
-    const result = await lockedRun(out, async review => writeReviewPack(review, await packFolder(dir, [input, out]), async () => false, () => undefined));
+    const result = await lockedRun(out, async review => writeReviewPack(review, await packFolder(dir, [input, out]), async () => false, () => undefined, forAgent));
     return { dir, result, truth: (await readTruths(out)).find(item => item.pack === result.pack)! };
   };
   return { root, input, out, run, pack, ...await answering(root, out),
@@ -75,11 +75,11 @@ async function release(ready = 9) {
 async function answering(root: string, out: string) {
   let files = 0;
   const right = (truth: PackTruth) => Object.fromEntries(truth.items.map(item => [item.item, item.check === 'faulty' ? 'none' : '1']));
-  const answer = async (truth: PackTruth, change: Record<string, unknown> = {}, how: { name?: string; kind?: ReviewerKind; may?: boolean } = {}) => {
+  const answer = async (truth: PackTruth, change: Record<string, unknown> = {}, how: { name?: string; kind?: ReviewerKind; may?: boolean; unasked?: boolean } = {}) => {
     const file = join(root, `answers-${files++}.json`);
     await writeFile(file, JSON.stringify({ schema: 'review-answers-v1', pack: truth.pack, answers: { ...right(truth), ...change } }));
     const kind = how.kind ?? 'agent';
-    const again = () => recordAnswers({ out, file, reviewer: { name: how.name ?? (kind === 'agent' ? 'claude' : 'Ana'), kind }, ...(kind === 'agent' ? { ownerSaid: 'yes, you may' } : {}), ...(how.may === undefined ? {} : { agentsMayAccept: how.may }) });
+    const again = () => recordAnswers({ out, file, reviewer: { name: how.name ?? (kind === 'agent' ? 'claude' : 'Ana'), kind }, ...(kind === 'agent' && !how.unasked ? { ownerSaid: 'yes, you may' } : {}), ...(how.may === undefined ? {} : { agentsMayAccept: how.may }) });
     return { file, again, recorded: await again() };
   };
   return { answer };
@@ -148,6 +148,19 @@ describe('the pack', () => {
     for (const place of [dir, join(input, 'pack'), join(out, 'pack')]) await expect(packFolder(place, [input, out])).rejects.toThrow('--review-pack needs');
   });
 
+  it('holds 60 photos at the most, and no picture over 1,200 px', async () => {
+    const { out, root } = await release(), dir = join(root, 'pack');
+    const result = await lockedRun(out, run => {
+      const stuck = run.photos.find(photo => photo.source === 'stuck-a.png')!, others = run.photos.filter(photo => photo.state === 'ready');
+      return writeReviewPack({ ...run, photos: [...others, ...Array.from({ length: 62 }, (_, n) => ({ ...stuck, source: `many-${n}.png` }))] }, dir, async () => false, () => undefined);
+    });
+    expect([PACK_PHOTOS, result.items, result.leftOut.nextPack]).toEqual([60, 68, 2]);
+    const reader = pictureReader();
+    expect(await reader.read(png(drawn(0, 215, 1500)))).toMatchObject({ width: 1200, height: 1200 });
+    expect(await reader.read(png(drawn(0, 215, 300)))).toMatchObject({ width: 300, height: 300 });
+    await reader.close();
+  });
+
   it('makes each fault the same way twice, and only where it can be seen', () => {
     for (const fault of FAULTS) {
       const picture = drawn(0, 255, 320), photo = drawn(0, 200, 320), made = withFault(picture, photo, fault, seeded('x'));
@@ -173,10 +186,31 @@ describe('an agent\'s answers', () => {
     await refreshNamed(out);
     expect([...(await namedAnswers(out)).values()].map(item => item.state)).toEqual(['suggested', 'suggested', 'suggested']);
     expect((await packageCatalogueRelease({ release: out, dir: join(root, 'package') })).packagedPhotos).toBe(9);
-    // A person's next pack shows the suggested pictures first; the agent has had its look.
+    expect(answersText(recorded).join('\n')).toContain(`npm run catalogue:review -- --release '${out}'`);
+  });
+
+  it('come once: a second pack is for a person, and failing its checks takes nothing away', async () => {
+    const { pack, answer, out } = await release(20), { truth } = await pack();
+    await answer(truth);
+    expect((await pack(true)).result).toMatchObject({ dir: null, items: 0, personOnly: true, leftOut: { seenByAgent: 3 } });
     const next = await pack();
-    expect(next.truth.number).toBe(2);
-    expect((await answer(next.truth, {}, { may: true }).catch((error: Error) => error.message))).toMatchObject({ recorded: { round: { photos: [] } } });
+    expect(next).toMatchObject({ truth: { number: 2 }, result: { personOnly: true, checked: true } });
+    expect(await readFile(join(next.dir, '0-READ-FIRST.txt'), 'utf8')).toContain('for a person only');
+    await expect(answer(next.truth, Object.fromEntries(next.truth.items.map(({ item }) => [item, 'none'])))).rejects.toThrow('left for an agent');
+    expect([...(await namedAnswers(out)).values()].map(({ state }) => state)).toEqual(['suggested', 'suggested', 'suggested']);
+    expect((await answer(next.truth, {}, { kind: 'person' })).recorded.counts.accepted.count).toBe(3);
+  });
+
+  it('never accept without the owner\'s word, and stop after two looks at a photo', async () => {
+    const asked = await release(), first = await asked.pack();
+    expect((await asked.answer(first.truth, {}, { may: true, unasked: true })).recorded.round).toMatchObject({ effect: 'suggested', check: { passed: true } });
+    const { pack, answer } = await release(20), one = await pack(), unsure = Object.fromEntries(one.truth.items.map(({ item }) => [item, 'unsure']));
+    await answer(one.truth, unsure, { kind: 'person' });
+    const two = await pack();
+    expect(two.result.items).toBe(11);
+    await answer(one.truth, unsure, { kind: 'person', name: 'Bo' });
+    await expect(answer(two.truth, {}, { may: true })).rejects.toThrow('left for an agent');
+    expect((await pack()).result).toMatchObject({ dir: null, leftOut: { lookedAtTwice: 3 } });
   });
 
   it('accept by name with the switch on: counted, filed and reported apart from Ready, and kept by the next run', async () => {
@@ -236,6 +270,49 @@ describe('an agent\'s answers', () => {
     const { recorded } = await answer(truth, {}, { may: true });
     expect(recorded.round.photos).toEqual([]);
     expect(recorded.round.void.map(({ why }) => why)).toEqual(['the picture was made again or changed after it was looked at', 'a picture in the pack is gone or was changed', 'the original was changed or removed']);
+  });
+
+  it('belong to the folder that was looked at, also when two packs hold the same pictures and no checks', async () => {
+    for (const lost of ['changed', 'deleted'] as const) {
+      const { pack, answer } = await release(5), one = await pack();
+      // Only the first one is picked, so the second pack has the same photos in the same order.
+      await answer(one.truth, { '002': 'unsure', '003': 'unsure' });
+      const two = await pack();
+      expect(two.truth.items).toEqual(one.truth.items);
+      expect(two.truth.pack).not.toBe(one.truth.pack);
+      if (lost === 'deleted') await rm(one.dir, { recursive: true });
+      else for (const { item } of two.truth.items) await writeFile(join(two.dir, item, '1.jpg'), 'other picture');
+      const { recorded } = await answer(two.truth, {}, { kind: 'person' });
+      expect([recorded.counts.accepted.count, recorded.round.void.length], lost).toEqual(lost === 'deleted' ? [3, 0] : [0, 3]);
+    }
+    // One pack written twice before anybody answers: either folder may be the one that was looked at.
+    for (const lost of ['changed', 'deleted'] as const) {
+      const { pack, answer } = await release(5), one = await pack(), two = await pack();
+      expect(two.truth).toMatchObject({ pack: one.truth.pack, dirs: [one.dir, two.dir] });
+      if (lost === 'deleted') await rm(two.dir, { recursive: true });
+      else for (const { item } of one.truth.items) await writeFile(join(one.dir, item, '1.jpg'), 'other picture');
+      expect((await answer(two.truth, {}, { kind: 'person' })).recorded.counts.accepted.count, lost).toBe(lost === 'deleted' ? 3 : 0);
+    }
+  });
+
+  it('are put into the report by a replay when the first command was stopped before that', async () => {
+    const { pack, answer, out, root, report } = await release(5), { truth } = await pack();
+    await cp(join(out, 'report.json'), join(root, 'before.json'));
+    const { again } = await answer(truth, {}, { kind: 'person' });
+    await cp(join(root, 'before.json'), join(out, 'report.json'));
+    expect((await again()).replayed).toBe(true);
+    expect((await report()).rows.filter(row => row.acceptedBy)).toHaveLength(3);
+  });
+
+  it('tell a person how to have an answer read again', async () => {
+    const { pack, answer } = await release(5), { truth, dir } = await pack(), picture = join(dir, '001', '1.jpg'), bytes = await readFile(picture);
+    await rm(picture);
+    const { file, again, recorded } = await answer(truth, {}, { kind: 'person' });
+    expect(recorded.counts.accepted.count).toBe(2);
+    await writeFile(picture, bytes);
+    expect(answersText(await again()).join(' ')).toContain('save the file with any change');
+    await writeFile(file, await readFile(file, 'utf8') + '\n');
+    expect((await again()).counts.accepted.count).toBe(3);
   });
 
   it('lose the photo when its accepted file is changed on disk', async () => {
@@ -320,6 +397,10 @@ describe('the command', () => {
     let ran = false;
     await expect(reviewStep(['--in', 'x', '--out', out, '--answers', 'f', '--reviewer', 'claude', '--owner-said', 'yes']).run(async () => { ran = true; })).rejects.toThrow('starts nothing');
     await expect(reviewStep(['--out', out, '--answers', 'f', '--reviewer', 'Ready', '--owner-said', 'yes']).run(async () => { ran = true; })).rejects.toThrow('says nothing about who');
+    for (const name of ['Ready to sell', 'R\u0435ady']) await expect(reviewStep(['--out', out, '--answers', 'f', '--reviewer', name, '--person']).run(async () => { ran = true; })).rejects.toThrow('says nothing about who');
+    // The command itself asks for a person at the terminal, before it reads the answers.
+    vi.stubEnv('CLAUDECODE', '1');
+    await expect(reviewStep(['--out', out, '--answers', 'f', '--reviewer', 'Ana', '--person']).run(async () => { ran = true; })).rejects.toThrow('for a person at a terminal');
     expect(ran).toBe(false);
   });
 });

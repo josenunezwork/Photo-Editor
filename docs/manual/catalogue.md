@@ -420,7 +420,7 @@ its picture changes, it asks again. The same answers file twice gives the same r
 
 Some items are checks: pictures of this release that are known to be good, or were spoiled on purpose. The output says how
 the reviewer did. An agent that accepts two spoiled ones, or refuses most good ones, has no say in this release. The checks
-find a careless reviewer; they do not prove a good one. Leave the folder as it is until the answers are recorded: when a
+find a careless reviewer; they do not prove a good one. An agent gets one look at each photo; a later pack is for you. Leave the folder as it is until the answers are recorded: when a
 check's picture is gone or changed, an agent can only suggest.
 
 An accepted photo is **Accepted by NAME**, never Ready. In `report.json` it stays `held`, with `acceptedBy`, and the exit

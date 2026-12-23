@@ -92,6 +92,14 @@ export function looksAt(photo: ReviewPhoto, rounds: readonly ReviewRound[]): { l
   return { looks: about.length, seenByAgent: new Set(about.flatMap(({ round, entry }) => round.reviewer.kind === 'agent' ? entry.seen : [])) };
 }
 
+/** One look by an agent and one by a person. */
+export const MOST_LOOKS = 2;
+/** Whether an agent's answer about these pictures of a photo could not count any more. */
+export function agentIsDone(photo: ReviewPhoto, pictures: readonly string[], rounds: readonly ReviewRound[]): boolean {
+  const { looks, seenByAgent } = looksAt(photo, rounds);
+  return looks >= MOST_LOOKS || pictures.every(picture => seenByAgent.has(picture));
+}
+
 /**
  * The answer that stands for a stuck photo, by the records alone. A person beats an agent, whichever came first, and the
  * review page beats both; an agent that failed a check anywhere in the run has no picks. A pick counts only while it is

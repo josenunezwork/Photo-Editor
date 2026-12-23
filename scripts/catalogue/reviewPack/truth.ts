@@ -32,11 +32,11 @@ export interface TruthItem {
 export interface PackTruth {
   readonly schema: typeof SCHEMA;
   readonly number: number;
-  /** Covers every picture of the pack, so an answers file cannot be used for another one. */
+  /** Covers the number and every picture of the pack, so an answers file cannot be used for another one. */
   readonly pack: string;
   readonly seed: string;
-  /** Where the pack was last written. */
-  readonly dir: string;
+  /** Every folder it was written to while nobody had answered it: any of them may be the one that was looked at. */
+  readonly dirs: readonly string[];
   readonly items: readonly TruthItem[];
 }
 

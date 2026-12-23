@@ -454,7 +454,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
   for (const row of releasedRows) {
     const sku = skus?.get(row.source);
     const stem = (row.named ? row.named.filedIn + '/' : '') + (sku ?? sourceStem(row.source));
-    if (!row.named && /^accepted-by-[^/]*\//u.test(stem) && releasedRows.some(other => other.named)) throw new Error(`${JSON.stringify(row.source)} would be packaged among the pictures accepted by name. Rename its folder, or pass --sku-map.`);
+    if (!row.named && /^accepted-by-[^/]*\//iu.test(stem) && releasedRows.some(other => other.named)) throw new Error(`${JSON.stringify(row.source)} would be packaged among the pictures accepted by name. Rename its folder, or pass --sku-map.`);
     for (let index = 0; index < row.images.length; index++) {
       const output = row.images[index]!;
       const ext = posix.extname(output.path).toLowerCase();
