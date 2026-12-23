@@ -920,7 +920,10 @@ bucket limit continue to bound the remote footprint.
 
 ### Reconciliation, deletion, and cascade
 
-Reconciliation remains **last-write-wins by `updated_at_ms`**, but publication is
+Reconciliation remains **last-write-wins by `updated_at_ms`** for a project's own
+fields. The photo list is merged on the device: a photo missing on one side counts as
+deleted only when `sync.acknowledgedDocuments` (local, never uploaded) shows both sides
+once held it; otherwise it is kept and backed up. Publication is
 also fenced by the server generation/revision. Equal timestamps with different
 canonical data conflict; an exact identical replay returns `current` without a
 revision bump. PostgreSQL validates an admitted object's path and reported size,
