@@ -1162,8 +1162,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   duplicateEffect: (layerId: string, nodeId: string) => void;
   setEffectStackEnabled: (layerId: string, enabled: boolean) => void;
   deleteEffect: (layerId: string, nodeId: string) => void;
-  /** Removes several effect nodes as one History command; false when none of them is on the document. */
-  /** Takes nodes off in one History step. `changed` nodes replace the ones with their ids in the same step. */
+  /** Removes several effect nodes as one History command; false when none is on the document. `changed` nodes replace those with their ids in the same step. */
   deleteEffects: (label: string, removals: readonly Readonly<{ layerId: string; nodeId: string }>[], changed?: readonly Readonly<{ layerId: string; node: AdjustmentNode }>[]) => boolean;
   reorderEffect: (layerId: string, nodeId: string, targetNodeId: string, position?: EffectDropPosition) => void;
   setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
