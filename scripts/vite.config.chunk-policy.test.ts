@@ -2112,6 +2112,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryStore.ts' },
   { chunk: 'project-home', match: 'prefix', path: 'src/ui/projects/home-lazy/' },
   { chunk: 'project-families', match: 'prefix', path: 'src/ui/projects/families-lazy/' },
+  { chunk: 'project-families', match: 'exact', path: 'src/lib/library/productSheet.ts' },
   { chunk: 'project-overview', match: 'prefix', path: 'src/ui/projects/overview-lazy/' },
   { chunk: 'project-products', match: 'prefix', path: 'src/ui/projects/products-lazy/' },
   { chunk: 'project-products', match: 'prefix', path: 'src/lib/library/products-lazy/' },

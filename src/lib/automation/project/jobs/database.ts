@@ -2388,12 +2388,20 @@ export class AutomationJobsDatabase {
 
   /**
    * Interrupts running jobs no live runner can still own. Without options only
-   * an expired lease qualifies. `exclusiveOwnerId` is passed by a caller that
-   * holds the shared execution Web Lock (`automationExecutionGate`): every
-   * claim and renewal happens inside that lock, so a running job leased to any
-   * other owner is orphaned by a closed or crashed tab and is recovered now
-   * instead of at expiry. A job leased to the caller's own owner id is left to
-   * expiry, because only that runner can know whether it is still working.
+   * an expired lease qualifies. `exclusiveOwnerId` may be passed only by a
+   * caller holding BOTH origin-wide Web Locks, taken in this order:
+   * `automationRunHostGate`, then `automationExecutionGate` (the editor lock).
+   * - The run-host lock guards every claim and every renewal: a runner holds it
+   *   from its claim to the end of its run.
+   * - The editor lock guards the claim too, but a saved Look run releases it
+   *   once claimed and renews without it, so a free editor lock does not mean
+   *   nothing is running. It is still required here because a tab open on a
+   *   build older than the run-host lock holds only the editor lock, for its
+   *   whole run.
+   * With both held, a running job leased to any other owner is orphaned by a
+   * closed or crashed tab and is recovered now instead of at expiry. A job
+   * leased to the caller's own owner id is left to expiry, because only that
+   * runner can know whether it is still working.
    */
   async recoverStaleRunning(options: Readonly<{ exclusiveOwnerId?: string }> = {}): Promise<AutomationJobRecoveryResult> {
     return this.recoverStale(options);

@@ -6,6 +6,9 @@
  * A product's id is the family id its photos store in `productFamily`. An automatic group has no stored id and can take
  * another one when photos are added, renamed or measured, so saving details also stores the id on every photo of the
  * group (`pinnedFamilyId`), as moving a photo by hand does.
+ *
+ * Not in `products-lazy/`: By Product reads it too, and the Products page imports By Product's grouping, so in that chunk
+ * the two would import each other, and Ask cannot open in a build with a chunk cycle.
  */
 import type { LibraryDocumentRef, LibraryProductDetails, LibraryProductSheet, LibraryProductShot, LibraryProject } from '@/lib/library/types';
 import { isRecord } from '@/lib/guards';

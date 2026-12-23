@@ -1,5 +1,5 @@
 /** A product list as a person has it: a pasted table or a CSV/TSV file, read on this device into rows and then products. */
-import { MAX_PRODUCTS, PRODUCT_LIMITS, cleanProductText } from './productSheet';
+import { MAX_PRODUCTS, PRODUCT_LIMITS, cleanProductText } from '@/lib/library/productSheet';
 import { nameTokens } from './productText';
 
 export const MAX_LIST_BYTES = 8 * 1024 * 1024;
