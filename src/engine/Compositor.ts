@@ -8041,9 +8041,7 @@ export class Compositor {
 
   /** Frees unused area textures. A frame drawn while one was refused is not reused, so this one tries again. */
   private syncAdjustmentAreas(document: Document): void {
-    if (!this.ops.keepAdjustmentAreas?.(document)) return;
-    this.layerStyles?.invalidateAll();
-    this.invalidate();
+    if (this.ops.keepAdjustmentAreas?.(document)) this.invalidate();
   }
 
   /** Frees the selection texture once nothing is selected. */

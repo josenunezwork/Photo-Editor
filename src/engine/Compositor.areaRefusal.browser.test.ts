@@ -65,7 +65,7 @@ describe('an adjustment area the graphics card refuses', () => {
               const over = layers.createAdjustmentLayer({ id: `${id}-over`, name: 'Over', width, height, effects: [] });
               let list: import('@/model/Layer').Layer[] = [base];
               let target = base.id;
-              if (owner === 'styled') base.styles = [{ ...layers.createLayerStyle('color-overlay'), enabled: true, opacity: 0.5 }];
+              if (owner === 'styled') base.styles = [{ ...layers.createLayerStyle('color-overlay'), enabled: true }];
               if (owner === 'adjustment') { list = [base, over]; target = over.id; }
               if (owner === 'group' || owner === 'child of an adjusted group') {
                 base.parentId = group.id;

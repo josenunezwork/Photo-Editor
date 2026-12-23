@@ -1,7 +1,7 @@
 import { glWorkAccepted } from '@/engine/gl/glErrorPolicy';
 import { Texture } from '@/engine/gl/texture';
 import { adjustmentAreaBytes, composeHomography } from '@/model/AdjustmentArea';
-import { resolveAdjustmentArea, type AdjustmentArea } from '@/model/adjustmentAreaRecords';
+import { resolveAdjustmentArea, type AdjustmentArea, type AdjustmentAreaRecord } from '@/model/adjustmentAreaRecords';
 import type { Homography } from '@/lib/homography';
 
 /**
