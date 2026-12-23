@@ -404,13 +404,19 @@ function readAcknowledged(sync: LibraryProjectSyncMeta | undefined): Acknowledge
   return acknowledged;
 }
 
-function heldTileId(ref: LibraryDocumentRef): string | null {
+function acknowledgedEntry(id: string, tileDocumentId: string | null | undefined): LibrarySyncAcknowledgedDocument {
+  return tileDocumentId === undefined ? { id } : { id, tileDocumentId };
+}
+
+/** `undefined` for a placeholder: pixels it gains later are the cloud's own, not an edit made here. */
+function heldTileId(ref: LibraryDocumentRef | undefined): string | null | undefined {
+  if (ref === undefined || ref.source.kind === 'placeholder') return undefined;
   return ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null;
 }
 
 /** After a completed push both sides hold exactly these photos. */
 function acknowledgePushed(documents: readonly LibraryDocumentRef[]): LibrarySyncAcknowledgedDocument[] {
-  return documents.map((ref) => ({ id: ref.id, tileDocumentId: heldTileId(ref) }));
+  return documents.map((ref) => acknowledgedEntry(ref.id, heldTileId(ref)));
 }
 
 /**
@@ -418,25 +424,24 @@ function acknowledgePushed(documents: readonly LibraryDocumentRef[]): LibrarySyn
  * carried over, never re-stamped, so an edit the cloud has not seen still shows as one.
  */
 function acknowledgeRow(row: RemoteProjectRow, prior: Acknowledged | null): LibrarySyncAcknowledgedDocument[] {
-  return row.documents.map((doc) => {
-    const tileDocumentId = prior?.has(doc.id) ? prior.get(doc.id) : null;
-    return tileDocumentId === undefined ? { id: doc.id } : { id: doc.id, tileDocumentId };
-  });
+  return row.documents.map((doc) => acknowledgedEntry(doc.id, prior?.get(doc.id)));
 }
 
-/** Whether this device edited the photo's pixels after both sides last agreed on them. */
+/** Whether the photo holds pixels that differ from those both sides last agreed on, or may differ. */
+function mayHoldUnsentPixels(ref: LibraryDocumentRef, acknowledged: Acknowledged | null): boolean {
+  return ref.source.kind === 'snapshot' && acknowledged?.get(ref.id) !== ref.source.tileDocumentId;
+}
+
+/** Whether this device certainly edited the photo's pixels after both sides last agreed on them. */
 function editedSinceAgreed(ref: LibraryDocumentRef, acknowledged: Acknowledged | null): boolean {
-  const agreed = acknowledged?.get(ref.id);
-  return ref.source.kind === 'snapshot' && typeof agreed === 'string' && agreed !== ref.source.tileDocumentId;
+  return acknowledged?.get(ref.id) !== undefined && mayHoldUnsentPixels(ref, acknowledged);
 }
 
-/** Whether a local photo missing from the cloud copy holds work the cloud never received. */
+/** Whether a local photo missing from the cloud copy may hold work the cloud never received. */
 function cloudNeverHeld(ref: LibraryDocumentRef, acknowledged: Acknowledged | null): boolean {
   // A placeholder only ever described the cloud's photo; it has no pixels to lose.
   if (ref.source.kind === 'placeholder') return false;
-  if (!acknowledged?.has(ref.id)) return true;
-  const agreed = acknowledged.get(ref.id);
-  return ref.source.kind === 'snapshot' && agreed !== undefined && agreed !== ref.source.tileDocumentId;
+  return !acknowledged?.has(ref.id) || mayHoldUnsentPixels(ref, acknowledged);
 }
 
 // ── 3. Account-bound Sync Engine ──────────────────────────────────────────────
@@ -615,6 +620,11 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       const existing = localById.get(doc.id);
       if (!existing) return placeholderRefFromRemote(doc);
       const merged = { ...existing, title: doc.title };
+      if (existing.source.kind === 'placeholder') {
+        // It only describes the cloud's photo, which may have gained pixels or changed size since.
+        const { width, height, layerCount, thumbnail, source } = placeholderRefFromRemote(doc);
+        Object.assign(merged, { width, height, layerCount, thumbnail, source });
+      }
       applyRemoteCullMetadata(merged, doc);
       return merged;
     });
@@ -763,6 +773,15 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     const snapshotDocs = local.documents.filter((ref) => ref.source.kind === 'snapshot');
     const archives = new Map<string, { bytes: Uint8Array; sha256: string }>();
     const editedElsewhere = new Set<string>();
+    for (const ref of local.documents) {
+      // A photo that was only ever a file, here or on another device, but has cloud pixels: another device
+      // edited and backed it up, and may be gone. A string record means the pixels were this device's own.
+      const onlyDescribed = ref.source.kind === 'placeholder'
+        ? ref.source.reason === 'remote-handle' : ref.source.kind !== 'snapshot';
+      if (onlyDescribed && priorDocuments.get(ref.id)?.archive && typeof acknowledged?.get(ref.id) !== 'string') {
+        editedElsewhere.add(ref.id);
+      }
+    }
     for (let index = 0; index < snapshotDocs.length; index += 1) {
       const ref = snapshotDocs[index];
       if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
@@ -806,16 +825,15 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     for (const document of row.documents) {
       const localDocument = localDocuments.get(document.id);
       const predecessor = priorDocuments.get(document.id);
-      if (predecessor && editedElsewhere.has(document.id)) {
-        // These describe the archive that stays, not the older pixels held here.
-        document.width = predecessor.width;
-        document.height = predecessor.height;
-        document.layerCount = predecessor.layerCount;
-        document.thumbnail = predecessor.thumbnail;
-        continue;
-      }
-      if (localDocument?.source.kind !== 'placeholder'
-        || localDocument.source.reason !== 'remote-pending' || !predecessor?.archive) continue;
+      const pending = localDocument?.source.kind === 'placeholder' && localDocument.source.reason === 'remote-pending';
+      if (!predecessor?.archive || !(pending || editedElsewhere.has(document.id))) continue;
+      // These describe the archive that stays, not the older pixels or placeholder held here.
+      document.kind = predecessor.kind;
+      document.width = predecessor.width;
+      document.height = predecessor.height;
+      document.layerCount = predecessor.layerCount;
+      document.thumbnail = predecessor.thumbnail;
+      if (!pending) continue;
       if (!sameRemoteDocumentMetadata(document, predecessor)) {
         throw new Error(`“${document.title}” must be downloaded before changing its cloud metadata.`);
       }
@@ -1003,10 +1021,9 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         lastError: null,
         replacedRemoteAt: authority.project.sync?.replacedRemoteAt ?? null,
         // A photo in the row but not here stays unlisted, so the next push takes it in instead of dropping it.
-        acknowledgedDocuments: acknowledged === null
-          ? row.documents.filter((doc) => heldHere.has(doc.id)).map((doc) => ({ id: doc.id }))
-          : acknowledgeRow(row, acknowledged)
-            .filter((entry) => heldHere.has(entry.id) || acknowledged.has(entry.id)),
+        // With no record, equal stamps do not prove equal pixels: an older build's pull left unsent edits in place.
+        acknowledgedDocuments: acknowledgeRow(row, acknowledged)
+          .filter((entry) => heldHere.has(entry.id) || acknowledged?.has(entry.id)),
       });
       if (!ownerIsCurrent(owner, generation)) return false;
       store.publishMutation(result);

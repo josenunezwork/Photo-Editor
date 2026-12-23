@@ -2149,6 +2149,47 @@ describe('createSyncEngine — photos only one device has', () => {
     expect(cloudIds()).toContain('6');
   });
 
+  it('keeps an edit made after an older build’s record was first filled in', async () => {
+    const { a, b, cloudIds } = await twoDevices();
+    b.state.projects = b.state.projects.map((project) => ({ ...project, sync: enabledSync({ remoteRev: project.sync!.remoteRev }) }));
+    await b.engine.refresh();
+    b.edit(repainted('3', 'b-3-edit'));
+    a.edit(without('3'));
+    await a.engine.backupNow('p1');
+
+    await b.engine.refresh();
+
+    expect(b.tile('3')).toBe('b-3-edit');
+    expect(cloudIds()).toContain('3');
+
+    // It came back once; deleting it again is final.
+    await a.engine.refresh();
+    a.edit(without('3'));
+    await a.engine.backupNow('p1');
+    await b.engine.refresh();
+    await a.engine.refresh();
+    expect([a.ids(), b.ids(), cloudIds()]).toEqual(Array(3).fill(['1', '2', '4', '5']));
+  });
+
+  it.each(['before this device sees it', 'after it'])('keeps the cloud pixels of a photo that was a file on the other device (%s)', async (order) => {
+    const { a, b, cloud, cloudPixels } = await twoDevices();
+    a.edit((project) => ({ documents: [...project.documents, handleRef('8')] }));
+    await a.engine.backupNow('p1');
+    await b.engine.refresh();
+    expect(b.tile('8')).toBe('placeholder');
+    a.edit((project) => ({ documents: project.documents.map((document) => document.id === '8'
+      ? { ...document, width: 60, source: { kind: 'snapshot' as const, tileDocumentId: 'a-8-edit' } } : document) }));
+    await a.engine.backupNow('p1');
+    if (order === 'after it') await b.engine.refresh();
+    b.edit(() => ({ name: 'Renamed on B' }));
+
+    await b.engine.backupNow('p1');
+
+    expect(cloud.rows.get('p1')!.name).toBe('Renamed on B');
+    expect(cloudPixels('8')).toBe('archive:a-8-edit');
+    expect(cloud.rows.get('p1')!.documents.find((document) => document.id === '8')).toMatchObject({ kind: 'snapshot', width: 60 });
+  });
+
   it('does not bring back a photo deleted here while its own upload was finishing', async () => {
     const { b, cloud, cloudIds } = await twoDevices();
     b.edit(added('6', 'b-6'));
@@ -2205,6 +2246,76 @@ describe('createSyncEngine — photos only one device has', () => {
       expect((await claimTileDeletion('test', Date.now() + 120_000))?.tileDocumentId).toBe('tile-2');
       expect(await claimTileDeletion('test', Date.now() + 120_000)).toBeNull();
       expect(cloud.rows.get('p1')!.documents.map((document) => document.id)).toEqual(['1', '6']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('backs up an edit to a linked file’s photo after the cloud copy moved on elsewhere', async () => {
+    const { a, b, cloudPixels } = await twoDevices();
+    b.edit((project) => ({ documents: [...project.documents, handleRef('8')] }));
+    await b.engine.backupNow('p1');
+    await a.engine.refresh();
+    b.edit((project) => ({ documents: project.documents.map((document) => document.id === '8'
+      ? { ...document, source: { kind: 'snapshot' as const, tileDocumentId: 'b-8-edit' } } : document) }));
+    a.edit(() => ({ name: 'Renamed on A' }));
+    await a.engine.backupNow('p1');
+
+    await b.engine.refresh();
+
+    expect(b.tile('8')).toBe('b-8-edit');
+    expect(cloudPixels('8')).toBe('archive:b-8-edit');
+  });
+
+  it('leaves a stored project with a photo this version cannot read alone, here and in the cloud', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    try {
+      await saveProject(makeProject({ documents: ['1', '2'].map((id) => snapshotRef(id)) }));
+      await beginProjectSyncConsentV1(ACCOUNT_ID, 'p1');
+      const cloud = createFakeApi();
+      const engine = createSyncEngine({
+        accountId: ACCOUNT_ID,
+        api: cloud.api,
+        store: {
+          ...createFakeStore().store,
+          getProjects: () => cached,
+          readAuthority: (projectId) => readProjectSyncAuthorityV1(ACCOUNT_ID, projectId),
+          commitSyncMeta: commitProjectSyncMetaIfCurrentV1,
+          adoptRemote: adoptRemoteProjectIfCurrentV1,
+        },
+        codec: createFakeCodec(),
+        snapshots: createFakeSnapshots().snapshots,
+        now: () => NOW,
+      });
+      let cached = await loadProjects();
+      await engine.backupNow('p1');
+      const raw = <T>(work: (store: IDBObjectStore) => IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+        const open = indexedDB.open('gimpshop-library');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction('projects', 'readwrite');
+          const request = work(tx.objectStore('projects'));
+          tx.oncomplete = () => { open.result.close(); resolve(request.result); };
+          tx.onerror = () => reject(tx.error);
+        };
+      });
+      const stored = await raw<{ documents: object[]; sync: LibraryProjectSyncMeta }>((store) => store.get('p1'));
+      expect(stored.sync.acknowledgedDocuments).toHaveLength(2);
+      stored.documents[1] = { ...stored.documents[1], source: { kind: 'cloud-v9', tileDocumentId: 'tile-2' } };
+      await raw((store) => store.put(stored));
+      cached = await loadProjects();
+      expect(cached[0]?.documents.map((document) => document.id)).toEqual(['1']);
+      const row = { ...cloud.rows.get('p1')!, documents: [], updatedAtMs: 4_000, rev: 9 };
+      cloud.rows.set('p1', row);
+      const writes = cloud.calls.begin.length;
+
+      await engine.refresh();
+      await engine.backupNow('p1');
+
+      expect(await raw((store) => store.get('p1'))).toEqual(stored);
+      expect(cloud.rows.get('p1')).toEqual(row);
+      expect(cloud.calls.begin).toHaveLength(writes);
+      expect(await claimTileDeletion('test', Date.now() + 120_000)).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }

@@ -372,7 +372,8 @@ export interface LibrarySyncAcknowledgedDocument {
   readonly id: string;
   /**
    * The saved pixels this device held for the photo then; a different id now means an edit the
-   * cloud has not seen. `null`: none were held, or they may differ. Absent: agreed before this was recorded.
+   * cloud has not seen. `null`: the photo was a linked file, so any saved pixels are such an edit.
+   * Absent: unknown whether the pixels here match the cloud's, so they are never dropped.
    */
   readonly tileDocumentId?: string | null;
 }
