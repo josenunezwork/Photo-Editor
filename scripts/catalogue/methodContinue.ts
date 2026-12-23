@@ -3,10 +3,11 @@ import { lstat, mkdir, readdir, realpath, rmdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { methodAnswer } from '../run/answers';
+import { LiveRun } from '../run/live';
 import { openRunRecord, photoDigests, type OpenRunRecord } from '../run/record';
 import { REPLACED, replaceOutput, setAside as setAsideFor, type MadeFor } from '../run/replaced';
 import { batchLock, batchRead, batchWrite, clearPendingBatchWrites, missing } from './batchJournal';
-import { BatchStoppedError } from './batchSupervisor';
+import { BatchStoppedError, WorkerLosses } from './batchSupervisor';
 import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import { readRegularMethodFile } from './methodFileIO';
 import {
@@ -230,6 +231,18 @@ const recordedPhoto = (row: MethodRunRow) => ({
 });
 
 /**
+ * After a stop no photo starts, and one a worker still had is left for the next run, whatever became of it: a terminal's Ctrl+C
+ * reaches the workers and their models too, so a worker may end, or answer without what its models would have found.
+ */
+class StoppableLosses extends WorkerLosses {
+  constructor(private readonly live: LiveRun, log: (line: string) => void, retries: number) { super(log, retries); }
+  override check(): void { this.live.throwIfStopped(); super.check(); }
+  override answered(): void { this.live.throwIfStopped(); super.answered(); }
+  override retrying(photo: string, reason: string, retry: number): void { this.live.throwIfStopped(); super.retrying(photo, reason, retry); }
+  override setAside(photo: string, reason: string): void { this.live.throwIfStopped(); super.setAside(photo, reason); }
+}
+
+/**
  * `method run` over an output folder that may already hold a run: a photo is kept only while its original, the settings
  * and its output files are the ones on record. Everything else about the run is `runMethodFiles`.
  */
@@ -240,15 +253,17 @@ export async function continueMethodRun(options: Omit<MethodRunOptions, 'resume'
   // The first folder this call makes, so that a refused run leaves none behind.
   const made = existing ? undefined : await mkdir(root, { recursive: true });
   let release: (() => Promise<void>) | undefined;
+  let live = undefined as LiveRun | undefined;
   try {
     release = await batchLock(root);
     await holdsRun(root, input);
     await clearPendingBatchWrites(root);
     const tally: BatchTally = emptyTally();
-    const recovery = new MethodWorkerRecovery(log);
+    const run = live = new LiveRun(log), workers = new MethodWorkerRecovery(log);
+    const recovery: MethodWorkerRecovery = { ...workers, losses: new StoppableLosses(run, log, workers.losses.retries) };
     let names: readonly string[] = [];
     let opening = undefined as Promise<OpenRunRecord> | undefined;
-    const opened = () => opening ??= openMethodRecord(root, input, names);
+    const opened = () => opening ??= run.open(root).then(() => openMethodRecord(root, input, names));
     const moved = new Set<string>();
     try {
       const receipt = await runMethodFiles({
@@ -257,27 +272,33 @@ export async function continueMethodRun(options: Omit<MethodRunOptions, 'resume'
         }),
         onProgress: async progress => {
           const { row } = progress;
-          const review = row.verdict !== 'pass';
+          const needs = row.verdict === 'held' ? 'held' : row.verdict !== 'pass';
           if (retryMethodHold(row, false)) tallyFailed(tally, row.source, row.reason ?? null);
-          else if (progress.skipped) tallyAlreadyDone(tally, review);
-          else tallyFinished(tally, row.source, recovery.retried.get(row.source) ?? 0, review);
+          else if (progress.skipped) tallyAlreadyDone(tally, needs);
+          else tallyFinished(tally, row.source, recovery.retried.get(row.source) ?? 0, needs);
           await (await opened()).photo(recordedPhoto(row));
           moved.delete(row.source);
+          run.answered(row.source);
           await options.onProgress?.(progress);
         },
       });
       // Their earlier files were set aside only after their own line was written.
       if (opening) for (const row of receipt.rows) if (moved.has(row.source)) await (await opening).photo(recordedPhoto(row));
       await (await opening)?.finish();
+      await run.end(true);
       log(tallyText(tally));
       await logReplaced(root, log);
       return { receipt, tally };
     } catch (error) {
-      await (await opening)?.stop(error);
-      if (error instanceof BatchStoppedError) log(tallyText(tally));
-      throw error;
+      const reason = run.reason(error);
+      await (await opening)?.stop(reason);
+      if (reason instanceof BatchStoppedError) {
+        log(tallyText(tally, names.length - tally.done - tally.retriedAndDone.length - tally.failed.length - tally.alreadyDone));
+      }
+      throw reason;
     }
   } finally {
+    await live?.end(false);
     await release?.();
     // Only folders that are empty by now: a finished run keeps none of the run's own bookkeeping, a refused one nothing.
     for (const name of [LOCKS, PENDING]) await rmdir(join(root, name)).catch(() => undefined);

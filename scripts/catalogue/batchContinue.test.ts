@@ -5,8 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { parseBatchArgs } from '../marketplaceBatch/args';
 import { marketplacePhotoWorker, runMarketplaceBatch, type MarketplaceWork } from '../marketplaceBatch/pipeline';
+import { main as runRead } from '../run/readCli';
+import { BatchRun } from './batchContinue';
 import { batchLock } from './batchJournal';
 import { PersistentPhotoWorker } from './batchSupervisor';
+import { repeatMayHelp } from './batchTally';
 import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 
 const names = ['a.png', 'b.png', 'c.png'];
@@ -14,6 +17,8 @@ let root = '', input = '';
 let asked: string[] = [];
 /** The run dies, as on a full disk, when it reaches this photo: nothing after it is written, no report included. */
 let dieAt: string | null = null;
+/** Ctrl+C is pressed while this photo is being made. */
+let stopAt: string | null = null;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'batch-continue-'));
@@ -25,11 +30,12 @@ beforeEach(async () => {
     await writeFile(join(input, name), encodeRgba8Png({ width: 240, height: 240, data }));
   }
   asked = [];
-  dieAt = null;
+  dieAt = stopAt = null;
   const marketplace = marketplacePhotoWorker();
   vi.spyOn(PersistentPhotoWorker.prototype, 'request').mockImplementation(async (work: unknown) => {
     const name = 'file' in (work as object) ? (work as MarketplaceWork).file : basename((work as { source: string }).source);
     if (name === dieAt) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    if (name === stopAt) process.emit('SIGINT', 'SIGINT');
     asked.push(name);
     return name === (work as Partial<MarketplaceWork>).file ? marketplace.request(work as MarketplaceWork) : worker(work as Parameters<typeof worker>[0]);
   });
@@ -66,6 +72,65 @@ it('catalogue:consistency and catalogue:fix continue without a flag and refuse a
   await measure(join(root, 'other'), { ...policy, margin: 0.2 });
   await expect(fix(fixed, join(root, 'other'))).rejects.toThrow("the report's margin was 0.1, now 0.2");
 }, 120_000);
+
+/** What `run:read --json` says about a folder, without the photos. */
+async function told(out: string, ...more: string[]) {
+  const lines: string[] = [], said = vi.spyOn(process.stdout, 'write').mockImplementation(line => { lines.push(String(line)); return true; });
+  try { return { code: await runRead([out, '--json', ...more]), ...JSON.parse(lines.join('')) as Record<string, unknown> }; }
+  finally { said.mockRestore(); }
+}
+
+it('finishes the photo in hand at Ctrl+C, says how far it got, gives the folder back and makes only the rest next time', async () => {
+  const policy = { width: 200, height: 200, margin: 0.1 }, out = join(root, 'out');
+  const measure = (folder: string) => reportCatalogue(input, folder, policy, 'product-groups', false, false, undefined, undefined, 1);
+  await measure(join(root, 'clean'));
+  const listeners = process.listenerCount('SIGINT');
+  asked = [];
+  stopAt = 'b.png';
+  await expect(measure(out)).rejects.toThrow('Stopped by you');
+  expect(asked).toEqual(['a.png', 'b.png']);
+  expect(await told(out)).toMatchObject({ code: 0, state: 'stopped-by-you', process: null, done: 2, total: 3 });
+  expect([await readdir(join(out, '.batch-locks')), process.listenerCount('SIGINT')]).toEqual([[], listeners]);
+
+  stopAt = null; asked = [];
+  await measure(out);
+  expect(asked).toEqual(['c.png']);
+  expect(await told(out)).toMatchObject({ code: 0, state: 'finished', done: 3, total: 3 });
+  expect(await readFile(join(out, 'report.json'))).toEqual(await readFile(join(root, 'clean/report.json')));
+}, 60_000);
+
+it('tells a live run from one that was killed, and waits only for the live one', async () => {
+  const out = join(root, 'out'), locks = join(out, '.batch-locks');
+  dieAt = 'c.png';
+  await expect(reportCatalogue(input, out, { width: 200, height: 200, margin: 0.1 }, 'product-groups', false, false, undefined, undefined, 1)).rejects.toThrow('disk full');
+  expect(await told(out)).toMatchObject({ code: 0, state: 'did-not-finish', problem: 'disk full' });
+  // What a run leaves when it is killed: a record that says running, how far it was, and its claim on the folder.
+  const run = JSON.parse(await readFile(join(out, 'run-v1/run.json'), 'utf8')) as Record<string, unknown>;
+  await writeFile(join(out, 'run-v1/run.json'), JSON.stringify({ ...run, state: 'running', problem: undefined, finishedAt: null, exit: null }));
+  const now = { startedAt: new Date().toISOString(), done: 2, stopAsked: false };
+  const claimed = async (pid: number) => {
+    await rm(locks, { recursive: true });
+    await mkdir(locks);
+    await writeFile(join(locks, `${pid}-00000000-0000-4000-8000-000000000000`), '');
+    await writeFile(join(out, 'run-v1/now.json'), JSON.stringify({ ...now, process: pid }));
+  };
+  await claimed(process.pid);
+  expect(await told(out)).toMatchObject({ code: 0, state: 'running', process: process.pid, done: 2, total: 3 });
+  expect(await told(out, '--wait', '--timeout', '0')).toMatchObject({ code: 124, state: 'running' });
+  // No process has a number this high.
+  await claimed(99_999_999);
+  expect(await told(out, '--wait')).toMatchObject({ code: 0, state: 'died', process: null, done: 2, total: 3 });
+});
+
+it('counts a held photo as held, not as one to look at, and offers a repeat only where it can help', () => {
+  const run = new BatchRun(false), photo = (name: string) => ({ photo: name, stage: '', action: '', reasons: [], severity: [] });
+  for (const name of names) run.record(name, { reused: name === 'c.png', retries: 0, failed: null });
+  run.judge([{ ...photo('a.png'), status: 'review' }, { ...photo('b.png'), status: 'review' }, { ...photo('c.png'), status: 'abstained' }]);
+  expect(run.tally(new Map([['a.png', 'look'], ['b.png', 'held'], ['c.png', 'held']])))
+    .toMatchObject({ done: 2, needReview: 1, held: 1, alreadyDone: 1, alreadyDoneNeedReview: 0, alreadyDoneHeld: 1 });
+  expect(['Worker lost on all 3 tries (crash)', 'Error: too-large: the PNG is over 64 megapixels', 'outcome-unknown', 'words nobody knows'].map(repeatMayHelp))
+    .toEqual([true, false, false, true]);
+});
 
 it('takes over the lock of a killed run whose process number another program now has', async () => {
   const locks = join(root, '.batch-locks'), left = join(locks, `${process.pid}-00000000-0000-4000-8000-000000000000`);

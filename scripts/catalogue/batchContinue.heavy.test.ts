@@ -1,12 +1,15 @@
+import { spawn } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { RunPhoto } from '@/lib/run/contract';
+import { readNow, readRunIn, runStatus } from '../run/live';
 import { parseBatchArgs } from '../marketplaceBatch/args';
 import { marketplacePhotoWorker, runMarketplaceBatch, type MarketplaceWork } from '../marketplaceBatch/pipeline';
-import { batchLock } from './batchJournal';
+import { batchLock, whoHolds } from './batchJournal';
 import { PersistentPhotoWorker } from './batchSupervisor';
 import { worker } from './consistencyIO';
 
@@ -83,4 +86,27 @@ it('marketplace:batch continues an unrecorded, interrupted folder and refuses ot
   const photos = (await readFile(join(root, 'out/run-v1/photos.ndjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as RunPhoto);
   const owners = photos.filter(photo => photo.replaced?.some(file => file.path === '.replaced-outputs/images/shopify/a.jpg')).map(photo => photo.key);
   expect(owners).toEqual(['a.png']);
+}, 120_000);
+
+it('a real command stops on SIGTERM, reads as died after SIGKILL, and is finished by the runs after it with no photo made twice', async () => {
+  const photos = join(root, 'many'), out = join(root, 'one-shape');
+  await mkdir(photos);
+  const data = new Uint8Array(1200 * 1200 * 4).fill(255);
+  for (let y = 300; y < 900; y++) for (let x = 350; x < 850; x++) data.set([40, 50, 75, 255], (y * 1200 + x) * 4);
+  for (let index = 0; index < 24; index++) await writeFile(join(photos, `${index}.png`), encodeRgba8Png({ width: 1200, height: 1200, data }));
+  const rows = async () => (await readFile(join(out, 'rows.ndjson'), 'utf8').catch(() => '')).split('\n').slice(0, -1);
+  const run = async (signal: NodeJS.Signals | null, after: number) => {
+    const child = spawn(process.execPath, [resolve('node_modules/vite-node/vite-node.mjs'), 'scripts/catalogue/oneShapeCli.ts', '--input', photos, '--out', out,
+      '--width', '400', '--height', '400', '--concurrency', '2'], { stdio: 'ignore' });
+    const ended = new Promise<number | string | null>(done => child.once('exit', (code, killed) => done(code ?? killed)));
+    while (signal && child.exitCode === null && (await rows()).length < after) await sleep(5);
+    if (signal) child.kill(signal);
+    const how = await ended;
+    return { how, ...runStatus(await readRunIn(out), await whoHolds(out), await readNow(out)) };
+  };
+  expect(await run('SIGTERM', 4)).toMatchObject({ how: 1, state: 'stopped-by-you', total: 24, done: (await rows()).length });
+  expect(await run('SIGKILL', 10)).toMatchObject({ how: 'SIGKILL', state: 'died', total: 24 });
+  expect(await run(null, 0)).toMatchObject({ how: 0, state: 'finished', done: 24 });
+  const made = (await rows()).map(row => (JSON.parse(row) as { key: string }).key);
+  expect([made.length, new Set(made).size]).toEqual([24, 24]);
 }, 120_000);

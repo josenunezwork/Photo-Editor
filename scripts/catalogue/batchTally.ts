@@ -1,26 +1,35 @@
+import { reasonCodeOf, type RunReasonCode } from '@/lib/run/contract';
+
 /** What one run did with each selected photo; every photo is in exactly one of done, retriedAndDone, failed, alreadyDone. */
 export interface BatchTally {
   done: number;
-  /** Finished photos (done or retried) that a person should look at before use. */
+  /** Finished photos (done or retried) that a person should look at before use, without the held ones. */
   needReview: number;
+  /** Finished photos that the tool judged unfit. */
+  held: number;
   retriedAndDone: string[];
   failed: { photo: string; reason: string }[];
   alreadyDone: number;
   /** Photos finished by an earlier run that still wait for a person to look at them. */
   alreadyDoneNeedReview: number;
+  alreadyDoneHeld: number;
 }
+/** `true` is a photo to look at; `'held'` is one not to use. */
+export type NeedsPerson = boolean | 'held';
 
-export const emptyTally = (): BatchTally => ({ done: 0, needReview: 0, retriedAndDone: [], failed: [], alreadyDone: 0, alreadyDoneNeedReview: 0 });
+export const emptyTally = (): BatchTally => ({ done: 0, needReview: 0, held: 0, retriedAndDone: [], failed: [], alreadyDone: 0, alreadyDoneNeedReview: 0, alreadyDoneHeld: 0 });
 
-export function tallyFinished(tally: BatchTally, photo: string, retries: number, needsReview: boolean): void {
+export function tallyFinished(tally: BatchTally, photo: string, retries: number, needs: NeedsPerson): void {
   if (retries) tally.retriedAndDone.push(photo);
   else tally.done++;
-  if (needsReview) tally.needReview++;
+  if (needs === 'held') tally.held++;
+  else if (needs) tally.needReview++;
 }
 
-export function tallyAlreadyDone(tally: BatchTally, needsReview: boolean): void {
+export function tallyAlreadyDone(tally: BatchTally, needs: NeedsPerson): void {
   tally.alreadyDone++;
-  if (needsReview) tally.alreadyDoneNeedReview++;
+  if (needs === 'held') tally.alreadyDoneHeld++;
+  else if (needs) tally.alreadyDoneNeedReview++;
 }
 
 const oneLine = (text: string): string => {
@@ -32,8 +41,16 @@ export function tallyFailed(tally: BatchTally, photo: string, reason: string | n
   tally.failed.push({ photo: oneLine(photo), reason: oneLine(reason ?? '') || 'No output was made' });
 }
 
-export function tallyText(tally: BatchTally): string {
-  const { done, needReview, retriedAndDone, failed, alreadyDone, alreadyDoneNeedReview } = tally;
+/** The same photo with the same setup fails like this again, or, for an outcome that is not known, must not be sent again. */
+const REPEAT_IS_NO_HELP: ReadonlySet<RunReasonCode | null> = new Set<RunReasonCode>(['file-unreadable', 'file-not-supported', 'file-too-large', 'file-unsafe',
+  'color-unknown', 'tool-part-missing', 'recipe-invalid', 'outcome-unknown']);
+export const repeatMayHelp = (reason: string): boolean => !REPEAT_IS_NO_HELP.has(reasonCodeOf(reason.replace(/^(?:Error: )+/u, '')));
+
+/** `left` is how many photos a run that was stopped did not get to. */
+export function tallyText(tally: BatchTally, left = 0): string {
+  const { done, needReview, held, retriedAndDone, failed, alreadyDone, alreadyDoneNeedReview, alreadyDoneHeld } = tally;
+  const retry = failed.filter(({ reason }) => repeatMayHelp(reason)).length;
+  const are = (count: number) => `${count} ${count === 1 ? 'is' : 'are'}`;
   return [
     'This run:',
     `  Done: ${done}`,
@@ -42,8 +59,12 @@ export function tallyText(tally: BatchTally): string {
     `  Failed: ${failed.length}`,
     ...failed.map(({ photo, reason }) => `    ${photo}: ${reason}`),
     `  Already done, skipped: ${alreadyDone}`,
+    ...(left > 0 ? [`  Left for the next run: ${left}`] : []),
     ...(needReview ? [`  Of the photos done in this run, ${needReview} need${needReview === 1 ? 's' : ''} your review.`] : []),
+    ...(held ? [`  Of the photos done in this run, ${are(held)} held: do not use ${held === 1 ? 'it' : 'them'}.`] : []),
     ...(alreadyDoneNeedReview ? [`  Of the photos already done, ${alreadyDoneNeedReview} still need${alreadyDoneNeedReview === 1 ? 's' : ''} your review.`] : []),
-    ...(failed.length ? ['Run the same command again to retry the failed photos.'] : []),
+    ...(alreadyDoneHeld ? [`  Of the photos already done, ${are(alreadyDoneHeld)} held.`] : []),
+    ...(retry ? [`Run the same command again to retry ${retry === failed.length ? 'the' : `${retry} of the`} failed photos.`] : []),
+    ...(retry < failed.length ? [`Running it again does not help ${retry ? 'the others' : 'the failed photos'}: see what each one says above.`] : []),
   ].join('\n');
 }

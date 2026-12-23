@@ -289,6 +289,7 @@ originals to Method with `create --remove-logo` and `run --catalogue-release`, a
 | `featureProjects/workingSet/cli.mjs` | `studio:working-files` | Prepare and verify up to four selected editable native projects through the supervised local runtime. [Editable Feature Projects](../docs/FEATURE_PROJECTS.md). |
 | `featureProjects/cli.ts` | `studio:feature-projects` | Historical single-target native project route with its original qualified editor binding. [Historical qualification](../docs/FEATURE_PROJECTS.md#historical-single-target-qualification). |
 | `run/runFolder.ts` | *(imported)* | Keeps the [`run-v1`](../docs/run-contract.md) files of a run on disk: whole-file replacement and synced appends. |
+| `run/live.ts` | *(imported)* | Keeps how far a batch run is beside its record, and stops the run cleanly at Ctrl+C or SIGTERM. |
 | `photoCrops/cli.ts` | `studio:crops` | [Prepare multiple photo crops](../docs/PHOTO_CROPS.md) from explicit protected areas, with native-coordinate corrections and per-image review. |
 | `photoCrops/admission.ts`, `photoCrops/marks.ts` | *(imported)* | Decide which photos can be cropped, converting colour profiles to sRGB; read supplied masks and boxes; give each photo its verdict. |
 | `photoCrops/draftReuse.ts` | *(imported)* | Validate historical crop artifacts and seed fresh framing drafts for uniquely matched source photos. |
@@ -332,7 +333,7 @@ original dimensions. Flags are review hints, including intentional colour change
 | --- | --- | --- |
 | `catalogue/consistencyCli.ts` | `catalogue:consistency`, `catalogue:fix` | Product folders → measured JSON and an HTML contact sheet; then source-hash-bound local PNG candidates with an exact correction manifest and before/after sheet. See [commands and measurement limits](../docs/manual/catalogue-consistency.md) and [six-set qualification](catalogue/qualification.md#source-consistency-and-correction-qualification). |
 | `catalogue/oneShapeCli.ts` | `catalogue:one-shape` | One shape, size and margin for every photo, own backdrop kept and continued where plain; pass, look or held per photo. |
-| `run-read.ts` | `run:read` | Shows a finished or stopped batch run and every photo that needs a person, from `<out>/run-v1/`. See [reading a run](../docs/run-contract.md). |
+| `run-read.ts` | `run:read` | Says whether a batch run is running, finished, stopped by you or died, how many photos are done, and lists every photo that needs a person, from `<out>/run-v1/`. `--json`, `--wait`. See [reading a run](../docs/run-contract.md). |
 | `catalogue/consistency.ts`, `catalogue/consistencyIO.ts` | *(imported)* | Marketplace cutout/layout/resampling reuse, set medians, bounded linear tone matching, isolated per-image workers and immutable output directories. |
 
 ## Speed and compatibility benchmarks

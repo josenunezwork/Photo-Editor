@@ -58,6 +58,28 @@ check `state` in `run.json` instead of comparing the two.
 
 Any other code, or a signal, means the same as 1. A tool that was killed leaves `state` at `running`.
 
+## While it runs, and when it stops early
+
+`npm run run:read -- <out> --json` prints one object: `run` and `photos` as they are in the two files, and what became of the run:
+
+| `state` | Meaning |
+| --- | --- |
+| `running` | The process in `process` is working on the folder. `run` is null while the folder's first run is still getting ready |
+| `finished` | Every photo has its answer |
+| `stopped-by-you` | Ctrl+C, or a SIGTERM, ended it |
+| `died` | Its process is gone and said nothing |
+| `did-not-finish` | It ended on an error, which is in `problem` |
+
+`done` and `total` count photos. Both can be null, and `done` can be a second old. Add `--wait` to be answered when no run is
+working in the folder any more, and `--timeout SECONDS` to wait no longer than that: the exit code is then 124. Start the batch
+command first. Do not tell a live run from a dead one by `state` in `run.json`: it is `running` for both.
+
+The first Ctrl+C or SIGTERM starts no more photos, writes down those that are done, and gives the folder back. The photos in hand
+are finished too, except in `method run` and with a `--sam` model, where Ctrl+C ends the models they need: those are made on the next run.
+A second one ends the command at once. Running the same command again makes only the photos that are left.
+
+A run keeps `<out>/run-v1/now.json` while it works. It is for `run:read` only and can change at any time.
+
 ## `run.json`
 
 | Field | Meaning |
