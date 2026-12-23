@@ -862,7 +862,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     await new Promise(resolveDelay => setTimeout(resolveDelay, 120));
     await closeServer(foreign);
     await new Promise(resolveDelay => setTimeout(resolveDelay, 200));
-    expect(service.spendLedgerSnapshot('asg-aborted').allowanceMicros).toBe(0);
+    expect(service.spendLedgerSnapshot?.('asg-aborted').allowanceMicros).toBe(0);
     expect(await readdir(tempDir)).toEqual([]);
 
     // Two callers share one wait: cancelling one stops it immediately without cancelling the other.
