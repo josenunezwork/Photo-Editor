@@ -48,7 +48,7 @@ export function finishedPhotos(documents: readonly LibraryDocumentRef[], decisio
 export const ownFixPhotoIds = (fixKinds: PhotoDecisions['fixKinds']): ReadonlySet<string> =>
   new Set([...fixKinds].flatMap(([id, kind]) => PROJECT_METHOD_EXPORTED_FIX_KINDS.includes(kind) ? [id] : []));
 
-/** The photos the person chose to leave out of every export (Leave Out). */
+/** The photos the person chose to leave out (Leave Out). */
 export const leftOutPhotoIds = (fixKinds: PhotoDecisions['fixKinds']): ReadonlySet<string> =>
   new Set([...fixKinds].flatMap(([id, kind]) => kind === 'left-out' ? [id] : []));
 

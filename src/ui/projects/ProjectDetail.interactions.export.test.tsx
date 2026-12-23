@@ -814,6 +814,18 @@ describe('Project Detail reviewed selection export', () => {
     expect(await review.sent()).toEqual(['kept', 'omit']);
   });
 
+  it('opens no sheet for a selection of nothing but photos left out, and says why', async () => {
+    const { shown, job } = await catalogueFixture(['kept', 'original', 'omit']);
+    answerHeld(shown, job.id, 2, 'left-out');
+    const showToast = vi.fn();
+    renderDetail(shown, { showToast } as unknown as CanvasActions);
+    await waitFor(() => expect(document.querySelector('[data-catalogue-band]')?.textContent).toContain('left out'));
+    fireEvent.click(document.querySelector('[data-project-photo-target="omit"]')!, { metaKey: true });
+    fireEvent.click(await screen.findByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.export }));
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(PROJECT_BATCH_EXPORT_COPY.onlyLeftOut(1), 'info');
+    expect(screen.queryByRole('dialog', { name: copy.title })).toBeNull();
+  });
+
   it('counts the photos to export again after a Full Review group press and after its Undo', async () => {
     const review = await openReview();
     const count = (photos: number) => waitFor(() => expect(document.querySelector('[data-catalogue-band-quick-export]')?.textContent)

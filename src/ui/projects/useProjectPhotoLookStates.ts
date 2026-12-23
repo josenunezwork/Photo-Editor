@@ -101,7 +101,7 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
    * nothing is fixed or held. Display only: exports and counts read `states`.
    */
   readonly resolvedStates: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
-  /** The answer that settles each photo the person settled. With `states` it decides what every export sends (`photoStanding.ts`). */
+  /** The answer that settles each photo the person settled. With `states` it decides what the page's exports send (`photoStanding.ts`). */
   readonly fixKinds: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly status: ProjectPhotoLookStatus;
 } {
