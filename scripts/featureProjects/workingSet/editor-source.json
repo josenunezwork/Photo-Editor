@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "266200fa4a2fdffe15c65d7c0d959ac8fd25d4ca",
-  "editorRevision": "266200fa4a2fdffe15c65d7c0d959ac8fd25d4ca",
+  "qualifiedBase": "acd0a1c25b158ac04787184950af77f5292b0cad",
+  "editorRevision": "acd0a1c25b158ac04787184950af77f5292b0cad",
   "files": [
     {
       "path": "index.html",
@@ -14491,8 +14491,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "1fe58eee29e1ec34b1d18d6343728bce08496f8dea9daa21d74c1e52c94ec339",
-      "bytes": 243353
+      "sha256": "39bdba02630861adf041400e73aadf70f6758bfb2191ce582da8523c1bf64bc1",
+      "bytes": 243448
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageThreadLiveLine.tsx",
@@ -14501,8 +14501,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",
-      "sha256": "398f566ca32a79a8de9a69da7e980cafcdedbab9f9a6cabd6c82dd454ade9997",
-      "bytes": 7538
+      "sha256": "346e56e37c865a9a015ff209c8b94f124053c8c5eb7afec15e7450620ee51927",
+      "bytes": 7903
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/LocalImageReview.tsx",
@@ -14881,8 +14881,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts",
-      "sha256": "5cfd97b34a0f97f7c5ca01050ba0e77dac341c2406b63ae6941da5bc6ae7fdbb",
-      "bytes": 15750
+      "sha256": "91dedf40f8019134beae94bd85463a5ab7d06dd7e07408b4f42f2716d00bfb00",
+      "bytes": 15990
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnectionProbe.ts",
@@ -14891,8 +14891,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageCopy.ts",
-      "sha256": "9d7ffc3b07eb54a9d76a08ea30ad8469752a42bdfa613200843666eecfcebe27",
-      "bytes": 18178
+      "sha256": "3ae6ef19862e6e75406e0bce8ac757fbf1b8371ba2321bd2629a63df53ea765a",
+      "bytes": 18338
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageDiagnostic.ts",
