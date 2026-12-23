@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import ts from 'typescript';
-import type { CspBuildMode } from '../../src/lib/security/cspPolicy';
+import type { CspBuildMode } from '@/lib/security/cspPolicy';
 import { offlineTier } from '../offline-plan';
 import { attributeChunkGzipBySourcemap } from './analyze-bundle.mjs';
 
