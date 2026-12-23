@@ -1,4 +1,4 @@
-# Draft ADR — mb-er-ask-picture: an added image stays with its request, and words that mean one are not sent without it
+# ADR 2062 — Draft ADR — mb-er-ask-picture: an added image stays with its request, and words that mean one are not sent without it
 
 Status: draft (lane mb-er-ask-picture, 2026-12-23), decided by the engine round's manager under the owner's delegation.
 
