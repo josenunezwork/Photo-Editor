@@ -9255,6 +9255,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (event.defaultPrevented) return;
       if ((event.key === 'Enter' || event.key === 'Escape')
         && event.target instanceof Element && event.target.closest('[data-crop-preview="true"]')) return;
+      // Enter on a focused button presses that button; it never also finishes or drops a path.
+      const enterForPath = event.key === 'Enter' && !(event.target instanceof Element && event.target.closest('button'));
 
       if (event.key !== 'Escape' && !event.isComposing && event.keyCode !== 229) {
         straightPaintGesture?.shift(event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
@@ -9400,7 +9402,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        if (event.key === 'Enter') {
+        if (enterForPath) {
           // One anchor encloses nothing: keep it rather than throw the trace away.
           if (liveInteraction.anchors.length >= 2) commitMagneticLasso(liveInteraction);
           event.preventDefault();
@@ -9426,7 +9428,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        if (event.key === 'Enter') {
+        if (enterForPath) {
           commitPenPath(interaction);
           event.preventDefault();
           return;
@@ -9578,7 +9580,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      if (event.key === 'Enter' && liveInteraction?.type === 'lasso' && liveInteraction.mode === 'polygon') {
+      if (enterForPath && liveInteraction?.type === 'lasso' && liveInteraction.mode === 'polygon') {
         // Too few corners to enclose an area: keep them rather than throw the trace away.
         if (liveInteraction.points.length >= 3) commitPolygonLasso(liveInteraction.points);
         event.preventDefault();
@@ -9586,7 +9588,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       // Escape or Enter after every point was undone still ends the path for good and drops its Redo entries.
-      if ((event.key === 'Escape' || event.key === 'Enter') && !liveInteraction && !event.isComposing && event.keyCode !== 229
+      if ((event.key === 'Escape' || enterForPath) && !liveInteraction && !event.isComposing && event.keyCode !== 229
         && (activeTool === 'pen' || activeTool === 'magneticLasso' || (activeTool === 'lasso' && toolOptions.lassoMode === 'polygon'))) {
         retireSteppedDraft();
       }

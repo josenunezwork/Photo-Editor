@@ -10,6 +10,8 @@ import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { Toolbar } from '@/ui/layout/Toolbar';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { HistoryPanel } from '@/ui/panels/HistoryPanel';
 import { TooltipProvider } from '@/ui/primitives';
 
 import {
@@ -189,6 +191,34 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     untouched();
     chord();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history.undoStack.length - 1);
+  });
+
+  it.each(['Enter', 'click'] as const)('the History panel Redo button does what it names, pressed by %s', (how) => {
+    const { canvas } = selectPen();
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+    const chord = () => fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true });
+    const guides = () => useEditorStore.getState().document!.guides.length;
+    act(() => useEditorStore.getState().addGuide('vertical', 20));
+    chord();
+    anchors.forEach((point) => press(canvas, point));
+    chord(); chord(); chord();
+    const button = screen.getAllByRole('button').find((b) => /^Redo/.test(b.getAttribute('aria-label') ?? ''))!;
+    expect(button.getAttribute('aria-label')).toMatch(/Pen anchor/);
+    act(() => button.focus());
+    // A browser turns an Enter keydown nobody prevented into a click on the button.
+    const go = how === 'click' || fireEvent.keyDown(button, { key: 'Enter' });
+    if (go) fireEvent.click(button);
+    expect({ anchors: canvas.dataset.anchors, guides: guides() }).toEqual({ anchors: '1', guides: 0 });
+  });
+
+  it.each(['Undo'] as const)('Enter on the History %s button takes back a point instead of finishing the path', () => {
+    const { canvas } = selectPen();
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+    anchors.forEach((point) => press(canvas, point));
+    const button = screen.getAllByRole('button').find((b) => /^Undo/.test(b.getAttribute('aria-label') ?? ''))!;
+    act(() => button.focus());
+    if (fireEvent.keyDown(button, { key: 'Enter' })) fireEvent.click(button);
+    expect({ anchors: canvas.dataset.anchors, layers: useEditorStore.getState().document!.layers.length }).toEqual({ anchors: '2', layers: 1 });
   });
 
   it('redoes all three undone pen points then the older undone guide, naming each truly, and drops them on Escape or tool change', () => {

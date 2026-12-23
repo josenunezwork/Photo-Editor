@@ -173,6 +173,39 @@ describe('anchored lasso completion', () => {
     expectOneSelectionAndUndo(canvas, before, label);
   });
 
+  it.each([['lasso', 'shift'], ['lasso', 'none'], ['magneticLasso', 'shift'], ['magneticLasso', 'none']] as const)(
+    '%s (%s) points all undone, all redone, then Enter selects as if nothing was undone', (tool, mod) => {
+    const run = (undoFirst: boolean) => {
+      useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Combine'));
+      const { canvas } = openEditor(tool);
+      const chord = (shiftKey = false) => fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true, shiftKey });
+      act(() => useEditorStore.getState().selectAll());
+      const far = [[60, 60], [90, 60], [90, 90]] as const;
+      act(() => useEditorStore.getState().invertSelection?.());
+      act(() => useEditorStore.getState().selectAll());
+      far.forEach((point, i) => click(canvas, point, 1, i === 0 && mod === 'shift' ? { altKey: true } : {}));
+      const latched = canvas.dataset.vertices;
+      if (undoFirst) {
+        for (let round = 0; round < 2; round += 1) {
+          chord(); chord();
+          fireEvent.keyDown(document.activeElement!, { key: 'Backspace' });
+          expect(canvas.dataset.vertices).toBe('0');
+          pointer(canvas, 'pointermove', [30, 30]);
+          chord(true); chord(true); chord(true);
+          expect(canvas.dataset.vertices).toBe('3');
+        }
+      }
+      fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+      const sel = useEditorStore.getState().document!.selection;
+      const out = { latched, bounds: sel?.bounds, sum: sel?.data ? Array.from(sel.data as unknown as number[]).reduce((a, b) => a + b, 0) : null, label: useEditorStore.getState().history.undoStack.at(-1)?.label };
+      cleanup();
+      return out;
+    };
+    const plain = run(false);
+    expect(plain.sum).not.toBeNull();
+    expect(run(true)).toEqual(plain);
+  });
+
   it.each([
     ['lasso', 'Polygon lasso select'],
     ['magneticLasso', 'Magnetic lasso select'],
