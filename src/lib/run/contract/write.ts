@@ -13,9 +13,11 @@ export interface RunFolder {
   replace(name: string, text: string): Promise<void>;
   /** Adds to the end and returns only when it is on disk. */
   append(name: string, text: string): Promise<void>;
+  /** Puts a copy of a record aside before another run replaces it. It says itself when it cannot: the new run still starts. */
+  keep?(runId: string, files: Readonly<Record<string, string>>): Promise<void>;
 }
 
-export interface RunStart extends Pick<RunRecord, 'runId' | 'tool' | 'toolVersion' | 'details'> {
+export interface RunStart extends Pick<RunRecord, 'runId' | 'tool' | 'toolVersion' | 'details' | 'leftOut' | 'answers'> {
   readonly kind: 'make' | 'check';
   readonly settings: string;
   /** Digest of `runInputText`. */
@@ -72,16 +74,21 @@ export class RunWriter {
     // Lines are a report of work the tool can repeat or look up, so a damaged file starts again instead of ending the run.
     const lines = new Map((old.ok ? old.value : []).filter(photo => planned.has(photo.key)).map(photo => [photo.key, photo]));
     const continued = before && before.state !== 'finished' && before.tool === start.tool && before.settings.sha256 === start.settings;
+    if (before && !continued) await folder.keep?.(before.runId, { [PHOTOS_FILE]: oldPhotos ?? '', [RUN_FILE]: oldRun! });
     const writer = new RunWriter(folder, planned, lines, {
       contract: RUN_CONTRACT, runId: continued ? before.runId : start.runId, tool: start.tool, toolVersion: start.toolVersion, kind: start.kind,
       state: 'running', startedAt: continued ? before.startedAt : now().toISOString(), finishedAt: null,
       settings: { sha256: start.settings }, inputs: { sha256: start.inputSha256, photos: planned.size }, totals: runTotals(lines.values()),
       exit: null, ...(start.details ? { details: start.details } : {}),
+      ...(start.leftOut?.length ? { leftOut: start.leftOut } : {}), ...(start.answers ? { answers: start.answers } : {}),
     }, now);
     await writer.save({});
     await writer.saveLines();
     return writer;
   }
+
+  /** A run that goes on after a stop keeps the name it had. */
+  get runId(): string { return this.run.runId; }
 
   /**
    * The earlier answer for this photo when it still holds: same file, same settings, and not `failed`. The tool must
