@@ -78,6 +78,8 @@ export interface MethodRunOptions {
   readonly answers?: Pick<MethodRunAnswers, 'smallPhotos'>;
   readonly keepCaptions?: boolean;
   readonly catalogueRelease?: boolean;
+  /** Holds the photos that pass too, for this reason: their pictures are drafts to look at, which nothing packages. */
+  readonly draftsOnly?: string;
   /** Approved output-height fraction for a run of the same product role and view. */
   readonly baseline?: number;
   /** An ordered collection of paths relative to input. Omit to enumerate the input directory. */
@@ -958,6 +960,7 @@ async function runMethodFilesWithWorkers(
     if (!sameJson(savedBindingValue.witnessSources, options.witnessSources ? witnesses : undefined)) mismatches.push('--witness-sources changed');
     if (!sameJson(savedBindingValue.answers, answers)) mismatches.push('--small-photos changed');
     if (savedBindingValue.photoReadingCode !== photoReadingCode) mismatches.push('The code that reads these photo formats changed');
+    if (savedBindingValue.draftsOnly !== options.draftsOnly) mismatches.push('Only one of the two runs makes drafts only');
     if (savedBindingValue.baseline !== options.baseline) mismatches.push('--baseline changed');
     if (!sameJson(savedBindingValue.catalogueRelease, currentCatalogueRelease)) mismatches.push('--catalogue-release changed');
     if (savedBindingValue.subjectMapDigest !== subjectMapDigest) mismatches.push('--subject-map changed');
@@ -994,6 +997,7 @@ async function runMethodFilesWithWorkers(
     ...(options.sources ? { sources: entries } : {}),
     ...(options.witnessSources ? { witnessSources: witnesses } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
+    ...(options.draftsOnly !== undefined ? { draftsOnly: options.draftsOnly } : {}),
     ...(answers ? { answers } : {}),
     ...(photoReadingCode ? { photoReadingCode } : {}),
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
@@ -1281,7 +1285,8 @@ async function runMethodFilesWithWorkers(
       await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
       originalUnchanged = true;
       // Numbering is per folder, so unrelated products do not move existing output paths.
-      const outputBase = photoOutputBase(source, numbers.get(source)!, result.status !== 'checks-passed');
+      const written = result.status === 'checks-passed' && options.draftsOnly === undefined;
+      const outputBase = photoOutputBase(source, numbers.get(source)!, !written);
       for (const output of result.outputs) {
         const outputPath = `${outputBase}-${output.name}`;
         await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
@@ -1293,8 +1298,8 @@ async function runMethodFilesWithWorkers(
       }
       await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
       const published = result.status === 'checks-passed' && outputs.length === 2;
-      row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
-        failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance,
+      row = { source, sourceSha256, originalUnchanged, status: written ? 'written' : 'needs-check',
+        failures: [...result.receipt.failures, ...(result.status === 'checks-passed' && !written ? [options.draftsOnly!] : [])], outputs, execution, thresholdDistance: photo.distance,
         ...(result.status === 'needs-check' && result.holdReason ? { holdReason: result.holdReason } : {}),
         ...(options.sources ? { processingMs: Math.round(performance.now() - photo.started) } : {}),
         ...(result.fallback && outputs.length === 2 ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight } : {}),

@@ -23,7 +23,7 @@ import { readReleaseDecisions, rowIn, standingDecision } from './releaseDecision
 import { decisiveReading, newReleaseWork, readReleaseWork, releaseEngine, releaseMethodRows, saveReleaseWork,
   type ReleaseMethodRow, type ReleaseSource } from './releaseReuse';
 import { isReleaseEntry, markRelease, refuseForeignRelease, refuseOtherForm, releaseRoot, RELEASE_STAGES, RELEASE_TREE_REPORT } from './releaseState';
-import { runSecondOutline, SECOND_OUTLINE_NOTE, secondOutlineLine, secondOutlineModels, type SecondOutlineModel, type SecondOutlineOutcome } from './secondOutline';
+import { acceptedSecondOutlines, runSecondOutline, SECOND_OUTLINE_FOLDER, SECOND_OUTLINE_NOTE, secondOutlineLine, secondOutlineModels, withAcceptedOutlines, type SecondOutlineModel, type SecondOutlineOutcome } from './secondOutline';
 import { parseSpec } from './spec';
 import { atomic, directory, inside, json, message, outputPath } from './storage';
 
@@ -800,18 +800,25 @@ async function finishedReport(out: string, sha256: string | undefined, skipped: 
   return await verifyBatchArtifacts(out, report.rows.flatMap(row => [...row.outputs, ...(row.draft?.outputs ?? [])])) ? report : null;
 }
 
-/** Held photos whose present draft a person has accepted. Another picture in its place would throw that answer away. */
-async function acceptedDrafts(out: string, rows: readonly ReleaseRow[]): Promise<string[]> {
+/**
+ * Held photos whose draft a person has accepted: the present one (`rows` are without second outlines), or a second outline
+ * of an earlier run. Another picture in its place would throw that answer away.
+ */
+async function acceptedDrafts(out: string, rows: readonly ReleaseRow[]) {
   const root = await releaseRoot(out), answers = await readReleaseDecisions(root), folder = relative(root, out).split(sep).join('/');
-  return rows.filter(row => {
+  const accepts = (row: ReleaseRow) => {
     const answer = row.draft && standingDecision(rowIn(folder, row), answers);
-    return answer && answer !== 'changed' && answer.decision === 'accept';
-  }).map(row => row.source);
+    return Boolean(answer && answer !== 'changed' && answer.decision === 'accept');
+  };
+  const present = rows.filter(accepts).map(row => row.source);
+  const seconds = await acceptedSecondOutlines(out, rows.filter(row => row.status === 'held' && !present.includes(row.source)),
+    (row, outputs) => accepts({ ...row, draft: { stage: 'second-outline', outputs: [...outputs] } }));
+  return { present, seconds };
 }
 
 /** Whether running again could change nothing: no failed photo, no hold worth another try, no check that could not answer. */
 async function settled(report: ReturnType<typeof combineReleaseReport>, prepared: readonly PrepareRow[], method: readonly MethodRunRow[]): Promise<boolean> {
-  if (!report.complete || report.paidOutline || report.secondOutline?.photos.some(photo => photo.status === 'failed') || prepared.some(row => row.status === 'error' && PREPARE_READS.test(row.sourceImage))
+  if (!report.complete || report.paidOutline || report.secondOutline?.models.some(model => model.failed) || prepared.some(row => row.status === 'error' && PREPARE_READS.test(row.sourceImage))
     || report.rows.some(row => row.personCheck && !decisiveReading(row.personCheck))) return false;
   const { retryMethodHold } = await import('./methodRun');
   return !method.some(row => retryMethodHold(row, false));
@@ -870,6 +877,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
     let outline: ReleasePaidOutline | undefined;
     let again = null as SecondOutlineOutcome | null;
     let failure: string | undefined;
+    let answersRead = true;
     try {
       const prepare = (only: string[], fresh: boolean) => ports.prepare({ listings: join(out, 'listings.json'), assets: input, spec: join(out, 'spec.json'),
         out: join(out, 'prepared'), ...(fresh ? { resume: false, fresh: true as const } : { resume: true }), dryRun: false, only, shard: null, concurrency: workers.concurrency });
@@ -897,9 +905,9 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       else if (saveBrandMarksPath) {
         console.error('--save-brand-marks: Prepare released every photo, so Method did not run and no brand-mark file was written.');
       }
-      const enlargementOnly = new Set(prepared.filter(heldForEnlargementOnly).map(row => sourceName(row.sourceImage)));
       if (options.paidOutlineCapMicros !== undefined) {
         if (!ports.outline) throw new Error('Paid outline is not available.');
+        const enlargementOnly = new Set(prepared.filter(heldForEnlargementOnly).map(row => sourceName(row.sourceImage)));
         const paid = await ports.outline({ input, out, rows: method.filter(row => !enlargementOnly.has(sourceName(row.source))), capMicros: options.paidOutlineCapMicros,
           ...(options.paidOutlineMaxPhotos !== undefined ? { maxPhotos: options.paidOutlineMaxPhotos } : {}) });
         outline = { summary: paid.summary, rows: [] };
@@ -909,14 +917,17 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
           out: join(out, 'outline', 'method'), sources: [...paid.admittedSources], witnessSources: sources.map(({ source }) => source),
           catalogueRelease: true, resume: true, jobs: workers.jobs, mattes: paid.mattes, ...smaller, ...brandMarksOption, ...baselineOption }) };
       }
-      if (secondOutlines.length && method.length) {
-        // Answers that cannot be read are kept whole: no picture they may be about is replaced.
-        const accepted = await acceptedDrafts(out, combineReleaseReport(prepared, method, undefined, skipped, outline, frame).rows).catch(() => sources.map(({ source }) => source));
-        const finished = new Set([...enlargementOnly, ...accepted, ...(outline?.rows ?? []).filter(row => row.status === 'written').map(row => sourceName(row.source))]);
-        again = await runSecondOutline({ input, out, models: secondOutlines, binding: { engine, binding }, log: line => console.error(line),
+      if (method.length && (secondOutlines.length || await lstat(join(out, SECOND_OUTLINE_FOLDER)).catch(() => null))) {
+        const { rows } = combineReleaseReport(prepared, method, undefined, skipped, outline, frame);
+        // While the answers cannot be read no picture they may be about is replaced, and the release does not count as finished.
+        const accepted = await acceptedDrafts(out, rows).catch(() => { answersRead = false; return { present: rows.map(row => row.source), seconds: new Map() }; });
+        // A picture Prepare could cut out and held for something else stays: it may be the right one.
+        const done = rows.filter(row => row.status === 'released' || row.draft?.stage === 'prepare' && !row.prepareReasons.some(reason => reason.startsWith('segmentation:')));
+        const finished = new Set([...done.map(row => row.source), ...accepted.present, ...accepted.seconds.keys()]);
+        again = withAcceptedOutlines(await runSecondOutline({ input, out, models: secondOutlines, binding: { engine, binding }, log: line => console.error(line),
           rows: method.filter(row => !finished.has(sourceName(row.source))),
           method: part => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source),
-            catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...brandMarksOption, ...baselineOption }) });
+            catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...brandMarksOption, ...baselineOption }) }), accepted.seconds);
       }
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }
@@ -949,7 +960,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       delete work.finished;
       // A photo swapped while it was being checked would leave its answer under the other one's name.
       if (canonical(await inventory(input).catch(() => null)) !== canonical(sources)) work.people = {};
-      else if (await settled(report, prepared, method)) work.finished = hash(json(report));
+      else if (answersRead && await settled(report, prepared, method)) work.finished = hash(json(report));
       if (secondIdentity) work.secondOutlines = secondIdentity; else delete work.secondOutlines;
       await saveReleaseWork(out, work);
     }

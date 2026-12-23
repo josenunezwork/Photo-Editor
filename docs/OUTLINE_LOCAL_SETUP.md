@@ -40,22 +40,26 @@ as it would have without the model. The next run tries again.
 
 ## What it does
 
-`npm run catalogue:release` asks about a photo only when the saved Look held it because its own outline failed, there
-is no other reason, and there is no picture. It leaves alone photos held for text or a logo, products the
-photo cuts off, photos with their own transparency, and a held picture you have already accepted.
+`npm run catalogue:release` asks about a photo when both of its stages failed to outline the product, and the saved Look
+has no picture of it and holds it for nothing else. So it leaves alone photos the Look holds for text or a logo, products the
+photo cuts off, photos with their own transparency, a picture Prepare cut out and holds for another reason, and a held
+picture you have already accepted. When Prepare could not outline the product and also found a brand mark, or could
+not check for one, the photo is tried, and the row keeps that reason too.
 
 The photo then goes through the Look again with the new outline. If the Look's checks pass, the row's
 `draft` in `report.json` becomes that picture (`stage: "second-outline"`), and `secondOutline` on the row says what to check. If
 they do not, the row keeps the draft it had. The report's own `secondOutline` lists every photo asked
-about. Outlines and pictures are in the `second-outline` folder.
+about. Outlines and pictures are in the `second-outline` folder. The Look's own receipts in there hold every photo, so
+no package can be made from them.
 
 `npm run method -- run` does the same and writes `second-outline.json` beside `receipt.json`. In the
 receipt those photos stay held.
 
 Look at each picture beside its original. In our tests on 72 photos from other shops, one of the twelve pictures it led to
-had holes in the product, and every automatic check had passed it.
+had holes in the product, and every automatic check had passed it. In another photo it cut out two people and none of the product.
 
 ## Turn it off
 
-Remove both settings. The next run shows the drafts it showed before. You can delete the model file and
-the `second-outline` folders.
+Remove both settings. The next run shows the drafts it showed before, except for a second picture you accepted: that one
+stays, also after a change of model. You can delete the model file. Delete a `second-outline` folder only when you have
+accepted nothing from it.

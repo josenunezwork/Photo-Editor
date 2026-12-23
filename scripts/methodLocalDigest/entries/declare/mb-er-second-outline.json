@@ -1,0 +1,6 @@
+{
+  "lane": "mb-er-second-outline",
+  "files": ["scripts/catalogue/methodRun.ts"],
+  "kind": "equivalent",
+  "reason": "The only change is the new option draftsOnly, which only the second outline pass sets. Without it every added branch is skipped: run.json, the rows, the paths and the reports are the same. With it the pictures are the same bytes, which secondOutline.test.ts compares with an ordinary run of the same photo; only the hold is added."
+}
