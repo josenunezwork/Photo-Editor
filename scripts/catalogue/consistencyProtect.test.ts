@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DecodedSource } from '../marketplaceBatch/decode';
-import { correct, cutout, setTarget } from './consistency';
+import { correct, cutout, KEEP_TONE_UNSURE_REASON, setTarget } from './consistency';
 
 const SIZE = 240;
 type Rgb = readonly [number, number, number];
@@ -52,6 +52,11 @@ describe('the product keeps its tone while the backdrop goes white', () => {
     const source = drawBox(229, [120, 84, 50]);
     for (let y = 100; y < 120; y++) for (let x = 112; x < 128; x++) source.rgba.set([194, 191, 187], (y * SIZE + x) * 4);
     expect(render(source, false).at(120, 110)[0]).toBeGreaterThan(205);
+  });
+
+  it('asks for a look when a flat panel in nearly the backdrop\'s own gray went lighter', () => {
+    const { result } = render(drawBox(214, [212, 210, 207]), false);
+    expect(result.withheld).toContain(KEEP_TONE_UNSURE_REASON);
   });
 
   it('calls a --keep-tone photo fully corrected only when nothing inside the product moved', () => {

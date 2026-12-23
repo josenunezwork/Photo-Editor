@@ -299,7 +299,7 @@ export function restoreDamaged(rgba: Uint8Array, tone: readonly Uint8Array[], co
     const pixels = cells.slice(0, count), patch = seam(cells, count) > SEAM_PIXELS * k;
     const kind = patch ? 'backdrop' : judged ? sortArea(rgba, pixels, lighter, near > 0, width, height, judged) : 'product';
     if (kind !== 'backdrop') found.push({ pixels, damaged, doubt, hole: kind === 'hole' });
-    else if (patch || near) unsure += doubt;
+    else unsure += doubt;
   });
   let holes = 0, others = 0, largest = 0, doubtful = 0;
   for (const { damaged, doubt, hole } of found) if (hole) { holes += damaged; doubtful += doubt; largest = Math.max(largest, damaged); } else if (damaged > MOVED_CELLS * k * k) others += damaged;
