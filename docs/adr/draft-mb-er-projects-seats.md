@@ -19,7 +19,8 @@ the newest run's button. Quick Look on a Ready photo showed the untouched origin
 - **While that run is still going**, Full Review shows progress and no photos, so the page opens its first "Needs you"
   line instead and shows those photos there.
 - **Quick Look shows the unkept result the photo's tile shows**, marked "After · not kept yet". The small draft comes
-  first and the same result at full size follows; Actual Size waits for the full size. B shows the stored photo. When
+  first and the same result at full size follows; Actual Size waits for the full size, and
+  stepping to the next photo at Actual Size comes back to the same place. B shows the stored photo. When
   the draft cannot be read, the stored photo shows as before. Nothing is written.
 - The page's own full-size measuring waits while Quick Look prepares a photo at full size, as it does for the walk.
 - **The check strip is removed.** No page had mounted it since 160c8562ab. Its keys (O, L, A, U) worked nowhere, so the

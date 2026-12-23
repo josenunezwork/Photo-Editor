@@ -31,10 +31,11 @@ const photo = { id: 'a', title: 'Photo a', width: 900, height: 600, layerCount: 
 const raster = (edge: number) => ({ rgba: new Uint8Array(edge * edge * 4), width: edge, height: edge });
 const draft = (edge: number, deferred: boolean) => ({ candidate: { preview: raster(edge), ...(deferred ? { deferredRaster: true } : {}) } });
 const run = { id: 'run', status: 'succeeded', createdAt: 1, updatedAt: 1, lease: null,
-  plan: { kind: 'project-method-v1', target: { kind: 'project', projectId: 'p' }, projectMethod: { targets: [{ documentRefId: 'a' }] } } } as unknown as AutomationJobRecord;
+  plan: { kind: 'project-method-v1', target: { kind: 'project', projectId: 'p' }, projectMethod: { targets: [{ documentRefId: 'a' }, { documentRefId: 'b' }] } } } as unknown as AutomationJobRecord;
 
-const show = () => render(<TooltipProvider><ProjectQuickLook projectId="p" photo={photo} result={{ fromRun: true }} index={0} count={1}
-  onClose={() => undefined} onNavigate={() => undefined} /></TooltipProvider>);
+const quickLook = (shown = photo) => <TooltipProvider><ProjectQuickLook projectId="p" photo={shown} result={{ fromRun: true }} index={0} count={1}
+  onClose={() => undefined} onNavigate={() => undefined} /></TooltipProvider>;
+const show = () => render(quickLook());
 /** The picture's width when it is drawn from pixels, its words, and what the corner says it is. */
 const picture = () => screen.queryByRole<HTMLCanvasElement | HTMLImageElement>('img');
 const drawnWidth = () => { const shown = picture(); return shown instanceof HTMLCanvasElement ? shown.width : null; };
@@ -77,4 +78,29 @@ it('falls back to the stored photo when the run’s draft is gone', async () => 
   mocks.candidate = null;
   show();
   await waitFor(() => expect(picture()?.getAttribute('src')).toBe('blob:photo'));
+});
+
+it('comes back to the same place at Actual Size once the next photo’s full size is in', async () => {
+  let finish: (value: unknown) => void = () => undefined;
+  mocks.inspect = () => new Promise(resolve => { finish = resolve; });
+  const arrive = async () => {
+    await waitFor(() => expect(quickLookReadsFullSize()).toBe(true));
+    await act(async () => finish({ result: { kind: 'full', record: draft(2000, false) } }));
+  };
+  const view = show();
+  await arrive();
+  const viewport = document.querySelector<HTMLElement>('[data-quick-look-zoom]')!;
+  // A browser drops the scroll position as soon as the content fits; jsdom keeps it.
+  const place = { scrollLeft: 0, scrollTop: 0 };
+  for (const side of ['scrollLeft', 'scrollTop'] as const) Object.defineProperty(viewport, side, {
+    get: () => { if (viewport.dataset.quickLookZoom === 'fit') place[side] = 0; return place[side]; },
+    set: (value: number) => { place[side] = value; },
+  });
+  act(() => { fireEvent.keyDown(document.body, { key: 'z' }); });
+  viewport.scrollLeft = 240; viewport.scrollTop = 338;
+  view.rerender(quickLook({ ...photo, id: 'b' }));
+  await waitFor(() => expect(drawnWidth()).toBe(64));
+  expect(viewport.dataset.quickLookZoom).toBe('fit');
+  await arrive();
+  expect([viewport.dataset.quickLookZoom, viewport.scrollLeft, viewport.scrollTop]).toEqual(['100', 240, 338]);
 });

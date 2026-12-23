@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { ChevronLeft, ChevronRight, Eye, Info, ZoomIn, ZoomOut } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Dialog, Tooltip } from '@/ui/primitives';
@@ -69,6 +69,19 @@ function PixelImage({ image, label, className, style, onUnpaintable }: {
     refused.current?.();
   }, [image]);
   return <canvas aria-label={label} className={className} height={image.height} ref={canvas} role="img" style={style} width={image.width} />;
+}
+
+/**
+ * Calls `onEnd` as Actual Size gives way to a fitted picture, before the page changes. An effect is too late: by then
+ * the fitted picture has nothing to scroll and the browser has put the scroll position back to the corner.
+ */
+class ActualSizeEnd extends Component<{ readonly zoomed: boolean; readonly onEnd: () => void }> {
+  getSnapshotBeforeUpdate(previous: { readonly zoomed: boolean }) {
+    if (previous.zoomed && !this.props.zoomed) this.props.onEnd();
+    return null;
+  }
+  componentDidUpdate() { /* React requires it beside getSnapshotBeforeUpdate. */ }
+  render() { return null; }
 }
 
 interface Comparison {
@@ -175,11 +188,14 @@ export function ProjectQuickLook({ projectId, photo, result: resultSource = NO_R
   const shownSize = showsResult && result?.image ? result.image : photo;
   const latestSize = useRef<{ readonly width: number; readonly height: number }>(shownSize);
   useLayoutEffect(() => { latestSize.current = shownSize; });
-  // Zoom and place carry over from photo to photo, to compare the same detail.
+  // Zoom and place carry over from photo to photo, to compare the same detail. The next result shows fitted until its
+  // full size is read, so the place is kept meanwhile and Actual Size comes back to it.
   const [zoom, setZoom] = useState(false);
   const zoomed = zoom && canZoom;
   const viewport = useRef<HTMLDivElement>(null);
   const zoomAnchor = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const keptPlace = useRef({ left: 0, top: 0 });
+  const keepPlace = () => { if (viewport.current) keptPlace.current = { left: viewport.current.scrollLeft, top: viewport.current.scrollTop }; };
   const pan = useScrollViewportPan(viewport, zoomed);
   const toggleZoom = useCallback((point?: { clientX: number; clientY: number }) => {
     const box = viewport.current?.getBoundingClientRect();
@@ -196,8 +212,10 @@ export function ProjectQuickLook({ projectId, photo, result: resultSource = NO_R
     const anchor = zoomAnchor.current;
     zoomAnchor.current = null;
     if (!viewport.current) return;
-    viewport.current.scrollLeft = zoomed && anchor ? anchor.x * latestSize.current.width - anchor.left : 0;
-    viewport.current.scrollTop = zoomed && anchor ? anchor.y * latestSize.current.height - anchor.top : 0;
+    // Without an anchor nobody pressed Actual Size: it came back by itself.
+    const place = anchor ? { left: anchor.x * latestSize.current.width - anchor.left, top: anchor.y * latestSize.current.height - anchor.top } : keptPlace.current;
+    viewport.current.scrollLeft = zoomed ? place.left : 0;
+    viewport.current.scrollTop = zoomed ? place.top : 0;
   }, [zoomed]);
   const onPictureClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!pan.consumeClick() && canZoom) toggleZoom(event);
@@ -341,6 +359,7 @@ export function ProjectQuickLook({ projectId, photo, result: resultSource = NO_R
       title={COPY.quickLook}
       tone="tool"
     >
+      <ActualSizeEnd onEnd={keepPlace} zoomed={zoomed} />
       <div className="relative flex h-[calc(100dvh-196px)] min-h-40 items-center justify-center overflow-hidden rounded-floating bg-control-fill" data-project-quick-look="true">
         <div className={'absolute inset-0 ' + (zoomed ? 'cursor-grab overflow-auto active:cursor-grabbing' : canZoom ? 'cursor-zoom-in' : '')}
           data-quick-look-zoom={zoomed ? '100' : 'fit'} onClick={onPictureClick} onPointerCancel={pan.onPointerCancel} onPointerDown={pan.onPointerDown}
