@@ -1,9 +1,11 @@
 // Entry logic for scripts/marketplace-batch.ts, importable by tests (exit codes 0 / 2).
 import { isHelpRequest, parseBatchArgs, USAGE, UsageError } from './args';
 import { runMarketplaceBatch } from './pipeline';
+import { exitCodes } from '../run/exitCodes';
 import { CatalogueUsageError } from '../catalogue/spec';
 
-export async function main(argv: readonly string[]): Promise<number> {
+export async function main(given: readonly string[]): Promise<number> {
+  const exit = exitCodes(given), { argv } = exit;
   if (isHelpRequest(argv)) {
     process.stdout.write(USAGE + '\n');
     return 0;
@@ -12,9 +14,11 @@ export async function main(argv: readonly string[]): Promise<number> {
   try {
     args = parseBatchArgs(argv);
   } catch (error) {
+    exit.threw(error);
     if (error instanceof UsageError) { process.stderr.write(error.message + '\n' + USAGE + '\n'); return 2; }
     throw error;
   }
+  exit.accepted();
   try {
     const log = args.json
       ? (line: string) => { process.stderr.write(line + '\n'); }
@@ -38,6 +42,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
     return exitCode;
   } catch (error) {
+    exit.threw(error);
     process.stderr.write('marketplace:batch ' + (error instanceof CatalogueUsageError ? 'refused: ' : 'failed: ') + (error instanceof Error ? error.message : String(error)) + '\n');
     return 2;
   }

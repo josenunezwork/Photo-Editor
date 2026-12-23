@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d02d9e8d4da1d5c13643e44dc0d2774bb929640b",
-  "editorRevision": "d02d9e8d4da1d5c13643e44dc0d2774bb929640b",
+  "qualifiedBase": "9f98d30600984a1cccd48c15c5d9a0e19300a4cf",
+  "editorRevision": "9f98d30600984a1cccd48c15c5d9a0e19300a4cf",
   "files": [
     {
       "path": "index.html",
@@ -1996,13 +1996,13 @@
     },
     {
       "path": "scripts/marketplaceBatch/args.ts",
-      "sha256": "21e743beac7f6447f118d981514d189fec8ee44604cb3ee66a5ad9966c1dfbba",
-      "bytes": 11804
+      "sha256": "80ee750d313c86f799a9fdea16c9d0157736e5cb38b64069459c7aec7e090894",
+      "bytes": 11931
     },
     {
       "path": "scripts/marketplaceBatch/cli.ts",
-      "sha256": "9e3924b4dde05f8d86cc53a4d12da0941e8431aaa271d038bf7bee137557c93d",
-      "bytes": 1936
+      "sha256": "ee40143e3095fa23680fe6d87787343f2d3a39be42629dd5dc2114d210aed6e7",
+      "bytes": 2098
     },
     {
       "path": "scripts/marketplaceBatch/contactSheet.ts",
@@ -2031,8 +2031,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/pipeline.ts",
-      "sha256": "b2a10879fca761f7d561d953e2747b7f5b0c0f00a4a58abb8a679de2bf06bf17",
-      "bytes": 53723
+      "sha256": "8d161abab22a005163d2cab9eadde713929dc4b2ba7e0d93f21b2b2b7263667f",
+      "bytes": 55310
     },
     {
       "path": "scripts/marketplaceBatch/pythonChild.ts",
@@ -11116,8 +11116,8 @@
     },
     {
       "path": "src/lib/run/contract/outcomes.ts",
-      "sha256": "ca48902f78f593f1f1a92c5d2ab5c0fc201571b503b60173f1c8c48425e4359d",
-      "bytes": 16022
+      "sha256": "9483d68c9f528c6f7264ef1391147c6b604bf45d1632af6a9ee51407448583a0",
+      "bytes": 17586
     },
     {
       "path": "src/lib/run/contract/read.ts",
@@ -11141,13 +11141,13 @@
     },
     {
       "path": "src/lib/run/contract/types.ts",
-      "sha256": "67352dad883838483c962052cc2a7102eb3650da7d94e2484aabdcd21d487759",
-      "bytes": 5811
+      "sha256": "b0958cd771700eae01c7af41eb88c129a98480907f36c89620a2443467b847e3",
+      "bytes": 5976
     },
     {
       "path": "src/lib/run/contract/validate.ts",
-      "sha256": "ea29eb3754ed51408bf008ba175df47755088df040a2662c82bb93993881086d",
-      "bytes": 8776
+      "sha256": "eb6eb4e370113c8aee02646d3c823c4d6280311cd8e761dfb1bc584b72857ffb",
+      "bytes": 8854
     },
     {
       "path": "src/lib/run/contract/write.ts",
