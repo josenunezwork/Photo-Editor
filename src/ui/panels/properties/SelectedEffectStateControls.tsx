@@ -1,8 +1,8 @@
 import { Eye, EyeOff } from 'lucide-react';
 
-import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { adjustmentUnavailable, type AdjustmentNode } from '@/model/AdjustmentNode';
 import { TooltipIconButton } from '@/ui/primitives';
-import { EFFECT_WORKSPACE_COPY, selectedEffectCompareTooltip, selectedEffectToggleLabel } from './effectWorkspaceCopy';
+import { EFFECT_WORKSPACE_COPY, selectedEffectCompareTooltip, selectedEffectToggleLabel, unavailableAdjustmentHelp } from './effectWorkspaceCopy';
 
 interface SelectedEffectStateControlsProps {
   readonly node: AdjustmentNode;
@@ -19,7 +19,7 @@ interface SelectedEffectStateControlsProps {
  */
 export function SelectedEffectStateControls({ node, label, eligible, known, onToggle }: SelectedEffectStateControlsProps) {
   const refusal = !eligible ? EFFECT_WORKSPACE_COPY.selectedTargetUnavailable
-    : !node.enabled && node.disabledReason === 'missing-lut-asset' ? EFFECT_WORKSPACE_COPY.missingLutHelp
+    : adjustmentUnavailable(node) ? unavailableAdjustmentHelp(node)
       : !node.enabled && !known ? EFFECT_WORKSPACE_COPY.selectedOperationUnavailable : null;
   const name = selectedEffectToggleLabel(label, node.enabled);
   const Icon = node.enabled ? Eye : EyeOff;

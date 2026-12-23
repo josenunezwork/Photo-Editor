@@ -14,6 +14,10 @@ import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateA
 import type { DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 import { sha256Bytes } from '@/lib/automation/core';
 import { waitForState } from '@/test/waitForState';
+import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
+import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { resolveAdjustmentArea } from '@/model/adjustmentAreaRecords';
 
 async function harness(overrides: Partial<CreativePartnerCandidateAdapterDependenciesV1> = {}, options: Readonly<{ selection?: boolean; layer?: Partial<ReturnType<typeof createRasterLayer>>; layers?: Layer[]; alpha?: number; alphas?: readonly number[]; mask?: boolean }> = {}) {
   const created = createDocument({ id: 'source', name: 'Source', width: 2, height: 2,
@@ -89,7 +93,7 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
   };
   const present = (token = lease) => {
     const frame: DisplayedTransientFrameV1 = { lease: {}, ownerToken: 'owner', leaseToken: token, frameSequence: serial,
-      documentId: sourceDocument.id, sourceRevision: sourceDocument.revision, transientRenderRevision: -serial - 1 };
+      documentId: sourceDocument.id, sourceRevision: useEditorStore.getState().document!.revision, transientRenderRevision: -serial - 1 };
     if (token === lease) live = frame;
     waits.get(token)?.(frame);
   };
@@ -1054,5 +1058,96 @@ describe('crop to square after a kept transparent background', () => {
       expect(h.nativeMask(square.maskLayerId)).toMatchObject({ width: 2, height: 2 });
       expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
     } finally { h.adapter.dispose(); }
+  });
+});
+
+describe('a look kept inside a selection', () => {
+  const AREA = { x: 1, y: 0, w: 1, h: 2 };
+  const looks = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects)
+    .map(effect => [effect.enabled, effect.selection, effect.area ? resolveAdjustmentArea(effect.area)?.bounds : null]);
+
+  it('keeps its area beside a later look at the whole photo, through Undo and Redo', async () => {
+    const keep = async (h: Awaited<ReturnType<typeof harness>>) => {
+      const r = await h.request(1);
+      const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+      await waitForState(() => expect(h.waits.size).toBe(1)); h.present();
+      expect((await pending).code).toBe('draft-ready');
+      const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId);
+      if ('code' in review) throw new Error(review.reason);
+      expect((await h.adapter.keep(review)).code).toBe('committed');
+      h.adapter.dispose();
+    };
+    await keep(await harness({}, { selection: true }));
+    expect(looks()).toEqual([[true, undefined, AREA]]);
+    const kept = useEditorStore.getState().document!;
+    const later = await harness({}, { layers: structuredClone(kept.layers) as Layer[] });
+    const before = useEditorStore.getState().document!;
+    await keep(later);
+    const both = [[true, undefined, AREA], [true, 'ignore', null]];
+    expect(looks()).toEqual(both);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(looks()).toEqual([[true, undefined, AREA]]);
+    useEditorStore.getState().redo();
+    expect(looks()).toEqual(both);
+  });
+
+  it('is what Start over goes back to, still in its area, and what the next Keep builds on', async () => {
+    const h = await harness({}, { selection: true });
+    const source = h.adapter.getSource();
+    let shown: Readonly<{ attempt: CreativeAssignmentAttemptV1; branchId: string }> | null = null;
+    const { client, host } = createCreativeAssignmentCoordinatorV1({ sessionId: 'session', assignmentId: 'assignment', source,
+      graph: { version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest, operations: [], regions: [], protection: null },
+      coverage: { getSnapshot: () => creativeAssignmentViewFixtureV1().allowance, admit: () => ({ code: 'admitted' }), revoke: () => undefined, continue: () => ({ code: 'covered' }) },
+      stages: { observe: async request => ({ code: 'observed', source: request.attempt.source }),
+        interpret: async request => interpretCreativeAssignmentLocallyV1(request),
+        propose: async ({ attempt, graph }) => {
+          const draft = await createCreativeAssignmentDraftV1({ assignmentId: attempt.assignmentId, branchId: attempt.attemptId,
+            parentBranchId: attempt.parentBranchId, intentRevision: attempt.intentRevision, graph });
+          return draft ? { code: 'proposed', drafts: [draft] } : { code: 'refused', reason: 'invalid-input' };
+        },
+        render: async (request, signal) => {
+          shown = { attempt: request.attempt, branchId: request.draft.branchId };
+          return h.adapter.native.prepare(request.attempt, request.draft, signal);
+        },
+        evaluate: async request => ({ code: 'evaluated', evaluation: { disposition: 'present', branchId: request.draft.branchId, clauseIds: [], evidence: request.evidence } }),
+        dismissPreview: () => h.adapter.native.dismissPreview(), release: attempt => h.adapter.native.release(attempt) } });
+    let shownLease = '';
+    const say = async (text: string) => {
+      const before = client.getView().currentDraft;
+      expect(client.dispatch({ type: 'submit', text, context: client.getView().inputContext }).code).toBe('accepted');
+      await waitForState(() => {
+        if (shownLease !== h.lease() && h.waits.has(h.lease())) { shownLease = h.lease(); h.present(); }
+        expect(client.getView()).toMatchObject({ execution: 'idle', refusal: null });
+        expect(client.getView().currentDraft).not.toBe(before);
+      });
+    };
+    const keep = async () => {
+      const review = h.adapter.preparePublicationReview(shown!.attempt, shown!.branchId);
+      if ('code' in review) throw new Error(review.reason);
+      host.notify({ type: 'publication-review-prepared', review });
+      host.notify({ type: 'publication-started', reviewId: review.reviewId, branchId: review.branchId });
+      const outcome = await h.adapter.keep(review);
+      expect(outcome.code).toBe('committed');
+      host.notify({ type: 'publication-settled', outcome });
+    };
+    await say('Make it warmer');
+    await keep();
+    const kept = useEditorStore.getState().document!, graph = client.getView().currentDraft!.graph;
+    expect(looks()).toEqual([[true, undefined, AREA]]);
+
+    await say('brighter');
+    expect(client.getView().currentDraft!.graph.operations.length).toBeGreaterThan(graph.operations.length);
+    await say('start over');
+    expect(client.getView().currentDraft!.graph.operations).toEqual(graph.operations);
+    expect(useEditorStore.getState().document).toBe(kept);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+
+    await say('brighter');
+    await keep();
+    expect(looks()).toEqual(client.getView().currentDraft!.graph.operations.map(() => [true, undefined, AREA]));
+    useEditorStore.getState().undo();
+    expect(looks()).toEqual([[true, undefined, AREA]]);
+    host.dispose(); h.adapter.dispose();
   });
 });

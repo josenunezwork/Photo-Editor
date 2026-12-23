@@ -1,3 +1,4 @@
+import { keepAdjustmentAreas } from '@/model/AdjustmentArea';
 import { Compositor } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
@@ -74,7 +75,7 @@ export function createCreativeSeriesRenderHostV1(overrides: Partial<CreativeSeri
         if (!await current(request)) { registry.clear(); return { status: 'refused', reason: 'source-drift' }; }
         const header = await deps.readHeader(request.head.headTileId);
         if (!active() || !header || header.fidelity !== 'editable') return { status: 'refused', reason: 'unsupported-source' };
-        const sourceDocument = structuredClone(header.document);
+        const sourceDocument = keepAdjustmentAreas(structuredClone(header.document));
         const { width, height } = sourceDocument; const layer = sourceDocument.layers[0];
         if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width * height > MAX_PIXELS || !layer) return { status: 'refused', reason: 'unsupported-source' };
         const inert = request.purpose === 'reference' || request.purpose === 'probe' && request.exposureMilliEv === 0 && request.temperatureOffsetPermille === 0;

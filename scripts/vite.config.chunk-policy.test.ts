@@ -299,7 +299,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('loads the renderer closure with the document without delaying a stroke or Undo', () => {
-    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(40);
+    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(41);
     for (const path of RENDERER_FIRST_USE_SOURCE_PATHS) {
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
@@ -2852,6 +2852,19 @@ describe('w-bundlereds2 budget placements', () => {
       }
     }
   });
+});
+
+it('keeps the renderer out of what the shared editor chunk imports, which the start screen loads', () => {
+  const leaks: string[] = [];
+  const seen = new Set<string>(EDITOR_FIRST_USE_SOURCE_PATHS);
+  for (const path of seen) {
+    for (const dependency of runtimeImports(path)) {
+      const chunk = manualChunkForPinnedSource(`/repo/${dependency}`, 'standalone');
+      if (chunk === 'renderer') leaks.push(`${path} -> ${dependency}`);
+      if (chunk === undefined) seen.add(dependency);
+    }
+  }
+  expect(leaks).toEqual([]);
 });
 
 describe('the project-method load closure', () => {

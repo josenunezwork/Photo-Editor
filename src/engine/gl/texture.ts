@@ -1,3 +1,5 @@
+import { TextureRefusedError } from './textureRefusedError';
+
 export interface TextureOptions {
   width: number;
   height: number;
@@ -86,7 +88,7 @@ export class Texture {
     const handle = gl.createTexture();
 
     if (!handle) {
-      throw new Error('Unable to create WebGL texture.');
+      throw new TextureRefusedError('Unable to create WebGL texture.');
     }
 
     this.#gl = gl;

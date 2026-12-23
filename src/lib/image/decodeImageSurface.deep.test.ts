@@ -564,10 +564,10 @@ describe('versioned deep project (.gimpshop V8) and recovery (rgba16f-half) stor
     expect(restored.height).toBe(height);
     expect(restored.data).toEqual(halfData);
 
-    // 3. Unknown manifest version (V9) refused.
+    // 3. Unknown manifest version (V10) refused.
     const entries = unzipSync(deepV8Bytes);
     const manifestObj = JSON.parse(strFromU8(entries['manifest.json']!)) as Record<string, unknown>;
-    manifestObj.version = 9;
+    manifestObj.version = 10;
     const futureManifestArchive = zipSync({ ...entries, 'manifest.json': strToU8(JSON.stringify(manifestObj)) });
     await expect(parseGimpshopProject(new File([futureManifestArchive as Uint8Array<ArrayBuffer>], 'future.gimpshop')))
       .rejects.toThrow(/newer build of GIMPshop Web/i);

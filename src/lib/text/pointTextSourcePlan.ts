@@ -1,3 +1,4 @@
+import { layerUnitMap, rebaseAdjustmentAreas } from '@/model/AdjustmentArea';
 import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { rotatePointAround } from '@/lib/layer/layerTransform';
@@ -81,16 +82,15 @@ export function planPointTextSourceV1(
   if (![displaySize.w, displaySize.h, offset.x, offset.y].every(Number.isFinite)) {
     return { kind: 'refused', reason: 'invalid-size' };
   }
-  return {
-    kind: 'grow',
-    layer: {
-      ...layer,
-      offset,
-      size: displaySize,
-      sourceSize: { w: width, h: height },
-      text: { ...text, x: text.x - left, y: text.y - top },
-    },
+  const grown: Layer = {
+    ...layer,
+    offset,
+    size: displaySize,
+    sourceSize: { w: width, h: height },
+    text: { ...text, x: text.x - left, y: text.y - top },
   };
+  // The words stay where they were while their pixel box grows, so an adjustment's area does too.
+  return { kind: 'grow', layer: { ...grown, effects: rebaseAdjustmentAreas(layer.effects, layerUnitMap(layer, 0, 0), layerUnitMap(grown, 0, 0)) } };
 }
 
 /** Measures the same glyph and decoration commands as the source renderer. */

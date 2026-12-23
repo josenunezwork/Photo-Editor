@@ -8,6 +8,7 @@ import {
   clearRecoverySession, confirmUnchangedRecoveryCheckpoint, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions,
   type TiledRecoverySaveStatus,
 } from '@/lib/platform/sessionRecovery';
+import { storedAdjustmentAreas } from '@/model/AdjustmentArea';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 import { viewportToSave } from '@/state/slices/viewportSlice';
@@ -100,7 +101,7 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
     if (current()) onLostMasks(stored);
     const result = await saveTiledRecoverySession({
       document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: current, tabId: tab.id, viewport: viewportToSave(session),
-      projectLink, ...pixels,
+      projectLink, ...storedAdjustmentAreas(stored.document), ...pixels,
     });
     return settled(result.status);
   } catch (error) {

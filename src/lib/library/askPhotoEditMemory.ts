@@ -73,7 +73,8 @@ function copyKeep(keep: StoredAskKeep): StoredAskKeep {
 
 export function askAdjustmentPrint(node: AdjustmentNode): string {
   const params = Object.keys(node.params).sort().map(name => [name, node.params[name]]);
-  return fnv1a64(JSON.stringify([node.type, node.enabled, node.opacity ?? 1, params]));
+  // The same look may be there twice, once over the whole photo and once inside a selection.
+  return fnv1a64(JSON.stringify([node.type, node.enabled, node.opacity ?? 1, params, ...(node.area ? [node.area.id] : [])]));
 }
 
 /** Null when another version owns the record: this build neither reads nor overwrites it. */

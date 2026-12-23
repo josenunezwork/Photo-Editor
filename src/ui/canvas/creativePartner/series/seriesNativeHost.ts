@@ -1,3 +1,4 @@
+import { keepAdjustmentAreas } from '@/model/AdjustmentArea';
 import { Compositor, type LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
 import type { Document } from '@/model/Document';
@@ -147,7 +148,7 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
       if (!await current(request) || !active()) return stop('stale-source');
       const header = await deps.readHeader(request.head.headTileDocumentId);
       if (!header || header.fidelity !== 'editable' || !active()) return stop('unsupported');
-      const source = structuredClone(header.document); const { width, height } = source;
+      const source = keepAdjustmentAreas(structuredClone(header.document)); const { width, height } = source;
       if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width * height > 3_000_000) return refused('capacity');
       const pristine = creativeInitialSourceShapeIsEligibleV1(source);
       const topology = pristine ? null : classifyCreativePartnerExistingGraphV1(source);

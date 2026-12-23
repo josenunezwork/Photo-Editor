@@ -17,6 +17,7 @@ export const PROJECT_LINKED_COPY = {
   firstSaveFailed: 'Could not confirm the save. Your edits are still open. Check Projects before trying again.',
   firstSaveChanged: 'The photo changed before it could be saved to Projects. Try again.',
   firstSaveFromEditor: 'Return to the editor to save to Projects.',
+  pictureRefused: 'The photo could not be drawn with all its edits, usually because graphics memory is full. Nothing was saved to Projects, and your edits are still open. Close other documents and try again, or save the photo as a file from the File menu.',
   saveCopy: 'Save a Copy as File…',
   saveProjectAs: 'Save Project As…',
   saveTo: (name: string) => `Save to ${name}`,
@@ -61,9 +62,12 @@ export function isUnreadableProjectRefusal(error: unknown): boolean {
 export function projectLinkedFailureMessage(error: unknown, fallback = PROJECT_LINKED_COPY.failed): string {
   if (error instanceof StorageFullError) return error.message;
   if (isUnreadableProjectRefusal(error)) return PROJECT_LINKED_COPY.unreadableProject;
+  // Matched by name, so that this copy never loads the engine.
+  if (error instanceof Error && error.name === 'AdjustmentAreaRefusedError') return PROJECT_LINKED_COPY.pictureRefused;
   if (error instanceof Error && [
     PROJECT_LINKED_COPY.changed,
     PROJECT_LINKED_COPY.firstSaveChanged,
+    PROJECT_LINKED_COPY.pictureRefused,
     PROJECT_LINKED_COPY.full,
     PROJECT_LINKED_COPY.saveBusy,
     PROJECT_LINKED_COPY.finishEditing,

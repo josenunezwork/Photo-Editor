@@ -12,6 +12,7 @@ import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdm
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
+import { showMissingAreaNotice } from './missingAreaNotice';
 import { remapImportedDocumentIds, type Document } from '@/model/Document';
 import type { SavedSelection } from '@/model/SavedSelection';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -132,7 +133,7 @@ async function reloadFile(
       source = { ...source, layers: source.layers.map((layer) => (layer.type === 'raster' ? { ...layer, sourceProvenance } : layer)) };
     }
     const { document: remapped } = remapImportedDocumentIds(source);
-    const document = selections ? { ...remapped, selection: selections.selection } : remapped;
+    const document = selections ? selections.select(remapped) : remapped;
     admit(document);
     for (const layer of document.layers) onCreated(layer.id);
     installPreparedReopen(prepared, document, compositor);
@@ -213,6 +214,7 @@ export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
       }
       compositor.invalidate();
       showDocumentEditSuccess(showToast, REVERT_COPY.done, result.witness);
+      showMissingAreaNotice(reloaded.document, before.id, showToast);
     } catch (error) {
       // Once the step is in History the reloaded layers are the photo; only its command may free them.
       if (landed) {

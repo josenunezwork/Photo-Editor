@@ -1,7 +1,7 @@
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import {
-  evenScaleOf, frameCenter, isTranslation, layerSetFrame, layerSetTarget, mapPoint, mappedFrame, mappedLayer, mappedMaskLayer,
+  evenScaleOf, frameCenter, isTranslation, layerSetFrame, layerSetTarget, mapPoint, mappedAreaEffects, mappedFrame, mappedLayer, mappedMaskLayer,
   mirrorMap, rememberLayerSetFrame, rotationMap, settledMaskLayer, type LayerSetMap, type LayerSetTarget,
 } from '@/lib/layer/layerSetTransform';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
@@ -93,6 +93,9 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
     if (!next) return false;
     if (next.quad) placed.push(next);
     changed.set(layer.id, next.quad ? settledMaskLayer(layer) : next);
+  }
+  for (const layer of target.areas) {
+    changed.set(layer.id, { ...(changed.get(layer.id) ?? layer), effects: mappedAreaEffects(layer, map, target.canvas) });
   }
   // Undo keeps an RGBA8 copy of every rewritten mask. Copies that would fill the whole session limit alone are refused
   // before anything is written; a few are held as for any other mask edit.

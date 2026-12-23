@@ -894,7 +894,6 @@ function makeMaskedAdjustmentHarness() {
     },
     materializeLazyBackupsForSource: vi.fn(),
     withScissorDisabled: <T>(op: () => T) => op(),
-    selectionClip: vi.fn(() => null),
     isRenderedLayerId: vi.fn(() => true),
     invalidate,
   }) as unknown as Compositor;

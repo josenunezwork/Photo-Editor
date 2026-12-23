@@ -18,6 +18,7 @@ import { OVERSIZED_FILE_COPY, oversizedFileReview, type SizeRefusal } from '@/ui
 import { askToOpenOversizedCopy, showOversizedCopyDetails } from '@/ui/dialogs/oversizedFileStore';
 
 import { FileOpenRefusal } from './fileOpenRefusal';
+import { showMissingAreaNotice } from './missingAreaNotice';
 
 export interface OversizedOpenPorts {
   readonly compositorRef: MutableRefObject<Compositor | null>;
@@ -56,14 +57,16 @@ export async function openOversizedCopy(
   const review = oversizedFileReview(plan, refusal);
   if (!await askToOpenOversizedCopy(review)) return false;
 
+  let copy = null as Document | null;
   const opened = await ports.runAsNewDocumentTab(plan.document.name, async (transitionToken) => {
-    await loadCopy(file.name, plan, ports, transitionToken);
+    copy = await loadCopy(file.name, plan, ports, transitionToken);
   }, { origin: { kind: 'opened-file', name: file.name }, allowSessionByteCeiling: true });
   if (opened) {
     ports.showToast(OVERSIZED_FILE_COPY.opened(plan), 'info', {
       label: OVERSIZED_FILE_COPY.showDetails,
       run: () => { showOversizedCopyDetails(review); },
     });
+    if (copy) showMissingAreaNotice(copy, copy.id, ports.showToast);
   }
   return opened;
 }
@@ -82,8 +85,11 @@ async function planFor(file: File, kind: OversizedKind, budget?: OversizedBudget
   return plan;
 }
 
-/** Reads, decodes and uploads one picture at a time: at the sizes this file has, two together may not fit in memory. */
-async function loadCopy(fileName: string, plan: OversizedDocumentPlan, ports: OversizedOpenPorts, transitionToken: DocumentTransitionToken): Promise<void> {
+/**
+ * Reads, decodes and uploads one picture at a time: at the sizes this file has, two together may not fit in memory.
+ * Answers the document it put on the canvas.
+ */
+async function loadCopy(fileName: string, plan: OversizedDocumentPlan, ports: OversizedOpenPorts, transitionToken: DocumentTransitionToken): Promise<Document> {
   const compositor = ports.compositorRef.current;
   if (!compositor) throw new Error('The canvas is not ready.');
   const { document, sourceLayerIdByRuntimeId } = remapImportedDocumentIds(plan.document);
@@ -103,13 +109,17 @@ async function loadCopy(fileName: string, plan: OversizedDocumentPlan, ports: Ov
       if (!compositor.uploadsSucceeded()) throw new FileOpenRefusal(OVERSIZED_FILE_COPY.noGraphicsMemory(fileName));
     }
     const selection = await readSelection(plan, compositor);
-    ports.setLoadedDocument({ ...document, selection }, {
+    const { documentWithProjectSelection } = await import('@/lib/project/gimpshop');
+    const copy = plan.projectVersion === null ? { ...document, selection }
+      : documentWithProjectSelection(document, { version: plan.projectVersion }, selection, plan.selectionLeftOut);
+    ports.setLoadedDocument(copy, {
       dirty: true,
       savedProjectName: null,
       transitionToken,
       initialSavedSelections: plan.savedSelections,
     });
     if (plan.viewport) ports.setViewport(plan.viewport);
+    return copy;
   } catch (error) {
     for (const id of created) compositor.disposeLayerResource(id);
     throw error;

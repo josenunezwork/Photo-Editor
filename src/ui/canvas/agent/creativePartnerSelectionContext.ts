@@ -1,5 +1,6 @@
 import type { CreativeAssignmentCompileInputV1, CreativeAssignmentCompilerPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
+import { stampAdjustmentAreas } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 
@@ -17,8 +18,8 @@ import type { Selection } from '@/model/Selection';
  *   cheap. The embedded profile travels as lossless base64 because expanding each byte to a JSON
  *   property makes repeat currentness checks stall on camera profiles.
  *
- * Ask's owned adjustments carry their own scope and ignore the live selection at render time.
- * This prevents applying the feather twice and keeps the saved edit stable if the selection moves.
+ * Ask's owned adjustments carry their own scope. A whole-photo look drafted inside a selection takes that selection
+ * as its area while it is drafted, so the draft, its proof and the kept edit all stay where it was asked for.
  */
 
 const selectionTokens = new WeakMap<object, number>();
@@ -81,25 +82,26 @@ export function createCreativePartnerSelectionNeutralCompilerV1(compiler: Creati
       const compiled = compiler.compile({ ...input, sourceDocument: plain(input.sourceDocument), anchorDocument: plain(input.anchorDocument) });
       if (compiled.code !== 'compiled') return compiled;
       // The owned layers are self-contained: a region's own mask is the area, and a whole-photo edit
-      // is the whole photo. A live selection must not clip them now, after the person deselects, or
-      // after a Keep made with no selection when the person later draws one (a kept transparent
-      // background otherwise showed the old backdrop everywhere outside a new marquee).
+      // is the whole photo. The mark says so in the file, where an unmarked node from an older version means
+      // "clipped by the selection that was saved with it".
       // Owned means every adjustment layer this compile added: the masked area stages and, on a layered photo, the
-      // whole-photo stage (a kept "warmer" otherwise vanished outside a marquee drawn later).
+      // whole-photo stage.
       const owned = new Set([...compiled.proofStages.map(stage => stage.adjustmentLayerId),
         ...compiled.affectedLayerIds.filter(id => compiled.document.layers.some(layer => layer.id === id && layer.type === 'adjustment'))]);
-      // A whole-photo look appended to the photo layer itself, drafted with no live selection, marks only its own new
-      // nodes whole, so a marquee drawn after Keep does not clip them (ADR draft j-askmarquee). The person's own effects
-      // on that layer are untouched, and a look drafted inside a live selection keeps following it (the complement
-      // proof relies on that), even when the layer already carries an earlier kept look.
-      const ownEffects = selection === null ? new Set(compiled.affectedEffectIds) : new Set<string>();
+      // A whole-photo look appended to the photo layer itself marks its own new nodes whole, or, drafted inside a
+      // selection, gives them that selection as their area (the complement proof relies on it). The person's own
+      // effects on that layer, and earlier kept looks, are untouched.
+      const ownEffects = new Set(compiled.affectedEffectIds);
       const photo = compiled.document.layers[0];
       const marksPhoto = photo !== undefined && photo.type !== 'adjustment'
         && photo.effects.some(effect => ownEffects.has(effect.id) && effect.selection !== 'ignore');
+      const own = marksPhoto ? stampAdjustmentAreas({ ...compiled.document, selection }, photo, photo.effects.filter(effect => ownEffects.has(effect.id))) : null;
+      if (own?.ok === false) return Object.freeze({ code: 'refused' as const, reason: 'capacity' as const });
+      const ownNodes = new Map(own?.nodes.map(node => [node.id, node.area ? node : { ...node, selection: 'ignore' as const }]));
       if (selection === null && owned.size === 0 && !marksPhoto) return compiled;
       const layers = compiled.document.layers.map((layer, index) => {
         const marked = index === 0 && marksPhoto
-          ? { ...layer, effects: layer.effects.map(effect => ownEffects.has(effect.id) ? { ...effect, selection: 'ignore' as const } : effect) }
+          ? { ...layer, effects: layer.effects.map(effect => ownNodes.get(effect.id) ?? effect) }
           : layer;
         return owned.has(layer.id) ? { ...marked, adjustmentSelection: 'ignore' as const } : marked;
       });
