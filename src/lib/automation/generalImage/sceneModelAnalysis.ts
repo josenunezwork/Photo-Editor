@@ -823,29 +823,41 @@ export function isolatedSourceProductMask(source: RgbaImage): Uint8Array | null 
   return components.length === 1 ? alpha : null;
 }
 
-const OUTLINE_SPILL_REACH = 3;
-const OUTLINE_SPILL_MIN_CONTRAST = 12;
+/** How far a finder's outline can lie off the object's own, in pixels. */
+const OUTLINE_REACH = 3;
+const OUTLINE_MIN_CONTRAST = 12;
 
 /**
- * A finder's mask without the pixels at its outline that belong to what lies outside it: they look like the picture
- * just past the outline, not like the object further in. Such a spill over a neighbour must not be read as the object.
+ * A finder's mask with its outline moved onto the object's own, by at most `OUTLINE_REACH` pixels. A pixel inside that
+ * looks like the picture past the outline and not like the object is a spill over a neighbour, and goes; a pixel outside
+ * that is the object's colour, or a blend with what lies past it that is mostly the object, is its rim, and is taken in
+ * (a third colour is a neighbour). An outline with no contrast stays as the finder drew it.
  */
-export function withoutOutlineSpill(mask: Uint8Array, { data, width, height }: Readonly<{ data: Uint8Array | Uint8ClampedArray; width: number; height: number }>): Uint8Array {
-  const out = mask.slice(), inside = (x: number, y: number) => mask[y * width + x]! >= 128;
+export function settleFoundOutline(mask: Uint8Array, { data, width, height }: Readonly<{ data: Uint8Array | Uint8ClampedArray; width: number; height: number }>): Uint8Array {
+  const out = mask.slice(), within = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height;
+  const inside = (x: number, y: number) => within(x, y) && mask[y * width + x]! >= 128;
   const difference = (a: number, b: number) => Math.max(...[0, 1, 2].map(c => Math.abs(data[a * 4 + c]! - data[b * 4 + c]!)));
+  const nearOutline = new Uint8Array(mask.length);
+  const mark = (i: number, step: number, along: number, count: number) => {
+    if (along + 1 >= count || (mask[i]! >= 128) === (mask[i + step]! >= 128)) return;
+    for (let k = Math.max(-along, 1 - OUTLINE_REACH); k <= OUTLINE_REACH && along + k < count; k++) nearOutline[i + k * step] = 1;
+  };
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    if (!inside(x, y)) continue;
-    const i = y * width + x;
-    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
-      let k = 1;
-      while (k <= OUTLINE_SPILL_REACH && x + dx * k >= 0 && x + dx * k < width && y + dy * k >= 0 && y + dy * k < height
-        && inside(x + dx * k, y + dy * k)) k++;
-      const ox = x + dx * (k + 1), oy = y + dy * (k + 1), ix = x - dx * OUTLINE_SPILL_REACH, iy = y - dy * OUTLINE_SPILL_REACH;
-      if (k > OUTLINE_SPILL_REACH || Math.min(ox, oy, ix, iy) < 0 || Math.max(ox, ix) >= width || Math.max(oy, iy) >= height
-        || inside(ox, oy) || !inside(ix, iy)) continue;
-      const past = oy * width + ox, within = iy * width + ix;
-      if (difference(past, within) > OUTLINE_SPILL_MIN_CONTRAST && difference(i, past) * 2 < difference(i, within)) { out[i] = 0; break; }
-    }
+    mark(y * width + x, 1, x, width);
+    mark(y * width + x, width, y, height);
+  }
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (nearOutline[y * width + x]) for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+    // (dx, dy) leads out of the object; `first` is the first pixel outside it, `core` lies safely in and `past` safely out.
+    const own = inside(x, y);
+    let k = 1;
+    while (k <= OUTLINE_REACH && inside(x + dx * k * (own ? 1 : -1), y + dy * k * (own ? 1 : -1)) === own) k++;
+    if (k > OUTLINE_REACH) continue;
+    const first = own ? k : 1 - k, core = first - 1 - OUTLINE_REACH, past = first + (own ? 1 : OUTLINE_REACH + 1);
+    if (!within(x + dx * past, y + dy * past) || inside(x + dx * past, y + dy * past) || !inside(x + dx * core, y + dy * core)) continue;
+    const i = y * width + x, outer = i + (dy * width + dx) * past, inner = i + (dy * width + dx) * core;
+    const contrast = difference(outer, inner), toOuter = difference(i, outer), toInner = difference(i, inner);
+    if (contrast <= OUTLINE_MIN_CONTRAST) continue;
+    if (own ? toOuter * 2 < toInner : toInner < toOuter && toInner + toOuter <= contrast * 1.15 + OUTLINE_MIN_CONTRAST) { out[i] = own ? 0 : 255; break; }
   }
   return out;
 }
