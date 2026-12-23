@@ -1438,6 +1438,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodLocalRunner.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalSam.ts': ['project-method', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts': ['project-method', 'agent-image-core'],
+  'src/lib/automation/generalImage/methodLocalSourceAlpha.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalSubject.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodModelCopy.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodOutputs.ts': ['project-method', 'agent-image-core'],
@@ -2622,7 +2623,7 @@ it('keeps worker entrypoints out of the Ask UI barrel and keeps eager scheduling
 });
 
 it('keeps shared local method pixel helpers in the set worker graph', () => {
-  for (const file of ['methodLocalCastShadow', 'methodLocalFraming', 'methodLocalOperations', 'methodLocalPixels']) {
+  for (const file of ['methodLocalCastShadow', 'methodLocalFraming', 'methodLocalOperations', 'methodLocalPixels', 'methodLocalSourceAlpha']) {
     expect(manualChunkForPinnedSource(`/repo/src/lib/automation/generalImage/${file}.ts`)).toBe('agent-set-pixels');
   }
 });

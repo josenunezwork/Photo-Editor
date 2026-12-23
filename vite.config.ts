@@ -549,6 +549,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalFraming.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalOperations.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalPixels.ts' },
+  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSourceAlpha.ts' },
   // Set preparation and method review share the backdrop math without importing the marketplace UI.
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/marketplace/pointProductBackdrop.ts' },
   // Framing layout and copy are read by the set-pixels worker; prefix rules would place them in agent-run (UI).

@@ -8,6 +8,7 @@
     "src/lib/automation/generalImage/methodLocalPrintedPanel.ts",
     "src/lib/automation/generalImage/methodLocalRunner.ts",
     "src/lib/automation/generalImage/methodLocalSam.ts",
+    "src/lib/automation/generalImage/methodLocalSourceAlpha.ts",
     "src/lib/automation/generalImage/methodLocalSubject.ts",
     "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
     "src/lib/selection/areaAverage.ts",

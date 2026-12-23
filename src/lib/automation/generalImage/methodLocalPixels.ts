@@ -1,7 +1,7 @@
 import type { AskSetBackgroundFillIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { LayoutTransform } from '@/lib/marketplace/layout';
 import type { SubjectBackgroundFillOptions } from '@/lib/selection/subjectBackgroundFill';
-import { sourceHasTransparentExterior } from './methodLocalSubject';
+import { sourceHasTransparentExterior } from './methodLocalSourceAlpha';
 import { askSetBackgroundRgb, askSetCanFrame, askSetFrameLayout } from './methodLocalFraming';
 
 type Pixels = { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
