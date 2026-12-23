@@ -25,12 +25,12 @@ const CHANNELS = [0, 1, 2] as const;
 function sideView(raster: Raster, window: Window, side: Side) {
   const across = side === 'left' || side === 'right';
   const from = across ? window.top : window.left, to = across ? window.bottom : window.right;
-  const place = (along: number, depth: number): [number, number] => {
-    const inward = side === 'left' ? window.left + depth : side === 'right' ? window.right - 1 - depth
-      : side === 'top' ? window.top + depth : window.bottom - 1 - depth;
-    return across ? [inward, from + along] : [from + along, inward];
-  };
-  const index = (along: number, depth: number) => { const [x, y] = place(along, depth); return (y * raster.width + x) * 4; };
+  // Both run in the inner loops over every pixel, so they are plain sums.
+  const inward = side === 'left' || side === 'top' ? 1 : -1, first = side === 'left' ? window.left : side === 'right' ? window.right - 1 : side === 'top' ? window.top : window.bottom - 1;
+  const place = (along: number, depth: number) => across ? { x: first + inward * depth, y: from + along } : { x: from + along, y: first + inward * depth };
+  const start = (across ? from * raster.width + first : first * raster.width + from) * 4;
+  const perAlong = (across ? raster.width : 1) * 4, perDepth = inward * (across ? 1 : raster.width) * 4;
+  const index = (along: number, depth: number) => start + along * perAlong + depth * perDepth;
   const gap = side === 'left' ? window.left : side === 'right' ? raster.width - window.right : side === 'top' ? window.top : raster.height - window.bottom;
   return { length: to - from, place, index, gap };
 }
@@ -41,6 +41,11 @@ function smoothed(values: ArrayLike<number>, sigma: number): Float64Array {
   const total = kernel.reduce((sum, value) => sum + value, 0);
   for (let i = 0; i < n; i++) {
     let sum = 0;
+    if (i >= radius && i < n - radius) {
+      for (let k = 0, j = i - radius; k <= 2 * radius; k++, j++) sum += values[j]! * kernel[k]!;
+      out[i] = sum / total;
+      continue;
+    }
     for (let k = -radius; k <= radius; k++) {
       // Point reflection about the end value keeps a slope going at both ends.
       const j = i + k;
@@ -65,7 +70,7 @@ export function fitEdge(raster: Raster, window: Window, side: Side, depth: numbe
   // Sums over depth at every position: weight, depth, depth squared, then value and value times depth for each color.
   const sums = Array.from({ length: 9 }, () => new Float64Array(length));
   for (let a = 0; a < length; a++) for (let d = 0; d < depth; d++) {
-    const [x, y] = place(a, d);
+    const { x, y } = place(a, d);
     if (!clear(x, y)) continue;
     const p = index(a, d);
     open[a * depth + d] = 1;
@@ -110,15 +115,15 @@ export function edgeQuality(fit: Fit): Omit<BackdropEdge, 'gap'> {
   const { length, depth } = fit;
   let squares = 0, count = 0, swing = 0, line = 0;
   const off: number[] = [], rows = Array.from({ length: depth }, () => [0, 0, 0, 0]);
-  const patches = new Map<number, number[]>();
+  const across = (depth + 7) >> 3, patches = new Float64Array(((length + 7) >> 3) * across * 4);
   for (let a = 0; a < length; a++) for (let d = 0; d < depth; d++) {
     if (!fit.isOpen(a, d)) continue;
     let worst = 0;
-    const key = (a >> 3) * 4096 + (d >> 3), patch = patches.get(key) ?? [0, 0, 0, 0];
-    for (const c of CHANNELS) { const r = fit.residual(a, d, c); squares += r * r; rows[d]![c]! += r; patch[c]! += r; worst = Math.max(worst, Math.abs(r)); }
-    rows[d]![3]!++; patch[3]!++; patches.set(key, patch); off.push(worst); count += 3;
+    const patch = ((a >> 3) * across + (d >> 3)) * 4, row = rows[d]!;
+    for (let c = 0; c < 3; c++) { const r = fit.residual(a, d, c); squares += r * r; row[c]! += r; patches[patch + c]! += r; worst = Math.max(worst, Math.abs(r)); }
+    row[3]!++; patches[patch + 3]!++; off.push(worst); count += 3;
   }
-  off.sort((a, b) => a - b);
+  const ranked = Float64Array.from(off).sort();
   const step = Math.max(2, Math.round(length * 0.05));
   for (const c of CHANNELS) for (let a = step; a < length; a++) swing = Math.max(swing, Math.abs(fit.level[c]![a]! - fit.level[c]![a - step]!));
   for (let d = 0; d < depth; d++) for (const c of CHANNELS) {
@@ -127,8 +132,8 @@ export function edgeQuality(fit: Fit): Omit<BackdropEdge, 'gap'> {
     if (beside.length) line = Math.max(line, Math.abs(rows[d]![c]! / rows[d]![3]! - beside.reduce((sum, value) => sum + value, 0) / beside.length));
   }
   let uneven = 0, whole = 0;
-  for (const patch of patches.values()) if (patch[3]! >= 32) { whole++; uneven += Math.max(...CHANNELS.map(c => (patch[c]! / patch[3]!) ** 2)); }
-  return { rms: Math.sqrt(squares / Math.max(1, count)), peak: off[Math.floor(off.length * 0.998)] ?? 0, swing, line, blotch: Math.sqrt(uneven / Math.max(1, whole)) };
+  for (let p = 0; p < patches.length; p += 4) if (patches[p + 3]! >= 32) { whole++; uneven += Math.max(...CHANNELS.map(c => (patches[p + c]! / patches[p + 3]!) ** 2)); }
+  return { rms: Math.sqrt(squares / Math.max(1, count)), peak: ranked[Math.floor(ranked.length * 0.998)] ?? 0, swing, line, blotch: Math.sqrt(uneven / Math.max(1, whole)) };
 }
 
 /** A fixed pattern in [0, 1): rounding a smooth fade with it leaves no bands, and the same photo gives the same bytes. */
@@ -156,23 +161,28 @@ export function continueBackdrop(raster: Raster, fit: Fit): void {
   for (const rows of own) for (const row of rows) for (const value of row) if (value) { squares += value * value; count++; }
   const most = Math.max(1, 2.5 * Math.sqrt(squares / Math.max(1, count)));
   // Beside the product only the open pixels count, or its outline would come back as a faint contour.
-  const share = Array.from({ length: depth }, (_, d) => smoothed(Float64Array.from({ length }, (_value, a) => fit.isOpen(a, d) ? 1 : 0), 3));
+  const share = Array.from({ length: depth }, (_, d) => {
+    const row = Float64Array.from({ length }, (_value, a) => fit.isOpen(a, d) ? 1 : 0);
+    return row.includes(0) ? smoothed(row, 3) : row;
+  });
   const patch = own.map(rows => rows.map((row, d) => smoothed(row, 3).map((value, a) => value / Math.max(0.1, share[d]![a]!))));
   // What a whole column has in common would run on as a streak.
   const streak = own.map((rows, c) => Float64Array.from({ length }, (_, a) => { let sum = 0, open = 0; for (let d = 0; d < depth; d++) if (fit.isOpen(a, d)) { sum += rows[d]![a]! - patch[c]![d]![a]!; open++; } return sum / Math.max(1, open); }));
+  const nearness = Float64Array.from({ length: fit.gap + 1 }, (_, out) => Math.exp(-out / depth));
+  const leaning = Float64Array.from({ length: fit.gap + 1 }, (_, out) => 1 - Math.exp(-out / fade));
   for (let a = 0; a < length; a++) {
     for (let out = 1; out <= fit.gap; out++) {
       // The photo's own grain, mirrored at the edge, sits on the continued field, so level and grain both meet at the join.
       const turn = Math.floor((out - 1) / depth), into = (out - 1) % depth, mirrored = turn % 2 ? depth - 1 - into : into;
-      const p = fit.index(a, -out), near = Math.exp(-out / depth), open = fit.isOpen(a, mirrored);
+      const p = fit.index(a, -out), near = nearness[out]!, round = 0.05 + 0.9 * dither(a, out), open = fit.isOpen(a, mirrored);
       const from = !turn && open ? a : lenders[turn]![a]!;
-      for (const c of CHANNELS) {
-        const drift = Math.max(-3, Math.min(3, -fit.slope[c]![a]! * fade * (1 - Math.exp(-out / fade))));
+      for (let c = 0; c < 3; c++) {
+        const drift = Math.max(-3, Math.min(3, -fit.slope[c]![a]! * fade * leaning[out]!));
         // Unevenness along the edge would run on as streaks, so it fades out within a strip's depth.
         const level = fit.broad[c]![a]! + (fit.level[c]![a]! - fit.broad[c]![a]!) * near;
         const fine = from < 0 ? 0 : own[c]![mirrored]![from]! - patch[c]![mirrored]![from]! - streak[c]![from]!;
         const soft = open ? Math.max(-SOFT_MAX, Math.min(SOFT_MAX, patch[c]![mirrored]![a]!)) * near : 0;
-        raster.rgba[p + c] = Math.max(0, Math.min(255, Math.floor(level + drift + Math.max(-most, Math.min(most, fine)) + soft + 0.05 + 0.9 * dither(a, out))));
+        raster.rgba[p + c] = Math.max(0, Math.min(255, Math.floor(level + drift + Math.max(-most, Math.min(most, fine)) + soft + round)));
       }
       raster.rgba[p + 3] = 255;
     }
