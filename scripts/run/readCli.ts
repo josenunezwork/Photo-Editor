@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 import { RUN_EXIT, RUN_FOLDER, type ReadRun, type RunPhoto } from '@/lib/run/contract';
 import { whoHolds } from '../catalogue/batchJournal';
 import { readNow, readRunIn, runStatus, type RunStatus } from './live';
+import { placeAndNext } from './photoLine';
 
 const POLL_MS = 1000, STILL_RUNNING = 124;
 /** A command that was started just before `--wait` needs a moment to claim its folder. */
@@ -31,6 +32,7 @@ const plain = (text: string) => text.replace(/\p{Cc}/gu, '?');
 function photoText(photo: RunPhoto): string[] {
   const files = photo.outputs.map(output => output.path);
   return [`  ${photo.key}: ${photo.reason ?? ''} [${photo.code ?? ''}]`,
+    ...placeAndNext(photo),
     ...(photo.notes ?? []).map(note => `      also: ${note.reason}`),
     ...(files.length ? [`      ${photo.verdict === 'look' ? 'file' : 'for inspection only'}: ${files.join(', ')}`] : []),
     ...(photo.replaced?.length ? [`      earlier files kept: ${photo.replaced.map(file => file.path).join(', ')}`] : [])];

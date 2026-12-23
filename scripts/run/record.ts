@@ -2,11 +2,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { sep } from 'node:path';
 
-import { runAnswer, runInputText, RunWriter, type RunAnswer, type RunCost, type RunOutput, type RunPhoto } from '@/lib/run/contract';
+import { runAnswer, runInputText, RunWriter, type RunBox, type RunCost, type RunOutput, type RunPhoto, type RunRecord, type RunSize } from '@/lib/run/contract';
 import { batchDigest, batchRead } from '../catalogue/batchJournal';
+import type { PhotoAnswer } from './answers';
 import { noteRun } from './exitCodes';
 import { liveRunIn } from './live';
 import { replacedFiles } from './replaced';
+import { saveRequest } from './request';
 import { openRunFolder } from './runFolder';
 
 export interface ToolRun {
@@ -20,6 +22,10 @@ export interface ToolRun {
   readonly photos: readonly { readonly key: string; readonly sha256: string | null }[];
   /** The tool's own reports. */
   readonly details: readonly string[];
+  /** The full path of the folder of originals, for a command that is not given it. Only request.json holds it. */
+  readonly input?: string;
+  readonly leftOut?: RunRecord['leftOut'];
+  readonly answers?: RunRecord['answers'];
   /** Money that no single photo carries, asked for when the run ends. */
   readonly otherCost?: () => RunCost | undefined;
 }
@@ -27,7 +33,7 @@ export interface ToolRun {
 export interface ToolPhoto {
   readonly key: string;
   readonly sha256: string | null;
-  readonly answer: RunAnswer;
+  readonly answer: PhotoAnswer;
   readonly outputs: readonly RunOutput[];
   /** Earlier files that the tool itself keeps beside the new ones; those it set aside are found without this. */
   readonly earlier?: RunPhoto['replaced'];
@@ -40,9 +46,24 @@ export interface RunRecorder { photo(photo: ToolPhoto): Promise<void> }
 const slashed = (path: string) => path.split(sep).join('/');
 const sentence = (error: unknown) => (error instanceof Error ? error.message : String(error)).split('\n', 1)[0]!.trim().slice(0, 500) || 'The tool stopped.';
 
+/** The part of a box that is on the photo. The record refuses any other box, and one rounded past the edge must not end the record. */
+function onPhoto(box: RunBox, size: RunSize = { width: Infinity, height: Infinity }): RunBox | undefined {
+  const x = Math.max(0, box.x), y = Math.max(0, box.y);
+  const width = Math.min(box.x + box.width, size.width) - x, height = Math.min(box.y + box.height, size.height) - y;
+  return width > 0 && height > 0 ? { x, y, width, height } : undefined;
+}
+function boxesOnPhoto({ at, cleared, ...answer }: PhotoAnswer): PhotoAnswer {
+  const places = at?.flatMap(({ box: found, ...place }) => {
+    const box = found && onPhoto(found, answer.size);
+    return box || place.value !== undefined ? [{ ...place, ...(box ? { box } : {}) }] : [];
+  });
+  const areas = cleared?.flatMap(area => { const box = onPhoto(area.box, answer.size); return box ? [{ ...area, box }] : []; });
+  return { ...answer, ...(places?.length ? { at: places } : {}), ...(areas?.length ? { cleared: areas } : {}) };
+}
+
 /** What the contract asks of an answer, whatever the tool said: without the photo's bytes nothing was judged. */
 function settled({ key, sha256, answer, outputs, ms = null, cost, earlier = [] }: ToolPhoto, aside: NonNullable<RunPhoto['replaced']>): Omit<RunPhoto, 'settings'> {
-  const judged = sha256 === null && answer.verdict !== 'failed' ? runAnswer('batchJournal', 'failed', ['source-unreadable', ...(answer.detail ? [answer.detail] : [])])! : answer;
+  const judged = sha256 === null && answer.verdict !== 'failed' ? runAnswer('batchJournal', 'failed', ['source-unreadable', ...(answer.detail ? [answer.detail] : [])])! : boxesOnPhoto(answer);
   const replaced = [...earlier.map(file => ({ ...file, path: slashed(file.path) })), ...aside];
   return {
     key: slashed(key), source: { path: slashed(key), sha256 }, ...judged,
@@ -88,7 +109,11 @@ export async function openRunRecord(out: string, run: ToolRun): Promise<OpenRunR
     const photos = run.photos.map(photo => ({ ...photo, key: slashed(photo.key) }));
     writer = await RunWriter.open(await openRunFolder(out), {
       runId: randomUUID(), tool: run.tool, toolVersion: run.version, kind: run.kind, settings: batchDigest({ tool: run.tool, version: run.version, settings: run.settings }),
-      inputSha256: createHash('sha256').update(runInputText(photos)).digest('hex'), photos: photos.map(photo => photo.key), details: run.details,
+      inputSha256: createHash('sha256').update(runInputText(photos)).digest('hex'), photos: photos.map(photo => photo.key), details: run.details, leftOut: run.leftOut, answers: run.answers,
+    });
+    // The record is good without it, so a command that cannot be saved does not end the record.
+    await saveRequest(out, { runId: writer.runId, tool: run.tool, input: run.input, answers: run.answers }).catch((error: unknown) => {
+      process.stderr.write('The command could not be saved beside the run-v1 record: ' + sentence(error) + '\n');
     });
   });
   return {
