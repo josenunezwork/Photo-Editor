@@ -71,4 +71,4 @@ Open questions for the owner: whether `kept` results are freed at all or only on
 `project-deleted` results are freed automatically when a project is deleted; and whether a storage-full pause
 offers the action or only shows the numbers.
 
-Answered by the owner on 2026-12-22, for `project-deleted` results only: a permanent project delete frees them with the project's runs (`draft-cx-mb-erase-all.md`).
+Answered by the owner on 2026-12-22, for `project-deleted` results only: a permanent project delete frees them with the project's runs (`2044-draft-adr-erase-works-from-a-list-of-every-local-store-and-a.md`).

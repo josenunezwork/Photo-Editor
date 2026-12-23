@@ -1,4 +1,4 @@
-# Draft ADR: Erase works from a list of every local store, and a deleted project takes its leftovers with it
+# ADR 2044 — Draft ADR: Erase works from a list of every local store, and a deleted project takes its leftovers with it
 
 Date: 2026-12-22
 
