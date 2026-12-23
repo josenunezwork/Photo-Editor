@@ -2963,6 +2963,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 program={view.layerProgram}
                 verdict={view.layerProgramVerdict}
                 hasDraft={selected !== null}
+                missed={selected && selected.metRequirementIds.length === 0 ? selected.verificationNotes?.[0] ?? null : null}
                 checking={view.phase === 'reviewing' || view.phase === 'experimenting'}
                 checkBudget={Math.max(0, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT - checkLines.length)}
                 focusedDoubtBox={focusedDoubt && focusedDoubt.candidateId === (selected?.id ?? null) ? focusedDoubt.box : null}
