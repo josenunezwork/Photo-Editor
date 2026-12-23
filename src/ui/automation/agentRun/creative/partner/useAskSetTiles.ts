@@ -14,7 +14,7 @@ import type {
   AskSetUnskipResult,
   AskSetReplanTileData,
 } from './askSetTypes';
-import { sameWords, includedTileNote, hasRegionalTone, compileTileOperations, tilePreviewInput } from './askSetTilePure';
+import { sameWords, includedTileNote, hasRegionalTone, askSetCropPlacement, compileTileOperations, tilePreviewInput } from './askSetTilePure';
 import type { AskSetPrepInputs, AskSetPrepTarget } from './askSetTypes';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { GeneralImageTaskController } from '@/lib/automation/generalImage/types';
@@ -106,6 +106,8 @@ export function useAskSetDraftTiles(needs: AskSetDraftTilesNeeds) {
                 warmthScore: rendered?.warmthScore ?? item.warmthScore,
                 brightnessScore: rendered?.brightnessScore ?? item.brightnessScore,
                 ...(nextDraft.patchView ? nextDraft.patchView(item) : {}),
+                cropPlacement: askSetCropPlacement(internal),
+                noLine: false,
                 ...(!nextUrl ? { checked: false, noChange: true } : { noChange: false }),
               }
             : item,

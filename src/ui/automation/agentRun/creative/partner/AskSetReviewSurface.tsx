@@ -18,6 +18,7 @@ import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, engineProviderNames, 
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { busyRefusal, BUSY_REFUSED_CLASS } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
@@ -359,6 +360,8 @@ function InspectionOverlay({
   const keepPressedRef = useRef<string | null>(null);
   const keepFromView = useCallback((tileId: string) => { keepPressedRef.current = tileId; onKeepTile(tileId); }, [onKeepTile]);
   const [keepFailedTileId, setKeepFailedTileId] = useState<string | null>(null);
+  /** How many times Keep has moved this view on to the next photo. */
+  const [movedOn, setMovedOn] = useState(0);
   useEffect(() => {
     const watched = keepWatchRef.current;
     const keeping = tile?.busyAction === 'keeping';
@@ -373,7 +376,7 @@ function InspectionOverlay({
     // stays on the photo with its note. The step opens the next photo still to keep (wrapping) or closes the view.
     if (watched.tileId === inspection.tileId && watched.keeping && watched.fromView && !keeping && tile?.status === 'kept') {
       const target = nextToKeep(tiles, index);
-      if (target) onInspect(target.id); else onClose();
+      if (target) { setMovedOn(count => count + 1); onInspect(target.id); } else onClose();
     }
   }, [inspection.tileId, tile?.busyAction, tile?.status, tile?.note, tiles, index, onInspect, onClose, disabled]);
   // The review row below already says the tile's note for an edge or subject check; never say it twice.
@@ -419,7 +422,10 @@ function InspectionOverlay({
     && (tile.busyAction === null || tile.busyAction === 'keeping'),
   );
 
-  const keepRefused = disabled || !tile || !canKeepSetTile(tile) || showingBefore;
+  // Keep moves on to the next photo by itself, so its Keep arrives under the same press: the second click of a double
+  // click, or a second K, must not keep a photo nobody has looked at. Browsing with the arrows holds nothing.
+  const keepHeld = useHeldAfterSwap(showKeep ? `keep-after-${movedOn}` : null);
+  const keepRefused = disabled || !tile || !canKeepSetTile(tile) || showingBefore || keepHeld;
   const heading = (
     <h3 id={headingId} data-ask-set-inspection-heading="true" className="min-w-0 truncate text-[13px] font-semibold text-primary">
       {COPY.inspectHeading(inspection.ordinal, tiles.length, inspection.name)}
@@ -501,7 +507,7 @@ function InspectionOverlay({
               type="button"
               data-ask-set-inspection-keep="true"
               aria-keyshortcuts={ASK_ARIA_KEYS.keep}
-              className={`${ASK_PRIMARY_CLASS} ${BUSY_REFUSED_CLASS}`}
+              className={keepRefused === 'held' ? ASK_PRIMARY_CLASS : `${ASK_PRIMARY_CLASS} ${BUSY_REFUSED_CLASS}`}
               {...busyRefusal(keepRefused, () => keepFromView(tile.id))}
             >
               <SteadyLabel busy={tile.busyAction === 'keeping'} rest={keepLabel} working={COPY.keepingOne} />
@@ -663,6 +669,8 @@ const SetTileCard = memo(function SetTileCard({
   const articleRef = useRef<HTMLElement>(null);
   const beforeImageRef = useRef<HTMLImageElement>(null);
   const skipLockReasonId = useId();
+  // Undo arrives where Keep (or the row's tick) was, and Keep where Undo was: the second click must not reverse the first.
+  const choiceHeld = useHeldAfterSwap(tile.status === 'kept' ? 'undo' : tile.status === 'ready' ? 'keep' : null);
   // A photo already kept when its tile appears shows a settled tick; only one kept while on screen draws it.
   const [openWhenShown] = useState(tile.status !== 'kept');
   const [loadedBeforeUrl, setLoadedBeforeUrl] = useState<string | null>(null);
@@ -811,7 +819,7 @@ const SetTileCard = memo(function SetTileCard({
             data-ask-set-undo={tile.ordinal}
             aria-label={`${COPY.undoOne} #${tile.ordinal} ${tile.name}`}
             disabled={disabled || !tile.canUndo || tile.busyAction !== null}
-            onClick={() => onUndo(tile.id)}
+            {...busyRefusal(choiceHeld, () => onUndo(tile.id))}
             className={`${BUTTON_GHOST_WRAPPING} shrink-0`}
           >
             <SteadyLabel busy={tile.busyAction === 'undoing'} rest={COPY.undoOne} working={COPY.undoingOne} />
@@ -827,7 +835,7 @@ const SetTileCard = memo(function SetTileCard({
             aria-keyshortcuts={ASK_ARIA_KEYS.keep}
             aria-label={`${keepLabel} #${tile.ordinal} ${tile.name}`}
             disabled={disabled || keepLocked || !canKeepSetTile(tile)}
-            onClick={() => onKeep(tile.id)}
+            {...busyRefusal(choiceHeld, () => onKeep(tile.id))}
           >
             {keepLabel}
           </button>
@@ -1055,7 +1063,7 @@ const SetTileCard = memo(function SetTileCard({
             data-ask-set-undo={tile.ordinal}
             aria-label={`${COPY.undoOne} #${tile.ordinal} ${tile.name}`}
             disabled={disabled || !tile.canUndo || tile.busyAction !== null}
-            onClick={() => onUndo(tile.id)}
+            {...busyRefusal(choiceHeld, () => onUndo(tile.id))}
             className={BUTTON_GHOST_WRAPPING}
           >
             <SteadyLabel busy={tile.busyAction === 'undoing'} rest={COPY.undoOne} working={COPY.undoingOne} />
@@ -1081,7 +1089,7 @@ const SetTileCard = memo(function SetTileCard({
               aria-keyshortcuts={ASK_ARIA_KEYS.keep}
               aria-label={`${keepLabel} #${tile.ordinal} ${tile.name}`}
               disabled={disabled || keepLocked || !canKeepSetTile(tile)}
-              onClick={() => onKeep(tile.id)}
+              {...busyRefusal(choiceHeld, () => onKeep(tile.id))}
               className={tile.engineDraft ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS}
             >
               <SteadyLabel busy={tile.busyAction === 'keeping'} rest={keepLabel} working={COPY.keepingOne} />
@@ -1771,6 +1779,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
 
   const escapeRef = useRef<(() => void) | null>(null);
   const leave = useAskSetReviewLeave({ shown, surface: surfaceRef, escape: escapeRef, onClose });
+  const keepAllCount = counts?.eligible ?? 0;
+  // Stopped and not-sent photos wait for the engine, so withEngine already counts them. No unkept draft may remain
+  // (ticked or not, image engine results included), or Done would read as finished over photos still to keep.
+  const allKept = counts !== null && keepAllCount === 0 && counts.drafts === 0 && counts.kept > 0 && counts.waitingOnAnswer + counts.edgeChecks
+    + counts.subjectChoices + counts.scenes + counts.unavailable + counts.withEngine === 0;
+  const stopShown = view.preparing || view.keepingAll || view.engineRunning || view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen);
+  // Stop, Done and Keep N share the header's last seat: a late press on Stop or Done must not keep.
+  const headerHeld = useHeldAfterSwap(!counts ? null : stopShown ? 'stop' : allKept ? 'done' : 'keep');
   if (!shown || !view.intent || !counts) return null;
 
   const headerStatus = askSetHeaderStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
@@ -1780,11 +1796,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   // The strip under the header opens with what these photos need and how, so the header only speaks the same line.
   const engineStripSays = headerStatus.full === COPY.waitingForEngine(counts.withEngine) && !groupCard && Boolean(engineWords) && !view.engineStarted;
   const waitingForTiles = view.preparing && counts.total === 0;
-  const keepAllCount = counts.eligible;
-  // Stopped and not-sent photos wait for the engine, so withEngine already counts them. No unkept draft may remain
-  // (ticked or not, image engine results included), or Done would read as finished over photos still to keep.
-  const allKept = keepAllCount === 0 && counts.drafts === 0 && counts.kept > 0 && counts.waitingOnAnswer + counts.edgeChecks + counts.subjectChoices
-    + counts.scenes + counts.unavailable + counts.withEngine === 0;
   const target = view.scope === 'tabs' ? ASK_SET_COPY.tabs
     : view.scope === 'selection' ? COPY.selectionTarget(view.projectName) : COPY.projectTarget(view.projectName);
   // Same order and separator as the Ask header ("8 photos · Products"), so the two lines never read in reverse.
@@ -2051,7 +2062,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </Popover.Root>
           ) : null}
 
-          {view.preparing || view.keepingAll || view.engineRunning || view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen) ? (
+          {stopShown ? (
             <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>
               {COPY.stopPreparing}
             </button>
@@ -2069,7 +2080,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   aria-keyshortcuts={ASK_ARIA_KEYS.keep}
                   aria-describedby={`${headingId}-keep-meaning`}
                   disabled={keepAllCount === 0}
-                  onClick={onKeepAll}
+                  {...busyRefusal(headerHeld, onKeepAll)}
                   className={`${ASK_PRIMARY_CLASS} disabled:pointer-events-none`}
                 >
                   {COPY.keepAll(keepAllCount)}

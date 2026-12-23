@@ -1,4 +1,5 @@
 import { Lightbulb } from 'lucide-react';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
@@ -164,7 +165,13 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const glyphRef = useRef<SVGSVGElement | null>(null);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
-  const openDocumentId = useEditorStore(state => state.document?.id ?? null);
+  // A set photo Ask opened behind the project page is not the person's open photo: Add Image would come and go with it.
+  const photoBorrowed = useAgentWorkspaceStore(state => state.hubAskTransientLeaseCount > 0);
+  const ownDocumentId = useRef<string | null>(null);
+  const openDocumentId = useEditorStore(state => {
+    if (!photoBorrowed) ownDocumentId.current = state.document?.id ?? null;
+    return ownDocumentId.current;
+  });
   const hubOpen = useEditorStore(state => state.hubOpen);
   const attachDocumentId = documentId === undefined ? openDocumentId : documentId;
   // With an area marked the visible question asks about that area. The field's name stays the one sentence below.

@@ -1,0 +1,21 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "failure-export-late-stop",
+  "description": "An export that finishes under the pointer on Stop Export, and one late click there: no second export starts.",
+  "steps": [
+    { "step": "seed", "seed": "project", "name": "Shoot", "files": ["samples/scene.png", "samples/colorchart.png", "samples/scene.png", "samples/colorchart.png", "samples/scene.png", "samples/colorchart.png", "samples/scene.png", "samples/colorchart.png", "samples/scene.png", "samples/colorchart.png", "samples/scene.png", "samples/colorchart.png", "samples/scene.png", "samples/colorchart.png", "samples/scene.png", "samples/colorchart.png", "samples/scene.png", "samples/colorchart.png", "samples/scene.png", "samples/colorchart.png", "samples/scene.png", "samples/colorchart.png", "samples/scene.png", "samples/colorchart.png"] },
+    { "step": "goto", "screen": "project" },
+    { "step": "wait", "anchor": "project-detail" },
+    { "step": "idle", "timeoutMs": 120000 },
+    { "step": "clearToasts" },
+    { "step": "click", "role": "button", "name": "Export Photos", "exact": false },
+    { "step": "pause", "ms": 1500 },
+    { "step": "click", "role": "button", "name": "Download 24 Photos", "exact": false },
+    { "step": "hover", "role": "button", "name": "Stop Export", "ms": 150 },
+    { "step": "wait", "text": "Last export", "timeoutMs": 120000 },
+    { "step": "clickAgain" },
+    { "step": "shot", "name": "late-click" },
+    { "step": "pause", "ms": 1500 },
+    { "step": "views", "name": "after-late-stop" }
+  ]
+}

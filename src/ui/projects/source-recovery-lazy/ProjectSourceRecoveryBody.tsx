@@ -1,7 +1,8 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { Checkbox } from '@/ui/primitives';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
+import { useStartHeldAfterStop } from '@/ui/primitives/startHeldAfterStop';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { SOURCE_RECOVERY_COPY as COPY } from './sourceRecoveryCopy';
 import type { SourceRecoveryController } from './sourceRecoveryCoordinator';
@@ -22,6 +23,16 @@ export function ProjectSourceRecoveryBody({ controller }: { controller: SourceRe
   const lastPage = Math.max(0, Math.ceil(view.rows.length / PAGE_SIZE) - 1);
   const shownPage = Math.min(page, lastPage);
   const start = shownPage * PAGE_SIZE;
+  const running = view.phase === 'running';
+  const held = useStartHeldAfterStop(running);
+  const stopButton = useRef<HTMLButtonElement>(null);
+  const startButton = useRef<HTMLButtonElement>(null);
+  const wasRunning = useRef(running);
+  // Start and Stop are separate buttons, so the focus the swap drops goes to the one that arrived.
+  useLayoutEffect(() => {
+    if (wasRunning.current !== running && document.activeElement === document.body) (running ? stopButton : startButton).current?.focus();
+    wasRunning.current = running;
+  }, [running]);
   const selected = view.rows.filter(row => row.selected && row.status === 'ready').length;
   return <div className="space-y-3">
     <DialogDetails summary={COPY.aboutRecovery}>
@@ -54,14 +65,16 @@ export function ProjectSourceRecoveryBody({ controller }: { controller: SourceRe
       <button className={buttonClass} disabled={shownPage === lastPage} onClick={() => setPage(shownPage + 1)} type="button">{COPY.next}</button>
     </div> : null}
     <div className="flex items-center justify-between gap-2 pt-2" data-testid="source-recovery-footer">
-      <span className="self-center text-[12px] tabular-nums text-secondary">{view.phase === 'review' ? COPY.selected(selected) : null}</span>
-      <button className={view.phase === 'running' ? DIALOG_CANCEL_BUTTON_CLASS : RECOVERY_PRIMARY_BUTTON_CLASS}
-        aria-disabled={view.phase === 'review' ? !selected : view.phase === 'running' && view.stopping}
+      {/* Stop is at the left, never where Start and Review Again are: a late press on it must not read the files again. */}
+      {running ? <button className={DIALOG_CANCEL_BUTTON_CLASS} aria-disabled={view.stopping} key="stop" ref={stopButton}
+        onClick={() => { if (!view.stopping) controller.stop(); }} type="button">{COPY.stop}</button>
+        : <span className="self-center text-[12px] tabular-nums text-secondary">{view.phase === 'review' ? COPY.selected(selected) : null}</span>}
+      {running ? null : <button className={RECOVERY_PRIMARY_BUTTON_CLASS} aria-disabled={held || (view.phase === 'review' && !selected)} key="start" ref={startButton}
         onClick={() => {
+          if (held) return;
           if (view.phase === 'review') { if (selected) void controller.run(view); }
-          else if (view.phase === 'running') { if (!view.stopping) controller.stop(); }
           else { setPage(0); controller.review(); }
-        }} type="button">{view.phase === 'review' ? COPY.start : view.phase === 'running' ? COPY.stop : COPY.review}</button>
+        }} type="button">{view.phase === 'review' ? COPY.start : COPY.review}</button>}
     </div>
   </div>;
 }

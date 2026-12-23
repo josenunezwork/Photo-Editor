@@ -2,6 +2,7 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
 import { nearestBackgroundColourLabel, resolveBackgroundColourName, type NamedBackgroundColour } from '@/lib/selection/subjectBackgroundColours';
+import { SUBJECT_PRODUCT_NOUN_SOURCE } from './subjectNouns';
 import { SUBJECT_PHRASE_V1 } from './subjectPhrase';
 
 /**
@@ -32,7 +33,9 @@ export function findSolidSubjectBackdropV1(graph: CreativeAssignmentGraphV1): So
     ? { ...fill, scope: fill.scope } : null;
 }
 
-const PRODUCT_NOUN = '(?:(?:the )?(?:product|subject|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag|locker|mailbox)|it)';
+const PRODUCT_NOUN = `(?:(?:(?:the|my|this|our) )?(?:subject|${SUBJECT_PRODUCT_NOUN_SOURCE})|it)`;
+/** “Some space around it” is the even margin said another way. */
+const ROOM = `(?:(?:some|a (?:bit|little)(?: of)?|(?:a bit |a little )?more|enough|even|equal) )?(?:breathing )?(?:space|room) (?:a?round|on all sides(?: of)?)(?: ${PRODUCT_NOUN})?`;
 
 /** Recognizes single-photo product centring, even-margin framing, and 1:1 backdrop extension requests. */
 export function readProductFramingRequestV1(wording: string): ProductFramingIntentV1 | null {
@@ -62,7 +65,7 @@ export function readProductFramingRequestV1(wording: string): ProductFramingInte
   }
 
   const centrePattern = new RegExp(
-    `^(?:(?:neatly |evenly )?cent(?:er|re) ${PRODUCT_NOUN}(?: (?:with|on) (?:an? )?(?:even|equal|uniform|balanced|\\d{1,2}\\s*%)(?: margins?)?)?|(?:give|add) (?:an? )?(?:even|equal|uniform|balanced|\\d{1,2}\\s*%) margins?(?: around ${PRODUCT_NOUN})?|(?:even|equal|uniform) margins?(?: around ${PRODUCT_NOUN})?|cent(?:er|re) ${PRODUCT_NOUN} and (?:give|add) (?:an? )?(?:even|equal|uniform) margins?)$`,
+    `^(?:(?:leave|give (?:it|${PRODUCT_NOUN})|add) ${ROOM}|(?:neatly |evenly )?cent(?:er|re) ${PRODUCT_NOUN} (?:and |with )(?:leave |leaving |add |give it )?${ROOM}|(?:neatly |evenly )?cent(?:er|re) ${PRODUCT_NOUN}(?: (?:with|on) (?:an? )?(?:even|equal|uniform|balanced|\\d{1,2}\\s*%)(?: margins?)?)?|(?:give|add) (?:an? )?(?:even|equal|uniform|balanced|\\d{1,2}\\s*%) margins?(?: around ${PRODUCT_NOUN})?|(?:even|equal|uniform) margins?(?: around ${PRODUCT_NOUN})?|cent(?:er|re) ${PRODUCT_NOUN} and (?:give|add) (?:an? )?(?:even|equal|uniform) margins?)$`,
     'u',
   );
   if (centrePattern.test(text)) {
