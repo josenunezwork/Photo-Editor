@@ -1,10 +1,11 @@
 import { scaleAdjustmentEffectsForPreview } from '@/engine/askDraftPreview';
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
+import type { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import {
   isSizedProductFrameV1, PRODUCT_FRAME_MAX_ENLARGEMENT_V1, type SizedProductFrameV1,
 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
-import { findSolidSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
+import { findSubjectBackdropV1, sizedProductFrameOnWhiteV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { DEFAULT_SHADOW_SOFTNESS_V1, isContactShadowV1, type ContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
 import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
@@ -15,7 +16,7 @@ import { decontaminateSubjectForeground, upsampleAlpha8Bilinear, wholeProductBou
 import type { Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
-import type { SubjectFrameRenderContextV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
+import { fullSizeSubjectAlphaV1, type SubjectFrameRenderContextV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
 import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
 import type { CreativePartnerKeepGuardV1 } from '@/ui/canvas/agent/creativePartnerKeepGuard';
 
@@ -35,7 +36,7 @@ type ProductSource = Readonly<{
   sweep: ReturnType<typeof estimateStudioSweepField>;
 }>;
 type Frame = Extract<CreativeAssignmentOperationValueV1, { kind: 'frame-subject' }>;
-type ProductEdits = Readonly<{ frame?: Frame; shadow?: ContactShadowV1; backdrop?: readonly [number, number, number] }>;
+type ProductEdits = Readonly<{ frame?: Frame; shadow?: ContactShadowV1; backdrop?: readonly [number, number, number]; transparent?: boolean }>;
 type ProductResource = Readonly<{ layer: Layer; pixels: Uint8Array }>;
 export type ProductDraftRefusal = 'noSubject' | 'enlargement' | 'noFloor' | 'layered';
 
@@ -43,9 +44,60 @@ export function shopEditsInGraphV1(graph: CreativeAssignmentGraphV1): ProductEdi
   const frame = graph.operations.find(op => op.kind === 'frame-subject');
   const shadow = graph.operations.find(op => op.kind === 'floor-shadow');
   if (!isSizedProductFrameV1(frame) && !isContactShadowV1(shadow)) return null;
-  const fill = findSolidSubjectBackdropV1(graph);
-  const backdrop = fill ? [fill.redByte, fill.greenByte, fill.blueByte] as const : undefined;
-  return { frame, shadow: shadow ? { ...shadow, softnessPermille: shadow.softnessPermille ?? DEFAULT_SHADOW_SOFTNESS_V1 } : undefined, backdrop };
+  const fill = findSubjectBackdropV1(graph);
+  const onWhite = isSizedProductFrameV1(frame) && sizedProductFrameOnWhiteV1(graph);
+  const transparent = !onWhite && fill?.transparentPermille === 1000;
+  const backdrop = onWhite ? WHITE : fill && !transparent ? [fill.redByte, fill.greenByte, fill.blueByte] as const : undefined;
+  return { frame, shadow: shadow ? { ...shadow, softnessPermille: shadow.softnessPermille ?? DEFAULT_SHADOW_SOFTNESS_V1 } : undefined, backdrop, transparent };
+}
+
+type InterpretedStep = ReturnType<typeof interpretCreativeAssignmentLocallyV1>;
+/** `whiteAskedLast` is set by a route that reads one message in several steps; see {@link whiteAskedLastV1}. */
+export type InterpretedMessageV1 = InterpretedStep & Readonly<{ whiteAskedLast?: boolean | null }>;
+
+/**
+ * Whether the background one step asks for is the white of a sized product frame (true), another one (false), or none
+ * (null). Read it step by step in the order said: over a whole message the clause ids do not hold that order, because a
+ * second background or frame takes the id and place of the first.
+ */
+export function whiteAskedLastV1(step: InterpretedMessageV1): boolean | null {
+  if (step.code !== 'interpreted') return null;
+  if (step.whiteAskedLast !== undefined) return step.whiteAskedLast;
+  const clauses = new Map(step.brief.clauses.map(clause => [clause.clauseId, clause]));
+  let last: boolean | null = null;
+  for (const id of step.submittedClauseIds) {
+    const clause = clauses.get(id);
+    if (clause?.support !== 'executable') continue;
+    if (clause.operation?.kind === 'color-fill' && clause.scope.kind === 'region') last = false;
+    else if (isSizedProductFrameV1(clause.operation) && /\bwhite\b/iu.test(clause.wording)) last = true;
+  }
+  return last;
+}
+
+/**
+ * “Centre it on pure white at 1000 × 1000” after the background was removed or given a color: only when a sized frame
+ * stays in the planned graph and its white is the background asked for last does the backdrop fill become white, so
+ * reply, draft and Keep read that one decision. When the framing step is left out, nothing changes.
+ */
+export function productOnAskedWhiteV1(interpreted: InterpretedStep, whiteAskedLast: boolean | null): InterpretedStep {
+  if (interpreted.code !== 'interpreted' || !whiteAskedLast) return interpreted;
+  const frame = interpreted.graph.operations.find(op => op.kind === 'frame-subject');
+  const fill = isSizedProductFrameV1(frame) ? findSubjectBackdropV1(interpreted.graph) : null;
+  if (!fill) return interpreted;
+  const white = { redByte: 255, greenByte: 255, blueByte: 255, transparentPermille: 0 };
+  return {
+    ...interpreted,
+    graph: { ...interpreted.graph, operations: interpreted.graph.operations.map(operation => operation.instanceId === fill.instanceId ? { ...operation, ...white } : operation) },
+    brief: {
+      ...interpreted.brief,
+      clauses: interpreted.brief.clauses.map(clause => clause.operation?.kind === 'color-fill' && clause.scope.kind === 'region'
+        && clause.scope.regionId === fill.scope.regionId ? { ...clause, operation: { ...clause.operation, ...white } } : clause),
+    },
+  };
+}
+
+export function documentIsFlatProductRasterV1(document: Document): boolean {
+  return productRaster(document) !== null;
 }
 
 function productRaster(document: Document): Layer | null {
@@ -272,7 +324,7 @@ function buildProductDraft(
   if (!base || !bounds) return null;
   const { frame, shadow } = edits;
   const resources: ProductResource[] = [];
-  if (!frame && !edits.backdrop) {
+  if (!frame && !edits.backdrop && !edits.transparent) {
     if (!shadow || !hasRoomBelow(bounds, pixels.height)) return null;
     const resource = shadowResource(pixels, bounds, shadow, document.width / pixels.width, 0, 0);
     if (!resource) return null;
@@ -286,17 +338,21 @@ function buildProductDraft(
   const canvas = frame?.square === 1 ? { width: side, height: side } : { width: document.width, height: document.height };
   const layout = frame ? frameLayout(bounds, pixels, canvas, frame)
     : { scale: canvas.width / pixels.width, translateX: 0, translateY: 0 };
-  const backdrop = sizedFrame ? WHITE : edits.backdrop ?? source.backdrop;
+  const backdrop = edits.backdrop ?? (sizedFrame ? WHITE : source.backdrop);
   const cutout = decontaminateSubjectForeground({
     width: pixels.width, height: pixels.height, rgba: pixels.data, subjectAlpha: productAlpha,
     background: source.backdrop, sweep: source.sweep, sourceAlphaCutout: source.sourceAlphaCutout,
   });
   for (let i = 0; i < cutout.alpha.length; i++) cutout.foreground[i * 4 + 3] = Math.round(cutout.alpha[i]! * 255);
-  const plate = createRasterLayer({
-    name: backdrop.every(channel => channel === 255) ? PRODUCT_DRAFT_COPY.whiteLayer : PRODUCT_DRAFT_COPY.backgroundLayer,
-    width: canvas.width, height: canvas.height, sourceSize: { w: 1, h: 1 },
-  });
-  resources.push({ layer: plate, pixels: new Uint8Array([...backdrop, 255]) });
+  // A cut-out that is only moved stays one. A sized listing frame or an extension to a square fills in behind it.
+  const seeThrough = edits.transparent || source.sourceAlphaCutout && !edits.backdrop && !sizedFrame && frame?.square !== 1;
+  if (!seeThrough) {
+    const plate = createRasterLayer({
+      name: backdrop.every(channel => channel === 255) ? PRODUCT_DRAFT_COPY.whiteLayer : PRODUCT_DRAFT_COPY.backgroundLayer,
+      width: canvas.width, height: canvas.height, sourceSize: { w: 1, h: 1 },
+    });
+    resources.push({ layer: plate, pixels: new Uint8Array([...backdrop, 255]) });
+  }
   if (shadow) {
     const resource = shadowResource(pixels, bounds, shadow, layout.scale, layout.translateX, layout.translateY);
     if (!resource) return null;
@@ -376,17 +432,15 @@ export async function commitCreativePartnerProductDraftV1(input: ProductRenderIn
   if (!guard.current()) return refused('stale-source');
   if (!base || !source) return refused('publication-refused');
 
-  const separate = Boolean(edits.frame || edits.backdrop);
-  const alphaFromMatte = source.sourceAlphaCutout ? null : await context.getFullAlpha(signal);
+  const separate = Boolean(edits.frame || edits.backdrop || edits.transparent);
+  // A cut-out may fall back to the draft's own outline; an opaque photo's product must be found at full size.
+  const alpha = source.sourceAlphaCutout ? await fullSizeSubjectAlphaV1(context, matte, sourceDocument, signal) : await context.getFullAlpha(signal);
   if (signal.aborted) return refused('cancelled');
   if (!guard.current()) return refused('stale-source');
-  const full = separate || source.sourceAlphaCutout ? renderer.readLayerPixelsSrgb(base) : {
+  const full = separate ? renderer.readLayerPixelsSrgb(base) : {
     width: sourceDocument.width, height: sourceDocument.height, data: new Uint8Array(0),
   };
   if (!full || full.width !== sourceDocument.width || full.height !== sourceDocument.height) return refused('publication-refused');
-  const alpha = source.sourceAlphaCutout
-    ? Uint8Array.from({ length: full.width * full.height }, (_, i) => full.data[i * 4 + 3]!)
-    : alphaFromMatte;
   if (signal.aborted) return refused('cancelled');
   if (!guard.current()) return refused('stale-source');
   if (!alpha || alpha.length !== full.width * full.height) return refused('publication-refused');
