@@ -101,7 +101,11 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     return usual === 'edited-kept' ? `No photos are edited or kept yet. This exports ${photos} as ${count === 1 ? 'it is' : 'they are'}.`
       : `${usual === 'changed' ? 'Nothing has changed since the last export.' : 'No shown photos to export.'} This exports ${photos}.`;
   },
-  nothingToExport: 'This project’s photos are on another device, so there is nothing to export here.',
+  /** Why every choice is empty: the photos the person left out, the ones no export here can read, or both. */
+  nothingToExport: (leftOut: number, elsewhere: number) => leftOut === 0
+    ? 'This project’s photos are on another device, so there is nothing to export here.'
+    : `You chose Leave Out for ${elsewhere === 0 ? 'every photo in this project' : countNoun(leftOut, 'photo')}${
+      elsewhere === 0 ? '' : ` and ${elsewhere === 1 ? 'the other is' : 'the others are'} on another device`}, so there is nothing to export.`,
   // With none needing a check in this scope the clause is left out: "0 photos still need a check" read as the
   // whole project being checked while photos outside the scope still were not.
   scopeAppearance: (kept: number, needsCheck: number) => needsCheck === 0 ? `${countNoun(kept, 'photo')} with a kept look`

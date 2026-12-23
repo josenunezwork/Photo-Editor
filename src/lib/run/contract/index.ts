@@ -2,6 +2,7 @@
 export * from './outcomes';
 export * from './read';
 export * from './reasons';
+export * from './remedies';
 export * from './types';
 export * from './validate';
 export * from './write';

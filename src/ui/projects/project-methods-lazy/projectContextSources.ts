@@ -111,8 +111,8 @@ export async function readProjectContextEvents(
   }
 
   // A group decision's reason is the run's own hold reason for that photo. The stored reason is the fallback (a missing
-  // row, or a row whose failure maps to nothing): a one-photo decision stores the hold token itself, while a group
-  // decision, or one saved before that, stores Review's group key, which normalises to 'unknown'.
+  // row, or a row whose failure maps to nothing): a press stores the photos' shared hold token, while Review's group
+  // presses of earlier versions stored its group key, which normalises to 'unknown'.
   const rowsByJob = new Map(runs.map(run => [run.job.id, run.rows]));
   for (const record of decisions) {
     const row = rowsByJob.get(record.jobId)

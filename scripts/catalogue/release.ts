@@ -253,7 +253,8 @@ interface ReleaseRow {
   reasons: string[];
   prepareReasons: string[];
   methodReasons: string[];
-  advisory?: 'logo kept: removal unsafe';
+  /** What a person should check on a released picture, in words: a kept logo, or a product the photo itself cuts off. */
+  advisory?: string;
   /** The product outline came from the paid provider; everything else about the output was made on device. */
   paidOutline?: true;
   /**
@@ -355,6 +356,14 @@ function smallerRelease(size: ReleasedSize, row: MethodRunRow | undefined, frame
   return { width, height, note: `released in ${of}${how}${spans}${why}`, ...fill, ...review };
 }
 
+const LOGO_KEPT = 'logo kept: removal unsafe', CUT_OFF = 'the photo cuts the product off at the ';
+/** Says at which sides Prepare saw the product run out of its original (`prepareRenderNotes`), whichever stage finished the picture. */
+function cutOffByPhoto(entries: readonly PrepareRow[]): string {
+  const measured = entries.flatMap(row => row.exceptions.map(entry => /product-touches-photo-edge\((.*),limit=/u.exec(entry.reason)?.[1] ?? ''));
+  const sides = [...new Set(measured.flatMap(sizes => sizes.match(/top|right|bottom|left/gu) ?? []))];
+  return sides.length ? CUT_OFF + sides.join(' and ') : '';
+}
+
 const PICTURE = /\.(png|jpe?g|webp)$/iu;
 const STAGE_FOLDER = { prepare: 'prepared/', method: 'method/', outline: 'outline/method/' } as const;
 
@@ -423,6 +432,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const size = !released ? undefined : finished ? preparedSize(finished) : methodSize(written!);
     const overEnlarged = size && overEnlargedRelease(size, frame, approved ? undefined : finished, methodReasons);
     const smaller = size && smallerRelease(size, finished ? undefined : written, frame);
+    const advisory = released ? [!approved && execution?.catalogueLogo?.status === 'kept-unsafe' ? LOGO_KEPT : '', cutOffByPhoto(entries)].filter(Boolean).join('; ') : '';
     const second = outline?.rows.find(row => sourceName(row.source) === source);
     const drafted = finished ?? entries.find(row => row.outputs.length > 0);
     const draft = released ? undefined : heldDraft([
@@ -442,7 +452,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       reasons: personHold ? [personHold] : released ? [] : [...new Set([...prepareReasons.filter(reason => !fallback || reason !== 'unsupported-extension'),
         ...methodReasons, ...(error && !fallback ? ['run-incomplete'] : [])])],
       prepareReasons, methodReasons,
-      ...(released && !approved && execution?.catalogueLogo?.status === 'kept-unsafe' ? { advisory: 'logo kept: removal unsafe' as const } : {}),
+      ...(advisory ? { advisory } : {}),
       ...(released && !approved && outlined ? { paidOutline: true as const } : {}),
       ...(smaller ? { smaller } : {}),
       ...(overEnlarged ? { overEnlarged } : {}),
@@ -459,7 +469,8 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
   const provider = outline ? { localOnly: false, providerRequests: outline.summary.sent, providerSpend: outline.summary.spend.thisRunMicros / 1_000_000 }
     : { localOnly: true, providerRequests: 0, providerSpend: 0 };
   return { schema: 'catalogue-release-v1', complete: !error, ...provider,
-    count: rows.length, released: rows.length - held, held, skippedPhotos, logoKeptUnsafe: rows.filter(row => row.advisory).length,
+    count: rows.length, released: rows.length - held, held, skippedPhotos, logoKeptUnsafe: rows.filter(row => row.advisory?.includes(LOGO_KEPT)).length,
+    productCutOff: rows.filter(row => row.advisory?.includes(CUT_OFF)).length,
     releasedSmaller: rows.filter(row => row.smaller).length,
     releasedOverEnlarged: rows.filter(row => row.overEnlarged).length,
     releasedForReview: rows.filter(row => row.smaller?.review || row.overEnlarged).length,
@@ -473,7 +484,8 @@ export function releaseSummaryText(report: ReturnType<typeof combineReleaseRepor
   const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released`
     + (report.releasedSmaller ? ` (${report.releasedSmaller} released smaller)` : '')
     + (report.releasedForReview ? `, ${report.releasedForReview} of them to review for size` : '') + `, ${report.held} held`
-    + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '') + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '') + '.'];
+    + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '') + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '')
+    + (report.productCutOff ? `, ${report.productCutOff} to check because the photo cuts the product off` : '') + '.'];
   for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
   for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
   if (report.paidOutline) {
@@ -1019,7 +1031,7 @@ export function combineReleaseTree(results: readonly { folder: string; report: R
   }
   return { schema: 'catalogue-release-tree-v1', complete, localOnly: true, providerRequests: 0, providerSpend: 0,
     count: sum(report => report.count), released: sum(report => report.released), held, skippedPhotos,
-    logoKeptUnsafe: sum(report => report.logoKeptUnsafe), releasedSmaller: sum(report => report.releasedSmaller),
+    logoKeptUnsafe: sum(report => report.logoKeptUnsafe), productCutOff: sum(report => report.productCutOff), releasedSmaller: sum(report => report.releasedSmaller),
     releasedOverEnlarged: sum(report => report.releasedOverEnlarged), releasedForReview: sum(report => report.releasedForReview),
     exitCode: !complete ? 1 : held || skippedPhotos ? 2 : 0, skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })),
@@ -1032,7 +1044,8 @@ export function releaseTreeSummaryText(report: ReleaseTreeReport, path: string):
   const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released in `
     + `${report.folders.length} folder(s)` + (report.releasedSmaller ? ` (${report.releasedSmaller} released smaller)` : '')
     + (report.releasedForReview ? `, ${report.releasedForReview} of them to review for size` : '') + `, ${report.held} held` + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '')
-    + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '') + '.'];
+    + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '')
+    + (report.productCutOff ? `, ${report.productCutOff} to check because the photo cuts the product off` : '') + '.'];
   for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
   for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
   for (const folder of report.folders.filter(item => item.error)) lines.push(`  ${folder.folder}: ${folder.error}`);

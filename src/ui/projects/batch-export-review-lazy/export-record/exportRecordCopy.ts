@@ -11,14 +11,18 @@ export const EXPORT_RECORD_COPY = Object.freeze({
   show: 'Show',
   hide: 'Hide',
 
-  /** The export in one line, before it starts and on its receipt: how many go out, how many stay behind and why. */
-  exportSummary: (count: number, leftOut: string | null) =>
-    `${countNoun(count, 'photo')} · ${leftOut ?? 'every photo in this project'}`,
+  /**
+   * The export in one line, before it starts and on its receipt: how many go out (and as what, when `split` tells
+   * originals from results), how many stay behind and why.
+   */
+  exportSummary: (count: number, leftOut: string | null, split?: string | null) =>
+    `${countNoun(count, 'photo')}${split ? `: ${split}` : ''} · ${leftOut ?? 'every photo in this project'}`,
   leftOut: (count: number, reasons: string) => `${countText(count)} left out${reasons ? `: ${reasons}` : ''}`,
   leftOutReasons: {
     'need-you': count => count === 1 ? 'still needs you' : 'still need you',
     'ready-not-kept': () => 'ready but not kept',
     'no-look': () => 'no look',
+    'left-out': () => 'by your choice',
     rejected: () => 'rejected',
     'on-another-device': () => 'on another device',
     unchanged: () => 'unchanged since the last export',
@@ -28,6 +32,7 @@ export const EXPORT_RECORD_COPY = Object.freeze({
     'need-you': 'Need you',
     'ready-not-kept': 'Ready, not kept',
     'no-look': 'No look',
+    'left-out': 'Left out by you',
     rejected: 'Rejected',
     'on-another-device': 'On another device',
     unchanged: 'Unchanged since the last export',

@@ -8,7 +8,7 @@ import {
   type DestinationStarterId, type ProjectDestination,
 } from '@/lib/library/deliverables/destination';
 import { destinationExportSettings, destinationNameClashes } from '@/lib/library/deliverables/destinationSettings';
-import { photosToDeliver, type DestinationDelivery } from '@/lib/library/deliverables/deliveryState';
+import type { DestinationDelivery } from '@/lib/library/deliverables/deliveryState';
 import { projectDeliveryStore } from '@/lib/library/deliverables/deliveryStore';
 import { isTooSmall, photoAccess, preflight, type PhotoAccess } from '@/lib/library/deliverables/preflight';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
@@ -41,7 +41,7 @@ export interface DestinationsWindowProps extends ProjectDeliverablesProps {
 }
 
 export function DestinationsWindow({
-  project, lookStates, lookReady, selectedIds, unsavedIds, refusal, onExport, deliveries, report, place, onPlace, onShowPhotos, onClose,
+  project, decisions, lookReady, selectedIds, unsavedIds, refusal, onExport, deliveries, report, place, onPlace, onShowPhotos, onClose,
 }: DestinationsWindowProps) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [saveError, setSaveError] = useState(false);
@@ -72,12 +72,13 @@ export function DestinationsWindow({
 
   const planned = useMemo(() => deliveries.map((delivery): PlannedDelivery => {
     const { destination } = delivery;
-    const wanted = again === destination.id ? delivery.photos.filter(photo => photo.state !== 'left-out').map(photo => photo.ref) : photosToDeliver(delivery);
-    const checked = preflight({ recipe: destination.recipe, wanted, elsewhere, lookStates, unsavedIds: unsaved, access: access ?? NO_ACCESS });
+    // Held photos are asked for too, so the checks and the report name them; the checks keep them out.
+    const wanted = delivery.photos.filter(({ state }) => state !== 'left-out' && (state !== 'current' || again === destination.id)).map(photo => photo.ref);
+    const checked = preflight({ recipe: destination.recipe, wanted, elsewhere, decisions, unsavedIds: unsaved, access: access ?? NO_ACCESS });
     const skipped = skipSmall.has(destination.id) ? checked.ready.filter(ref => isTooSmall(ref, destination.recipe)) : [];
     const skippedIds = new Set(skipped.map(ref => ref.id));
     return { delivery, preflight: checked, skippedIds, photos: checked.ready.filter(ref => !skippedIds.has(ref.id)) };
-  }), [access, again, deliveries, elsewhere, lookStates, skipSmall, unsaved]);
+  }), [access, again, decisions, deliveries, elsewhere, skipSmall, unsaved]);
 
   // A destination deleted in another tab falls back to the overview.
   const one = place.at === 'one' ? planned.find(entry => entry.delivery.destination.id === place.id) ?? null : null;

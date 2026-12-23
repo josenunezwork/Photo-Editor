@@ -134,6 +134,8 @@ export function createProjectMethodRunCommitter(input: {
         markCheckError = prepared.error;
       } else if (prepared.kind === 'skip') {
         if (!await accept(await skip(ordinal, prepared.reason, prepared.failureJson))) return false;
+        // After the hold is stored, and never in its way: a picture with no room, or none, leaves the photo held as it is.
+        if (prepared.heldPicture && prepared.failureJson) await database.storeHeldMethodDraft(job.id, ordinal, prepared.failureJson, prepared.heldPicture).catch(() => false);
         contextNotes?.held(ordinal, prepared.context);
       } else {
         const { record, stored } = prepared;

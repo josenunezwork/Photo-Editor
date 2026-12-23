@@ -8,6 +8,7 @@
 import { photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { isStoredId, isStoredTimestamp, recipeFingerprint, type DestinationProjectKey, type ProjectDestination } from './destination';
+import { photoStanding, type PhotoDecisions } from './photoStanding';
 
 export type DeliveryVia = 'folder' | 'zip' | 'downloads';
 
@@ -73,7 +74,8 @@ export function photoVersionKey(ref: Pick<LibraryDocumentRef, 'source' | 'addedA
   return `${source.kind === 'handle' ? 'h' : 'f'}:${ref.addedAt.toString()}:${(ref.revisionAtAdd ?? 0).toString()}:${photoReplacementEpoch(ref).toString()}`;
 }
 
-export type DeliveryState = 'current' | 'changed' | 'never' | 'left-out';
+/** `held`: the destination would need the photo, but it has a result nobody has kept or put back, so it stays out. */
+export type DeliveryState = 'current' | 'changed' | 'never' | 'held' | 'left-out';
 
 export interface PhotoDelivery {
   readonly ref: LibraryDocumentRef;
@@ -81,8 +83,10 @@ export interface PhotoDelivery {
   readonly last?: DeliveryRow;
   /** Only on 'changed': the photo itself, the destination's settings, or both. */
   readonly changed?: 'photo' | 'settings' | 'both';
-  /** Only on 'left-out': the person's own choice, or a culled reject. */
-  readonly why?: 'choice' | 'reject';
+  /** Only on 'left-out': left out of the whole project (Leave Out), left out of this destination, or a culled reject. */
+  readonly why?: 'project' | 'choice' | 'reject';
+  /** The person chose Use the Original, so what goes out is the photo as it is, not a result. */
+  readonly original?: true;
 }
 
 export interface DestinationDelivery {
@@ -104,28 +108,33 @@ export function destinationDelivery(
   documents: readonly LibraryDocumentRef[],
   deliveries: ReadonlyMap<string, DeliveryRow>,
   choices: ReadonlyMap<string, DeliveryChoiceRow>,
+  decisions: PhotoDecisions,
   fileTimes?: ReadonlyMap<string, number>,
 ): DestinationDelivery {
   const here = documents.filter(ref => ref.source.kind !== 'placeholder');
   // As one-click Export does: a project of nothing but rejects has not been culled, so none of them is left out.
   const culled = here.some(ref => ref.flag !== 'reject');
   const recipe = recipeFingerprint(destination.recipe);
-  const counts: Record<DeliveryState, number> = { current: 0, changed: 0, never: 0, 'left-out': 0 };
+  const counts: Record<DeliveryState, number> = { current: 0, changed: 0, never: 0, held: 0, 'left-out': 0 };
   let settingsOnly = 0;
   let lastAt: number | null = null;
   const photos = here.map((ref): PhotoDelivery => {
     const last = deliveries.get(ref.id);
     if (last && (lastAt === null || last.at > lastAt)) lastAt = last.at;
     const choice = choices.get(ref.id)?.choice;
-    const base = { ref, ...(last ? { last } : {}) };
+    const standing = photoStanding(ref.id, decisions);
+    const base = { ref, ...(last ? { last } : {}), ...(standing === 'original' ? { original: true as const } : {}) };
+    // Leave Out is about the photo, so no destination's Include brings it back.
+    if (standing === 'left-out') { counts['left-out'] += 1; return { ...base, state: 'left-out', why: 'project' }; }
     if (choice === 'leave-out' || (choice === undefined && culled && ref.flag === 'reject')) {
       counts['left-out'] += 1;
       return { ...base, state: 'left-out', why: choice ? 'choice' : 'reject' };
     }
+    const photo = last !== undefined && (last.version !== photoVersionKey(ref) || (fileTimes?.get(ref.id) ?? 0) > last.at);
+    const settings = last !== undefined && last.recipe !== recipe;
+    if (last && !photo && !settings) { counts.current += 1; return { ...base, state: 'current' }; }
+    if (standing === 'undecided') { counts.held += 1; return { ...base, state: 'held' }; }
     if (!last) { counts.never += 1; return { ...base, state: 'never' }; }
-    const photo = last.version !== photoVersionKey(ref) || (fileTimes?.get(ref.id) ?? 0) > last.at;
-    const settings = last.recipe !== recipe;
-    if (!photo && !settings) { counts.current += 1; return { ...base, state: 'current' }; }
     counts.changed += 1;
     if (!photo) settingsOnly += 1;
     return { ...base, state: 'changed', changed: photo ? settings ? 'both' : 'photo' : 'settings' };

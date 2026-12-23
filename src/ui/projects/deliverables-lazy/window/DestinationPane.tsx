@@ -12,7 +12,7 @@ import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { DELIVERABLES_COPY as COPY, recipeSummary } from '@/ui/projects/deliverables-lazy/deliverablesCopy';
 
 const PAGE = 100;
-type Tab = 'waiting' | 'current' | 'left-out';
+type Tab = 'waiting' | 'held' | 'current' | 'left-out';
 const tabOf = ({ state }: PhotoDelivery): Tab => state === 'changed' || state === 'never' ? 'waiting' : state;
 
 export function CheckLines({ lines, onShow }: { lines: readonly { key: string; text: string; photoIds: readonly string[]; warn: boolean }[]; onShow: (ids: ReadonlySet<string>) => void }) {
@@ -43,7 +43,7 @@ export function DestinationPane({ delivery, checks, clash, checking, skipSmall, 
   const waitingCount = counts.changed + counts.never;
   const [chosenTab, setTab] = useState<Tab | null>(null);
   const [limit, setLimit] = useState(PAGE);
-  const tab = chosenTab ?? (waitingCount > 0 ? 'waiting' : 'current');
+  const tab = chosenTab && (chosenTab !== 'held' || counts.held > 0) ? chosenTab : waitingCount > 0 ? 'waiting' : counts.held > 0 ? 'held' : 'current';
   const inTab = useMemo(() => photos.filter(photo => tabOf(photo) === tab), [photos, tab]);
   const now = Date.now();
   const when = (at: number) => whenFragment(formatRecentRelativeTime(at, now));
@@ -72,7 +72,7 @@ export function DestinationPane({ delivery, checks, clash, checking, skipSmall, 
     {counts.current > 0 ? <div className="mt-2"><Checkbox label={COPY.run.again(counts.current)} checked={again} onChange={event => onAgain(event.target.checked)} /></div> : null}
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <ToggleGroup label={COPY.states.label} value={tab} onValueChange={value => { setTab(value as Tab); setLimit(PAGE); }}
-        items={([['waiting', waitingCount], ['current', counts.current], ['left-out', counts['left-out']]] as const)
+        items={([['waiting', waitingCount], ...(counts.held > 0 ? [['held', counts.held] as const] : []), ['current', counts.current], ['left-out', counts['left-out']]] as const)
           .map(([value, count]) => ({ value, label: `${COPY.states[value]} ${count.toLocaleString('en-US')}` }))} />
       <span className="flex-1" />
       {selected.length > 0 ? <button type="button" className={BUTTON_GHOST} onClick={() => onChoose(selected, 'leave-out')}>{COPY.leaveOutSelected(selected.length)}</button> : null}
@@ -85,8 +85,9 @@ export function DestinationPane({ delivery, checks, clash, checking, skipSmall, 
           <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded bg-control-fill text-muted">
             <LibraryThumbnailImage value={photo.ref.thumbnail} className="h-full w-full object-cover" fallback={<ImageIcon aria-hidden="true" className="h-3.5 w-3.5" />} /></span>
           <span className="min-w-0 flex-1 truncate text-primary" title={photo.ref.title}>{photo.ref.title}</span>
-          <span className="min-w-0 shrink truncate text-secondary" title={exactTimeTitle(photo.last?.at)}>{COPY.photo(photo, photo.last ? when(photo.last.at) : null)}</span>
-          {tab === 'left-out'
+          <span className="min-w-0 shrink truncate text-secondary" title={exactTimeTitle(photo.last?.at)}>{photo.original ? `${COPY.original} · ` : ''}{COPY.photo(photo, photo.last ? when(photo.last.at) : null)}</span>
+          {/* Left out of the project: that choice is changed where it was made, not for one destination. */}
+          {photo.why === 'project' ? null : tab === 'left-out'
             ? <button type="button" className={BUTTON_GHOST} aria-label={COPY.includeName(photo.ref.title)}
               onClick={() => onChoose([photo.ref.id], photo.ref.flag === 'reject' ? 'include' : null)}>{COPY.include}</button>
             : <button type="button" className={BUTTON_GHOST} aria-label={COPY.leaveOutName(photo.ref.title)} onClick={() => onChoose([photo.ref.id], 'leave-out')}>{COPY.leaveOut}</button>}
