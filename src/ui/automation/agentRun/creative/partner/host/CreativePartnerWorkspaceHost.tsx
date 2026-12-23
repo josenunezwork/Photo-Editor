@@ -2317,6 +2317,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (counts && counts.drafts > 0) setReplaceGuard({ text, intent, ...counts });
     else startSetRequest(text, intent);
   };
+  /** Whether Send would answer these words with that question, by `askInput`'s own reading of them over a live set. */
+  const asksOverDrafts = (text: string): boolean => {
+    if (!askSet.view.open || askSet.draftCounts().drafts === 0) return false;
+    const availableSetCount = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
+    const compiled = readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount });
+    if (!startsNewAskSet(compiled) && askSet.takesWords(text)) return false;
+    const request = compiled ?? readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: Math.max(1, availableSetCount) });
+    return request !== null && request.engineStepWords !== null;
+  };
   /** Measures the photos the scope line names, selects the ones that look that way and drafts only those. */
   const startSetOnPhotosThatLook = (looks: AskSetSubset, intent: AskSetCompiledIntent, reply: AskSetReplyHandler) => {
     const { project: photosProject, photos } = resolveAskSetTargets({ words: 'auto', onDevice: true, facts: readAskSetBindingFacts(), via: 'typed', remembered: askSet.rememberedScope() });
@@ -2943,6 +2952,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         return !previousLook ? ASK_DOCUMENT_COPY.noEditToRepeat : previousLook.requiresMarkedArea ? ASK_DOCUMENT_COPY.repeatMarkedArea : null;
       }
     }
+    // The Discard Drafts question may be answered Cancel, which must leave the discarded result as it was.
+    if (asksOverDrafts(text)) return ASK_COPY.discardedWait;
     if (askSet.view.open || setRequestFor(text) !== null) return null;
     const route = engineSendFor(text, true);
     if ((route !== null || !onDeviceServes(text)) && connection.phase !== 'connected' && connection.phase !== 'checking') return ASK_COPY.discardedEngineLost;
