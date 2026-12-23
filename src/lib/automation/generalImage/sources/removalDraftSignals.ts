@@ -852,15 +852,22 @@ const CLEAN_RESIDUE = 0.1;
 
 /**
  * Deterministic order of two removal drafts. Rules, first match wins:
- * 1. residue: a draft keeping at least 25% of the target's contrast loses to one keeping at most half as much and 15 points less;
- * 2. outside: a draft changing pixels outside the zone by 2 levels more (mean) loses;
- * 3. collapse: a draft that flattened a textured surround (smear at least 1) loses to one with at most half its
+ * 1. residue, outside: a challenger that keeps at least 25% of the target's contrast where the incumbent keeps at most half
+ *    as much and 15 points less, or that changes pixels outside the zone by 2 levels more (mean), loses;
+ * 2. collapse: a draft that flattened a textured surround (smear at least 1) loses to one with at most half its
  *    smear, a closer patch match to the surround, a lower penalty, and less than 25% of the target's contrast left;
- * 4. penalty: the draft whose weighted penalty is lower by max(0.05, 12% of the larger) wins, provided it is not
+ * 3. penalty: the draft whose weighted penalty is lower by max(0.05, 12% of the larger) wins, provided it is not
  *    worse than the other on any single signal by more than max(that signal's slack, 25% of the larger value);
- * 5. clean: both drafts score under 0.3 penalty and 0.1 residue, so either can be kept; `incumbent` stays;
+ * 4. clean: both drafts score under 0.3 penalty and 0.1 residue, so either can be kept; `incumbent` stays;
+ * 5. residue, outside in the challenger's favour: `incumbent` stays, and the rule is named so no ranker is asked;
  * 6. tie: otherwise neither draft is decisively better (mixed or close signals); callers may ask a ranker or keep
  *    `incumbent`, and `challengerWins` is false.
+ *
+ * Residue and outside change may keep a challenger out but never bring one in. Residue is measured against the
+ * surround's average colour, so a flat fill of that colour scores 0 by construction while a correctly rebuilt seam,
+ * shadow or edge under a dark mark counts as mark left behind; outside change charges a draft for the rim it mends.
+ * On 499 saved drafts scored against the clean photo, swaps by residue were 9 better and 38 worse, by outside 5 and 13
+ * (docs/adr/draft-mb-er-engine-pick.md). Both still weigh in through the penalty.
  */
 export function compareRemovalDrafts(
   incumbent: RemovalDraftSignalVector,
@@ -868,11 +875,9 @@ export function compareRemovalDrafts(
 ): Readonly<{ challengerWins: boolean; decidedBy: RemovalDraftDecision }> {
   const residueLoser = (a: RemovalDraftSignalVector, b: RemovalDraftSignalVector) =>
     a.residue >= RESIDUE_DECISIVE && b.residue <= a.residue / 2 && a.residue - b.residue >= RESIDUE_DECISIVE_GAP;
-  if (residueLoser(incumbent, challenger)) return { challengerWins: true, decidedBy: 'residue' };
+  const outsideLoser = (a: RemovalDraftSignalVector, b: RemovalDraftSignalVector) => a.outside - b.outside >= OUTSIDE_DECISIVE_GAP;
   if (residueLoser(challenger, incumbent)) return { challengerWins: false, decidedBy: 'residue' };
-  if (Math.abs(incumbent.outside - challenger.outside) >= OUTSIDE_DECISIVE_GAP) {
-    return { challengerWins: challenger.outside < incumbent.outside, decidedBy: 'outside' };
-  }
+  if (outsideLoser(challenger, incumbent)) return { challengerWins: false, decidedBy: 'outside' };
   const collapseLoser = (a: RemovalDraftSignalVector, b: RemovalDraftSignalVector) =>
     a.smear >= SMEAR_COLLAPSED && b.smear <= a.smear / 2 && b.texture < a.texture && b.residue < RESIDUE_DECISIVE
     && b.penalty < a.penalty;
@@ -890,5 +895,7 @@ export function compareRemovalDrafts(
   }
   const clean = (a: RemovalDraftSignalVector) => a.penalty < CLEAN_PENALTY && a.residue < CLEAN_RESIDUE;
   if (clean(incumbent) && clean(challenger)) return { challengerWins: false, decidedBy: 'clean' };
+  if (residueLoser(incumbent, challenger)) return { challengerWins: false, decidedBy: 'residue' };
+  if (outsideLoser(incumbent, challenger)) return { challengerWins: false, decidedBy: 'outside' };
   return { challengerWins: false, decidedBy: 'tie' };
 }

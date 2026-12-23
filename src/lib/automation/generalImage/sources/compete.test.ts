@@ -19,6 +19,7 @@ import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePho
 import { measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
 import { fillAgreedSurround, fillMatchRing } from './fillSource';
 import { renderLayerSource } from './layerSourceComposite';
+import { compareRemovalDrafts, type RemovalDraftSignalVector } from './removalDraftSignals';
 import { describeSourceKind, markWorkerAnswered, type SourceExecutionContext } from './types';
 import type { RenderedLayerCandidate, RunLayerCompetitionInput } from './compete';
 import { CANDIDATE_CONNECTION_INTERRUPTED, isTransientCandidateRefusal } from './compete';
@@ -1983,6 +1984,73 @@ describe('deterministic removal finalist choice', () => {
     const fixture = texturedMarkFixture();
     const result = await compete(fixture[a], fixture[b], noisyRanker(a === 'ghosted' ? 0 : 1));
     expect(result.winner.proposal.id).toBe(proposals[a === 'textured' ? 0 : 1]!.id);
+  });
+
+  // A pale textured panel with a dark rail crossing it, and a dark mark over both. The draft that rebuilds the rail
+  // keeps dark pixels where the mark was dark, which the leftover measure reads as mark; a flat fill of the surround's
+  // average colour reads as clean by construction.
+  function railFixture() {
+    const width = 128, height = 96;
+    const panel = (x: number, y: number) => {
+      const h = Math.imul(x * 374761393 + y * 668265263, 1274126177) >>> 0;
+      return y >= 44 && y < 54 ? 40 + ((h >>> 8) % 5) : 200 + ((h >>> 8) % 9);
+    };
+    const paint = (pick: (x: number, y: number) => number) => {
+      const data = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const v = pick(x, y);
+        data.set([v, v, v, 255], (y * width + x) * 4);
+      }
+      return data;
+    };
+    const alpha = new Uint8Array(width * height);
+    for (let y = 34; y < 64; y++) for (let x = 48; x < 80; x++) alpha[y * width + x] = 255;
+    const inside = (x: number, y: number) => alpha[y * width + x]! > 0;
+    const matte: ResolvedMatte = { roi: { x: 0, y: 0, width, height }, alpha, band: computeRing(alpha, width, height, 6), reliable: true };
+    let sum = 0, n = 0;
+    for (let i = 0; i < alpha.length; i++) if (matte.band[i]! >= 128 && !alpha[i]) { sum += panel(i % width, Math.floor(i / width)); n++; }
+    return {
+      baseRaster: { width, height, data: paint((x, y) => inside(x, y) ? 30 : panel(x, y)) } as Raster, matte,
+      rebuilt: paint((x, y) => panel(inside(x, y) ? x - 36 : x, y)),
+      flat: paint((x, y) => inside(x, y) ? Math.round(sum / n) : panel(x, y)),
+    };
+  }
+
+  it('keeps the draft that rebuilt a rail when a flat fill only leaves less of the mark', async () => {
+    const { baseRaster, matte, rebuilt, flat } = railFixture();
+    const rank = noisyRanker(1);
+    const result = (await runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster, matte, proposals, sharePreviews: true, rankCandidates: rank,
+      runSource: (source, crop) => ({ ...crop, data: (source === proposals[0]!.source ? rebuilt : flat).slice() }),
+    }))!;
+    expect(rank).not.toHaveBeenCalled();
+    expect(result.winner.proposal.id).toBe(proposals[0]!.id);
+    expect(result.finalistChoice).toEqual({ decidedBy: 'residue', leader: proposals[0]!.id, challenger: proposals[1]!.id });
+  });
+});
+
+describe('compareRemovalDrafts', () => {
+  const draft = (over: Partial<RemovalDraftSignalVector> = {}): RemovalDraftSignalVector => ({
+    residue: 0.05, seam: 5, contour: 5, phase: 0, texture: 5, smear: 0.2, explosion: 0, outside: 0.5, penalty: 0.5, ...over,
+  });
+
+  it.each([
+    ['residue', { residue: 0.6 }, { residue: 0.05 }],
+    ['outside', { outside: 4 }, { outside: 0.5 }],
+  ] as const)('%s blocks a challenger and never swaps one in', (rule, worse, better) => {
+    expect(compareRemovalDrafts(draft(better), draft(worse))).toEqual({ challengerWins: false, decidedBy: rule });
+    // Kept without a ranker call: only 'tie' asks one.
+    expect(compareRemovalDrafts(draft(worse), draft(better))).toEqual({ challengerWins: false, decidedBy: rule });
+  });
+
+  it('still swaps when the collapse or penalty rule prefers the challenger as well', () => {
+    expect(compareRemovalDrafts(draft({ residue: 0.6, penalty: 0.9 }), draft())).toEqual({ challengerWins: true, decidedBy: 'penalty' });
+    expect(compareRemovalDrafts(draft({ outside: 4, smear: 1.5, texture: 9, penalty: 0.9 }), draft({ explosion: 1 })))
+      .toEqual({ challengerWins: true, decidedBy: 'collapse' });
+  });
+
+  it('asks the ranker only when no rule has an opinion', () => {
+    expect(compareRemovalDrafts(draft(), draft({ seam: 6 }))).toEqual({ challengerWins: false, decidedBy: 'tie' });
   });
 });
 

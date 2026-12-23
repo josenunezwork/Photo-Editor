@@ -15,8 +15,13 @@ import type { PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalI
 import {
   buildRemovalSurroundModel, compareRemovalDrafts, measureRemovalDraftSignals,
 } from '@/lib/automation/generalImage/sources/removalDraftSignals';
+import {
+  chooseRemovalFinalist, finalistDisagreement, leadsOnEveryAxis, rastersIdenticalInRoi,
+  type PhysicalCandidate, type RemovalFinalistChoice,
+} from '@/lib/automation/generalImage/sources/compete';
+import { measureRingContrastMatch } from '@/lib/automation/generalImage/measuredVerification';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
-import type { PhysicalDraftFeatures } from '@/lib/automation/generalImage/sources/physicalDraftFeatures';
+import { physicalQualityMatte, type PhysicalDraftFeatures } from '@/lib/automation/generalImage/sources/physicalDraftFeatures';
 import { developmentSplit } from './developmentSplit';
 import { developmentPath } from './removalPhysicsBank';
 import { isEntryModule } from '../lib/isEntryModule';
@@ -374,6 +379,72 @@ export const signalTournamentSelector: DraftSelector = view => {
   return holder.candidate.id;
 };
 
+/** How the live route settles a saved case. `ranker` is a signal tie: live asks the model, the replay keeps the leader. */
+export type FinalistReplayPath = RemovalFinalistChoice['decidedBy'] | 'ranker' | 'uncontested' | 'recorded';
+
+export interface FinalistReplay {
+  readonly choice: string | null;
+  readonly path: FinalistReplayPath;
+  /** The two finalists, when the pair was contested. */
+  readonly leader?: string;
+  readonly challenger?: string;
+}
+
+/**
+ * What the ranker-configured live route picks on a saved case with today's code, so a change to the draft choice can be
+ * scored on every bank without Docker: the drafts are ordered by the saved physical penalty and the pair goes through
+ * the steps of `runLayerCompetition` itself. The recorded choice stands where the dump has no ranking, took the corner
+ * path, or delivered a draft the ranking did not put first (a structural recovery, which live also keeps).
+ */
+export function replayFinalistChoice({ truth, view }: DraftChoiceCase): FinalistReplay {
+  const recorded = { choice: truth.mainChoice, path: 'recorded' } as const;
+  if (!view?.physical || view.physical.fastPathTaken) return recorded;
+  const { before, matte } = view;
+  const sigma = computePhotoPhysicsProfile(before).sigmaFlat;
+  const passing = view.candidates.filter(candidate => candidate.hardChecks);
+  const ranked = (passing.length ? passing : view.candidates).flatMap(({ id, raster, physical }) => physical ? [{ id, raster, physical }] : [])
+    // JSON stores an infinite penalty as null.
+    .sort((a, b) => (a.physical.penalty ?? Infinity) - (b.physical.penalty ?? Infinity));
+  const [first, second] = ranked.filter((entry, i) => !ranked.slice(0, i).some(other =>
+    rastersIdenticalInRoi(other.raster, entry.raster, matte.roi)));
+  if (!first || first.id !== truth.mainChoice) return recorded;
+  const uncontested = { choice: first.id, path: 'uncontested' } as const;
+  if (!second || !passing.length) return uncontested;
+  const quality = physicalQualityMatte(before, matte) ?? matte;
+  const candidate = ({ id, raster, physical }: typeof first) => ({
+    candidate: { proposal: { id }, raster, score: { ringMatch: measureRingContrastMatch(before, raster, quality, sigma) } },
+    penalty: physical.penalty, axes: physical.axes, outerInkResidualPixels: physical.outerInkResidualPixels,
+  }) as unknown as PhysicalCandidate;
+  const leader = candidate(first), challenger = candidate(second);
+  if (leadsOnEveryAxis(leader, challenger)
+    || finalistDisagreement(before, first.raster, second.raster, matte.roi).nearIdentical) return uncontested;
+  const decided = chooseRemovalFinalist({ baseRaster: before, matte }, leader, challenger, sigma);
+  return { choice: decided?.winner.proposal.id ?? first.id, path: decided?.choice.decidedBy ?? 'ranker', leader: first.id, challenger: second.id };
+}
+
+/** A smaller difference in truth loss is rounding, not a better or worse draft. */
+const REPLAY_LEVEL = 0.3;
+
+/** One line per rule: how often it settled a contested pair, and whether its swaps landed on the better draft. */
+export function formatFinalistReplayTable(cases: readonly DraftChoiceCase[], replays: ReadonlyMap<string, FinalistReplay>): string {
+  const rules = new Map<FinalistReplayPath, { cases: number; kept: number[]; swapped: number[] }>();
+  for (const { truth } of cases) {
+    const { path, choice, leader, challenger } = replays.get(truth.id)!;
+    const rule = rules.get(path) ?? { cases: 0, kept: [], swapped: [] };
+    rule.cases++;
+    if (leader !== undefined && challenger !== undefined) {
+      const other = choice === leader ? challenger : leader;
+      (choice === leader ? rule.kept : rule.swapped).push(truthOf(truth, choice).loss - truthOf(truth, other).loss);
+    }
+    rules.set(path, rule);
+  }
+  const verdict = (deltas: readonly number[]) => `${deltas.length} (${deltas.filter(delta => delta < -REPLAY_LEVEL).length} better, `
+    + `${deltas.filter(delta => delta > REPLAY_LEVEL).length} worse than the other finalist)`;
+  return ['rule: cases, leader kept, challenger swapped in',
+    ...[...rules].sort((a, b) => b[1].cases - a[1].cases).map(([path, rule]) => `  ${path}: ${rule.cases}`
+      + (rule.kept.length + rule.swapped.length ? `, kept ${verdict(rule.kept)}, swapped ${verdict(rule.swapped)}` : ''))].join('\n');
+}
+
 /** Text after the last colon of a draft id, for example `lama` or `donor`. */
 const routeOf = (id: string) => id.slice(id.lastIndexOf(':') + 1);
 
@@ -726,6 +797,10 @@ async function main() {
     reports[`random draft (seed ${values.seed})`] = evaluateDraftChoice(cases, randomChooser(Number(values.seed)));
     reports[`signal tournament (compareRemovalDrafts), ${scorable.length} cases`]
       = evaluateDraftChoice(scorable, selectorChooser(signalTournamentSelector));
+    const replays = new Map(cases.map(item => [item.truth.id, replayFinalistChoice(item)]));
+    reports[`live finalist replay (a signal tie keeps the leader), ${cases.length} cases`]
+      = evaluateDraftChoice(cases, item => replays.get(item.truth.id)!.choice);
+    notes.push(`Live finalist replay, ${formatFinalistReplayTable(cases, replays)}`);
     reports['match-ring choice yields to a passing lama draft (route prior, unconfirmed lead)']
       = evaluateDraftChoice(cases, matchRingYieldsToLamaChooser);
     const production = evaluateProductionFinalist(cases);
