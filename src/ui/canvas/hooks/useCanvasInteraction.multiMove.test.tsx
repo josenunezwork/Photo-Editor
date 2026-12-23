@@ -235,7 +235,7 @@ describe('Move press on something locked, with Auto-select on', () => {
     const readPixels = (alpha: (x: number, y: number) => number) => act(() => useEditorStore.getState().setResourceBridge({
       readLayerPixelBounds: (layer) => (layer.id === 'logo' ? { x: 0, y: 0, w: 300, h: 300 } : null),
       readLayerAlphaNear: (_layer, { x, y }, reach) => Math.max(alpha(x, y), alpha(x - reach, y), alpha(x + reach, y)),
-    } as unknown as LayerResourceBridge));
+    } satisfies Partial<LayerResourceBridge> as unknown as LayerResourceBridge));
     afterEach(() => act(() => useEditorStore.getState().setResourceBridge(null)));
 
     it.each([
@@ -266,7 +266,7 @@ describe('Move press on something locked, with Auto-select on', () => {
       const { canvas, before } = open([photo(), text({ locked: true }), locked()], ['logo'], 'logo');
       act(() => useEditorStore.getState().setResourceBridge({
         readLayerAlphaNear: (layer) => (layer.id === 'words' ? 1 : 0),
-      } as unknown as LayerResourceBridge));
+      } satisfies Partial<LayerResourceBridge> as unknown as LayerResourceBridge));
       drag(canvas, { x: 120, y: 120 }, { x: 160, y: 120 });
       expect(useEditorStore.getState().document).toBe(before);
       expect(showToast).toHaveBeenLastCalledWith(expect.stringMatching(/“words” is locked/), 'info');
