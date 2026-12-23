@@ -16,6 +16,7 @@ export const GENERAL_IMAGE_METHOD_RECIPE_LIMITS = Object.freeze({ steps: 64, hel
 export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodLocalRunner.ts',
   'src/lib/automation/generalImage/methodLocalSubject.ts',
+  'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts',
   'src/lib/automation/generalImage/methodBrandMarks.ts',
   'src/lib/automation/generalImage/methodLocalSam.ts',
   'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts',
@@ -171,6 +172,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/selection/subjectMattePreparation.ts',
   'src/lib/selection/contactShadowRoi.ts',
   'src/lib/selection/subjectBackgroundFill.ts',
+  'src/lib/selection/keptShadowTears.ts',
   'src/lib/selection/groundedContactShadow.ts',
   'src/tools/select/fuzzy.ts',
   'src/lib/marketplace/layout.ts',

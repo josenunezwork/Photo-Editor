@@ -35,6 +35,7 @@ import { srgb8ToLab } from '@/lib/marketplace/color';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { admitBrandMarkInk } from './logoPlacement';
 import { METHOD_CLIPPED_CONTACT, VISIBLE_INK_FLOOR } from './methodLocalFraming';
+import { outlineHoldsBackdrop } from './methodLocalLeakedBackdrop';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Constants and Classical Subject Separation — Route identifiers, working-grid downsampling, classical cutouts, and subject-evidence dispatch.
@@ -398,6 +399,9 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   const platesGivenBack = !!restored && unreliable(alpha);
   if (restored) alpha = restored;
   if (!reason && !hasAlpha && unreliable(alpha)) reason = 'not-separated';
+  // A model that knows the product may still answer; without one the photo is held as not separated.
+  if (!reason && (route === 'plain-background' || route === 'contrast')
+    && outlineHoldsBackdrop(alpha, working, sweep ??= estimateStudioSweepField(working))) reason = 'not-separated';
   if (!reason && !clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
   let full: Uint8Array | null = null;
   if (!reason) {

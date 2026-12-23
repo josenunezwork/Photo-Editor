@@ -23,7 +23,7 @@ const SEEDS = [
   'src/lib/marketplace/smoothBackdropCutout.ts',
   'src/lib/marketplace/plainBackgroundCutout.ts',
 ] as const;
-const MATTE_MODULE = /^src\/lib\/(marketplace|selection|segmentation|pixelOps)\/|^src\/model\/Selection|^src\/tools\/select\/|creativePartner\/regions\/|generalImage\/(methodLocal(Subject|Sam|SmoothBackdrop|Framing)|logoPlacement|methodSamProtocol|methodBrandMarks)\.ts$/;
+const MATTE_MODULE = /^src\/lib\/(marketplace|selection|segmentation|pixelOps)\/|^src\/model\/Selection|^src\/tools\/select\/|creativePartner\/regions\/|generalImage\/(methodLocal(Subject|LeakedBackdrop|Sam|SmoothBackdrop|Framing)|logoPlacement|methodSamProtocol|methodBrandMarks)\.ts$/;
 // Reached but not deciding pixels, mattes or holds (ADR 0201). The catalog itself carries the digest.
 const NOT_COVERED = new Set([
   'src/lib/automation/generalImage/methodLocalCatalog.ts',
