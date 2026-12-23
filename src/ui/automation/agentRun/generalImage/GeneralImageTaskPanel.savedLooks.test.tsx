@@ -211,7 +211,6 @@ const sampleLayerProgram: LayerProgram = {
 const sampleVerdict: Verdict = {
   state: 'look',
   doubts: [{ layerId: 'l1', primitive: 'seam', about: 'where', box: null, from: 'review', gating: false, note: 'Edge halo' }],
-  summary: 'Check the edge.',
 };
 
 type PostStartCase = Readonly<{ label: string; addLook: boolean; addEdit: boolean }>;
@@ -306,7 +305,7 @@ describe('post-start controls share one disclosure rule', () => {
       viewFor: (input: GeneralImageTaskInput, call: number): GeneralImageTaskView => ({
         ...idle, taskId: `task-${call}`, assignmentId: 'a1', goal: input.goal, source,
         phase: 'failed', terminalReason: 'provider-unavailable',
-        engineProblem: { kind: 'usage-limit', until: Date.now() - 60_000, checkedAt: Date.now() },
+        engineProblem: { kind: 'usage-limit', until: Date.now() - 60_000 },
       }),
     },
     {
@@ -328,7 +327,7 @@ describe('post-start controls share one disclosure rule', () => {
       viewFor: (input: GeneralImageTaskInput, call: number): GeneralImageTaskView => ({
         ...idle, taskId: `task-${call}`, assignmentId: 'a1', goal: input.goal, source,
         phase: 'needs-input',
-        question: { text: 'Which shelf should I brighten?', options: [], allowCustom: true },
+        question: { text: 'Which shelf should I brighten?', options: [] },
       }),
     },
   ] as const;
@@ -483,7 +482,7 @@ describe('post-start controls share one disclosure rule', () => {
           ...idle, taskId: 'task-1', assignmentId: 'a1', goal: input.goal, source,
           phase: 'ready', candidates: [passedCandidate], selectedCandidateId: passedCandidate.id,
           humanCandidates: true,
-          humanCandidateBatch: { requested: 2, ready: 1, sent: 1, failures: [{ option: 2, kind: 'transient', dispatch: 'notSent' }] },
+          humanCandidateBatch: { requested: 2, ready: 1, sent: 1, failures: [{ option: 2, kind: 'rate', dispatch: 'notSent' }] },
         }),
         trigger: async () => { fireEvent.click(await screen.findByRole('button', { name: CANDIDATE_COPY.retryOption(2) })); },
         assertSent: (run: Awaited<ReturnType<typeof startTaskForPostStartControl>>) => expect(run.retryFailedOption).toHaveBeenCalledWith(2),
@@ -493,7 +492,7 @@ describe('post-start controls share one disclosure rule', () => {
         viewFor: (input: GeneralImageTaskInput): GeneralImageTaskView => ({
           ...idle, taskId: 'task-1', assignmentId: 'a1', goal: input.goal, source,
           phase: 'needs-input',
-          question: { text: 'Which shelf should I brighten?', options: ['Top shelf'], allowCustom: false },
+          question: { text: 'Which shelf should I brighten?', options: ['Top shelf'] },
         }),
         trigger: async () => { fireEvent.click(await screen.findByRole('button', { name: 'Top shelf' })); },
         assertSent: (run: Awaited<ReturnType<typeof startTaskForPostStartControl>>) => expect(run.answer).toHaveBeenCalledWith('Top shelf'),
