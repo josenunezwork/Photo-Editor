@@ -1,31 +1,50 @@
 import { describe, expect, it } from 'vitest';
 import { readCreativeAssignmentTargetPartV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { EVERYDAY_OBJECT_WORDS, namedObjectFitV1, namedProductLooksLikePersonV1, readNamedObjectRequestV1 } from './namedObject';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentFallbackHintV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { EVERYDAY_OBJECT_WORDS, namedObjectFitV1, namedProductLooksLikePersonV1, namedThingV1, readNamedObjectRequestV1 } from './namedObject';
+import { SUBJECT_NOUN_RE, SUBJECT_PRODUCT_NOUN_SOURCE } from './subjectNouns';
 import { PART_NOUN } from './subjectRecolor';
 import { readSubjectBackgroundRequest } from './subjectBackgroundRequest';
 
 describe('readNamedObjectRequestV1', () => {
   it('reads one plain change to one everyday object as a change to the main product', () => {
-    expect(readNamedObjectRequestV1('Make the red mug blue.')).toMatchObject({ noun: 'mug', wording: 'make the red product blue', source: expect.any(Array), recolor: { destinationText: 'blue', namesPart: false } });
-    expect(readNamedObjectRequestV1('please recolor my coffee mug to forest green')).toMatchObject({ noun: 'mug', source: null, recolor: { source: null, destinationText: 'forest green' } });
+    expect(readNamedObjectRequestV1('Make the red chair blue.')).toMatchObject({ noun: 'chair', wording: 'make the red product blue', source: expect.any(Array), recolor: { destinationText: 'blue', namesPart: false } });
+    expect(readNamedObjectRequestV1('please recolor my coffee teacup to forest green')).toMatchObject({ noun: 'teacup', source: null, recolor: { source: null, destinationText: 'forest green' } });
     // A white finish has no hue to match: it is checked on the photo and left out of the edit's words.
-    expect(readNamedObjectRequestV1('make the white vase navy')).toMatchObject({ wording: 'make the product navy', source: [255, 255, 255] });
+    expect(readNamedObjectRequestV1('make the white bowl navy')).toMatchObject({ wording: 'make the product navy', source: [255, 255, 255] });
     expect(readNamedObjectRequestV1('darken the wooden chair a bit')).toMatchObject({ noun: 'chair', wording: 'darken the product a bit', recolor: null });
     expect(readNamedObjectRequestV1('make the sofa slightly brighter')).toMatchObject({ noun: 'sofa', wording: 'make the product slightly brighter', recolor: null });
   });
 
   it.each([
-    'make the mug red and blue', 'make the mug blue but not the handle', 'make the mug blue, keep the handle silver', 'make the mug lid blue', 'make the left mug blue',
-    'brighten the matte vase', 'brighten the strong mug', 'brighten the mug a lot', 'brighten the mug and add a plant', 'make the mugs blue', 'make a mug blue', 'make mug blue',
-    'make the table blue', 'make the shirt blue', 'make the clear vase blue', 'make the bottle blue', 'make the photo of the mug blue', 'make the mug amazing', 'make the mug blue and warmer', '',
+    'make the chair red and blue', 'make the chair blue but not the handle', 'make the chair blue, keep the handle silver', 'make the bowl lid blue', 'make the left chair blue',
+    'brighten the matte bowl', 'brighten the strong chair', 'brighten the chair a lot', 'brighten the chair and add a plant', 'make the chairs blue', 'make a chair blue', 'make chair blue',
+    'make the table blue', 'make the shirt blue', 'make the clear bowl blue', 'make the bottle blue', 'make the mug blue', 'make the photo of the chair blue', 'make the chair amazing', 'make the chair blue and warmer', '',
   ])('leaves %s to its ordinary reading', words => {
     expect(readNamedObjectRequestV1(words)).toBeNull();
   });
 
   it('never takes over words the ordinary reader already serves', () => {
-    for (const words of ['make the bottle blue', 'brighten the product', 'warm the shoe', 'make the background blue', 'make the mug blue', 'warm the lamp']) {
+    for (const words of ['make the bottle blue', 'brighten the product', 'warm the shoe', 'make the background blue', 'make the mug blue', 'warm the lamp', 'darken the vase']) {
       expect(readNamedObjectRequestV1(words) !== null && readSubjectBackgroundRequest(words, 'local') !== null, words).toBe(false);
     }
+  });
+
+  it('shares no word with main’s subject noun list', () => {
+    const mainProduct = new RegExp(`^(?:${SUBJECT_PRODUCT_NOUN_SOURCE})$`, 'u');
+    expect(EVERYDAY_OBJECT_WORDS.filter(word => mainProduct.test(word) || SUBJECT_NOUN_RE.test(word)
+      || readSubjectBackgroundRequest(`make the ${word} blue`, 'local') !== null
+      || readSubjectBackgroundRequest(`brighten the ${word}`, 'local') !== null)).toEqual([]);
+  });
+
+  it('names main’s and everyday objects when Ask needs a click, never background or generic product requests', () => {
+    expect(namedThingV1('make the mug blue')).toBe('mug');
+    expect(namedThingV1('brighten the vase')).toBe('vase');
+    expect(namedThingV1('make the chair blue')).toBe('chair');
+    expect(namedThingV1('place the lockers on white')).toBeNull();
+    expect(namedThingV1('brighten the product')).toBeNull();
+    expect(describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording: 'make the mug blue' }]).text).toBe('Click the mug you want to change.');
+    expect(describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording: 'place the lockers on white' }]).text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject);
   });
 });
 
@@ -55,34 +74,34 @@ describe('namedObjectFitV1', () => {
   it('sees a second, much smaller object the cutout left out, on a plain, a shaded and a two-tone backdrop', () => {
     const shaded = (x: number, y: number) => 235 - y * 0.5 - x * 0.08, floor = (_x: number, y: number) => y < 90 ? 235 : 190;
     for (const backdrop of [undefined, shaded, floor]) {
-      expect(fit('make the mug blue', [[BIG, GREEN], [SMALL, RED]], backdrop)).toBe('several');
-      expect(fit('make the mug blue', [[BIG, GREEN]], backdrop)).toBe('unknown');
+      expect(fit('make the chair blue', [[BIG, GREEN], [SMALL, RED]], backdrop)).toBe('several');
+      expect(fit('make the chair blue', [[BIG, GREEN]], backdrop)).toBe('unknown');
     }
-    expect(fit('brighten the mug', [[BIG, GREEN], [SMALL, RED]], undefined, 2)).toBe('several');
+    expect(fit('brighten the chair', [[BIG, GREEN], [SMALL, RED]], undefined, 2)).toBe('several');
   });
 
   it('still counts two objects when the cutout joins them', () => {
     const data = new Uint8Array(100 * 60 * 4), subject = new Uint8Array(100 * 60);
     for (let y = 0; y < 60; y++) for (let x = 0; x < 100; x++) {
-      const bottle = x >= 20 && x < 40 && y >= 12 && y < 52, mug = x >= 70 && x < 84 && y >= 38 && y < 52;
-      data.set([...(bottle ? [53, 160, 83] : mug ? [214, 46, 36] : [230, 227, 221]), 255], (y * 100 + x) * 4);
-      if (bottle || mug || y === 50 && x >= 40 && x < 70) subject[y * 100 + x] = 255;
+      const bottle = x >= 20 && x < 40 && y >= 12 && y < 52, bowl = x >= 70 && x < 84 && y >= 38 && y < 52;
+      data.set([...(bottle ? [53, 160, 83] : bowl ? [214, 46, 36] : [230, 227, 221]), 255], (y * 100 + x) * 4);
+      if (bottle || bowl || y === 50 && x >= 40 && x < 70) subject[y * 100 + x] = 255;
     }
-    for (const words of ['make the mug orange', 'brighten the mug']) {
+    for (const words of ['make the bowl orange', 'brighten the bowl']) {
       expect(namedObjectFitV1({ request: readNamedObjectRequestV1(words)!, sample: { width: 100, height: 60, data }, subject, width: 100, height: 60 }), words).toBe('several');
     }
   });
 
   it('checks the colour the words give, and that a look can show', () => {
     const PURE_WHITE = [250, 250, 250] as const;
-    expect(fit('make the red mug blue', [[BIG, RED]])).toBe('unknown');
-    expect(fit('make the red mug blue', [[BIG, GREEN]])).toBe('other-colour');
-    expect(fit('make the white mug blue', [[BIG, WHITE]], () => 150)).toBe('unknown');
-    expect(fit('make the white mug blue', [[BIG, RED]])).toBe('other-colour');
-    expect(fit('darken the black mug', [[BIG, BLACK]])).toBe('no-change');
-    expect(fit('brighten the white vase', [[BIG, PURE_WHITE]], () => 150)).toBe('no-change');
-    expect(fit('warm the vase', [[BIG, PURE_WHITE]], () => 150)).toBe('unknown');
-    expect(fit('darken the white vase', [[BIG, PURE_WHITE]], () => 150)).toBe('unknown');
+    expect(fit('make the red chair blue', [[BIG, RED]])).toBe('unknown');
+    expect(fit('make the red chair blue', [[BIG, GREEN]])).toBe('other-colour');
+    expect(fit('make the white bowl blue', [[BIG, WHITE]], () => 150)).toBe('unknown');
+    expect(fit('make the white bowl blue', [[BIG, RED]])).toBe('other-colour');
+    expect(fit('darken the black phone', [[BIG, BLACK]])).toBe('no-change');
+    expect(fit('brighten the white bowl', [[BIG, PURE_WHITE]], () => 150)).toBe('no-change');
+    expect(fit('warm the clock', [[BIG, PURE_WHITE]], () => 150)).toBe('unknown');
+    expect(fit('darken the white bowl', [[BIG, PURE_WHITE]], () => 150)).toBe('unknown');
   });
 
   it('asks when the backdrop cannot be read', () => {
@@ -108,7 +127,7 @@ describe('namedObjectFitV1', () => {
     const scissors = (x: number, y: number) => ell(x, y, 52, 58, 22, 14) || ell(x, y, 52, 92, 22, 14)
       || rect(x, y, 70, 62, 96, 69) || rect(x, y, 70, 81, 96, 88) || rect(x, y, 92, 66, 112, 84)
       || (x >= 112 && x < 175 && Math.abs(y - 75) <= 9 * (1 - (x - 112) / 65));
-    for (const [words, shape] of [['make the mug blue', mug], ['darken the chair', chair], ['make the vase blue', glasses], ['make the vase blue', scissors]] as const) {
+    for (const [words, shape] of [['make the bowl blue', mug], ['darken the chair', chair], ['make the clock blue', glasses], ['make the phone blue', scissors]] as const) {
       expect(fitShape(words, shape), words).toBe('unknown');
     }
   });

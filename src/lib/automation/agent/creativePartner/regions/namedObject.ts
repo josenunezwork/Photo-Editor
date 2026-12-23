@@ -7,22 +7,23 @@ import { SUBJECT_PRODUCT_NOUN_SOURCE } from './subjectNouns';
 import type { SubjectRecolorRequest } from './subjectRecolor';
 
 /**
- * Everyday products Ask may take for the photo's main product. Kept apart from `subjectNouns.ts` on purpose: a word in
- * that list also changes how the intent compiler reads every longer sentence that holds it, which can turn a request the
- * device serves into one that goes to the image engine. This list is read by the whole-sentence forms below and nothing else.
+ * Everyday products Ask may take for the photo's main product when `subjectNouns.ts` does not already serve them.
+ * Kept apart from `subjectNouns.ts` on purpose: a word in that list also changes how the intent compiler reads every
+ * longer sentence that holds it, which can turn a request the device serves into one that goes to the image engine.
+ * This list is read by the whole-sentence forms below and nothing else.
  *
- * Left out, so their requests keep asking: clothing a person may be wearing, surfaces a product stands on ("table"),
- * words with another meaning in a request ("can", "light"), parts of a product ("cushion"), and plurals, which name
- * several things.
+ * Left out: words `SUBJECT_PRODUCT_NOUN_SOURCE` already serves (so main's reader keeps their behaviour everywhere),
+ * clothing a person may be wearing, surfaces a product stands on ("table"), words with another meaning in a request
+ * ("can", "light"), parts of a product ("cushion"), and plurals, which name several things.
  */
 const EVERYDAY_OBJECT = [
-  'mug|cup|teacup|teapot|kettle|jug|tumbler|flask|jar|bowl|vase|candle|lamp|lantern|clock|pillow',
-  'chair|armchair|stool|sofa|bench|box|package|basket|crate|book|notebook|pen|pencil',
+  'teacup|jug|tumbler|flask|bowl|lantern|clock|pillow',
+  'chair|armchair|stool|sofa|bench|package|basket|crate|book|notebook|pen|pencil',
   'phone|laptop|camera|headphones|earbuds|speaker|keyboard|toaster|blender|toy|doll|ball|guitar|bike|bicycle',
   'ring|necklace|bracelet|earrings|perfume|lipstick|soap|sandals|slippers|trainers|wallet|purse|suitcase|umbrella|helmet',
 ].join('|');
 export const EVERYDAY_OBJECT_WORDS: readonly string[] = EVERYDAY_OBJECT.split('|');
-/** What a thing is made of or for: "the coffee mug" is still the whole mug, and "coffee" is not its colour. */
+/** What a thing is made of or for: "the coffee teacup" is still the whole teacup, and "coffee" is not its colour. */
 const KIND = new RegExp('^(?:wood|wooden|metal|steel|leather|ceramic|porcelain|glass|plastic|paper|cardboard|fabric|canvas|wicker|rubber'
   + '|coffee|tea|water|wine|desk|floor|kitchen|office|garden|travel|storage|gift|toy|teddy)$', 'u');
 const OBJECT = `(?:the|this|that|my|our) (?<words>(?:\\p{L}+ ){0,3})(?<noun>${EVERYDAY_OBJECT})`;
@@ -48,7 +49,7 @@ export interface NamedObjectRequestV1 {
 const isNeutral = (rgb: Rgb): boolean => Math.max(...rgb) - Math.min(...rgb) <= 16;
 
 /**
- * Reads one plain sentence that changes one everyday object: "make the red mug blue", "darken the vase a bit". Anything
+ * Reads one plain sentence that changes one everyday object: "make the red chair blue", "darken the bowl a bit". Anything
  * more (an exception, a part, a second colour or step, an adjective that is not a colour or a material) is null and keeps
  * its ordinary reading. The words cannot say the photo's main product is that object: `namedObjectFitV1` looks.
  */

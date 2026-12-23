@@ -19,7 +19,7 @@ import { subjectBackgroundCapabilityAdmitsV1 } from '@/lib/automation/agent/crea
 import { LOOK_EXCLUSION_SCOPE_WORDS } from '@/lib/automation/agent/creativePartner/regions/lookExclusion';
 import { findSolidSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
-import { namedObjectFitV1, namedProductLooksLikePersonV1, namedProductV1, namedRecolorShowsV1, namedThingV1, readNamedObjectRequestV1, type NamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
+import { namedObjectFitV1, namedProductLooksLikePersonV1, namedProductV1, namedRecolorShowsV1, readNamedObjectRequestV1, type NamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { correctedBackgroundWordingV1, readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
@@ -1033,10 +1033,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           targets = [{ target: 'subject', operations: [], recolor }];
         }
       }
-      // One condition decides both: any request that checks for a person or a second object before acting must also be able to run on the mark the person clicks.
-      const checksNamedObject = targets !== null && request.attempt.origin === 'local' && (named !== null || namedThingV1(request.text) !== null);
       // A named subject can use the confirmed mask. “Them” can refer to the current marked-area draft.
-      const namesMaskedTarget = checksNamedObject || correctedWording !== null || targets?.some(target => target.recolor
+      const namesMaskedTarget = named !== null || correctedWording !== null || targets?.some(target => target.recolor
         || target.target === 'background' && target.operations.some(operation => operation.kind === 'color-fill')
         || target.target === 'subject' && target.operations.some(operation => operation.kind === 'exposure')
           && !/\bthem\b/iu.test(request.text));
@@ -1119,8 +1117,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ? { code: 'interpreted' as const, graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
           : refused(recordCreativeAssignmentRefusalV1('needs-area-brief', creativeAssignmentParseRefusalV1({ clauses: consolidated })));
       };
-      // The name of a thing never acts on a person: with one in the photo, or no way to check, the person clicks what they mean.
-      if (checksNamedObject && !hasMarkedAskArea) {
+      // One everyday object from namedObject.ts: never act on a person, a busy backdrop, or one of several objects; ask for a click instead.
+      if (named && targets && !hasMarkedAskArea) {
         const [preparation, statistics] = await Promise.all([loadSubjectBackground(), readSample()]);
         const sample = statistics?.sample ?? null;
         const people = sample && await photoPeople(sample, signal);
@@ -1129,14 +1127,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (!native || !environmentCurrent()) return refused('stale-source');
         const { width, height } = request.attempt.source;
         if (people !== 'clear') return needsAreaInterpretation();
-        if (named) {
-          if (subject && sample && namedProductLooksLikePersonV1(sample, namedProductV1(sample, subject, width, height))) return needsAreaInterpretation();
-          const fit = subject && sample ? namedObjectFitV1({ request: named, sample, subject, width, height })
-            : preparation.subjectNeedsPick() || preparation.getRefusalReason() === 'more-than-one-product' ? 'several' : null;
-          // With no product found, a look keeps the reading it has for any other name; a colour needs its object.
-          if (fit === null && !named.recolor) targets = null;
-          else if (fit !== 'unknown') return needsAreaInterpretation();
-        }
+        if (subject && sample && namedProductLooksLikePersonV1(sample, namedProductV1(sample, subject, width, height))) return needsAreaInterpretation();
+        const fit = subject && sample ? namedObjectFitV1({ request: named, sample, subject, width, height })
+          : preparation.subjectNeedsPick() || preparation.getRefusalReason() === 'more-than-one-product' ? 'several' : null;
+        // With no product found, a look keeps the reading it has for any other name; a colour needs its object.
+        if (fit === null && !named.recolor) targets = null;
+        else if (fit !== 'unknown') return needsAreaInterpretation();
       }
       type LayoutOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'frame-subject' | 'floor-shadow' | 'crop' }>;
       const interpretLayout = (value: LayoutOperation, replaceKind?: 'crop' | 'frame-subject') => {

@@ -1296,17 +1296,17 @@ it('auto-arms one-click Point mode to confirm the subject when a background repl
   expect(getAskAreaRawState().toolMode).toBe('point');
 });
 
-it('never records the “click the mug” prompt as the answer once the area is marked', () => {
+it('never records the “click the chair” prompt as the answer once the area is marked', () => {
   act(() => resetAskAreaState());
   const base = creativeAssignmentViewFixtureV1();
   const document = useEditorStore.getState().document;
-  const prompt = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('mug');
-  const view = { ...base, brief: { ...base.brief!, clauses: [{ ...base.brief!.clauses[0]!, wording: 'make the mug blue', support: 'needs-target' as const }] },
+  const prompt = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('chair');
+  const view = { ...base, brief: { ...base.brief!, clauses: [{ ...base.brief!.clauses[0]!, wording: 'make the chair blue', support: 'needs-target' as const }] },
     refusal: null, reply: { kind: 'hint' as const, reason: 'needs-area' as const, text: prompt } };
   const onReply = vi.fn();
-  const shown = props({ view, messages: [{ id: 'one', role: 'user', text: 'make the mug blue' }], onReply });
+  const shown = props({ view, messages: [{ id: 'one', role: 'user', text: 'make the chair blue' }], onReply });
   const mounted = render(<AskExperience {...shown} />);
-  expect(getAskAreaRawState()).toMatchObject({ toolMode: 'point', pendingRequest: { text: 'make the mug blue', mode: 'point' } });
+  expect(getAskAreaRawState()).toMatchObject({ toolMode: 'point', pendingRequest: { text: 'make the chair blue', mode: 'point' } });
   act(() => {
     const doc = document ?? createBlankDocument(8, 4);
     if (!document) useEditorStore.setState({ document: doc });

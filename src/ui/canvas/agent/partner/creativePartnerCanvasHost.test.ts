@@ -628,8 +628,8 @@ describe('source-bound subject proposals through the canvas host', () => {
     const width = 60, height = 40;
     type Box = Readonly<{ at: readonly [left: number, top: number, right: number, bottom: number]; rgb: readonly [number, number, number] }>;
     const BOTTLE: Box = { at: [8, 4, 26, 36], rgb: [40, 140, 60] };
-    const MUG: Box = { at: [42, 24, 52, 34], rgb: [190, 40, 40] };
-    const LONE_MUG: Box = { at: [18, 8, 42, 34], rgb: [190, 40, 40] };
+    const CHAIR: Box = { at: [42, 24, 52, 34], rgb: [190, 40, 40] };
+    const LONE_CHAIR: Box = { at: [18, 8, 42, 34], rgb: [190, 40, 40] };
     const inside = ({ at: [left, top, right, bottom] }: Box, i: number) => i % width >= left && i % width < right && i >= top * width && i < bottom * width;
     /** Draws the objects on a plain backdrop; the cutout finds only `found`, as a real one can with a small second object. */
     const ask = async (text: string, drawn: readonly Box[], found: readonly Box[] = drawn.slice(0, 1), backdrop: (x: number, y: number) => readonly [number, number, number] = () => [238, 238, 238]) => {
@@ -671,17 +671,17 @@ describe('source-bound subject proposals through the canvas host', () => {
       return { ...await submit(), again, clearThen };
     };
 
-    it.each(['make the mug blue', 'make the red mug blue', 'make the coffee mug navy', 'make the mug brighter', 'warm the mug'])('says which object it changed, and never that it was the one named: %s', async text => {
-      const { view, operations } = await ask(text, [LONE_MUG]);
+    it.each(['make the chair blue', 'make the red chair blue', 'make the coffee teacup navy', 'make the bowl brighter', 'warm the clock'])('says which object it changed, and never that it was the one named: %s', async text => {
+      const { view, operations } = await ask(text, [LONE_CHAIR]);
       expect(operations).toHaveLength(1);
       expect(operations[0]!.scope.kind).toBe('region');
       expect(view.reply).toMatchObject({ kind: 'draft', text: expect.stringMatching(/\bthe main product\b/u) });
-      expect(view.reply!.text).not.toMatch(/\bmug\b|\bMade it\b/u);
+      expect(view.reply!.text).not.toMatch(/\bchair\b|\bteacup\b|\bbowl\b|\bclock\b|\bMade it\b/u);
       expect(view.brief?.clauses.map(clause => clause.wording.toLowerCase())).toEqual([text]);
     });
 
-    it.each(['make the mug blue', 'make the red mug blue', 'make the mug navy', 'make the mug brighter', 'darken the mug'])('asks which one when the photo shows two objects: %s', async text => {
-      const { view, operations, adopted } = await ask(text, [BOTTLE, MUG]);
+    it.each(['make the chair blue', 'make the red chair blue', 'make the bowl navy', 'make the clock brighter', 'darken the sofa'])('asks which one when the photo shows two objects: %s', async text => {
+      const { view, operations, adopted } = await ask(text, [BOTTLE, CHAIR]);
       expect(operations).toEqual([]);
       expect(adopted).toEqual([]);
       expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
@@ -689,75 +689,90 @@ describe('source-bound subject proposals through the canvas host', () => {
     });
 
     it('asks when the object it found is not the colour the words give', async () => {
-      const { view, operations } = await ask('make the red mug blue', [BOTTLE]);
+      const { view, operations } = await ask('make the red chair blue', [BOTTLE]);
       expect(operations).toEqual([]);
       expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
     });
 
     it('does not say it is done when only a detail of the object would change', async () => {
-      // A white mug of tea: only the tea has a hue to move.
-      const { view, operations } = await ask('make the mug blue', [{ at: [22, 10, 38, 14], rgb: [90, 30, 20] }, { ...LONE_MUG, rgb: [150, 150, 150] }], [LONE_MUG]);
+      // A white bowl with broth: only the dark strip has a hue to move.
+      const { view, operations } = await ask('make the bowl blue', [{ at: [22, 10, 38, 14], rgb: [90, 30, 20] }, { ...LONE_CHAIR, rgb: [150, 150, 150] }], [LONE_CHAIR]);
       expect(operations).toEqual([]);
       expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
     });
 
     it('does not say it is done when the change would not show', async () => {
-      const { view, operations } = await ask('make the mug red', [{ ...LONE_MUG, rgb: [220, 38, 38] }]);
+      const { view, operations } = await ask('make the chair red', [{ ...LONE_CHAIR, rgb: [220, 38, 38] }]);
       expect(operations).toEqual([]);
       expect(view.reply?.kind).toBe('hint');
     });
 
-    it.each([['make the mug navy', 'Made it navy.'], ['make the mug brighter', 'Made the subject brighter, a little.'], ['warm the mug', 'Made the subject warmer, +48%.']] as const)(
-      'changes the object the person then clicks, and only that one: %s', async (text, reply) => {
-        const { view, operations, adopted, again } = await ask(text, [BOTTLE, MUG]);
+    it.each([
+      ['make the chair navy', 'chair', 'Made it navy.'],
+      ['make the bowl brighter', 'bowl', 'Made the subject brighter, a little.'],
+      ['warm the clock', 'clock', 'Made the subject warmer, +48%.'],
+    ] as const)(
+      'changes the object the person then clicks, and only that one: %s', async (text, noun, reply) => {
+        const { view, operations, adopted, again } = await ask(text, [BOTTLE, CHAIR]);
         expect(operations).toEqual([]);
         expect(adopted).toEqual([]);
-        expect(view.reply).toMatchObject({ kind: 'hint', text: 'Click the mug you want to change.' });
-        const picked = await again(MUG);
+        expect(view.reply).toMatchObject({ kind: 'hint', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject(noun) });
+        const picked = await again(CHAIR);
         expect(picked.operations).toHaveLength(1);
         expect(picked.adopted).toHaveLength(1);
-        expect(picked.adopted[0]!.some((coverage, i) => coverage > 0 && !inside(MUG, i))).toBe(false);
+        expect(picked.adopted[0]!.some((coverage, i) => coverage > 0 && !inside(CHAIR, i))).toBe(false);
         expect(picked.view.reply).toMatchObject({ kind: 'draft', text: reply });
         expect(picked.view.brief?.clauses).toMatchObject([{ wording: text, support: 'executable' }]);
       });
 
-    it.each(['make the mug blue', 'brighten the mug', 'make the bottle blue', 'brighten the bottle'])('never changes a person the photo shows, nor when it cannot check for one: %s', async text => {
+    it.each(['make the chair blue', 'brighten the chair', 'make the bowl blue', 'darken the sofa'])('never changes a person the photo shows, nor when it cannot check for one: %s', async text => {
       for (const check of [async () => 'detected', async () => { throw new Error('subject-cutout-unavailable'); }]) {
         peopleCheck.run.mockImplementation(check);
-        const { view, operations, adopted } = await ask(text, [LONE_MUG]);
+        const { view, operations, adopted } = await ask(text, [LONE_CHAIR]);
         expect(operations).toEqual([]);
         expect(adopted).toEqual([]);
         expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
       }
     });
 
-    it.each(['make the bottle blue', 'brighten the bottle', 'darken the bottle', 'warm the bottle', 'make the bottle pop', 'make the bottle more contrasty'])(
-      'changes only the clicked bottle after a detected person made %s ask', async text => {
+    it.each(['make the chair blue', 'brighten the chair', 'darken the chair', 'warm the chair', 'make the chair brighter', 'make the chair warmer'])(
+      'changes only the clicked chair after a detected person made %s ask', async text => {
         peopleCheck.run.mockResolvedValue('detected');
-        const { view, operations, adopted, again } = await ask(text, [BOTTLE, MUG]);
+        const { view, operations, adopted, again } = await ask(text, [BOTTLE, CHAIR]);
         expect(operations).toEqual([]);
         expect(adopted).toEqual([]);
-        expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('bottle') });
-        const picked = await again(BOTTLE);
+        expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('chair') });
+        const picked = await again(CHAIR);
         expect(picked.operations.length).toBeGreaterThan(0);
         expect(picked.adopted).toHaveLength(1);
-        expect(picked.adopted[0]!.some((coverage, i) => coverage > 0 && !inside(BOTTLE, i))).toBe(false);
-        expect(picked.adopted[0]!.some((coverage, i) => coverage > 200 && inside(BOTTLE, i))).toBe(true);
+        expect(picked.adopted[0]!.some((coverage, i) => coverage > 0 && !inside(CHAIR, i))).toBe(false);
+        expect(picked.adopted[0]!.some((coverage, i) => coverage > 200 && inside(CHAIR, i))).toBe(true);
         const regionId = picked.view.currentDraft?.graph.regions[0]?.regionId;
         expect(regionId).toBeDefined();
         expect(picked.operations.every(operation => operation.scope.kind === 'region' && operation.scope.regionId === regionId)).toBe(true);
       });
 
-    it('asks on a busy backdrop for new names while keeping main names working', async () => {
+    it('asks on a busy backdrop for new names while keeping main names working with main replies everywhere', async () => {
       const busy = (x: number, y: number) => {
         const shade = (Math.floor(x / 4) * 37 + Math.floor(y / 3) * 53) % 200 + 30;
         return [shade, shade, shade] as const;
       };
-      const vase = await ask('warm the vase', [LONE_MUG], [LONE_MUG], busy);
-      expect(vase.operations).toEqual([]);
-      expect(vase.view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
-      const bottle = await ask('warm the bottle', [LONE_MUG], [LONE_MUG], busy);
+      const sofa = await ask('warm the sofa', [LONE_CHAIR], [LONE_CHAIR], busy);
+      expect(sofa.operations).toEqual([]);
+      expect(sofa.view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
+      // Main's names keep main's behaviour and replies on busy backdrops, several objects and people.
+      peopleCheck.run.mockClear();
+      const vase = await ask('warm the vase', [LONE_CHAIR], [LONE_CHAIR], busy);
+      expect(vase.operations).toHaveLength(1);
+      expect(vase.view.reply).toMatchObject({ kind: 'draft', text: 'Made the subject warmer, +48%.' });
+      const bottle = await ask('warm the bottle', [LONE_CHAIR], [LONE_CHAIR], busy);
       expect(bottle.operations).toHaveLength(1);
+      expect(bottle.view.reply).toMatchObject({ kind: 'draft', text: 'Made the subject warmer, +48%.' });
+      peopleCheck.run.mockResolvedValue('detected');
+      const mug = await ask('make the mug blue', [BOTTLE, CHAIR]);
+      expect(mug.operations).toHaveLength(1);
+      expect(mug.view.reply).toMatchObject({ kind: 'draft', text: 'Made it blue.' });
+      expect(peopleCheck.run).not.toHaveBeenCalled();
     });
 
     it('edits a thin blue pen instead of taking it for a person', async () => {
@@ -766,7 +781,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       expect(operations).toHaveLength(1);
     });
 
-    it.each(['make the mug blue', 'brighten the mug'])('asks when the colours look like a person the check did not see: %s', async text => {
+    it.each(['make the chair blue', 'brighten the chair'])('asks when the colours look like a person the check did not see: %s', async text => {
       const COAT: Box = { at: [20, 14, 40, 38], rgb: [190, 40, 40] }, FACE: Box = { at: [26, 5, 34, 14], rgb: [222, 178, 150] }, HAIR: Box = { at: [24, 2, 36, 14], rgb: [60, 38, 25] };
       const { view, operations, again } = await ask(text, [COAT, FACE, HAIR], [COAT, FACE, HAIR]);
       expect(operations).toEqual([]);
@@ -777,24 +792,24 @@ describe('source-bound subject proposals through the canvas host', () => {
       expect(picked.adopted[0]!.some((coverage, i) => coverage > 0 && !inside(COAT, i))).toBe(false);
     });
 
-    it.each(['warm the vase', 'warm the subject'])('does not reuse the area of a mark that was cleared: %s', async text => {
+    it.each(['warm the sofa', 'warm the subject'])('does not reuse the area of a mark that was cleared: %s', async text => {
       const HALF: Box = { at: [18, 8, 30, 34], rgb: [190, 40, 40] };
-      const { again, clearThen } = await ask('make the cap blue', [LONE_MUG]);
-      const marked = await again(HALF, 'make the mug brighter');
+      const { again, clearThen } = await ask('make the cap blue', [LONE_CHAIR]);
+      const marked = await again(HALF, 'make the chair brighter');
       expect(marked.adopted).toHaveLength(1);
       const cleared = await clearThen(text);
       expect(cleared.adopted).toHaveLength(2);
-      expect(cleared.adopted[1]!.some((coverage, i) => coverage > 200 && inside(LONE_MUG, i) && !inside(HALF, i))).toBe(true);
-      if (text.includes('vase')) expect(cleared.view.reply!.text).toContain('the main product');
+      expect(cleared.adopted[1]!.some((coverage, i) => coverage > 200 && inside(LONE_CHAIR, i) && !inside(HALF, i))).toBe(true);
+      if (text.includes('sofa')) expect(cleared.view.reply!.text).toContain('the main product');
     });
 
-    it.each(['make the mug red and blue', 'make the mug blue but not the handle', 'make the mug blue and warmer', 'darken it but not the mug'])('answers %s as it answers a name it does not know', async text => {
+    it.each(['make the chair red and blue', 'make the chair blue but not the handle', 'make the chair blue and warmer', 'darken it but not the chair'])('answers %s as it answers a name it does not know', async text => {
       const outcome = async (words: string) => {
-        const { view, operations } = await ask(words, [LONE_MUG]);
+        const { view, operations } = await ask(words, [LONE_CHAIR]);
         return JSON.stringify({ operations: operations.map(({ instanceId: _id, ...operation }) => operation), refusal: view.refusal, reply: view.reply,
-          clauses: view.brief?.clauses.map(clause => [clause.wording, clause.support, clause.scope]) }).replaceAll(/\bspatula\b/gu, 'mug');
+          clauses: view.brief?.clauses.map(clause => [clause.wording, clause.support, clause.scope]) }).replaceAll(/\bspatula\b/gu, 'chair');
       };
-      expect(await outcome(text)).toBe(await outcome(text.replace('mug', 'spatula')));
+      expect(await outcome(text)).toBe(await outcome(text.replace('chair', 'spatula')));
     });
   });
 
