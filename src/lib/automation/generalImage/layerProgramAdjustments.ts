@@ -9,6 +9,19 @@ import { AdjustmentUnavailableOnDeviceError, cpuDrawsAdjustment, type CpuAdjustm
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
 import { padPixelRect } from './nativeRoiExecution';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Half floats, sRGB and parameters — Values as the editor stores them, sRGB conversion, node parameters, curve and level reads.
+//   2. Wide Gaussian — The block-grid blur along one axis for sigmas past the direct kernel.
+//   3. Edge-safe detail — Sharpen and Clarity on Oklab lightness, and the guided filter coefficients.
+//   4. Blurs and the pyramid — Direct and wide blurs over the ROI, and the pyramid the editor uses on large surfaces.
+//   5. Channel tables — Operations that map each channel alone, as one table per channel.
+//   6. sRGB byte steps — sRGB value of every byte, and the quick lookup from an sRGB result to its byte.
+//   7. Pixel kernels — HSL, Lab, shadows-highlights and the other operations that mix channels.
+//   8. Entry point — Picks the path for one adjustment node and draws it.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Half floats, sRGB and parameters ────────────────────────────────
+
 const LINEAR_BUCKETS = 4096;
 const LINEAR_TO_SRGB8 = Uint8Array.from({ length: LINEAR_BUCKETS + 1 }, (_, i) => encodeLinear(i / LINEAR_BUCKETS));
 
@@ -95,6 +108,8 @@ function mapLevel(ch: LevelsChannelState, value: number): number {
   if (ch.highOutput >= ch.lowOutput) v = v * (ch.highOutput - ch.lowOutput) + ch.lowOutput;
   return ch.clampOutput ? clamp01(v) : v;
 }
+
+// ── 2. Wide Gaussian ───────────────────────────────────────────────────
 
 /** Largest sigma on the raster grid that runs the direct kernel; wider sigmas run `wideGaussianLine`. */
 const DIRECT_GAUSSIAN_SIGMA_MAX = 24;
@@ -244,6 +259,8 @@ function wideGaussianRows(
   }
 }
 
+// ── 3. Edge-safe detail ────────────────────────────────────────────────
+
 /**
  * Sharpen and Clarity nodes with `edgeSafe: 1`, matching `edgeSafeDetailFragmentShader`: Oklab lightness only, kept within
  * a margin of the 3x3 neighbours' lightness range (transparent neighbours left out, edge pixels repeated). `blurred`
@@ -386,6 +403,8 @@ function lightnessPlane(source: Raster, rect: PixelRect): LightnessPlane {
   }
   return { rect, values };
 }
+
+// ── 4. Blurs and the pyramid ───────────────────────────────────────────
 
 /** Fills each plane with `width` samples of document row `y` starting at column `x`. */
 type BlurRowReader = (y: number, x: number, width: number, ...planes: Float32Array[]) => void;
@@ -639,6 +658,8 @@ function pyramidUp(from: Float32Array, src: SurfaceSize, dst: SurfaceSize, rect:
   }
 }
 
+// ── 5. Channel tables ──────────────────────────────────────────────────
+
 /** Linear results per source byte, not clamped: the fade by matte and opacity comes first, as in the editor. */
 interface ChannelLuts {
   readonly r: Float64Array;
@@ -851,6 +872,8 @@ function applyChannelLuts(
   return { width: srcWidth, height: source.height, data: out };
 }
 
+// ── 6. sRGB byte steps ─────────────────────────────────────────────────
+
 /** `linearToSrgb01(SRGB8_TO_LINEAR[b])` for every byte: the exact decode-then-encode the per-pixel path used to run. */
 const SRGB8_ROUNDTRIP = Float64Array.from({ length: 256 }, (_, i) => linearToSrgb01(SRGB8_TO_LINEAR[i]!));
 
@@ -905,6 +928,8 @@ function srgbResultByte(x: number): number {
 
 /** Test seam: the table-driven byte and the reference it must equal. */
 export const srgbResultByteForTest = { fast: srgbResultByte, reference: referenceSrgbByte };
+
+// ── 7. Pixel kernels ───────────────────────────────────────────────────
 
 /**
  * One pixel of a non-LUT op. `r`, `g`, `b` are the source bytes; the result goes to `t` (sRGB 0..1 when the kernel is
@@ -1428,6 +1453,8 @@ function applyPixelKernel(
   }
   return { width: source.width, height: source.height, data: out };
 }
+
+// ── 8. Entry point ─────────────────────────────────────────────────────
 
 /**
  * Draws a non-destructive `AdjustmentNodeValue` over `source`, strictly inside `roi` and `alpha`, with the pixels the
