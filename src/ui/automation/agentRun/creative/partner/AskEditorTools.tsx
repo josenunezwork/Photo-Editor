@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/markedSpotHealContract';
 import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
@@ -115,6 +116,7 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
     {spotReceipt && newestCommand === spotReceipt.command ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary">
       {ASK_COPY.spotsRepaired(spotReceipt.count)}
       <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+        if (openTextEditRefusesUndo()) return;
         if (useEditorStore.getState().history.undoStack.at(-1) === spotReceipt.command) {
           useEditorStore.getState().undo();
           spotCompleteRef.current?.();
@@ -125,7 +127,7 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
     </p> : null}
     {applied ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary" data-ask-tool-receipt="true">
       {ASK_COPY.editorToolApplied(applied)}
-      {undo.offerLabel !== null ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { undo.undo(); setApplied(null); composerRef.current?.focus({ preventScroll: true }); }}>{ASK_COPY.undoKeep}</button> : null}
+      {undo.offerLabel !== null ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { if (openTextEditRefusesUndo()) return; undo.undo(); setApplied(null); composerRef.current?.focus({ preventScroll: true }); }}>{ASK_COPY.undoKeep}</button> : null}
     </p> : null}
     {failed ? <p role="alert" className="text-[12px] text-primary">{ASK_COPY.failedAction}</p> : null}
   </div>;

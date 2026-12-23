@@ -28,7 +28,7 @@ discard stored pixels; those are called out explicitly below.
 
 | Changes display geometry only (source pixels untouched) | Rewrites or discards stored pixels |
 | --- | --- |
-| Move / nudge, Free Transform (scale, rotate, skew, perspective), Reset Layer Transform, Fit Layer, Fill Layer, canvas Crop, Crop to Selection, Canvas Size | Image Size, Content-Aware Scale, Crop Layer to Canvas / Selection, Image ▸ Flip Horizontal / Flip Vertical, Image ▸ Rotate 90° Right / Left, Flip Layer Horizontal / Vertical |
+| Move / nudge, Free Transform (scale, rotate, skew, perspective), Reset Layer Transform, Fit Layer, Fill Layer, canvas Crop, Crop to Selection, Canvas Size | Image Size, Content-Aware Scale, Crop Layer to Canvas / Selection, Image ▸ Flip Image Horizontal / Vertical, Image ▸ Rotate Image 90° Right / Left, Flip Layer Horizontal / Vertical |
 
 Both kinds go on the undo stack as a single named command. "Rewrites stored pixels" means the change
 is undoable while it remains in history, not that it is un-undoable.
@@ -50,10 +50,12 @@ adjustment layers cannot carry one.
 | Image Size… | Image ▸ Image Size… | `Cmd/Ctrl+Alt+I` | `Image Size`, or `resize`, `resample`, `dimensions`, `shrink`, `enlarge` |
 | Content-Aware Scale… | Image ▸ Content-Aware Scale… | — | `Content-Aware Scale` |
 | Canvas Size… | Image ▸ Canvas Size… | `Cmd/Ctrl+Alt+C` | `Canvas Size`, or `resize`, `extend`, `border`, `padding` |
-| Flip Horizontal / Vertical (document) | Image ▸ Flip Horizontal / Flip Vertical | — | `Flip`, or `mirror`, `reflect` |
-| Rotate 90° Right / Left / 180° (document) | Image ▸ Rotate 90° Right / Rotate 90° Left / Rotate 180° | — | `Rotate 90`, `Rotate 180`, or `turn`, `orientation` |
+| Flip Horizontal / Vertical (document) | Image ▸ Flip Image Horizontal / Flip Image Vertical | — | `Flip`, or `mirror`, `reflect` |
+| Rotate 90° Right / Left / 180° (document) | Image ▸ Rotate Image 90° Right / 90° Left / 180° | — | `Rotate 90`, `Rotate 180`, or `turn`, `orientation` |
+| Rotate Image by Angle… | Image ▸ Rotate Image by Angle… | — | `Rotate Image by Angle`, or `arbitrary`, `degrees`, `tilt` |
 | Crop to Selection | Image ▸ Crop to Selection | — | `Crop to Selection`, or `frame`, `selected area` |
 | Trim… | Image ▸ Trim… | — | `Trim`, or `autocrop`, `remove empty border` |
+| Reveal All | Image ▸ Reveal All | — | `Reveal All`, or `uncrop` |
 | Fit / Fill / Crop Layer, Reset Layer Transform, layer flips and quarter turns | Layer ▸ Transform ▸ … | — | `Fit Layer to Canvas`, `Fill Layer to Selection`, `Crop Layer to Canvas`, `Reset Layer Transform`, `Rotate Layer 90° Left` / `Right` (also found as `Rotate Layer 90° CCW` / `CW`), `Flip Layer Horizontal`, … |
 | Center / Align / Snap layer | Layer ▸ Align & Snap ▸ … | — | `Center Layer in Canvas`, `Align Layer Left`, `Align Layer to Selection Bottom`, `Snap Layer to Canvas Top Left`, `Snap Layer to Selection Center Right`, … |
 
@@ -107,7 +109,7 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
   travel is larger at that moment).
 - **Alt** during the drag bypasses all snapping.
 - **Arrow keys** nudge by 1 px; **Shift+Arrow** nudges by 10 px. These are committed as
-  **Nudge layer** / **Nudge group**. Arrow-key nudge only works while the Move tool is active, and it
+  **Nudge layer** / **Nudge group**. Arrow-key nudge works with Move and Free Transform, and it
   refuses on a locked layer or an adjustment layer.
 - **Right-click** on the photo offers Select Subject, Select All, Deselect, Copy, Paste and Ask About
   This Area…. When two or more visible raster layers are under the cursor, they follow under
@@ -119,6 +121,9 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
 and of the other visible layers within 6 screen pixels, and a line shows what it lines up with. A
 label by the pointer gives the distance moved, and says **Centered** in the middle of the canvas.
 Text and shapes line up by the words or the shape. Turning off **Snap to Guides** turns this off too.
+
+**Even spaces.** A layer also snaps halfway between the two layers beside it, or as far from one layer as
+that one is from the next. Matching bars mark the spaces that are equal.
 
 **Guide snapping.** When **View ▸ Guides ▸ Guides** (`Cmd/Ctrl+;`) is on and **View ▸ Guides ▸ Snap to
 Guides** is on, a raster layer's displayed edges and center snap to guides within 6 screen pixels.
@@ -148,9 +153,10 @@ or distort it, the canvas draws it plainly and averages it again when you let go
 With the tool active, the layer's four document-space corners are outlined, with:
 
 - **4 corner handles** (squares),
-- **4 edge-midpoint handles** (diamonds),
+- **4 edge-midpoint handles** (diamonds), left out on a side too short on screen to hold one; the whole side stretches either way,
 - **4 rotate handles** (circles) sitting just outside the corners,
-- a live **`W x H px`** measurement badge beside the box.
+- a live **`W × H px`** measurement badge beside the box. During a drag it moves beside the pointer and gives the
+  size with its percentage, the distance moved, or the angle.
 
 The tool options bar has a **Scale** / **Distort** switch. **Scale** is the default.
 
@@ -164,23 +170,33 @@ plain box, a rotated layer, and a perspective-warped layer all present the same 
 | Drag a **corner** handle with **Scale** on | Resizes the layer and keeps its proportions. The opposite corner stays put. | **Free transform** |
 | Drag a **corner** handle with **Distort** on, or with `Cmd/Ctrl` held | Moves that one corner. The layer warps in perspective. | **Perspective transform** |
 | Drag an **edge midpoint** | Stretches the layer in that direction. The opposite edge stays put. | **Free transform** |
-| Drag a **rotate** handle, or drag near a corner from outside the box | Rotates about the shape's center. | **Free transform** |
+| Drag a **rotate** handle, or drag anywhere **outside** the box | Rotates about the shape's center. | **Free transform** |
 | Drag **inside** the layer | Moves it. | **Free transform** |
-| Drag on the canvas **away from** a layer with no perspective | Rubber-bands the layer's box: the layer's top-left corner stays anchored and the pointer defines the opposite corner. | **Free transform** |
+| Drag an **edge** with **Distort** on, or with `Cmd/Ctrl` held | Slides that side and leans the layer (skew). | **Free transform** |
 
 **Modifiers:**
 
-- **Shift** while rotating snaps to 15° steps.
+- **Shift** while rotating stops the layer at every 15°, counted from upright.
+- **Alt** while rotating turns the layer about the opposite corner.
 - **Shift** while dragging a corner in **Scale** frees the proportions.
 - **Alt** while dragging a corner or edge resizes from the layer's center.
-- **Shift** during the plain box drag makes the box square. It does *not* preserve the layer's
-  original aspect ratio.
+- **Shift** while moving keeps to one axis. In **Distort** it keeps a corner to one axis, and a side to its own line.
+- **Arrow keys** nudge by 1 px and **Shift+Arrow** by 10 px. A run of nudges is one Undo step.
+
+**Lining up.** Moving, sizing an upright layer and dragging a corner in **Distort** snap to the canvas, the other
+visible layers and visible guides, with the same lines as the Move tool; moving snaps to even spaces too. Hold
+`Cmd/Ctrl` during a drag to let go of the lines, or **Alt** while moving. Pressing `Cmd/Ctrl` before the drag starts
+is Distort. **View ▸ Guides ▸ Snap to Guides** turns all of it off.
 
 **Committing and canceling:**
 
-- **Enter** commits the current transform.
+- **Enter** commits the current transform. With no drag running it goes back to the tool you had before.
 - **Esc** cancels and restores the exact pre-drag state.
 - Releasing the pointer also commits. A drag that ends where it started commits nothing.
+
+A drag starts after 3 screen pixels, so a click on a handle changes nothing. Text and shapes scaled in proportion are
+drawn again at their new size and stay sharp, from a corner or from the **W**, **H** and **Scale** fields. A shape with
+a mask, or one that would no longer fit its own layer, is stretched instead.
 
 Every one of these edits is non-destructive: the stored pixels are never resampled, and the preview
 you see while dragging is the real compositor output, not an approximation.
@@ -205,11 +221,12 @@ move, measured by the artwork and not by the empty layer around it.
 - One release is one Undo step, and **Esc** during a drag puts every layer back.
 - A frame you turned stays turned while you keep working on the same layers, so a side still stretches
   along its own direction and **Angle** shows the turn. Changing one of the layers makes it upright again.
-- **Distort** and the plain box drag away from the frame work on one layer only.
+- **Distort** works on one layer only.
 
 ### Perspective specifics
 
-Once a layer carries a perspective quad:
+Only a drag that leaves the layer's sides no longer square stores a perspective quad. Moving, turning and sizing keep a
+plain position, size and angle. Once a layer carries a quad:
 
 - The quad **supersedes** the layer's offset, display size, and rotation for rendering, hit testing,
   selection mapping, and paint targeting. The underlying offset/size/rotation values are still kept on
@@ -255,8 +272,8 @@ summary shows `x, y · w×h`. Expanded, it offers:
 
 - **X**, **Y**, **W**, **H**, **Angle** and **Scale** fields for the active layer. Drag a name to change
   its figure, or double-click it to reset; a name reads brighter while its figure is off the default.
-  A group shows **X**, **Y**, **W**, **H** and **Angle** for the frame around its layers, with buttons to
-  turn and flip it. An adjustment layer shows one sentence here instead.
+  A group, or several selected layers, shows **X**, **Y**, **W**, **H** and **Angle** for the frame around them, with
+  buttons to turn and flip them together. An adjustment layer shows one sentence here instead.
 - A **nudge step** toggle (`1` / `10`) with four arrow buttons.
 - Buttons to rotate 90° left or right, reset the transform, and flip horizontally or vertically.
 - **Relative to** — **Canvas** or **Selection**. It sets what **Fit**, **Fill**, **Crop**,
@@ -327,7 +344,7 @@ in an important way:
   width and height, so a non-square layer will visibly stick out past its former box. Undo restores
   the previous angle.
 - The layer **flips** mirror the artwork about its own middle, so paint, shapes and text stay where
-  they are; **Image ▸ Flip Horizontal** and **Image ▸ Flip Vertical** mirror about the canvas. The layer's stored texture *and* its mask are
+  they are; **Image ▸ Flip Image Horizontal** and **Image ▸ Flip Image Vertical** mirror about the canvas. The layer's stored texture *and* its mask are
   mirrored on the GPU. Undo re-applies the same flip, which restores the original pixels exactly.
 
 Both require an unlocked raster layer.
@@ -518,17 +535,21 @@ cut-out's edge takes no color from the hidden pixels beside it.
 
 To make a photo 1200 px wide, press `Cmd/Ctrl+Alt+I`, type `1200`, and press **Enter**. Height follows.
 
-- **Width**, **Height** and the **px / % / in** units, as in Canvas Size.
+- **Width**, **Height** and the **px / % / in / cm** units, as in Canvas Size.
+- **Resolution**, in pixels per inch, from 1 to 9,999. In px and % it changes only how large the photo
+  prints. In in and cm the paper size stays and the pixels follow, up to the largest photo this device allows.
+- **Resample**, on by default. Off, no pixel changes: width, height and resolution become three ways to
+  set one print size, px and % are not offered, and the action reads **Set Resolution**.
+- **Smooth** or **Hard edges**. Smooth is the method above. Hard edges copies the nearest pixel, for
+  pixel art and screenshots.
 - **Keep proportions** — the link between the fields, on by default. With it on, editing one field updates the other from the
   photo's own ratio; turning it back on keeps the shape the fields show then.
-- **New size** lists the size before and after, the scale, the uncompressed size in megabytes, and the
-  print size, and follows the figure as you type it. The resolution itself does
-  not change. A line below says what happens to detail when shrinking or enlarging; there is one
-  method for each, so there is nothing to choose.
+- **New size** lists the size before and after, the scale, megapixels, the uncompressed size, and the
+  print size, and follows the figure as you type it. A line below says what happens to detail.
 
 On apply (history label **Scale image**) a toast reads *Scale image applied.* Layer offsets,
 display sizes, and source sizes are all scaled; guides are scaled; the active selection is cleared.
-Setting the target to the current size does nothing.
+Changing only the resolution is its own step, **Set resolution**, and moves nothing on the canvas.
 
 Because this rewrites source pixels, repeated round trips lose detail. Prefer Free Transform (which is
 metadata only) when you just need a layer to *appear* at a different size.
@@ -543,7 +564,7 @@ This is seam carving — a dual-gradient energy map plus a dynamic program that 
 inserts the lowest-energy connected seam — so a photo can be re-proportioned while its subject keeps
 its shape and flat regions absorb the change. Either axis can grow or shrink.
 
-- **Width**, **Height** and the **px / % / in** units, as in Canvas Size.
+- **Width**, **Height** and the **px / % / in / cm** units, as in Canvas Size.
 - **Keep proportions** — **off** by default here, since the point of the command is usually to
   change the proportions.
 - **New size**, as in Image Size. With more than one layer
@@ -567,7 +588,8 @@ toast reads `Content-Aware Scale resized the image to <W> × <H> px.` and the hi
 
 ## Whole-document flips and quarter turns
 
-**Menu:** Image ▸ Flip Horizontal, Flip Vertical, Rotate 90° Right, Rotate 90° Left, Rotate 180°. No confirmation
+**Menu:** Image ▸ Flip Image Horizontal, Flip Image Vertical, Rotate Image 90° Right, Rotate Image 90° Left,
+Rotate Image 180°. The same commands for one layer are in Layer ▸ Transform, as **Flip Layer Horizontal** and so on. No confirmation
 dialog; each is a single undoable command with a matching history label.
 
 If the renderer is unavailable — a lost WebGL2 context, or a compositor that never started — the
@@ -584,9 +606,23 @@ appearing to do nothing.
 
 Undo re-applies the inverse operation, so both are exactly reversible.
 
-There is no arbitrary-angle *document* rotation command. To level a photo, use **Straighten** in the
-Crop tool; arbitrary rotation also exists at the layer level, through Free Transform or the
+### Rotate Image by Angle
+
+**Menu:** Image ▸ Rotate Image by Angle… Action button: **Rotate**.
+
+Turns the whole image by 0° to 180°, **Left** or **Right**, with the result drawn as you type or drag. The canvas grows
+to hold the turned photo and the new corners are see-through. Photo layers are re-posed, not resampled, so turning back
+loses nothing; exactly 90° and 180° move whole pixels. Masks on groups and adjustment layers are redrawn at the new
+angle. Shadows and gradients turn with the photo. History label **Rotate Image**.
+
+To level a photo and cut the corners off, use **Straighten** in the Crop tool. One layer turns with Free Transform or the
 Adjust panel's angle field.
+
+## Reveal All
+
+**Menu:** Image ▸ Reveal All. Grows the canvas just enough to show all of every visible layer, including what a crop
+left outside. Nothing is resampled, and hidden layers do not count. With nothing outside, it says *Nothing is outside the
+canvas.* History label **Reveal All**.
 
 **Flatten Image** is the other whole-document operation on this menu family; it bakes every visible
 layer into one raster layer as a single undoable step and is described under
@@ -615,8 +651,8 @@ content. Reposition affected notes by hand.
 
 Every command in this chapter is a single entry in the History panel with the labels quoted above
 (**Move layer**, **Nudge group**, **Free transform**, **Perspective transform**,
-**Crop**, **Canvas size**, **Scale image**, **Content-aware scale**, **Flip Horizontal**,
-**Rotate 90° Right**, **Crop layer to canvas**, **Reset layer transform**, and so on).
+**Crop**, **Canvas size**, **Scale image**, **Content-aware scale**, **Flip horizontal**,
+**Rotate 90° right**, **Crop layer to canvas**, **Reset layer transform**, and so on).
 
 History rows carry composite thumbnails. Hovering a row previews that past state without changing
 the document; leaving it restores the current canvas. Keyboard focus browses rows, while Enter or

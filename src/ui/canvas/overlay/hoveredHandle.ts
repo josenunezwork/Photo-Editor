@@ -12,6 +12,8 @@ import { activeUnlockedRasterLayer } from '@/ui/canvas/hooks/toolPressBlock';
 import {
   hitCropTarget,
   hitTransformHandle,
+  TRANSFORM_HIT_RADIUS,
+  transformRotateHandles,
   rectHasArea,
   type LocalPoint,
   type RectDragKind,
@@ -27,7 +29,10 @@ export type HoveredHandle =
 /** Direct Selection's reach in screen px; the press uses the same one. */
 export const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
 
-/** The same hit tests the press and the cursor use, so the handle that lights up is the one that moves. */
+/**
+ * The same hit tests the press and the cursor use, so the handle that lights up is the one that moves. A press anywhere
+ * outside the box turns it, but a turn mark lights up only under the pointer; away from it the cursor says it turns.
+ */
 export function hoveredHandle({ activeTool, document, interaction, point, selectedLayerIds, zoom }: {
   readonly activeTool: ToolId;
   readonly document: EditorDocument;
@@ -60,7 +65,12 @@ export function hoveredHandle({ activeTool, document, interaction, point, select
   const layer = set ? null : activeUnlockedRasterLayer(document);
   const corners = set ? layerSetFrame(set) : layer && layerContentCorners(layer);
   const hit = corners && hitTransformHandle(corners, point, zoom);
-  return hit && hit.kind !== 'body' ? { kind: hit.kind, index: hit.index } : null;
+  if (!hit || hit.kind === 'body') return null;
+  if (hit.kind === 'rotate') {
+    const mark = transformRotateHandles(corners, zoom)[hit.index]!;
+    if (Math.hypot(point.x - mark.x, point.y - mark.y) * zoom > TRANSFORM_HIT_RADIUS.rotate) return null;
+  }
+  return { kind: hit.kind, index: hit.index };
 }
 
 /** Equal for the same handle, so the overlay repaints when the pointer changes handle and not on every move. */

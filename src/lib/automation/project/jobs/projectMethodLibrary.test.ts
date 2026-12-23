@@ -865,6 +865,29 @@ it('does not restore over a later document command or erase later project metada
   useEditorStore.getState().undo();
   expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
 });
+it.each([false, true])('undoes a Keep after a layer was hidden, and leaves the layer hidden (first write aborts: %s)', async aborts => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const layerId = s.before.layers[0]!.id;
+  const visible = () => useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)?.visible;
+  const shown = visible()!;
+  useEditorStore.getState().setLayerVisibility(layerId, !shown, false);
+  const hidden = useEditorStore.getState();
+  if (aborts) {
+    const abort = abortProjectWrite();
+    try {
+      expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('storage-refused');
+    } finally { abort.mockRestore(); }
+    expect(useEditorStore.getState().document).toBe(hidden.document);
+    expect(useEditorStore.getState().history).toBe(hidden.history);
+  }
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  expect(visible()).toBe(!shown);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  expect({ ...useEditorStore.getState().document!, revision: 0, layers: [] }).toEqual({ ...s.before, revision: 0, layers: [] });
+  expect(useEditorStore.getState().document!.layers.map(layer => layer.id)).toEqual(s.before.layers.map(layer => layer.id));
+  expect((await loadProject(s.project.id))!.documents[0]!.source).toEqual(s.project.documents[0]!.source);
+});
 it('keeps the photo and restores the same History command if the Undo write aborts', async () => {
   const s = await setup();
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);

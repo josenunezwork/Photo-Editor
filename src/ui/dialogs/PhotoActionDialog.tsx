@@ -30,6 +30,7 @@ import { Dialog, DraftNumberInput, Select, ToggleGroup } from '@/ui/primitives';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
+import { LOUPE_FILTERS } from './photoActionLoupePlan';
 import { rememberPhotoActionValues, rememberedPhotoActionValues } from './photoActionSessionMemory';
 
 /**
@@ -320,6 +321,7 @@ export function PhotoActionDialog({
   const paramsRef = useRef<HTMLDivElement>(null);
   const initialFocusRef = useFirstParamControlRef(paramsRef);
   const liveDocument = useEditorStore((state) => state.document);
+  const editTarget = useEditorStore((state) => state.activeEditTarget);
   const table = WHOLE_LAYER_FILTER_PARAMS[method];
   const gestures = useValueGestures(method, table, values, onValuesChange);
   // Once per open: the caller seeds the defaults, and the dialog puts back what was last applied for this filter in
@@ -362,7 +364,9 @@ export function PhotoActionDialog({
   // A locked seed is kept through Reset, as the lock says.
   const keepsSeed = (name: string) => name === 'seed' && isSeedLocked(node.id);
   const atDefaults = table.params.every((spec) => keepsSeed(spec.name) || values[spec.name] === table.defaults[spec.name]);
-  const subtitle = activeLayer ? `Layer “${activeLayer.name}”` : 'No layer selected';
+  // With a mask being edited the filter still works on the layer, so the heading says which of the two it is.
+  const editingMask = Boolean(activeLayer?.hasMask && editTarget?.kind === 'mask' && editTarget.layerId === activeLayer.id);
+  const subtitle = activeLayer ? `Layer “${activeLayer.name}”${editingMask ? ' (not its mask)' : ''}` : 'No layer selected';
   const resetToDefaults = () => onValuesChange({ ...table.defaults, ...Object.fromEntries(table.params.filter((spec) => keepsSeed(spec.name) && values[spec.name] !== undefined).map((spec) => [spec.name, values[spec.name]])) });
 
   const footer = (
@@ -405,6 +409,8 @@ export function PhotoActionDialog({
       scrollHint
       subtitle={subtitle}
       subtitleTitle={subtitle}
+      // Room for the whole picture beside its 100% view; at the default width a wide photo shrank to a strip.
+      surfaceWidthClass={LOUPE_FILTERS[method] ? 'w-[min(560px,calc(100vw-24px))]' : undefined}
       title={title ?? label}
       tone="tool"
     >
@@ -414,6 +420,14 @@ export function PhotoActionDialog({
         // The fields clamp and round on commit themselves; the browser's step check would refuse an in-range
         // decimal (or an Alt fine-step) on a field that steps by whole numbers and silently block Apply Filter.
         noValidate
+        // The dialog opens on its first slider, where Enter does nothing by itself; a field already applies on Enter.
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || event.repeat || event.defaultPrevented || event.nativeEvent.isComposing
+            || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+            || (event.target as HTMLElement).getAttribute('role') !== 'slider') return;
+          event.preventDefault();
+          event.currentTarget.requestSubmit();
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           if (selectionMissesLayer) return;

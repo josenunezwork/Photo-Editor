@@ -1,11 +1,11 @@
+import { runImageCollectionTransaction, imageCollectionEditionPixelWindow } from '@/lib/library/imageCollectionAccess';
 import { verifyStoredCollectionQualityPage } from './collectionQualityStorage';
 /** Local collection transactions serialize lifecycle, shared pixels and conservative worker accounting. */
 import { isRecord } from '@/lib/guards';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
-import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
 import type { ImageCollectionTransaction } from '@/lib/library/imageCollectionTransactions';
 import { collectionForgetKey, collectionSpoolKey, IMAGE_COLLECTION_ERASE_ID, IMAGE_COLLECTION_METADATA_LIMIT_BYTES,
-  imageCollectionIdFromKey, imageCollectionProjectIdFromKey, imageCollectionUsage, imageCollectionEditionPixelWindow, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
+  imageCollectionIdFromKey, imageCollectionProjectIdFromKey, imageCollectionUsage, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
 import { SHARED_IMAGE_QUOTA_BYTES, SHARED_IMAGE_QUOTA_ID, sharedImageQuotaUsage, sharedImageActiveItems } from '@/lib/library/sharedImageQuota';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { listProjectMethods, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';

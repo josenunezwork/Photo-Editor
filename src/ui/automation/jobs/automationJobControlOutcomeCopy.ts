@@ -1,11 +1,12 @@
 import { countNoun } from '@/lib/shell/copyFormat';
-import { NO_TIME, exactTimeText, exactTimeTitle } from '@/lib/shell/timeFormat';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 
 import type {
   AutomationJobControlCommand,
   AutomationJobSavedControlState,
 } from './automationJobControlOutcomes';
-import { AUTOMATION_JOBS_RESUME_SAVED_COPY } from './automationJobsCopy';
+import { automationJobEarliestStartTime } from './automationJobEarliestStartTime';
+import { AUTOMATION_JOBS_RESUME_SAVED_COPY } from './automationJobsDialogCopy';
 
 export const AUTOMATION_JOB_CONTROL_OUTCOME_COPY = {
   latestHeading: 'Latest Run Control Result',
@@ -99,14 +100,6 @@ export function automationJobControlRefusalText(status: 'missing' | 'corrupt' | 
 
 export function automationJobSavedStateTime(value: number): string {
   return exactTimeText(value);
-}
-
-export function automationJobEarliestStartTime(value: number): string {
-  if (exactTimeTitle(value) === undefined) return NO_TIME;
-  return new Date(value).toLocaleString(undefined, {
-    year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit',
-    second: '2-digit', timeZoneName: 'longOffset', hour12: false,
-  });
 }
 
 export function automationJobControlAnnouncement(jobName: string, text: string): string {

@@ -283,7 +283,7 @@ export class BatchJournal<T> {
   }
 
   async run(key: string, inputSha256: string | null, configSha256: string, stage: string, work: () => Promise<{
-    outputs: readonly BatchArtifact[]; status: BatchRow<T>['status']; reason: string | null; result: T;
+    outputs: readonly BatchArtifact[]; status: BatchRow<T>['status']; reason: string | null; result: T | null;
   }>, resume = true): Promise<BatchRow<T>> {
     const retained = resume && await this.reuse(key, inputSha256, configSha256);
     if (retained) return retained;

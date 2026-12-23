@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { HOT_FOLDER_WRITTEN_FLUSH_MS } from '@/lib/automation/project/hotFolder/hotFolder';
+import { HOT_FOLDER_WRITTEN_FLUSH_MS } from '@/lib/automation/project/hotFolder/hotFolderRun';
 import {
   PROJECT_DELIVERY_LEDGER_KEY,
   diffProjectDeliveryState,
@@ -8,16 +8,14 @@ import {
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   KEPT_FILES_KEY_PREFIX,
-  KEPT_FILES_LIMIT,
   KEPT_FILES_WAIT_MS,
   keepAndSave,
-  keptFilePort,
   keptFilesState,
-  recordKeptFiles,
   savedFor,
   subscribeKeptFiles,
   type KeptFilesFolder,
 } from './keptFiles';
+import { KEPT_FILES_LIMIT, keptFilePort, recordKeptFiles } from './keptFileRecords';
 
 function photo(index: number, tile = `tile-${index}`): LibraryDocumentRef {
   return {

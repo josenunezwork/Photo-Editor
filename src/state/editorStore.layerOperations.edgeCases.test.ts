@@ -1,12 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  createDocument,
-  filterLayerTreeTopDown,
-  flattenLayerTreeTopDown,
-  updateLayer,
-  createBlankDocument,
-} from '@/model/Document';
+import { createBlankDocument, createDocument, flattenLayerTreeTopDown, updateLayer } from '@/model/Document';
+import { filterLayerTreeTopDown } from '@/lib/layer/layerSearch';
 import {
   createAdjustmentLayer,
   createGroupLayer,
@@ -589,7 +584,7 @@ describe('layer operations edge cases (empty/one/many, odd names, idempotency, f
     expect(state().history.redoStack).toHaveLength(1);
   });
 
-  it('walks an end-to-end layer lifecycle (add, mask, clip, duplicate, group, lock, hide, ungroup, delete) with full Undo/Redo', () => {
+  it('walks an end-to-end layer lifecycle (add, mask, clip, duplicate, group, lock, ungroup, delete) with full Undo/Redo', () => {
     const bridge = makeBridge();
     const base = createRasterLayer({ id: 'base', name: 'Base', width: 16, height: 12 });
     state().setResourceBridge(bridge);
@@ -624,8 +619,7 @@ describe('layer operations edge cases (empty/one/many, odd names, idempotency, f
     record();
 
     state().setLayerLocked(groupId, true);
-    state().setLayerVisibility(groupId, false);
-    expect(layerById(groupId)).toMatchObject({ locked: true, visible: false });
+    expect(layerById(groupId)).toMatchObject({ locked: true });
     record();
 
     // A locked group refuses Ungroup; unlocking is its own History step.
@@ -643,7 +637,7 @@ describe('layer operations edge cases (empty/one/many, odd names, idempotency, f
 
     // Unwind all the way back to the initial document and replay all the way forward.
     const totalSteps = state().history.undoStack.length;
-    expect(totalSteps).toBe(10);
+    expect(totalSteps).toBe(9);
     for (let step = 0; step < totalSteps; step += 1) {
       state().undo();
     }
@@ -710,7 +704,7 @@ describe('Flip Layer on a layer that is already warped or turned', () => {
 
     const horizontal = axis === 'horizontal';
     expect(bridge.flipLayer).toHaveBeenCalledExactlyOnceWith(layer.id, horizontal, !horizontal);
-    expect(state().history.undoStack.map((command) => command.label)).toEqual([horizontal ? 'Flip Layer Horizontal' : 'Flip Layer Vertical']);
+    expect(state().history.undoStack.map((command) => command.label)).toEqual([horizontal ? 'Flip layer horizontal' : 'Flip layer vertical']);
     const flipped = layerById(layer.id)!;
     const afterBox = box(flipped);
     for (const edge of ['left', 'right', 'top', 'bottom'] as const) expect(afterBox[edge]).toBeCloseTo(beforeBox[edge], 6);
@@ -1564,9 +1558,8 @@ describe('layerStateHelpers', () => {
       return createDocument({ ...size, name: 'Solo', layers: [bg, hiddenRef, subject], activeLayerId: subject.id });
     }
     const visibility = () => useEditorStore.getState().document!.layers.map((layer) => [layer.id, layer.visible]);
-    const labels = () => useEditorStore.getState().history.undoStack.map((entry) => entry.label);
 
-    it('restores the pre-solo visibility when the same layer is soloed again, in one undoable step', () => {
+    it('restores the pre-solo visibility when the same layer is soloed again, with no History step', () => {
       useEditorStore.getState().setDocument(soloStack());
 
       useEditorStore.getState().isolateLayerVisibility('subject');
@@ -1574,17 +1567,7 @@ describe('layerStateHelpers', () => {
 
       useEditorStore.getState().isolateLayerVisibility('subject');
       expect(visibility()).toEqual([['bg', true], ['hidden-ref', false], ['subject', true]]);
-      expect(labels()).toEqual(['Show only layer', 'Restore layer visibility']);
-
-      useEditorStore.getState().undo();
-      expect(visibility()).toEqual([['bg', false], ['hidden-ref', false], ['subject', true]]);
-      useEditorStore.getState().undo();
-      expect(visibility()).toEqual([['bg', true], ['hidden-ref', false], ['subject', true]]);
-
-      // Redo back into solo, then toggle off again: the snapshot still applies.
-      useEditorStore.getState().redo();
-      useEditorStore.getState().isolateLayerVisibility('subject');
-      expect(visibility()).toEqual([['bg', true], ['hidden-ref', false], ['subject', true]]);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     });
 
     it('shows every layer when the layer is already the only visible one and nothing was saved', () => {
@@ -1594,7 +1577,6 @@ describe('layerStateHelpers', () => {
       useEditorStore.getState().isolateLayerVisibility('subject');
 
       expect(visibility()).toEqual([['bg', true], ['hidden-ref', true], ['subject', true]]);
-      expect(labels()).toEqual(['Restore layer visibility']);
     });
 
     it('ignores a stale snapshot after the person changed visibility by hand or switched documents', () => {
@@ -1628,7 +1610,7 @@ describe('layerStateHelpers', () => {
       expect(visibility()).toEqual([['bg', false], ['hidden-ref', false], ['subject', true], ['added', false]]);
     });
 
-    it.each([true, false])('keeps the clipping base with original visibility %s and undoes solo in one step', (baseVisible) => {
+    it.each([true, false])('keeps the clipping base with original visibility %s and puts it back when solo ends', (baseVisible) => {
       const size = { height: 40, width: 40 };
       const backdrop = createRasterLayer({ ...size, id: 'backdrop', name: 'Backdrop' });
       const base = createRasterLayer({ ...size, id: 'base', name: 'Base', visible: baseVisible });
@@ -1648,11 +1630,10 @@ describe('layerStateHelpers', () => {
         { ...otherClip, visible: false },
         target,
       ]);
-      expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Show only layer']);
 
-      useEditorStore.getState().undo();
+      useEditorStore.getState().isolateLayerVisibility(target.id);
 
-      expect(useEditorStore.getState().document).toEqual(before);
+      expect(useEditorStore.getState().document!.layers).toEqual(before.layers);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     });
 

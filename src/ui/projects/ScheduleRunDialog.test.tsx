@@ -8,7 +8,8 @@ import { projectRecord, resetProjectRecordHandleForTests } from '@/lib/automatio
 import type { LibraryProject } from '@/lib/library/types';
 import { RUN_SCHEDULE_STORAGE_KEY, type ScheduledRun, type ScheduleInput } from '@/lib/automation/project/schedule/runSchedule';
 import { lookNeedsObjectModel, objectModelOnDevice } from './away/objectModelAsk';
-import { scheduleIdentity, setUnattended } from './away/unattended';
+import { setUnattended } from './away/unattended';
+import { scheduleIdentity } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
 import type { ProjectMenuOpener } from './projectMenuOpener';

@@ -6,7 +6,7 @@ import { pickDirectory, PROJECT_DIRECTORY_SCAN_MAX_DEPTH, scanOpenableFilesInDir
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
-import { projectImportFeedback } from '@/ui/projects/projectImportResultModel';
+import { projectImportFeedback } from '@/ui/projects/projectImportResult';
 import { requestDropProject } from './hubDropProject';
 import { HUB_FOLDER_MATCH_COPY } from './hubFolderMatchCopy';
 import { useLibraryStore } from '@/state/libraryStore';

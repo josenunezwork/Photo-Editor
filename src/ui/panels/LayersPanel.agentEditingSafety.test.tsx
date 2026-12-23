@@ -42,27 +42,29 @@ afterEach(() => {
 });
 
 describe('Layers panel editing safety', () => {
-  it('undoes a multi-selection visibility change as one operation without affecting an unselected layer', async () => {
+  it('shows and hides a multi-selection without touching an unselected layer, History or Redo', async () => {
     const third = createRasterLayer({ id: 'safety-third', name: 'Notes', width: 20, height: 20 });
     act(() => {
       useEditorStore.getState().setDocument(createDocument({
         id: 'safety-three', name: 'Safety layers', width: 20, height: 20, layers: [bottom, top, third], activeLayerId: top.id,
       }));
+      useEditorStore.getState().setLayerOpacity(third.id, 0.5);
+      useEditorStore.getState().undo();
       useEditorStore.getState().setLayerSelection([bottom.id, top.id], top.id);
     });
     const user = userEvent.setup();
     renderPanel();
-    const historyCount = useEditorStore.getState().history.undoStack.length;
+    const { undoStack, redoStack } = useEditorStore.getState().history;
+    expect(redoStack).toHaveLength(1);
 
     await user.click(within(screen.getByRole('row', { name: 'Logo' })).getByRole('button', { name: 'Hide 2 selected layers' }));
     expect(layers().map((layer) => layer.visible)).toEqual([false, false, true]);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyCount + 1);
-    expect(within(screen.getByRole('row', { name: 'Logo' })).getByRole('button', { name: 'Show 2 selected layers' })).toBeTruthy();
+    expect(useEditorStore.getState().history.undoStack).toEqual(undoStack);
+    expect(useEditorStore.getState().history.redoStack).toEqual(redoStack);
 
-    act(() => useEditorStore.getState().undo());
+    await user.click(within(screen.getByRole('row', { name: 'Logo' })).getByRole('button', { name: 'Show 2 selected layers' }));
     expect(layers().map((layer) => layer.visible)).toEqual([true, true, true]);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyCount);
-    expect(within(screen.getByRole('row', { name: 'Logo' })).getByRole('button', { name: 'Hide 2 selected layers' })).toBeTruthy();
+    expect(useEditorStore.getState().history.redoStack).toEqual(redoStack);
   });
 
   it('warns when the active layer is filtered out and restores it after deletion and undo', async () => {

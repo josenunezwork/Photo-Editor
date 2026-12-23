@@ -1,7 +1,7 @@
+import { runImageCollectionTransaction, readImageCollectionCompatibility } from './imageCollectionAccess';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearCreativeExampleDataV1, deleteProject, loadProjectStrict, openCreativeExampleDatabaseV1,
-  readImageCollectionCompatibility, runImageCollectionTransaction, saveProject } from './libraryDb';
+import { clearCreativeExampleDataV1, deleteProject, loadProjectStrict, openCreativeExampleDatabaseV1, saveProject } from './libraryDb';
 import { forgetProjectContextV1 } from './creativeContinuityDb';
 import { collectionHeaderKey, collectionItemKey, collectionSourceKey, collectionSpoolKey, IMAGE_COLLECTION_STORE_NAMES, imageCollectionUsage, IMAGE_COLLECTION_REFERENCE_STORAGE_TAG, IMAGE_COLLECTION_REFERENCE_SPOOL_TAG, type ImageCollectionRows } from './imageCollectionSchema';
 import { sharedImageQuotaUsage } from './sharedImageQuota';

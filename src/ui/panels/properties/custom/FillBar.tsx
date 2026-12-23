@@ -23,7 +23,7 @@ export interface FillBarProps {
   /** Live ticks, for hosts that mirror the value while a gesture is open. */
   onChange?: (value: number) => void;
   suffix?: string;
-  /** Text for the value, in the bar and in `aria-valuetext`. Default: the number at the step's precision plus `suffix`. */
+  /** Text for the value, in the bar and in `aria-valuetext`. Default: the number at the step's precision plus `suffix`, a word such as px set apart as elsewhere. */
   format?: (value: number) => string;
   disabled?: boolean;
   className?: string;
@@ -71,7 +71,7 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
   const span = max - min;
   const origin = min < 0 && max > 0 ? 0 : min;
   const originFraction = span > 0 ? (origin - min) / span : 0;
-  const formatted = format ? format(value) : formatNumber(value, step) + suffix;
+  const formatted = format ? format(value) : formatNumber(value, step) + (/^[a-z]/i.test(suffix) ? ' ' : '') + suffix;
   const draftText = () => formatNumber(Number((value * displayScale).toFixed(6)), step * displayScale);
   const positive = origin < max ? clampFinite((value - origin) / (max - origin), 0, 1) : 0;
   const negative = origin > min ? clampFinite((origin - value) / (origin - min), 0, 1) : 0;
