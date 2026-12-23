@@ -50,6 +50,7 @@ import { ASK_VERSIONS_COPY } from '@/ui/automation/agentRun/creative/partner/ask
 import { completeAskAreaMarkedGesture, cancelAskAreaPendingRequest } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { createBlankDocument } from '@/model/Document';
+import { SPEND_RECORD_BLOCKED } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { useEditorStore } from '@/state/editorStore';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
 
@@ -808,6 +809,13 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.getAllByText(COPY.spendLedgerUnreadable).length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toContain('RAW_RECORD_ERROR');
     expect(COPY.spendLedgerUnreadable).not.toMatch(/nothing was sent/i);
+  });
+
+  it('says what to move when a new spending record was refused', async () => {
+    const blocked = `${SPEND_RECORD_BLOCKED.entry}"/state/image-reservations.json" somewhere else.`;
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'failed', ledgerState: 'unreadable', ledgerMessage: blocked });
+    await pairTask(task.controller);
+    expect(document.body.textContent).toContain(blocked);
   });
 
   it('offers no Try Again when the panel did not start the request or the cause needs a change first', async () => {
