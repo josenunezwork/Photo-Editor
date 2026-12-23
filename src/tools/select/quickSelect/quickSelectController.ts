@@ -70,9 +70,10 @@ export async function createQuickSelectController(ports: QuickSelectPorts, spawn
     sent = { key: source.sourceKey, ready };
     return ready;
   };
-  const load = async (source: QuickSelectSource): Promise<string | null> => {
+  /** `over` says the read came too late to be of use: a map of an earlier photo would only hold up the next one. */
+  const load = async (source: QuickSelectSource, over: () => boolean): Promise<string | null> => {
     const read = await source.read();
-    return read && !closed && await upload(read) ? read.sourceKey : null;
+    return read && !over() && await upload(read) ? read.sourceKey : null;
   };
 
   const run = async (gesture: QuickSelectGesture): Promise<void> => {
@@ -80,7 +81,7 @@ export async function createQuickSelectController(ports: QuickSelectPorts, spawn
     const over = () => closed || gesture.cancelled || ports.document() !== document;
     if (document?.id !== gesture.documentId || over()) return;
     const source = ports.source(document);
-    const key = source && await load(source);
+    const key = source && await load(source, over);
     if (over()) return;
     if (!source || key === null) { ports.failed(); return; }
     const { target } = source;
@@ -128,7 +129,7 @@ export async function createQuickSelectController(ports: QuickSelectPorts, spawn
     warm: async () => {
       const document = ports.document();
       const source = document && ports.source(document);
-      if (source) await load(source);
+      if (source) await load(source, () => closed || ports.document() !== document);
     },
     run: (gesture) => {
       // A stroke begun while the last one is still settling adds to its result.
