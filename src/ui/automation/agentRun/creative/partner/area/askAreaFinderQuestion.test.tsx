@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
 import { createBlankDocument } from '@/model/Document';
@@ -46,6 +47,7 @@ const fetchSpy = vi.fn((_url: string, init: RequestInit) => new Promise<Response
   init.signal?.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError')));
 }));
 let workspace: HTMLElement;
+const composerRef = createRef<HTMLTextAreaElement>();
 
 const pointer = (type: string, x: number, y: number) =>
   fireEvent(document.querySelector('[data-ask-area-surface]')!, new MouseEvent(type, { button: 0, clientX: x, clientY: y, bubbles: true }));
@@ -94,7 +96,7 @@ beforeEach(() => {
     useEditorStore.setState({ activeTool: 'move', viewport: { ...useEditorStore.getState().viewport, zoom: 1, panX: 0, panY: 0 } });
     useEditorStore.getState().setDocument(createBlankDocument(W, H, 'Photo'));
   });
-  render(<TooltipProvider><AskAreaComposerBar includeTools /><AskAreaCanvasOverlay active sampleMergedPixels={sample} /></TooltipProvider>);
+  render(<TooltipProvider><AskAreaComposerBar includeTools /><textarea data-ask-composer="true" ref={composerRef} /><AskAreaCanvasOverlay active composerRef={composerRef} sampleMergedPixels={sample} /></TooltipProvider>);
 });
 afterEach(async () => {
   cleanup();
@@ -366,4 +368,22 @@ it('never asks on a computer that could not run the model', async () => {
   await waitFor(() => expect(getAskAreaRawState().entry?.featheredMask).toBe(quickMask));
   expect(screen.queryByText(QUESTION)).toBeNull();
   expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+it('an object found late leaves the keyboard with the text being typed, and takes it to Ask when nobody is typing', async () => {
+  gpu.supported = false;
+  const edit = document.body.appendChild(document.createElement('div'));
+  edit.dataset.inlineTextEditor = 'true';
+  const typing = edit.appendChild(document.createElement('textarea'));
+  // A double-click on text with Move: its first click asks Ask what is there, and the edit opens before the answer.
+  liveClick();
+  typing.focus();
+  await waitFor(() => expect(getAskAreaRawState().entry?.featheredMask).toBe(quickMask));
+  await settle();
+  expect(document.activeElement).toBe(typing);
+
+  edit.remove();
+  act(() => clearAskMarkedArea(useEditorStore.getState().document));
+  liveClick();
+  await waitFor(() => expect(document.activeElement).toBe(composerRef.current));
 });

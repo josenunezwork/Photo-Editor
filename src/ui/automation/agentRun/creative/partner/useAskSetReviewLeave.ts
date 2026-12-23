@@ -1,3 +1,4 @@
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { sendCardOwnsPageEscape } from '@/ui/automation/agentRun/generalImage/generalImageSendCardKeys';
 
@@ -33,7 +34,7 @@ export function useAskSetReviewLeave({ shown, surface, escape, onClose }: Readon
       opener.current = null;
       const active = document.activeElement;
       if (active !== null && active !== document.body && active !== document.documentElement) return;
-      (usable(from) ? from : document.querySelector<HTMLElement>(ASK_BOX))?.focus({ preventScroll: true });
+      focusUnlessTyping(usable(from) ? from : document.querySelector<HTMLElement>(ASK_BOX));
     };
   }, [shown]);
   // On the document, so the box and Ask's own keys (React's root) go first and the editor's keys (the window) do not run.

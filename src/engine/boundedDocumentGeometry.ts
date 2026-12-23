@@ -8,8 +8,8 @@ import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { SeparableResampler } from './gl/separableResample';
 import { glBatchClean, glCallClean } from './gl/glErrorPolicy';
-import { captureRawTextureSnapshot, restoreRawTextureSnapshot } from './gl/rawTextureSnapshot';
-import { rawTileGlY, rawTextureTilesEqual, restoreRawTextureTiles, type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
+import { captureRawTextureSnapshot, captureRawTextureSnapshotAsync, restoreRawTextureSnapshot, type RawTextureSnapshot } from './gl/rawTextureSnapshot';
+import { captureRawTextureTileAsync, rawTileGlY, rawTextureTilesEqual, restoreRawTextureTiles, type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
 import { BoundedGeometryCheckpoint, compactGeometryTile, geometryCheckpointSpill, packFloat32ToHalfWords } from './boundedGeometryCheckpoint';
 
 export const GEOMETRY_TILE_SIZE = 256;
@@ -366,10 +366,12 @@ export class BoundedDocumentGeometry {
 
   async capture(plan: readonly AgentDocumentGeometryResourcePlanEntry[], step: () => Promise<void>): Promise<GeometryCheckpoint> {
     const gl = this.gl;
+    const unchanged = this.witness(plan);
     const framebuffer = gl.createFramebuffer();
     if (!framebuffer) throw new Error('Geometry readback framebuffer is unavailable.');
     const layers: GeometryCheckpointLayer[] = [];
     let floatScratch: Float32Array | null = null;
+    const fenced = typeof gl.fenceSync === 'function' && typeof gl.getBufferSubData === 'function';
     try {
       for (const entry of plan) {
         const source = entry.source ? new BoundedGeometryCheckpoint() : null;
@@ -408,7 +410,13 @@ export class BoundedDocumentGeometry {
             let snapshot: RawTextureTileSnapshot;
             if (!isHalfTarget || supportsDirectHalfRead) {
               await step();
-              snapshot = this.readStripRect(framebuffer, texture, isMask, { x: 0, y, width: entry.width, height }, null, supportsDirectHalfRead);
+              const rect = { x: 0, y, width: entry.width, height };
+              // The fenced read submits the whole strip in one task, so its pixels are fixed before the page runs again.
+              // Keep it one submission: a strip read in slices could mix two versions of the photo into Undo.
+              snapshot = fenced
+                ? await captureRawTextureTileAsync(gl, texture, isMask ? 'resource-mask' : 'resource-color', rect)
+                : this.readStripRect(framebuffer, texture, isMask, rect, null, supportsDirectHalfRead);
+              if (!unchanged()) throw new Error('Geometry source changed.');
               // Boundary before the next yield: the compositor shares this context.
               if (gl.isContextLost() || !glBatchClean(gl)) throw new Error('Geometry GPU readback failed.');
             } else {
@@ -465,8 +473,8 @@ export class BoundedDocumentGeometry {
     input: Texture,
     output: Texture,
     isMask: boolean,
+    raw: RawTextureSnapshot = captureRawTextureSnapshot(this.gl, input, isMask ? 'resource-mask' : 'resource-color'),
   ): void {
-    const raw = captureRawTextureSnapshot(this.gl, input, isMask ? 'resource-mask' : 'resource-color');
     const single = {
       beforePlan: [{ ...before, source: !isMask, mask: isMask }],
       afterPlan: [{ ...after, source: !isMask, mask: isMask }],
@@ -602,7 +610,10 @@ export class BoundedDocumentGeometry {
             // Small layers use the double-precision twin, which History compares byte for byte.
             if (work.operation.kind === 'scale-image' && before.width * before.height <= 1_000_000 && after.width * after.height <= 1_000_000) {
               await step();
-              this.resampleSmallComponentCpu(before, after, work.operation, input, output, isMask);
+              const unchanged = this.witness([{ ...before, source: !isMask, mask: isMask }]);
+              const raw = await captureRawTextureSnapshotAsync(gl, input, isMask ? 'resource-mask' : 'resource-color');
+              if (!unchanged()) throw new Error('Geometry source changed.');
+              this.resampleSmallComponentCpu(before, after, work.operation, input, output, isMask, raw);
               continue;
             }
             for (let y = 0; y < after.height; y += GEOMETRY_TRANSFORM_STRIP_ROWS) {
