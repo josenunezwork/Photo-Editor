@@ -64,7 +64,7 @@ function editor() {
     activeSpatialContentAwareFillLeaseRef: { current: null }, activeSpatialDocumentIsolationRef: { current: null },
     captureRecentAssetRef: { current: vi.fn() }, latestRecentCaptureTokensRef: { current: new Map() },
     activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() },
-    recentCaptureStatesRef: { current: new Map() }, pendingHandlesRef: { current: new Map() }, cloneRef: { current: null }, closeLoadedProjectLayers: vi.fn(),
+    recentCaptureStatesRef: { current: new Map() }, cloneRef: { current: null }, closeLoadedProjectLayers: vi.fn(),
     compositorRef: { current: compositor }, confirmDiscardIfNeeded: vi.fn().mockResolvedValue(true),
     deferHeavyWorkRef: { current: new Set() }, dirtyRef: { current: false },
     documentFileHandlesRef: { current: new Map() }, documentFileHandleDocumentsRef: { current: new Map() },
@@ -75,11 +75,12 @@ function editor() {
     setCloseDocumentRequest: vi.fn(), showToast, sourceDocumentDraftIsActive: () => false, sourceDocumentEditIsActive: () => false,
     strokeRef: { current: null }, tabOperationBusyRef: { current: false }, tabTransitionRef: { current: false },
   } as unknown as DocumentLifecyclePorts;
+  const pendingHandlesRef = { current: new Map() };
   const { result } = renderHook(() => {
     const lifecycle = useDocumentLifecycle(ports);
     const isOpenable = (file: Pick<File, 'name'>) => file.name.endsWith('.gimpshop');
     return useDocumentIO({
-      ...ports,
+      ...ports, pendingHandlesRef,
       assertSnapshotResourcePixels: vi.fn(), importProjectArchiveFile: vi.fn(), isOpenable, isOpenableName: (name) => isOpenable({ name }),
       isProjectArchive: () => false, librarySnapshotIdentityMatches: () => true,
       openImage: lifecycle.openImageInDocumentTab, openOpenRaster: lifecycle.openOpenRasterInDocumentTab,
