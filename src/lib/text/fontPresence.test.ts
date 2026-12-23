@@ -1,0 +1,80 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fontFamilyListIsThere, pageFontIsReady } from './fontPresence';
+
+const TEXT_DEFAULT = 'Inter, system-ui, sans-serif';
+
+/** A page whose canvas draws a missing family as the fallback behind it, and whose `check` says true to everything. */
+function page(installed: string[], faces: { family: string; status: string }[] = []) {
+  const measured: string[] = [];
+  const context = { font: '', measureText() {
+    measured.push(context.font);
+    const families = context.font.replace(/^72px /, '').split(', ');
+    const first = families.find(family => family === 'serif' || family === 'monospace' || installed.includes(family))!;
+    const drawn = first === 'Courier' ? 'monospace' : first;
+    return { width: drawn.length, fontBoundingBoxAscent: drawn.charCodeAt(1), fontBoundingBoxDescent: 0 };
+  } };
+  vi.stubGlobal('document', {
+    createElement: () => ({ getContext: () => context }),
+    fonts: { check: (font: string) => !faces.some(face => font.includes(face.family) && face.status !== 'loaded'), [Symbol.iterator]: () => faces[Symbol.iterator]() },
+  });
+  return { measured, installed, faces };
+}
+
+afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
+const load = async () => { vi.resetModules(); return import('./fontPresence'); };
+
+describe('fontFamilyListIsThere', () => {
+  const only = (...names: string[]) => (family: string) => names.includes(family);
+
+  it('does not let a closing generic stand in for a font that is not there', () => {
+    expect(fontFamilyListIsThere('"Acme", sans-serif', only())).toBe(false);
+    expect(fontFamilyListIsThere('"Acme"', only())).toBe(false);
+    expect(fontFamilyListIsThere('"Acme", sans-serif', only('"Acme"'))).toBe(true);
+    expect(fontFamilyListIsThere('Georgia, "Times New Roman", serif', only('"Times New Roman"'))).toBe(true);
+  });
+
+  it('counts generic and platform fonts, so the default text list stays ready without Inter', () => {
+    for (const list of ['serif', 'Sans-Serif', 'system-ui', TEXT_DEFAULT, '"JetBrains Mono", ui-monospace, monospace']) {
+      expect(fontFamilyListIsThere(list, only()), list).toBe(true);
+    }
+    expect(fontFamilyListIsThere('"sans-serif"', only()), 'quoted, it names a font').toBe(false);
+    expect(fontFamilyListIsThere(' , ', only())).toBe(false);
+  });
+
+  it('hands on each family as written, with commas, quotes and escapes in names', () => {
+    const asked: string[] = [];
+    fontFamilyListIsThere(String.raw`"A, B", 'It"s', "C\", D", "\3c E", Plain Name, serif`, family => { asked.push(family); return false; });
+    expect(asked).toEqual(['"A, B"', `'It"s'`, String.raw`"C\", D"`, String.raw`"\3c E"`, 'Plain Name']);
+  });
+});
+
+describe('page fonts', () => {
+  it('finds an installed font, including one that is itself a fallback, and not an invented one', async () => {
+    const { pageFontIsReady: ready } = await load();
+    page(['Arial', 'Courier']);
+    expect(ready('16px Courier', 'Courier'), 'drawn as this page draws monospace').toBe(true);
+    expect(ready('16px Arial, sans-serif', 'Arial, sans-serif')).toBe(true);
+    expect(document.fonts.check('16px Nope, sans-serif')).toBe(true);
+    expect(ready('16px Nope, sans-serif', 'Nope, sans-serif')).toBe(false);
+  });
+
+  it('is not ready while a page font is loading, though its list ends in a platform font', () => {
+    page([], [{ family: 'Shipped', status: 'loading' }]);
+    expect(pageFontIsReady('16px Shipped, system-ui', 'Shipped, system-ui')).toBe(false);
+  });
+
+  it('measures a found font once, looks again for a missing one, and forgets when the page fonts change', async () => {
+    const { pageFontFamilyIsThere: there } = await load();
+    const now = page(['Arial']);
+    expect(there('Arial')).toBe(true);
+    const once = now.measured.length;
+    expect(there('Arial')).toBe(true);
+    expect(now.measured.length).toBe(once);
+    expect(there('Later')).toBe(false);
+    now.installed.push('Later');
+    expect(there('Later')).toBe(true);
+    now.installed.length = 0;
+    now.faces.push({ family: 'Other', status: 'loaded' });
+    expect(there('Later')).toBe(false);
+  });
+});
