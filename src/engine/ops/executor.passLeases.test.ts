@@ -42,7 +42,7 @@ function createHarness(context = false) {
   let areaUploads = 0;
   const areaGl = new Proxy({}, {
     get: (_target, name: string) => /^[A-Z]/.test(name) ? name.length
-      : (...args: unknown[]) => { if (/^tex(Sub)?Image2D$/.test(name) && args.at(-1) instanceof Uint8Array) areaUploads += 1; return name === 'getParameter' ? 4 : {}; },
+      : (...args: unknown[]) => { if (/^tex(Sub)?Image2D$/.test(name) && args.at(-1) instanceof Uint8Array) areaUploads += 1; return name === 'getParameter' ? 4 : name === 'getError' ? 'NO_ERROR'.length : {}; },
   }) as WebGL2RenderingContext;
   const executor = Object.assign(Object.create(OpExecutor.prototype) as object, {
     gl: { LINEAR: 0x2601, NEAREST: 0x2600 },

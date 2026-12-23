@@ -47,9 +47,13 @@ export function throwOnGlCallError(gl: WebGL2RenderingContext, stage: string): v
   if (error !== gl.NO_ERROR) throw new Error(stage + ' failed with WebGL error 0x' + error.toString(16) + '.');
 }
 
+/** Errors {@link glWorkAccepted} found waiting; the next drain reports them. */
+const heldErrors = new WeakMap<WebGL2RenderingContext, number>();
+
 /** Drains every pending error flag and returns the first, or `NO_ERROR`. */
 function drainGlErrors(gl: WebGL2RenderingContext): number {
-  let first: number = gl.NO_ERROR;
+  let first: number = heldErrors.get(gl) ?? gl.NO_ERROR;
+  heldErrors.delete(gl);
   for (let index = 0; index < MAX_DRAINED_ERRORS; index += 1) {
     const error = gl.getError();
     if (error === gl.NO_ERROR) break;
@@ -69,6 +73,24 @@ export function glBatchClean(gl: WebGL2RenderingContext): boolean {
 export function throwOnGlBatchError(gl: WebGL2RenderingContext, stage: string): void {
   const error = drainGlErrors(gl);
   if (error !== gl.NO_ERROR) throw new Error(stage + ' failed with WebGL error 0x' + error.toString(16) + '.');
+}
+
+/**
+ * Runs `work` and tells whether the graphics card took it: false when it threw or left an error. For work inside
+ * somebody else's batch: an error already waiting is not blamed on `work`, and still reaches that batch's own check.
+ */
+export function glWorkAccepted(gl: WebGL2RenderingContext, work: () => void): boolean {
+  const earlier = drainGlErrors(gl);
+  let finished = false;
+  try {
+    work();
+    finished = true;
+  } catch {
+    // A refused allocation may throw instead of leaving an error; the caller handles both the same way.
+  }
+  const accepted = glBatchClean(gl) && finished;
+  if (earlier !== gl.NO_ERROR) heldErrors.set(gl, earlier);
+  return accepted;
 }
 
 /** Batch start: drops errors left by earlier callers so they are not blamed on this operation. */

@@ -298,9 +298,16 @@ export class OpExecutor {
     ];
   }
 
-  /** Called by the compositor for each document render, so an area no adjustment uses any more frees its texture. */
-  keepAdjustmentAreas(document: Pick<Document, 'layers'>): void {
+  /**
+   * Called by the compositor before each document render, so an area no adjustment uses any more frees its texture.
+   * True when the graphics card refused an area since the last call. Every cached layer result is then stale: a group's
+   * or an adjustment layer's key names the layers below it, not whether their areas were drawn.
+   */
+  keepAdjustmentAreas(document: Pick<Document, 'layers'>): boolean {
     this.areaTextures.keepOnly(new Set(documentAdjustmentAreaRecords(document).map((record) => record.id)));
+    if (!this.areaTextures.takeRefusal()) return false;
+    for (const layerId of new Set([...this.layerCache.keys(), ...(this.prefixCache?.keys() ?? [])])) this.markLayerStale(layerId);
+    return true;
   }
 
   /** Called by the compositor for each document render; no global asset registry exists. */
@@ -812,7 +819,7 @@ export class OpExecutor {
 
     try {
       for (const effect of effects) {
-        // An area whose coverage is lost leaves the picture alone; it must never widen to the whole layer.
+        // An area whose coverage is lost, or whose texture the graphics card refused, leaves the picture alone; it must never widen to the whole layer.
         const area = effect.enabled && effect.area ? this.areaTextures.clip(effect.area) : null;
         if (!effect.enabled || (effect.area && !area)) {
           continue;

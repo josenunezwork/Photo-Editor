@@ -1172,7 +1172,7 @@ export class Compositor {
       ? documentForMaskOverlay(document, this.maskView?.layerId ?? null) : document;
     const direct = this.directSingleLayerSampleTexture(compositeDocument);
     if (direct) {
-      this.ops.keepAdjustmentAreas?.(compositeDocument);
+      this.syncAdjustmentAreas(compositeDocument);
       this.presentTexture(direct, viewport, canvasSize, document);
     } else {
       const accumulator = this.composite(compositeDocument);
@@ -2550,7 +2550,7 @@ export class Compositor {
 
   private compositeVariant(document: Document, variant: CompositeVariant): Framebuffer {
     this.ops.setDocumentLutAssets(document.lutAssets);
-    this.ops.keepAdjustmentAreas?.(document);
+    this.syncAdjustmentAreas(document);
     this.syncSelection(document);
     this.ensureCompositeTargets(document.width, document.height);
     const exactSpatialOps = this.ops.isExactSpatialOps?.() ?? false;
@@ -8037,6 +8037,13 @@ export class Compositor {
       this.syncedSelectionId = selection.id;
     }
     return this.resources.getSelectionTexture();
+  }
+
+  /** Frees unused area textures. A frame drawn while one was refused is not reused, so this one tries again. */
+  private syncAdjustmentAreas(document: Document): void {
+    if (!this.ops.keepAdjustmentAreas?.(document)) return;
+    this.layerStyles?.invalidateAll();
+    this.invalidate();
   }
 
   /** Frees the selection texture once nothing is selected. */

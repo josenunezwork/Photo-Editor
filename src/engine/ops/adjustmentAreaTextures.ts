@@ -1,3 +1,4 @@
+import { glWorkAccepted } from '@/engine/gl/glErrorPolicy';
 import { Texture } from '@/engine/gl/texture';
 import { adjustmentAreaBytes, composeHomography } from '@/model/AdjustmentArea';
 import { resolveAdjustmentArea, type AdjustmentArea } from '@/model/adjustmentAreaRecords';
@@ -9,20 +10,44 @@ import type { Homography } from '@/lib/homography';
  */
 export class AdjustmentAreaTextures {
   private readonly textures = new Map<string, Texture>();
+  private refused = false;
 
   constructor(private readonly gl: WebGL2RenderingContext) {}
 
-  /** Null when the area's coverage is lost. */
+  /**
+   * Null when the area's coverage is lost, or when the graphics card refused its texture. A refused texture is not
+   * kept, so the next draw uploads it again.
+   */
   clip(area: AdjustmentArea): { readonly texture: Texture; readonly map: Homography } | null {
     const record = resolveAdjustmentArea(area);
     if (!record) return null;
-    const { x, y, w, h } = record.bounds;
-    let texture = this.textures.get(record.id);
+    const { x, y } = record.bounds;
+    let texture = this.textures.get(record.id) ?? null;
     if (!texture) {
-      const gl = this.gl;
+      texture = this.upload(record);
+      if (!texture) {
+        this.refused = true;
+        return null;
+      }
+      this.textures.set(record.id, texture);
+    }
+    return { texture, map: composeHomography([1, 0, -x, 0, 1, -y, 0, 0, 1], area.map) };
+  }
+
+  /** True when a texture was refused since the last call: results drawn since then lack that adjustment. */
+  takeRefusal(): boolean {
+    const refused = this.refused;
+    this.refused = false;
+    return refused;
+  }
+
+  private upload(record: AdjustmentAreaRecord): Texture | null {
+    const gl = this.gl;
+    let texture: Texture | null = null;
+    const accepted = glWorkAccepted(gl, () => {
       texture = new Texture(gl, {
-        width: w,
-        height: h,
+        width: record.bounds.w,
+        height: record.bounds.h,
         internalFormat: gl.R8,
         format: gl.RED,
         type: gl.UNSIGNED_BYTE,
@@ -34,15 +59,15 @@ export class AdjustmentAreaTextures {
         // Single-channel rows of odd width are not four-byte aligned.
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         texture.uploadPixels(adjustmentAreaBytes(record), gl.RED, gl.UNSIGNED_BYTE);
-      } catch (error) {
-        texture.destroy();
-        throw error;
       } finally {
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, alignment);
       }
-      this.textures.set(record.id, texture);
-    }
-    return { texture, map: composeHomography([1, 0, -x, 0, 1, -y, 0, 0, 1], area.map) };
+    });
+    // The callback assigns it, which the compiler cannot follow.
+    const made = texture as Texture | null;
+    if (accepted) return made;
+    made?.destroy();
+    return null;
   }
 
   /** Frees textures of areas the drawn document no longer uses. */
