@@ -9,7 +9,7 @@ import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { normalizeSelectedLayerIds } from '@/state/layerStateHelpers';
-import { noteMaskFromArea } from '@/state/maskOrigins';
+import type { MaskOrigin } from '@/state/maskOrigins';
 
 /** Raw top-down mask coverage and the effective pose it occupied on its source layer. */
 export interface LayerMaskClipboardRaw {
@@ -89,7 +89,7 @@ export interface LayerMaskSlicePorts<State extends LayerMaskSliceState & Pick<La
     memoryBytes?: number,
   ) => void;
   /** Runs and records a command whose do/undo publish their documents through `publishCommandDocument`. */
-  executeCommand: (command: Command) => void;
+  executeCommand: (command: Command, options?: Readonly<{ maskOrigin?: MaskOrigin }>) => void;
   /** The only way a command's do/undo may install a document (`setDocumentFromCommand`). */
   publishCommandDocument: (document: Document) => void;
   /** Refuses, with the store's one-shot warning, a change that would exceed the document byte budget. */
@@ -307,7 +307,6 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
         if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while removing the mask.');
       };
 
-      if (fill === 'selection') noteMaskFromArea({ layerId: layer.id, before, fromSelection: true });
       executeCommand({
         label,
         do: () => {
@@ -320,7 +319,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
           publishCommandDocument(before);
           set({ activeEditTarget: beforeTarget, selectedLayerIds: beforeSelectedLayerIds });
         },
-      });
+      }, fill === 'selection' ? { maskOrigin: { layerId: layer.id, before, fromSelection: true } } : undefined);
     },
     deleteLayerMask: (layerId) => {
       const document = get().document;

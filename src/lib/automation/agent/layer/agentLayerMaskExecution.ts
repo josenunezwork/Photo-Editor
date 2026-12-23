@@ -1,7 +1,6 @@
 import type { Document } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { noteMaskFromArea } from '@/state/maskOrigins';
 import { documentSelectionToSource } from '@/lib/layer/layerTransform';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 import { parseAgentManageLayerMaskV1, type AgentLayerMaskOperationV1 } from './agentLayerMask';
@@ -94,6 +93,7 @@ export async function executeAgentManageLayerMaskV1(input: unknown, options: Exe
     expectedDocument: observed, label: 'Manage Agent Layer Mask', signal: options.signal, assertActive: options.assertActive, onExactPublication: options.onExactPublication,
     rejectionCodes: ['active-layer-missing', 'target-locked', 'mask-already-exists', 'selection-missing', 'mask-missing', 'no-op'] as const,
     ...(creating && target ? { resourceRedo: () => installMask(target), resourceUndo: () => removeMask(target) } : {}),
+    ...(action.operation === 'add-mask-from-selection' && target ? { maskOrigin: { layerId: target.id, before: observed, fromSelection: true } } : {}),
     build: (before) => {
       const layer = activeLayerOf(before);
       if (!layer) return { ok: false as const, code: 'active-layer-missing' as const };
@@ -109,7 +109,6 @@ export async function executeAgentManageLayerMaskV1(input: unknown, options: Exe
         ? { ...layer, maskEnabled: action.enabled }
         : { ...layer, hasMask: true, maskEnabled: true, maskLinked: true, maskProperties: undefined };
       const after = { ...before, layers: before.layers.map((candidate) => candidate.id === layer.id ? afterLayer : candidate) };
-      if (action.operation === 'add-mask-from-selection') noteMaskFromArea({ layerId: layer.id, before, fromSelection: true });
       return { ok: true as const, after, receipt: { operation: action.operation, revisionBefore: before.revision, revisionAfter: before.revision + 1, hasMask: afterLayer.hasMask, maskEnabled: afterLayer.maskEnabled } };
     },
   });

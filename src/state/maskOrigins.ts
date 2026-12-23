@@ -19,21 +19,19 @@ type TokenReader = Pick<LayerResourceBridge, 'maskPixelToken'> | null;
 const origins = new WeakMap<Command, MaskOrigin>();
 const writes = new WeakMap<Command, ReadonlySet<string>>();
 const tokens = new Map<string, string | null>();
-let pending: MaskOrigin | null = null;
-
-/** Called just before the command that gives `layerId` a mask of an area is published. */
-export function noteMaskFromArea(origin: MaskOrigin): void {
-  pending = origin;
-}
 
 const maskedIds = (document: Document | null): string[] => document?.layers.filter((layer) => layer.hasMask).map((layer) => layer.id) ?? [];
 
-/** Called for every new History entry. A mask that is new without a noted area, or whose token cannot be read, counts as written. */
-export function recordMaskWrites(command: Command, before: Document | null, after: Document | null, bridge: TokenReader): void {
+/** Called for every new History entry. A mask that is new without a noted area for this command, or whose token cannot be read, counts as written. */
+export function recordMaskWrites(
+  command: Command,
+  before: Document | null,
+  after: Document | null,
+  bridge: TokenReader,
+  origin?: MaskOrigin | null,
+): void {
   const had = new Set(maskedIds(before));
   const written = new Set<string>();
-  const origin = pending;
-  pending = null;
   for (const id of maskedIds(after)) {
     const token = bridge?.maskPixelToken?.(id) ?? null;
     if (!had.has(id) && origin?.layerId === id && origin.before === before) origins.set(command, origin);

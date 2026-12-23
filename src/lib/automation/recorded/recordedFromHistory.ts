@@ -116,13 +116,21 @@ function adjustmentAreaV1(command: Command, key: string | null, document: Docume
   return after && layer ? lookAreaV1(document ?? after, layer.id, entries, key!) : null;
 }
 
-const INEXACT_SAY = { mask: 'its mask was changed, or its area is not known', 'not-shown': 'it is hidden, switched off or removed' } as const;
+const INEXACT_SAY = {
+  mask: 'its mask was changed, or its area is not known',
+  'not-shown': 'it is hidden, switched off or removed',
+  merged: 'it was merged or flattened',
+} as const;
 
-/** Offers what was selected while a whole-photo look was tuned: on screen the look was held to it until deselect. */
-function withSelectionOffered(step: RecordedStepV1, context: RecordedStepContextV1): RecordedStepV1 {
+/** Offers what was selected while a whole-photo look was tuned; asks when a selection is still live at Stop. */
+function withSelectionOffered(step: RecordedStepV1, context: RecordedStepContextV1, liveSelection: boolean): RecordedStepV1 {
   const offered = generalizeSelectionV1(context.selection, context).binding;
   if (JSON.stringify(offered) === JSON.stringify(step.binding)) return step;
-  return { ...step, candidates: JSON.parse(JSON.stringify([step.binding, offered])) as RecordedBindingV1[] } as RecordedStepV1;
+  return {
+    ...step,
+    ...(liveSelection ? { status: 'needs-decision' as const } : {}),
+    candidates: JSON.parse(JSON.stringify([step.binding, offered])) as RecordedBindingV1[],
+  } as RecordedStepV1;
 }
 
 export function recordedFromHistoryV1(
@@ -233,11 +241,16 @@ export function recordedFromHistoryV1(
   });
 
   const truncated = steps.length > RECORDED_AUTOMATION_LIMITS.maxSteps;
+  const liveSelection = Boolean(options.document?.selection?.bounds);
+  const generalized = generalizeRecordedV1(steps.slice(0, RECORDED_AUTOMATION_LIMITS.maxSteps), stepContexts).map((step) => {
+    const own = tunedOver.get(step.id);
+    if (!own) return step;
+    const offered = withSelectionOffered(step, own, liveSelection);
+    if (offered.status === 'needs-decision') stepContexts.set(offered.from.historyIndex, own);
+    return offered;
+  });
   return {
-    steps: generalizeRecordedV1(steps.slice(0, RECORDED_AUTOMATION_LIMITS.maxSteps), stepContexts).map((step) => {
-      const own = tunedOver.get(step.id);
-      return own ? withSelectionOffered(step, own) : step;
-    }),
+    steps: generalized,
     contexts: stepContexts,
     unrecorded,
     truncated,

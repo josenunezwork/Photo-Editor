@@ -7,7 +7,7 @@ import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/im
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { createGroupFoldHistory } from './groupFoldHistory';
 import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
-import { noteMaskFromArea, recordMaskWrites, refreshMaskTokens } from './maskOrigins';
+import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
@@ -553,6 +553,8 @@ export interface DocumentMutationOptions {
   readonly deferHistoryCleanup?: (cleanup: () => void) => void;
   /** Trusted local metadata for the History → recipe recorder; never provider input. */
   readonly recipeMintWitness?: HistoryRecipeMintWitnessV1;
+  /** Trusted local origin for the one mask this command creates from an area. */
+  readonly maskOrigin?: MaskOrigin;
 }
 
 /**
@@ -2475,6 +2477,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         historyThumbnailCaptureTarget: null,
       });
     } catch (error) { publicationErrors.push(error); }
+    refreshMaskTokens(get().document, get().resourceBridge);
     if (restoreMetadata && transition && session.document
       && (get().document !== document || get().history !== session.history
         || (get().savedSelections[session.document.id] ?? EMPTY_SAVED_SELECTIONS) !== transition.rollbackSavedSelectionEntries)) {
@@ -3222,7 +3225,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const plan = planPushCommand(state.history, contextualCommand);
           cleanHistory.push(state.history, plan.history, contextualCommand);
           groupFolds.record(state.history, contextualCommand);
-          recordMaskWrites(contextualCommand, publicationAttempt.sourceDocument, state.document, state.resourceBridge);
+          recordMaskWrites(contextualCommand, publicationAttempt.sourceDocument, state.document, state.resourceBridge, options?.maskOrigin);
           layerVisibility.record(state.history, contextualCommand, publicationAttempt.sourceDocument, state.document);
           planRef.value = plan;
           if (plan.trimSignal) {
@@ -3382,7 +3385,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             const plan = planPushCommand(state.history, contextual.command);
             cleanHistory.push(state.history, plan.history, contextual.command);
             groupFolds.record(state.history, contextual.command);
-            recordMaskWrites(contextual.command, completedMaskDraft?.before ?? state.document, document, state.resourceBridge);
+            recordMaskWrites(contextual.command, completedMaskDraft?.before ?? state.document, document, state.resourceBridge, options?.maskOrigin);
             layerVisibility.record(state.history, contextual.command, state.document, document);
             if (savedSelectionMetadata?.kind === 'revert') cleanHistory.landOnSaved(plan.history, contextual.command, document);
             planRef.value = plan;
@@ -6044,6 +6047,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
       setLayerPixelBoundsReader(bridge?.readLayerPixelBounds ?? null);
       set({ resourceBridge: bridge });
+      refreshMaskTokens(get().document, bridge);
     },
     setActiveEditTarget: (target) => {
       flushPendingRasterCommit();
@@ -8080,8 +8084,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       };
       attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, true));
       adjustmentLayerCreations.add(command);
-      if (masked) noteMaskFromArea({ layerId: layer.id, before, fromSelection: true });
-      executeCommand(command);
+      executeCommand(command, masked ? { maskOrigin: { layerId: layer.id, before, fromSelection: true } } : undefined);
       if (masked) set({ droppedSelection: { documentId: before.id, selection: before.selection! } });
     },
     toggleEffect: (layerId, nodeId) => {
@@ -8493,7 +8496,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         backupIds,
         memoryBytes,
       ),
-      executeCommand: (command) => executeCommand(command),
+      executeCommand: (command, options) => executeCommand(command, options),
       publishCommandDocument: (document) => setDocumentFromCommand(document),
       admitDocumentGrowthOrWarn,
       maskPropertiesDraft: { ...modelDraft, begin: (layerId) => modelDraft.begin(layerId, null) },

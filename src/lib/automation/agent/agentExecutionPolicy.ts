@@ -1597,19 +1597,22 @@ function classifyInspectRectCall(_tool: AgentToolNameV1, call: AutomationToolCal
     : result('rejected', 'malformed_call', call);
 }
 
-/** One list for both patterns below, so a word cannot count as an area in one and not in the other. */
+/** One list for area words so any area word left anywhere in the goal asks. */
 const AREA_WORD = String.raw`(?:area|region|part|portion|section|spot|pixel|zone|patch|corner|side|half|edge|piece)s?`;
 
 const WHOLE_TARGET = '(?:layer|group|text|effect|adjustment|photo|photograph|picture|image|document|canvas|file)s?';
 
 /**
- * "The selected photo", "the selected product photo": a whole target. Only the listed words may stand between, since
- * any other may name an area ("the selected sky layer"), and no area word may follow ("the selected photo area").
+ * "The selected photo", "the selected background layer", "the selected top layer": a whole target, stripped before
+ * checking for area words. Numeric pixel units ("radius 2 pixels") are also stripped so radius goals pass.
  */
-const SELECTED_WHOLE_TARGET = new RegExp(String.raw`\bselected\s+(?:(?:product|current|active|whole|entire|full|main|original|${WHOLE_TARGET})\s+)?${WHOLE_TARGET}\b(?!\s+(?:${WHOLE_TARGET}\s+)?${AREA_WORD}\b)`, 'gu');
+const NON_AREA_PHRASE = new RegExp(
+  String.raw`\bselected\s+(?:(?:product|current|active|whole|entire|full|main|original|background|top|bottom|base|${WHOLE_TARGET})\s+)?${WHOLE_TARGET}\b|\b\d+(?:\.\d+)?\s*[+-]?\s*pixels?\b`,
+  'gu',
+);
 
-/** Words for a chosen area. A wrong match only asks the person; a miss could edit the whole photo. */
-const NAMES_AN_AREA = new RegExp(String.raw`\b(?:selected|selections?|i\s+select|lasso(?:ed)?|marquee|(?:this|that|these|those|highlighted|marked|outlined|circled)\s+${AREA_WORD})\b`, 'u');
+/** Any selection or area word left anywhere in the goal asks; a wrong match only asks, a miss could edit the whole photo. */
+const NAMES_AN_AREA = new RegExp(String.raw`\b(?:selected|selections?|i\s+select|lasso(?:ed)?|marquee|${AREA_WORD})\b`, 'u');
 
 /**
  * A goal that names the selected area never authorizes a wider edit once no area is selected. Adding an adjustment
@@ -1623,7 +1626,7 @@ function goalNamesMissingSelection(options: AgentExecutionPolicyOptions, target:
   const layer = options.status.activeLayer;
   if (target === 'layer' && layer?.maskConfines && (layer.type === 'adjustment' || planProven)) return false;
   const goal = options.goal.normalize('NFKC').toLocaleLowerCase('en-US').replace(/[-_\u2010\u2011]/gu, ' ');
-  return NAMES_AN_AREA.test(goal.replace(SELECTED_WHOLE_TARGET, ' '));
+  return NAMES_AN_AREA.test(goal.replace(NON_AREA_PHRASE, ' '));
 }
 
 function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {

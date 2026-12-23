@@ -1,11 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { executeAgentManageLayerMaskV1 } from '@/lib/automation/agent/layer/agentLayerMaskExecution';
 import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
+import { parseStoredRecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
 import { recordedFromHistoryV1, type RecordedFromHistoryResultV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
-import { lookAreaV1 } from '@/lib/automation/recipe/lookArea';
+import { LOOK_AREA_LAYER_RULES, lookAreaV1 } from '@/lib/automation/recipe/lookArea';
+import { automationEditorStatus, type AutomationEditorStatusInput } from '@/lib/automation/recipe/status';
 import { recordedReplayDraftPhotoV1 } from '@/lib/automation/recorded/useRecordedReplayDraft';
-import type { Layer } from '@/model/Layer';
+import {
+  createLayerStyle,
+  createSmartObjectContent,
+  createTextContent,
+  DEFAULT_BLEND_IF,
+  type Layer,
+} from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { recordedTracesOfV1 } from '@/ui/panels/recorded-lazy/RecordedAskModelCard';
 import { observeRecordedTransitionV1, recordedContextsOfV1, startRecordedContextCaptureV1 } from '@/ui/panels/recorded-lazy/recordedContextCapture';
@@ -45,6 +54,16 @@ function openPhoto() {
       deleteMask: (id: string) => { masks.delete(id); },
       disposeLayer: (id: string) => { masks.delete(id); },
       maskPixelToken: (id: string) => (masks.has(id) ? String(tokens.get(id)) : null),
+      readMaskPixels: (layer: { id: string }) => {
+        const data = masks.get(layer.id);
+        if (!data) return null;
+        const rgba = new Uint8ClampedArray(SIZE * SIZE * 4);
+        for (let i = 0; i < data.length; i += 1) {
+          const byte = Math.round(data[i]! * 255);
+          rgba.set([byte, byte, byte, 255], i * 4);
+        }
+        return { width: SIZE, height: SIZE, data: rgba };
+      },
     } as unknown as LayerResourceBridge,
   });
   store().clearHistory();
@@ -242,9 +261,175 @@ describe('a recording keeps where each look applied', () => {
     store().toggleLayerMaskEnabled(look);
     store().reselect();
     tune(look, 0.7);
-    const whole = second.stop();
-    expect(whole.steps[0]).toMatchObject({ binding: WHOLE, status: 'decided', candidates: [WHOLE, LEFT_BOX] });
-    expect(recordedTracesOfV1(whole.steps, whole.contexts)).toEqual([]);
+    const live = second.stop();
+    expect(live.steps[0]).toMatchObject({ binding: WHOLE, status: 'needs-decision', candidates: [WHOLE, LEFT_BOX] });
+    expect(parseStoredRecordedAutomationV1(automationOf(live.steps)).ok).toBe(true);
+
+    const third = record();
+    tune(look, 0.8);
+    store().selectNone();
+    const settled = third.stop();
+    expect(settled.steps[0]).toMatchObject({ binding: WHOLE, status: 'decided', candidates: [WHOLE, LEFT_BOX] });
+    expect(recordedTracesOfV1(settled.steps, settled.contexts)).toEqual([]);
+  });
+
+  it('checks every Layer field in the allow-list on the look and its ancestor group', () => {
+    openPhoto();
+    store().addGroup('Pass-through');
+    const groupId = store().document!.activeLayerId!;
+    const lookId = addLook();
+    const baseDoc = store().document!;
+    const stack = store().history.undoStack;
+    expect(lookAreaV1(baseDoc, lookId, stack)).toEqual({ kind: 'whole-photo' });
+
+    const nonDefaultBlendIf = structuredClone(DEFAULT_BLEND_IF);
+    Object.assign(nonDefaultBlendIf.underlying, { whiteFade: 20, whiteFull: 40 });
+    const mutate: Readonly<Record<keyof Layer, (layer: Layer) => Layer>> = {
+      id: (l) => l,
+      name: (l) => ({ ...l, name: 'Renamed' }),
+      locked: (l) => ({ ...l, locked: true }),
+      collapsed: (l) => ({ ...l, collapsed: true }),
+      colorLabel: (l) => ({ ...l, colorLabel: 'blue' }),
+      sourceProvenance: (l) => ({
+        ...l,
+        sourceProvenance: {
+          version: 1, importMode: 'open',
+          original: { name: 'a.png', type: 'image/png', byteSize: 10, lastModified: null, fingerprint: null },
+          capabilities: { pixelStorage: 'embedded', originalFileBytes: 'not-retained', linkedFile: 'not-linked', refresh: 'reimport-required' },
+        },
+      }),
+      type: (l) => l,
+      visible: (l) => ({ ...l, visible: false }),
+      parentId: (l) => ({ ...l, parentId: 'missing-parent' }),
+      hasMask: (l) => ({ ...l, hasMask: true }),
+      maskEnabled: (l) => ({ ...l, maskEnabled: false }),
+      maskLinked: (l) => ({ ...l, maskLinked: false }),
+      maskProperties: (l) => ({ ...l, maskProperties: { inverted: true } }),
+      effects: (l) => ({ ...l, effects: [] }),
+      adjustmentScope: (l) => ({ ...l, adjustmentScope: 'group' }),
+      opacity: (l) => ({ ...l, opacity: 0.75 }),
+      blendMode: (l) => ({ ...l, blendMode: l.type === 'group' ? 'normal' : 'multiply' }),
+      offset: (l) => ({ ...l, offset: { x: 4, y: 0 } }),
+      rotation: (l) => ({ ...l, rotation: 0.25 }),
+      sourceSize: (l) => ({ ...l, sourceSize: { w: SIZE / 2, h: SIZE } }),
+      size: (l) => ({ ...l, size: { w: SIZE / 2, h: SIZE } }),
+      quad: (l) => ({ ...l, quad: { corners: [{ x: 0, y: 0 }, { x: SIZE, y: 0 }, { x: SIZE, y: SIZE }, { x: 0, y: SIZE }] } }),
+      styles: (l) => ({ ...l, styles: [createLayerStyle('drop-shadow')] }),
+      smartObject: (l) => ({ ...l, smartObject: createSmartObjectContent('Placed') }),
+      blendIf: (l) => ({ ...l, blendIf: nonDefaultBlendIf }),
+      text: (l) => ({ ...l, text: createTextContent(SIZE, SIZE) }),
+      vector: (l) => ({ ...l, vector: { shapes: [] } }),
+      clipToBelow: (l) => ({ ...l, clipToBelow: true }),
+      adjustmentSelection: (l) => ({ ...l, adjustmentSelection: 'ignore' }),
+    };
+
+    const withLayer = (targetId: string, fn: (layer: Layer) => Layer) => ({
+      ...baseDoc,
+      layers: baseDoc.layers.map((each) => (each.id === targetId ? fn(each) : each)),
+    });
+
+    for (const [key, rule] of Object.entries(LOOK_AREA_LAYER_RULES) as Array<[keyof Layer, (typeof LOOK_AREA_LAYER_RULES)[keyof Layer]]>) {
+      if (rule === 'must-be-default') {
+        expect(lookAreaV1(withLayer(lookId, mutate[key]), lookId, stack).kind, `layer.${key}`).toBe('inexact');
+        expect(lookAreaV1(withLayer(groupId, mutate[key]), lookId, stack).kind, `group.${key}`).toBe('inexact');
+      } else if (rule === 'harmless') {
+        expect(lookAreaV1(withLayer(lookId, mutate[key]), lookId, stack), `layer.${key}`).toEqual({ kind: 'whole-photo' });
+        expect(lookAreaV1(withLayer(groupId, mutate[key]), lookId, stack), `group.${key}`).toEqual({ kind: 'whole-photo' });
+      }
+    }
+  });
+
+  it('does not leak a mask origin after a failed upload or cancelled agent command onto white, black, inverted or pasted masks', async () => {
+    for (const nextMask of ['white', 'black', 'selection-inverted', 'paste'] as const) {
+      openPhoto();
+      const donor = nextMask === 'paste' ? (() => { select(TOP); return addLook(); })() : null;
+      if (donor) store().copyLayerMaskToClipboard(donor);
+      const look = addLook();
+      select(LEFT);
+
+      const bridge = store().resourceBridge as unknown as { uploadMaskTopDown: (id: string, w: number, h: number, data: Float32Array) => void };
+      const upload = bridge.uploadMaskTopDown;
+      bridge.uploadMaskTopDown = () => { throw new Error('upload failed'); };
+      expect(() => store().addLayerMask('selection'), nextMask).toThrow('upload failed');
+      bridge.uploadMaskTopDown = upload;
+
+      if (nextMask === 'paste') store().pasteLayerMask(look);
+      else store().addLayerMask(nextMask);
+      store().selectNone();
+
+      expect(lookAreaV1(store().document!, look, store().history.undoStack), `after failed upload -> ${nextMask}`).toEqual({ kind: 'inexact', why: 'mask' });
+      expect(automationEditorStatus(store() as unknown as AutomationEditorStatusInput).activeLayer?.maskConfines, nextMask).toBe(false);
+    }
+
+    for (const nextMask of ['white', 'black', 'selection-inverted', 'paste'] as const) {
+      openPhoto();
+      const donor = nextMask === 'paste' ? (() => { select(TOP); return addLook(); })() : null;
+      if (donor) store().copyLayerMaskToClipboard(donor);
+      const look = addLook();
+      select(LEFT);
+      const before = store().document!;
+      let checks = 0;
+      const cancelled = await executeAgentManageLayerMaskV1(
+        { operation: 'add-mask-from-selection' },
+        { expectedDocument: before, assertActive: () => ++checks < 3 },
+      );
+      expect(cancelled.code, nextMask).toBe('cancelled');
+
+      if (nextMask === 'paste') store().pasteLayerMask(look);
+      else store().addLayerMask(nextMask);
+      store().selectNone();
+
+      expect(lookAreaV1(store().document!, look, store().history.undoStack), `after cancelled agent -> ${nextMask}`).toEqual({ kind: 'inexact', why: 'mask' });
+    }
+
+    openPhoto();
+    const look = addLook();
+    select(LEFT);
+    const committed = await executeAgentManageLayerMaskV1({ operation: 'add-mask-from-selection' }, { expectedDocument: store().document!, assertActive: () => true });
+    expect(committed.code).toBe('committed');
+    expect(lookAreaV1(store().document!, look, store().history.undoStack)).toMatchObject({ kind: 'area', fromSelection: true });
+  });
+
+  it('refreshes mask tokens across tab switches (restoreDocumentSession) and restored graphics contexts (setResourceBridge)', () => {
+    openPhoto();
+    select(LEFT);
+    const look = addLook();
+    const sessionA = store().captureDocumentSession();
+
+    // Tab switch + rehydration changes GPU mask tokens without modifying pixels.
+    store().newDocument(SIZE, SIZE, 'white');
+    tokens.set(look, writes += 100);
+    store().restoreDocumentSession(sessionA);
+    const rec1 = record();
+    tune(look, 0.5);
+    expect(rec1.stop().steps[0]).toMatchObject({ status: 'decided', binding: LEFT_BOX });
+    expect(automationEditorStatus(store() as unknown as AutomationEditorStatusInput).activeLayer?.maskConfines).toBe(true);
+
+    // Restored graphics context installs a new resource bridge with fresh tokens.
+    const oldBridge = store().resourceBridge!;
+    const restoredBridge: LayerResourceBridge = {
+      ...oldBridge,
+      maskPixelToken: (id: string) => (masks.has(id) ? `restored:${tokens.get(id)}` : null),
+    };
+    store().setResourceBridge(restoredBridge);
+    const rec2 = record();
+    tune(look, 0.7);
+    expect(rec2.stop().steps[0]).toMatchObject({ status: 'decided', binding: LEFT_BOX });
+    expect(automationEditorStatus(store() as unknown as AutomationEditorStatusInput).activeLayer?.maskConfines).toBe(true);
+  });
+
+  it('gives a merged or flattened look its own true reason instead of calling it hidden or removed', () => {
+    openPhoto();
+    const rec = record();
+    select(LEFT);
+    const look = addLook();
+    tune(look, 0.4);
+    const before = store().document!;
+    const flat = { ...before, selection: null, layers: [{ ...before.layers[0]!, id: 'flat' }], activeLayerId: 'flat', revision: before.revision + 1 };
+    store().commitCompletedDocumentResourceCommand('Flatten image', before, flat, () => undefined, () => undefined);
+    const step = rec.stop().steps[0]!;
+    expect(step).toMatchObject({ status: 'cannot-repeat' });
+    expect(step.say).toBe('Exposure: it was merged or flattened');
   });
 
   it('records the whole photo once the mask is switched off', () => {
@@ -340,6 +525,6 @@ describe('a recording plays back what the edits did', () => {
       }
     }
     expect([...seen].sort()).toEqual(['add', 'cannot-repeat', 'decided', 'deselect', 'hide/show', 'mask deleted', 'mask density', 'mask feather',
-      'mask from selection', 'mask from white', 'mask inverted', 'mask on/off', 'mask painted', 'redo', 'reselect', 'select', 'tune', 'undo']);
+      'mask from selection', 'mask from white', 'mask inverted', 'mask on/off', 'mask painted', 'needs-decision', 'redo', 'reselect', 'select', 'tune', 'undo']);
   }, 60_000);
 });

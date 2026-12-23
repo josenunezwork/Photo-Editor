@@ -261,6 +261,7 @@ describe('agent goals that name the selected area after it was cleared', () => {
   it.each([
     'Brighten the photo.', 'Brighten the whole photo.', 'Brighten the selected photo.', 'Brighten the selected image.', 'Brighten the selected document.',
     'Brighten the selected product photo.', 'Brighten the selected photos.', 'Brighten the selected picture and warm it up.', 'Brighten the selected layer.',
+    'Brighten the selected background layer.', 'Brighten the selected top layer.',
     'Make it brighter.', 'Bring back the highlights.',
   ])('still edits when the goal names no area: %s', (goal) => {
     expect(classifyWithAutopilot(adjust('document'), makeStatus('raster'), goal).disposition).toBe('reversible-recipe-auto-executable');
@@ -298,6 +299,8 @@ describe('agent goals that name the selected area after it was cleared', () => {
   it.each([
     'Brighten the selected-area adjustment.', 'Brighten the selected region effect.', 'Brighten the selected area image.',
     'Brighten the selected sky layer.', 'Brighten the selected part photo.', 'Brighten the selected photo layer area.', 'Brighten the selected photo corner.',
+    "Brighten the selected photo's corner.", 'Brighten the selected photo\u2019s corner.', "Brighten the selected photo's area.",
+    "Brighten the selected layer's edge.", "Brighten the selected image's side.", 'Brighten the selected layer mask area.', 'Brighten the area I picked.',
   ])('asks when a word beside the target names an area: %s', (goal) => {
     expect(classifyWithAutopilot(adjust('document'), makeStatus('raster'), goal).disposition).toBe('local-region-review-required');
   });
