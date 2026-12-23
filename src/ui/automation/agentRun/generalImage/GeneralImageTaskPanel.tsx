@@ -17,7 +17,7 @@ import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros } from '@
 import { followupPassExtraSlots, paidTurnExtraSlots, type GeneralImagePaidTurnRoutes } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { generalImageLiveCapture, generalImageShownPixels } from './generalImageAreaPreview';
-import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes, GeneralImageTriesStrip, GENERAL_IMAGE_VERSIONS_EMPTY, generalImageVersionsRelease, generalImageVersionsStep, useGeneralImageHeldSelectBack, type GeneralImageTryState } from './GeneralImageCandidateFilmstrip';
+import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes, GeneralImageTriesStrip, GENERAL_IMAGE_VERSIONS_EMPTY, generalImageVersionsRelease, generalImageVersionsStep, useGeneralImageHeldSelectBack } from './GeneralImageCandidateFilmstrip';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import {
   askCaptureProviderTarget,
@@ -26,7 +26,7 @@ import {
 import { GENERAL_IMAGE_CANDIDATE_COPY as CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GENERAL_IMAGE_COLLECTION_REVISION_COPY as REVISION_COPY } from './generalImageCollectionRevisionCopy';
-import { Children, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collectionIndividualRequestGoal } from './generalImageCollectionIndividualCopy';
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY } from './generalImageCollectionLearningCopy';
@@ -63,17 +63,16 @@ import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/as
 import { peekAskReference, takeAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaPendingRequest, clearAskMarkedArea, resolveActiveAskArea, setAskAreaToolMode, subscribeAskAreaPendingRequestComplete, toggleAskAreaToolMode, useActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { askPointedObjectOutlineV1, askPointerScopeSentenceV1, askRemovalSeedV1, describeAskPointedRemovalV1, isAskPointableRemovalV1, readAskPointedRemovalV1, stripAskPointerNoteV1, type AskAreaPointerV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
-import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
+import { GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImagePartialProgressLine } from './generalImagePartialProgress';
-import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { engineFailFastGuard, engineProviderOutcome, isEngineProviderError } from './engineFailFastGuard';
 import { currentGeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import { failureCardSaysKeepProblem, generalImageEarlierKeep, generalImageKeepProblem, GENERAL_IMAGE_KEEP_PROBLEM_COPY as KEEP_PROBLEM_COPY } from './generalImageKeepProblem';
 import { GeneralImageActionBar, canKeepGeneralImageSelection, firstDraftWithDirection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
-import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
+import { GeneralImageAssignmentLedger } from './GeneralImageAssignmentLedger';
 import { GeneralImageLayerProgramPanel } from './GeneralImageLayerProgramPanel';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramNotAddressedLine } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { Doubt } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -112,14 +111,13 @@ import {
   imageServiceSupportsApprovedReferences,
 } from '@/lib/automation/generalImage/approvedReferences';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageEnhancedToggleLabel, generalImageResultLineSpend, generalImageSettledSpendPill, generalImageWorkStep } from './generalImageCanvasResultCopy';
-import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped, generalImageWholePhotoBlock } from './generalImageFailureHelp';
+import { generalImageAttentionSentence, generalImageFailureHelp, generalImageWholePhotoBlock } from './generalImageFailureHelp';
 import { generalImageDraftSettle } from './generalImageDraftSettle';
-import { generalImagePlainNote, generalImagePlainShortLabel, generalImageWhatToCheck, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
+import { generalImagePlainNote, generalImageWhatToCheck, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 import { GeneralImageFailureCard, type GeneralImageFinishTool } from './GeneralImageFailureCard';
 import { NEUTRAL_SURFACE_CLASS as PRE_START_PROBLEM_SURFACE_CLASS } from './GeneralImageFailureCard';
 import { engineFailureForTask } from './engineFailureView';
 import { EngineStateMark } from './EngineStateMark';
-import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
@@ -135,6 +133,8 @@ import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { GeneralImageThreadContext, type GeneralImageLiveTurn } from './generalImageThreadSeat';
 import { createGeneralImageThreadLiveLineSource, GeneralImageThreadLiveLine } from './GeneralImageThreadLiveLine';
 import { generalImageRequestSentence } from './generalImageLiveLine';
+import { CandidateStrip, Outcome, ResultPart, TaskRecovery } from './GeneralImageTaskParts';
+import { canFinishPartial, candidateLabel, candidateTitle, directionRefusal, generalImageTryStates, lockedSpendingCopy, needsAttention, partialFallbackSentence, reviewCopy, reviewUnfinishedSentence, selectedCandidate, semanticUpdate } from './generalImageTaskSentences';
 export { GeneralImageThreadContext, type GeneralImageLiveTurn, type GeneralImagePausedTurn, type GeneralImageThreadSeat } from './generalImageThreadSeat';
 
 export interface GeneralImageTaskPanelProps {
@@ -199,7 +199,7 @@ export interface GeneralImageTaskPanelProps {
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. State, limits and helpers — Panel state shape, allowance defaults and capture helpers.
 //   2. Task panel — The engine task panel: setup, send card, progress, results and spending.
-//   3. Results and recovery parts — Candidate strip, outcome, recovery and the copy helpers they use.
+// The result parts are in GeneralImageTaskParts.tsx and their words in generalImageTaskSentences.ts.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
 // ── 1. State, limits and helpers ────────────────────────────────────────
@@ -241,8 +241,6 @@ const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimentin
 const CANVAS_RESULT_PHASES = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped']);
 /** How long a discarded draft waits, with "Discarded · Undo", before its request stops and the panel closes. */
 export const GENERAL_IMAGE_DISCARD_UNDO_MS = 10_000;
-const CORRECTABLE = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'unsupported', 'needs-input']);
-function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandidate | null { return view?.selectedCandidateId ? view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null : null; }
 
 /**
  * The attachments a Start sends as approved references. Start builds its input from this and the paid line beside
@@ -3296,172 +3294,4 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       </p>
     </section>
   );
-}
-
-// ── 3. Results and recovery parts ────────────────────────────────────────
-
-/** A review that ended without covering the draft says so, ahead of any generic draft note. */
-function reviewUnfinishedSentence(view: GeneralImageTaskView): string | null {
-  return view.layerProgram && view.layerProgramVerdict?.reviewIncomplete === true ? FAILURE_COPY.checkUnfinished : null;
-}
-
-/** The partial sentence is for a step that failed or was skipped. This card shows only for a finished task, so a draft with no verdict was not checked; it is never "being checked". */
-function partialFallbackSentence(view: GeneralImageTaskView): string {
-  if (!view.layerProgram) return FAILURE_COPY.partial;
-  const verdict = view.layerProgramVerdict;
-  if (!verdict) return view.unmet.length > 0 ? FAILURE_COPY.partial : FAILURE_COPY.notCheckedSentence;
-  return verdict.state === 'partial' && verdict.doubts.length === 0 && view.unmet.length === 0 ? FAILURE_COPY.checkUnfinished : FAILURE_COPY.partial;
-}
-
-/**
- * Each try's true state while a run is active: its check running, flagged with the critic's short reason in plain
- * words, or passed. The layer program's verdict speaks for the newest try once it arrives.
- */
-function generalImageTryStates(view: GeneralImageTaskView | null, verdict: GeneralImageTaskView['layerProgramVerdict'] | null): ReadonlyMap<string, GeneralImageTryState> {
-  const states = new Map<string, GeneralImageTryState>();
-  if (!view) return states;
-  const newest = view.candidates[view.candidates.length - 1]?.id ?? null;
-  for (const candidate of view.candidates) {
-    const reason = generalImagePlainShortLabel(candidate.reviewSummary);
-    if (candidate.hardChecks === 'failed' || candidate.review === 'revise' || candidate.review === 'rejected') states.set(candidate.id, { state: 'flagged', reason });
-    else if (candidate.review === 'accepted') states.set(candidate.id, { state: 'passed', reason: null });
-    else states.set(candidate.id, { state: 'checking', reason: null });
-  }
-  if (newest && verdict && candidateHasProgram(view, newest)) {
-    const doubt = verdict.doubts[0];
-    states.set(newest, verdict.state === 'clean' && !verdict.productConcerns?.length ? { state: 'passed', reason: null }
-      : { state: 'flagged', reason: generalImagePlainShortLabel(doubt?.note ?? verdict.productConcerns?.[0]) });
-  }
-  return states;
-}
-
-function candidateHasProgram(view: GeneralImageTaskView, candidateId: string): boolean {
-  return view.candidates.some(candidate => candidate.id === candidateId && candidate.layerProgram === true);
-}
-
-/** One of the three parts a result reads in order; it leaves no element behind when it has nothing to say. */
-function ResultPart({ name, children }: Readonly<{ name: 'changed' | 'check' | 'actions'; children: ReactNode }>) {
-  return Children.toArray(children).length === 0 ? null : <div data-general-image-result-part={name} className="contents">{children}</div>;
-}
-
-/**
- * Whether the task status must be read before anything else: an error, a notice, a refused model turn or an ending
- * without a result. Everything else in the status is detail.
- */
-function needsAttention(view: GeneralImageTaskView, error: string | null): boolean {
-  return generalImageSpendingStopped(view) || error !== null || view.notice !== null || !!view.modelRefusalCause || selectedCandidate(view)?.hardChecks === 'failed' || ['failed', 'unsupported', 'expired', 'partial'].includes(view.phase);
-}
-
-function canFinishPartial(view: GeneralImageTaskView, selected: GeneralImageCandidate | null): boolean {
-  return view.phase === 'partial' && !view.transitionPending && !view.imageVariantsPending
-    && canKeepGeneralImageSelection({ selected, view });
-}
-
-/** The task status; the working result it offers is selected only while it is still the current incumbent. */
-function TaskRecovery({ view, selected, error, controller, canRetry }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null; error: string | null; controller: GeneralImageTaskController | null; canRetry: boolean }>) {
-  return <GeneralImageRecovery view={view} selected={selected} error={error} canRetry={canRetry} onSelect={candidateId => {
-    const current = controller?.getSnapshot();
-    const candidate = current?.candidates.find(item => item.id === candidateId);
-    if (current?.taskId === view.taskId && !current.transitionPending && candidate
-      && candidate.id === current.incumbentCandidateId && isCurrentGeneralImageReview(candidate, current)) controller?.selectCandidate(candidateId);
-  }} />;
-}
-
-function CandidateStrip({ view, selected, onSelect }: Readonly<{
-  view: GeneralImageTaskView; selected: GeneralImageCandidate | null;
-  onSelect: (candidateId: string) => void;
-}>) {
-  if (view.candidates.length === 0) return null;
-  return (
-    <section aria-label={COPY.candidates} className="grid gap-2">
-      <h4 className="text-[12px] font-medium text-primary">{COPY.candidates}</h4>
-      <div className="grid grid-flow-col auto-cols-[minmax(132px,1fr)] gap-2 overflow-x-auto pb-1">
-        {view.candidates.map(candidate => (
-          <button type="button" key={candidate.id} aria-pressed={selected?.id === candidate.id}
-            data-general-image-candidate={candidate.id} disabled={view.imageVariantsPending}
-            className={`focus-ring grid min-h-7 gap-2 rounded p-3 text-left transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${selected?.id === candidate.id ? 'bg-accent-surface' : 'bg-panel-raised hover:bg-hover'}`}
-            onClick={() => onSelect(candidate.id)}>
-            <div className="flex items-center gap-2"><GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" className="h-14 w-14 shrink-0" alt="" />
-              <span className="min-w-0"><span className="block text-[12px] font-medium text-primary">{candidateTitle(candidate, view.candidates)}</span><span className="block break-words text-[11px] leading-4 text-secondary">{candidate.summary}</span></span></div>
-            <span className="break-words text-[11px] leading-4 text-secondary">{candidateCompositionLabel(candidate)}</span>
-            <span className="break-words text-[11px] leading-4 text-secondary">{candidateLabel(candidate, view, selected)}</span>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function candidateCompositionLabel(candidate: GeneralImageCandidate): string {
-  if (candidate.stagedCompositionId) return COPY.editableComposition;
-  return candidate.composition || candidate.nativeAdjustmentStep ? COPY.editableCompositionProposed : COPY.rasterCandidate;
-}
-
-function candidateTitle(candidate: GeneralImageCandidate, candidates: readonly GeneralImageCandidate[]): string {
-  if (candidate.localVariant) {
-    const group = candidates.filter(entry => entry.id === candidate.localVariant!.winnerId
-      || entry.localVariant?.winnerId === candidate.localVariant!.winnerId);
-    const number = group.findIndex(entry => entry.id === candidate.id) + 1;
-    return CANDIDATE_COPY.localOption(number, candidate.localVariant.option);
-  }
-  return `${COPY.candidate} ${candidate.id.match(/(\d+)$/)?.[1] ?? candidate.id}`;
-}
-
-function candidateLabel(candidate: GeneralImageCandidate, view: GeneralImageTaskView, selected: GeneralImageCandidate | null): string {
-  const current = isCurrentGeneralImageReview(candidate, view);
-  if (current && candidate.id === view.incumbentCandidateId) return LEDGER_COPY.workingResult;
-  if (current && candidate.id === selected?.id) return LEDGER_COPY.selectedAlternate;
-  return candidate.review === 'accepted' && !current ? COPY.reviewNeedsUpdate : generalImageReviewGlyphLabel(candidate.review);
-}
-
-/** Model acceptance counts as current only for the present intent with no undelivered direction. */
-function isCurrentAccepted(candidate: GeneralImageCandidate, view: GeneralImageTaskView): boolean {
-  return candidate.review === 'accepted' && candidate.reviewRevision === view.intentRevision && view.pendingDirection === null;
-}
-
-function Outcome({ view, selected, review, keptUndone }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null; review: string | null; keptUndone: boolean }>) {
-  if (keptUndone) return null;
-  const current = selected && isCurrentAccepted(selected, view) ? selected.metRequirementIds.length : 0;
-  const kept = view.steps.length;
-  const open = view.requirements.filter(requirement => requirement.status === 'open' || requirement.status === 'declined').length;
-  const parts = [review, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter(Boolean);
-  if (parts.length === 0) return null;
-  return <section aria-label={COPY.outcome} className="grid gap-1">
-    <h4 className="sr-only">{COPY.outcome}</h4>
-    <p className="break-words text-[12px] leading-5 text-primary">{parts.join(' ')}</p>
-  </section>;
-}
-
-function reviewCopy(candidate: GeneralImageCandidate, view: GeneralImageTaskView, sharePreviews: boolean): string {
-  if ((candidate.operationPlan || view.phase === 'stopped') && candidate.review === 'unreviewed') return candidate.reviewSummary;
-  if (candidate.review === 'pending') return COPY.notYetModelReviewed;
-  if (candidate.review === 'accepted' && !isCurrentGeneralImageReview(candidate, view)) return COPY.reviewOutdated;
-  if (candidate.review === 'accepted') return COPY.modelAccepted;
-  if (candidate.review === 'unreviewed') return sharePreviews ? COPY.reviewUnconfirmed : COPY.notReviewed;
-  return COPY.resultNeedsChanges;
-}
-
-function semanticUpdate(view: GeneralImageTaskView | null, error: string | null): string {
-  if (error) return error;
-  if (!view) return '';
-  if (view.ledgerState === 'locked') return lockedSpendingCopy(view.ledgerMessage);
-  if (view.ledgerState === 'unreadable') return COPY.spendLedgerUnreadable;
-  const status = view.humanCandidates && view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) : view.phase === 'held' ? COPY.held : GENERAL_IMAGE_STATUS_COPY[generalImagePresentedPhase(view)];
-  const selected = selectedCandidate(view);
-  const selectedOutcome = selected && isCurrentAccepted(selected, view)
-    ? COPY.currentRequirements(selected.metRequirementIds.length) : null;
-  const terminalEnded = ['failed', 'unsupported', 'expired'].includes(view.phase) || generalImageSpendingStopped(view) || generalImageFailureCause(view) !== null;
-  const closedError = terminalEnded ? generalImageAttentionSentence(view, selected) : view.error ? RECOVERY_COPY.safeError : null;
-  const details = [view.notice ? generalImageAttentionSentence(view, selected) : null, closedError, view.pendingDirection ? COPY.directionQueuedNotice : null, view.question?.text, selectedOutcome];
-  return [status, ...details].filter(Boolean).join(' ');
-}
-
-function lockedSpendingCopy(message: string | null | undefined): string {
-  return message === SPEND_LEDGER_LOCKED_MESSAGE ? `${SPEND_LEDGER_LOCKED_MESSAGE} ${COPY.spendLedgerLocked}` : COPY.spendLedgerLocked;
-}
-
-/** A refused direction names the controller-visible reason; the draft itself stays in the composer. */
-function directionRefusal(view: GeneralImageTaskView): string {
-  if (view.phase === 'expired' || view.deadlineAt !== null && Date.now() >= view.deadlineAt) return COPY.directionExpired;
-  return CORRECTABLE.has(view.phase) && view.modelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls ? COPY.directionOutOfModelCalls : COPY.directionRefused;
 }
