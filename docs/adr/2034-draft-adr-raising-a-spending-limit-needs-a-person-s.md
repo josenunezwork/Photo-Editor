@@ -1,4 +1,4 @@
-# Draft ADR: raising a spending limit needs a person's confirmation
+# ADR 2034 — Draft ADR: raising a spending limit needs a person's confirmation
 
 Date: 2026-12-22
 

@@ -356,3 +356,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2031 | [Draft ADR: a saved Look run no longer holds the editor lock](2031-draft-adr-a-saved-look-run-no-longer-holds-the-editor-lock.md) |
 | 2032 | [Draft ADR: a run refuses an effect it cannot draw](2032-draft-adr-a-run-refuses-an-effect-it-cannot-draw.md) |
 | 2033 | [Scheduled runs start on any screen, and catch up once](2033-scheduled-runs-start-on-any-screen-and-catch-up-once.md) |
+| 2034 | [Draft ADR: raising a spending limit needs a person's confirmation](2034-draft-adr-raising-a-spending-limit-needs-a-person-s.md) |
