@@ -1,4 +1,4 @@
-# Draft ADR mb-er-taughtkeep: "Keep N" takes what a taught step changed once 20 of its results were looked at and none was turned down
+# ADR 2051 — Draft ADR mb-er-taughtkeep: "Keep N" takes what a taught step changed once 20 of its results were looked at and none was turned down
 
 Status: draft (lane mb-er-taughtkeep, 2026-12-22). Amends ADR 0294 and ADR 0298. Keep itself, ADR 0106's draft rule and
 Undo are unchanged.
