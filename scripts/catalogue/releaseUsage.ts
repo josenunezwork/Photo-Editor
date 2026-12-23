@@ -39,11 +39,12 @@ Method learns shared marks and captions from every original in the folder; relea
   prints how many photos would be sent and the most they can cost. The price of a call is reserved before it starts,
   the real cost is read from the reply, and no call starts that could pass the cap. The cap is in US dollars, has no
   default, and counts every earlier run of the same --out. --paid-outline-max N also limits how many photos one
-  run sends (a call usually costs less than its reservation, so the dollar cap alone is not a photo count). Answers are saved, so a rerun sends nothing twice.
+  run sends (a call usually costs less than its reservation, so the dollar cap alone is not a photo count). Answers are saved, so a rerun sends nothing twice,
+  and a rerun without --paid-outline sends nothing and still shows the drafts they made. A cost that cannot be read from a
+  reply is counted in full and ends the sending for that run.
 --help, -h  Print this text from anywhere on the command line.
 Rerun the same command to verify and resume; a finished release with nothing changed only checks its files. Replace, add
   or remove photos in --in and rerun: only those are made again, and answers about a replaced photo no longer count.
-  A changed Look or setting, or changed photos with --paid-outline, needs a fresh --out. When this tool itself changed,
-  every photo is made again.
+  A changed Look or setting needs a fresh --out. When this tool itself changed, every photo is made again.
 Writes report.json with released paths, grouped holds, and an advisory for a logo that was kept or a product the photo cuts off.
 Exit 0: all released; 2: completed with holds or skipped photos; 1: invalid or incomplete run.`;

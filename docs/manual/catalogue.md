@@ -144,8 +144,9 @@ the other kept Method photos are too, and the run says how many. The canvas size
 `--recursive`. An accept or reject about a replaced photo no longer counts, and the package leaves the photo out until
 you answer again. An answer follows its original when the file gets another name, moves to another folder, or leaves and
 comes back. Later Method
-runs of a release are in `method-updates/`; earlier ones are left as they were. A release with paid outlines does not
-take changed photos.
+runs of a release are in `method-updates/`; earlier ones are left as they were. A release with paid outlines takes
+changed photos too: only new ones are sent, a higher `--spend-cap` goes on with the photos that were left, and a run
+without `--paid-outline` sends nothing and still shows the drafts made before.
 
 `release-state.json` says whether the release is complete. It is `working` from a run's first write to its last, and
 `catalogue:package` and `catalogue:review` answers are refused while it is `working`: run the same command again to

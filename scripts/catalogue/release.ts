@@ -16,7 +16,8 @@ import { assertNewBrandMarkSavePath, readBrandMarkFile } from './methodBrandMark
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
 import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 import { STALE_METHOD_FILE } from './methodSubjectAdmission';
-import type { PaidOutlineOutcome, PaidOutlineSummary } from './paidOutline';
+import type { PaidOutlineOutcome } from './paidOutline';
+import { releasePaidOutlines, type ReleasePaidOutline } from './releaseOutline';
 import { releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
 import { paidOutlineSpendCap } from './paidOutlineSpend';
 import { MODEL_OUTLINE_NOTE } from './releaseDecisions';
@@ -131,8 +132,8 @@ export function methodProgressLine(progress: { completed: number; count: number;
 interface ReleaseDependencies {
   prepare: (options: Options) => Promise<readonly PrepareRow[]>;
   method: (options: MethodRunOptions) => Promise<readonly MethodRunRow[]>;
-  /** Only called with `--paid-outline`. */
-  outline?: (options: { input: string; out: string; rows: readonly MethodRunRow[]; capMicros: number; maxPhotos?: number }) => Promise<PaidOutlineOutcome>;
+  /** Called with `--paid-outline`, and without a cap when an earlier run left paid answers to read. */
+  outline?: (options: { input: string; out: string; rows: readonly MethodRunRow[]; capMicros?: number; maxPhotos?: number }) => Promise<PaidOutlineOutcome>;
   /** The person check over the originals about to be released, whatever stage released them. */
   personCheck?: (options: { input: string; method: unknown; sources: readonly string[]; jobs: number }) => Promise<ReadonlyMap<string, ReleasePersonReading>>;
   /** The version of the code and models that make the pictures; without it no work of an earlier run is proven or recorded. */
@@ -270,9 +271,6 @@ interface ReleaseRow {
   personCheck?: ReleasePersonReading;
 }
 
-/** What `--paid-outline` did: its summary and the second Method pass over the photos whose outline was admitted. */
-export interface ReleasePaidOutline { summary: PaidOutlineSummary; rows: readonly MethodRunRow[] }
-
 // Stage errors can carry a browser stack with the dev server's port, so a resumed run on another
 // port would report a different reason for the same photo; keep only the first line.
 // The browser's "page.evaluate: Error: " wrapper is plumbing, not part of what went wrong.
@@ -366,7 +364,7 @@ function cutOffByPhoto(entries: readonly PrepareRow[]): string {
 }
 
 const PICTURE = /\.(png|jpe?g|webp)$/iu;
-const STAGE_FOLDER = { prepare: 'prepared/', method: 'method/', outline: 'outline/method/' } as const;
+const STAGE_FOLDER = { prepare: 'prepared/', method: 'method/', outline: 'outline/' } as const;
 
 /** The first of these that finished a picture, given last stage first. */
 function heldDraft(made: readonly (readonly [stage: keyof typeof STAGE_FOLDER, outputs: readonly { path: string; sha256: string }[] | undefined, size?: ReleasedSize, folder?: string])[]): ReleaseRow['draft'] {
@@ -436,7 +434,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const draft = released ? undefined : heldDraft([
       // A photo held only by the person check already has the picture its stage would have released.
       ...(finished ? [['prepare', finished.outputs, preparedSize(finished)] as const] : []),
-      ['outline', second?.outputs, second && methodSize(second)], ['method', fallback?.outputs, fallback && methodSize(fallback), methodFolder],
+      ['outline', second?.outputs, second && methodSize(second), `outline/${second?.folder ?? 'method'}/`], ['method', fallback?.outputs, fallback && methodSize(fallback), methodFolder],
       ['prepare', drafted?.outputs, drafted && preparedSize(drafted)],
     ]);
     const outlined = draft?.stage === 'outline';
@@ -734,12 +732,6 @@ function assertSameRelease(
     : 'Release sources or Look changed; use a fresh --out.');
 }
 
-/** Paid replies and their spending are recorded for the photos they were bought for, so that release takes no new ones. */
-async function refusePaidChanges(options: ReleaseOptions, out: string, changes: ReleaseChanges | null): Promise<void> {
-  if (!changes || options.paidOutlineCapMicros === undefined && !await lstat(join(out, 'outline')).catch(error => { if (!missing(error)) throw error; })) return;
-  throw new Error('Photos were added, removed or replaced, and this release uses paid outlines; use a fresh --out.');
-}
-
 const refuseSavedForm = async (options: ReleaseOptions) =>
   refuseOtherForm(refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(options.out)))), options.recursive ? 'recursive' : 'flat');
 
@@ -758,7 +750,6 @@ async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) 
     const saved = await batchRead(join(run.out, 'release-run.json')).catch(error => { if (!missing(error)) throw error; });
     if (saved) {
       changes = assertSameRelease(JSON.parse(saved.toString('utf8')), run.binding);
-      await refusePaidChanges(options, run.out, changes);
       resumes = true;
     } else await refuseForeignRelease(run.out, tree?.nested ?? null);
   }
@@ -816,7 +807,6 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
     if (!tree) await refuseOtherForm(out, 'flat');
     const saved = await batchRead(join(out, 'release-run.json')).catch(error => { if (!missing(error)) throw error; });
     const changes = saved ? assertSameRelease(JSON.parse(saved.toString('utf8')), binding) : null;
-    await refusePaidChanges(options, out, changes);
     if (!saved) await refuseForeignRelease(out, tree?.nested ?? null);
     const engine = await ports.engine?.(invocation.method);
     let work = saved ? await readReleaseWork(out) : engine === undefined ? null : newReleaseWork(engine, false);
@@ -876,17 +866,16 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       else if (saveBrandMarksPath) {
         console.error('--save-brand-marks: Prepare released every photo, so Method did not run and no brand-mark file was written.');
       }
-      if (options.paidOutlineCapMicros !== undefined) {
-        if (!ports.outline) throw new Error('Paid outline is not available.');
+      const cap = options.paidOutlineCapMicros;
+      if (cap !== undefined && !ports.outline) throw new Error('Paid outline is not available.');
+      if (ports.outline) {
         const enlargementOnly = new Set(prepared.filter(heldForEnlargementOnly).map(row => sourceName(row.sourceImage)));
-        const paid = await ports.outline({ input, out, rows: method.filter(row => !enlargementOnly.has(sourceName(row.source))), capMicros: options.paidOutlineCapMicros,
-          ...(options.paidOutlineMaxPhotos !== undefined ? { maxPhotos: options.paidOutlineMaxPhotos } : {}) });
-        outline = { summary: paid.summary, rows: [] };
-        // A second Method pass in its own folder, over just the photos with an admitted outline, so the first pass's
-        // journal (and every output it already wrote) is left exactly as it was.
-        if (paid.admittedSources.length) outline = { summary: paid.summary, rows: await ports.method({ method: invocation.method, input,
-          out: join(out, 'outline', 'method'), sources: [...paid.admittedSources], witnessSources: sources.map(({ source }) => source),
-          catalogueRelease: true, resume: true, jobs: workers.jobs, mattes: paid.mattes, ...smaller, ...brandMarksOption, ...baselineOption }) };
+        outline = await releasePaidOutlines({ out, engine, sources, sending: cap !== undefined,
+          bought: summary => { outline = { summary, rows: [] }; },
+          outline: () => ports.outline!({ input, out, rows: method.filter(row => !enlargementOnly.has(sourceName(row.source))), ...(cap !== undefined ? { capMicros: cap } : {}),
+            ...(options.paidOutlineMaxPhotos !== undefined ? { maxPhotos: options.paidOutlineMaxPhotos } : {}) }),
+          method: part => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source),
+            catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...brandMarksOption, ...baselineOption }) });
       }
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }

@@ -93,7 +93,8 @@ export async function runPaidOutline(input: {
   /** The folder of originals and the release output folder. */
   readonly input: string; readonly out: string;
   readonly rows: readonly MethodRunRow[];
-  readonly capMicros: number;
+  /** Absent: nothing is sent, and only the answers earlier runs of this folder paid for are read. */
+  readonly capMicros?: number;
   readonly pricing: PaidOutlinePricing;
   readonly send: PaidOutlineSend;
   readonly model?: string;
@@ -105,8 +106,8 @@ export async function runPaidOutline(input: {
   readonly log?: (line: string) => void;
 }): Promise<PaidOutlineOutcome> {
   const model = input.model ?? GEMINI_OUTLINE_MODEL;
-  const reserveMicros = input.pricing.reserve(model);
-  if (reserveMicros === null || !Number.isSafeInteger(reserveMicros) || reserveMicros < 1) {
+  const reserveMicros = input.pricing.reserve(model) ?? 0;
+  if (input.capMicros !== undefined && (!Number.isSafeInteger(reserveMicros) || reserveMicros < 1)) {
     throw new Error('Paid outline has no price for ' + model + '; nothing was sent.');
   }
   const root = join(input.out, 'outline'), mattes = join(root, 'mattes'), receipts = join(root, 'receipts');
@@ -114,7 +115,8 @@ export async function runPaidOutline(input: {
   const candidates = paidOutlineCandidates(input.rows);
   const photos = new Map<string, PaidOutlinePhoto>();
   const pending: MethodRunRow[] = [];
-  const ledger = await openPaidOutlineLedger(join(root, 'spend-ledger.jsonl'), input.capMicros);
+  const ledger = await openPaidOutlineLedger(join(root, 'spend-ledger.jsonl'), input.capMicros ?? 1);
+  const capMicros = input.capMicros ?? ledger.lastCapMicros() ?? 0;
   for (const row of candidates) {
     const saved = await readFile(join(receipts, row.sourceSha256 + '.json'), 'utf8').then(text => JSON.parse(text) as Receipt, () => null);
     const answered = saved !== null && saved.status !== 'outcome-unknown', earlier = ledger.earlierCall(row.sourceSha256!);
@@ -127,14 +129,14 @@ export async function runPaidOutline(input: {
     // a run that was killed before it could write a receipt, and for folders from before such receipts existed.
     } else if (!input.retryUnknown && (saved?.status === 'outcome-unknown' || earlier === 'open' || (!saved && earlier === 'charged'))) {
       photos.set(row.source, { source: row.source, status: 'outcome-unknown', reason: saved?.status === 'outcome-unknown' && saved.reason ? saved.reason : 'earlier-run-stopped', earlier: true });
-    } else pending.push(row);
+    } else if (input.capMicros !== undefined) pending.push(row);
   }
   const unanswered = [...photos.values()].filter(photo => photo.earlier).length;
   if (unanswered) input.log?.(`Paid outline: ${unanswered} photo(s) not sent again: an earlier call for them got no clear answer and may have been charged. Only a release into a new --out folder sends them again, and it pays for every outline again.`);
   const before = ledger.committedMicros();
-  const affordable = Math.max(0, Math.floor((input.capMicros - before) / reserveMicros));
-  input.log?.(`Paid outline: ${pending.length} held photo(s) would be sent to Google (${model}), each as one 1K copy, up to ${usd(reserveMicros)} a photo`
-    + ` (${usd(pending.length * reserveMicros)} in all). Cap ${usd(input.capMicros)}, already used ${usd(before)}: at least ${Math.min(affordable, pending.length, input.maxPhotos ?? Infinity)} can be sent${input.maxPhotos === undefined ? '; calls that cost less than the reservation leave room for more, so use --paid-outline-max to limit the count' : `, never more than ${input.maxPhotos}`}.`);
+  const affordable = Math.max(0, Math.floor((capMicros - before) / reserveMicros));
+  if (input.capMicros !== undefined) input.log?.(`Paid outline: ${pending.length} held photo(s) would be sent to Google (${model}), each as one 1K copy, up to ${usd(reserveMicros)} a photo`
+    + ` (${usd(pending.length * reserveMicros)} in all). Cap ${usd(capMicros)}, already used ${usd(before)}: at least ${Math.min(affordable, pending.length, input.maxPhotos ?? Infinity)} can be sent${input.maxPhotos === undefined ? '; calls that cost less than the reservation leave room for more, so use --paid-outline-max to limit the count' : `, never more than ${input.maxPhotos}`}.`);
   let sent = 0;
   let stopped: string | null = null;
   const one = async (row: MethodRunRow) => {
@@ -178,6 +180,8 @@ export async function runPaidOutline(input: {
     const charged = actual ?? reserveMicros, costStatus: PaidOutlineSettlement = actual === null ? 'upper-bound' : 'actual';
     await ledger.settle(sha, charged, costStatus, usage);
     if (charged > reserveMicros) stopped = 'call-cost-more-than-reserved';
+    // The hold stands in for a cost nobody could read, so it may be too low: the picture is kept and nothing more is sent.
+    if (actual === null) stopped = 'charge-unconfirmed';
     const reply = parseGeminiOutlineReply(wire.body);
     const pixelDigest = await sha256Bytes(source.rgba);
     const result = reply.status !== 'image' ? { status: 'refused' as const, reason: 'reply-' + reply.status, measures: {} }
@@ -201,17 +205,17 @@ export async function runPaidOutline(input: {
       }
     }));
   } finally { await ledger.close(); }
-  const list = candidates.map(row => photos.get(row.source)!);
+  const list = candidates.flatMap(row => photos.get(row.source) ?? []);
   const count = (status: PaidOutlinePhoto['status']) => list.filter(photo => photo.status === status).length;
   const after = ledger.committedMicros();
   const unknown = count('outcome-unknown'), notRepeated = list.filter(photo => photo.earlier).length;
   return {
     mattes,
     admittedSources: list.filter(photo => photo.status === 'admitted').map(photo => photo.source),
-    summary: { model, revision: GEMINI_OUTLINE_REVISION, eligible: candidates.length, sent, admitted: count('admitted'), refused: count('refused'),
+    summary: { model, revision: GEMINI_OUTLINE_REVISION, eligible: list.length, sent, admitted: count('admitted'), refused: count('refused'),
       failed: count('failed') + unknown - notRepeated, cached: list.filter(photo => photo.cached).length, notSent: count('not-sent') + notRepeated,
       ...(unknown ? { unknown } : {}),
-      spend: { capMicros: input.capMicros, reservePerPhotoMicros: reserveMicros, thisRunMicros: after - before, ledgerMicros: after }, photos: list },
+      spend: { capMicros, reservePerPhotoMicros: reserveMicros, thisRunMicros: after - before, ledgerMicros: after }, photos: list },
   };
 }
 
