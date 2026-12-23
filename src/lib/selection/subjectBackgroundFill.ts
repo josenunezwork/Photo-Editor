@@ -1706,17 +1706,27 @@ function judgeBackdropPatches(p: BackdropPatches): Uint8Array {
     if (!ring[l] || open[l]! > ring[l]! * ENCLOSED_BACKDROP_OPEN) continue;
     ringed[l] = product[l]! >= ring[l]! * ENCLOSED_BACKDROP_CONTRAST ? 2 : tone[l]! >= threshold + 12 ? 1 : 0;
   }
+  const thicknessOf = (l: number) => Math.min(x1[l]! - x0[l]!, y1[l]! - y0[l]!) + 1, isSmall = (l: number) => size[l]! < productArea * PLATE_MAX_SHARE;
+  const worthReading = (l: number) => ringed[l] === 2 || (isSmall(l) && thicknessOf(l) >= PLATE_MIN_THICKNESS);
   for (let l = 1; l < count; l += 1) {
     if (!ringed[l] || cards[l] === CARD_PRINTED) continue;
     const box = { x0: x0[l]!, x1: x1[l]!, y0: y0[l]!, y1: y1[l]! };
-    const thickness = Math.min(box.x1 - box.x0, box.y1 - box.y0) + 1, small = size[l]! < productArea * PLATE_MAX_SHARE;
-    if (ringed[l] === 1 && (!small || thickness < PLATE_MIN_THICKNESS)) continue;
+    const thickness = thicknessOf(l), small = isSmall(l);
+    if (!worthReading(l)) continue;
     if (small && !cards[l] && readCard(p, l, (y0[l]! * w) + x0[l]!, tone[l]!, cards, inCard)) continue;
     const { pixels, largest } = islandsWithin(w, box, i => label[i] === l && dist[i] === 0);
     if (largest >= Math.max(PRINT_MIN_PIECE_PX, thickness * PRINT_MIN_PIECE) && pixels.length >= (size[l]! + pixels.length) * PRINT_MIN_AREA) continue;
-    for (const i of pixels) { label[i] = l; dist[i] = 0; }
+    // A patch inside this one is this one's now, whole. One not read yet is not judged again: it has no pixels left to
+    // read, and its size would count among the flecks that close every small gap. Were it worth reading, it is the inside
+    // of a letter more often than a hole in something hanging in a gap, so this patch is kept and counted, not opened.
+    let lettered = false;
+    for (const i of pixels) {
+      const inner = dist[i] === 0 ? label[i]! : 0;
+      if (ringed[inner] && !cards[inner]) { lettered ||= isSmall(inner) && worthReading(inner); ringed[inner] = 0; }
+      label[i] = l; dist[i] = 0;
+    }
     verdict[l] = small && thickness >= PLATE_MIN_THICKNESS && loneRectangle(p, l, box, thickness) ? PATCH_UNSURE
-      : ringed[l] === 2 ? (small ? PATCH_SMALL_GAP : PATCH_GAP) : PATCH_PRODUCT;
+      : ringed[l] !== 2 ? PATCH_PRODUCT : lettered ? PATCH_UNSURE : small ? PATCH_SMALL_GAP : PATCH_GAP;
   }
   for (let l = 1; l < count; l += 1) if (cards[l] === CARD_PRINTED) verdict[l] = PATCH_PRODUCT;
   let flecks = 0;
@@ -1732,6 +1742,7 @@ function judgeBackdropPatches(p: BackdropPatches): Uint8Array {
  * all-zero plane lent for the walk and handed back so.
  */
 function readCard({ w, h, productArea, diff, label, dist }: BackdropPatches, l: number, seed: number, tone: number, cards: Uint8Array, inCard: Uint8Array): boolean {
+  // Ends: `judgeBackdropPatches` reads no patch whose pixels were taken, so a pixel of its own lies at or after the box's corner.
   let start = seed;
   while (label[start] !== l || dist[start]) start += 1;
   const limit = productArea * PLATE_MAX_SHARE, card = [start], box = { x0: w, x1: 0, y0: h, y1: 0 };
