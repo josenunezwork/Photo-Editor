@@ -10,6 +10,11 @@ export interface MaskProperties {
   offset?: { x: number; y: number };
 }
 
+/** Whether the layer's mask changes anything at all: switched on, and not at density 0. */
+export function layerMaskInEffect(layer: Layer): boolean {
+  return layer.hasMask && layer.maskEnabled && (layer.maskProperties?.density ?? 1) > 0;
+}
+
 export function maskGeometry(layer: Layer): Layer {
   const offset = layer.maskProperties?.offset;
   if (!offset || (offset.x === 0 && offset.y === 0)) return layer;

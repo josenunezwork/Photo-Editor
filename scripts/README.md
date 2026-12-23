@@ -331,6 +331,7 @@ original dimensions. Flags are review hints, including intentional colour change
 | --- | --- | --- |
 | `catalogue/consistencyCli.ts` | `catalogue:consistency`, `catalogue:fix` | Product folders → measured JSON and an HTML contact sheet; then source-hash-bound local PNG candidates with an exact correction manifest and before/after sheet. See [commands and measurement limits](../docs/manual/catalogue-consistency.md) and [six-set qualification](catalogue/qualification.md#source-consistency-and-correction-qualification). |
 | `catalogue/oneShapeCli.ts` | `catalogue:one-shape` | One shape, size and margin for every photo, own backdrop kept and continued where plain; pass, look or held per photo. |
+| `run-read.ts` | `run:read` | Shows a finished or stopped batch run and every photo that needs a person, from `<out>/run-v1/`. See [reading a run](../docs/run-contract.md). |
 | `catalogue/consistency.ts`, `catalogue/consistencyIO.ts` | *(imported)* | Marketplace cutout/layout/resampling reuse, set medians, bounded linear tone matching, isolated per-image workers and immutable output directories. |
 
 ## Speed and compatibility benchmarks
