@@ -1,0 +1,6 @@
+{
+  "lane": "cx-mb-f0-look-split",
+  "files": ["src/lib/image/jpegXmpOrientation.ts"],
+  "kind": "equivalent",
+  "reason": "This lane starts covering the file; cx-mb-open-guard edited it on main while no digest did. That edit only refuses a JPEG with more than 100 scans, which Chromium already fails to draw. The orientation it finds and the bytes it writes are computed as before, so a photo that still opens has the same pixels."
+}
