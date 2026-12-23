@@ -2397,6 +2397,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       {view?.ledgerState === 'unreadable' ? (
         <section data-general-image-ledger-unreadable="true" className="grid gap-2 rounded border border-danger bg-danger-surface p-2">
           <p className="text-[12px] leading-5 text-primary">{COPY.spendLedgerUnreadable}</p>
+          <p className="text-[12px] leading-5 text-primary">{COPY.newSpendingRecordLimits}</p>
           <button
             type="button"
             data-general-image-reset-spending-record="true"
