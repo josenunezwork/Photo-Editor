@@ -53,6 +53,8 @@ they are recorded as existing debt like the rest. None comes from this lane.
 Follow-up: move the shared parts of these ten down a layer and drop their rows, `projectLeftovers.ts` and `archiveLimits.ts`
 first.
 
+`src/lib/run/`, a new folder on main, is placed in `kernel`, the lowest layer: its files import only each other.
+
 Limits: this finds a door opened in the ordinary way; it blocks nothing. For the web build the real enforcement is the content
 security policy (`src/lib/security/cspPolicy.ts`), which limits requests, images, scripts, workers, frames and forms. It does
 not limit where the page may navigate, so that is a recorded use here. Scripts, the engine and the desktop's main process
