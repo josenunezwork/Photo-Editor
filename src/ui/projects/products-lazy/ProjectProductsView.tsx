@@ -9,6 +9,7 @@ import { csvText } from '@/lib/library/products-lazy/productListTable';
 import { photoShotId, newProductId, productRows, readProductSheet, type ProductRow } from '@/lib/library/products-lazy/productSheet';
 import { productCoverage, suggestShot } from '@/lib/library/products-lazy/productShots';
 import { saveTextFile } from '@/lib/export/encode';
+import { useLibraryStore } from '@/state/libraryStore';
 import { useProjectChanges } from '@/state/projectChangeOrder';
 import { SearchInput } from '@/ui/primitives';
 import { BUTTON_CHIP_TOGGLE } from '@/ui/primitives/buttonStyles';
@@ -16,6 +17,7 @@ import { documentFileName } from '@/ui/projects/browserModel';
 import { BAND_LINE_PACKED, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { registerProjectDetailEscapeLayer } from '@/ui/projects/projectDetailEscape';
 import { ProjectUndoButton } from '@/ui/projects/ProjectUndoButton';
+import { unreadablePhotosRefusal } from '@/ui/projects/unreadable-photos/unreadablePhotosCopy';
 import { MissingShotsDialog, ProductRenameDialog, ShotListDialog } from './ProductDialogs';
 import { ProductImportDialog } from './ProductImportDialog';
 import { LOOSE_ROW, LooseRow, ProductTableRow, rowColumns, type ProductRowActions } from './ProductTableRow';
@@ -37,6 +39,18 @@ export interface ProjectProductsViewProps {
   readonly onClose: () => void;
 }
 
+const storedProject = ({ id }: LibraryProject) => useLibraryStore.getState().projects.find(entry => entry.id === id);
+
+/** Centers the row in the pane that scrolls the page. `scrollIntoView` would also scroll every clipped box around it, the app itself included. */
+function centerInPane(field: HTMLElement): void {
+  let pane = field.parentElement;
+  // The table's own sideways scroller also computes to `auto`, so the pane must have somewhere to go.
+  while (pane && !(pane.scrollHeight > pane.clientHeight && /auto|scroll/u.test(getComputedStyle(pane).overflowY))) pane = pane.parentElement;
+  if (!pane) return;
+  const row = field.getBoundingClientRect(), box = pane.getBoundingClientRect();
+  pane.scrollTop += row.top + row.height / 2 - box.top - pane.clientHeight / 2;
+}
+
 /** A row keeps its key while its product takes an id, so typing on is never interrupted. */
 const keyOf = (row: ProductRow) => row.photos[0]?.id ?? row.id;
 const fileBase = (name: string) => foldSearchText(name).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/gu, '').slice(0, 80) || 'project';
@@ -45,7 +59,9 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
   const { documents } = project;
   const sheet = useMemo(() => readProductSheet(project), [project]);
   const { shots } = sheet;
-  const { groups, shapes, progress } = useProductGroups(documents);
+  // Every write to this project is refused, so nothing here offers one.
+  const unreadable = unreadablePhotosRefusal(project) !== null;
+  const { groups, shapes, progress } = useProductGroups(documents, sheet.products);
   const rows = useMemo(() => productRows(documents, sheet.products, groups), [documents, groups, sheet.products]);
   const suggestions = useMemo(() => {
     const found = new Map<string, string>();
@@ -77,7 +93,7 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
   useEffect(() => registerProjectDetailEscapeLayer(1, () => { close.current(); return true; }), []);
   const changes = useProjectChanges(project.id);
   const newest = changes[0]?.createdAt === project.createdAt ? changes[0] : undefined;
-  const readOnly = busy || progress !== null || !sheet.writable;
+  const readOnly = busy || progress !== null || !sheet.writable || unreadable;
   const wanted = useDeferredValue(foldSearchText(find.trim()));
   const matching = useMemo(() => table.filter(({ row, coverage }) => {
     if (filter === 'incomplete' && coverage.missing.length === 0) return false;
@@ -108,7 +124,7 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
       setStatus(changed ? { message: done } : null);
       return true;
     } catch (error) {
-      setStatus({ error: true, message: error instanceof ProductEditRefusal ? COPY.refused[error.reason] : COPY.refused.failed });
+      setStatus({ error: true, message: error instanceof ProductEditRefusal ? COPY.refused[error.reason] : unreadablePhotosRefusal(storedProject(project)) ?? COPY.refused.failed });
       return false;
     } finally { held?.finish(); }
   };
@@ -145,7 +161,8 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
       if (!saved) return;
       requestAnimationFrame(() => {
         const field = document.querySelector<HTMLInputElement>(`[data-product-row="${CSS.escape(details.id)}"] input`);
-        field?.scrollIntoView({ block: 'center' }); field?.focus(); field?.select();
+        if (!field) return;
+        centerInPane(field); field.focus({ preventScroll: true }); field.select();
       });
     });
   };
@@ -153,7 +170,7 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
     const name = `${fileBase(project.name)}-products.csv`;
     const label = (row: ProductRow, wantedShot: string) => row.photos.filter(photo => photoShotId(photo, shots) === wantedShot).length.toString();
     saveTextFile(name, csvText([
-      ['Name', 'Code', 'Colour', 'Note', 'Photos', 'Photo file names', ...shots.map(shot => shot.label)],
+      ['Name', 'Code', 'Color', 'Note', 'Photos', 'Photo file names', ...shots.map(shot => shot.label)],
       ...rows.map(row => [row.name, row.code ?? '', row.variant ?? '', row.note ?? '', row.photos.length.toString(),
         row.photos.map(photo => documentFileName(photo) ?? photo.title).join(' | '), ...shots.map(shot => label(row, shot.id))]),
     ]), 'text/csv;charset=utf-8');
@@ -187,20 +204,20 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
         {counts.noPhotos > 0 ? chip('no-photos', COPY.noPhotos, counts.noPhotos) : null}
       </div>
     </> : null}
-    {!sheet.writable ? <p className="mt-3 text-[12px] text-secondary" role="status">{COPY.refused.newer}</p> : null}
+    {!sheet.writable ? <p className="mt-3 text-[12px] text-secondary" role="status">{COPY.refused.newer}</p> : unreadable ? <p className="mt-3 text-[12px] text-secondary" role="status">{COPY.refused.unreadable}</p> : null}
     {progress ? <p className="mt-3 text-[12px] text-secondary" role="status">{COPY.sorting(progress.done, progress.total)}</p> : null}
     {!readOnly && suggestions.size > 0 ? <p className={`${BAND_LINE_PACKED} mt-2`}><span>{COPY.suggested(suggestions.size)}</span>
       <button className={SECONDARY} onClick={takeSuggestions} type="button">{COPY.useSuggested}</button></p> : null}
-    <div aria-live="polite" className={`${BAND_LINE_PACKED} mt-1`}>
+    <div aria-live="polite" className={`${BAND_LINE_PACKED} my-2`}>
       {status ? <span role={status.error ? 'alert' : undefined}>{status.message}</span> : null}
       {newest?.field === 'products' && !status?.file ? <ProjectUndoButton busy={busy} className={SECONDARY} onFocusLost={() => document.querySelector<HTMLElement>('[data-products-back]')?.focus()}
         onUndo={() => { setStatus(null); void onUndo(newest); }}>{COPY.undo}</ProjectUndoButton> : null}
     </div>
     {rows.length === 0 && progress === null ? <div className="mt-2 rounded-panel border border-dashed border-control px-6 py-14 text-center">
       <p className="text-[15px] font-semibold text-primary">{COPY.empty}</p><p className="mx-auto mt-1 max-w-md text-[12px] text-secondary">{COPY.emptyBody}</p></div> : null}
-    <div className="mt-1 overflow-x-auto"><div style={{ minWidth: 664 + shots.length * 60 }}>
+    <div className="overflow-x-auto"><div style={{ minWidth: 664 + shots.length * 60 }}>
       {shown.length > 0 ? <div aria-hidden="true" className="grid items-end gap-x-2 border-b border-hairline px-2 pb-1.5 text-[11px] text-muted" style={rowColumns(shots.length)}>
-        <span /><span /><span className="px-2">{COPY.name}</span><span className="px-2">{COPY.code}</span><span className="px-2">{COPY.colour}</span>
+        <span /><span /><span className="px-2">{COPY.name}</span><span className="px-2">{COPY.code}</span><span className="px-2">{COPY.color}</span>
         {shots.map(shot => <span className="truncate text-center" key={shot.id} title={shot.label}>{shot.label}</span>)}<span className="text-center">{COPY.photos}</span><span>{COPY.status}</span></div> : null}
       <ul>
         {shown.map(({ row, coverage }, index) => <ProductTableRow actions={actions} coverage={coverage} expanded={open.has(rowKeys[index]!)} key={rowKeys[index]} readOnly={readOnly}
