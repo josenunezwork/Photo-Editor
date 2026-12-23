@@ -10,8 +10,8 @@ import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { CatalogueBand, CatalogueBeforeButton, CatalogueInlineNotice, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/CatalogueBand';
 import { ASK_SET_KEEP_SETTLE_MS, askSetKeepFocusOwed, oweAskSetKeepFocus, payAskSetKeepFocus } from './askSetKeepFocus';
-import { askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid,
-  type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
+import { askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, askSetTileWord, hostAskSetGrid, subscribeAskSetGrid,
+  askSetHiddenDrafts, publishShownGridPhotos, type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
 import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
@@ -58,6 +58,7 @@ import { hasProjectContinueHistory, projectContinueTarget, projectContinueSource
 import { useProjectEditingSession } from './useProjectEditingSession';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { hubKeepRunning, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openHubAskEntry, registerHubAskPhotoOpener } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { AskMark } from '@/ui/primitives/AskMark';
@@ -68,7 +69,7 @@ import {
 } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, Info, LifeBuoy, Pin, Star, SwatchBook, Upload, X } from 'lucide-react';
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, Info, LifeBuoy, Pin, ScanSearch, Star, SwatchBook, Upload, X } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { downloadBlob } from '@/lib/export/encode';
@@ -100,6 +101,7 @@ import { useProjectPhotoRename } from './ProjectPhotoRename';
 import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from './useProjectProductListWorkflow';
 import { PROJECT_GRID_COPY, projectLookStateWord } from './projectGridCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
+import { rememberProjectShownOrder } from './projectShownOrder';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import { isAnyLinkedSource, linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
 import { pickFolderSource } from '@/lib/platform/folderSource';
@@ -312,6 +314,7 @@ import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 import { type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute, type ProjectImportSettlement } from './projectImportResultModel';
 import { mergePreSkippedSummary, projectImportFeedback } from './projectImportResult';
@@ -366,6 +369,8 @@ const AgentProjectBriefEditor = retryableSurface(async () => (await import('@/ui
 const ProjectContextReturnMount = retryableSurface(async () => (await import('@/ui/projects/projectContextReturnMountLazyEntry')).loadProjectContextReturnMountV1(), 'Project Context', 'inline');
 
 const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates, 'dialog', { widthClass: 'w-[min(440px,calc(100vw-2rem))]', rows: 4 });
+
+const ConsistencyDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-check-lazy/ConsistencyDialog')).ConsistencyDialog }), PROJECT_DETAIL_COPY.checkConsistencyShort, 'dialog', { widthClass: 'w-[min(920px,calc(100vw-2rem))]', rows: 6 });
 
 const UnreadablePhotosNotice = retryableSurface(async () => ({ default: (await import('@/ui/projects/unreadable-photos/UnreadablePhotosNotice')).UnreadablePhotosNotice }), UNREADABLE_PHOTOS_COPY.tiles, 'inline');
 const ProjectOverviewStrip = retryableSurface(() => import('@/ui/projects/overview-lazy/ProjectOverviewStrip'), PROJECT_DETAIL_COPY.overview, 'inline');
@@ -448,7 +453,8 @@ export const PROJECT_BRIEF_CONSENT_COPY = PROJECT_DETAIL_COPY.projectBriefStorag
  * flow. Keep its entry point closed while bulk ingest can still add documents,
  * otherwise that snapshot could omit late-arriving files.
  */
-function recipeRefusalReason(documentCount: number, ingestBusy: boolean): string | null {
+function recipeRefusalReason(documentCount: number, ingestBusy: boolean, keepingDrafts: boolean): string | null {
+  if (keepingDrafts) return PROJECT_BUSY_REFUSAL;
   if (ingestBusy) return PROJECT_DETAIL_COPY.recipeIngestBusy;
   return documentCount === 0 ? PROJECT_DETAIL_COPY.recipeNeedsPhotos : null;
 }
@@ -627,20 +633,27 @@ function ProjectResultPinnedRow({ count, columns, pinned }: { count: number; col
  * A project Ask result's one bar, in the band's seat across the top of the grid: what was made, Keep All (the ticked
  * drafts) and Discard, both the set's own handlers. Busy buttons refuse with aria-disabled, as the band's do.
  */
-function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onNoticeDone }: {
+function AskSetGridBar({ set, results, shownIds, before, notice = null, noticeKey = 0, onNoticeDone }: {
   set: AskSetGridPublication;
   results: AskSetGridResults;
+  /** The photos a filter leaves on the grid: Keep still takes the drafts it hides, so the bar counts those. */
+  shownIds: readonly string[];
   before: CatalogueBefore | null;
   notice?: string | null;
   noticeKey?: number;
   onNoticeDone?: () => void;
 }) {
   const keeping = set.keepingAll;
+  const hiddenDrafts = useMemo(() => askSetHiddenDrafts(results, shownIds), [results, shownIds]);
   const line = set.preparing ? ASK_SET_GRID_COPY.preparing(set.preparedCount, set.tiles.length)
-    : keeping && set.keepProgress ? ASK_SET_GRID_COPY.keeping(set.keepProgress.done, set.keepProgress.total) : askSetBarLine(results, set.label);
+    : keeping && set.keepProgress ? ASK_SET_GRID_COPY.keeping(set.keepProgress.done, set.keepProgress.total) : askSetBarLine(results, set.label, hiddenDrafts);
   // Nothing ticked: Keep All ticks every draft and keeps them. Some ticked: it keeps those and reads "Keep N".
   const keep = askSetGridKeep(results);
   const keepRefused = keeping || set.preparing || keep.count === 0;
+  const drafting = results.drafts > 0 || set.preparing;
+  // Keep and Done share a seat: a late press on Done must not keep drafts that have just arrived. Done only closes.
+  const seatHeld = useHeldAfterSwap(drafting ? 'keep' : 'done');
+  const keepHeld = keepRefused || seatHeld !== false;
   const bar = useRef<HTMLElement | null>(null);
   // Drafts can arrive while the page is scrolled, which would leave their bar, with Keep and Discard, under the pinned
   // header (the page's scroll padding). It comes into view once; scrolling on after that is the person's.
@@ -659,17 +672,17 @@ function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onN
     <ProgressStatus className="min-w-0 flex-1 truncate" title={line} text={line}
       phase={set.preparing ? 'preparing' : keeping ? 'keeping' : null}
       done={set.preparing ? set.preparedCount : set.keepProgress?.done} total={set.preparing ? set.tiles.length : set.keepProgress?.total} />
-    <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} />
+    <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} wide />
     <span className="flex shrink-0 items-center gap-1">
       {before && results.drafts > 0 ? <CatalogueBeforeButton before={before} /> : null}
-      {set.preparing ? <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-stop="true" onClick={set.onStop}>{ASK_SET_GRID_COPY.stop}</button> : null}
-      {results.drafts > 0 || set.preparing ? <>
+      {set.preparing || keeping ? <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-stop="true" onClick={set.onStop}>{ASK_SET_GRID_COPY.stop}</button> : null}
+      {drafting ? <>
         <button type="button" className={ASK_GRID_GHOST} aria-disabled={keeping || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
           data-ask-set-grid-discard="true" onClick={() => { if (!keeping) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
-        <button type="button" className={ASK_GRID_PRIMARY} aria-disabled={keepRefused || undefined}
+        <button type="button" className={ASK_GRID_PRIMARY} aria-disabled={keepHeld || undefined} data-swap-held={seatHeld && !keepRefused ? 'true' : undefined}
           title={keep.meaning} data-ask-set-grid-keep-all={keep.count}
-          onClick={() => { if (keepRefused) return; for (const id of keep.tickFirst) set.onToggle(id, true); oweAskSetKeepFocus(set.projectId); set.onKeepAll(); }}>{keep.label}</button>
-      </> : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
+          onClick={() => { if (keepHeld) return; for (const id of keep.tickFirst) set.onToggle(id, true); oweAskSetKeepFocus(set.projectId); set.onKeepAll(); }}>{keep.label}</button>
+      </> : keeping ? null : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
     </span>
   </section>;
 }
@@ -723,12 +736,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const openLooksDialogRef = useRef<() => void>(() => undefined);
   const exportReturnRef = useRef<ReviewExportReturn | null>(null);
   const [reviewReturn, setReviewReturn] = useState<ReviewExportReturn | null>(null);
+  /** Ask is writing these photos behind the page: anything else that would write them says so and waits. */
+  const waitsForKeep = useCallback((): boolean => {
+    if (!hubKeepRunning()) return false;
+    actions?.showToast(PROJECT_BUSY_REFUSAL, 'info');
+    return true;
+  }, [actions]);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
+    if (value && waitsForKeep()) return;
     methodsFlowRevision.current++;
     rememberProjectMethodsFlow(project.id, value);
     if (value) setReviewReturn(null);
     setMethodsOpenState(value);
-  }, [project.id]);
+  }, [project.id, waitsForKeep]);
   const focusCatalogueBand = useCallback(() => {
     window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band]')?.focus({ preventScroll: true }));
   }, []);
@@ -832,6 +852,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Set by "Run on this project" after a recording is saved: the picker opens with this automation chosen.
   const [runAutomationPreselect, setRunAutomationPreselect] = useState<string | null>(null);
   const duplicatesOpen = duplicateReview?.id === project.id;
+  const [consistencyCheck, setConsistencyCheck] = useState<{ projectId: string; selectedIds: readonly string[] } | null>(null);
+  const consistencyOpen = consistencyCheck?.projectId === project.id;
   const [contextOpenFor, setContextOpenFor] = useState<string | null>(null);
   const [savedContextFor, setSavedContextFor] = useState<string | null>(null);
   const contextOpen = contextOpenFor === project.id;
@@ -851,21 +873,25 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [cloudDialogOpen, setCloudDialogOpen] = useState(false);
   // Single in-flight flag: snapshotting, reopening, and export read the compositor
   // / IndexedDB and must not overlap. Disables every document action while any runs.
-  const [working, setWorkingState] = useState(false);
-  const documentWorkRef = useRef(false);
+  const [pageWorking, setWorkingState] = useState(false);
+  // While Ask keeps this page's drafts, every action that writes or opens a photo waits, as for the page's own work.
+  const keepingDrafts = useAgentWorkspaceStore(state => state.hubKeepCount > 0);
+  const working = pageWorking || keepingDrafts;
+  const pageWorkRef = useRef(false);
+  const [documentWorkRef] = useState(() => ({ get current() { return pageWorkRef.current || hubKeepRunning(); } }));
   const selectionTriggerRef = useRef<HTMLButtonElement>(null);
   const addPhotosRef = useRef<HTMLButtonElement>(null);
   const quickWorkTimer = useRef<number | undefined>(undefined);
   const setWorking = useCallback((value: boolean) => {
     window.clearTimeout(quickWorkTimer.current);
-    documentWorkRef.current = value;
+    pageWorkRef.current = value;
     setWorkingState(value);
   }, []);
   // A rating or flag is saved in a few milliseconds. Showing the page busy for it re-rendered every tile and control
   // twice per key press; the reservation holds at once either way, so nothing else can start meanwhile.
   const beginQuickWork = useCallback(() => {
     window.clearTimeout(quickWorkTimer.current);
-    documentWorkRef.current = true;
+    pageWorkRef.current = true;
     quickWorkTimer.current = window.setTimeout(() => setWorkingState(true), QUICK_WORK_SHOWN_AFTER_MS);
   }, []);
   useEffect(() => () => window.clearTimeout(quickWorkTimer.current), []);
@@ -928,7 +954,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [actions, project, remembered]);
   const startForget = useCallback((fixId: string) => {
     const choice = remembered.active.find(entry => entry.fixId === fixId)?.override ?? null;
-    if (!actions || !choice || forgetBusy.current) return;
+    if (!actions || !choice || forgetBusy.current || waitsForKeep()) return;
     if (remembered.applying) { actions.showToast(REMEMBER_FORGET_WAIT, 'info'); return; }
     forgetBusy.current = true;
     void (async () => {
@@ -937,10 +963,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (opening.plan.drafts.length === 0 && opening.plan.kept.length === 0) await settleForget(opening, false);
       else setForgetting({ choice, opening, progress: null });
     })().catch(() => actions.showToast(REMEMBER_FORGET_FAILED, 'error')).finally(() => { forgetBusy.current = false; });
-  }, [actions, project, remembered, settleForget]);
+  }, [actions, project, remembered, settleForget, waitsForKeep]);
   const runForgetChoice = (putBack: boolean) => {
     const current = forgetting;
-    if (!current || current.progress) return;
+    if (!current || current.progress || waitsForKeep()) return;
     setForgetting({ ...current, progress: { done: 0, total: current.opening.plan.drafts.length + current.opening.plan.kept.length } });
     void settleForget(current.opening, putBack, (done, total) => setForgetting(open => open ? { ...open, progress: { done, total } } : open))
       .catch(() => actions?.showToast(REMEMBER_FORGET_FAILED, 'error'))
@@ -1081,6 +1107,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // A triage result lists picks in its own order; one id index keeps the projection linear for a 5,000-photo project.
   const visibleDocuments = useMemo(() => {
     if (!triageResult || triageResult.request.kind === 'eyes') return photoQuery.visibleDocuments;
+    // "Which ones" has no ranking to show: its finds keep the grid's order, so "the first one" stays the first one.
+    if (triageResult.request.kind === 'dark' || triageResult.request.kind === 'bright' || triageResult.request.kind === 'blur') {
+      const found = new Set(triageResult.photos.map(pick => pick.id));
+      return photoQuery.visibleDocuments.filter(ref => found.has(ref.id));
+    }
     const shownById = new Map<string, LibraryDocumentRef>();
     for (const photo of photoQuery.visibleDocuments) if (!shownById.has(photo.id)) shownById.set(photo.id, photo);
     return triageResult.photos.flatMap(pick => { const ref = shownById.get(pick.id); return ref ? [ref] : []; });
@@ -1177,9 +1208,17 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // A project Ask set paints its drafts on this grid while the page is on screen (askSetGridBridge); it takes the
   // grid's result seat ahead of a finished look run, which comes back once the set is kept or discarded.
   useEffect(() => triageResult ? undefined : hostAskSetGrid(project.id), [project.id, triageResult]);
+  // Ask numbers its photos as this grid shows them, and offers a filter's photos as a choice.
+  const shownPhotoIds = useMemo(() => visibleDocuments.map(ref => ref.id), [visibleDocuments]);
+  useEffect(() => { publishShownGridPhotos(project.id, shownPhotoIds); }, [project.id, shownPhotoIds]);
+  useEffect(() => () => publishShownGridPhotos(project.id, null), [project.id]);
   const askGridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
   const askSet = triageResult ? null : askSetGridFor(project.id, askGridBridge);
   const askResults = triageResult ? null : askSetGridResultsFor(project.id, askGridBridge);
+  // Kept photos go after the drafts. During a Keep All they stay where they are, so no tile moves once per photo.
+  const askOrderResults = useRef(askResults);
+  if (!askSet?.keepingAll || !askResults) askOrderResults.current = askResults;
+  const askOrderFrom = askOrderResults.current;
   // The project whose look proposal is folded: Ask drafts on the grid fold it, until Show or until the drafts are
   // gone (kept or discarded), when it opens again by itself. It used to stay folded for good after a Discard.
   const [lookFoldedFor, setLookFoldedFor] = useState<string | null>(null);
@@ -1188,8 +1227,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const lookFolded = lookFoldedFor === project.id;
   const resultGrid = useMemo(() => {
     if (triageResult) return null;
-    if (askSet && askResults) {
-      const askOrder = askSetGridOrder(visibleDocuments, ref => ref.id, askSet.tiles, askResults);
+    if (askSet && askOrderFrom) {
+      const askOrder = askSetGridOrder(visibleDocuments, ref => ref.id, askSet.tiles, askOrderFrom);
       if (resultGridShown(askOrder)) return askOrder;
     }
     const order = resultGridOrder({ photos: visibleDocuments, idOf: ref => ref.id, states: photoResolvedStates, runOrdinal: resultRunOrdinal });
@@ -1197,7 +1236,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     // Results a remembered choice made come first among the ready ones; the first row still takes its spot checks out.
     const ready = usualChoiceFirst(order.ready, ref => ref.id, remembered.touchedRefIds);
     return ready === order.ready ? order : { ...order, ready, order: [...order.pinned, ...ready, ...order.rest] };
-  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askResults, remembered.touchedRefIds]);
+  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askOrderFrom, remembered.touchedRefIds]);
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
   const nameNumbers = useMemo(() => sameNameNumbers(gridDocuments), [gridDocuments]);
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
@@ -1263,6 +1302,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     release: () => setWorking(false),
     busy: () => documentWorkRef.current,
     families: familyUndoPort,
+    // A Keep has its own Undo, never the page's: with nothing else to take back, say where it is.
+    undoElsewhere: () => askSet && askResults && askResults.kept > 0 ? ASK_SET_GRID_COPY.undoByNumber(askSet.tiles.length) : null,
   });
   const archive = useProjectArchiveWorkflow(project.id, project.createdAt, {
     reserveWork: selection.reserveWork,
@@ -1353,7 +1394,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     change => void selection.undoMarks(change), selection.focusPhotos, selection.selectIds);
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
-    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || productList.open;
+    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || consistencyOpen || productList.open;
   // Products takes the photo grid's place for this visit; which project it is open for is kept, so another project opens on its photos.
   const [productsOpenFor, setProductsOpenFor] = useState<string | null>(null);
   const productsOpen = productsOpenFor === project.id && project.documents.length > 0;
@@ -1441,6 +1482,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     idlePhotoPrep.current?.stop();
     idlePhotoPrep.current = null;
   }, [project.id, project.createdAt]);
+  // Keep replaces its photos' heads: the pass starts over after it, so the kept photos are measured again.
+  useLayoutEffect(() => {
+    if (!keepingDrafts) return;
+    idlePhotoPrep.current?.stop();
+    idlePhotoPrep.current = null;
+  }, [keepingDrafts]);
   useEffect(() => {
     if (!canStartPrep || idlePhotoPrep.current || typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return;
     let disposed = false;
@@ -1504,6 +1551,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     cullReturn.current.finish(exit?.kind === 'reveal' ? exit.photoId : null);
   }, [cullExitAction, culling, project.id]);
   const groupedOrderRef = useRef<readonly LibraryDocumentRef[] | null>(null);
+  // Save & Next Photo in the editor walks this order. By Product reports its own once its groups are drawn.
+  useEffect(() => { rememberProjectShownOrder(project, (grid.scope.groupByProduct ? groupedOrderRef.current : null) ?? gridDocuments); },
+    [project, gridDocuments, grid.scope.groupByProduct]);
   const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
     || flattenedAddPending !== null || versionsPopover !== null;
   const openSession = useProjectOpenSessionWorkflow({
@@ -1580,7 +1630,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       revealGridPhoto(inspectionRequest.refId, 'nearest', { afterCommit: true, minReset });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [inspectionRequest, project, isCurrentSelectionView, clearPhotoQuery, versionInspectionBlocked, revealGridPhoto]);
+  }, [inspectionRequest, project, isCurrentSelectionView, clearPhotoQuery, versionInspectionBlocked, revealGridPhoto, documentWorkRef]);
 
   const settlePendingVersionOpen = (refId: string) => {
     const pending = pendingVersionOpenRef.current;
@@ -1790,7 +1840,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [contextOpen, optionsOpen, project.id]);
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
-  const ownedDialogOpen = duplicatesOpen || productList.open || photoRename.open || grid.quickLook !== null || grid.info !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null;
+  const ownedDialogOpen = duplicatesOpen || consistencyOpen || productList.open || photoRename.open || grid.quickLook !== null || grid.info !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null;
   useEffect(() => {
     onDialogOpenChange(ownedDialogOpen);
   }, [ownedDialogOpen, onDialogOpenChange]);
@@ -1855,12 +1905,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
 
   const openDeleteDialog = () => {
+    if (waitsForKeep()) return;
     setDeleteBusy(false);
     setDeleteOpen(true);
   };
 
   const confirmDelete = async () => {
-    if (deleteBusy) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
+    if (deleteBusy || hubKeepRunning()) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
     if (unreadableRefusal) throw new ConfirmDialogRefusal(unreadableRefusal);
     setDeleteBusy(true);
     try {
@@ -2992,7 +3043,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
   // The band's Keep All Ready: Review's own bulk Keep for one finished run, with its progress and Stop in the band.
   const keepReadyFromBand = (jobId: string, total: number) => {
-    if (!actions) return;
+    if (!actions || waitsForKeep()) return;
     // For the run on the grid, exactly what the band counted: the drafts the grid shows ready (measured at full size
     // while the pass works), never more than the count the pressed button named, even if one passed since it was
     // drawn. Any other run keeps the ready drafts the record lets join, read at the press (the same rule), and at
@@ -3256,7 +3307,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, resultPinned.filter(ref => !setAside.ids.has(ref.id)).map(ref => ref.id));
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
-    && lookProposalAvailable !== false && !working;
+    && lookProposalAvailable !== false && !pageWorking;
   // A short count, unless the full line stands under the look or over the narrowed grid.
   const leftAloneCompact = leftAloneCount > 0 && !(lookProposalShown && !lookFolded) && !showingLeftAlone;
   // The left-alone line: what the selection would leave out of the look, or how many are left out, and the ways back.
@@ -3272,7 +3323,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     onShowAll: () => photoQuery.change({ lookState: 'any' }),
     onUseOnThese: () => { void lookScope.useOnTheseToo([...leftAloneIds]); },
   };
-  const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy);
+  const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy, keepingDrafts);
   // The band's Export is one click with the remembered settings; Change… opens the dialog the band opened before.
   const quickExportKind = stageModel.stage !== 'export-problem'
     && (stageModel.primary?.kind === 'export' || stageModel.primary?.kind === 'export-changed') ? stageModel.primary.kind : null;
@@ -3375,10 +3426,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // ends `lookProposalShown`.
   const bandFillsPrimary = catalogueBandFillsPrimary(stageModel) || (lookProposalShown && methodsOpen === null);
   // Looks… fills only while neither the band nor the suggested look has a step of its own to offer.
+  const looksRefusal = methodsRefusal ?? (keepingDrafts ? PROJECT_BUSY_REFUSAL : null);
   const headerLooksFilled = !bandFillsPrimary && catalogueHeaderLooksFills(stageModel);
   // The header Looks… and the band's Looks… (before any look) both run this, so they open the same dialog the same way.
   const openLooksDialog = () => {
-    if (methodsRefusal === null && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
+    if (looksRefusal === null && !hubKeepRunning() && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
       finishFirstRunHint();
       setMethodsTooltipOpen(false);
       if (reviewReturn) {
@@ -3433,6 +3485,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       detail: duplicatesRefusal ?? undefined, refused: duplicatesRefusal !== null,
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setDuplicateReview(project); },
     },
+    {
+      key: 'check-consistency', label: PROJECT_DETAIL_COPY.checkConsistency, dataAttribute: 'data-project-check-consistency',
+      detail: duplicatesRefusal ?? undefined, refused: duplicatesRefusal !== null,
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setConsistencyCheck({ projectId: project.id, selectedIds: [...selection.ids] }); },
+    },
   ], [
     {
       key: 'run-recipe', label: PROJECT_DETAIL_COPY.runRecipe, dataAttribute: 'data-project-automation-open',
@@ -3440,7 +3497,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       detail: recipeRefusal ?? PROJECT_DETAIL_COPY.runRecipeDetail,
       refused: recipeRefusal !== null,
       onSelect: () => {
-        if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
+        if (waitsForKeep() || ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
         rememberProjectPhotoSelection(project.id, [...selection.ids]);
         openProjectAutomation(project.id);
       },
@@ -3451,7 +3508,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       detail: recipeRefusal ?? PROJECT_RUN_AUTOMATION_MENU_COPY.detail,
       refused: recipeRefusal !== null,
       onSelect: () => {
-        if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
+        if (waitsForKeep() || ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
         rememberDialogOpener(archiveExportTriggerRef.current);
         setRunAutomationOpen(true);
       },
@@ -3602,6 +3659,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       },
       versionsOpen: ref => versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id,
       otherDetailsOpen: ref => photoDetailsRefId !== null && photoDetailsRefId !== ref.id,
+      retryDraft: ref => { const result = askResults?.byRef.get(ref.id); if (result) askSet?.onRetry?.(result.tileId); },
       setAside: ref => { if (!setAside.setAside(ref)) actions?.showToast(SET_ASIDE_COPY.notSaved, 'error'); },
     };
   });
@@ -3659,9 +3717,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         triageReason={firstRow.captions.get(ref.id) ?? triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
         edits={edits} lookState={lookState} detailsOpen={detailsOpen} measuring={!askResult && fullSize.pendingPhotoIds.has(ref.id)}
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
-        offerSetAside={!askResult && setAside.offered(ref.id)}
-        lookStateWord={askResult ? askResult.number !== null && lookState !== 'none' ? ASK_SET_GRID_COPY.numbered(projectLookStateWord(lookState), askResult.number) : undefined
-          : setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
+        offerSetAside={!askResult && setAside.offered(ref.id)} offerRetry={askResult?.note === 'failed'}
+        lookStateWord={askResult ? askSetTileWord(askResult, lookState === 'none' ? null : projectLookStateWord(lookState))
+          : lookState !== 'none' && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
         fixKind={askResult ? undefined : photoFixKinds.get(ref.id)}
         usualChoice={!askResult && remembered.touchedRefIds.has(ref.id)}
         details={detailsOpen ? (
@@ -3982,7 +4040,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           const plainRow = <ProjectResultPinnedRow count={resultPinned.length} columns={`repeat(auto-fill,minmax(${grid.size.width}px,1fr))`}
             pinned={() => resultPinned.map(ref => renderGridTile(ref, true))} />;
           // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
-          return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
+          return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned} waitReason={keepingDrafts ? PROJECT_BUSY_REFUSAL : null}
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
             onOpenFullReview={(photoId, opener) => openFullReview({ kind: 'review', jobId: resultRunId, section: 'checks' }, opener, photoId)}
             setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={bandKeepCount(stageModel.primary)}
@@ -4044,6 +4102,17 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {duplicatesOpen && duplicateReview ? <Suspense fallback={null}>
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
+      </Suspense> : null}
+      {consistencyOpen && consistencyCheck ? <Suspense fallback={null}>
+        <ConsistencyDialog project={project} selectedIds={consistencyCheck.selectedIds} askAvailable={__AGENT_RUNS__}
+          fixBlocked={askResults && askResults.drafts > 0 ? 'drafts' : working || ingestBusy ? 'busy' : null} onClose={() => setConsistencyCheck(null)}
+          onShow={ids => {
+            setConsistencyCheck(null);
+            setProductsOpenFor(null);
+            photoQuery.clear();
+            selectProjectReviewPhotos(project.id, ids);
+            if (ids[0]) revealGridPhoto(ids[0], 'nearest', { afterCommit: true, minReset: photoQueryResetRef.current + 1 });
+          }} />
       </Suspense> : null}
       {forgetting ? <Suspense fallback={null}><ForgetDialog choice={forgetting.choice} drafts={forgetting.opening.plan.drafts.length}
         kept={forgetting.opening.plan.kept.length} exportedNames={forgetting.opening.exportedNames} progress={forgetting.progress}
@@ -4219,15 +4288,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 </button>
               </Tooltip>
             ) : null}
-            {hasPhotos ? <Tooltip content={methodsRefusal ?? PROJECT_METHODS_LAUNCH_HINT} open={methodsOpen ? false : methodsTooltipOpen}
+            {hasPhotos ? <Tooltip content={looksRefusal ?? PROJECT_METHODS_LAUNCH_HINT} open={methodsOpen ? false : methodsTooltipOpen}
               onOpenChange={next => {
                 if (next && methodsHintAfterClose.current) { methodsHintAfterClose.current = false; return; }
                 setMethodsTooltipOpen(methodsOpen ? false : next);
               }} side="bottom">
               <button
                 aria-describedby={reviewReturn ? 'project-methods-review-open' : undefined}
-                aria-disabled={methodsRefusal !== null || undefined}
-                aria-label={refusedProjectControlName(PROJECT_LOOKS_LAUNCH, methodsRefusal)}
+                aria-disabled={looksRefusal !== null || undefined}
+                aria-label={refusedProjectControlName(PROJECT_LOOKS_LAUNCH, looksRefusal)}
                 className={headerLooksFilled ? HEADER_PRIMARY : HEADER_SECONDARY}
                 data-project-methods-open="true"
                 ref={methodsTriggerRef}
@@ -4305,16 +4374,29 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   onClick={() => { if (selection.enabled) selection.toggleMode(); selection.clear(); setProductsOpenFor(project.id); }}>{PROJECT_GRID_COPY.products}</button>
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-1">
+                {/* Beside Ask in a small window the row has no room for it; the ⋯ menu still does. */}
+                {visibleDocuments.length > 1 && !(titleRow.tools === 'compact' && titleRow.layout !== 'full') ? (
+                  <button aria-haspopup="dialog" aria-label={PROJECT_DETAIL_COPY.checkConsistencyShort} className={TOOLBAR_GHOST} data-consistency-open="true"
+                    onClick={event => {
+                      if (duplicatesRefusal !== null) return;
+                      rememberDialogOpener(event.currentTarget);
+                      setConsistencyCheck({ projectId: project.id, selectedIds: [...selection.ids] });
+                    }} title={titleRow.tools === 'compact' ? PROJECT_DETAIL_COPY.checkConsistencyShort : undefined} type="button">
+                    <ScanSearch aria-hidden="true" className="h-3.5 w-3.5" />
+                    {titleRow.tools === 'compact' ? null : PROJECT_DETAIL_COPY.checkConsistencyShort}
+                  </button>
+                ) : null}
                 {visibleDocuments.length > 0 ? (
-                  <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length, photosOnly)}
+                  <Tooltip content={keepingDrafts ? PROJECT_BUSY_REFUSAL : photoQueryCullTooltip(photoQuery.query, visibleDocuments.length, photosOnly)}
                     open={!culling && cullTooltipOpen} onOpenChange={next => setCullTooltipOpen(!culling && next)} side="bottom">
                     <button
                       aria-haspopup="dialog"
-                      aria-label={cullFilterOn ? cullLabel : PROJECT_DETAIL_COPY.cullName(photosOnly)}
+                      aria-disabled={keepingDrafts || undefined}
+                      aria-label={refusedProjectControlName(cullFilterOn ? cullLabel : PROJECT_DETAIL_COPY.cullName(photosOnly), keepingDrafts ? PROJECT_BUSY_REFUSAL : null)}
                       className={TOOLBAR_GHOST}
                       data-cull-open="true"
                       onClick={() => {
-                        if (visibleDocuments.length === 0) return;
+                        if (visibleDocuments.length === 0 || hubKeepRunning()) return;
                         setCullTooltipOpen(false);
                         const ordered = grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length
                           ? groupedOrderRef.current : visibleDocuments;
@@ -4346,7 +4428,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* What an import skipped, and why, is read here without opening anything, until it is dismissed. */}
       {importSummaryOnPage ? <div className="mt-2 overflow-hidden rounded-panel" data-project-import-summary="true">{importNotice}</div> : null}
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
-      {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
+      {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} shownIds={shownPhotoIds} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
         notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)} />
         : <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
           notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)}
@@ -4462,7 +4544,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {startKept && projectsHome ? <projectsHome.ProjectStartStrip key={project.id} canTry={project.documents.length > 0 && methodsRefusal === null} hasLook={Boolean(waitingInputs?.looks?.length)}
         onGone={forgetStart} onTry={(startLook, opener) => { rememberDialogOpener(opener); setMethodsOpen({ reviewJobId: null, startLook }); }} project={project} /> : null}
       {/* The look stays where it is while photos are selected, or the grid would move under the pointer at the first one. The selection bar then holds the one filled button. */}
-      {lookProposalShown ? <div hidden={lookFolded}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
+      {lookProposalShown ? <div {...(keepingDrafts ? { inert: '' } : {})} hidden={lookFolded}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
         modelReady={modelAsk.ready} quiet={selection.ids.size > 0}
         modelQuestion={modelAsking ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} quiet={selection.ids.size > 0} /></Suspense> : null}
         onAvailability={available => {
@@ -4678,7 +4760,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id), makeConsistent: true });
             }}
             onOpenPhoto={(ref, opener) => gridTileHost.current?.open(ref, opener)}
-            onOrderChange={ordered => { groupedOrderRef.current = ordered; }}
+            onOrderChange={ordered => { groupedOrderRef.current = ordered; if (ordered) rememberProjectShownOrder(project, ordered); }}
             onQuickLookPhoto={grid.openQuickLook}
             onInfoPhoto={grid.openInfo}
             onRatePhoto={rateGridPhoto}
@@ -4785,6 +4867,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
         onClearProductDetails={() => selection.run({ kind: 'clear-product' }, captureSelectedDocuments())}
         onMakeConsistent={openMethods}
+        onCheckConsistency={() => {
+          rememberDialogOpener(selectionTriggerRef.current);
+          setConsistencyCheck({ projectId: project.id, selectedIds: captureSelectedDocuments().map(ref => ref.id) });
+        }}
         onAskSet={__AGENT_RUNS__ ? () => {
           const ids = captureSelectedDocuments().map(ref => ref.id);
           const captured = new Set(ids);

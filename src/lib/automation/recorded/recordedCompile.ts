@@ -20,6 +20,7 @@ import {
   subjectProductsV1,
   type RoleProgramCompileContext,
 } from '@/lib/automation/generalImage/roleProgram';
+import { cpuDrawsAdjustment } from '@/lib/automation/generalImage/cpuAdjustmentOps';
 import {
   ROLE_PROGRAM_LIMITS,
   ROLE_PROGRAM_SCHEMA,
@@ -82,7 +83,7 @@ export interface RecordedCompiledPlanV1 extends RecordedCompiledV1 {
 /** Why a step is held on every photo, so the sheet can name the real cause. */
 export type RecordedUnrepeatableWhyV1 =
   | 'marked' | 'thin' | 'after-frame' | 'part-after-frame' | 'after-reframe' | 'part-after-reframe' | 'protect-box'
-  | 'too-many' | 'second-reframe' | 'invalid';
+  | 'too-many' | 'second-reframe' | 'editor-only' | 'invalid';
 export type RecordedUnrepeatableV1 = Readonly<{ stepId: string; reason: RecordedHoldReasonKeyV1; why: RecordedUnrepeatableWhyV1 }>;
 
 const BASE_POLICIES: RoleProgramPolicies = { personProtection: 'fail-closed', browserFallback: 'degrade' };
@@ -169,6 +170,11 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
     }
     switch (step.kind) {
       case 'role-layer': {
+        // Replays and runs draw on the CPU. Held here, so automations saved before this are refused too, unrewritten.
+        if (step.literal.kind === 'adjust' && !cpuDrawsAdjustment(step.literal.node)) {
+          hold(step.id, 'editor-only');
+          continue;
+        }
         const binding = step.binding;
         let where = step.literal.where;
         if (binding.kind === 'relative-box') {
@@ -524,8 +530,8 @@ function boxTooThinV1(binding: BoxBinding, frameOutput: Readonly<{ width: number
 /** Smallest legible text height after binding (decision 9). */
 export const RECORDED_MIN_TEXT_PX = 8;
 /** The editor's largest font size (`editorStore.addTextLayer`, the recipe's `fontSize` range). */
-const RECORDED_MAX_TEXT_PX = 400;
-const GLYPH_WIDTH = 0.6;
+export const RECORDED_MAX_TEXT_PX = 400;
+export const RECORDED_GLYPH_WIDTH = 0.6;
 
 /**
  * The canvas document steps run on: the photo after the role tier (the frame's output when it frames), then after
@@ -581,8 +587,8 @@ function framedPhotoV1(frame: FrameSpec, context: RecordedStepContextV1): Record
 function boundFontSizeV1(recorded: number, longest: number, binding: RecordedBindingV1, reference: RecordedPixelBoxV1): number {
   if (binding.kind !== 'anchor' || !(reference.width > 0)) return recorded;
   // The same product, in the same order, as `estimateTextBoxV1`, so the stored `size` is matched to the bit.
-  if (recordedAnchorSizeV1(longest * recorded * GLYPH_WIDTH, reference.width) === binding.size) return recorded;
-  return Math.round(((binding.size * reference.width) / (longest * GLYPH_WIDTH)) * 100) / 100;
+  if (recordedAnchorSizeV1(longest * recorded * RECORDED_GLYPH_WIDTH, reference.width) === binding.size) return recorded;
+  return Math.round(((binding.size * reference.width) / (longest * RECORDED_GLYPH_WIDTH)) * 100) / 100;
 }
 
 function bindDocumentStep(
@@ -608,10 +614,10 @@ function bindDocumentStep(
     // a product fraction in a corner), so it would misplace the label (rec-steerpin).
     const placed = binding.kind === 'anchor'
       ? placeAnchoredV1((fontSize < scaled || keepFont) && reference.width > 0
-        ? { ...binding, size: (longest * fontSize * GLYPH_WIDTH) / reference.width }
+        ? { ...binding, size: (longest * fontSize * RECORDED_GLYPH_WIDTH) / reference.width }
         : binding, reference)
       : (() => { const box = boxOn(binding, reference); return { x: box.x, y: box.y, width: box.width }; })();
-    const box = { x: placed.x, y: placed.y, width: longest * fontSize * GLYPH_WIDTH, height: fontSize * 1.25 * lines.length };
+    const box = { x: placed.x, y: placed.y, width: longest * fontSize * RECORDED_GLYPH_WIDTH, height: fontSize * 1.25 * lines.length };
     if (fontSize < RECORDED_MIN_TEXT_PX || !insideCanvas(box, size)) {
       return { reason: insideCanvas({ ...box, width: 1, height: 1 }, size) ? 'text-does-not-fit' : 'box-outside' };
     }

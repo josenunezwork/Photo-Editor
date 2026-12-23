@@ -1156,7 +1156,7 @@ describe('automation jobs view model', () => {
       'This run is running for 0 selected photos.',
     );
     expect(automationJobLiveStatus(running)).toBe(
-      'Running. 2 of 5 photos settled: 2 processed · 0 skipped. Working on photo 3.',
+      'Running. 2 of 5 photos finished: 2 processed · 0 skipped. Working on photo 3.',
     );
     running.batchSummary = {
       ...running.batchSummary,
@@ -1167,7 +1167,7 @@ describe('automation jobs view model', () => {
       activeOrdinal: 3,
     };
     expect(automationJobLiveStatus(running)).toBe(
-      'Running. 3 of 5 photos settled: 3 processed · 0 skipped. Working on photo 4.',
+      'Running. 3 of 5 photos finished: 3 processed · 0 skipped. Working on photo 4.',
     );
   });
 });

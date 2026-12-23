@@ -16,6 +16,9 @@
     { "step": "views", "name": "row" },
     { "step": "click", "anchor": "automation-job-more" },
     { "step": "pause", "ms": 400 },
-    { "step": "views", "name": "report" }
+    { "step": "views", "name": "report" },
+    { "step": "click", "role": "button", "name": "Acknowledge Alert" },
+    { "step": "pause", "ms": 800 },
+    { "step": "shot", "name": "acknowledged" }
   ]
 }

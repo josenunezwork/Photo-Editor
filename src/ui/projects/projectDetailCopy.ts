@@ -13,6 +13,8 @@ const backUpProject = 'Back Up Project';
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
   findDuplicates: 'Find Duplicates…',
+  checkConsistency: 'Check Consistency…',
+  checkConsistencyShort: 'Check Consistency',
   duplicatesNeedsPhotos: 'Add photos before looking for duplicates',
   noEarlierVersions: 'No earlier versions yet. Save an edit to this photo to keep a version.',
   opened: (time: string) => `Opened ${whenFragment(time)}`,
