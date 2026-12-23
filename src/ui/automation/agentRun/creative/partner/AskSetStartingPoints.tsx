@@ -24,7 +24,8 @@ import {
   type AskProjectRestStep,
 } from './askProjectRestState';
 import { ASK_PROJECT_REST_COPY as REST_COPY } from './askSetCopy';
-import { askSetGridHosted, askSetGridSnapshot, subscribeAskSetGrid } from './askSetGridResults';
+// From the bridge, not askSetGridResults: that file is in the photo-set bundle, and the image panel loads this one.
+import { askSetGridHosted, askSetGridSnapshot, subscribeAskSetGrid } from '@/ui/projects/askSetGridBridge';
 import { askHeldPhotoAnswer, askHeldPhotoReason, type AskHeldPhotoAnswer } from './askStartingPointsCopy';
 import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 

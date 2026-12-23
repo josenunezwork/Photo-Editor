@@ -5,7 +5,8 @@
  * - `uncapped-spend.jsonl`: every other paid path, counted and not capped. It is a separate file because the worker locks
  *   its ledger for its whole life, and because any record in that ledger uses up the daily cap. No cap reads this file.
  *
- * Reading takes no lock and writes nothing.
+ * Reading takes no lock and changes no record. It writes one thing: the ledger's marker, where a ledger has none, so that a
+ * ledger lost later is not read as a first run.
  */
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
