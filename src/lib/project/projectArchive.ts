@@ -404,6 +404,12 @@ export async function openProjectArchive(
   limits: Partial<ArchiveLimits> = {},
 ): Promise<OpenedProjectArchive> {
   const reader = await openZipReader(source, ARCHIVE_LABEL, projectArchiveLimits(limits));
+  for (const name of reader.entries.keys()) {
+    // A restore writes nothing to disk by name, but a name that climbs out was made for a reader that does.
+    if (/^[\\/]|^[a-z]:|(?:^|[\\/])\.\.(?:[\\/]|$)|\0/iu.test(name)) {
+      throw new Error('This .gimpshoproj file holds an entry whose name points outside it, so nothing was restored.');
+    }
+  }
   const manifestBytes = await reader.read(MANIFEST_PATH, MAX_MANIFEST_BYTES);
 
   if (!manifestBytes) {
