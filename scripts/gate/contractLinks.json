@@ -307,6 +307,13 @@
       "include": ["^\\.github/workflows/", "^\\.github/actions/"],
       "exclude": [],
       "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "scripts/worker-source-chunks.test.ts",
+      "reason": "Follows each photo worker's imports through src/ so none lands in a UI chunk, which the worker would evaluate whole.",
+      "include": ["^src/.*\\.[cm]?[jt]sx?$"],
+      "exclude": ["\\.test\\.[cm]?[jt]sx?$"],
+      "scopes": ["fast", "gate"]
     }
   ],
   "nonScanners": [
