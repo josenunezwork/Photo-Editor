@@ -6,6 +6,7 @@ import {
   measureOutsideFeatherMaxDelta,
   sliceRgbaRect,
 } from '@/lib/automation/generalImage/areaEdit';
+import { generalImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
@@ -134,6 +135,7 @@ describe('generalImageCanvasHost area edits', () => {
     expect(capture!.areaEdit).toBeDefined();
     expect(capture!.areaEdit!.cropRect.width).toBeLessThan(width);
     expect(capture!.selectionMask?.role).toBe('mask');
+    expect(generalImageInspectionCapture(capture!.asset)).toBe(capture);
     const { cropRect } = capture!.areaEdit!;
     const local = { x: 5, y: 7, width: 9, height: 11 };
     const docRect = { ...local, x: cropRect.x + local.x, y: cropRect.y + local.y };
