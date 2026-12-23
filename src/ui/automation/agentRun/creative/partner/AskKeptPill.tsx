@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent } from 'react';
 import { MOTION_MS, playMotion } from '@/ui/primitives/motion';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskDraftKeepGlyph } from './AskDraftBarGlyphs';
 import { playAskDraftBarSettle, playAskDraftStatusSwap, type AskDraftBarSettleBox } from './askDraftBarMotion';
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
@@ -65,6 +67,9 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
 
   const state = kind === 'discarded' ? 'discarded' : undone ? 'undone' : 'kept';
   const word = ASK_KEPT_PILL_COPY[state];
+  // The pill arrives where Keep and Discard were pressed, and its own answers swap in place: the second click of a
+  // double click must not reverse the choice just made.
+  const swapHeld = useHeldAfterSwap(state, true);
 
   const leave = useCallback(() => {
     window.clearTimeout(clock.current.timer);
@@ -150,10 +155,10 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
       {state === 'kept' ? <AskDraftKeepGlyph beat={turn + 1} /> : null}{word}
     </span>
     <span aria-hidden="true" className="text-secondary">·</span>
-    {state === 'kept' ? <button type="button" className={ACTION_CLASS} data-ask-kept-pill-action="undo" onClick={() => answer(true, onUndo)}>{ASK_KEPT_PILL_COPY.undo}</button>
-      : state === 'undone' ? <button type="button" className={ACTION_CLASS} data-ask-kept-pill-action="redo" onClick={() => answer(false, onRedo)}>{ASK_KEPT_PILL_COPY.keepAgain}</button>
+    {state === 'kept' ? <button type="button" className={ACTION_CLASS} data-ask-kept-pill-action="undo" {...busyRefusal(swapHeld, () => answer(true, onUndo))}>{ASK_KEPT_PILL_COPY.undo}</button>
+      : state === 'undone' ? <button type="button" className={ACTION_CLASS} data-ask-kept-pill-action="redo" {...busyRefusal(swapHeld, () => answer(false, onRedo))}>{ASK_KEPT_PILL_COPY.keepAgain}</button>
         : <button type="button" className={ACTION_CLASS} data-ask-kept-pill-action="bring-back"
-          onClick={() => { window.clearTimeout(clock.current.timer); onBringBack?.(); setGone(true); leaveRef.current?.(); }}>{ASK_KEPT_PILL_COPY.bringBack}</button>}
+          {...busyRefusal(swapHeld, () => { window.clearTimeout(clock.current.timer); onBringBack?.(); setGone(true); leaveRef.current?.(); })}>{ASK_KEPT_PILL_COPY.bringBack}</button>}
   </div>;
 
   if (placement === 'inline') return pill;

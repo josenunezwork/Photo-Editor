@@ -9,6 +9,7 @@ import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLo
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodePngBytes, resizeRgbaBilinear } from '../engine-eval/imageIo';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { ROLE_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
 import { readRegularMethodFile } from './methodFileIO';
 import { assertMethodDestination, writeVerified } from './methodRun';
 import { openRoleMethodPeopleCheck } from './projectRoleMethodFilesPeople';
@@ -157,7 +158,7 @@ export async function runProjectRoleMethodFiles(options: {
     assertMethodDestination(root, join(sheetParent, basename(options.proofSheet)));
   }
   if (options.dryRun) return { count: photos.length, planned: photos.length, written: 0, needsCheck: 0, providerCalls: 0, spendMicros: 0 };
-  const runBinding = { schema: 'project-role-run-v1', methodDigest: options.method.contentDigest, input: root, photos };
+  const runBinding = { schema: 'project-role-run-v1', methodDigest: options.method.contentDigest, code: ROLE_RUN_CODE_DIGEST, input: root, photos };
   const reader = roleMethodFileReader(root);
   // The set-median summary is computed once over every photo (as the app does) and kept in run.json, so --resume
   // reuses it. run.json then holds `toneSet` (the summary) or `toneSetFailed: true`. A run.json with neither is one
@@ -174,6 +175,10 @@ export async function runProjectRoleMethodFiles(options: {
       try { parsed = JSON.parse(new TextDecoder().decode(saved)); } catch { throw invalidRun(); }
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw invalidRun();
       const { toneSet, toneSetFailed: failed, ...binding } = parsed as Record<string, unknown>;
+      // A run.json without a code identity was saved before it was recorded, so what made its photos is unknown.
+      if (binding.schema === runBinding.schema && binding.code !== runBinding.code) {
+        throw new Error('Cannot continue this run: the code that renders role methods changed since it started, and its photos would not match. Run it again with a new --out directory and omit --resume.');
+      }
       if (hash(json(binding)) !== hash(json(runBinding))) throw invalidRun();
       if (toneSet !== undefined || failed !== undefined) {
         if (!needsToneSet || (toneSet !== undefined && failed !== undefined)) throw new Error('Saved tone summary does not belong to this run.');

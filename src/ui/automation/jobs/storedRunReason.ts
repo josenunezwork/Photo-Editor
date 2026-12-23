@@ -85,6 +85,7 @@ export const AS_STORED: readonly string[] = [
   // Both spellings: runs stored before the respelling keep theirs.
   'Needs a check: no confident subject cutout was found. No catalog exports were made for this photo.',
   'Needs a check: no confident subject cutout was found. No catalogue exports were made for this photo.',
+  'Needs a check: a product was found, but its edge isn’t clear enough to cut out. No catalog exports were made for this photo.',
   'Needs a check: more than one product was found. Select the intended product before making catalog exports.',
   'Needs a check: more than one product was found. Select the intended product before making catalogue exports.',
   'Needs a check: this photo includes a person. Review the intended product before making catalog exports.',
@@ -255,6 +256,8 @@ export const IN_PLAIN_WORDS: readonly PlainReason[] = [
     'Open or create a document before running an automation recipe.',
     'Open or create a document before replaying a minted agent-run step.'],
     says: 'The editor was not ready.', photo: 'unchanged', run: 'some-may-be-done', next: 'run-again' },
+  { stored: ['The canvas size couldn’t be changed, so the recipe stopped.'],
+    says: 'The photo’s canvas size could not be changed.', photo: 'unchanged', run: 'some-may-be-done', next: 'run-again' },
   { stored: ['Adaptive Batch Treatment is unavailable in this local editor.', 'Saving recipe results to the project is unavailable.',
     'This automation runtime cannot apply the captured look preset definition.', 'Unsupported photo action: *'],
     says: 'This version of the editor can’t do one of the steps.', photo: 'unchanged', run: 'some-may-be-done', next: null },

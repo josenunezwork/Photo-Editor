@@ -201,6 +201,7 @@ export interface AutomationDocumentLease {
   sourceTabId: string;
   tabId: string;
   assertActive: () => void;
+  readonly mutationAuthority?: AutomationDocumentMutationAuthority;
 }
 
 export interface AutomationDocumentMutationAuthority {

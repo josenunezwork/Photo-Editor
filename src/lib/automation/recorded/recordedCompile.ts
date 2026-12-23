@@ -530,8 +530,8 @@ function boxTooThinV1(binding: BoxBinding, frameOutput: Readonly<{ width: number
 /** Smallest legible text height after binding (decision 9). */
 export const RECORDED_MIN_TEXT_PX = 8;
 /** The editor's largest font size (`editorStore.addTextLayer`, the recipe's `fontSize` range). */
-const RECORDED_MAX_TEXT_PX = 400;
-const GLYPH_WIDTH = 0.6;
+export const RECORDED_MAX_TEXT_PX = 400;
+export const RECORDED_GLYPH_WIDTH = 0.6;
 
 /**
  * The canvas document steps run on: the photo after the role tier (the frame's output when it frames), then after
@@ -587,8 +587,8 @@ function framedPhotoV1(frame: FrameSpec, context: RecordedStepContextV1): Record
 function boundFontSizeV1(recorded: number, longest: number, binding: RecordedBindingV1, reference: RecordedPixelBoxV1): number {
   if (binding.kind !== 'anchor' || !(reference.width > 0)) return recorded;
   // The same product, in the same order, as `estimateTextBoxV1`, so the stored `size` is matched to the bit.
-  if (recordedAnchorSizeV1(longest * recorded * GLYPH_WIDTH, reference.width) === binding.size) return recorded;
-  return Math.round(((binding.size * reference.width) / (longest * GLYPH_WIDTH)) * 100) / 100;
+  if (recordedAnchorSizeV1(longest * recorded * RECORDED_GLYPH_WIDTH, reference.width) === binding.size) return recorded;
+  return Math.round(((binding.size * reference.width) / (longest * RECORDED_GLYPH_WIDTH)) * 100) / 100;
 }
 
 function bindDocumentStep(
@@ -614,10 +614,10 @@ function bindDocumentStep(
     // a product fraction in a corner), so it would misplace the label (rec-steerpin).
     const placed = binding.kind === 'anchor'
       ? placeAnchoredV1((fontSize < scaled || keepFont) && reference.width > 0
-        ? { ...binding, size: (longest * fontSize * GLYPH_WIDTH) / reference.width }
+        ? { ...binding, size: (longest * fontSize * RECORDED_GLYPH_WIDTH) / reference.width }
         : binding, reference)
       : (() => { const box = boxOn(binding, reference); return { x: box.x, y: box.y, width: box.width }; })();
-    const box = { x: placed.x, y: placed.y, width: longest * fontSize * GLYPH_WIDTH, height: fontSize * 1.25 * lines.length };
+    const box = { x: placed.x, y: placed.y, width: longest * fontSize * RECORDED_GLYPH_WIDTH, height: fontSize * 1.25 * lines.length };
     if (fontSize < RECORDED_MIN_TEXT_PX || !insideCanvas(box, size)) {
       return { reason: insideCanvas({ ...box, width: 1, height: 1 }, size) ? 'text-does-not-fit' : 'box-outside' };
     }

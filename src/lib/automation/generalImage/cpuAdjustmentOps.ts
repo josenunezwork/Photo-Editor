@@ -80,10 +80,13 @@ export function isCpuAdjustmentOp(type: string): type is CpuAdjustmentOpType {
   return Object.hasOwn(CPU_ADJUSTMENT_OPS, type) && CPU_ADJUSTMENT_OPS[type as AdjustmentOpType];
 }
 
-/** Curves and Levels can edit transparency in the editor; the CPU kernels write colour only. */
+/** Curves and Levels can edit transparency in the editor; the CPU's tone kernels write colour only. */
 function editsAlpha({ type, params }: Pick<AdjustmentNodeValue, 'type' | 'params'>): boolean {
   if (type === 'curves') {
-    return ((params.curves as Partial<CurveMap> | undefined)?.alpha ?? []).some(point => Math.abs(point.x - point.y) > 1e-6);
+    const points = (params.curves as Partial<CurveMap> | undefined)?.alpha ?? [];
+    // A curve holds its first and last heights outwards, so one that stops short of 0 or 1 is not neutral either.
+    return points.length > 0 && (points.some(point => Math.abs(point.x - point.y) > 1e-6)
+      || Math.min(...points.map(point => point.x)) > 1e-6 || Math.max(...points.map(point => point.x)) < 1 - 1e-6);
   }
   if (type !== 'levels') return false;
   const alpha = (params.levels as Partial<LevelsMap> | undefined)?.alpha;
@@ -93,10 +96,11 @@ function editsAlpha({ type, params }: Pick<AdjustmentNodeValue, 'type' | 'params
 
 /**
  * Whether the CPU path draws this node. `isCpuAdjustmentOp` alone is not enough: an alpha curve on an opaque photo would
- * come back unchanged. Settings it reads differently from the editor are listed in the ADR, not refused.
+ * come back unchanged. Every other setting is drawn as the editor draws it (`layerProgramAdjustments.parity.test.ts`).
  */
 export function cpuDrawsAdjustment<T extends Pick<AdjustmentNodeValue, 'type' | 'params'>>(node: T): node is T & { type: CpuAdjustmentOpType } {
-  return isCpuAdjustmentOp(node.type) && !editsAlpha(node);
+  // Ask's subject-safe fill and blur follow the layer's own mask, which no caller here has.
+  return isCpuAdjustmentOp(node.type) && !editsAlpha(node) && node.params.subjectSafeMask !== true;
 }
 
 /** The CPU path has no kernel for this operation. Callers hold the photo; they never carry on without the step. */

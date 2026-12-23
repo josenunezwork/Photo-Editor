@@ -162,9 +162,9 @@ export const EVALUATION_SAFE_IMPORT_CYCLES: readonly (readonly string[])[] = [
   ['selectionMask8', 'worker-codec-core'],
 ];
 
-/** True when the cycle's chunk names are exactly one allow-listed set. */
+/** True when the cycle's chunks are exactly one allow-listed set. Two chunks of one name count twice, so they never pass as one. */
 export function isEvaluationSafeCycle(cycle: readonly string[], allowList: readonly (readonly string[])[] = EVALUATION_SAFE_IMPORT_CYCLES): boolean {
-  const names = [...new Set(cycle.map(chunkName))].sort();
+  const names = [...new Set(cycle)].map(chunkName).sort();
   return allowList.some(entry => entry.length === names.length && [...entry].sort().every((name, index) => name === names[index]));
 }
 
@@ -1258,6 +1258,51 @@ export function staticEditorCoreImportCycle(dist: string): string[] | undefined 
   return editorCoreImportCycle(manifest);
 }
 
+/** Every static cycle in the manifest must be allow-listed and still prove that nothing reads across it while loading. */
+async function wholeManifestVerdict(dist: string, log: (line: string) => void, allowList: readonly (readonly string[])[]): Promise<number> {
+  const { chunks, cycles, components } = staticWholeManifestImportCycles(dist);
+  // The shortest path can be an allow-listed pair while the component holds more chunks (2026-12-12 History TDZ).
+  const blocking = cycles.map((cycle, i) => ({ cycle, component: components[i]! })).filter(entry => !isEvaluationSafeCycle(entry.component, allowList));
+  if (blocking.length > 0) {
+    log(`Static import cycles across the manifest (${String(blocking.length)}):\n${blocking.map(({ cycle, component }) => {
+      const extra = component.filter(file => !cycle.includes(file));
+      return `${cycle.join(' → ')}${extra.length > 0 ? `\n  same component: ${extra.join(', ')}` : ''}`;
+    }).join('\n')}`);
+    return 1;
+  }
+  // Each allowed cycle must still prove itself: no load-time read across it (w-chunkevalproof).
+  const started = performance.now();
+  const manifest = cycles.length > 0 ? JSON.parse(readFileSync(resolve(dist, '.vite/manifest.json'), 'utf8')) as Manifest : {};
+  // Prove every chunk of the component, not only the shortest cycle: a read can sit on any edge (fix-chunkcycle2).
+  const proofs = await Promise.all(cycles.map(async (cycle, i) => ({ ...await proveCycleLoadTimeSafe(dist, manifest, components[i]!), cycle })));
+  // The allow-list matches whole components, while the printed path is the shortest cycle: name the component when it is
+  // larger, and say when a listed set is present only inside a larger allowed component (u-chunkcalls2: the desktop build
+  // printed "agent-ask-draft → agent-run" as allowed and that pair as "not in this build" in the same run).
+  const componentNames = components.map(component => [...new Set(component.map(chunkName))].sort());
+  const present = componentNames.map(names => names.join(' + '));
+  const absent = allowList.map(entry => [...new Set(entry)].sort()).filter(entry => !present.includes(entry.join(' + ')));
+  const lines = proofs.map((proof, i) => {
+    const cycleNames = new Set(proof.cycle.map(chunkName));
+    const component = componentNames[i]!.length > cycleNames.size ? `; component ${present[i]!}` : '';
+    return proof.failures.length === 0
+      ? `allowed (0 load-time reads): ${proof.cycle.join(' → ')} (${String(proof.crossImports)} cross-chunk imports scanned${proof.barrelImports ? `, ${String(proof.barrelImports)} through barrels` : ''}${component})`
+      : `NOT evaluation-safe (${String(proof.failures.length)} load-time reads): ${proof.cycle.join(' → ')}${component ? ` (${component.slice(2)})` : ''}\n${proof.failures.map(failure => `  ${failure}`).join('\n')}`;
+  });
+  lines.push(...absent.map((entry) => {
+    const inside = componentNames.findIndex(names => entry.every(name => names.includes(name)));
+    return inside === -1 ? `allow-listed cycle not in this build: ${entry.join(' + ')}`
+      : `allow-listed cycle not its own component in this build: ${entry.join(' + ')} (inside the allowed component ${present[inside]!})`;
+  }));
+  if (cycles.length > 0) lines.push(`Load-time proof: ${String(cycles.length)} allowed cycles in ${(performance.now() - started).toFixed(0)} ms`);
+  if (proofs.some(proof => proof.failures.length > 0)) {
+    log(`Allow-listed import cycles read across the cycle while loading:\n${lines.join('\n')}`);
+    return 1;
+  }
+  const allowed = cycles.length > 0 ? ` (${String(cycles.length)} allow-listed evaluation-safe)` : '';
+  log(`Chunk evaluation (whole manifest): no static import cycle across ${String(chunks)} chunks${allowed} in ${dist}${lines.length > 0 ? `\n${lines.join('\n')}` : ''}`);
+  return 0;
+}
+
 export async function runChunkEvaluationCli(
   argv: readonly string[],
   env: NodeJS.ProcessEnv,
@@ -1266,52 +1311,14 @@ export async function runChunkEvaluationCli(
 ): Promise<number> {
   const args = parseChunkEvaluationArgs(argv, env);
   if (!args.staticOnly) {
+    // Every build that is evaluated is also checked for cycles, before a browser starts: a cycle can load cleanly today
+    // and fail once either side reads the other, and no caller has to remember a second command.
+    const cycles = await wholeManifestVerdict(args.dist, deps.log, allowList);
+    if (cycles !== 0) return cycles;
     await deps.full(args.dist);
     return 0;
   }
-  if (args.wholeManifest) {
-    const { chunks, cycles, components } = staticWholeManifestImportCycles(args.dist);
-    // The shortest path can be an allow-listed pair while the component holds more chunks (2026-12-12 History TDZ).
-    const blocking = cycles.map((cycle, i) => ({ cycle, component: components[i]! })).filter(entry => !isEvaluationSafeCycle(entry.component, allowList));
-    if (blocking.length > 0) {
-      deps.log(`Static import cycles across the manifest (${String(blocking.length)}):\n${blocking.map(({ cycle, component }) => {
-        const extra = component.filter(file => !cycle.includes(file));
-        return `${cycle.join(' → ')}${extra.length > 0 ? `\n  same component: ${extra.join(', ')}` : ''}`;
-      }).join('\n')}`);
-      return 1;
-    }
-    // Each allowed cycle must still prove itself: no load-time read across it (w-chunkevalproof).
-    const started = performance.now();
-    const manifest = cycles.length > 0 ? JSON.parse(readFileSync(resolve(args.dist, '.vite/manifest.json'), 'utf8')) as Manifest : {};
-    // Prove every chunk of the component, not only the shortest cycle: a read can sit on any edge (fix-chunkcycle2).
-    const proofs = await Promise.all(cycles.map(async (cycle, i) => ({ ...await proveCycleLoadTimeSafe(args.dist, manifest, components[i]!), cycle })));
-    // The allow-list matches whole components, while the printed path is the shortest cycle: name the component when it is
-    // larger, and say when a listed set is present only inside a larger allowed component (u-chunkcalls2: the desktop build
-    // printed "agent-ask-draft → agent-run" as allowed and that pair as "not in this build" in the same run).
-    const componentNames = components.map(component => [...new Set(component.map(chunkName))].sort());
-    const present = componentNames.map(names => names.join(' + '));
-    const absent = allowList.map(entry => [...new Set(entry)].sort()).filter(entry => !present.includes(entry.join(' + ')));
-    const lines = proofs.map((proof, i) => {
-      const cycleNames = new Set(proof.cycle.map(chunkName));
-      const component = componentNames[i]!.length > cycleNames.size ? `; component ${present[i]!}` : '';
-      return proof.failures.length === 0
-        ? `allowed (0 load-time reads): ${proof.cycle.join(' → ')} (${String(proof.crossImports)} cross-chunk imports scanned${proof.barrelImports ? `, ${String(proof.barrelImports)} through barrels` : ''}${component})`
-        : `NOT evaluation-safe (${String(proof.failures.length)} load-time reads): ${proof.cycle.join(' → ')}${component ? ` (${component.slice(2)})` : ''}\n${proof.failures.map(failure => `  ${failure}`).join('\n')}`;
-    });
-    lines.push(...absent.map((entry) => {
-      const inside = componentNames.findIndex(names => entry.every(name => names.includes(name)));
-      return inside === -1 ? `allow-listed cycle not in this build: ${entry.join(' + ')}`
-        : `allow-listed cycle not its own component in this build: ${entry.join(' + ')} (inside the allowed component ${present[inside]!})`;
-    }));
-    if (cycles.length > 0) lines.push(`Load-time proof: ${String(cycles.length)} allowed cycles in ${(performance.now() - started).toFixed(0)} ms`);
-    if (proofs.some(proof => proof.failures.length > 0)) {
-      deps.log(`Allow-listed import cycles read across the cycle while loading:\n${lines.join('\n')}`);
-      return 1;
-    }
-    const allowed = cycles.length > 0 ? ` (${String(cycles.length)} allow-listed evaluation-safe)` : '';
-    deps.log(`Chunk evaluation (whole manifest): no static import cycle across ${String(chunks)} chunks${allowed} in ${args.dist}${lines.length > 0 ? `\n${lines.join('\n')}` : ''}`);
-    return 0;
-  }
+  if (args.wholeManifest) return wholeManifestVerdict(args.dist, deps.log, allowList);
   const cycle = staticEditorCoreImportCycle(args.dist);
   if (cycle) {
     deps.log(`Static editor-core import cycle\n${cycle.join(' → ')}`);

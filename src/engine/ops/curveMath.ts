@@ -3,7 +3,7 @@ import type { AdjustmentNode, AdjustmentParamValue, CurveControlPoint, CurveMap,
 
 import { defaultCurveMap, defaultGradientRamp, defaultLevelsMap, isCurveMap, isGradientRamp, isLevelsMap } from './registry';
 
-export function colorParam(node: AdjustmentNode, name: string, fallback: string): [number, number, number] {
+export function colorParam(node: Pick<AdjustmentNode, 'params'>, name: string, fallback: string): [number, number, number] {
   const raw = node.params[name];
   const hex = typeof raw === 'string' ? raw : fallback;
   const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim());

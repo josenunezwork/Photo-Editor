@@ -18,7 +18,7 @@ export function autoCorrectionKind(text: string): AutoCorrectionKind | null {
   if (AUTO_CORRECTION_ALL_RE.test(words)) return 'all';
   if (/^(?:fix|correct|balance|even out) (?:the )?(?:lighting|exposure)$/u.test(words)) return 'light';
   if (
-    /^(?:(?:remove|fix|correct|clear|neutrali[sz]e|get rid of) (?:the |a |any )?(?:(?:colou?r|fluorescent|tungsten) )?cast|(?:fix|correct|balance|even out|neutrali[sz]e) (?:the )?(?:colou?rs?|white balance|colou?r balance)|(?:auto[- ]?)?white balance|(?:make (?:the )?)?colou?rs? (?:look )?true[- ]to[- ]life|true[- ]to[- ]life colou?rs?)$/u.test(words)
+    /^(?:(?:remove|fix|correct|clear|neutrali[sz]e|get rid of) (?:the |a |any )?(?:(?:colou?r|fluorescent|tungsten) )?cast|(?:fix|correct|balance|even out|neutrali[sz]e) (?:the )?(?:colou?rs?|white balance|colou?r balance)|(?:auto[- ]?)?white balance|(?:make (?:the |its |their )?)?colou?rs? (?:look )?(?:more )?(?:true[- ]to[- ]life|accurate|realistic)|true[- ]to[- ]life colou?rs?)$/u.test(words)
   ) return 'colour';
   return null;
 }

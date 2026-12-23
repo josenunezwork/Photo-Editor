@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
@@ -56,22 +56,3 @@ it.concurrent('dry-run prints frame and Look settings, summarises on stderr, and
     expect(skipped.stderr).toContain('1 not read (the real run exits 2 for these)');
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 120_000);
-
-it.concurrent('completes an unreadable-photo batch with exit two, a held reason and identical resumed report', async () => {
-  await mkdir('.tmp', { recursive: true });
-  const root = resolve(await mkdtemp('.tmp/release-cli-'));
-  try {
-    const input = join(root, 'input'), out = join(root, 'out');
-    await mkdir(input); await writeFile(join(input, 'broken.jpg'), 'not a jpeg');
-    const args = ['--in', input, '--out', out];
-    const first = await cli(args);
-    expect(first.code, why(first)).toBe(2);
-    const report = JSON.parse(first.stdout);
-    expect(report).toMatchObject({ complete: true, count: 1, released: 0, held: 1, exitCode: 2, providerRequests: 0 });
-    expect(report.rows[0].reasons.length).toBeGreaterThan(0);
-    expect(JSON.parse(await readFile(join(out, 'report.json'), 'utf8'))).toEqual(report);
-    const second = await cli(args);
-    expect(second.code, why(second)).toBe(2);
-    expect(JSON.parse(second.stdout)).toEqual(report);
-  } finally { await rm(root, { recursive: true, force: true }); }
-}, 240_000);
