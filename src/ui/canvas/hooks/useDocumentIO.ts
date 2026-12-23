@@ -4787,7 +4787,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     return failureFeedback.reported === true
       ? { opened: false, reason, failureReported: true }
       : { opened: false, reason };
-  }, [assertSnapshotResourcePixels, compositorRef, remapImportedProjectIds, runAsNewDocumentTab, setLoadedDocument, snapshotRgbaToMask]);
+  }, [assertSnapshotResourcePixels, compositorRef, remapImportedProjectIds, runAsNewDocumentTab, setLoadedDocument, showToast, snapshotRgbaToMask]);
 
   const openLibrarySnapshotInTab = useCallback(
     (tileDocumentId: string, title: string, options?: { preserveHubOnOpen?: boolean; executionGateAlreadyOwned?: boolean }): Promise<OpenLibrarySnapshotResult> =>

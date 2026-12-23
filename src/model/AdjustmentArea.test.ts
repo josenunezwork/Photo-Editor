@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createNewAdjustmentNode } from '@/engine/ops/registry';
 import {
-  addAdjustments, adjustmentAreaSelection, adoptLegacySelectionAreas, captureSelectionArea, documentAdjustmentAreaRecords, missingAreaMessage,
+  addAdjustments, adjustmentAreaSelection, adoptLegacySelectionAreas, documentAdjustmentAreaRecords, missingAreaMessage,
   moveAdjustmentArea, resolveAdjustmentArea, restoreStoredAdjustmentAreas, stampAdjustmentArea, storedAdjustmentAreas, ADJUSTMENT_AREA_LIMIT_MESSAGE,
 } from './AdjustmentArea';
 import type { Document } from './Document';

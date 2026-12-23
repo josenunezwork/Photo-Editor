@@ -1,4 +1,3 @@
-import { adjustmentAreaBytesTotal, storedAdjustmentAreas, type StoredAdjustmentAreas } from '@/model/AdjustmentArea';
 import { assertEmbeddedSourceBindings, cloneEmbeddedSources, embeddedSourceBytes } from '@/model/EmbeddedSource';
 /**
  * Dirty-tab crash recovery. Version 2 stores structured document metadata and
@@ -127,11 +126,11 @@ type RecoveryDefaultedField =
 export type RecoveryDocumentMetadata =
   Omit<Document, 'selection' | RecoveryDefaultedField>
   & Partial<Pick<Document, RecoveryDefaultedField>>
-  & StoredAdjustmentAreas
-  & { selection?: RecoverySelectionMetadata | null };
+  & { adjustmentAreas?: readonly SavedSelection[]; selection?: RecoverySelectionMetadata | null };
 
 /** A stored recovery document with every `Document` field present, ready to restore. */
-export type MigratedRecoveryDocumentMetadata = Omit<Document, 'selection'> & StoredAdjustmentAreas & {
+export type MigratedRecoveryDocumentMetadata = Omit<Document, 'selection'> & {
+  adjustmentAreas?: readonly SavedSelection[];
   selection: RecoverySelectionMetadata | null;
 };
 
@@ -312,6 +311,8 @@ export interface SaveTiledRecoverySessionOptions {
   readMaskPixelRevision?: (layer: Layer) => string | null;
   /** What to write when it differs from `document`, which stays the identity the checkpoint answers for. */
   storedDocument?: Document;
+  /** The coverage records its adjustments refer to by id; absent when none has an area. */
+  adjustmentAreas?: readonly SavedSelection[];
   /** Layers of `document` whose stored mask could not be read: their mask stays in the checkpoint by reference. */
   unreadMaskLayers?: readonly Layer[];
   /** Changes whenever a layer's mask is moved to other pixels (flip, turn, crop, resize), not when it is painted. */
@@ -845,6 +846,7 @@ export async function confirmUnchangedRecoveryCheckpoint(identity: CheckpointIde
 async function runTiledRecoverySave({
   document,
   storedDocument = document,
+  adjustmentAreas,
   unreadMaskLayers = [],
   readMaskGeometry,
   savedSelections = EMPTY_SAVED_SELECTIONS,
@@ -899,7 +901,7 @@ async function runTiledRecoverySave({
       // see that one copy instead of decoding again.
       const heldSelection = document.selection;
 
-      const documentMetadata = cloneDocumentMetadata(storedDocument);
+      const documentMetadata = { ...cloneDocumentMetadata(storedDocument), ...(adjustmentAreas ? { adjustmentAreas } : {}) };
       const placeholderLayerResources = buildLayerReferences(storedDocument);
       const placeholderSelectionResource = document.selection
         ? createTileReference(selectionResourceId(), document.selection.width, document.selection.height)
@@ -2323,7 +2325,6 @@ function cloneViewport(viewport: Viewport): Viewport {
 function cloneDocumentMetadata(document: Document): RecoveryDocumentMetadata {
   return {
     ...document,
-    ...storedAdjustmentAreas(document),
     colorSettings: {
       ...document.colorSettings,
       sourceProfile: { ...document.colorSettings.sourceProfile },
@@ -3182,7 +3183,7 @@ export function estimateTiledSessionBytes(session: StoredTiledSession): number {
 
   const savedSelectionBytes = recoverySavedSelectionsBytes(session.savedSelections ?? []);
   const total = pixelBytes + metadataBytes + embeddedProfileBytes + lutBytes + embeddedSourceBytes(session.document.originalEmbeddedSources) + savedSelectionBytes
-    + adjustmentAreaBytesTotal(session.document.adjustmentAreas);
+    + (session.document.adjustmentAreas ?? []).reduce((sum, area) => sum + area.data.byteLength, 0);
   return Number.isSafeInteger(total) ? total : Number.POSITIVE_INFINITY;
 }
 
