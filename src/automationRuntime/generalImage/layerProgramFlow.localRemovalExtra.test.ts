@@ -102,7 +102,7 @@ async function remove(data: Uint8Array, truth: Uint8Array, model: SceneModel, wh
       return { ...crop, data: out };
     },
   };
-  const outcome = await runLayerProgramFlow(input) as { status: string; program?: { pre: Layer[] }; execution?: LayerProgramExecutionResult | null };
+  const outcome = await runLayerProgramFlow(input) as unknown as { status: string; program?: { pre: Layer[] }; execution?: LayerProgramExecutionResult | null };
   return { status: outcome.status, raster: outcome.execution?.raster ?? source, execution: outcome.execution!, sent,
     localVariants, sourceCalls, winner: (outcome.program?.pre[0] as Extract<Layer, { kind: 'patch' }> | undefined)?.source };
 }
