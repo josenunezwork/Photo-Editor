@@ -285,14 +285,14 @@ export function computeWorkerEvaluatedClosures(
 
 /**
  * First-use loads that already bring a page/UI chunk into a worker, `worker: chunk -> loaded chunk`. The recolour one
- * (`agent-preparation-shared -> agent-run`) fails when the engine build runs it. An entry ending
+ * (`agent-preparation-shared -> agent-run`) runs only while agent-run loads without an import cycle. An entry ending
  * in a colon covers a whole worker: thumbnails read layered files with the editor's document code, in chunks Rollup
  * names. Take entries out; do not add any.
  */
 export const KNOWN_WORKER_FIRST_USE_UI_LOADS: readonly string[] = Object.freeze([
   'agent-lazy/askPreparation.worker: agent-lazy/agent-preparation-shared -> agent-lazy/agent-run',
   'agent-lazy/askPreparation.worker: agent-lazy/agent-preparation-shared -> project-method-lazy/project-method',
-  'agent-lazy/pixelPreparation.worker: agent-lazy/agent-pixel-math -> agent-lazy/agent-image-task',
+  'agent-lazy/pixelPreparation.worker: agent-lazy/agent-pixel-math -> agent-lazy/agent-image-core',
   'agent-lazy/pixelPreparation.worker: agent-lazy/agent-pixel-math -> project-method-lazy/project-method-contracts',
   'worker-lazy/projectThumbnail.worker:',
 ]);
