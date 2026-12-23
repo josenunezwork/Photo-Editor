@@ -6,7 +6,7 @@ import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodL
 import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
-import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
+import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath, verifyBatchArtifacts } from './batchJournal';
 import { fileHeaderLongEdge, folderCanvasEdge, headerLongEdge, skippedEntries } from './auditSet';
 import { folderOf, isCatalogueSourceFileName, NO_ORIGINALS, scanCatalogueFolder, type ReleaseSkipped } from './catalogueFolderInput';
 import { canonical, hash } from './identity';
@@ -19,8 +19,10 @@ import { STALE_METHOD_FILE } from './methodSubjectAdmission';
 import type { PaidOutlineOutcome, PaidOutlineSummary } from './paidOutline';
 import { releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
 import { paidOutlineSpendCap } from './paidOutlineSpend';
+import { decisiveReading, METHOD_UPDATES, newReleaseWork, readReleaseWork, releaseEngine, releaseMethodRows, saveReleaseWork,
+  type ReleaseMethodRow, type ReleaseSource } from './releaseReuse';
 import { parseSpec } from './spec';
-import { atomic, directory, inside, message, outputPath } from './storage';
+import { atomic, directory, inside, json, message, outputPath } from './storage';
 
 export { RELEASE_USAGE } from './releaseUsage';
 export type { ReleaseSkipped } from './catalogueFolderInput';
@@ -131,10 +133,13 @@ interface ReleaseDependencies {
   outline?: (options: { input: string; out: string; rows: readonly MethodRunRow[]; capMicros: number; maxPhotos?: number }) => Promise<PaidOutlineOutcome>;
   /** The person check over the originals about to be released, whatever stage released them. */
   personCheck?: (options: { input: string; method: unknown; sources: readonly string[]; jobs: number }) => Promise<ReadonlyMap<string, ReleasePersonReading>>;
+  /** The version of the code and models that make the pictures; without it no work of an earlier run is proven or recorded. */
+  engine?: (method: unknown) => Promise<string>;
   /** Free memory and cores for the default worker count; absent, this machine now. */
   machine?: () => { available?: number; cores?: number };
 }
 const dependencies: ReleaseDependencies = {
+  engine: releaseEngine,
   prepare: async options => {
     const { runCatalogue } = await import('./run');
     const manifest = await runCatalogue(options, line => console.error(line));
@@ -353,10 +358,10 @@ const PICTURE = /\.(png|jpe?g|webp)$/iu;
 const STAGE_FOLDER = { prepare: 'prepared/', method: 'method/', outline: 'outline/method/' } as const;
 
 /** The first of these that finished a picture, given last stage first. */
-function heldDraft(made: readonly (readonly [stage: keyof typeof STAGE_FOLDER, outputs: readonly { path: string; sha256: string }[] | undefined, size?: ReleasedSize])[]): ReleaseRow['draft'] {
-  for (const [stage, outputs, { width, height } = {}] of made) {
+function heldDraft(made: readonly (readonly [stage: keyof typeof STAGE_FOLDER, outputs: readonly { path: string; sha256: string }[] | undefined, size?: ReleasedSize, folder?: string])[]): ReleaseRow['draft'] {
+  for (const [stage, outputs, { width, height } = {}, folder = STAGE_FOLDER[stage]] of made) {
     if (!outputs?.some(output => PICTURE.test(output.path))) continue;
-    return { stage, outputs: outputs.map(output => ({ path: STAGE_FOLDER[stage] + output.path, sha256: output.sha256 })),
+    return { stage, outputs: outputs.map(output => ({ path: folder + output.path, sha256: output.sha256 })),
       ...(width !== undefined && height !== undefined ? { width, height } : {}) };
   }
   return undefined;
@@ -376,7 +381,7 @@ function holdGroupsOf(row: ReleaseRow, method: MethodRunRow | undefined): string
   return groups;
 }
 
-export function combineReleaseReport(prepared: readonly PrepareRow[], method: readonly MethodRunRow[], error?: string,
+export function combineReleaseReport(prepared: readonly PrepareRow[], method: readonly ReleaseMethodRow[], error?: string,
   skipped: readonly ReleaseSkipped[] = [], outline?: ReleasePaidOutline, frame?: ReleaseFrame,
   person?: ReadonlyMap<string, ReleasePersonReading>) {
   const expected = heldReleaseSources(prepared);
@@ -394,6 +399,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const outlined = fallback?.status === 'needs-check'
       ? outline?.rows.find(row => row.status === 'written' && sourceName(row.source) === source) : undefined;
     const made = fallback?.status === 'written' ? fallback : outlined;
+    const methodFolder = (fallback?.folder ?? 'method') + '/';
     const enlargedOnly = entries.find(heldForEnlargementOnly);
     // With --no-smaller a keep-size Look still shrinks the product inside Method and names no fallback. Prepare's
     // full-size picture is what that option asks for.
@@ -421,7 +427,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const draft = released ? undefined : heldDraft([
       // A photo held only by the person check already has the picture its stage would have released.
       ...(finished ? [['prepare', finished.outputs, preparedSize(finished)] as const] : []),
-      ['outline', second?.outputs, second && methodSize(second)], ['method', fallback?.outputs, fallback && methodSize(fallback)],
+      ['outline', second?.outputs, second && methodSize(second)], ['method', fallback?.outputs, fallback && methodSize(fallback), methodFolder],
       ['prepare', drafted?.outputs, drafted && preparedSize(drafted)],
     ]);
     return {
@@ -429,7 +435,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       listingIds: [...new Set(entries.map(row => row.listingId))], imageIds: entries.map(row => row.imageId),
       sourceSha256: finished?.sourceSha256 ?? fallback?.sourceSha256 ?? entries[0]!.sourceSha256,
       outputs: !released ? [] : finished ? finished.outputs.map(output => ({ path: 'prepared/' + output.path, sha256: output.sha256 }))
-        : written!.outputs.map(output => ({ path: (outlined ? 'outline/method/' : 'method/') + output.path, sha256: output.sha256 })),
+        : written!.outputs.map(output => ({ path: (outlined ? 'outline/method/' : methodFolder) + output.path, sha256: output.sha256 })),
       ...(draft ? { draft } : {}),
       // Prepare's format refusal is not a reason to show once Method has taken the photo over.
       reasons: personHold ? [personHold] : released ? [] : [...new Set([...prepareReasons.filter(reason => !fallback || reason !== 'unsupported-extension'),
@@ -495,11 +501,11 @@ export function releaseLongEdge(bytes: Uint8Array): number | null {
   return headerLongEdge(bytes);
 }
 
-async function inventory(input: string, edges?: (number | null)[]) {
+async function inventory(input: string, edges?: (number | null)[]): Promise<ReleaseSource[]> {
   // Fixture banks require explicit filenames; a folder CLI must never discover a research bank.
   if (/(^|\/)fixtures(\/|$)/u.test(input)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
   const entries = await readdir(input, { withFileTypes: true });
-  const sources: { source: string; sha256: string }[] = [];
+  const sources: ReleaseSource[] = [];
   for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
     if (entry.name.startsWith('.')) continue;
     refuseHeldOutPath(entry.name);
@@ -546,7 +552,9 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
   const edges: (number | null)[] = [];
   const sources = await inventory(input, edges);
   const skipped = tree ? [...tree.skipped] : await skippedEntries(input);
-  const edge = tree?.edge ?? releaseFallbackEdge(edges);
+  const saved = await savedBinding(out);
+  // A photo added or replaced later does not resize the ones already made.
+  const edge = tree?.edge ?? saved?.edge ?? releaseFallbackEdge(edges);
   const raw: unknown = options.look ? JSON.parse((await batchRead(options.look, 4 * 1024 ** 2)).toString('utf8'))
     : (await handBuiltMethodVersion({ name: 'Catalogue fallback', request: '', size: { width: edge, height: edge },
       background: '#ffffff', margin: 0.075, shadow: 'keep', maxEnlargement: RELEASE_MAX_ENLARGEMENT, logos: { policy: 'remove' } })).definition;
@@ -572,7 +580,11 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
     // One limit for both stages: past it Prepare hands the photo to Method, which finishes it within the limit. Method
     // cannot do that and keep a ground line, so a baseline release has no limit in Prepare and its report marks what is past it.
     ...(options.baseline === undefined ? { maxEnlargement: limit } : {}) });
-  const listings = { listings: sources.map(({ source }, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`,
+  // A photo keeps its number for the life of the release: its file names come from it, and an added photo must not move them.
+  const numbers = new Map(saved?.numbers);
+  let next = Math.max(0, ...numbers.values());
+  for (const { source } of sources) if (!numbers.has(source)) numbers.set(source, ++next);
+  const listings = { listings: sources.map(({ source }) => ({ id: `product-${numbers.get(source)}`, title: `Product ${numbers.get(source)}`,
     images: [{ path: source, ...(options.baseline !== undefined ? { role: 'product', view: 'catalogue' } : {}) }] })) };
   // Worker numbers are deliberately not part of the binding: a resumed run may use different ones.
   const binding = { schema: 'catalogue-release-run-v1', input, sources, method: invocation.method, spec, listings,
@@ -589,6 +601,21 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
       ...(options.baseline !== undefined ? { baseline: options.baseline } : {}) } };
 }
 
+/** What a saved run says about itself that the next one must repeat, or null for a new folder. */
+async function savedBinding(out: string): Promise<{ readonly numbers: readonly (readonly [string, number])[]; readonly edge?: number } | null> {
+  const bytes = await batchRead(join(out, 'release-run.json')).catch(error => { if (missing(error) || (error as NodeJS.ErrnoException).code === 'ENOTDIR') return null; throw error; });
+  if (!bytes) return null;
+  const run = JSON.parse(bytes.toString('utf8')) as { listings?: { listings?: { id: string; images: { path: string }[] }[] }; spec?: { sizes?: { width?: unknown }[] } };
+  const numbers = (run.listings?.listings ?? []).flatMap(({ id, images }) => {
+    const number = /^product-([1-9]\d*)$/u.exec(id)?.[1];
+    return number && images[0] ? [[images[0].path, Number(number)] as const] : [];
+  });
+  const edge = run.spec?.sizes?.[0]?.width;
+  return { numbers, ...(typeof edge === 'number' ? { edge } : {}) };
+}
+
+interface ReleaseChanges { readonly added: readonly string[]; readonly removed: readonly string[]; readonly modified: readonly string[] }
+
 function formatChangedSources(label: string, names: readonly string[]): string {
   const shown = names.slice(0, 3).join(', ');
   return names.length > 3 ? `${label} ${shown} (+${names.length - 3} more)` : `${label} ${shown}`;
@@ -602,7 +629,10 @@ function withoutImplementationDigests(method: unknown): unknown {
   return { ...rest, artifact: { ...artifact, helpers: plain(artifact?.helpers), checks: plain(artifact?.checks) } };
 }
 
-/** A resumed run must be the same release; a run saved before the smaller-frame default (or with --no-smaller) says so. */
+/**
+ * A resumed run must be the same release over the same folder; only its photos may differ, and those are returned (null
+ * when none do). A run saved before the smaller-frame default (or with --no-smaller) says so.
+ */
 function assertSameRelease(
   saved: unknown,
   binding: {
@@ -614,8 +644,8 @@ function assertSameRelease(
     readonly brandMarksDigest?: string;
     readonly baseline?: number;
   },
-): void {
-  if (canonical(saved) === canonical(binding)) return;
+): ReleaseChanges | null {
+  if (canonical(saved) === canonical(binding)) return null;
   const withoutSmaller = (value: unknown) => {
     const { allowSmaller: _allowSmaller, ...rest } = (value ?? {}) as Record<string, unknown>;
     return canonical(rest);
@@ -642,7 +672,8 @@ function assertSameRelease(
     throw new Error(`This --out was released ${savedSmaller ? 'with' : 'without'} smaller frames; `
       + `${savedSmaller ? 'drop --no-smaller' : 'pass --no-smaller'} to resume it, or use a fresh --out.`);
   }
-  const reasons: string[] = [];
+  const reasons: string[] = [], photos: string[] = [];
+  let changes = null as ReleaseChanges | null;
   if (savedRecord.input !== binding.input) reasons.push('--in changed');
   if (Array.isArray(savedRecord.sources)) {
     const savedSources = new Map<string, string>();
@@ -655,9 +686,10 @@ function assertSameRelease(
     const added = [...currentSources.keys()].filter(name => !savedSources.has(name)).sort();
     const removed = [...savedSources.keys()].filter(name => !currentSources.has(name)).sort();
     const modified = [...currentSources.entries()].filter(([name, digest]) => savedSources.has(name) && savedSources.get(name) !== digest).map(([name]) => name).sort();
-    if (added.length) reasons.push(formatChangedSources('added', added));
-    if (removed.length) reasons.push(formatChangedSources('removed', removed));
-    if (modified.length) reasons.push(formatChangedSources('modified', modified));
+    if (added.length) photos.push(formatChangedSources('added', added));
+    if (removed.length) photos.push(formatChangedSources('removed', removed));
+    if (modified.length) photos.push(formatChangedSources('modified', modified));
+    if (photos.length) changes = { added, removed, modified };
   } else {
     reasons.push('sources changed');
   }
@@ -678,9 +710,17 @@ function assertSameRelease(
   if (savedRecord.brandMarksDigest !== binding.brandMarksDigest) reasons.push('--brand-marks changed');
   if (savedRecord.baseline !== binding.baseline) reasons.push('--baseline changed');
   if (savedSmaller !== (binding.allowSmaller === true)) reasons.push('smaller-frame setting changed');
+  if (!reasons.length && changes) return changes;
+  reasons.unshift(...photos);
   throw new Error(reasons.length
     ? `Release sources or Look changed (${reasons.join('; ')}); use a fresh --out.`
     : 'Release sources or Look changed; use a fresh --out.');
+}
+
+/** Paid replies and their spending are recorded for the photos they were bought for, so that release takes no new ones. */
+async function refusePaidChanges(options: ReleaseOptions, out: string, changes: ReleaseChanges | null): Promise<void> {
+  if (!changes || options.paidOutlineCapMicros === undefined && !await lstat(join(out, 'outline')).catch(error => { if (!missing(error)) throw error; })) return;
+  throw new Error('Photos were added, removed or replaced, and this release uses paid outlines; use a fresh --out.');
 }
 
 /** Validates everything a release would, writes nothing to the output folder, and returns the plan. */
@@ -692,10 +732,12 @@ export async function planCatalogueRelease(options: ReleaseOptions) {
 async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) {
   const run = await resolveRelease(options, tree);
   let resumes = false;
+  let changes = null as ReleaseChanges | null;
   if (run.existed) {
     const saved = await batchRead(join(run.out, 'release-run.json')).catch(error => { if (!missing(error)) throw error; });
     if (saved) {
-      assertSameRelease(JSON.parse(saved.toString('utf8')), run.binding);
+      changes = assertSameRelease(JSON.parse(saved.toString('utf8')), run.binding);
+      await refusePaidChanges(options, run.out, changes);
       resumes = true;
     } else if ((await readdir(run.out)).some(run.ownEntry)) throw new Error('Destination is not a release run; use a fresh --out.');
   }
@@ -705,7 +747,7 @@ async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) 
   // How many photos would be sent is known only after Method has run; the run prints it before the first call.
   return { schema: 'catalogue-release-plan-v1', dryRun: true, localOnly: !paid, providerRequests: 0, providerSpend: 0,
     count: run.sources.length, skipped: run.skipped, skippedPhotos,
-    frame: run.frame, look: run.look, sourceBytes: bytes, resumesExistingRun: resumes,
+    frame: run.frame, look: run.look, sourceBytes: bytes, resumesExistingRun: resumes, ...(changes ? { changedPhotos: changes } : {}),
     stages: paid ? ['prepare', 'method', 'paid-outline', 'method'] : ['prepare', 'method'],
     ...(await folderWorkers(options, run.input, run.sources)), report: join(run.out, 'report.json'),
     ...(run.importedMarks ? { brandMarks: { source: run.importedMarks.source, digest: run.importedMarks.digest, templates: run.importedMarks.markSet.templates.length } } : {}),
@@ -719,6 +761,23 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
   return runReleaseFolder(options, ports);
 }
 
+/** The report of a finished run, when it and every file it names are still what that run wrote. */
+async function finishedReport(out: string, sha256: string | undefined, skipped: readonly ReleaseSkipped[]): Promise<ReturnType<typeof combineReleaseReport> | null> {
+  const bytes = sha256 === undefined ? null : await batchRead(join(out, 'report.json')).catch(() => null);
+  if (!bytes || hash(bytes) !== sha256) return null;
+  const report = JSON.parse(bytes.toString('utf8')) as ReturnType<typeof combineReleaseReport>;
+  if (canonical(report.skipped) !== canonical(skipped)) return null;
+  return await verifyBatchArtifacts(out, report.rows.flatMap(row => [...row.outputs, ...(row.draft?.outputs ?? [])])) ? report : null;
+}
+
+/** Whether running again could change nothing: no failed photo, no hold worth another try, no check that could not answer. */
+async function settled(report: ReturnType<typeof combineReleaseReport>, prepared: readonly PrepareRow[], method: readonly MethodRunRow[]): Promise<boolean> {
+  if (!report.complete || report.paidOutline || prepared.some(row => row.status === 'error' && PREPARE_READS.test(row.sourceImage))
+    || report.rows.some(row => row.personCheck && !decisiveReading(row.personCheck))) return false;
+  const { retryMethodHold } = await import('./methodRun');
+  return !method.some(row => retryMethodHold(row, false));
+}
+
 async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependencies, tree?: ReleaseFolder) {
   const { input, out, sources, skipped, invocation, spec, listings, binding, existed, ownEntry, frame: size, limit, brandMarksPath, saveBrandMarksPath } = await resolveRelease(options, tree);
   const frame: ReleaseFrame = { ...size, fill: 1 - 2 * spec.framing.margin, limit };
@@ -730,34 +789,51 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
   const unlock = await batchLock(out);
   try {
     const saved = await batchRead(join(out, 'release-run.json')).catch(error => { if (!missing(error)) throw error; });
-    if (saved) {
-      assertSameRelease(JSON.parse(saved.toString('utf8')), binding);
-    } else {
+    const changes = saved ? assertSameRelease(JSON.parse(saved.toString('utf8')), binding) : null;
+    await refusePaidChanges(options, out, changes);
+    if (!saved) {
       const unexpected = (await readdir(out)).filter(ownEntry);
       if (unexpected.length) throw new Error('Destination is not a release run; use a fresh --out.');
-      await atomic(out, 'release-run.json', binding);
     }
+    const engine = await ports.engine?.(invocation.method);
+    let work = saved ? await readReleaseWork(out) : engine === undefined ? null : newReleaseWork(engine, false);
+    // A folder from before this record existed goes on as it did, its stages checking themselves, until a photo changes.
+    if (saved && (work ? work.engine !== engine : changes)) {
+      console.error('This release was started by another version of this tool, or one that did not record it: every photo is made again.');
+      work = newReleaseWork(engine ?? 'unknown:' + crypto.randomUUID(), true);
+    } else if (changes) {
+      console.error(`Continuing this release: ${changes.modified.length} photo(s) replaced, ${changes.added.length} added, ${changes.removed.length} removed. The others are kept.`);
+    }
+    if (work && saved && !changes && options.paidOutlineCapMicros === undefined && !saveBrandMarksPath) {
+      const finished = await finishedReport(out, work.finished, skipped);
+      if (finished) { console.error('Nothing changed since this release finished; every photo is kept.'); return finished; }
+    }
+    let prepared: readonly PrepareRow[] = sources.map(({ source, sha256 }, i) => ({ sourceImage: source, listingId: listings.listings[i]!.id,
+      imageId: source, complete: true, approvedForRelease: false, status: 'error', sourceSha256: sha256, outputs: [], exceptions: [] }));
+    // In this order: a run killed between two of these never leaves a finished report, or older work, beside new photos.
+    if (saved) await atomic(out, 'report.json', combineReleaseReport(prepared, [], 'Release in progress.', skipped));
+    if (work) await saveReleaseWork(out, work);
+    if (!saved || changes) await atomic(out, 'release-run.json', binding);
     await atomic(out, 'listings.json', listings);
     await atomic(out, 'spec.json', spec);
     await atomic(out, 'remove-logo.look.json', invocation.method);
-    let prepared: readonly PrepareRow[] = sources.map(({ source, sha256 }, i) => ({ sourceImage: source, listingId: `product-${i + 1}`,
-      imageId: source, complete: true, approvedForRelease: false, status: 'error', sourceSha256: sha256, outputs: [], exceptions: [] }));
-    await atomic(out, 'report.json', combineReleaseReport(prepared, [], 'Release in progress.', skipped));
-    let method: readonly MethodRunRow[] = [];
+    if (!saved) await atomic(out, 'report.json', combineReleaseReport(prepared, [], 'Release in progress.', skipped));
+    let method: readonly ReleaseMethodRow[] = [];
     let outline: ReleasePaidOutline | undefined;
     let failure: string | undefined;
     try {
       const candidate = await ports.prepare({ listings: join(out, 'listings.json'), assets: input, spec: join(out, 'spec.json'),
-        out: join(out, 'prepared'), resume: true, dryRun: false, only: [], shard: null, concurrency: workers.concurrency });
+        out: join(out, 'prepared'), ...(work?.prepareAgain ? { resume: false, fresh: true as const } : { resume: true }), dryRun: false, only: [], shard: null, concurrency: workers.concurrency });
       if (canonical([...new Set(candidate.map(row => sourceName(row.sourceImage)))].sort()) !== canonical(sources.map(row => row.source))) {
         throw new Error('Prepare coverage does not match the input originals.');
       }
       const held = heldReleaseSources(candidate);
       prepared = candidate;
       await atomic(out, 'prepare-held-sources.json', held);
-      if (held.length) method = await ports.method({ method: invocation.method, input, out: join(out, 'method'),
-        sources: held, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs,
+      if (work?.prepareAgain) { delete work.prepareAgain; await saveReleaseWork(out, work); }
+      const runMethod = (part: { out: string; sources: string[] }) => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs,
         ...smaller, ...brandMarksOption, ...baselineOption, ...(saveBrandMarksPath ? { saveBrandMarks: saveBrandMarksPath } : {}) });
+      if (held.length) method = work ? await releaseMethodRows({ out, work, sources, held, run: runMethod }) : await runMethod({ out: join(out, 'method'), sources: held });
       else if (saveBrandMarksPath) {
         console.error('--save-brand-marks: Prepare released every photo, so Method did not run and no brand-mark file was written.');
       }
@@ -776,21 +852,37 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }
     // Runs on every row about to be released, also when a later stage failed; a check that fails holds them all.
-    let person: ReadonlyMap<string, ReleasePersonReading> | undefined;
+    let person = undefined as Map<string, ReleasePersonReading> | undefined;
     if (ports.personCheck) {
       let releasing: string[] = [];
       try {
         releasing = combineReleaseReport(prepared, method, failure, skipped, outline, frame).rows.filter(row => row.status === 'released').map(row => row.source);
-        if (releasing.length) person = await ports.personCheck({ input, method: invocation.method, sources: releasing, jobs: workers.jobs });
+        const digests = new Map(sources.map(item => [item.source, item.sha256]));
+        if (releasing.length) person = new Map(releasing.flatMap(source => {
+          const reading = work?.people[digests.get(source)!];
+          return reading ? [[source, reading] as const] : [];
+        }));
+        const unread = releasing.filter(source => !person?.has(source));
+        if (unread.length) for (const [source, reading] of await ports.personCheck({ input, method: invocation.method, sources: unread, jobs: workers.jobs })) {
+          person!.set(source, reading);
+          if (work && decisiveReading(reading)) work.people[digests.get(source)!] = reading;
+        }
       } catch (error) {
         const reason = message(error).split('\n', 1)[0]!;
-        person = new Map(releasing.map(source => [source, { verdict: 'unavailable' as const, error: reason }]));
+        person = new Map(releasing.map(source => [source, person?.get(source) ?? { verdict: 'unavailable' as const, error: reason }]));
       }
     }
     let report: ReturnType<typeof combineReleaseReport>;
     try { report = combineReleaseReport(prepared, method, failure, skipped, outline, frame, person); }
     catch (error) { report = combineReleaseReport(prepared, [], message(error), skipped, undefined, frame); }
     await atomic(out, 'report.json', report);
+    if (work) {
+      delete work.finished;
+      // A photo swapped while it was being checked would leave its answer under the other one's name.
+      if (canonical(await inventory(input).catch(() => null)) !== canonical(sources)) work.people = {};
+      else if (await settled(report, prepared, method)) work.finished = hash(json(report));
+      await saveReleaseWork(out, work);
+    }
     return report;
   } finally { await unlock(); }
 }
@@ -832,7 +924,7 @@ async function releaseTree(options: ReleaseOptions) {
     nested: [...new Set(names.filter(other => other !== folder && under(folder, other)).map(other => below(folder, other).split('/')[0]!)),
       ...(folder === '' ? [RELEASE_TREE_REPORT] : [])],
   }));
-  const reservedStageDirs = new Set(['prepared', 'method', 'outline']);
+  const reservedStageDirs = new Set(['prepared', 'method', METHOD_UPDATES, 'outline']);
   for (const folder of folders) {
     const conflict = folder.nested.find(child => reservedStageDirs.has(child));
     if (conflict) {

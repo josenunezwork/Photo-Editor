@@ -42,6 +42,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Quick Look** takes rating and flag keys, and large projects scroll and mark photos faster.
 - **Run Automation…** can try one photo first, and **Stop** keeps the finished ones.
 - The desktop app's **Watch Folder…** and **Schedule…** buttons say what each is doing.
+- After you replace, add or remove photos, `catalogue:release` makes only those photos again. A finished release with no changes returns in seconds, and answers about a replaced photo no longer count.
 
 #### Editor
 - **Canvas Size** has margins, shapes, fills and units. **Trim** and **Revert to Saved** are new.

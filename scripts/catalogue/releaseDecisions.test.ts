@@ -12,7 +12,7 @@ import { answerRelease, releaseReviewRows, writeReleaseReview } from './catalogu
 import { main as reviewCliMain, parseReleaseReviewArgs } from './catalogueReleaseReviewCli';
 import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
-import { runCatalogueRelease } from './release';
+import { planCatalogueRelease, runCatalogueRelease } from './release';
 import { readReleaseDecisions, recordReleaseDecisions, RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA, REVIEW_PAGE, standingDecision, type ReleaseDecision } from './releaseDecisions';
 
 const roots: string[] = [];
@@ -133,6 +133,140 @@ async function released(recursive = false) {
   const answered = async (at = join(out, folder)) => JSON.parse(await readFile(join(at, RELEASE_DECISIONS), 'utf8')) as { decisions: ReleaseDecision[] };
   return { root, out, folder, shades, run, pack, answered, file: join(out, folder, RELEASE_DECISIONS) };
 }
+
+/**
+ * A release over drawn photos whose stand-in stages keep their work the way the real ones do: Prepare by photo number
+ * and file, Method in the folder it is given. `made` counts what each stage and the person check did in the last run.
+ */
+async function changing() {
+  await mkdir('.tmp', { recursive: true });
+  const root = resolve(await mkdtemp('.tmp/release-changes-')); roots.push(root);
+  const input = join(root, 'in'), out = join(root, 'out');
+  await mkdir(input);
+  const put = (name: string, shade: number) => writeFile(join(input, name), picture(shade));
+  for (let n = 1; n <= 8; n++) await put(`p${n}.png`, n);
+  const made = { prepare: [] as string[], method: [] as string[], people: [] as string[] };
+  const set = { engine: 'v1', templates: 1, killMethod: false };
+  const emit = async (folder: string, path: string, source: Buffer) => {
+    const bytes = Buffer.concat([Buffer.from(picture(200)), source]);
+    await mkdir(dirname(join(folder, path)), { recursive: true });
+    await writeFile(join(folder, path), bytes);
+    return { path, sha256: hash(bytes) };
+  };
+  const done = new Map<string, { path: string; sha256: string }>();
+  const run = async () => {
+    for (const list of Object.values(made)) list.length = 0;
+    return runCatalogueRelease({ input, out }, {
+      engine: async () => set.engine,
+      prepare: async options => {
+        const { listings } = JSON.parse(await readFile(options.listings, 'utf8')) as { listings: { id: string; images: { path: string }[] }[] };
+        return Promise.all(listings.map(async ({ id, images: [image] }) => {
+          const name = image!.path, bytes = await readFile(join(input, name)), key = id + hash(bytes), approved = /p[1-4]/u.test(name);
+          const kept = options.fresh ? undefined : done.get(key);
+          const output = kept && await readFile(join(options.out, kept.path)).then(file => hash(file) === kept.sha256, () => false) ? kept
+            : (made.prepare.push(name), await emit(options.out, `candidates/${id}-${hash(bytes).slice(0, 8)}.png`, bytes));
+          done.set(key, output);
+          return { sourceImage: name, listingId: id, imageId: id, status: approved ? 'prepared' as const : 'held' as const, complete: true, approvedForRelease: approved,
+            sourceSha256: hash(bytes), outputs: approved ? [output] : [], exceptions: approved ? [] : [{ reason: 'halo', blocking: true }] };
+        }));
+      },
+      method: async options => {
+        const rows: MethodRunRow[] = [];
+        for (const source of options.sources!) {
+          const bytes = await readFile(join(input, source));
+          made.method.push(source);
+          rows.push({ source, status: 'written', failures: [], sourceSha256: hash(bytes), originalUnchanged: true,
+            outputs: [{ ...await emit(options.out, source + '-result.png', bytes), verified: true }] });
+          await writeFile(join(options.out, 'rows.ndjson'), rows.map(row => JSON.stringify(row) + '\n').join(''));
+          if (set.killMethod) throw new Error('killed');
+        }
+        await writeFile(join(options.out, 'run.json'), JSON.stringify({ recurringCaptions: { digest: null } }));
+        await writeFile(join(options.out, 'receipt.json'), JSON.stringify({ brandMarks: { mode: 'auto', photos: options.witnessSources!.length, templates: set.templates } }));
+        return rows;
+      },
+      personCheck: async options => { made.people.push(...options.sources); return new Map(options.sources.map(source => [source, { verdict: 'clear' as const }])); },
+    });
+  };
+  let count = 0;
+  const pack = async () => (await packageCatalogueRelease({ release: out, dir: join(root, `package-${count++}`) }));
+  return { input, out, put, made, set, run, pack };
+}
+
+describe('a release whose photos change', () => {
+  const NOTHING = { prepare: [], method: [], people: [] };
+
+  it('makes only a replaced or added photo again, and an answer about the old photo no longer counts', async () => {
+    const { input, out, put, made, run, pack } = await changing();
+    const first = await run();
+    expect(made.prepare).toHaveLength(8);
+    await writeReleaseReview(out);
+    await answerRelease(out, { accept: ['p5.png', 'p6.png'], reject: ['p1.png', 'p7.png'] });
+
+    // One of each stage replaced, one added that sorts first, one removed.
+    await put('p5.png', 105); await put('p2.png', 102); await put('a-new-p1.png', 101); await rm(join(input, 'p8.png'));
+    const second = await run();
+    expect(made).toEqual({ prepare: ['a-new-p1.png', 'p2.png', 'p5.png'], method: ['p5.png'], people: ['a-new-p1.png', 'p2.png', 'p5.png'] });
+    expect(second.rows.map(row => row.source)).toEqual(['a-new-p1.png', 'p1.png', 'p2.png', 'p3.png', 'p4.png', 'p5.png', 'p6.png', 'p7.png']);
+    for (const name of ['p1.png', 'p3.png', 'p4.png', 'p6.png', 'p7.png']) {
+      expect(second.rows.find(row => row.source === name)).toEqual(first.rows.find(row => row.source === name));
+    }
+    const packed = await pack();
+    expect(packed.files.map(file => file.source)).toEqual(['a-new-p1.png', 'p2.png', 'p3.png', 'p4.png', 'p6.png']);
+    expect(packed.leftOut.map(item => [item.source, item.why])).toEqual([['p1.png', 'rejected'], ['p5.png', 'picture-changed'], ['p7.png', 'rejected']]);
+
+    expect(await run()).toEqual(second);
+    expect(made).toEqual(NOTHING);
+    // The first photo comes back, and its answer with it.
+    await put('p5.png', 5);
+    await run();
+    expect([made.method, made.people]).toEqual([[], []]);
+    expect((await pack()).files.map(file => file.source)).toContain('p5.png');
+  });
+
+  it('makes again whatever it cannot prove: a damaged picture, another tool version, other shared logos, an unrecorded run', async () => {
+    const { out, put, made, set, run } = await changing();
+    const first = await run();
+    await writeFile(join(out, first.rows[5]!.outputs[0]!.path), 'damaged');
+    expect((await run()).rows[5]!.outputs[0]!.sha256).toBe(first.rows[5]!.outputs[0]!.sha256);
+    expect(made).toEqual({ prepare: [], method: ['p6.png'], people: [] });
+
+    set.templates = 2;
+    await put('p5.png', 105);
+    await run();
+    expect(made.method).toEqual(['p5.png', 'p6.png', 'p7.png', 'p8.png']);
+    await run();
+    expect(made).toEqual(NOTHING);
+
+    // Killed after another version started: the older pictures stay unproven until each one is made again.
+    set.engine = 'v2'; set.killMethod = true;
+    expect(await run()).toMatchObject({ complete: false, error: 'killed' });
+    expect(made.prepare).toHaveLength(8);
+    set.killMethod = false;
+    await run();
+    expect([made.prepare, made.method.length, made.people.length]).toEqual([[], 4, 4]);
+
+    await rm(join(out, 'release-work.json'));
+    await put('p1.png', 101);
+    await run();
+    expect([made.prepare.length, made.method.length, made.people.length]).toEqual([8, 4, 8]);
+  });
+
+  it('names the photos that changed in the plan, and still refuses another Look or paid outlines over them', async () => {
+    const { input, out, put, run } = await changing();
+    await run();
+    await put('p1.png', 101); await rm(join(input, 'p2.png'));
+    for (const name of ['a.png', 'b.png', 'c.png', 'd.png']) await put(name, 110);
+    expect(await planCatalogueRelease({ input, out })).toMatchObject({ resumesExistingRun: true,
+      changedPhotos: { added: ['a.png', 'b.png', 'c.png', 'd.png'], removed: ['p2.png'], modified: ['p1.png'] } });
+    // Paid replies belong to the photos they were bought for.
+    await expect(planCatalogueRelease({ input, out, paidOutlineCapMicros: 1_000_000 })).rejects.toThrow(/uses paid outlines; use a fresh --out/u);
+    const look = JSON.parse(await readFile(join(out, 'remove-logo.look.json'), 'utf8'));
+    Object.assign(look.artifact.targetProfile, { width: 1600, height: 1600 });
+    await writeFile(join(out, '..', 'other.look.json'), JSON.stringify(look));
+    await expect(planCatalogueRelease({ input, out, look: join(out, '..', 'other.look.json') }))
+      .rejects.toThrow(/added a\.png, b\.png, c\.png \(\+1 more\); removed p2\.png; modified p1\.png; Look or settings changed/u);
+  });
+});
 
 describe("a person's answers about a release", () => {
   it('shows the finished draft of a held photo, and the package follows accept and reject', async () => {
