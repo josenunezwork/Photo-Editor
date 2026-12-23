@@ -34,6 +34,20 @@ describe('the product keeps its tone while the backdrop goes white', () => {
     });
   }
 
+  it('leaves the shade around a repaired product, and between its legs, as light as the rest of the backdrop', () => {
+    const source = drawBox(214, [216, 215, 212]);
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+      const p = (y * SIZE + x) * 4, legs = y >= 150 && y < 180 && x >= 112 && x < 128;
+      const away = Math.hypot(Math.max(70 - x, x - 169, 0), Math.max(50 - y, y - 179, 0));
+      if (legs) source.rgba.set([189, 189, 189], p);
+      else if (away) for (let c = 0; c < 3; c++) source.rgba[p + c]! -= 25 * Math.exp(-away / 6);
+    }
+    const { at } = render(source, false);
+    expect(at(120, 112)).toEqual([216, 215, 212]);
+    expect(at(67, 110)[0]).toBeGreaterThan(230);
+    expect(at(120, 165)[0]).toBeGreaterThan(220);
+  });
+
   it('calls a --keep-tone photo fully corrected only when nothing inside the product moved', () => {
     const source = drawBox(255, [246, 246, 244]), { result, at } = render(source, true);
     expect(result.status).toBe('corrected-fully');

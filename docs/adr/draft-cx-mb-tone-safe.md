@@ -15,14 +15,18 @@ pixels moved by more than 4 steps, up to 90. White lettering, labels, cream clot
   as an opening only when it holds the backdrop's color, or an even shade of it.
 - A firm cast shadow turns gradually from the cleaned backdrop to the photo's own tone at the product.
 - By default, only areas with damage well inside the product get their own tone back. A photo without any keeps every byte.
+  The band of a few pixels beside the outline, firm shadows and shaded gaps stay as the backdrop's cleaning left them:
+  they show backdrop, and in the photo's own tone they read as a gray rim on white.
+- An area that may be product or backdrop is not repaired. When such areas cover more than 0.3% of the photo, a person is
+  asked to look.
 - With `--keep-tone` the whole product keeps its tone. `corrected-fully` then means that no pixel inside the product's
   outline moved, past a blend of two pixels at its edge. Otherwise, and on every backdrop darker than 250, a person is
   asked to look, because a pale rim cannot be told from the backdrop beside it.
-- Where the outline is unsure, the backdrop stays gray rather than the product going white. The damage check may hold it.
 - Planning the frame again reuses the first painting, and repaints only the rim that depends on the frame.
 
 ## Consequences
 
-`CONSISTENCY_PHOTO_RULES` changes once, so the next plain run makes earlier outputs again. Some photos that passed with a
-lightened product are now held for a gray gap or a gray rim. A white product whose edge fades into a near-white backdrop
-can still be lightened; the damage check holds such photos.
+`CONSISTENCY_PHOTO_RULES` changes once, so the next plain run makes earlier outputs again. Some photos that passed
+now ask for a look, a few of them without a fault. A white product whose edge fades into the backdrop, and the last few
+pixels of a pale product, can still be lightened. With `--keep-tone` a shaded gap may stay gray; the damage check then
+holds the photo.

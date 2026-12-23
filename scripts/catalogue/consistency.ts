@@ -25,6 +25,8 @@ export const CONSISTENCY_PHOTO_RULES = 'product-guard-1';
 export const CONSISTENCY_CLEAN_SOURCE_SUFFIX = '(needs-clean-source)';
 /** --keep-tone promises that no product pixel moves. Where whitening the backdrop may have reached one, a person looks. */
 export const KEEP_TONE_UNSURE_REASON = 'Pale or gray parts of the product may have been lightened with the backdrop';
+/** Without the switch, a lightened area that may be the product's is shown to a person from this share of the photo. */
+const TONE_UNSURE_SHARE = 0.003;
 /** On a darker backdrop a pale rim of the product cannot be told from the backdrop beside it. */
 const KEEP_TONE_WHITE = 250;
 /** --keep-tone: the person asked for no change to light or color, so no tone target exists and nothing is missing. */
@@ -755,7 +757,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
   const backdropTone = backdrop && backdropTarget ? planBackdropToneCorrection(backdrop, backdropTarget) : undefined;
   const backdropScale = 2 ** (backdropTone?.exposureEv ?? 0);
   let clippedChannels = 0;
-  let mended: BackdropMend | null = null, toneMoved = 0;
+  let mended: BackdropMend | null = null, toneMoved = 0, toneUnsure = 0;
 
   if (sweep) {
     const { width, height, rgba } = source, whole = !sweep.touchesBorder;
@@ -789,7 +791,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
     if (keepTone) {
       keepProduct(rgba, tone, foreground, alpha, guard);
       toneMoved = changedInside(rgba, tone, foreground, sweep.closedSubject ?? sweep.analysisAlpha, width, height, guard.k);
-    } else restoreDamaged(rgba, tone, foreground, alpha, width, height, guard);
+    } else toneUnsure = restoreDamaged(rgba, tone, foreground, alpha, width, height, guard, judged);
   } else {
     for (let i = 0; i < source.width * source.height; i++) {
       if (!alpha[i]) continue;
@@ -854,7 +856,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
   for (const item of prepared?.evidence ?? []) if (item.reason && !withheld.includes(item.reason)) withheld.push(item.reason);
   if (spec && !full) withheld.push('Hero backdrop and shadow withheld: product cutout requires review');
   if (baseline && baseline.status !== 'aligned') withheld.push('Hero baseline ' + baseline.status);
-  if (keepTone && sweep && (mended || matte.reframed || toneMoved || Math.min(...sweep.borderRgb) < KEEP_TONE_WHITE)) withheld.push(KEEP_TONE_UNSURE_REASON);
+  if (sweep && (keepTone ? mended || matte.reframed || toneMoved || Math.min(...sweep.borderRgb) < KEEP_TONE_WHITE : toneUnsure > source.width * source.height * TONE_UNSURE_SHARE)) withheld.push(KEEP_TONE_UNSURE_REASON);
   if (Math.abs(requestedEv) > limit) withheld.push('Exposure match limited to ' + limit + ' EV');
   const empty = !alpha.some(value => value > 0);
   const status = empty ? 'skipped' : backgroundApplied && withheld.length === 0 ? 'corrected-fully' : 'corrected-partly';
