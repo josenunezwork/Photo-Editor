@@ -12,6 +12,8 @@ export * from './rememberedFix';
 export * from './verifierResult';
 // One stored evidence row per result and stage.
 export * from './resultEvidence';
+// Which taught steps changed a result, and the digest each has in the run's saved plan.
+export * from './actedSteps';
 // The append-only project record and its look counts.
 export * from './recordEvents';
 // The export rows: each file an export wrote, and its account.
@@ -37,6 +39,8 @@ export * from './projectRecordHandle';
 // Which results stand in the first row, and the look counter of one result.
 export * from './firstRowPolicy';
 export * from './lookCounter';
+// Which recorded choice of a photo stands.
+export * from '@/lib/automation/project/decide/standingChoices';
 // What the record says about repeated choices, and using and forgetting them.
 export * from './rememberLedger';
 export * from './applyRememberedFixes';

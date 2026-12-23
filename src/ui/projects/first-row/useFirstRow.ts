@@ -35,6 +35,8 @@ export interface FirstRowInput<T> {
   readonly photoOf: (id: string) => T | undefined;
   readonly states: ReadonlyMap<string, string>;
   readonly evidence: readonly ResultEvidenceV1[];
+  /** Results of the run whose spot check or turn-down Keep N counts already (`KeepJoin.counted`); undefined when none, or not read yet. */
+  readonly counted: ReadonlySet<number> | undefined;
 }
 
 /** One run's plan with the policy's own thresholds, so the page copies none of them. */
@@ -69,7 +71,7 @@ function sameView<T>(a: FirstRowView<T>, b: FirstRowView<T>): boolean {
  * its content is the same: the page windows its grid from `rowIds`, and a new set every render would rebuild it.
  */
 export function useFirstRow<T extends { readonly id: string }>(input: FirstRowInput<T>): FirstRowView<T> {
-  const { jobId, defined, targetIds, photoOf, states } = input;
+  const { jobId, defined, targetIds, photoOf, states, counted } = input;
   // The page's rows are one run's; a row of another run (the frame after the run changes) gives no fact here.
   const evidence = useMemo(() => input.evidence.filter(row => row.jobId === jobId), [input.evidence, jobId]);
   const { ready, resultOrdinals } = useMemo(() => {
@@ -84,11 +86,16 @@ export function useFirstRow<T extends { readonly id: string }>(input: FirstRowIn
     return { ready: count, resultOrdinals: ordinals };
   }, [targetIds, states]);
 
+  // Results a taught step changed that no look can count for any more (kept or set aside unseen): the plan picks others.
+  const passedOver = useMemo(() => new Set(evidence.flatMap(({ ordinal, actedSteps }) => (ordinal !== null && actedSteps.length > 0
+    && states.get(targetIds[ordinal] ?? '') !== 'ready' && !counted?.has(ordinal) ? [ordinal] : []))),
+  [evidence, states, targetIds, counted]);
+
   const wanted = defined && jobId !== null && ready > 0;
-  const key = wanted ? `${jobId}\n${resultOrdinals.join(',')}\n${evidence.length}` : null;
+  const key = wanted ? `${jobId}\n${resultOrdinals.join(',')}\n${evidence.length}\n${[...passedOver].join(',')}` : null;
   const [planned, setPlanned] = useState<Planned | null>(null);
-  const facts = useRef({ resultOrdinals, evidence });
-  facts.current = { resultOrdinals, evidence };
+  const facts = useRef({ resultOrdinals, evidence, passedOver });
+  facts.current = { resultOrdinals, evidence, passedOver };
   /** The key of the plan held, so handing the grid to Ask and back plans nothing again. */
   const plannedKey = useRef<string | null>(null);
   useEffect(() => {
@@ -96,7 +103,9 @@ export function useFirstRow<T extends { readonly id: string }>(input: FirstRowIn
     let cancelled = false;
     void (async () => {
       const policy = await import('@/lib/automation/project/record/firstRowPolicy');
-      const plan = await policy.firstRowPlan({ jobId, resultOrdinals: facts.current.resultOrdinals, facts: policy.firstRowFactsOf(facts.current.evidence) });
+      const { resultOrdinals: withResult, evidence: rows, passedOver: gone } = facts.current;
+      const plan = await policy.firstRowPlan({ jobId, resultOrdinals: withResult, facts: policy.firstRowFactsOf(rows),
+        taught: policy.taughtStepResultsOf(rows).map(ordinals => ordinals.filter(ordinal => !gone.has(ordinal))) });
       // An older answer never replaces a newer one: each run of the effect drops its own on cleanup.
       if (!cancelled) {
         plannedKey.current = key;

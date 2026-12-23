@@ -5,8 +5,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Send } from 'lucide-react';
 
-import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { photosToDeliver } from '@/lib/library/deliverables/deliveryState';
+import type { PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
 import type { LibraryProject } from '@/lib/library/types';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BUTTON_CHIP_GHOST, BUTTON_CHIP_TOGGLE, BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -22,7 +22,7 @@ const DestinationsWindow = retryableSurface(async () => ({ default: (await impor
 
 export interface ProjectDeliverablesProps {
   readonly project: LibraryProject;
-  readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
+  readonly decisions: PhotoDecisions;
   /** False until the page knows which photos hold a result nobody has kept yet; no export starts before that. */
   readonly lookReady: boolean;
   readonly open: boolean;
@@ -43,7 +43,7 @@ export type DestinationsPlace = { readonly at: 'all' | 'add' | 'report' } | { re
 
 export function ProjectDeliverables(props: ProjectDeliverablesProps) {
   const { project, open, onOpenChange, showing, onShow } = props;
-  const view = useProjectDeliveries(project);
+  const view = useProjectDeliveries(project, props.decisions);
   const report = useDeliveryReport(project);
   const [place, setPlace] = useState<DestinationsPlace>({ at: 'all' });
   const [shownId, setShownId] = useState<string | null>(null);
@@ -84,10 +84,10 @@ export function ProjectDeliverables(props: ProjectDeliverablesProps) {
               onClick={event => openAt({ at: 'one', id: destination.id }, event.currentTarget)}>
               <span className="max-w-40 truncate">{destination.name}</span></button>
             {count > 0 ? <button type="button" className={BUTTON_CHIP_TOGGLE + ' tabular-nums'} aria-pressed={shownId === destination.id}
-              aria-label={COPY.strip.waitingName(destination.name, count)} title={COPY.split(counts.changed, counts.never)}
+              aria-label={COPY.strip.waitingName(destination.name, count)} title={[COPY.split(counts.changed, counts.never), counts.held > 0 ? COPY.strip.held(counts.held) : ''].filter(Boolean).join(', ')}
               onClick={() => { if (shownId === destination.id) { setShownId(null); onShow(null); } else setShownId(destination.id); }}>
               {COPY.strip.waiting(count)}</button>
-              : <span className="flex items-center gap-1 px-1 text-[11px] text-muted">
+              : counts.held > 0 ? <span className="px-1 text-[11px] text-muted">{COPY.strip.held(counts.held)}</span> : <span className="flex items-center gap-1 px-1 text-[11px] text-muted">
                 {counts.current > 0 ? <Check aria-hidden="true" className="h-3 w-3 text-success" /> : null}{counts.current > 0 ? COPY.strip.upToDate : COPY.strip.none}</span>}
           </li>;
         })}

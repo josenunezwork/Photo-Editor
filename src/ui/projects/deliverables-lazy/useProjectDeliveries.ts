@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { destinationProjectKey } from '@/lib/library/deliverables/destination';
 import { projectDeliveryStore, subscribeProjectDeliveries, type ProjectDeliveries } from '@/lib/library/deliverables/deliveryStore';
 import { destinationDelivery, type DestinationDelivery } from '@/lib/library/deliverables/deliveryState';
+import type { PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 const NO_ROWS: ReadonlyMap<string, never> = new Map<string, never>();
@@ -31,7 +32,7 @@ export interface ProjectDeliveriesView {
 }
 
 /** The project's destinations and where its photos stand with each, read again after any change here or in another tab. */
-export function useProjectDeliveries(project: LibraryProject): ProjectDeliveriesView {
+export function useProjectDeliveries(project: LibraryProject, decisions: PhotoDecisions): ProjectDeliveriesView {
   const { id, createdAt, documents } = project;
   const [read, setRead] = useState<{ key: string; data: ProjectDeliveries | null } | null>(null);
   const [version, setVersion] = useState(0);
@@ -65,7 +66,7 @@ export function useProjectDeliveries(project: LibraryProject): ProjectDeliveries
     return () => controller.abort();
   }, [data, documents, visit]);
   const destinations = useMemo(() => (data?.destinations ?? []).map(destination => destinationDelivery(
-    destination, documents, data?.deliveries.get(destination.id) ?? NO_ROWS, data?.choices.get(destination.id) ?? NO_ROWS, fileTimes,
-  )), [data, documents, fileTimes]);
+    destination, documents, data?.deliveries.get(destination.id) ?? NO_ROWS, data?.choices.get(destination.id) ?? NO_ROWS, decisions, fileTimes,
+  )), [data, decisions, documents, fileTimes]);
   return { status: data === undefined ? 'loading' : data === null ? 'failed' : 'ready', destinations, retry };
 }

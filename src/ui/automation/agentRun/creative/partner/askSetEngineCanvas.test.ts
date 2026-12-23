@@ -15,7 +15,7 @@ import { createGeneralImageTaskController } from '@/automationRuntime/generalIma
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
-import { createAskSetEngineCanvas } from './askSetEngineCanvas';
+import { askSetEngineWorker, createAskSetEngineCanvas } from './askSetEngineCanvas';
 
 const capture: GeneralImageCapture = {
   binding: { documentId: 'photo', revision: 1, generation: 1 }, sourceKey: null,
@@ -35,6 +35,20 @@ function subject(host: GeneralImageCanvasPort, sourceCurrent = async () => true,
     withPreviewSource: visit, withKeepTarget: visit, sourceCurrent,
   });
 }
+
+it('sends no model or image call of a task whose allowance the set has continued from', async () => {
+  const worker = { propose: vi.fn(async () => ({})), imageEdit: vi.fn(async () => ({})) } as unknown as GeneralImageWorkerPort;
+  let closed = true;
+  const guarded = askSetEngineWorker(worker, async () => true, () => closed);
+  const signal = new AbortController().signal;
+  await expect(guarded.propose({} as never, signal)).rejects.toMatchObject({ reason: 'model-allowance-unconfirmed' });
+  await expect(guarded.imageEdit({} as never, signal)).rejects.toMatchObject({ reason: 'model-allowance-unconfirmed' });
+  expect(worker.propose).not.toHaveBeenCalled();
+  expect(worker.imageEdit).not.toHaveBeenCalled();
+  closed = false;
+  await guarded.propose({} as never, signal);
+  expect(worker.propose).toHaveBeenCalledOnce();
+});
 
 describe('Ask set engine canvas', () => {
   it('recaptures an identical source and publishes with the live binding', async () => {

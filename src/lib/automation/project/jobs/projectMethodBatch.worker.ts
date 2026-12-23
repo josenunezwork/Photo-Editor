@@ -136,6 +136,7 @@ async function runTask(id: number, task: ProjectMethodWorkerTask): Promise<void>
       : result.kind === 'materialized' && result.result.kind === 'full' ? result.result.record : null;
     const transfer = transferredRecord ? projectMethodCandidateTransfers(transferredRecord) : [];
     if (result.kind === 'candidate' && result.stored) transfer.push(...encodedCandidateTransfers(result.stored));
+    if (result.kind === 'skip' && result.heldPicture) transfer.push(result.heldPicture.rgba.deflateRaw.buffer as ArrayBuffer);
     reply({ kind: 'result', id, result }, transfer);
   } catch (error) {
     reply({ kind: 'failed', id, error: error instanceof Error ? error.message : 'The method worker could not prepare a photo.' });

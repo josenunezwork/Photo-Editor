@@ -1410,7 +1410,7 @@ async function returnToSpilledTab(strokes: number, undoneBeforeLeaving = 0) {
   });
   for (let index = 0; index < undoneBeforeLeaving; index += 1) store().undo();
   const photoTab = store().captureDocumentSession();
-  // Leaving a tab writes every step of its history to disk (spillDocumentHistory).
+  // Leaving a tab writes every step of its history to disk (spillHistorySteps).
   for (const step of steps) await step.spill.beginSpill();
   store().restoreDocumentSession(otherTab);
   store().restoreDocumentSession(photoTab);

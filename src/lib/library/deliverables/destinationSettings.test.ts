@@ -70,11 +70,15 @@ describe('before an export', () => {
     expect(needsPadding(photo('a', 'A'), recipe)).toBe(true);
   });
 
-  it('holds back drafts and unreadable files, and lets the rest go with a note', () => {
-    const wanted = [photo('draft', 'D'), photo('gone', 'G'), photo('small', 'S', { width: 300, height: 300 }), photo('open', 'O', { width: 2000, height: 2000 })];
+  it('holds back drafts, photos left out and unreadable files, and lets the rest go with a note', () => {
+    const wanted = [photo('draft', 'D'), photo('out', 'X'), photo('gone', 'G'), photo('small', 'S', { width: 300, height: 300 }), photo('open', 'O', { width: 2000, height: 2000 })];
     const result = preflight({
-      recipe, wanted, elsewhere: [photo('away', 'A')], lookStates: new Map([['draft', 'ready']]), unsavedIds: new Set(['open']),
+      recipe, wanted, elsewhere: [photo('away', 'A')], unsavedIds: new Set(['open']),
       access: new Map([['gone', 'unreadable'], ['small', 'ask']]),
+      // `small` goes out as the original the person chose, and is checked like any other photo.
+      decisions: {
+        lookStates: new Map([['draft', 'ready'], ['out', 'ready'], ['small', 'needs-check']]), fixKinds: new Map([['small', 'original'], ['out', 'left-out']]),
+      },
     });
     expect(result.ready.map(ref => ref.id)).toEqual(['small', 'open']);
     expect(result.checks).toEqual([

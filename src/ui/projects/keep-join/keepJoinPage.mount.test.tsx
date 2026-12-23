@@ -48,7 +48,7 @@ vi.mock('@/ui/projects/useProjectWaiting', async (original) => ({
 }));
 vi.mock('@/ui/projects/useProjectPhotoLookStates', async (original) => ({
   ...(await original<typeof import('@/ui/projects/useProjectPhotoLookStates')>()),
-  useProjectPhotoLookSnapshot: () => ({ states: mocks.states, resolvedStates: mocks.states, fixedPhotoIds: new Set(), status: 'ready' }),
+  useProjectPhotoLookSnapshot: () => ({ states: mocks.states, resolvedStates: mocks.states, fixKinds: new Map(), status: 'ready' }),
 }));
 // A run the full-size pass does not measure: Keep's list is every ready draft before the keep-join filter.
 vi.mock('@/ui/projects/catalogue-flow/useProjectFullSizePass', () => ({

@@ -9,11 +9,11 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { readLeftAloneByLook, subscribeLeftAlone, withoutLeftAlone } from '@/ui/projects/catalogue-flow/lookScopeCoverage';
 import type { SavedProjectMethod } from '@/ui/projects/project-methods-lazy/projectMethodSavedLooks';
-import { useProjectFixedPhotoIds } from '@/ui/projects/useProjectPhotoLookStates';
+import { usePhotoAnswers, useProjectFixedPhotoIds } from '@/ui/projects/useProjectPhotoLookStates';
 
 /** Waiting photos leave out photos the person fixed or left alone, so run scopes never put a look over their choice. */
 export function useProjectMethodCoverage(project: LibraryProject, methods: readonly SavedProjectMethod[] | null, enabled: boolean) {
-  const fixedPhotoIds = useProjectFixedPhotoIds(project);
+  const fixedPhotoIds = useProjectFixedPhotoIds(usePhotoAnswers(project));
   const jobRevision = useAutomationJobsStore(state => enabled && methods?.length
     ? JSON.stringify(projectMethodJobs(state.jobs, project).map(job => [job.id, job.updatedAt])) : '');
   const [leftAloneRevision, setLeftAloneRevision] = useState(0);
