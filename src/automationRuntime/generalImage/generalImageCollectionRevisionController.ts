@@ -8,7 +8,7 @@ import { collectionEditionAccessFence } from '@/lib/automation/generalImage/coll
 import { maximumCollectionPngBytes } from '@/lib/automation/generalImage/collection/collectionPixelCodec';
 import { sealCollectionEdition, sameCollectionArtifactIdentity } from '@/lib/automation/generalImage/collection/collectionEditionProtocol';
 import type { CollectionArtifactIdentity, CollectionEdition, CollectionEditionStore, CollectionEditionTaskLink } from '@/lib/automation/generalImage/collection/collectionEditionTypes';
-import type { GeneralImageCapture, GeneralImagePixels, GeneralImagePublication, GeneralImageSourceBinding, GeneralImageTaskController, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCapture, GeneralImagePixels, GeneralImagePublication, GeneralImageSourceBinding, GeneralImageTaskController, GeneralImageTaskInput, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 
 export interface CollectionRevisionAdded { readonly edition: CollectionEdition; readonly artifact: CollectionArtifactIdentity; readonly png: Blob }
 export interface CollectionRevisionAdmission { readonly taskId: string; readonly assignmentId: string }
@@ -37,6 +37,7 @@ interface Kept {
   readonly publication: Extract<GeneralImagePublication, { status: 'published' }>; readonly basis: 'human' | 'automation';
 }
 const sessions = new WeakMap<object, CollectionRevisionSession>();
+const keepKey = (view: GeneralImageTaskView) => JSON.stringify([view.taskId, view.selectedCandidateId]);
 const sameBinding = (a: GeneralImageSourceBinding | null, b: GeneralImageSourceBinding) => a !== null
   && a.documentId === b.documentId && a.revision === b.revision && a.generation === b.generation;
 
@@ -51,6 +52,11 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
   let linkWrites: Promise<void> = Promise.resolve();
   let linkFailed = false;
   let reservation: CollectionEditionPixelReservation | null = null;
+  /** Results whose Keep through this session may have landed; a later press must never call them refused. */
+  const unconfirmed = new Set<string>();
+  /** A refusal by this session itself, before the controller is asked; a result that is kept already is not a refusal. */
+  const refuse = (view: GeneralImageTaskView): GeneralImagePublication => ({
+    status: view.steps.some(step => step.taskId === view.taskId && step.candidateId === view.selectedCandidateId) ? 'already-kept' : 'invalid' });
   const selectionCurrent = () => !disposed && source.selectionIsCurrent();
   const validSelection = async () => selectionCurrent() && await source.validateSelection() && selectionCurrent();
   const publicationCurrent = () => kept !== null && admitted !== null && controller?.getSnapshot().taskId === admitted.taskId
@@ -109,17 +115,21 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
       } catch { if (link) recordLink('admission-uncertain', admitted); if (!admitted) releaseReservation(); return false; }
     },
     async keep(next, review) {
+      if (keeping) return { status: 'running' };
+      if (unconfirmed.has(keepKey(next.getSnapshot()))) return { status: 'uncertain' };
       if (disposed) return next.keep(review);
-      if (keeping || next !== controller || !admitted) return { status: 'invalid' };
+      if (next !== controller || !admitted) return refuse(next.getSnapshot());
       keeping = true;
       let publication: GeneralImagePublication | null = null;
+      let calledFor: string | null = null;
       try {
-        if (!await validSelection()) return { status: 'invalid' };
+        if (!await validSelection()) return refuse(next.getSnapshot());
         const before = next.getSnapshot();
-        if (before.taskId !== admitted.taskId || before.assignmentId !== admitted.assignmentId) { kept = null; return await next.keep(review); }
+        if (before.taskId !== admitted.taskId || before.assignmentId !== admitted.assignmentId) { kept = null; calledFor = keepKey(before); publication = await next.keep(review); return publication; }
         const candidate = before.candidates.find(value => value.id === before.selectedCandidateId);
         if (!candidate) return { status: 'invalid' };
         const pixels = Object.freeze({ width: candidate.pixels.width, height: candidate.pixels.height, rgbaBase64: candidate.pixels.rgbaBase64 });
+        calledFor = keepKey(before);
         const result = await next.keep(review);
         publication = result;
         if (result.status !== 'published') return result;
@@ -137,8 +147,12 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
         recordLink('published', admitted);
         kept = Object.freeze({ taskId: admitted.taskId, candidateId: candidate.id, pixels, pixelDigest: digest, publication: result, basis: step.basis === 'human' ? 'human' : 'automation' });
         return result;
-      } catch { return publication ?? { status: 'failed' }; }
-      finally { keeping = false; }
+      } catch { return publication ?? (calledFor !== null ? { status: 'uncertain' } : { status: 'failed' }); }
+      finally {
+        // A Keep that was called and gave no answer may have landed.
+        if (calledFor !== null && (publication === null || publication.status === 'uncertain')) unconfirmed.add(calledFor);
+        keeping = false;
+      }
     },
     canAddReplacement: () => !adding && !added && publicationCurrent(),
     async addReplacement(store, selectionReason) {

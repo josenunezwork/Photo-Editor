@@ -257,7 +257,7 @@ describe('Ask set engine canvas', () => {
 
       // A second Keep of the kept result is refused by its candidate, before any capture or publication.
       host.capture.mockClear();
-      await expect(controller.keep('human')).resolves.toEqual({ status: 'invalid' });
+      await expect(controller.keep('human')).resolves.toEqual({ status: 'already-kept' });
       expect(host.capture).not.toHaveBeenCalled();
       expect(host.publish).toHaveBeenCalledOnce();
 
