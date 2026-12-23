@@ -23,8 +23,8 @@ Ask's background fill takes its masks from `regions/subjectBackgroundPreparation
   copy it already has for a photo it cannot read. After the person marks the product with Brush, their marks decide and the
   rule is not applied.
 - A cut-out found by contrast alone, without a mark from the person, gives no background mask either. That method is the
-  fallback for busy or dark backdrops. Of 24 such results in a pool of 293 photos, 19 had lost most of the product or half
-  its lettering and 5 were usable, and no measure at hand told them apart. The 5 now need a mark too.
+  fallback for busy or dark backdrops. Of 24 such results in a pool of 293 photos, 18 were ruined (product or
+  lettering missing, or backdrop left on) and 6 were usable; no measure at hand told them apart. The 6 now need a mark too.
 - It applies only where at least 70% of the border is one smooth surface of level 200 or lighter, and not where a face was
   found: hair and skin have no outline this rule can read. Those photos behave as before.
 - Only the area the backdrop did not reach is judged, so the cost follows the size of the product.
