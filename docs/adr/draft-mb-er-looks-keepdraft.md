@@ -14,8 +14,18 @@ stored result. In a project of 46 drawn photos, 12 were held, 5 of them had a fi
 
 **A hold found on the finished picture still builds the draft, then holds.** That is `logo-residual`, `mark-overlap`,
 `product-body-altered`, `adjacent-text-or-marks` and `detached-ink-islands`. The reason and the list of checks (not
-measured) are what they were. The receipt also names the picture (`derived`, `outputPixelDigest` and the digests beside
-them), as a receipt held by a check always has. Review reads that to show Before and After, so these holds now show it.
+measured) are what they were.
+
+**Its receipt names the picture (`outputPixelDigest`) only when the photo and the Look alone draw the same one again.** A
+receipt that names a picture makes Review run the Look again, without the shop's marks the run learned and without the cutout
+the run was given. So the picture is named only when the Look keeps logos, no learned mark was found on the photo, and the
+cutout is the plain one that Review makes too. Those holds now show Before and After in Review. The others show the original
+and the reason, as before, because Review would draw nothing, or a different picture that contradicts the reason. That is
+every `logo-residual` and `mark-overlap`, and every hold under a Look that removes logos.
+
+**A sample trial leaves the picture of such a hold out.** The sample card and the live preview take a draft to mean that its
+checks were measured. With one they listed the unmeasured checks in place of the reason, or showed the faulty picture as if
+it had passed. They show the reason and the held mark, as before.
 
 **The picture is stored as a held draft, a type of its own** (`ProjectMethodHeldDraft`):
 
@@ -61,6 +71,12 @@ took "no picture" to mean "never measured":
 
 ## Not removed
 
-Review still redraws a held photo's picture by running the Look again (`ProjectMethodNeedCheckGroups.tsx`), and shows
-only the original after a failed full-size check. That screen belongs to the projects lanes; `readHeldMethodDraft`
-replaces the redraw there.
+`readHeldMethodDraft` has no reader yet. Two screens of the projects lanes should change, and `projects.deskview` takes both:
+
+- **Review** (`ProjectMethodNeedCheckGroups.tsx`) should read the stored picture first and run the Look again only when there
+  is none. Until then a photo with a learned mark, a Look that removes logos, another cutout or a failed full-size check
+  shows only the original, although its picture is stored. A photo held by a failed check already has this gap today: its
+  receipt always names a picture, and Review's own drawing of a marked photo is not that picture.
+- **The sample card and the live preview** (`ProjectMethodProof.tsx`, `ProjectMethodLiveStage.tsx`) should go by the
+  result's status, not by whether it has a draft. Then a trial can carry the picture beside its reason, and
+  `withoutUnmeasuredDraft` in `methodSampleProof.ts` can go.

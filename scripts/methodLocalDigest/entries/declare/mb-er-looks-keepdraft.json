@@ -3,6 +3,7 @@
   "files": [
     "scripts/catalogue/methodRun.ts",
     "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/lib/automation/generalImage/methodSampleProof.ts",
     "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
     "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
     "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
@@ -10,5 +11,5 @@
     "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
   ],
   "kind": "equivalent",
-  "reason": "Only photos that were already held change, and only by keeping the picture. In methodLocalRunner.ts the holds found on the finished raster (logo-residual, mark-overlap, product-body-altered, adjacent-text-or-marks, detached-ink-islands) are decided by the same tests in the same order and returned after the draft is built instead of before; failures and checks are the same (methodLocalRunner.heldPicture.test.ts), and no other path is touched. The project files carry that picture beside the hold after it is stored; methodRun.ts keeps retrying the same held photos when --mattes is given. Evidence: the real-photo scoreboard's device run against main ba1572ed51, 278 photos on both routes. All 186 Ready pictures of the saved Looks and all 222 released files have the same hash, and status, hold reasons and checks are the same on 278 of 278. The only new file is the picture of one photo held for adjacent-text-or-marks."
+  "reason": "Only photos that were already held change, and only by keeping the picture. In methodLocalRunner.ts the holds found on the finished raster (logo-residual, mark-overlap, product-body-altered, adjacent-text-or-marks, detached-ink-islands) are decided by the same tests in the same order and returned after the draft is built instead of before; failures and checks are the same (methodLocalRunner.heldPicture.test.ts), and no other path is touched. Such a hold's receipt names its picture only when the photo and the Look alone draw the same one again (same test file). methodSampleProof.ts leaves the picture of such a hold out of a sample trial, so a held trial is what it was; a passing trial, its acceptance and its proof are untouched (methodSampleProof.test.ts). The project files carry that picture beside the hold after it is stored; methodRun.ts keeps retrying the same held photos when --mattes is given. Evidence: the real-photo scoreboard's device run of 1c23616df5 against main ba1572ed51 (the receipt and trial rules came later, and act only on photos already held), 278 photos on both routes. All 186 Ready pictures of the saved Looks and all 222 released files have the same hash, and status, hold reasons and checks are the same on 278 of 278. The only new file is the picture of one photo held for adjacent-text-or-marks."
 }
