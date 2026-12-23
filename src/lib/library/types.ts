@@ -360,6 +360,22 @@ export interface LibraryProjectSyncMeta {
    * when joined to the exact disabled consent sidecar for the signed-in account.
    */
   remoteCopyState?: 'retained' | 'delete-pending' | 'absent';
+  /**
+   * The photos the cloud copy held when this device last agreed with it. A photo missing from the
+   * cloud was deleted elsewhere only if it is listed here; any other local photo was never backed
+   * up and must be kept. Absent on rows written before this record existed, which proves nothing.
+   */
+  acknowledgedDocuments?: readonly LibrarySyncAcknowledgedDocument[];
+}
+
+export interface LibrarySyncAcknowledgedDocument {
+  readonly id: string;
+  /**
+   * The saved pixels this device held for the photo then; a different id now means an edit the
+   * cloud has not seen. `null`: the photo was a linked file, so any saved pixels are such an edit.
+   * Absent: unknown whether the pixels here match the cloud's, so they are never dropped.
+   */
+  readonly tileDocumentId?: string | null;
 }
 
 /**

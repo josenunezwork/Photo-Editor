@@ -113,6 +113,7 @@
     "retail:tickets": "node scripts/retailTickets/cli.mjs",
     "retail:reprints": "node scripts/retailReprints/cli.mjs",
     "catalogue:tone": "vite-node scripts/catalogueTone/cli.ts",
+    "spend:total": "vite-node scripts/spendTotal/cli.ts",
     "bench:speed": "vite-node scripts/bench/speed/run.ts",
     "bench:compat": "vite-node scripts/bench/compat/run.ts",
     "marketplace:batch": "vite-node scripts/marketplace-batch.ts",

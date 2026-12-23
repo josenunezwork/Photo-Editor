@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { productRows } from '@/lib/library/products-lazy/productSheet';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import { customFamilyForPair, groupProductFamilies, parseProductNameStem } from './productFamilies';
@@ -290,6 +291,18 @@ describe('colour-invariant product shapes and framing checks', () => {
     ]);
     expect(singletonAfterFilter.families).toEqual([]);
     expect(singletonAfterFilter.loose.map(photo => photo.id)).toEqual(['extra']);
+  });
+
+  it('counts a listed product with one photo as a product, the same as the Products page', () => {
+    const listed = [{ id: 'list:1', name: 'Engraved Door' }, { id: 'list:2', name: 'Pedestal Unit' }];
+    const documents = [
+      makePhoto('d', 'one-of-a-kind.jpg', { productFamily: { kind: 'family', id: 'list:1', label: 'Engraved Door' } }),
+      makePhoto('e', 'another-thing.jpg'),
+    ];
+    const grid = groupProductFamilies(documents, new Map(), documents, listed);
+    expect(grid.families.map(family => [family.label, family.memberIds])).toEqual([['Engraved Door', ['d']]]);
+    expect(grid.loose.map(photo => photo.id)).toEqual(['e']);
+    expect(productRows(documents, listed, grid.families).map(row => [row.id, row.photos.length])).toEqual([['list:1', 1], ['list:2', 0]]);
   });
 });
 

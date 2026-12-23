@@ -17,7 +17,7 @@ export type EngineStateMarkSize = 12 | 14 | 16 | 20 | 24 | 32;
 /** The Record keeps the table exhaustive when the engine names a new problem. */
 const PROBLEM_MARK: Readonly<Record<GeneralImageEngineProblemKind, EngineStateMarkKind>> = {
   'cli-signed-out': 'signed-out', 'cli-missing': 'tool-missing', 'usage-limit': 'usage-limit', 'key-missing': 'key', 'key-refused': 'key',
-  'sandbox-down': 'sandbox', offline: 'offline', 'provider-refused': 'refused', 'timed-out': 'timed-out',
+  'sandbox-down': 'sandbox', 'sandbox-recovering': 'sandbox', offline: 'offline', 'provider-refused': 'refused', 'timed-out': 'timed-out',
 };
 
 type MarkView = Pick<GeneralImageTaskView, 'phase' | 'terminalReason' | 'engineProblem' | 'candidates' | 'steps'>;
