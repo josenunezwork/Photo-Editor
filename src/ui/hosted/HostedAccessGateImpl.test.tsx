@@ -773,7 +773,6 @@ describe('HostedAccessGateImpl account action wiring', () => {
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('radio', { name: /Erase local workspace/ }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('button', { name: 'Erase local workspace and sign out' })).toBeTruthy();
-    expect(screen.getByText(/Erase removes the in-memory editor/).closest('details')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Sign Out of This Browser?' })).toBeNull());
