@@ -1,16 +1,18 @@
 /** `--review-pack`, `--answers` and their flags, the same for `catalogue:release` and `method run`. Imports only what `--help` can wait for. */
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { agentShell, NOTICE, PERSON_ONLY } from './trust';
+import { AGENTS_MAY_ACCEPT, agentShell, NOTICE, PERSON_ONLY } from './trust';
+import type { WithoutPicture } from './noPicture';
 import type { ReviewPackResult } from './write';
 
 export const REVIEW_PACK_USAGE = `--review-pack DIR  When the run is finished, also write a folder to review its stuck photos from: each photo beside its
   finished pictures, at most 60 photos, with some hidden checks among them. The tool sends nothing. Opening the folder
   in an agent does: it sends those photos to that agent's provider. Do that only when the owner asked you to.
   Photos in which this tool sees a person, or a room, are left out. Without this flag nothing is written.
+  For a run that is finished, --out DIR --review-pack DIR is enough: nothing is run again.
 --answers FILE --reviewer NAME (--owner-said "WORDS" | --person)  Record the answers to a pack, with --out and nothing
   else. It never starts the batch. An agent gives its own name and the owner's words; a person adds --person.
-  An accepted photo is "Accepted by NAME", never Ready. For now an agent can only suggest: a person accepts.`;
+  An accepted photo is "Accepted by NAME", never Ready.${AGENTS_MAY_ACCEPT ? '' : ' For now an agent can only suggest: a person accepts.'}`;
 
 const VALUES = ['--review-pack', '--answers', '--reviewer', '--owner-said'];
 const RESERVED = ['ready', 'you', 'person', 'owner', 'engine', 'gimpshop', 'item'];
@@ -78,7 +80,7 @@ export function reviewStep(args: readonly string[], has = true) {
     if (folder !== undefined) {
       const [{ writeReviewPack }, { lockedRun }, { personFinder }] = await Promise.all([import('./write'), import('./runs'), import('./people')]), dir = folder;
       reviewPack = await lockedRun(resolve(out), async run => {
-        const people = personFinder(run, valueOf(rest, '--method'));
+        const people = personFinder(run);
         try { return await writeReviewPack(run, dir, people, line => console.error(line), agentShell()); } finally { await people.close(); }
       });
       lines.push(...packText(reviewPack));
@@ -91,6 +93,15 @@ export function reviewStep(args: readonly string[], has = true) {
     lines.push('The batch is finished, but its review step is not: ' + error.message);
     return {};
   });
+  /** The pack of a run that is finished. Every photo and picture that goes in is still checked against the run's own record. */
+  const packOnly = async (dir: string) => {
+    const out = onlyOut(rest, '--review-pack without --in reads a finished run and starts nothing: pass only --out and --review-pack, or the whole command of the run.');
+    console.error(NOTICE);
+    const [{ packFolder }, { openReviewRun }] = await Promise.all([import('./write'), import('./runs')]), { root, inputs } = await openReviewRun(out);
+    folder = await packFolder(dir, [root, ...inputs]);
+    console.log(JSON.stringify({ schema: 'review-pack-written-v1', localOnly: true, providerRequests: 0, providerSpend: 0, ...await add(root) }));
+    for (const line of lines) console.error(line);
+  };
   return {
     /** The arguments that are the command's own. */
     rest: rest as readonly string[],
@@ -99,6 +110,7 @@ export function reviewStep(args: readonly string[], has = true) {
     async run(batch: () => Promise<void>): Promise<void> {
       if (refused) throw refused;
       if (flags.answers !== undefined) { process.exitCode = await answer(rest, flags); return; }
+      if (flags.pack !== undefined && !rest.includes('--in')) { await packOnly(flags.pack); return; }
       if (flags.pack !== undefined) {
         const clash = ['--dry-run', '--fresh', '--layer-program'].find(flag => rest.includes(flag));
         if (clash) throw new Error(`--review-pack cannot be combined with ${clash}.`);
@@ -125,26 +137,37 @@ export function reviewStep(args: readonly string[], has = true) {
   };
 }
 
-function packText({ dir, items, bytes, checked, leftOut, personOnly }: ReviewPackResult): string[] {
-  const left = [[leftOut.personOrRoom, 'that show a person or a room'], [leftOut.noPicture, 'without a finished picture'], [leftOut.unreadable, 'that could not be read'], [leftOut.lookedAtTwice, 'looked at twice already'], [leftOut.seenByAgent, 'only for a person now, because an agent has had its look'], [leftOut.nextPack, 'for the next pack, after this one is answered']] as const;
+const NAMED = 5;
+const withoutPictureText = (groups: readonly WithoutPicture[]): string[] => groups.map(({ why, next, photos }) =>
+  `No picture for ${photos.slice(0, NAMED).join(', ')}${photos.length > NAMED ? ` and ${photos.length - NAMED} more` : ''}: ${why} ${next}`);
+
+function packText({ dir, items, bytes, checked, leftOut, withoutPicture, personOnly }: ReviewPackResult): string[] {
+  const left = [[leftOut.personOrRoom, 'that show a person or a room'], [leftOut.noPicture, 'without a finished picture'], [leftOut.unreadable, 'that changed or cannot be read, so run the batch again'], [leftOut.lookedAtTwice, 'looked at twice already'], [leftOut.seenByAgent, 'only for a person now, because an agent has had its look'], [leftOut.nextPack, 'for the next pack, after this one is answered']] as const;
+  const why = withoutPictureText(withoutPicture);
   const missing = left.filter(([count]) => count).map(([count, why]) => `${count} ${why}`), rest = missing.length ? ` Not in it: ${missing.join(', ')}.` : '';
-  if (dir === null) return [`No review pack: there is no stuck photo ${leftOut.seenByAgent ? 'left for an agent ' : ''}to look at.${rest}`];
+  if (dir === null) return [`No review pack: there is no stuck photo ${leftOut.seenByAgent ? 'left for an agent ' : ''}to look at.${rest}`, ...why];
   return [NOTICE, `Review pack: ${items} items, ${(bytes / 1e6).toFixed(1)} MB, in ${dir}.${rest} Delete the folder when you no longer need it.`,
-    ...(personOnly ? [PERSON_ONLY] : checked ? [] : ['There are too few Ready pictures left for hidden checks, so an agent\'s answers to this pack can only be suggestions.'])];
+    ...(personOnly ? [PERSON_ONLY] : checked ? [] : ['There are too few Ready pictures left for hidden checks, so an agent\'s answers to this pack can only be suggestions.']), ...why];
+}
+
+/** The run folder, when the command's own arguments name nothing else. */
+function onlyOut(rest: readonly string[], otherwise: string): string {
+  const own = rest.filter(arg => arg !== '--');
+  if (own[0] === 'run') own.shift();
+  if (own.length !== 2 || own[0] !== '--out' || !own[1]) throw new Error(otherwise);
+  return resolve(own[1]);
 }
 
 async function answer(rest: readonly string[], { answers, reviewer, ownerSaid, person }: ReviewFlags): Promise<number> {
-  const own = rest.filter(arg => arg !== '--'), out = own.at(-1);
-  if (own[0] === 'run') own.shift();
-  if (own.length !== 2 || own[0] !== '--out' || !out) throw new Error('--answers reads a finished run and starts nothing: pass only --out, --answers, --reviewer and --owner-said or --person.');
+  const out = onlyOut(rest, '--answers reads a finished run and starts nothing: pass only --out, --answers, --reviewer and --owner-said or --person.');
   if (!/^\p{L}[\p{L}\p{M}\p{N} .-]{0,39}$/u.test(reviewer!)) throw new Error('--reviewer takes a name: a letter, then up to 39 letters, digits, spaces, dots or dashes.');
   const [{ recordAnswers, answersText }, { countsText, reviewerId }] = await Promise.all([import('./answers'), import('./accepted')]);
   if (RESERVED.includes(reviewerId(reviewer!)) || looksReady(reviewer!)) throw new Error(`--reviewer ${reviewer} says nothing about who looked. Use a name.`);
   if (person) await confirmPerson(reviewer!);
-  const recorded = await recordAnswers({ out: resolve(out), file: resolve(answers!), reviewer: { name: reviewer!, kind: person ? 'person' : 'agent' }, ...(ownerSaid !== undefined ? { ownerSaid } : {}) });
+  const recorded = await recordAnswers({ out, file: resolve(answers!), reviewer: { name: reviewer!, kind: person ? 'person' : 'agent' }, ...(ownerSaid !== undefined ? { ownerSaid } : {}) });
   const { round, replayed, counts, missing, unknown } = recorded;
   console.log(JSON.stringify({ schema: 'review-recorded-v1', localOnly: true, providerRequests: 0, providerSpend: 0, reviewer: round.reviewer, effect: round.effect, check: round.check, replayed,
-    picked: round.photos.filter(photo => photo.answer === 'candidate').length, void: round.void, missing, unknown, ...counts }));
+    picked: round.photos.filter(photo => photo.answer === 'candidate').length, void: round.void, missing, unknown, ...(recorded.firstAccepts ? { firstAccepts: recorded.firstAccepts } : {}), ...counts }));
   for (const line of [...answersText(recorded), countsText(counts)]) console.error(line);
   return counts.left ? 2 : 0;
 }

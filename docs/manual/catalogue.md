@@ -404,6 +404,8 @@ Dates in a file never decide which answer is newer. The release's own verdict in
 ```sh
 # Finish the release, then write its stuck photos and their finished pictures to a new folder
 npm run catalogue:release -- --in "$PHOTO_INPUT" --out "$BATCH_WORK/release" --review-pack "$BATCH_WORK/to-review"
+# Or write the pack of a release that is finished, without running it again
+npm run catalogue:release -- --out "$BATCH_WORK/release" --review-pack "$BATCH_WORK/to-review"
 # Record the answers. This runs no batch and asks no model
 npm run catalogue:release -- --out "$BATCH_WORK/release" --answers "$BATCH_WORK/answers.json" --reviewer Ana --person
 npm run catalogue:release -- --out "$BATCH_WORK/release" --answers "$BATCH_WORK/answers.json" --reviewer claude --owner-said "yes, look at them"
@@ -418,10 +420,16 @@ An answer is the number of a picture, `keep` (the photo is better left as it is)
 anything; every other photo stays with you. An answer counts for the exact pictures that were looked at: if the photo or
 its picture changes, it asks again. The same answers file twice gives the same result.
 
-Some items are checks: pictures of this release that are known to be good, or were spoiled on purpose. The output says how
-the reviewer did. An agent that accepts two spoiled ones, or refuses most good ones, has no say in this release. The checks
-find a careless reviewer; they do not prove a good one. An agent gets one look at each photo; a later pack is for you. Leave the folder as it is until the answers are recorded: when a
-check's picture is gone or changed, an agent can only suggest.
+Some items are checks: pictures of this release that are known to be good, or were spoiled on purpose. The output says
+how the reviewer did. An agent that accepts two spoiled ones has no say in this release. One that refuses most good
+ones can only suggest, and the output names those pictures: look at them again, because the tool may be the one that
+is wrong. The checks find a careless reviewer; they do not prove a good one. An agent gets one look at each photo; a
+later pack is for you. Leave the folder as it is until the answers are recorded: when a check's picture is gone or
+changed, an agent can only suggest, and when a text in it was changed, nothing is recorded.
+
+The first 30 pictures that agents accept on your computer are kept in `Pictures/GIMPshop/First agent accepts` in your home
+folder. Open `index.html` there to see each beside its photo. They are copies; delete the folder when you have looked, and
+the next 30 are kept again.
 
 An accepted photo is **Accepted by NAME**, never Ready. In `report.json` it stays `held`, with `acceptedBy`, and the exit
 code stays **2** while any photo is held. `catalogue:package` puts it in its own folder, `accepted-by-NAME/`, and counts it

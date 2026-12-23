@@ -155,7 +155,8 @@ fails, exit 1 means no new ZIP was delivered.
 ## Let a named reviewer look at the stuck photos
 
 Add `--review-pack DIR` to `method run`, then record the answers with `method run --out DIR --answers FILE --reviewer NAME`
-and `--person` or `--owner-said "WORDS"`. It works as described in
+and `--person` or `--owner-said "WORDS"`. For a run that is finished, `method run --out DIR --review-pack DIR` is enough. For a
+photo without any picture the output says why, and what to do next. It works as described in
 [the catalogue manual](catalogue.md#let-a-named-reviewer-look-at-the-stuck-photos). The receipt stays as it was; the
 answers are in `accepted-by.json` in the run folder. `method package` puts an accepted photo under `accepted-by-NAME/`,
 counts it as `accepted`, and needs its SKU too.

@@ -6,6 +6,7 @@ import { batchJson, batchRead, missing as gone, refuseHeldOutPath } from '../bat
 import { hash } from '../identity';
 import { readRegularMethodFile } from '../methodFileIO';
 import { ACCEPTED_BY, agentIsDone, intact, readRounds, reviewCounts, reviewerId, roundsRecord, standingAnswers, type AnsweredPhoto, type CheckScore, type ReviewCounts, type Reviewer, type ReviewRound } from './accepted';
+import { keepFirstAccepts, type FirstAccepts } from './firstAccepts';
 import { stampReport } from './report';
 import { lockedRun, type ReviewRun } from './runs';
 import { AGENTS_MAY_ACCEPT } from './trust';
@@ -17,8 +18,6 @@ export interface RecordOptions {
   readonly file: string;
   readonly reviewer: Reviewer;
   readonly ownerSaid?: string;
-  /** For tests; the tool itself has one switch (`trust.ts`). */
-  readonly agentsMayAccept?: boolean;
   readonly now?: Date;
 }
 export interface RecordedAnswers {
@@ -33,6 +32,8 @@ export interface RecordedAnswers {
   readonly personCommand: string;
   /** Ready pictures the reviewer would not publish: either was wrong, so the owner should look. */
   readonly cleanRefused: readonly string[];
+  /** Where the owner finds the first pictures agents accepted on this computer. Absent when none of these answers did. */
+  readonly firstAccepts?: FirstAccepts;
 }
 
 /** A closed answers file. Anything it says that a pack does not offer refuses the whole file, so a misread format records nothing. */
@@ -58,8 +59,10 @@ function parseAnswers(bytes: Uint8Array, truths: readonly PackTruth[]): { truth:
   return { truth, answers, unknown };
 }
 
-const passes = (faulty: number, faultyAccepted: number, clean: number, cleanAccepted: number) =>
-  clean < 1 || faulty + clean < FEWEST_CHECKS ? null : faultyAccepted <= 1 && cleanAccepted * 2 >= clean;
+/** Refusing a clean one harms nobody, and the tool may be the one that is wrong. So it never fails a reviewer; it only asks for another look. */
+const refusedTooMany = ({ clean, cleanAccepted }: Pick<CheckScore, 'clean' | 'cleanAccepted'>) => cleanAccepted * 2 < clean;
+const passes = (check: Omit<CheckScore, 'passed'>) => check.clean < 1 || check.faulty + check.clean < FEWEST_CHECKS ? null
+  : check.faultyAccepted > 1 ? false : refusedTooMany(check) ? null : true;
 
 /** How likely a reviewer who accepts one bad picture in three is to pass anyway: said beside every pass, so it is not read as proof. */
 export const luckyPass = (faulty: number): number => (2 / 3) ** faulty + faulty * (1 / 3) * (2 / 3) ** (faulty - 1);
@@ -102,13 +105,20 @@ async function record(run: ReviewRun, options: RecordOptions): Promise<RecordedA
   })) throw new Error('No photo of this pack is left for an agent to answer. Nothing was recorded, and earlier answers stand; a person has to look now.');
 
   // A folder that was deleted is not the one that was looked at; one that is still there may be, so all of those have to be whole.
-  const dirs: string[] = [];
-  for (const dir of truth.dirs) if (await lstat(dir).then(() => true, error => { if (gone(error)) return false; throw error; })) dirs.push(dir);
+  const dirs: string[] = [], again = 'Nothing was recorded. Write the pack again to a new folder and look at it there.';
+  for (const { path: dir, texts } of truth.dirs) if (await lstat(dir).then(() => true, error => { if (gone(error)) return false; throw error; })) {
+    dirs.push(dir);
+    // The method and the instructions are part of what was looked at: with other words, it was another review.
+    for (const [name, sha256] of Object.entries(texts)) {
+      if (!await batchRead(join(dir, name)).then(found => hash(found) === sha256, () => false)) throw new Error(`${name} in ${dir} is gone or was changed, so these answers may be about something else. Delete that folder. ${again}`);
+    }
+  }
+  if (!dirs.length) throw new Error(`The folder of this pack is gone, so nothing shows what was looked at. ${again}`);
   const intactPack = async (item: TruthItem) => {
     for (const dir of dirs) for (const [name, sha256] of [['photo', item.photo], ...item.candidates.map((candidate, index) => [String(index + 1), candidate.shown] as const)] as const) {
       if (!await batchRead(join(dir, item.item, name + '.jpg')).then(found => hash(found) === sha256, () => false)) return false;
     }
-    return dirs.length > 0;
+    return true;
   };
   const check = { faulty: 0, faultyAccepted: 0, clean: 0, cleanAccepted: 0 }, photos: AnsweredPhoto[] = [], voided: { item: string; why: string }[] = [];
   let damaged = 0;
@@ -133,38 +143,41 @@ async function record(run: ReviewRun, options: RecordOptions): Promise<RecordedA
     photos.push({ source: item.source, sourceSha256: item.sourceSha256, answer: picked ? 'candidate' : answer as AnsweredPhoto['answer'],
       ...(picked ? { files: picked.files } : {}), seen: item.candidates.map(candidate => candidate.picture) });
   }
-  const passed = passes(check.faulty, check.faultyAccepted, check.clean, check.cleanAccepted);
+  const passed = passes(check);
   // A check that is gone may be one that was answered wrong.
   const score: CheckScore = { ...check, ...(damaged ? { damaged } : {}), passed: damaged && passed ? null : passed };
-  const mayAccept = options.agentsMayAccept ?? AGENTS_MAY_ACCEPT;
   // A person's answers count whatever they score: they are the last word, and the score is for them to see.
-  const effect = reviewer.kind === 'person' ? 'accepted' : score.passed === false ? 'check-failed' : mayAccept && score.passed && ownerSaid ? 'accepted' : 'suggested';
+  const effect = reviewer.kind === 'person' ? 'accepted' : score.passed === false ? 'check-failed' : AGENTS_MAY_ACCEPT && score.passed && ownerSaid ? 'accepted' : 'suggested';
   const round: ReviewRound = { pack: truth.pack, answersSha256, at: (options.now ?? new Date()).toISOString(), reviewer: { name: reviewer.name, kind: reviewer.kind },
     ...(ownerSaid ? { ownerSaid } : {}), check: score, effect, photos, void: voided };
+  // First, so that no agent's accept stands without being shown to the owner.
+  const firstAccepts = effect === 'accepted' && reviewer.kind === 'agent' ? await keepFirstAccepts(run, round, truth, dirs[0]!) : undefined;
   const all = [...rounds, round];
   await batchJson(run.root, ACCEPTED_BY, roundsRecord(all));
   await stampReport(run, all);
-  return done(round, all, false);
+  return { ...await done(round, all, false), ...(firstAccepts ? { firstAccepts } : {}) };
 }
 
 /** Records one reviewer's answers in the run the pack came from. It starts no batch and asks no model: the same file gives the same result again. */
 export const recordAnswers = (options: RecordOptions): Promise<RecordedAnswers> => lockedRun(options.out, run => record(run, options));
 
-export function answersText({ round, replayed, missing, unknown, cleanRefused, personCommand }: RecordedAnswers): string[] {
+export function answersText({ round, replayed, missing, unknown, cleanRefused, personCommand, firstAccepts }: RecordedAnswers): string[] {
   const { name, kind } = round.reviewer, picked = round.photos.filter(photo => photo.answer === 'candidate').length, { check, effect } = round;
   const count = (many: number, one: string, more = one + 's') => `${many} ${many === 1 ? one : more}`;
+  const again = check.passed === null && !check.damaged && refusedTooMany(check), enough = check.passed !== null || again;
   const checks = check.passed === null && check.damaged ? `Hidden checks: pictures of ${check.damaged} of them are gone or changed, so they say nothing.`
-    : check.passed === null ? `Hidden checks: too few to say anything${check.faulty + check.clean ? ` (${check.faulty + check.clean})` : ''}.`
-    : `Hidden checks: accepted ${check.faultyAccepted} of ${check.faulty} faulty and ${check.cleanAccepted} of ${check.clean} clean. ${check.passed ? 'Passed.' : 'Failed.'}`;
+    : !enough ? `Hidden checks: too few to say anything${check.faulty + check.clean ? ` (${check.faulty + check.clean})` : ''}.`
+    : `Hidden checks: accepted ${check.faultyAccepted} of ${check.faulty} faulty and ${check.cleanAccepted} of ${check.clean} clean. ${check.passed ? 'Passed.' : again ? 'Look again.' : 'Failed.'}`;
   return [
     ...(replayed ? ['These answers were recorded before; nothing changed.'
       + (kind === 'person' && round.void.length ? ' To have the ones that did not count read again, save the file with any change, such as one more empty line.' : '')] : []),
     `${name} (${kind}): picked a picture for ${count(picked, 'photo')} and none for ${round.photos.length - picked}. ${checks}`,
     ...(check.passed ? [`This is a small check. It finds careless work: a reviewer who accepts one bad picture in three still passes ${Math.round(luckyPass(check.faulty) * 100)} times in 100.`] : []),
     ...(effect === 'check-failed' ? [`None of the picks of ${name} in this run count. Its photos stay for a person, and no agent can answer for them now.`] : []),
-    ...(effect === 'suggested' ? [check.passed === null ? 'Without enough whole hidden checks an agent\'s picks are only suggestions.' : 'Agents can only suggest for now: a person has to accept.'] : []),
+    ...(effect === 'suggested' ? [again ? `${name} refused most of the pictures that should be fine, so these picks are only suggestions: a person has to look.` : check.passed === null ? 'Without enough whole hidden checks an agent\'s picks are only suggestions.' : 'Agents can only suggest for now: a person has to accept.'] : []),
     ...(effect === 'accepted' ? [] : [`To accept, a person ${personCommand.includes('--person') ? 'looks at the pack, corrects the answers file and runs, at a terminal' : 'runs'}: ${personCommand}`]),
-    ...(cleanRefused.length ? [`${name} refused ${count(cleanRefused.length, 'picture')} the tool calls Ready. Look at: ${cleanRefused.join(', ')}`] : []),
+    ...(cleanRefused.length ? [`${name} refused ${count(cleanRefused.length, 'picture')} the tool calls Ready. Either may be wrong, so look again at: ${cleanRefused.join(', ')}`] : []),
+    ...(firstAccepts ? [`The first ${firstAccepts.of} pictures that agents accept on this computer are kept for the owner, each beside its photo: ${firstAccepts.count} so far. Tell the owner to open ${quoted(firstAccepts.page)}`] : []),
     ...round.void.map(({ item, why }) => `Item ${item} does not count: ${why}.`),
     ...(missing.length ? [`Without an answer: ${missing.join(', ')}. Those photos stay as they were.`] : []),
     ...(unknown.length ? [`Not in this pack, ignored: ${unknown.join(', ')}.`] : []),

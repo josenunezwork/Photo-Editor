@@ -29,6 +29,8 @@ export interface TruthItem {
   readonly check?: 'clean' | 'faulty';
   readonly candidates: readonly TruthCandidate[];
 }
+/** One folder the pack was written to, and the SHA-256 of each of its texts. */
+export interface PackFolder { readonly path: string; readonly texts: Readonly<Record<string, string>> }
 export interface PackTruth {
   readonly schema: typeof SCHEMA;
   readonly number: number;
@@ -36,7 +38,7 @@ export interface PackTruth {
   readonly pack: string;
   readonly seed: string;
   /** Every folder it was written to while nobody had answered it: any of them may be the one that was looked at. */
-  readonly dirs: readonly string[];
+  readonly dirs: readonly PackFolder[];
   readonly items: readonly TruthItem[];
 }
 

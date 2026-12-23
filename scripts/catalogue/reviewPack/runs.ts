@@ -25,12 +25,14 @@ export interface ReviewPhoto {
   /** `marked`: made and released, but the report asks for a look. It is neither packed nor used for a check. */
   readonly state: 'ready' | 'marked' | 'stuck';
   readonly candidates: readonly ReviewCandidate[];
-  /** Compared with its photo when it was made, so it is the better base for a clean check. */
-  readonly compared: boolean;
+  /** Good enough for a check that a careful reviewer must accept (`soundOutline`). */
+  readonly sound: boolean;
   /** Held as showing a person or a room: never packed. The tools give both one hold, so the two cannot be told apart here. */
   readonly personOrRoom: boolean;
   /** Held only because the tool was not sure, with nothing found wrong. */
   readonly onlyUnsure: boolean;
+  /** Why it is stuck, in the tool's own words, the deciding one first. */
+  readonly why: readonly string[];
   readonly answeredOnPage?: 'accept' | 'reject';
 }
 export interface ReviewRun {
@@ -48,6 +50,28 @@ const showsPersonOrRoom = (reasons: readonly string[]) => reasons.some(reason =>
 /** The holds that say "not sure" and name no fault: the outline model's doubts, and a logo that could not be confirmed. */
 const onlyUnsure = (reasons: readonly string[]) => reasons.length > 0
   && reasons.every(reason => reasonCodeOf(reason) === 'outline-uncertain' || /^(?:qualification:)?logo-uncertain\b/u.test(reason));
+
+/**
+ * Whether a Ready picture may stand for "a careful reviewer accepts this". Ready is not enough: about a third of the
+ * Ready pictures of one random sample were not fit to publish. The comparison with the photo has to have found nothing;
+ * in a run from before that comparison, the photo's ground was plain and the outline came from it, not from a model.
+ */
+export function soundOutline(row: Pick<MethodRunRow, 'status' | 'verdict' | 'execution'>): boolean {
+  if (row.status !== 'written' || (row.verdict ?? 'pass') !== 'pass' || !isRecord(row.execution)) return false;
+  const { photoComparison: compared, subject } = row.execution;
+  if (isRecord(compared)) return [compared.stops, compared.seen].every(found => Array.isArray(found) && !found.length);
+  return isRecord(subject) && subject.route === 'plain-background';
+}
+
+/** SHA-256 of every sound picture that the saved-Look stage of a release made. Prepare says nothing of its outlines, so none of its pictures is one. */
+async function soundPictures(folder: string, rows: readonly DecidableRow[]): Promise<ReadonlySet<string>> {
+  const stages = new Set(rows.flatMap(row => row.outputs.flatMap(({ path }) => /^(?:method|method-updates\/\d+)(?=\/)/u.exec(path)?.[0] ?? [])));
+  const found = await Promise.all([...stages].map(async stage => {
+    const receipt = await readJson(join(folder, stage, 'receipt.json')).catch(() => null);
+    return isRecord(receipt) && Array.isArray(receipt.rows) ? (receipt.rows as MethodRunRow[]).filter(soundOutline).flatMap(row => row.outputs.map(({ sha256 }) => sha256)) : [];
+  }));
+  return new Set(found.flat());
+}
 
 interface ReleaseRow extends DecidableRow {
   readonly route: string | null;
@@ -68,12 +92,13 @@ async function releasePhotos(root: string): Promise<ReviewRun> {
     if (report.complete !== true) throw new Error(NOT_FINISHED);
     const input = refuseHeldOutPath(run.input);
     inputs.push(input);
+    const sound = await soundPictures(folder, report.rows as ReleaseRow[]);
     for (const item of report.rows as ReleaseRow[]) {
       const row = name ? { ...item, source: `${name}/${item.source}` } : item;
       const answered = standingDecision(row, decisions);
       photos.push({ source: row.source, sourceSha256: row.sourceSha256 ?? null, original: join(input, item.source), folder,
         state: row.status === 'held' ? 'stuck' : releaseReviewMarks(row).length ? 'marked' : 'ready',
-        candidates: releaseCandidates(row), compared: row.route === 'method',
+        candidates: releaseCandidates(row), sound: row.outputs.some(({ sha256 }) => sound.has(sha256)), why: row.reasons,
         personOrRoom: showsPersonOrRoom(row.reasons) || row.personCheck?.verdict === 'person', onlyUnsure: onlyUnsure(row.reasons),
         ...(answered && answered !== 'changed' ? { answeredOnPage: answered.decision } : {}) });
     }
@@ -93,7 +118,7 @@ async function lookPhotos(root: string): Promise<ReviewRun> {
     const reasons = [...(row.holdReason ? [row.holdReason] : []), ...row.failures];
     return { source: row.source.split(sep).join('/'), sourceSha256: row.sourceSha256, original: join(input, row.source), folder: root,
       state: row.status !== 'written' ? 'stuck' : row.verdict === 'look' ? 'marked' : 'ready',
-      candidates: lookCandidates(row, second), compared: true, personOrRoom: showsPersonOrRoom(reasons), onlyUnsure: onlyUnsure(reasons) };
+      candidates: lookCandidates(row, second), sound: soundOutline(row), why: reasons, personOrRoom: showsPersonOrRoom(reasons), onlyUnsure: onlyUnsure(reasons) };
   }) };
 }
 
