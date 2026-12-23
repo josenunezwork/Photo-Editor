@@ -1,4 +1,4 @@
-# Draft ADR: a background change paints over only what the backdrop reaches
+# ADR 2047 — Draft ADR: a background change paints over only what the backdrop reaches
 
 Date: 2026-12-22
 
