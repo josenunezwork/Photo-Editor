@@ -24,6 +24,8 @@ import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartne
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
+import { askSetContinuedAssignment, askSetEngineSpend, askSetOpenedSpend, askSetTaskOutcomeUnknown } from './askSetEngineAllowance';
+import type { AskSetEngineAssignment, AskSetEngineContinue, AskSetEngineSpend, AskSetEngineSpendSource } from './askSetEngineAllowance';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 interface AskSetEngineRunsNeeds {
@@ -39,9 +41,29 @@ interface AskSetEngineRunsNeeds {
   readonly engineRunActiveRef: MutableRefObject<boolean>;
   readonly engineRepliesRunningRef: MutableRefObject<number>;
   readonly setEngineSpendUnavailable: Dispatch<SetStateAction<boolean>>;
-  readonly setEngineSpend: Dispatch<SetStateAction<GeneralImageSpendLedgerSnapshot | null>>;
-  readonly engineSpendSourceRef: MutableRefObject<{ readonly fence: number; readonly assignmentId: string; readonly spendLedger: ((assignmentId: string, signal: AbortSignal) => Promise<{ readonly ledgerState?: string | undefined; readonly assignment?: GeneralImageSpendLedgerSnapshot | null | undefined; }>) | undefined; polling: boolean; } | null>;
+  readonly setEngineSpend: Dispatch<SetStateAction<AskSetEngineSpend | null>>;
+  readonly engineSpendSourceRef: MutableRefObject<AskSetEngineSpendSource | null>;
   readonly enginePollFenceRef: MutableRefObject<number>;
+}
+
+/**
+ * A photo Stop took back in the middle of a call goes to the waiting ones. Once the worker says that call's charge is not
+ * known, the photo waits for the person's own Try Again instead: a run, or Continue, would send a photo they may have paid for.
+ */
+function setAsideUnknownOutcomes(spend: GeneralImageSpendLedgerSnapshot, needs: Pick<AskSetEngineRunsNeeds, 'internalMapRef' | 'commitTiles'>): void {
+  const aside = new Set<string>();
+  for (const [tileId, internal] of needs.internalMapRef.current) {
+    if (!internal.engineController && askSetTaskOutcomeUnknown(spend, internal.engineStoppedTaskId)) aside.add(tileId);
+  }
+  if (!aside.size) return;
+  needs.commitTiles(tiles => tiles.map(tile => {
+    const internal = aside.has(tile.id) && tile.status === 'needs-engine' && !tile.skipped ? needs.internalMapRef.current.get(tile.id) : undefined;
+    if (!internal) return tile;
+    internal.engineStoppedTaskId = undefined;
+    internal.engineFailed = true;
+    internal.errorNote = COPY.noteEngineOutcomeUnknown;
+    return { ...tile, status: 'error', checked: false, engineRetry: true, note: COPY.noteEngineOutcomeUnknown };
+  }));
 }
 
 export function useAskSetEngineRuns(needs: AskSetEngineRunsNeeds) {
@@ -65,6 +87,7 @@ export function useAskSetEngineRuns(needs: AskSetEngineRunsNeeds) {
     }
     for (const owned of engineRunOwnedRef.current) for (const controller of kept) owned.delete(controller);
     const stopped = new Set([...controllers].filter(controller => !kept.has(controller)));
+    const taskIds = new Map([...stopped].map(controller => [controller, controller.getSnapshot().taskId] as const));
     for (const controller of stopped) controller.stop();
     for (const internal of internalMapRef.current.values()) {
       if (internal.engineController && stopped.has(internal.engineController)) internal.engineAbort?.abort();
@@ -81,6 +104,7 @@ export function useAskSetEngineRuns(needs: AskSetEngineRunsNeeds) {
       const controller = internal?.engineController;
       if (!internal || !controller || !stopped.has(controller) || tile.status !== 'needs-engine' || controller.getSnapshot().candidates.length > 0) continue;
       internal.engineController = undefined;
+      internal.engineStoppedTaskId = taskIds.get(controller) ?? undefined;
       internal.engineAbort = undefined;
       internal.refreshEngineTile = undefined;
       internal.engineDispatchCurrent = undefined;
@@ -132,7 +156,10 @@ export function useAskSetEngineRuns(needs: AskSetEngineRunsNeeds) {
         const response = await source.spendLedger(source.assignmentId, new AbortController().signal);
         if (fenced()) return done();
         if (response.ledgerState && response.ledgerState !== 'ready') { setEngineSpendUnavailable(true); return done(); }
-        if (response.assignment) setEngineSpend(response.assignment);
+        if (response.assignment) {
+          setEngineSpend(askSetEngineSpend(response.assignment, source));
+          setAsideUnknownOutcomes(response.assignment, { internalMapRef, commitTiles });
+        }
         if (!liveBefore && !engineSpendLive() && (!response.assignment || response.assignment.heldMicros === 0)) return done();
       } catch {
         if (!fenced()) setEngineSpendUnavailable(true);
@@ -141,7 +168,7 @@ export function useAskSetEngineRuns(needs: AskSetEngineRunsNeeds) {
       setTimeout(() => { void tick(); }, 500);
     };
     void tick();
-  }, [engineSpendLive, enginePollFenceRef, engineSpendSourceRef, setEngineSpend, setEngineSpendUnavailable]);
+  }, [commitTiles, engineSpendLive, enginePollFenceRef, engineSpendSourceRef, internalMapRef, setEngineSpend, setEngineSpendUnavailable]);
   return { endEngineTasks, stopEngineWork, ensureEngineSpendPoll };
 }
 
@@ -150,16 +177,16 @@ interface AskSetEngineNeeds {
   readonly tilesRef: MutableRefObject<readonly AskSetTileView[]>;
   readonly setEngineStarted: Dispatch<SetStateAction<boolean>>;
   readonly setEngineSpendUnavailable: Dispatch<SetStateAction<boolean>>;
-  readonly setEngineSpend: Dispatch<SetStateAction<GeneralImageSpendLedgerSnapshot | null>>;
+  readonly setEngineSpend: Dispatch<SetStateAction<AskSetEngineSpend | null>>;
   readonly setEngineRunning: Dispatch<SetStateAction<boolean>>;
   readonly internalMapRef: MutableRefObject<Map<string, InternalTileData>>;
   readonly engineValidityEpochRef: MutableRefObject<number>;
-  readonly engineSpendSourceRef: MutableRefObject<{ readonly fence: number; readonly assignmentId: string; readonly spendLedger: ((assignmentId: string, signal: AbortSignal) => Promise<{ readonly ledgerState?: string | undefined; readonly assignment?: GeneralImageSpendLedgerSnapshot | null | undefined; }>) | undefined; polling: boolean; } | null>;
+  readonly engineSpendSourceRef: MutableRefObject<AskSetEngineSpendSource | null>;
   readonly engineRunOwnedRef: MutableRefObject<Set<Set<GeneralImageTaskController>>>;
   readonly engineRunActiveRef: MutableRefObject<boolean>;
   readonly enginePollFenceRef: MutableRefObject<number>;
   readonly engineControllersRef: MutableRefObject<Set<GeneralImageTaskController>>;
-  readonly engineAssignmentRef: MutableRefObject<{ readonly epoch: number; readonly limits: string; readonly id: string; } | null>;
+  readonly engineAssignmentRef: MutableRefObject<AskSetEngineAssignment | null>;
   readonly engineAbortsRef: MutableRefObject<Set<AbortController>>;
   readonly actionsRef: MutableRefObject<CanvasActions | null>;
   readonly withEngineSourceGate: <T>(action: () => Promise<T>) => Promise<T>;
@@ -174,19 +201,23 @@ interface AskSetEngineNeeds {
 export function useAskSetEngine(needs: AskSetEngineNeeds) {
   const { transientLeaseDepthRef, tilesRef, setEngineStarted, setEngineSpendUnavailable, setEngineSpend, setEngineRunning, internalMapRef, engineValidityEpochRef, engineSpendSourceRef, engineRunOwnedRef, engineRunActiveRef, enginePollFenceRef, engineControllersRef, engineAssignmentRef, engineAbortsRef, actionsRef, withEngineSourceGate, resolveLiveTileSource, refuseWhileBusy, intent, ensureEngineSpendPoll, endEngineTasks, commitTiles } = needs;
   // `onlyTileIds`: the group driver's batch; a tile queued after its check (a Retry click) is not sent under its approval.
-  const startEngine = useCallback(async (consentKey: string, onlyTileIds?: ReadonlySet<string>) => {
+  // `press`: the person's Continue on a blocked allowance; only it opens a new one, and only for what is left of the old one.
+  const startEngine = useCallback(async (consentKey: string, onlyTileIds?: ReadonlySet<string>, press?: AskSetEngineContinue) => {
     const actions = actionsRef.current;
     const setup = generalImageSessionSetup.get();
     const confirmedStatus = generalImageConnection.get().worker;
     const engineValidityEpoch = engineValidityEpochRef.current;
     // A photo whose engine task is still open (asking a question) keeps that task; only photos without one start.
     if (refuseWhileBusy()) return;
-    const targets = tilesRef.current.filter(tile => tile.status === 'needs-engine' && !tile.skipped
+    const readTargets = () => tilesRef.current.filter(tile => tile.status === 'needs-engine' && !tile.skipped
       && !internalMapRef.current.get(tile.id)?.engineController && (!onlyTileIds || onlyTileIds.has(tile.id)));
+    let targets = readTargets();
     const words = intent ? askSetEngineWords(intent, targets) : null;
     // A finished run may leave its drafts' tasks open; a new run (Retry, Send to Engine) starts beside them.
     if (!actions?.generalImage || !words || engineRunActiveRef.current || !setup || !confirmedStatus || !targets.length
       || askSetEngineConsentKey(setup, confirmedStatus) !== consentKey) return;
+    // Continue counts what the old allowance has spent, so nothing on it may still be working.
+    if (press && [...engineControllersRef.current].some(engineTaskWorking)) return;
     const abort = new AbortController();
     engineAbortsRef.current.add(abort);
     engineRunActiveRef.current = true;
@@ -201,6 +232,8 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
       return !abort.signal.aborted && witnessCurrent() && generalImageSessionSetup.get() === setup
         && Boolean(workerStatus && askSetEngineConsentKey(setup, workerStatus) === consentKey);
     };
+    // The blocked allowance a Continue starts from, put back when no photo went out on the new one.
+    let continuedFrom = null as { readonly assignment: AskSetEngineAssignment; readonly spend: AskSetEngineSpend } | null;
     try {
       const { createGeneralImageWorkerClient } = await import('@/lib/automation/generalImage/client');
       const { createGeneralImageTaskController } = await import('@/automationRuntime/generalImage/generalImageTaskController');
@@ -218,16 +251,34 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
       // ledger keeps counting what the set already spent; only new limits the person confirmed open a new one.
       const limits = `${setup.maxModelCostMicros.toString()}:${(setup.allowImageServices ? setup.maxImageCostMicros : 0).toString()}`;
       const held = engineAssignmentRef.current;
-      const reuseAssignment = held !== null && held.epoch === engineValidityEpoch && held.limits === limits;
-      const assignmentId = reuseAssignment ? held.id : createId('ask-set-engine');
-      engineAssignmentRef.current = { epoch: engineValidityEpoch, limits, id: assignmentId };
+      const heldHere = held !== null && held.epoch === engineValidityEpoch && held.limits === limits ? held : null;
+      const reuseAssignment = heldHere !== null && !press;
+      const setupImageMicros = setup.allowImageServices ? setup.maxImageCostMicros : 0;
+      let assignment: AskSetEngineAssignment = heldHere ?? { epoch: engineValidityEpoch, limits, id: createId('ask-set-engine'),
+        allowance: { modelMicros: setup.maxModelCostMicros, imageMicros: setupImageMicros, totalMicros: setup.maxModelCostMicros + setupImageMicros } };
+      if (press) {
+        // Read after the press: the record on screen may be older than the last charge.
+        const read = heldHere ? await worker.spendLedger?.(heldHere.id, abort.signal) : undefined;
+        if (!current()) return;
+        const record = read?.ledgerState && read.ledgerState !== 'ready' ? null : read?.assignment ?? null;
+        if (heldHere && record) {
+          setEngineSpend(askSetEngineSpend(record, { consentKey, earlierMicros: heldHere.earlierMicros }));
+          setAsideUnknownOutcomes(record, { internalMapRef, commitTiles });
+        }
+        const next = heldHere && askSetContinuedAssignment(heldHere, record, press, createId('ask-set-engine'));
+        targets = readTargets();
+        if (!heldHere || !record || !next || !targets.length) return;
+        continuedFrom = { assignment: heldHere, spend: askSetEngineSpend(record, { consentKey, earlierMicros: heldHere.earlierMicros }) };
+        assignment = next;
+      }
+      const { id: assignmentId, allowance, earlierMicros } = assignment;
+      engineAssignmentRef.current = assignment;
       const pollFence = ++enginePollFenceRef.current;
-      const totalAllowance = setup.maxModelCostMicros + (setup.allowImageServices ? setup.maxImageCostMicros : 0);
       setEngineRunning(true);
       setEngineStarted(true);
-      if (!reuseAssignment) setEngineSpend(null);
+      if (!reuseAssignment) setEngineSpend(press ? askSetOpenedSpend(assignment, consentKey) : null);
       setEngineSpendUnavailable(false);
-      engineSpendSourceRef.current = { fence: pollFence, assignmentId, polling: false,
+      engineSpendSourceRef.current = { fence: pollFence, assignmentId, polling: false, consentKey, ...(earlierMicros ? { earlierMicros } : {}),
         spendLedger: worker.spendLedger ? (id, signal) => worker.spendLedger!(id, signal) : undefined };
       const status = await worker.status(abort.signal);
       const gateStatus = await worker.deliveryGateStatus?.(abort.signal);
@@ -245,8 +296,7 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
       const pinnedWorker = pinGeneralImageFollowupWorker(worker, status);
       const imageHold = setup.allowImageServices ? status.imageService?.maxCostMicrosPerCall ?? 0 : 0;
       const modelHold = status.modelRouting.routine.maxCostMicrosPerCall;
-      const concurrency = computeEngineBatchConcurrency({ modelMicros: setup.maxModelCostMicros,
-        imageMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0, totalMicros: totalAllowance },
+      const concurrency = computeEngineBatchConcurrency(allowance,
       { modelMicros: modelHold, imageMicros: imageHold, totalMicros: modelHold + imageHold });
       if (concurrency === 0) {
         for (const tile of targets) {
@@ -273,10 +323,15 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
           while (current()) {
             const ledger = await worker.spendLedger?.(assignmentId, abort.signal);
             const snapshot = ledger?.assignment;
+            // Nothing more goes out on a blocked allowance: the set says so, and only the person's Continue opens another.
+            if (snapshot?.blocked && current()) {
+              setEngineSpend(askSetEngineSpend(snapshot, { consentKey, earlierMicros }));
+              setAsideUnknownOutcomes(snapshot, { internalMapRef, commitTiles });
+            }
             if (ledger?.ledgerState && ledger.ledgerState !== 'ready' || snapshot?.blocked) return;
             const remaining = snapshot ? { modelMicros: snapshot.remainingModelMicros ?? 0,
               imageMicros: snapshot.remainingImageMicros ?? 0, totalMicros: snapshot.remainingMicros }
-              : { modelMicros: setup.maxModelCostMicros, imageMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0, totalMicros: totalAllowance };
+              : allowance;
             if (computeEngineBatchConcurrency(remaining, { modelMicros: modelHold, imageMicros: imageHold, totalMicros: modelHold + imageHold }) > 0) break;
             if (!snapshot?.heldMicros) {
               commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, status: 'error', engineRetry: false, note: COPY.engineAllowanceExhausted } : item));
@@ -409,11 +464,13 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
               },
             });
             const dispatchCurrent = async () => taskCurrent() && await sourceCurrent() && taskCurrent();
-            const taskWorker = askSetEngineWorker(pinnedWorker, dispatchCurrent);
+            // A task of an allowance the person has continued from sends nothing more, whatever becomes of that allowance.
+            const taskWorker = askSetEngineWorker(pinnedWorker, dispatchCurrent, () => engineAssignmentRef.current?.id !== assignmentId);
             const controller = createGeneralImageTaskController(taskWorker, canvas, {
               ...(deliveryPolicy ? { deliveryPolicy } : {}),
             });
             internal.engineController = controller;
+            internal.engineStoppedTaskId = undefined;
             internal.engineKept = undefined;
             let sourceLost = false;
             internal.engineRepublish = {
@@ -514,14 +571,15 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
               commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, engineTaskOpen: false } : item));
               continue;
             }
-            await controller.start({ assignmentId, assignmentAllowanceMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0,
-              assignmentModelAllowanceMicros: setup.maxModelCostMicros, assignmentTotalAllowanceMicros: totalAllowance,
+            continuedFrom = null;
+            await controller.start({ assignmentId, assignmentAllowanceMicros: allowance.imageMicros,
+              assignmentModelAllowanceMicros: allowance.modelMicros, assignmentTotalAllowanceMicros: allowance.totalMicros,
               candidateCount: 1, goal: words, assets: capture.selectionMask ? [capture.asset, capture.selectionMask] : [capture.asset],
               binding: capture.binding, sourceKey: capture.sourceKey,
               ...(capture.canonicalRegionKey ? { canonicalRegionKey: capture.canonicalRegionKey, canonicalRegion: capture.canonicalRegion,
                 areaEdit: true, areaOrigin: capture.areaOrigin } : {}),
-              sharePreviews: setup.sharePreviews, maxImageCostMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0,
-              maxModelCostMicros: setup.maxModelCostMicros });
+              sharePreviews: setup.sharePreviews, maxImageCostMicros: allowance.imageMicros,
+              maxModelCostMicros: allowance.modelMicros });
             update();
           } catch {
             // Name what stopped this photo: its source could not be read for the engine, or the engine did not start.
@@ -551,6 +609,11 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
     } finally {
       engineRunOwnedRef.current.delete(runControllers);
       engineRunActiveRef.current = false;
+      if (continuedFrom && witnessCurrent()) {
+        engineAssignmentRef.current = continuedFrom.assignment;
+        enginePollFenceRef.current += 1;
+        setEngineSpend(continuedFrom.spend);
+      }
       setEngineRunning(false);
       if (![...runControllers].some(controller => engineControllersRef.current.has(controller))) engineAbortsRef.current.delete(abort);
     }

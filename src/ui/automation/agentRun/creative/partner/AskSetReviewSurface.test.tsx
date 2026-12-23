@@ -15,6 +15,7 @@ import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/ge
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { ASK_PRIMARY_CLASS } from './askCopy';
+import { askSetContinuedAssignment } from './askSetEngineAllowance';
 import { ASK_SET_COPY } from './askSetCopy';
 import { ASK_SET_COMPARE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
@@ -537,6 +538,62 @@ it('says the spending limit once: beside the cost before the send button, then w
   expect(screen.getAllByText('Spending limit: $5.00.')).toHaveLength(1);
   fireEvent.click(within(consent).getByRole('button', { name: ASK_SET_REVIEW_COPY.cancelEngine }));
   expect(within(strip).getAllByText('Spending limit: $5.00.')).toHaveLength(1);
+});
+
+describe('a spending limit stopped by a charge that is not known', () => {
+  const call = (taskId: string, status: 'settled' | 'unconfirmed' | 'cleared', reservedMicros: number, chargedMicros?: number) => (
+    { reservationId: taskId, assignmentId: 'set', taskId, reservedMicros, heldAt: 1, status, ...(chargedMicros === undefined ? {} : { chargedMicros }) });
+  const spend = (overrides: Partial<NonNullable<AskSetSessionView['engineSpend']>> = {}): NonNullable<AskSetSessionView['engineSpend']> => ({
+    assignmentId: 'set', allowanceMicros: 10_000_000, settledMicros: 1_000_000, heldMicros: 0, unconfirmedMicros: 500_000, remainingMicros: 8_500_000,
+    remainingModelMicros: 8_500_000, remainingImageMicros: 0, blocked: true, consentKey: 'consent', calls: [call('a', 'settled', 1_000_000), call('b', 'unconfirmed', 500_000)], ...overrides });
+  const show = (engineSpend: NonNullable<AskSetSessionView['engineSpend']>, props: Partial<AskSetReviewSurfaceProps> = {}) => {
+    const start = vi.fn();
+    const tiles = [1, 2].map(ordinal => makeTile({ id: `t${ordinal}`, ordinal, name: `Photo ${ordinal}`, status: 'needs-engine', checked: false, afterUrl: null }));
+    render(<AskSetReviewSurface {...surfaceProps(makeView({ intent: { ...makeView().intent!, engineStepWords: 'Change the background' }, tiles, engineStarted: true, engineSpend }))} onStartEngine={start}
+      engineCost={{ connectionState: 'connected', perPhotoCostMicros: 40_000, spendingLimitMicros: 10_000_000, recipients: 'openai', sharePreviews: true, consentKey: 'consent', onOpenEngine: vi.fn() }} {...props} />);
+    return start;
+  };
+  const continueButton = () => document.querySelector<HTMLButtonElement>('[data-ask-set-engine-continue]');
+
+  it('offers what is left, and sends only after the person agrees to it as the new limit', () => {
+    const start = show(spend());
+    expect(document.querySelector('[data-ask-set-engine-blocked="unconfirmed"]')?.textContent).toContain('$0.50');
+    expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.runEngine })).toBeNull();
+    fireEvent.click(continueButton()!);
+    expect(start).not.toHaveBeenCalled();
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.engineLimit('$8.50'))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.confirmEngine }));
+    expect(start.mock.calls).toEqual([['consent', { assignmentId: 'set', leftMicros: 8_500_000 }]]);
+  });
+
+  it.each([
+    ['a call cost more than its hold', spend({ unconfirmedMicros: 0, calls: [call('a', 'settled', 1_000_000, 1_200_000)] })],
+    ['a call is still out', spend({ heldMicros: 100_000 })],
+    ['nothing is left', spend({ remainingMicros: 0 })],
+  ])('offers no Continue when %s', (_, engineSpend) => {
+    show(engineSpend);
+    expect(document.querySelector('[data-ask-set-engine-blocked]')).not.toBeNull();
+    expect(continueButton()).toBeNull();
+  });
+
+  it('says it beside a group’s own card without offering Continue there', () => {
+    show(spend(), { groupCard: <p>Group</p> });
+    expect(document.querySelector('[data-ask-set-engine-blocked]')).not.toBeNull();
+    expect(continueButton()).toBeNull();
+  });
+
+  it('never opens more than what is left, counting a cleared charge as spent and keeping the model and image parts apart', () => {
+    const held = { epoch: 1, limits: 'l', id: 'set', allowance: { modelMicros: 6_000_000, imageMicros: 4_000_000, totalMicros: 10_000_000 }, earlierMicros: 250_000 };
+    const press = { assignmentId: 'set', leftMicros: 99_000_000 };
+    const record = spend({ remainingModelMicros: 5_000_000, remainingImageMicros: 3_500_000, calls: [...spend().calls, call('c', 'cleared', 7_000_000)] });
+    expect(askSetContinuedAssignment(held, record, press, 'next')).toMatchObject({ id: 'next', limits: 'l',
+      allowance: { modelMicros: 1_500_000, imageMicros: 1_500_000, totalMicros: 1_500_000 }, earlierMicros: 8_750_000 });
+    expect(askSetContinuedAssignment(held, spend({ remainingModelMicros: 5_000_000 }), { ...press, leftMicros: 2_000_000 }, 'next')?.allowance)
+      .toEqual({ modelMicros: 2_000_000, imageMicros: 0, totalMicros: 2_000_000 });
+    for (const refused of [spend({ blocked: undefined }), spend({ heldMicros: 1 }), spend({ priorSpendUnknown: true }), spend({ assignmentId: 'other' }), null]) {
+      expect(askSetContinuedAssignment(held, refused, press, 'next')).toBeNull();
+    }
+  });
 });
 
 it('asks which photo to send first, with the control that opens it, when nothing has been sent yet', () => {

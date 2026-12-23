@@ -30,9 +30,12 @@ export type PaidOutlineSend = (body: GeminiOutlineBody) => Promise<PaidOutlineWi
 
 export interface PaidOutlinePhoto {
   readonly source: string;
-  readonly status: 'admitted' | 'refused' | 'failed' | 'not-sent';
+  /** `outcome-unknown`: a call was made and no clear answer came back, so the photo may have been paid for. */
+  readonly status: 'admitted' | 'refused' | 'failed' | 'not-sent' | 'outcome-unknown';
   readonly reason?: string;
   readonly cached?: true;
+  /** The unanswered call was made by an earlier run; this run sent nothing for the photo. */
+  readonly earlier?: true;
 }
 export interface PaidOutlineSummary {
   readonly model: string;
@@ -42,11 +45,14 @@ export interface PaidOutlineSummary {
   readonly sent: number;
   readonly admitted: number;
   readonly refused: number;
+  /** Photos this run got no usable answer for, calls with an unknown outcome included. */
   readonly failed: number;
   /** Answers reused from an earlier run of this output folder; nothing was sent for them. */
   readonly cached: number;
-  /** Eligible photos left unsent because the next call could have passed the cap, or an earlier call stopped the run. */
+  /** Eligible photos left unsent: the next call could have passed the cap, an earlier call stopped the run, or an earlier run's call for the photo has no known outcome. */
   readonly notSent: number;
+  /** Photos whose call has no known outcome, from this run or an earlier one. Left out when there are none. */
+  readonly unknown?: number;
   readonly spend: { readonly capMicros: number; readonly reservePerPhotoMicros: number; readonly thisRunMicros: number; readonly ledgerMicros: number };
   readonly photos: readonly PaidOutlinePhoto[];
 }
@@ -54,7 +60,7 @@ export interface PaidOutlineOutcome { readonly summary: PaidOutlineSummary; read
 
 interface Receipt {
   readonly schema: 'catalogue-paid-outline-v1'; readonly source: string; readonly sourceSha256: string;
-  readonly revision: string; readonly model: string; readonly status: 'admitted' | 'refused'; readonly reason?: string;
+  readonly revision: string; readonly model: string; readonly status: 'admitted' | 'refused' | 'outcome-unknown'; readonly reason?: string;
   readonly measures?: unknown; readonly canvas?: unknown; readonly chargedMicros: number; readonly costStatus: PaidOutlineSettlement;
   readonly usage?: unknown;
 }
@@ -93,6 +99,8 @@ export async function runPaidOutline(input: {
   readonly model?: string;
   /** The most photos to send in this run, whatever the cap would still allow. */
   readonly maxPhotos?: number;
+  /** The person's explicit word to send again the photos whose earlier call has no known outcome. They may be charged twice. */
+  readonly retryUnknown?: boolean;
   readonly concurrency?: number;
   readonly log?: (line: string) => void;
 }): Promise<PaidOutlineOutcome> {
@@ -106,16 +114,23 @@ export async function runPaidOutline(input: {
   const candidates = paidOutlineCandidates(input.rows);
   const photos = new Map<string, PaidOutlinePhoto>();
   const pending: MethodRunRow[] = [];
+  const ledger = await openPaidOutlineLedger(join(root, 'spend-ledger.jsonl'), input.capMicros);
   for (const row of candidates) {
     const saved = await readFile(join(receipts, row.sourceSha256 + '.json'), 'utf8').then(text => JSON.parse(text) as Receipt, () => null);
+    const answered = saved !== null && saved.status !== 'outcome-unknown', earlier = ledger.earlierCall(row.sourceSha256!);
     // A saved answer for this photo, request revision and model is final, admitted or not: asking again costs money.
-    if (saved && saved.sourceSha256 === row.sourceSha256 && saved.revision === GEMINI_OUTLINE_REVISION && saved.model === model) {
+    if (answered && saved.sourceSha256 === row.sourceSha256 && saved.revision === GEMINI_OUTLINE_REVISION && saved.model === model) {
       const matte = saved.status === 'admitted' && await readFile(join(mattes, row.sourceSha256 + '.png')).then(() => true, () => false);
       photos.set(row.source, saved.status === 'admitted' && !matte ? { source: row.source, status: 'refused', reason: 'saved-matte-missing', cached: true }
         : { source: row.source, status: saved.status, ...(saved.reason ? { reason: saved.reason } : {}), cached: true });
+    // A call without a known outcome may have been paid for, so a rerun never repeats it by itself. The ledger speaks for
+    // a run that was killed before it could write a receipt, and for folders from before such receipts existed.
+    } else if (!input.retryUnknown && (saved?.status === 'outcome-unknown' || earlier === 'open' || (!saved && earlier === 'charged'))) {
+      photos.set(row.source, { source: row.source, status: 'outcome-unknown', reason: saved?.status === 'outcome-unknown' && saved.reason ? saved.reason : 'earlier-run-stopped', earlier: true });
     } else pending.push(row);
   }
-  const ledger = await openPaidOutlineLedger(join(root, 'spend-ledger.jsonl'), input.capMicros);
+  const unanswered = [...photos.values()].filter(photo => photo.earlier).length;
+  if (unanswered) input.log?.(`Paid outline: ${unanswered} photo(s) not sent again: an earlier call for them got no clear answer and may have been charged.`);
   const before = ledger.committedMicros();
   const affordable = Math.max(0, Math.floor((input.capMicros - before) / reserveMicros));
   input.log?.(`Paid outline: ${pending.length} held photo(s) would be sent to Google (${model}), each as one 1K copy, up to ${usd(reserveMicros)} a photo`
@@ -139,6 +154,7 @@ export async function runPaidOutline(input: {
     if (input.maxPhotos !== undefined && sent >= input.maxPhotos) return done({ status: 'not-sent', reason: 'photo-limit' });
     // Counted before the reservation's await, so photos in flight together cannot pass the limit.
     sent += 1;
+    await ledger.chargeEarlier(sha);
     if (!await ledger.reserve(sha, reserveMicros)) { sent -= 1; return done({ status: 'not-sent', reason: 'spend-cap' }); }
     let wire: PaidOutlineWire | null = null;
     try { wire = await input.send(body); } catch { wire = null; }
@@ -146,7 +162,11 @@ export async function runPaidOutline(input: {
       // The provider may have billed a call whose reply was lost: charge the whole reservation and send nothing more.
       await ledger.settle(sha, reserveMicros, 'upper-bound');
       stopped = 'earlier-call-unknown';
-      return done({ status: 'failed', reason: wire ? 'provider-http-' + wire.httpStatus : 'transport-unknown' });
+      const reason = wire ? 'provider-http-' + wire.httpStatus : 'transport-unknown';
+      const receipt: Receipt = { schema: 'catalogue-paid-outline-v1', source: row.source, sourceSha256: sha, revision: GEMINI_OUTLINE_REVISION, model,
+        status: 'outcome-unknown', reason, chargedMicros: reserveMicros, costStatus: 'upper-bound' };
+      await atomic(receipts, sha + '.json', receipt);
+      return done({ status: 'outcome-unknown', reason });
     }
     if (wire.httpStatus !== 200) {
       await ledger.settle(sha, 0, 'no-charge');
@@ -184,13 +204,20 @@ export async function runPaidOutline(input: {
   const list = candidates.map(row => photos.get(row.source)!);
   const count = (status: PaidOutlinePhoto['status']) => list.filter(photo => photo.status === status).length;
   const after = ledger.committedMicros();
+  const unknown = count('outcome-unknown'), notRepeated = list.filter(photo => photo.earlier).length;
   return {
     mattes,
     admittedSources: list.filter(photo => photo.status === 'admitted').map(photo => photo.source),
     summary: { model, revision: GEMINI_OUTLINE_REVISION, eligible: candidates.length, sent, admitted: count('admitted'), refused: count('refused'),
-      failed: count('failed'), cached: list.filter(photo => photo.cached).length, notSent: count('not-sent'),
+      failed: count('failed') + unknown - notRepeated, cached: list.filter(photo => photo.cached).length, notSent: count('not-sent') + notRepeated,
+      ...(unknown ? { unknown } : {}),
       spend: { capMicros: input.capMicros, reservePerPhotoMicros: reserveMicros, thisRunMicros: after - before, ledgerMicros: after }, photos: list },
   };
+}
+
+/** A wrapper that could not be started read no key and sent nothing. Any other end may follow a sent request, so it stays unknown. */
+export function keyWrapperNeverStarted(error: unknown): boolean {
+  return error instanceof Error && 'syscall' in error && typeof error.syscall === 'string' && error.syscall.startsWith('spawn');
 }
 
 /**
@@ -202,7 +229,9 @@ export const sendPaidOutlineViaAiKeys: PaidOutlineSend = async body => {
   const spec = buildAiKeysCommand('gemini', fileURLToPath(new URL('./paidOutlineChild.ts', import.meta.url)));
   const child = promisify(execFile)(spec.executable, [...spec.args], { env: sanitizedOrchestratorEnv(process.env), timeout: 180_000, maxBuffer: 96 * 1024 * 1024 });
   child.child.stdin?.end(JSON.stringify(body));
-  const { stdout } = await child;
+  const answer = await child.catch((error: unknown) => { if (keyWrapperNeverStarted(error)) return null; throw error; });
+  if (answer === null) return { httpStatus: 0, body: null };
+  const { stdout } = answer;
   const parsed: unknown = JSON.parse(stdout.trim().split('\n').at(-1)!);
   if (!isRecord(parsed) || typeof parsed.httpStatus !== 'number') throw new Error('Paid outline call returned no status.');
   return { httpStatus: parsed.httpStatus, body: parsed.body };
