@@ -34,6 +34,9 @@ export function getTexImageSourceSize(source: TexImageSource): { width: number; 
   throw new Error('Unable to determine image source dimensions.');
 }
 
+/** The graphics card gave no texture at all, for want of memory or because its context is gone. */
+export class TextureRefusedError extends Error {}
+
 export class Texture {
   #gl: WebGL2RenderingContext;
   #storageMutationGenerationValue = 0;
@@ -86,7 +89,7 @@ export class Texture {
     const handle = gl.createTexture();
 
     if (!handle) {
-      throw new Error('Unable to create WebGL texture.');
+      throw new TextureRefusedError('Unable to create WebGL texture.');
     }
 
     this.#gl = gl;

@@ -4,6 +4,14 @@ import { adjustmentAreaBytes, composeHomography } from '@/model/AdjustmentArea';
 import { resolveAdjustmentArea, type AdjustmentArea, type AdjustmentAreaRecord } from '@/model/adjustmentAreaRecords';
 import type { Homography } from '@/lib/homography';
 
+/** A picture that is read, saved or baked could not be drawn with every adjustment. */
+export class AdjustmentAreaRefusedError extends Error {
+  constructor() {
+    super('This device is out of graphics memory, so the picture could not be drawn with all its adjustments. Close other documents, then try again.');
+    this.name = 'AdjustmentAreaRefusedError';
+  }
+}
+
 /**
  * One R8 texture per adjustment area, uploaded once and only as large as the area itself. Changing the selection
  * makes no work here: a record never changes, so its texture never does either.
@@ -32,6 +40,11 @@ export class AdjustmentAreaTextures {
       this.textures.set(record.id, texture);
     }
     return { texture, map: composeHomography([1, 0, -x, 0, 1, -y, 0, 0, 1], area.map) };
+  }
+
+  /** True while something drawn since the last {@link takeRefusal} lacks an adjustment, because its area was refused. */
+  get drewWithout(): boolean {
+    return this.refused;
   }
 
   /** True when a texture was refused since the last call: results drawn since then lack that adjustment. */

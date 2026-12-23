@@ -31,6 +31,8 @@ exported file, with nothing in History to show why.
   layers, takes its areas along. An adjustment layer moved by itself does not: its area stays on the picture below it,
   because that is what it was made over. Only its linked mask moves. Align and Distribute follow the same rule: selected
   beside its photos, an adjustment layer keeps each area on the photo it lies on.
+- When the graphics card refuses an area's texture, the screen may show that frame without the adjustment. Everything that
+  reads or bakes pixels goes through `Compositor.composite` or the layer samples, which draw once more and then fail.
 - An adjustment whose record is missing or damaged stays, switched off, and every way of opening the file says so. It is never widened.
 
 ## Files

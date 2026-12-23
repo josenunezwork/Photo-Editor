@@ -1,3 +1,5 @@
+import { TextureRefusedError } from './texture';
+
 /**
  * When the engine asks WebGL for errors. `gl.getError()` waits for the GPU
  * process to finish every queued command, so asking after each call turned a
@@ -76,20 +78,23 @@ export function throwOnGlBatchError(gl: WebGL2RenderingContext, stage: string): 
 }
 
 /**
- * Runs `work` and tells whether the graphics card took it: false when it threw or left an error. For work inside
- * somebody else's batch: an error already waiting is not blamed on `work`, and still reaches that batch's own check.
+ * Runs `work` and tells whether the graphics card took it: false when it left an error or gave no texture. For work
+ * inside somebody else's batch: an error already waiting is not blamed on `work`, and still reaches that batch's own
+ * check. Anything else `work` throws is a fault in the program, not a refusal, and is thrown on.
  */
 export function glWorkAccepted(gl: WebGL2RenderingContext, work: () => void): boolean {
   const earlier = drainGlErrors(gl);
   let finished = false;
+  let accepted = false;
   try {
     work();
     finished = true;
-  } catch {
-    // A refused allocation may throw instead of leaving an error; the caller handles both the same way.
+  } catch (error) {
+    if (!(error instanceof TextureRefusedError)) throw error;
+  } finally {
+    accepted = glBatchClean(gl) && finished;
+    if (earlier !== gl.NO_ERROR) heldErrors.set(gl, earlier);
   }
-  const accepted = glBatchClean(gl) && finished;
-  if (earlier !== gl.NO_ERROR) heldErrors.set(gl, earlier);
   return accepted;
 }
 

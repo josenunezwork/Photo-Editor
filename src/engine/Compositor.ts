@@ -75,6 +75,7 @@ import {
   DisplayPyramid,
 } from './gl/displayPyramid';
 import { discardStaleGlErrors, glBatchClean, glCallClean } from './gl/glErrorPolicy';
+import { AdjustmentAreaRefusedError } from './ops/adjustmentAreaTextures';
 import { GRADIENT_FILL_MAX_STOPS, GradientFillPrograms, type GradientFillSpec } from './gl/gradientFill';
 import { beginDeferredProgramLinks, deferProgramLinks, Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
@@ -1175,7 +1176,7 @@ export class Compositor {
       this.syncAdjustmentAreas(compositeDocument);
       this.presentTexture(direct, viewport, canvasSize, document);
     } else {
-      const accumulator = this.composite(compositeDocument);
+      const accumulator = this.compositeVariant(compositeDocument, 'full');
       this.present(accumulator, viewport, canvasSize, document);
     }
     // CPU-submit time per frame. Cheap to record every frame; the perf HUD reads
@@ -2544,8 +2545,30 @@ export class Compositor {
     return this.ops.withExactSpatialOps(fn);
   }
 
+  /** The whole picture, for pixels that are read, copied or baked: it throws rather than leave an adjustment out. */
   composite(document: Document): Framebuffer {
-    return this.compositeVariant(document, 'full');
+    return this.withEveryArea(() => this.compositeVariant(document, 'full'));
+  }
+
+  /**
+   * Draws again when the graphics card refused an adjustment's area, and throws when it does so twice. Only the frame on
+   * the screen may lack an adjustment; `render` and `renderComparison` therefore call `compositeVariant` themselves.
+   */
+  private withEveryArea<T>(draw: () => T): T {
+    for (let again = false; ; again = true) {
+      this.forgetRefusedAreas();
+      const drawn = draw();
+      if (!this.ops.drewWithoutAnArea) return drawn;
+      if (again) throw new AdjustmentAreaRefusedError();
+    }
+  }
+
+  /** A composite read that waits: null, as for any other failed read, when an adjustment could not be drawn. */
+  private trackCompositeRead<T>(run: () => Promise<T>): Promise<T | null> {
+    return this.trackTransientGpuOp(run).catch((error: unknown) => {
+      if (error instanceof AdjustmentAreaRefusedError) return null;
+      throw error;
+    });
   }
 
   private compositeVariant(document: Document, variant: CompositeVariant): Framebuffer {
@@ -4219,7 +4242,7 @@ export class Compositor {
     if (signal?.aborted || this.disposed || this.isContextLost() || document.width < 1 || document.height < 1) {
       return null;
     }
-    return this.trackTransientGpuOp(async () => {
+    return this.trackCompositeRead(async () => {
       const { createSubjectCutoutGpuRefiner } = await import('./gl/subjectCutoutGpuRefine');
       if (signal?.aborted || this.disposed || this.isContextLost()) return null;
       this.subjectCutoutGpuRefiner ??= createSubjectCutoutGpuRefiner(this.gl);
@@ -6320,7 +6343,7 @@ export class Compositor {
       return null;
     }
 
-    return this.trackTransientGpuOp(async () => {
+    return this.trackCompositeRead(async () => {
       const direct = this.directSingleLayerSampleTexture(document);
       const useDirect = direct !== null && direct.width === document.width && direct.height === document.height;
       const texture = useDirect
@@ -6438,7 +6461,7 @@ export class Compositor {
     regions?: readonly { x: number; y: number; w: number; h: number }[],
   ): Promise<ReadbackPixels | null> {
     if (signal?.aborted || this.disposed || this.isContextLost()) return null;
-    return this.trackTransientGpuOp(async () => {
+    return this.trackCompositeRead(async () => {
       const direct = this.directSingleLayerSampleTexture(document);
       const texture = direct?.width === document.width && direct.height === document.height
         ? direct : this.composite(document).texture;
@@ -6519,7 +6542,7 @@ export class Compositor {
     const scale = longestEdge > 0 ? Math.min(1, maxEdge / longestEdge) : 1;
     const width = Math.max(1, Math.round(document.width * scale));
     const height = Math.max(1, Math.round(document.height * scale));
-    return this.trackTransientGpuOp(() => this.readback.readSampleTextureSrgbAsync(
+    return this.trackCompositeRead(() => this.readback.readSampleTextureSrgbAsync(
       () => this.withGlState(() => {
         if (signal?.aborted || this.disposed || this.isContextLost()) return null;
         if (beforeResolve && !beforeResolve()) return null;
@@ -6882,22 +6905,19 @@ export class Compositor {
     return data;
   }
 
-  private captureLayerEffectSample(layer: Layer, maxSampleEdge: number): ReadbackPixels | null {
-    if (layer.type !== 'raster') {
-      return null;
-    }
-
-    const source = this.resources.getTexture(layer.id);
-
-    if (!source) {
-      return null;
-    }
-
-    const revision = this.sourceRevisions.get(layer.id) ?? 0;
+  /** The grid a layer is sampled on: at most `maxSampleEdge` pixels long. */
+  private layerSampleSize(source: Texture, maxSampleEdge: number): { width: number; height: number; scale: number } {
     const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
-    const width = Math.max(1, Math.round(source.width * scale));
-    const height = Math.max(1, Math.round(source.height * scale));
-    const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
+    return { scale, width: Math.max(1, Math.round(source.width * scale)), height: Math.max(1, Math.round(source.height * scale)) };
+  }
+
+  /**
+   * Draws a layer after its own effects at its sample size, and lets `read` take the pixels while that target is bound.
+   * Null when an adjustment's area was refused.
+   */
+  private withLayerEffectSample<T>(layer: Layer, source: Texture, maxSampleEdge: number, read: () => T): T | null {
+    const { width, height, scale } = this.layerSampleSize(source, maxSampleEdge);
+    const revision = this.sourceRevisions.get(layer.id) ?? 0;
     const target = Framebuffer.create(this.gl, {
       width,
       height,
@@ -6907,42 +6927,51 @@ export class Compositor {
       filter: this.gl.LINEAR,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    const pixels = new Uint8Array(width * height * 4);
     let smallSource: Framebuffer | null = null;
     let smallResult: { texture: Texture; framebuffer: Framebuffer | null } | null = null;
 
     try {
-      let sampleTexture: Texture;
-      if (cached !== null) {
-        sampleTexture = cached;
-      } else if (scale >= 0.999) {
-        sampleTexture = this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
-      } else {
+      const sampleTexture = this.withEveryArea(() => {
+        const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
+        if (cached !== null) return cached;
+        if (scale >= 0.999) return this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
         // Evaluate uncached histograms at the sample grid (<= 192 px) rather than
         // blocking the commit frame on a full-resolution 24 MP effect pass + readback.
-        smallSource = this.pool.acquire(width, height);
-        this.withScissorDisabled(() => {
-          this.copyDraftTexture(source, smallSource!.texture);
-          const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, null);
-          smallResult = this.ops.applyEffects(smallSource!.texture, scaledEffects, width, height);
+        const small = smallSource ??= this.pool.acquire(width, height);
+        if (smallResult) this.ops.release(smallResult);
+        smallResult = null;
+        return this.withScissorDisabled(() => {
+          this.copyDraftTexture(source, small.texture);
+          smallResult = this.ops.applyEffects(small.texture, scaleAdjustmentEffectsForPreview(layer.effects, scale, null), width, height);
+          return smallResult.texture;
         });
-        sampleTexture = smallResult!.texture;
-      }
+      });
 
       target.bind();
       this.histogramProgram.use();
       sampleTexture.bind(0);
       this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       this.quad.drawFullscreen(this.histogramProgram);
-
-      this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+      return read();
+    } catch (error) {
+      if (error instanceof AdjustmentAreaRefusedError) return null;
+      throw error;
     } finally {
       if (smallResult) this.ops.release(smallResult);
       if (smallSource) this.pool.release(smallSource);
       target.destroy();
     }
+  }
 
-    return { width, height, data: this.flipRgbaRows(pixels, width, height) };
+  private captureLayerEffectSample(layer: Layer, maxSampleEdge: number): ReadbackPixels | null {
+    const source = layer.type === 'raster' ? this.resources.getTexture(layer.id) : null;
+    if (!source) return null;
+    const { width, height } = this.layerSampleSize(source, maxSampleEdge);
+    const pixels = new Uint8Array(width * height * 4);
+    return this.withLayerEffectSample(layer, source, maxSampleEdge, () => {
+      this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+      return { width, height, data: this.flipRgbaRows(pixels, width, height) };
+    });
   }
 
   private async captureLayerEffectSampleAsync(
@@ -6960,52 +6989,9 @@ export class Compositor {
         return null;
       }
 
-      const revision = this.sourceRevisions.get(layer.id) ?? 0;
-      const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
-      const width = Math.max(1, Math.round(source.width * scale));
-      const height = Math.max(1, Math.round(source.height * scale));
-      const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
-      const pending = this.withGlState(() => {
-        const target = Framebuffer.create(this.gl, {
-          width,
-          height,
-          internalFormat: this.gl.RGBA8,
-          format: this.gl.RGBA,
-          type: this.gl.UNSIGNED_BYTE,
-          filter: this.gl.LINEAR,
-          wrap: this.gl.CLAMP_TO_EDGE,
-        });
-        let smallSource: Framebuffer | null = null;
-        let smallResult: { texture: Texture; framebuffer: Framebuffer | null } | null = null;
-        try {
-          let sampleTexture: Texture;
-          if (cached !== null) {
-            sampleTexture = cached;
-          } else if (scale >= 0.999) {
-            sampleTexture = this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
-          } else {
-            smallSource = this.pool.acquire(width, height);
-            this.withScissorDisabled(() => {
-              this.copyDraftTexture(source, smallSource!.texture);
-              const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, null);
-              smallResult = this.ops.applyEffects(smallSource!.texture, scaledEffects, width, height);
-            });
-            sampleTexture = smallResult!.texture;
-          }
-
-          target.bind();
-          this.histogramProgram.use();
-          sampleTexture.bind(0);
-          this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-          this.quad.drawFullscreen(this.histogramProgram);
-
-          return this.readback.submitBoundFramebufferPboRead(width, height);
-        } finally {
-          if (smallResult) this.ops.release(smallResult);
-          if (smallSource) this.pool.release(smallSource);
-          target.destroy();
-        }
-      });
+      const { width, height } = this.layerSampleSize(source, maxSampleEdge);
+      const pending = this.withGlState(() => this.withLayerEffectSample(layer, source, maxSampleEdge,
+        () => this.readback.submitBoundFramebufferPboRead(width, height)));
 
       if (!pending) {
         return this.captureLayerEffectSample(layer, maxSampleEdge);
@@ -7036,52 +7022,9 @@ export class Compositor {
         return null;
       }
 
-      const revision = this.sourceRevisions.get(layer.id) ?? 0;
-      const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
-      const width = Math.max(1, Math.round(source.width * scale));
-      const height = Math.max(1, Math.round(source.height * scale));
-      const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
-      const target = Framebuffer.create(this.gl, {
-        width,
-        height,
-        internalFormat: this.gl.RGBA8,
-        format: this.gl.RGBA,
-        type: this.gl.UNSIGNED_BYTE,
-        filter: this.gl.LINEAR,
-        wrap: this.gl.CLAMP_TO_EDGE,
-      });
-      let smallSource: Framebuffer | null = null;
-      let smallResult: { texture: Texture; framebuffer: Framebuffer | null } | null = null;
-      let pending: ReturnType<CompositorReadback['submitBoundFramebufferPboRead']> = null;
-
-      try {
-        let sampleTexture: Texture;
-        if (cached !== null) {
-          sampleTexture = cached;
-        } else if (scale >= 0.999) {
-          sampleTexture = this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
-        } else {
-          smallSource = this.pool.acquire(width, height);
-          this.withScissorDisabled(() => {
-            this.copyDraftTexture(source, smallSource!.texture);
-            const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, null);
-            smallResult = this.ops.applyEffects(smallSource!.texture, scaledEffects, width, height);
-          });
-          sampleTexture = smallResult!.texture;
-        }
-
-        target.bind();
-        this.histogramProgram.use();
-        sampleTexture.bind(0);
-        this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-        this.quad.drawFullscreen(this.histogramProgram);
-
-        pending = this.readback.submitBoundFramebufferPboRead(width, height);
-      } finally {
-        if (smallResult) this.ops.release(smallResult);
-        if (smallSource) this.pool.release(smallSource);
-        target.destroy();
-      }
+      const { width, height } = this.layerSampleSize(source, maxSampleEdge);
+      const pending = this.withLayerEffectSample(layer, source, maxSampleEdge,
+        () => this.readback.submitBoundFramebufferPboRead(width, height));
 
       if (!pending) {
         return this.captureLayerHistogram(layer, bins, maxSampleEdge, selection);
@@ -8041,7 +7984,12 @@ export class Compositor {
 
   /** Frees unused area textures. A frame drawn while one was refused is not reused, so this one tries again. */
   private syncAdjustmentAreas(document: Document): void {
-    if (this.ops.keepAdjustmentAreas?.(document)) this.invalidate();
+    this.ops.keepAdjustmentAreas?.(document);
+    this.forgetRefusedAreas();
+  }
+
+  private forgetRefusedAreas(): void {
+    if (this.ops.forgetRefusedAreas?.()) this.invalidate();
   }
 
   /** Frees the selection texture once nothing is selected. */

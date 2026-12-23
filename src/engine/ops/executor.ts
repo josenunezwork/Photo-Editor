@@ -300,11 +300,21 @@ export class OpExecutor {
 
   /**
    * Called by the compositor before each document render, so an area no adjustment uses any more frees its texture.
+   */
+  keepAdjustmentAreas(document: Pick<Document, 'layers'>): void {
+    this.areaTextures.keepOnly(new Set(documentAdjustmentAreaRecords(document).map((record) => record.id)));
+  }
+
+  /** True while something drawn since {@link forgetRefusedAreas} lacks an adjustment whose area the card refused. */
+  get drewWithoutAnArea(): boolean {
+    return this.areaTextures.drewWithout;
+  }
+
+  /**
    * True when the graphics card refused an area since the last call. Every cached layer result is then stale: a group's
    * or an adjustment layer's key names the layers below it, not whether their areas were drawn.
    */
-  keepAdjustmentAreas(document: Pick<Document, 'layers'>): boolean {
-    this.areaTextures.keepOnly(new Set(documentAdjustmentAreaRecords(document).map((record) => record.id)));
+  forgetRefusedAreas(): boolean {
     if (!this.areaTextures.takeRefusal()) return false;
     for (const layerId of new Set([...this.layerCache.keys(), ...(this.prefixCache?.keys() ?? [])])) this.markLayerStale(layerId);
     return true;
