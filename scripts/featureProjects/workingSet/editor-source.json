@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9a5eba566b69e1006c8e251198123f1ba3e430ef",
-  "editorRevision": "9a5eba566b69e1006c8e251198123f1ba3e430ef",
+  "qualifiedBase": "020aaa84cd7e57c24c2b72a1eb88276d465072b5",
+  "editorRevision": "020aaa84cd7e57c24c2b72a1eb88276d465072b5",
   "files": [
     {
       "path": "index.html",
@@ -2596,8 +2596,8 @@
     },
     {
       "path": "src/automationRuntime/AutomationJobCoordinatorProvider.tsx",
-      "sha256": "9c094d5ce0d5fc717692a58d55191226e0a4ce3007d717c128225925fdf97a2b",
-      "bytes": 58929
+      "sha256": "805f106a72fc18563767a13d3cc28b5a0762d7f232de822c9339b0a70c26106d",
+      "bytes": 59305
     },
     {
       "path": "src/automationRuntime/AutomationRoot.tsx",
@@ -7056,8 +7056,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/coordinator.ts",
-      "sha256": "9eab5adafe2f6886d3973da78d568499c45c520fc035a268cedd1319432270c2",
-      "bytes": 85395
+      "sha256": "3081a61313d2e24f71a7b0128124634ce658918f8ecc1079c0906e434db54376",
+      "bytes": 86846
     },
     {
       "path": "src/lib/automation/project/jobs/creativeSeriesContinuation.ts",
@@ -7076,8 +7076,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/database.ts",
-      "sha256": "40847ebf9e88cdce639645187308846c87f029e260d49fc30d529a24613d3fc6",
-      "bytes": 168580
+      "sha256": "ecee9a7b98bd3d9936eb27163bf325d66a4def3f3a35c69fec75a27b6fba95bf",
+      "bytes": 169075
     },
     {
       "path": "src/lib/automation/project/jobs/goalEnvelope.ts",
@@ -7806,8 +7806,8 @@
     },
     {
       "path": "src/lib/automation/recipe/executionGate.ts",
-      "sha256": "1b1f15a21b01c3d923e54e40990876eec2601d8150a8e4ccbdf4f60e13ac4c62",
-      "bytes": 9470
+      "sha256": "8c6a07715448e0c3338781147bab01788d8f77d797226f883fb6574ad3ff5052",
+      "bytes": 11011
     },
     {
       "path": "src/lib/automation/recipe/historyRecipeDigest.ts",
