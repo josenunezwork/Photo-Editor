@@ -10,6 +10,7 @@ import { AskSetReviewSurface, askSetStoppedGroupStatus, type AskSetReviewSurface
 import { useAskSetController } from './useAskSetController';
 import { takeAskSetRequest, type AskSetRequest } from './useDeferredAskSet';
 import type { AskSetReplyHandler } from './askSetReplies';
+import { askSetRanOnDevice } from './askSetProgress';
 import type { AskSetSampleView } from './askSetTypes';
 import { ASK_SET_HEADER_COPY } from './askSetCopy';
 import { GroupEngineCard } from './group-engine/GroupEngineCard';
@@ -32,6 +33,8 @@ export function AskSetRuntime(props: {
   readonly onScopeLabelChange: (label: string) => void;
   /** The sample the live set is, or null: Ask's scope line offers the rest from it. */
   readonly onSampleChange?: (sample: AskSetSampleView | null) => void;
+  /** Whether everything the live set has done ran on this device; null with no set. */
+  readonly onRanOnDeviceChange?: (ran: boolean | null) => void;
 }) {
   const controller = useAskSetController({ actions: props.actions, onReply: props.onReply, getReplyHandler: props.getReplyHandler });
   const { startSetDraft, repeatKeptFix } = controller;
@@ -103,6 +106,9 @@ export function AskSetRuntime(props: {
   const { onSampleChange } = props;
   const sampleKey = effectiveOpen && view.sample ? JSON.stringify(view.sample) : null;
   useEffect(() => { onSampleChange?.(sampleKey === null ? null : JSON.parse(sampleKey) as AskSetSampleView); }, [sampleKey, onSampleChange]);
+  const { onRanOnDeviceChange } = props;
+  const ranOnDevice = effectiveOpen ? askSetRanOnDevice(view) : null;
+  useEffect(() => { onRanOnDeviceChange?.(ranOnDevice); }, [ranOnDevice, onRanOnDeviceChange]);
   if (!props.visible || !inScope) return null;
   return <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}

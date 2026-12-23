@@ -3,7 +3,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export interface MissingProduct { readonly id: string; readonly name: string; readonly code: string | null; readonly variant: string | null; readonly shots: readonly string[] }
 
 export function missingShotsCsv(missing: readonly MissingProduct[]): string[][] {
-  return [['Name', 'Code', 'Colour', 'Shot'], ...missing.flatMap(product => product.shots.map(shot => [product.name, product.code ?? '', product.variant ?? '', shot]))];
+  return [['Name', 'Code', 'Color', 'Shot'], ...missing.flatMap(product => product.shots.map(shot => [product.name, product.code ?? '', product.variant ?? '', shot]))];
 }
 
 /** A sheet to take to the shoot: one line per product, one box per shot. Built as elements, so no name is read as markup. */

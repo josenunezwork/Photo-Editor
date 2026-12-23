@@ -41,7 +41,21 @@ export class AutomationExecutionUnavailableError extends Error {
   }
 }
 
+/**
+ * The two origin-wide locks, one holder each across every tab.
+ * - `editor`: something is changing an open document (open, place, publish, Keep, a recipe step), or the job runner
+ *   is recovering and claiming. Held for that step only, except by a job that drives the editor: for its whole run.
+ * - `run-host`: this tab is the origin's job runner. Held across recovery, claim and the whole run.
+ *
+ * Lock order: `run-host`, then `editor`. Never ask for `run-host` while holding `editor`: the runner waits for
+ * `editor` while it holds `run-host`, so the reverse order would leave both waiting for ever. A run that never touches
+ * an open document (a saved Look) must not hold `editor` while it works, or nobody can open a photo until it ends.
+ */
+export type AutomationExecutionLock = 'editor' | 'run-host';
+
 export interface AutomationExecutionGateOptions {
+  /** Which ambient lock this gate takes. Defaults to `editor`. */
+  lock?: AutomationExecutionLock;
   lockManager?: AutomationLockManager | null;
   lockName?: string;
   /** Explicit test-only same-realm queue. Never enables a browser realm. */
@@ -89,6 +103,7 @@ export class AutomationExecutionGate {
   private fallbackTail: Promise<void> = Promise.resolve();
   private readonly lockManager: AutomationLockManager | null;
   private readonly lockName: string;
+  private readonly lock: AutomationExecutionLock;
   private readonly scopeAmbientName: boolean;
   private readonly useTestFifo: boolean;
   private readonly unavailableReason: AutomationExecutionUnavailableReason | null;
@@ -98,7 +113,8 @@ export class AutomationExecutionGate {
     const insecureBrowser = isBrowserRealm() && globalThis.isSecureContext === false;
     const requestedLockManager = options.lockManager === undefined ? browserLockManager() : options.lockManager;
     this.lockManager = insecureBrowser ? null : requestedLockManager;
-    this.lockName = options.lockName ?? PROCESS_RESOURCE_NAMES.automationExecution;
+    this.lock = options.lock ?? 'editor';
+    this.lockName = options.lockName ?? this.lockNameFor(PROCESS_RESOURCE_NAMES.automationExecution);
     // Explicit managers/names already delegate resource identity to the caller.
     this.scopeAmbientName = options.lockManager === undefined && options.lockName === undefined;
 
@@ -136,6 +152,11 @@ export class AutomationExecutionGate {
     return this.runWithFallbackQueue(work, options.signal);
   }
 
+  private lockNameFor(editorName: string): string {
+    // Tabs still open on an older build know only the `editor` name, so that one must never change.
+    return this.lock === 'editor' ? editorName : `${editorName}:run-host`;
+  }
+
   private resolveUnavailableReason(): AutomationExecutionUnavailableReason {
     if (isBrowserRealm() && globalThis.isSecureContext === false) {
       return 'insecure-context';
@@ -153,7 +174,9 @@ export class AutomationExecutionGate {
     let callbackFailed = false;
     let callbackError: unknown;
     try {
-      const name = this.scopeAmbientName ? scopedResourceName(PROCESS_RESOURCE_NAMES.automationExecution) : this.lockName;
+      const name = this.scopeAmbientName
+        ? this.lockNameFor(scopedResourceName(PROCESS_RESOURCE_NAMES.automationExecution))
+        : this.lockName;
       const result = await lockManager.request(name, { mode: 'exclusive', signal }, async () => {
         callbackInvoked = true;
         try {
@@ -258,3 +281,6 @@ export class AutomationExecutionGate {
  * Web Locks.
  */
 export const automationExecutionGate = new AutomationExecutionGate({ fallbackMode: 'test-fifo' });
+
+/** Held by the one tab that runs automation jobs, for as long as it runs one. See `AutomationExecutionLock` for the order. */
+export const automationRunHostGate = new AutomationExecutionGate({ lock: 'run-host', fallbackMode: 'test-fifo' });

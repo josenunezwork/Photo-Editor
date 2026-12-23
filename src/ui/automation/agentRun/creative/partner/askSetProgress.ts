@@ -133,3 +133,13 @@ export function askSetToneSummary(tiles: readonly Pick<AskSetTileView, 'toneOutc
     noPeers > 0 ? COPY.toneKeptNoPeersCount(noPeers) : null,
   ].filter(Boolean).join(' · ');
 }
+
+/**
+ * Whether nothing of the live set has gone, or waits to go, to the image engine: its words left no engine step, no
+ * photo is queued for, open in or drafted by the engine, and no run of it ever started. Any doubt reads false.
+ */
+export function askSetRanOnDevice(view: Pick<AskSetSessionView, 'intent' | 'engineStarted' | 'engineRunning' | 'engineSpend' | 'engineSpendUnavailable' | 'tiles'>): boolean {
+  return view.intent !== null && view.intent.engineStepWords === null && !view.engineStarted && !view.engineRunning
+    && !view.engineSpend && !view.engineSpendUnavailable
+    && view.tiles.every(tile => tile.status !== 'needs-engine' && !tile.engineDraft && !tile.engineTaskOpen);
+}

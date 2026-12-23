@@ -217,7 +217,7 @@ describe('the same words after Discard', () => {
 
   const undoOffered = () => screen.queryByRole('button', { name: GENERAL_IMAGE_COPY.undoDiscard });
 
-  it.each(['keep it', 'Keep', 'apply it', 'keep the result', 'never mind', 'Nevermind'])('says the result was discarded for "%s" and leaves Undo waiting', async words => {
+  it.each(['keep it', 'Keep', 'apply it', 'keep the result', 'never mind', 'Nevermind', 'Scrap that', 'forget it'])('says the result was discarded for "%s" and leaves Undo waiting', async words => {
     const first = await discardFirstResult(true);
     type(words);
     enter();

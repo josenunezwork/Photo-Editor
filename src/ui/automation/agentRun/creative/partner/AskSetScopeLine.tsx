@@ -11,8 +11,10 @@ import {
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useProjectTriageStore } from '@/state/projectTriageStore';
+import { clearProjectTriage } from '@/ui/projects/projectTriageActions';
 import { RadioGroup } from '@/ui/primitives/RadioGroup';
-import { askSetGridSnapshot, subscribeAskSetGrid } from '@/ui/projects/askSetGridBridge';
+import { askSetGridResultsFor, askSetGridSnapshot, shownGridPhotos, subscribeAskSetGrid } from '@/ui/projects/askSetGridBridge';
 import { useAskProjectStanding } from '@/ui/projects/askProjectStanding';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ASK_PRIMARY_CLASS } from './askCopy';
@@ -35,8 +37,12 @@ interface ScopeChoice {
 export interface AskSetScopeLineProps {
   /** The typed words read as a set request, or null while they are none. Words can name other photos than the grid does. */
   readonly request: AskSetCompiledIntent | null;
+  /** The words are for the photos that look this way; which those are is known once they are measured. */
+  readonly looks?: 'dark' | 'bright' | 'blur' | null;
   /** The live set takes the words as changes to its drafts, so the line names the drafts. */
   readonly changesDrafts: boolean;
+  /** Unkept drafts the words would replace with a new set; 0 when they replace none. */
+  readonly replacesDrafts?: number;
   readonly sample: AskSetSampleView | null;
   readonly preparing: boolean;
   readonly rememberedScope: () => AskSetRememberedScope | null;
@@ -89,16 +95,17 @@ function Thumbnail({ photo, className }: { readonly photo: Pick<LibraryDocumentR
  * them as the request itself will (`resolveAskSetTargets`), typed words and remembered scope included, so it never
  * names photos the request would skip. Choosing here moves the grid's own selection: there is no second scope to keep.
  */
-export function AskSetScopeLine({ request, changesDrafts, sample, preparing, rememberedScope, forgetScope, onTryOne, onFinishSample }: AskSetScopeLineProps) {
+export function AskSetScopeLine({ request, looks = null, changesDrafts, replacesDrafts = 0, sample, preparing, rememberedScope, forgetScope, onTryOne, onFinishSample }: AskSetScopeLineProps) {
   useAskScopeFacts();
   useLibraryStore(state => state.projects);
   useDocumentTabsStore(state => state.tabs);
+  useProjectTriageStore(state => state.view);
   useSyncExternalStore(subscribeProjectPhotoSelection, projectPhotoSelectionRevision, projectPhotoSelectionRevision);
   const grid = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
   const [open, setOpen] = useState(false);
   const [, redraw] = useState(0);
   const hintId = useId();
-  const targets = resolveAskSetTargets({ words: request?.scope ?? 'auto', facts: readAskSetBindingFacts(), via: 'typed', remembered: rememberedScope() });
+  const targets = resolveAskSetTargets({ words: looks ? 'auto' : request?.scope ?? 'auto', onDevice: !request || request.engineStepWords === null, facts: readAskSetBindingFacts(), via: 'typed', remembered: rememberedScope() });
   const { project, scope } = targets;
   const groups = useProductGroups(project, open);
   const needYou = useAskProjectStanding(project?.id ?? null)?.needYou;
@@ -127,8 +134,8 @@ export function AskSetScopeLine({ request, changesDrafts, sample, preparing, rem
   }
 
   if (changesDrafts) {
-    // A kept photo is no draft any more: words leave it as kept.
-    const drafts = project && grid.publication?.projectId === project.id ? grid.publication.tiles.filter(tile => tile.status !== 'kept').length : 0;
+    // The grid bar's own count: a kept, unchanged or reference photo is no draft.
+    const drafts = project ? askSetGridResultsFor(project.id, grid)?.drafts ?? 0 : 0;
     return drafts > 0 ? <p data-ask-set-scope="drafts" className="px-3 pt-2 text-[12px] font-medium leading-4 text-primary">{COPY.drafts(drafts)}</p> : null;
   }
 
@@ -137,9 +144,12 @@ export function AskSetScopeLine({ request, changesDrafts, sample, preparing, rem
     : targets.photos.map(ref => ({ id: ref.id, name: ref.title, thumbnail: ref.thumbnail }));
   if (photos.length === 0) return null;
 
-  const subject = request && request.subjectFilter !== 'all' ? ` · ${COPY.only[request.subjectFilter]}` : '';
+  const subject = looks ? ` · ${COPY.only[looks]}` : request && request.subjectFilter !== 'all' ? ` · ${COPY.only[request.subjectFilter]}` : '';
+  // A filter or a photo review hides photos the request still changes, so the line says how many are on screen.
+  const usableShown = project ? (shownGridPhotos(project.id, grid) ?? []).filter(id => usableIds.has(id)) : [];
+  const narrowed = scope === 'project' && usableShown.length > 0 && usableShown.length < usable.length;
   const label = `${scope === 'tabs' ? COPY.openTabs(photos.length)
-    : photos.length === usable.length ? COPY.all(photos.length) : COPY.these(photos.length)}${subject}`;
+    : photos.length === usable.length ? COPY.all(photos.length) : COPY.these(photos.length)}${subject}${narrowed ? ` · ${COPY.shownNow(usableShown.length)}` : ''}${replacesDrafts > 0 ? ` · ${COPY.replaces(replacesDrafts)}` : ''}`;
   // Words that name the project or the open photos outrank the grid's selection, so no choice here would change them.
   const fromWords = request?.scope === 'project' || request?.scope === 'tabs';
 
@@ -148,6 +158,7 @@ export function AskSetScopeLine({ request, changesDrafts, sample, preparing, rem
   const offered: ScopeChoice[] = [
     { value: 'all', label: COPY.all(usable.length), ids: null },
     ...(own.length > 0 && own.length < usable.length ? [{ value: 'selection', label: COPY.selected(own.length), ids: own }] : []),
+    ...(usableShown.length > 0 && usableShown.length < usable.length ? [{ value: 'shown', label: COPY.shown(usableShown.length), ids: usableShown }] : []),
     ...(need.length > 0 && need.length < usable.length ? [{ value: 'need-you', label: COPY.needYou(need.length), ids: need }] : []),
     ...groups,
   ];
@@ -159,6 +170,8 @@ export function AskSetScopeLine({ request, changesDrafts, sample, preparing, rem
     pickedHere.current = ids.join('\n');
     // A remembered scope would outrank this choice on the next plain request.
     forgetScope();
+    // So would Ask's photo review, whose photos a plain request takes while the page lists them.
+    if (targets.reviewed && value !== 'shown') clearProjectTriage();
     selectProjectReviewPhotos(project.id, ids);
     redraw(count => count + 1);
   };
@@ -197,7 +210,7 @@ export function AskSetScopeLine({ request, changesDrafts, sample, preparing, rem
       </Popover.Portal>
     </Popover.Root>
     {/* The sample drafts the first of these same resolved photos, in project order whatever order the grid shows. */}
-    {canTryOneFirst(request, scope, photos.length) ? <button type="button" data-ask-set-try-one="true" className={`${ASK_QUIET_ACTION_CLASS} shrink-0`}
+    {looks === null && canTryOneFirst(request, scope, photos.length) ? <button type="button" data-ask-set-try-one="true" className={`${ASK_QUIET_ACTION_CLASS} shrink-0`}
       title={COPY.tryOneHint(photos[0]!.name, photos.length)} onClick={event => { toAskBox(event.currentTarget); onTryOne(); }}>{COPY.tryOne}</button> : null}
   </div>;
 }

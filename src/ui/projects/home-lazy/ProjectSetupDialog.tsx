@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Copy, LayoutGrid } from 'lucide-react';
-import { readBrandKits } from '@/lib/library/brandKitStore';
+import { brandKitLook, readBrandKits } from '@/lib/library/brandKitStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { Dialog, Select } from '@/ui/primitives';
 import { Checkbox } from '@/ui/primitives/Checkbox';
@@ -35,7 +35,9 @@ export function ProjectSetupDialog({ mode, project, onClose, onSaved, onCreated 
   const input = useRef<HTMLInputElement>(null);
   const live = useRef(true);
   const formId = useId();
-  const [kits] = useState(() => { const read = readBrandKits(); return read.status === 'ok' ? read.kits : []; });
+  const [allKits] = useState(() => { const read = readBrandKits(); return read.status === 'ok' ? read.kits : []; });
+  // A setup takes a kit for its look; one without a look would start nothing.
+  const kits = allKits.filter(kit => brandKitLook(kit) !== null);
 
   useEffect(() => {
     live.current = true;
@@ -62,7 +64,7 @@ export function ProjectSetupDialog({ mode, project, onClose, onSaved, onCreated 
   const kitOptions = [
     { value: NO_KIT, label: COPY.noBrandKit },
     ...kits.map(kit => ({ value: kit.id, label: kit.name })),
-    ...(captured?.brandKit && !kits.some(kit => kit.id === captured.brandKit!.id) ? [{ value: captured.brandKit.id, label: COPY.brandKitGone(captured.brandKit.name) }] : []),
+    ...(captured?.brandKit && !kits.some(kit => kit.id === captured.brandKit!.id) ? [{ value: captured.brandKit.id, label: (allKits.some(kit => kit.id === captured.brandKit!.id) ? COPY.brandKitWithoutLook : COPY.brandKitGone)(captured.brandKit.name) }] : []),
   ];
 
   const submit = async () => {

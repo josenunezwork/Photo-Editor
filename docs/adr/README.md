@@ -349,3 +349,16 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0349 | [Draft ADR: hold a damaged photo, and never frame one that could not be cut out](0349-draft-adr-hold-a-damaged-photo-and-never-frame-one-that.md) |
 | 0350 | [Draft ADR: supplied masks, one shape, and no tone change](0350-draft-adr-supplied-masks-one-shape-and-no-tone-change.md) |
 | 2026 | [the sandbox recovers in place, and one large program at a time may use 1 GiB](2026-12-22-the-sandbox-recovers-in-place-and-one-large-program-at-a.md) |
+| 2027 | [Draft ADR: a file from anywhere cannot freeze or exhaust the editor](2027-draft-adr-a-file-from-anywhere-cannot-freeze-or-exhaust-the.md) |
+| 2028 | [Draft ADR — A brand kit's look is optional](2028-draft-adr-a-brand-kit-s-look-is-optional.md) |
+| 2029 | [Draft ADR: one format for what happened in a run](2029-draft-adr-one-format-for-what-happened-in-a-run.md) |
+| 2030 | [Draft ADR: one total of what was spent, counted but not capped](2030-draft-adr-one-total-of-what-was-spent-counted-but-not-capped.md) |
+| 2031 | [Draft ADR: a saved Look run no longer holds the editor lock](2031-draft-adr-a-saved-look-run-no-longer-holds-the-editor-lock.md) |
+| 2032 | [Draft ADR: a run refuses an effect it cannot draw](2032-draft-adr-a-run-refuses-an-effect-it-cannot-draw.md) |
+| 2033 | [Scheduled runs start on any screen, and catch up once](2033-scheduled-runs-start-on-any-screen-and-catch-up-once.md) |
+| 2034 | [Draft ADR: raising a spending limit needs a person's confirmation](2034-draft-adr-raising-a-spending-limit-needs-a-person-s.md) |
+| 2035 | [`method run` retries a lost photo once and continues with the same command](2035-method-run-retries-a-lost-photo-once-and-continues-with-the.md) |
+| 2036 | [Check Consistency measures a project on this device and fixes through set drafts](2036-check-consistency-measures-a-project-on-this-device-and.md) |
+| 2037 | [Set Keep can crop and straighten](2037-set-keep-can-crop-and-straighten.md) |
+| 2038 | [Draft ADR: the marketplace batch measures its own cutouts, and cuts along edges on a plain backdrop](2038-draft-adr-the-marketplace-batch-measures-its-own-cutouts-and.md) |
+| 2039 | [Draft ADR: one shape finds the product itself and continues milder backdrops](2039-draft-adr-one-shape-finds-the-product-itself-and-continues.md) |
