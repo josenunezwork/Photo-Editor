@@ -1,4 +1,4 @@
-# In a follow-up chain, only the person's newest words may ask for a paid picture
+# ADR 2068 — In a follow-up chain, only the person's newest words may ask for a paid picture
 
 - Status: accepted (decided by the engine round, 2026-12-23)
 
