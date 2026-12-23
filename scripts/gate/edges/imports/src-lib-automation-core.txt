@@ -1,0 +1,1 @@
+value src/lib/automation/core/idb.ts -> src/lib/platform/indexedDb.ts

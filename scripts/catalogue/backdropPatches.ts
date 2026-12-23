@@ -1,6 +1,7 @@
 import type { LayoutTransform } from '@/lib/marketplace/layout';
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import type { PlainSweepAnalysis } from './consistency';
+import { fadeOf, type PaintArea } from './consistencyPaint';
 
 /** Longest side of the grid the backdrop is judged on; keeps the cost flat for large photos. */
 const JUDGE_SIDE = 800;
@@ -19,10 +20,12 @@ export interface BackdropMend {
   readonly rawSubject: Uint8Array | null;
   readonly patches: number;
   readonly pixels: number;
+  readonly draft: MendDraft;
 }
 
-/** Paints every source pixel, or with `skipWhite` only those `out` does not already hold as pure white. */
-export type PaintSweep = (sweep: PlainSweepAnalysis, out: Uint8Array, skipWhite?: boolean) => void;
+export type PaintSweep = (sweep: PlainSweepAnalysis, out: Uint8Array, area?: PaintArea) => number;
+/** The second sweep and its painting, kept so that planning the frame again does not repeat them. */
+export interface MendDraft { readonly mended: PlainSweepAnalysis; readonly after: Uint8Array }
 
 const toLinear = Float64Array.from({ length: 256 }, (_, v) => {
   const s = v / 255;
@@ -66,14 +69,19 @@ export function chamferDistance(mask: Uint8Array, width: number, height: number,
 
 /** Separable box mean, in place; outside the grid counts as zero. */
 function boxBlur(values: Float64Array, w: number, h: number, radius: number, passes: number): Float64Array {
-  const total = new Float64Array(Math.max(w, h) + 1), size = 2 * radius + 1;
-  const line = (start: number, step: number, length: number) => {
-    for (let k = 0; k < length; k++) total[k + 1] = total[k]! + values[start + k * step]!;
-    for (let k = 0; k < length; k++) values[start + k * step] = (total[Math.min(length, k + radius + 1)]! - total[Math.max(0, k - radius)]!) / size;
-  };
+  const size = 2 * radius + 1, row = new Float64Array(w + 1), columns = new Float64Array((h + 1) * w);
   for (let p = 0; p < passes; p++) {
-    for (let y = 0; y < h; y++) line(y * w, 1, w);
-    for (let x = 0; x < w; x++) line(x, w, h);
+    for (let y = 0; y < h; y++) {
+      const start = y * w;
+      for (let x = 0; x < w; x++) row[x + 1] = row[x]! + values[start + x]!;
+      for (let x = 0; x < w; x++) values[start + x] = (row[x + radius + 1 < w ? x + radius + 1 : w]! - row[x > radius ? x - radius : 0]!) / size;
+    }
+    // Column sums are kept row by row, so memory is read in order.
+    for (let j = 0; j < w * h; j++) columns[j + w] = columns[j]! + values[j]!;
+    for (let y = 0; y < h; y++) {
+      const start = y * w, below = (y + radius + 1 < h ? y + radius + 1 : h) * w, above = (y > radius ? y - radius : 0) * w;
+      for (let x = 0; x < w; x++) values[start + x] = (columns[below + x]! - columns[above + x]!) / size;
+    }
   }
   return values;
 }
@@ -177,13 +185,23 @@ function floodComponents(mask: Uint8Array, w: number, h: number, queue: Int32Arr
   }
 }
 
+/** The backdrop judged again on a grid of `k` × `k` source pixels a cell; every array holds one entry a cell. */
+export interface JudgedBackdrop {
+  readonly k: number; readonly w: number; readonly h: number; readonly clearance: number;
+  readonly mean: Float64Array; readonly soft: Float64Array; readonly surface: Float64Array; readonly field: Float64Array;
+  /** Steepest step to a neighbor cell, in sRGB steps. */
+  readonly grade: Float64Array;
+  /** Reached from the photo's border over smooth steps: bare backdrop and its soft shadows. */
+  readonly backdrop: Uint8Array;
+  readonly unsure: Uint8Array; readonly pocket: Uint8Array;
+}
+
 /**
- * Finds backdrop that the sweep's coarse field missed (uneven light, a horizon, a pocket between parts) and
- * returns a second sweep that knows it. Growth crosses only smooth steps and never a gap narrower than the
- * clearance, so a pale product joined to the backdrop by a soft edge stays a product. A darker area that
- * stands by the product and falls off from it stays a shadow.
+ * Finds the backdrop, also where the sweep's coarse field missed it (uneven light, a horizon, a pocket between parts).
+ * Growth crosses only smooth steps and never a gap narrower than the clearance, so a pale product joined to the
+ * backdrop by a soft edge stays a product. A darker area that stands by the product and falls off from it stays a shadow.
  */
-export function mendBackdropPatches(source: DecodedSource, sweep: PlainSweepAnalysis, today: Uint8Array, paint: PaintSweep): BackdropMend | null {
+export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis): JudgedBackdrop | null {
   const { width, height, rgba } = source;
   const k = Math.max(1, Math.ceil(Math.max(width, height) / JUDGE_SIDE));
   const w = Math.floor(width / k), h = Math.floor(height / k), m = w * h;
@@ -193,7 +211,7 @@ export function mendBackdropPatches(source: DecodedSource, sweep: PlainSweepAnal
     const j = y * w + x;
     for (let dy = 0; dy < k; dy++) for (let dx = 0; dx < k; dx++) {
       const i = (y * k + dy) * width + x * k + dx;
-      for (let c = 0; c < 3; c++) mean[j * 3 + c]! += rgba[i * 4 + c]!;
+      mean[j * 3]! += rgba[i * 4]!; mean[j * 3 + 1]! += rgba[i * 4 + 1]!; mean[j * 3 + 2]! += rgba[i * 4 + 2]!;
       cleanShare[j]! += sweep.cleanSweep[i]!;
     }
     for (let c = 0; c < 3; c++) mean[j * 3 + c]! /= k * k;
@@ -416,19 +434,22 @@ export function mendBackdropPatches(source: DecodedSource, sweep: PlainSweepAnal
     for (let s = 0; s < count; s++) pocket[cellsOf[s]!] = 1;
   });
 
-  // Painting again doubles the cost, and most photos hold nothing to mend.
-  let promising = 0;
-  for (let y = 0; y < h && promising < 12; y++) for (let x = 0; x < w; x++) {
-    const j = y * w + x;
-    if (unsure[j] || (!backdrop[j] && !pocket[j])) continue;
-    const p = ((y * k + (k >> 1)) * width + x * k + (k >> 1)) * 4;
-    let expected = 0;
-    for (let c = 0; c < 3; c++) expected += Math.min(255, 255 * mean[j * 3 + c]! / field[j * 3 + c]! + 4) / 3;
-    if (expected - (today[p]! + today[p + 1]! + today[p + 2]!) / 3 >= 6) promising++;
-  }
-  if (promising < 12) return null;
+  return { k, w, h, clearance, mean, soft, surface, field, grade, backdrop, unsure, pocket };
+}
 
-  // The mended sweep on the source grid.
+/** Copies the rim that `paint` fades beside a padded side. */
+function copyRim(source: DecodedSource, from: Uint8Array, to: Uint8Array): void {
+  const { width, height } = source, rim = Math.min(fadeOf(source), width, height);
+  for (let y = 0; y < height; y++) {
+    const row = y * width * 4, end = row + width * 4;
+    if (y < rim || height - 1 - y < rim) { to.set(from.subarray(row, end), row); continue; }
+    to.set(from.subarray(row, row + rim * 4), row);
+    to.set(from.subarray(end - rim * 4, end), end - rim * 4);
+  }
+}
+
+/** The sweep on the judged grid: it knows the backdrop the first one missed. */
+function secondSweep({ width, height, rgba }: DecodedSource, sweep: PlainSweepAnalysis, { k, w, h, soft, field, backdrop, pocket }: JudgedBackdrop): PlainSweepAnalysis {
   const x0T = new Int32Array(width), x1T = new Int32Array(width), fxT = new Float64Array(width);
   const y0T = new Int32Array(height), y1T = new Int32Array(height), fyT = new Float64Array(height);
   const axis = (length: number, count: number, a: Int32Array, b: Int32Array, f: Float64Array) => {
@@ -448,9 +469,29 @@ export function mendBackdropPatches(source: DecodedSource, sweep: PlainSweepAnal
     sweepShadow[i] = 1;
     if (diff <= sweep.sweepThreshold) { cleanSweep[i] = 1; analysisAlpha[i] = 0; } else analysisAlpha[i] = 64;
   }
-  const mended: PlainSweepAnalysis = { ...sweep, gw: w, gh: h, grid: field, x0T, x1T, fxT, y0T, y1T, fyT, cleanSweep, sweepShadow, analysisAlpha, dist3: chamferDistance(cleanSweep, width, height) };
-  const after = today.slice();
-  paint(mended, after, true);
+  return { ...sweep, gw: w, gh: h, grid: field, x0T, x1T, fxT, y0T, y1T, fyT, cleanSweep, sweepShadow, analysisAlpha, dist3: chamferDistance(cleanSweep, width, height) };
+}
+
+/** Paints the backdrop the first sweep missed into `today`. */
+export function mendBackdropPatches(source: DecodedSource, sweep: PlainSweepAnalysis, judged: JudgedBackdrop, today: Uint8Array, paint: PaintSweep, earlier?: MendDraft): BackdropMend | null {
+  const { width, height } = source, { k, w, h, clearance, mean, soft, surface, field, backdrop, unsure, pocket } = judged, m = w * h;
+  const queue = new Int32Array(m);
+  // Painting again doubles the cost, and most photos hold nothing to mend.
+  let promising = 0;
+  for (let y = 0; y < h && promising < 12; y++) for (let x = 0; x < w; x++) {
+    const j = y * w + x;
+    if (unsure[j] || (!backdrop[j] && !pocket[j])) continue;
+    const p = ((y * k + (k >> 1)) * width + x * k + (k >> 1)) * 4;
+    let expected = 0;
+    for (let c = 0; c < 3; c++) expected += Math.min(255, 255 * mean[j * 3 + c]! / field[j * 3 + c]! + 4) / 3;
+    if (expected - (today[p]! + today[p + 1]! + today[p + 2]!) / 3 >= 6) promising++;
+  }
+  if (promising < 12) return null;
+
+  const mended = earlier?.mended ?? secondSweep(source, sweep, judged), { cleanSweep, analysisAlpha } = mended;
+  const after = earlier ? earlier.after.slice() : today.slice();
+  if (earlier) copyRim(source, today, after);
+  paint(mended, after, { unlessWhite: true, border: earlier !== undefined });
 
   // Mend only where a visible patch goes away; every other pixel keeps today's rendering.
   const gain = new Float64Array(m);
@@ -494,5 +535,5 @@ export function mendBackdropPatches(source: DecodedSource, sweep: PlainSweepAnal
     analysis[i] = analysisAlpha[i]!;
     if (cleanSweep[i] && sweep.rawSubject?.[i]) { rawSubject![i] = 0; freed++; }
   }
-  return { analysisAlpha: analysis, rawSubject: freed ? rawSubject! : null, patches, pixels };
+  return { analysisAlpha: analysis, rawSubject: freed ? rawSubject! : null, patches, pixels, draft: { mended, after } };
 }

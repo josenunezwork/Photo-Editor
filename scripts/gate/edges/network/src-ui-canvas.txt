@@ -1,0 +1,10 @@
+src/ui/canvas/hooks/compositeExportActions.ts | leave-page | person-follows | Show opens the picture just exported in a new tab, from this page's memory.
+src/ui/canvas/segmentation-lazy/createLiteRtWorker.ts | fetch | own-files | Loads this app's model runtime, and counts the worker's open downloads.
+src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts | fetch | own-files | Loads the person-finding model that ships with this app; refuses any other origin.
+src/ui/canvas/segmentation-lazy/localUpscaleRuntime.ts | fetch | own-files | Loads the upscaler that ships with this app. Its remote upgrade is switched off (upscaleLiteRt.ts).
+src/ui/canvas/segmentation-lazy/miganRuntime.ts | host:huggingface.co fetch host:github.com host:raw.githubusercontent.com | model-download | Switched off: would download a fill model, but no address is set and nothing in the app uses it.
+src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts | fetch | model-download | The gate on the cut-out model: refuses its download until the page passes on the person's yes.
+src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts | fetch | model-download | Downloads the cut-out model from Hugging Face through the fetch its worker gives it, which needs the person's yes.
+src/ui/canvas/segmentation-lazy/promptSegmentationRuntime.ts | fetch | model-download | Downloads the Point and Brush model from Hugging Face, only when told the person said yes.
+src/ui/canvas/segmentation-lazy/samSelectionClient.ts | fetch | local-engine | Sends the photo and the marks to the paired engine on 127.0.0.1 for a selection.
+src/ui/canvas/segmentation-lazy/upscale.worker.ts | fetch | own-files | Loads the upscaler that ships with this app.

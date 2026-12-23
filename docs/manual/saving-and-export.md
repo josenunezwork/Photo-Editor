@@ -118,7 +118,8 @@ the 8-bit pixels. The file is about five times larger than the 8-bit one. An 8-b
 - A 16-bit PNG with a color profile, a floating-point (HDR) TIFF, a photo over about 67 megapixels, a photo opened
   smaller to fit the device, and an image placed as a layer still come in at 8 bits. The editor says so then.
 - When the file would pass the 512 MB a project file may be, the largest layers are saved in 8 bits and a notice says how
-  many. The open photo still has 16 bits, so export a **16-bit TIFF** to keep them.
+  many. The open photo still has 16 bits and stays
+  marked unsaved, so export a **16-bit TIFF** to keep them.
 - If a layer's 16-bit values are damaged, or do not match the 8-bit pixels beside them, that layer opens in 8 bits and a
   notice says so.
 - An editor from before 17 December 2026 cannot open a file that holds 16-bit layers and says so.

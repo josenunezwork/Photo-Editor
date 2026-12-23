@@ -1,0 +1,4 @@
+value scripts/bench/browserHotPaths/measure.ts -> src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts
+value scripts/bench/browserHotPaths/measure.ts -> src/ui/canvas/pixelOps/wholeLayerFilterResolvedParams.ts
+value scripts/bench/browserHotPaths/measure.ts -> src/ui/canvas/pixelOps/wholeLayerFilterRun.ts
+value scripts/bench/browserHotPaths/measure.ts -> src/ui/projects/project-methods-lazy/projectMethodResultDifference.ts

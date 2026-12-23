@@ -1,0 +1,2 @@
+scripts/catalogue/editorRuntime.ts | fetch | loopback | Runs in the batch tool's own browser page: reads the photo and posts the pixels back to 127.0.0.1.
+scripts/catalogue/paidOutlineChild.ts | host:generativelanguage.googleapis.com key fetch | paid-command | Sends a photo outline request to Gemini, only when started by the paid outline command, whose cap the person must type.

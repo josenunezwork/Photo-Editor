@@ -1,0 +1,3 @@
+value src/lib/segmentation/localObjectSubject.ts -> src/lib/automation/generalImage/methodLocalSubject.ts
+value src/lib/segmentation/localObjectSubject.ts -> src/lib/selection/subjectMattePreparation.ts
+value src/lib/segmentation/localSamRaster.ts -> src/lib/automation/generalImage/methodSamProtocol.ts
