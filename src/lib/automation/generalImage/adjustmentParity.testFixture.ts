@@ -402,6 +402,22 @@ export function decodeGoldens(stored: Readonly<Record<string, string>>, recorded
   }));
 }
 
+/** The software renderer's bytes, stored per case as their difference from the Apple recording; a case drawn alike is left out. */
+export function encodeSoftwareGoldens(software: ParityGoldens, apple: ParityGoldens): Record<string, string> {
+  return Object.fromEntries([...software].flatMap(([name, bytes]) => {
+    const base = apple.get(name)!;
+    const difference = bytes.map((value, i) => value - base[i]!);
+    return difference.every(value => value === 0) ? [] : [[name, btoa(strFromU8(gzipSync(difference, { level: 9, mtime: 0 }), true))]];
+  }));
+}
+
+export function decodeSoftwareGoldens(stored: Readonly<Record<string, string>>, apple: ParityGoldens): ParityGoldens {
+  return new Map([...apple].map(([name, base]) => {
+    const text = stored[name];
+    return [name, text ? gunzipSync(strToU8(atob(text), true)).map((value, i) => value + base[i]!) : base];
+  }));
+}
+
 /** Colour is not compared where both results are fully transparent: it is not seen, and the two may hide different bytes. */
 export function parityDifference(a: ArrayLike<number>, b: ArrayLike<number>): { readonly max: number; readonly mean: number } {
   let max = 0;

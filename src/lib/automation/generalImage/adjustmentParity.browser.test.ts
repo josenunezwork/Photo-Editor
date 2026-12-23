@@ -1,20 +1,44 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startModuleBrowser } from '@/test/moduleBrowser';
-import { CHAIN_CASES, chainMask, decodeGoldens, encodeGoldens, PARITY_CASES, parityDifference, parityImage, type ParityGoldens, type ParityImageName } from './adjustmentParity.testFixture';
+import { defaultLevelsMap } from '@/engine/ops/registry';
+import { CHAIN_CASES, chainMask, decodeGoldens, decodeSoftwareGoldens, encodeGoldens, encodeSoftwareGoldens, PARITY_CASES, parityDifference, parityImage, type ParityGoldens, type ParityImageName } from './adjustmentParity.testFixture';
 import goldens from './adjustmentParity.goldens.json';
 import chainGoldens from './adjustmentChainParity.goldens.json';
 
 /**
  * Runs the parity cases through the editor's own `OpExecutor` and shaders and compares the recording that the unit test
- * checks the CPU kernels against. After a deliberate shader change, or a new case, record again with
- * `PARITY_RECORD=1 npx vitest run src/lib/automation/generalImage/adjustmentParity.browser.test.ts`, on an Apple GPU
- * (others round half floats the other way, which moves dark sharpened pixels by a few levels).
+ * checks the CPU kernels against. After a deliberate shader change, or a new case, record again, in this order:
+ *   PARITY_RECORD=1 npx vitest run src/lib/automation/generalImage/adjustmentParity.browser.test.ts   (on an Apple GPU)
+ *   GIMPSHOP_BROWSER_GPU=0 PARITY_RECORD=1 npx vitest run <the same file>
+ * An Apple GPU cuts a result to a half float and Chromium's software renderer, which GitHub runs, rounds it to the
+ * nearest. That last bit moves a pixel that sits on a threshold or a hue border to the other side, and Clarity and
+ * Sharpen multiply it, so each renderer has its own recording. That rounding is the whole difference: the CPU kernels,
+ * switched to round to the nearest, drew every software case within one level. The software recording is kept as the
+ * difference from Apple's, so it is made second.
  */
 let host: Awaited<ReturnType<typeof startModuleBrowser>>;
+let renderer: 'apple' | 'software';
+
+/** Which recording this machine's WebGL answers to. A graphics card with no recording fails: it must not pass unchecked. */
+async function rendererKind(): Promise<typeof renderer> {
+  const page = await host.browser.newPage();
+  const name = await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const info = gl?.getExtension('WEBGL_debug_renderer_info');
+    return gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : 'no WebGL2 renderer name';
+  });
+  await page.close();
+  if (/SwiftShader/i.test(name)) return 'software';
+  if (/\bApple\b/.test(name)) return 'apple';
+  throw new Error(`No parity recording for the renderer "${name}". Recordings exist for Apple GPUs and for Chromium's `
+    + 'software renderer (SwiftShader); add one for this renderer, as the comment above describes.');
+}
+
 beforeAll(async () => {
   host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  renderer = await rendererKind();
 }, 120_000);
 afterAll(async () => {
   await host?.close();
@@ -86,16 +110,28 @@ it('the recorded editor output still is what the shaders draw', async () => {
   compareOrRecord(PARITY_CASES, rendered, goldens, './adjustmentParity.goldens.json');
 }, 120_000);
 
+const SOFTWARE_GOLDENS = './adjustmentParity.software.goldens.json';
+
 /** With PARITY_RECORD=1 writes the recording; otherwise fails on a case the shaders no longer draw as recorded. */
 function compareOrRecord(cases: readonly { readonly name: string; readonly image: ParityImageName }[], rendered: readonly number[][],
   stored: Readonly<Record<string, string>>, path: string): void {
   const fresh: ParityGoldens = new Map(cases.map(({ name }, i) => [name, Uint8Array.from(rendered[i]!)] as const));
-  if (process.env.PARITY_RECORD === '1') {
+  const recording = process.env.PARITY_RECORD === '1';
+  if (renderer === 'apple' && recording) {
     writeFileSync(fileURLToPath(new URL(path, import.meta.url)), `${JSON.stringify(encodeGoldens(fresh, cases), null, 1)}\n`);
     return;
   }
-  const recorded = decodeGoldens(stored, cases);
-  // Another GPU may round a pixel the other way.
+  const apple = decodeGoldens(stored, cases);
+  const file = fileURLToPath(new URL(SOFTWARE_GOLDENS, import.meta.url));
+  if (recording) {
+    // Both tests share the file; case names do not repeat between them.
+    const others = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Record<string, string> : {};
+    for (const { name } of cases) delete others[name];
+    writeFileSync(file, `${JSON.stringify({ ...others, ...encodeSoftwareGoldens(fresh, apple) }, null, 1)}\n`);
+    return;
+  }
+  const recorded = renderer === 'apple' ? apple : decodeSoftwareGoldens(JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>, apple);
+  // A newer chip or driver may round a pixel the other way.
   const moved = cases.filter(({ name }) => parityDifference(fresh.get(name)!, recorded.get(name)!).max > 1).map(({ name }) => name);
   expect(moved).toEqual([]);
 }
@@ -142,4 +178,62 @@ it('the recorded chains still are what the compositor exports', async () => {
   }));
   await page.close();
   compareOrRecord(CHAIN_CASES, rendered, chainGoldens, './adjustmentChainParity.goldens.json');
+}, 120_000);
+
+it('keeps what an operation stores inside the range of half floats, on any renderer', async () => {
+  const page = await host.browser.newPage();
+  await page.goto(host.url);
+  const levels = defaultLevelsMap();
+  const steep = { ...levels.value, lowInput: 0.5, highInput: 0.501, gamma: 0.1, clampInput: false, clampOutput: false };
+  const drawn = await page.evaluate(async (nodes) => {
+    const [{ OpExecutor }, { FboPool }, { FullscreenQuad }, { Texture }, registry] = await Promise.all([
+      (0, eval)('import("/src/engine/ops/executor.ts")') as Promise<typeof import('@/engine/ops/executor')>,
+      (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
+      (0, eval)('import("/src/engine/gl/quad.ts")') as Promise<typeof import('@/engine/gl/quad')>,
+      (0, eval)('import("/src/engine/gl/texture.ts")') as Promise<typeof import('@/engine/gl/texture')>,
+      (0, eval)('import("/src/engine/ops/registry.ts")') as Promise<typeof import('@/engine/ops/registry')>,
+    ]);
+    const gl = document.createElement('canvas').getContext('webgl2')!;
+    gl.getExtension('EXT_color_buffer_float');
+    const formats = { internalFormat: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT };
+    const executor = new OpExecutor(gl, formats, new FboPool(gl, formats), new FullscreenQuad(gl));
+    // Half floats: 0x3c00 is 1, 0x3800 0.5, 0x7bff the largest, 0xfbff the smallest, 0x7e00 not a number.
+    const [one, half, top, bottom] = [0x3c00, 0x3800, 0x7bff, 0xfbff];
+    const range = [top, half, bottom, one, bottom, top, 0, one, one, half, 0, one, top, top, top, half, top, 0, bottom, 0, half, top, half, one];
+    const undefinedValue = [0x7e00, half, one, one, half, 0x7e00, 0, half];
+    const draw = (node: (typeof nodes)[number], halves: number[]) => {
+      const width = halves.length / 4;
+      const source = new Texture(gl, { width, height: 1, ...formats });
+      source.uploadPixels(Uint16Array.from(halves));
+      const result = executor.applyEffects(source, [{ ...registry.createAdjustmentNode(node.type), params: node.params as never }], width, 1);
+      result.framebuffer!.bind();
+      const read = new Float32Array(halves.length);
+      gl.readPixels(0, 0, width, 1, gl.RGBA, gl.FLOAT, read);
+      executor.release(result);
+      source.destroy();
+      // Not JSON numbers: null would hide which of infinity and not-a-number came back.
+      return Array.from(read, String);
+    };
+    return nodes.map(node => ({ range: draw(node, range), undefinedValue: node.pointwise ? draw(node, undefinedValue) : [] }));
+  }, ([
+    ['exposure', { exposure: 8 }, true],
+    ['exposure', { exposure: 2, blackLevel: 0.5 }, true],
+    ['levels', { space: 'linear', levels: { ...levels, value: steep } }, true],
+    // Infinity times this flat output range would not be a number.
+    ['levels', { space: 'linear', levels: { ...levels, red: steep, value: { ...steep, lowOutput: 0.5, highOutput: 0.5 } } }, true],
+    ['vignette', { amount: 1, midpoint: 0, feather: 0.01 }, true],
+    ['unsharp-mask', { stdDev: 1, scale: 10 }, false],
+    ['clarity', { amount: 1, radius: 2 }, false],
+    ['shadows-highlights', { shadows: 1, highlights: 1, radius: 1 }, false],
+    ['shadows-highlights', { shadows: -1, highlights: -1, radius: 1 }, false],
+  ] as const).map(([type, params, pointwise]) => ({ type, params, pointwise })));
+  await page.close();
+
+  expect(drawn).toHaveLength(9);
+  const bad = drawn.flatMap((result, i) => [...result.range, ...result.undefinedValue].filter(value => !(Math.abs(Number(value)) <= 65504)).map(value => `${i}: ${value}`));
+  expect(bad).toEqual([]);
+  // White at half black and two stops, and the transparent pixel: its alpha stays 0.
+  expect(drawn[0]!.range.slice(8, 12).map(Number)).toEqual([256, 128, 0, 1]);
+  expect(drawn[1]!.range.slice(8, 12).map(Number)).toEqual([65504, 0, -65504, 1]);
+  expect(drawn.map(result => Number(result.range[19]))).toEqual(drawn.map(() => 0));
 }, 120_000);
