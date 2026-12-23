@@ -1,6 +1,0 @@
-{
-  "lane": "mb-er-originals",
-  "files": ["src/ui/projects/project-methods-lazy/projectMethodFlow.ts"],
-  "kind": "equivalent",
-  "reason": "projectMethodRowsFromItems adds one optional field, madeAt, to a finished Ready row: the time the stored job item ended. It is read after the run by projectMethodNeedCheckModel.ts to compare a person's answer with a newer result. No planning, rendering, matte, tone or hold code reads it, no stored row or digest includes it, and every other field of the row is unchanged, so no saved Look can produce other pixels or holds."
-}

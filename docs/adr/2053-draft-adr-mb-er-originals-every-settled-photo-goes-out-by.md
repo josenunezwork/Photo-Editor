@@ -1,4 +1,4 @@
-# Draft ADR mb-er-originals: every settled photo goes out, by one rule
+# ADR 2053 — Draft ADR mb-er-originals: every settled photo goes out, by one rule
 
 Status: draft (lane mb-er-originals, 2026-12-22), decided by the engine round's manager under the owner's delegation.
 Amends ADR 0204, ADR 0214 and ADR 0343.

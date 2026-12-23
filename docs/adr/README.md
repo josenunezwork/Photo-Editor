@@ -375,3 +375,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2050 | [Draft ADR: an opening that took a smaller one whole is not surely a gap](2050-draft-adr-an-opening-that-took-a-smaller-one-whole-is-not.md) |
 | 2051 | [Draft ADR mb-er-taughtkeep: "Keep N" takes what a taught step changed once 20 of its results were looked at and none was turned down](2051-draft-adr-mb-er-taughtkeep-keep-n-takes-what-a-taught-step.md) |
 | 2052 | [An unconfirmed charge stops a spending limit, and the person may go on with what is left](2052-an-unconfirmed-charge-stops-a-spending-limit-and-the-person.md) |
+| 2053 | [Draft ADR mb-er-originals: every settled photo goes out, by one rule](2053-draft-adr-mb-er-originals-every-settled-photo-goes-out-by.md) |
