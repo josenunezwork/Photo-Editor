@@ -4,7 +4,8 @@ import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { waitForState } from '@/test/waitForState';
-import { namesCreativeAssignmentChangeToUndoV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentChangeToUndoV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
 import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDependenciesV1, type CreativePartnerCanvasSessionWithProgressiveV1 } from './creativePartnerCanvasHost';
@@ -305,6 +306,10 @@ describe('Keep after taking one change out of a draft', () => {
       ['undo the warmth and the vignette but add sepia', ['sepia'], []],
       ['undo the warmth and the vignette. Add sepia', ['sepia'], []],
       ['undo the warmth, the logo and the vignette, then sepia', ['sepia'], ['undo the logo']],
+      ['undo the warmth, the fade, and make it brighter', ['vignette', 'exposure'], ['undo the fade']],
+      ['undo the warmth, the logo, and make it brighter', ['vignette', 'exposure'], ['undo the logo']],
+      ['undo the warmth and the  vignette', [], []],
+      ['undo this and the vignette', [], ['undo the vignette']],
     ])('ends at a new request: %s', async (command, kinds, skipped) => {
       const ask = await openAsk();
       await ask.send('add a vignette and make it warmer');
@@ -350,13 +355,43 @@ describe('Keep after taking one change out of a draft', () => {
       const ask = await openAsk();
       await ask.send('make it warmer and brighter');
       await ask.send('undo the warmth and the brightness, then more contrast, more saturation, more vibrance, more clarity, sharpen it, add grain, sepia, add glow, add a vignette');
-      expect(JSON.stringify(ask.view().reply)).toContain('One part was left out');
+      expect(JSON.stringify(ask.view().reply)).toMatch(/parts were left out/u);
       const crowded = await openAsk();
       await crowded.send('make it warmer');
       await crowded.send('remove the logo, make it fly, erase the sign, add a dragon, draw a hat, paint a moon, remove the car, undo the warmth, the brightness, the contrast, the saturation, '
         + 'remove the tree, add a boat, draw a cat, paint a star, add a bird, remove the fence, draw a house');
       expect([crowded.view().refusal, draft(crowded)?.operations ?? []]).toEqual(['clause-budget', []]);
       expect(['', '  '].map(namesCreativeAssignmentChangeToUndoV1)).toEqual([false, false]);
+    });
+
+    it('counts what was written before looks merge', async () => {
+      const ask = await openAsk();
+      await ask.send('make it warmer, brighter, more contrast, more saturation, more clarity, add grain, sepia, add glow');
+      await ask.send('undo the warmth, the brightness, the contrast, the saturation, the clarity, the grain, the sepia, the glow, then more contrast, more saturation, sharpen it');
+      expect([ask.view().refusal, draft(ask)?.operations ?? []]).toEqual(['clause-budget', []]);
+    });
+
+    it.each([
+      [['make it warmer', 'make it brighter', 'undo that and the warmth'], true],
+      [['make it brighter', 'make it brighter', 'more contrast', 'undo that and undo the clarity'], true],
+      [['make it warmer', 'undo the warmth and the logo'], true],
+      [['make it warmer', 'undo the warmth and make it brighter'], false],
+    ])('offers no Strength on a step that only undoes: %j', async (texts, undo) => {
+      const ask = await openAsk();
+      for (const text of ['add a vignette', ...texts]) await ask.send(text);
+      expect([ask.view().strength === null, /^Undid/u.test(JSON.parse(JSON.stringify(ask.view().reply)).text)]).toEqual([undo, undo]);
+    });
+
+    it('undoes a list for a caller that passes no draft steps', () => {
+      const photo = { version: 'creative-assignment-graph-v1' as const, sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
+      const request = { attempt: creativeAssignmentAttemptFixtureV1(), brief: { ...creativeAssignmentBriefFixtureV1(), originalText: 'make it warmer and brighter', clauses: [] }, graph: photo,
+        currentDraft: null, scope: { kind: 'whole-photo' as const }, text: 'make it warmer and brighter' };
+      const asked = interpretCreativeAssignmentLocallyV1(request);
+      if (asked.code !== 'interpreted') throw new Error(asked.reason);
+      const step = { before: photo, after: asked.graph };
+      expect(interpretCreativeAssignmentLocallyV1({ ...request, attempt: { ...request.attempt, intentRevision: 2 }, brief: { ...asked.brief, intentRevision: 2 }, graph: asked.graph,
+        text: 'undo the warmth and the brightness', conversation: { lastChange: { ...step, wordings: ['make it warmer', 'brighter'] }, lastStep: step, firstStep: { ...step }, baselineGraph: photo } }))
+        .toMatchObject({ code: 'interpreted', graph: { operations: [] } });
     });
   });
 });

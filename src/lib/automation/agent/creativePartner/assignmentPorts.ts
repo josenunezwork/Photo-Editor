@@ -159,6 +159,8 @@ export interface CreativeAssignmentRestorableStepV1<Snapshot = CreativeAssignmen
   readonly after: Snapshot;
   readonly percent: number;
   readonly text: string;
+  /** The request only took changes back, so it is no look to turn down. */
+  readonly takesBack?: boolean;
 }
 
 export interface CreativeAssignmentRestorableKeepV1 {

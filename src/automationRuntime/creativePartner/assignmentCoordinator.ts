@@ -308,15 +308,21 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   /** Where the newest change of look in the draft is, or -1. A later crop or straighten leaves that look, and its strength, in place. */
   const lookStepIndex = (): number => {
     for (let index = steps.length - 1; index >= keptDepth; index--) {
-      const step = steps[index]!, moved = creativeAssignmentStrengthChangesV1(step.before, step.reference);
-      if (moved.length === 0) continue;
-      // A change taken back by name is no look: at a lower strength it would put part of that change back. The same
-      // words can ask for an edit ("remove the grain" of a noisy photo), so every value must be back where the draft began.
-      const slot = (change: CreativeAssignmentFieldChangeV1) => JSON.stringify([change.scope, change.kind, change.field]);
-      const left = new Set(creativeAssignmentFieldChangesV1(steps[keptDepth]!.before, step.reference).map(slot));
-      return namesCreativeAssignmentChangeToUndoV1(step.text) && moved.every(change => !left.has(slot(change))) ? -1 : index;
+      const step = steps[index]!;
+      if (creativeAssignmentStrengthChangesV1(step.before, step.reference).length === 0) continue;
+      // A change taken back is no look: at a lower strength it would put part of that change back.
+      return step.takesBack ? -1 : index;
     }
     return -1;
+  };
+  /**
+   * Whether a request only took changes back. The same words can ask for an edit ("remove the grain" of a noisy photo),
+   * so every value it moved must be one the draft has held before.
+   */
+  const takesBack = (text: string, before: CreativeAssignmentGraphV1, after: CreativeAssignmentGraphV1): boolean => {
+    const slots = (from: CreativeAssignmentGraphV1) => creativeAssignmentFieldChangesV1(from, after).map(change => JSON.stringify([change.scope, change.kind, change.field]));
+    const held = steps.slice(keptDepth).flatMap(step => [step.before, step.after]).map(program => new Set(slots(writeCreativeAssignmentGraphV1(program))));
+    return namesCreativeAssignmentChangeToUndoV1(text) && slots(before).every(slot => held.some(moved => !moved.has(slot)));
   };
   const strengthView = (): CreativeAssignmentViewV1['strength'] => {
     const index = lookStepIndex(), step = steps[index];
@@ -902,6 +908,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
             reply = describeCreativeAssignmentDraftReplyV1({ text: priorText, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
           } else {
+            const back = takesBack(input.text, beforeGraph, settledGraph);
             if (creativeAssignmentFieldChangesV1(beforeGraph, settledGraph).length > 0) {
               const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
               // "A bit less" corrects the request before it; "less" after it still means less of that quality.
@@ -913,7 +920,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
               const followed = talk.lastChange !== null && (creativeAssignmentContextualFollowUpV1(input.text, request) !== null
                 || (talk.lastStep !== null && readComparativeSteeringV1(input.text) !== null && steersLastChange));
               const basis = followed ? talk.lastChange! : Object.freeze({ before: beforeGraph, after: settledGraph, wordings });
-              steps.push(mapDraftStep({ basis, before: beforeGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }, stepProgram));
+              steps.push(mapDraftStep({ basis, before: beforeGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text, ...(back ? { takesBack: true } : {}) }, stepProgram));
               if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
             }
             // MAGIC1 L2 item 2: a partly understood request names what it skipped.
@@ -929,7 +936,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
               }
             }
             reply = describeCreativeAssignmentDraftReplyV1({
-              text: input.text, before: beforeGraph, after: settledGraph, skipped, skippedProductEdits,
+              text: input.text, before: beforeGraph, after: settledGraph, takesBack: back, skipped, skippedProductEdits,
               ...(Object.keys(skippedReasons).length > 0 ? { skippedReasons } : {}),
               photoNeedsFlattening: options.photoNeedsFlattening?.(settledGraph) === true,
               ...(clauseBudgetOverflow ? { overflow: clauseBudgetOverflow } : {}),
@@ -953,7 +960,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             const named = { text: step.text, before: writeCreativeAssignmentGraphV1(step.before), after: newest ? settledGraph : writeCreativeAssignmentGraphV1(after) };
             // At 0 % that look is gone, so the draft is named by the newest change still in it.
             const left = mode.percent !== 0 ? undefined : steps.slice(keptDepth)
-              .map(item => ({ text: item.text, before: writeCreativeAssignmentGraphV1(item.before), after: writeCreativeAssignmentGraphV1(item.after) }))
+              .map(item => ({ text: item.text, takesBack: item.takesBack, before: writeCreativeAssignmentGraphV1(item.before), after: writeCreativeAssignmentGraphV1(item.after) }))
               .filter(item => creativeAssignmentFieldChangesV1(item.before, item.after).length > 0).pop();
             reply = describeCreativeAssignmentDraftReplyV1({ ...left ?? named, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
           }

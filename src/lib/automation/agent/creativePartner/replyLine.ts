@@ -24,7 +24,7 @@ import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentG
 import { creativeAssignmentLookV1 } from './treatmentMapping';
 import {
   CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_STEPS_V1, canDraftCreativeAssignmentInRegionV1, creativeAssignmentAlreadySatisfiedKindV1,
-  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1, namesCreativeAssignmentChangeToUndoV1, readCreativeAssignmentTargetPartV1,
+  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1, readCreativeAssignmentTargetPartV1,
   type CreativeAssignmentConversationV1, type CreativeAssignmentFieldChangeV1,
 } from './intentCompiler';
 
@@ -364,6 +364,8 @@ export function retainedReplyTargetV1(before: CreativeAssignmentGraphV1, after: 
  */
 export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   text: string; before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1; undone?: boolean;
+  /** The words only took changes back, and the draft did move back. */
+  takesBack?: boolean;
   /** MAGIC1 L2: clauses of this request Ask could not do; named after the description, and carried as `skipped`. */
   skipped?: readonly string[];
   /** Those of `skipped` that are centring or a floor shadow which could be drafted, only not with the rest. */
@@ -454,7 +456,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const change = `${text.replace(/[.]+$/u, '')}.`;
     return Object.freeze({ kind: 'draft' as const, text: `${change} ${notes.join(' ')}`, change, parts: replyParts, skipped });
   };
-  if (input.undone === true || changes.length > 0 && namesCreativeAssignmentChangeToUndoV1(repairedInput.text)) return reply(copy.undone(undoneChanges(changes), target), false);
+  if (input.undone === true || changes.length > 0 && input.takesBack) return reply(copy.undone(undoneChanges(changes), target), false);
   if (readWholeFrameLook(repairedInput.text).includingBackground) return reply(copy.includingBackground);
   const newLayer = after.operations.find(op => op.kind === 'layer-from-area');
   if (newLayer?.kind === 'layer-from-area' && !before.operations.some(op => op.kind === 'layer-from-area' && op.cut === newLayer.cut)) {

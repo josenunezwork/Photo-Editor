@@ -18,7 +18,7 @@ export const CHANGE_NAMES: Readonly<Record<string, string>> = Object.freeze({ co
 
 const VERB = '(undo|revert|reverse|cancel|remove|drop|lose|take off|get rid of)';
 const SUFFIX = '(?:look|edit|change|effect|filter|adjustment|grade)';
-const HEAD_RE = new RegExp(`^${VERB} (?:the|that|my|this|it|[a-z]+)\\b`, 'u');
+const HEAD_RE = new RegExp(`^${VERB} [a-z]+`, 'u');
 const ITEM_RE = new RegExp(`^((?:the|that|my|this) )?([a-z]+(?: [a-z]+){0,2}?)( ${SUFFIX})?$`, 'u');
 /** A word nobody knows, still said as a thing to take back: "undo the logo", "remove the glamour look". */
 const UNKNOWN_RE = new RegExp(`^(?:(?:undo|revert|reverse|cancel) (?:the|that|my|this) [a-z]+|${VERB} (?:the|that|my|this) [a-z]+(?: [a-z]+)? ${SUFFIX})$`, 'u');
@@ -33,7 +33,7 @@ const plain = (words: string): string => repairAskSpellingV1(words).text.toLower
 /** Whether a sentence takes one thing back: "undo that", "remove the grain look", or a change the draft may not hold. */
 export function isUndoSentence(words: string, reader: UndoReader): boolean {
   const said = stripConversationalEdgesV1(plain(words));
-  return new RegExp(`^${VERB} (?:that|it)$`, 'u').test(said) || UNKNOWN_RE.test(said) || reader.names(words);
+  return new RegExp(`^${VERB} (?:that|it|this)$`, 'u').test(said) || UNKNOWN_RE.test(said) || reader.names(words);
 }
 
 /** "Now sepia", "make it warmer" and a bare "warmer" ask for something new; "the exposure" and "sepia" are names. */
@@ -47,7 +47,7 @@ function isListed(item: string, verb: string, { names, vocabulary }: UndoReader)
 
 /** "Undo A, B and C" is "undo A", "undo B" and "undo C": each name gets the verb, up to the first words that are not one. */
 export function expandUndoList(text: string, reader: UndoReader): string {
-  const requests = text.split(NEW_REQUEST);
+  const requests = text.replace(/[^\S\n]+/gu, ' ').split(NEW_REQUEST);
   for (let at = 0; at < requests.length; at += 2) {
     const parts = requests[at]!.split(SEPARATOR);
     const longest = (from: number, accepts: (words: string) => boolean): string | null => {
@@ -58,20 +58,14 @@ export function expandUndoList(text: string, reader: UndoReader): string {
       return null;
     };
     let verb: string | null = null;
-    let unknown: number[] = [];
-    const undo = (index: number) => { parts[index - 1] = ', '; parts[index] = `${verb} ${parts[index]}`; };
     for (let index = 0; index < parts.length; index += 2) {
       const own = longest(index, words => isUndoSentence(words, reader));
-      if (own) {
-        verb = HEAD_RE.exec(stripConversationalEdgesV1(plain(own)))![1]!;
-        unknown = [];
-      } else if (verb && longest(index, words => isListed(words, verb!, reader))) {
-        [...unknown, index].forEach(undo);
-        unknown = [];
-      } else if (verb && UNKNOWN_RE.test(`${verb} ${plain(parts[index]!)}`)) unknown.push(index);
-      else { verb = null; unknown = []; }
+      if (own) verb = HEAD_RE.exec(stripConversationalEdgesV1(plain(own)))![1]!;
+      else if (verb && (longest(index, words => isListed(words, verb!, reader)) || UNKNOWN_RE.test(`${verb} ${plain(parts[index]!)}`))) {
+        parts[index - 1] = ', ';
+        parts[index] = `${verb} ${parts[index]}`;
+      } else verb = null;
     }
-    unknown.forEach(undo);
     const list = parts.join('');
     // The splitter reads a full stop as part of the last item.
     if (list !== requests[at] && /^[.!?]/u.test(requests[at + 1] ?? '')) requests[at + 1] = ', ';
@@ -105,13 +99,16 @@ export function interpretUndoList<Input extends UndoListInput>(input: Input, wor
   const groups = [words.slice(0, from), ...words.slice(from, end).map(word => [word]), words.slice(end)].filter(group => group.length > 0);
   let { program, brief } = input;
   let lastChange = input.conversation?.lastChange ?? null;
-  const steps = [...input.conversation?.draftSteps ?? []];
+  const { firstStep: first, lastStep: last } = input.conversation ?? {};
+  const alone = first && last && !use.moved(first.before, last.before) && !use.moved(first.after, last.after);
+  const steps = [...input.conversation?.draftSteps ?? [alone ? null : first, last].flatMap(step => step ?? [])];
   const submitted = new Set<string>();
+  let used = 0;
   // A step that did nothing is added at the end: a later step must not build on it, or drop the proof of an undo before it.
   const unmet: { group: readonly string[]; clauses: readonly CreativeAssignmentClauseV1[] }[] = [];
   const overflow: string[] = [];
   for (const [index, asked] of groups.entries()) {
-    // One limit counts the whole message: words are left off the end of a group until the rest fit, and named as not done.
+    // One limit counts what the person wrote, before looks merge: words are left off the end of a group until the rest fit.
     let group = asked, own: readonly CreativeAssignmentClauseV1[] = [], result: Interpretation | CreativeAssignmentRefusedV1, request: Input;
     do {
       request = { ...input, text: group.join(' then '), program, brief, // No undo list runs across "then".
@@ -126,7 +123,7 @@ export function interpretUndoList<Input extends UndoListInput>(input: Input, wor
       }
       const { submittedClauseIds, brief: { clauses } } = result;
       own = clauses.filter(clause => submittedClauseIds.includes(clause.clauseId));
-      if (!own.some(clause => clause.support === 'executable') || submitted.size + own.length <= budget && !result.clauseBudgetExceeded) break;
+      if (!own.some(clause => clause.support === 'executable') || used + Math.max(group.length, own.length) <= budget && !result.clauseBudgetExceeded) break;
       group = group.slice(0, -1);
     } while (group.length > 0);
     overflow.push(...asked.slice(group.length));
@@ -135,6 +132,7 @@ export function interpretUndoList<Input extends UndoListInput>(input: Input, wor
       unmet.push({ group, clauses: own });
       continue;
     }
+    used += Math.max(group.length, own.length);
     const step = { before: program, after: result.program };
     if (use.stepsBack(request.text, request)) {
       steps.pop();
@@ -149,7 +147,10 @@ export function interpretUndoList<Input extends UndoListInput>(input: Input, wor
   const live = brief.clauses.filter(clause => submitted.has(clause.clauseId)).map(clause => clause.clauseId);
   const named: CreativeAssignmentClauseV1[] = [];
   for (const { group, clauses } of unmet) {
-    if (live.length + named.length + clauses.length <= budget) named.push(...clauses); else overflow.push(...group);
+    const count = Math.max(group.length, clauses.length);
+    if (used + count > budget) { overflow.push(...group); continue; }
+    used += count;
+    named.push(...clauses);
   }
   if (live.length === 0 && overflow.length > 0) return { code: 'refused', reason: 'clause-budget' };
   const ids = [...live, ...named.map(clause => clause.clauseId)];
