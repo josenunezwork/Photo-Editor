@@ -1,7 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerClient, GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -24,12 +21,9 @@ const MODEL = 'gemini-nano-banana-3';
 const signal = new AbortController().signal;
 
 let service: GeneralImageWorkerService | null = null;
-let directory: string | null = null;
 afterEach(async () => {
   await service?.close();
-  if (directory) await rm(directory, { recursive: true, force: true });
   service = null;
-  directory = null;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -65,10 +59,10 @@ async function engine(provider: 'gemini' | 'openai', source: GeneralImageService
     : createGeminiFullFrameImageService({ model: MODEL, apiKey: 'fixture-key', maxCostMicrosPerCall: 1_500_000, fetcher });
   const imageService = (await adapter.status(signal))!;
   const port = await freePort();
-  directory = await mkdtemp(join(tmpdir(), 'second-try-routes-'));
   const unexpected = async () => { throw new Error('Unexpected compute'); };
   service = createGeneralImageWorkerService({
-    port, origin, token, reservationLedgerPath: join(directory, 'ledger.json'),
+    // The spending record stays in memory: its file lock is a port picked from the path, which another process may hold.
+    port, origin, token,
     backend: {
       status: async () => ({ version, workerId: 'routes', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService }),
       // The fake provider only keeps requests; once one is posted, the clean picture stands in for its reply.
