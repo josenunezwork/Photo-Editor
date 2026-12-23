@@ -3,7 +3,7 @@ import type { ProjectMethodFix } from '@/lib/automation/project/jobs/projectMeth
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
 import { projectChangeUndone, recordedWrite, retireProjectChange, takeBackProjectChange } from '@/state/projectChangeOrder';
-import { decideAnswers, standingAnswers, takeBackAnswers, type GivenAnswer, type ProjectKey, type SavedAnswer } from '@/ui/projects/decide/answers';
+import { decideAnswers, standingAnswers, takeBackAnswers, type AnswerPlace, type GivenAnswer, type ProjectKey, type SavedAnswer } from '@/ui/projects/decide/answers';
 import { groupDecisionRowKey, type GroupDecisionRecord, type GroupDecisionStore } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { loadFixes, type RecordedProjectMethodFixes } from '@/ui/projects/projectMethodFixes';
 
@@ -24,7 +24,7 @@ const remade = new WeakMap<RecordedProjectMethodFixes, readonly GivenAnswer[]>()
 const recent = new Map<string, PressStep>();
 const MAX_RECENT = 100;
 const pressKey = ({ id, createdAt }: ProjectKey, jobId: string, decidedAt: number | undefined) => JSON.stringify([id, createdAt, jobId, decidedAt]);
-const stepOf = (answers: readonly SavedAnswer[]) => answers[0]?.ledger && steps.get(answers[0].ledger);
+const stepOf = (answers: readonly GivenAnswer[]) => answers[0]?.ledger && steps.get(answers[0].ledger);
 
 const slotOf = (fix: Pick<ProjectMethodFix, 'jobId' | 'ordinal'>) => JSON.stringify([fix.jobId, fix.ordinal]);
 
@@ -107,21 +107,26 @@ function currentPress(answers: readonly GivenAnswer[]): readonly GivenAnswer[] {
  * A page's or Full Review's own Undo of a press. Its step leaves the project's undo order the same way Cmd+Z takes it
  * out. When storage refused the write the choice still stands, and so does its step.
  */
-function takeBack(place: Parameters<typeof takeBackAnswers>[0], answers: readonly SavedAnswer[]): ReturnType<typeof takeBackAnswers> {
+function takeBack(place: AnswerPlace, answers: readonly SavedAnswer[], found: PressStep | undefined): ReturnType<typeof takeBackAnswers> {
   const back = takeBackAnswers(place, answers);
-  const found = stepOf(answers);
   if (!found || (!back.ok && stillOwn(found.press))) return back;
   if (back.ok && back.taken === answers.length) takeBackProjectChange(found.step);
   else retireProjectChange(found.step);
   return back;
 }
 
-/** Takes back a press the caller made in this visit. */
-export const takeBackPress = (place: Parameters<typeof takeBackAnswers>[0], made: readonly GivenAnswer[]) => takeBack(place, currentPress(made));
+/** Takes back a press the caller made in this visit: its photos are as they were before it, an earlier answer included. */
+export function takeBackPress(place: AnswerPlace, made: readonly GivenAnswer[]) {
+  const answers = currentPress(made);
+  return takeBack(place, answers, stepOf(answers));
+}
 
-/** Takes back one press as it was saved: also one from an earlier visit, or from another tab. */
-export const takeBackSaved = (place: Parameters<typeof takeBackAnswers>[0], saved: readonly GroupDecisionRecord[]) =>
-  takeBack(place, recent.get(pressKey(place.project, place.jobId, saved[0]?.decidedAt))?.press.answers ?? saved.map(record => ({ row: record, record })));
+/**
+ * Takes back one press as Full Review lists it, also one from an earlier visit or another tab: its photos wait for the
+ * person. No earlier answer returns, because Full Review cannot say it did (ADR 2053).
+ */
+export const takeBackSaved = (place: AnswerPlace, saved: readonly GroupDecisionRecord[]) =>
+  takeBack(place, saved.map(record => ({ row: record, record })), recent.get(pressKey(place.project, place.jobId, saved[0]?.decidedAt)));
 
 /** Whether a press is taken back, by any Undo, and was not made again since. */
 export function deliveryUndone(answers: readonly GivenAnswer[]): boolean {

@@ -6,7 +6,7 @@ import { recordDeliveryStep } from '@/ui/projects/catalogue-flow/deliveryStep';
 import { useProjectMethodFixes } from '@/ui/projects/project-methods-lazy/ProjectMethodFixMenu';
 import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { useProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
-import { clearNotedAnswer, decideAnswers, noteAnswer, type AnswersGiven, type AnswersRefused } from './answers';
+import { clearNotedAnswer, decideAnswers, isHeld, noteAnswer, type AnswersGiven, type AnswersRefused } from './answers';
 
 /** One run's answers on this screen: what is saved, and the one way to give an answer (`answers.ts` writes it). */
 export function useDecide(project: LibraryProject, jobId: string, job: AutomationJobRecord | null) {
@@ -31,8 +31,7 @@ export function useDecide(project: LibraryProject, jobId: string, job: Automatio
   /** One card's own answer. A Ready card, and a photo held by a run still going, take no delivery decision, so the ledger alone keeps it. */
   const answer = useCallback((row: ProjectMethodResultRow, kind: PersonAnswer): boolean => {
     const { run: as, project: own, fixes: { forget, setFailedOrdinal } } = seen.current;
-    const held = row.state === 'needs-check' || row.state === 'uncertain';
-    const ok = held && as !== null && answerRunEnded(as) && !row.staleLook ? decide([row], kind).ok : noteAnswer(own, jobId, row, kind);
+    const ok = isHeld(row) && as !== null && answerRunEnded(as) && !row.staleLook ? decide([row], kind).ok : noteAnswer(own, jobId, row, kind);
     if (ok) forget([row]);
     setFailedOrdinal(ok ? null : row.ordinal);
     return ok;
@@ -40,7 +39,7 @@ export function useDecide(project: LibraryProject, jobId: string, job: Automatio
   const clear = useCallback((row: ProjectMethodResultRow) => {
     const { project: own, fixes: { forget, setFailedOrdinal } } = seen.current;
     forget([row]);
-    setFailedOrdinal(clearNotedAnswer(own, jobId, row.ordinal) ? null : row.ordinal);
+    setFailedOrdinal(clearNotedAnswer(own, jobId, row) ? null : row.ordinal);
   }, [jobId]);
   const { forget: _forget, setFailedOrdinal: _setFailedOrdinal, ...saved } = fixes;
   return { store, read, run, decide, fixes: { ...saved, answer, clear } };

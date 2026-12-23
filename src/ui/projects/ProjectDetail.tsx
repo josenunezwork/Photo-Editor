@@ -4044,7 +4044,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onOpenFullReview={(photoId, opener) => openFullReview({ kind: 'review', jobId: resultRunId, section: 'checks' }, opener, photoId)}
             setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={bandKeepCount(stageModel.primary)}
             renderThumb={ref => <Suspense fallback={null}><NeedYouThumb photo={ref} /></Suspense>}
-            onChoicesRecorded={remembered.refresh} secondLine={needYouSecondLine}
+            secondLine={needYouSecondLine}
             renderTile={ref => <div style={{ width: grid.size.width }}>{renderGridTile(ref, true)}</div>} /></Suspense> : plainRow;
         })() : null}
         {firstRow.mode !== 'none' ? <Suspense fallback={null}><FirstRow view={firstRow}

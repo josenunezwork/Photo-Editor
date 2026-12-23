@@ -13,13 +13,18 @@ import {
 import { splitNeedCheckDecisions } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { clearFix, clearFixes, recordFix, recordFixesReplacing, updateFixes } from '@/ui/projects/projectMethodFixRecords';
 import { loadFixes, type RecordedProjectMethodFixes } from '@/ui/projects/projectMethodFixes';
+import { recordPersonChoices, takeBackPersonChoices } from '@/ui/projects/remember/recordChoice';
 
 /**
  * The one writer of a person's answers, Use the Original and Leave Out, about photos a run held. The project page, Full
  * Review, its one-photo menu, Undo and Redo all come here. An answer is saved in two places, the Fix ledger and the
- * delivery decisions, both or neither; `photoAnswers.ts` reads them back as one.
+ * delivery decisions, both or neither; `photoAnswers.ts` reads them back as one. Then the project record, which the
+ * page remembers choices from, gets a row for it, and another when it is taken back.
  */
 export type ProjectKey = Pick<LibraryProject, 'id' | 'createdAt'>;
+
+/** Where one run's answers are saved. */
+export interface AnswerPlace { readonly project: ProjectKey; readonly jobId: string; readonly store: GroupDecisionStore }
 
 export interface GivenAnswer {
   readonly row: ProjectMethodResultRow;
@@ -28,7 +33,8 @@ export interface GivenAnswer {
   readonly record: GroupDecisionRecord | null;
   /**
    * The press's whole Fix ledger write, shared by every answer of the press. Undo clears a photo's record from it only
-   * while it is still that record, and puts back the record it replaced. Absent when another visit wrote it.
+   * while it is still that record, and puts back the record it replaced. Without it, Undo clears the photo's answer
+   * from the ledger, whichever press wrote it.
    */
   readonly ledger?: RecordedProjectMethodFixes;
 }
@@ -83,9 +89,10 @@ export function decideAnswers({ project, run, store, rows, kind }: {
   const ledger = before.ok ? recordFixesReplacing(project, entries) : null;
   if (!before.ok || !ledger) return { ok: false, reason: 'storage' };
   const written = loadFixes(project);
-  const saved = store.setGroupDecision(captureGroupDecision(run.jobId, answerReason(rows), kind === 'original' ? 'original' : 'omit',
+  const saved = store.setGroupDecision(captureGroupDecision(run.jobId, answerReason(rows), outcomeOf(kind),
     entries.map(({ row, head }) => ({ ordinal: row.ordinal, documentRefId: row.documentRefId, recordedHead: head }))));
   if (!saved.ok) { putBack(project, written, before.fixes); return saved; }
+  remember(project, run.jobId, rows, kind);
   const decided = store.load(run.jobId);
   return { ok: true, answers: rows.map(row => ({ row, kind, ledger, record: decided.ok ? decided.records.get(groupDecisionRowKey(row)) ?? null : null })) };
 }
@@ -93,11 +100,32 @@ export function decideAnswers({ project, run, store, rows, kind }: {
 /** An answer no delivery decision goes with: on a Ready card, or on a photo held by a run still going. The ledger keeps it alone. */
 export function noteAnswer(project: ProjectKey, jobId: string, row: ProjectMethodResultRow, kind: PersonAnswer): boolean {
   const photo = storedProject(project)?.documents.find(ref => ref.id === row.documentRefId);
-  return Boolean(photo && row.recordedHead && recordFix(project, { jobId, ordinal: row.ordinal, kind, recordedHead: fixHead(row.recordedHead) }, photo));
+  if (!photo || !row.recordedHead || !recordFix(project, { jobId, ordinal: row.ordinal, kind, recordedHead: fixHead(row.recordedHead) }, photo)) return false;
+  // What a person does with a Ready result says nothing about photos a look holds.
+  if (isHeld(row)) remember(project, jobId, [row], kind);
+  return true;
 }
 
 /** The way back from `noteAnswer`: the card's Clear Recorded Fix. */
-export const clearNotedAnswer = (project: ProjectKey, jobId: string, ordinal: number): boolean => clearFix(project, jobId, ordinal);
+export function clearNotedAnswer(project: ProjectKey, jobId: string, row: Pick<ProjectMethodResultRow, 'ordinal' | 'documentRefId'>): boolean {
+  const saved = loadFixes(project);
+  const kind = saved.ok ? saved.fixes.find(fix => fix.jobId === jobId && fix.ordinal === row.ordinal)?.kind : undefined;
+  if (!clearFix(project, jobId, row.ordinal)) return false;
+  if (kind === 'original' || kind === 'left-out') forget(project, jobId, [{ row, kind }]);
+  return true;
+}
+
+export const isHeld = ({ state }: Pick<ProjectMethodResultRow, 'state'>) => state === 'needs-check' || state === 'uncertain';
+
+const outcomeOf = (kind: PersonAnswer) => kind === 'original' ? 'original' as const : 'omit' as const;
+
+function remember(project: ProjectKey, jobId: string, rows: readonly ProjectMethodResultRow[], kind: PersonAnswer): void {
+  void recordPersonChoices(project, jobId, rows.map(row => ({ ordinal: row.ordinal, refId: row.documentRefId, reason: heldReason(row), outcome: outcomeOf(kind) })));
+}
+
+function forget(project: ProjectKey, jobId: string, answers: readonly (Pick<SavedAnswer, 'row'> & { readonly kind: PersonAnswer })[]): void {
+  void takeBackPersonChoices(project, jobId, answers.map(({ row, kind }) => ({ ordinal: row.ordinal, refId: row.documentRefId, outcome: outcomeOf(kind) })));
+}
 
 /** Puts the ledger back as it was before a write whose other half failed, unless something was written to it since. */
 function putBack(project: ProjectKey, written: ReturnType<typeof loadFixes>, before: readonly ProjectMethodFix[]): void {
@@ -120,7 +148,7 @@ export function standingAnswers<A extends SavedAnswer>(store: Pick<GroupDecision
  * settle the photo.
  */
 export function takeBackAnswers(
-  { project, jobId, store }: { readonly project: ProjectKey; readonly jobId: string; readonly store: GroupDecisionStore },
+  { project, jobId, store }: AnswerPlace,
   given: readonly SavedAnswer[],
 ): { readonly ok: true; readonly taken: number } | AnswersRefused {
   const answers = standingAnswers(store, jobId, given);
@@ -142,7 +170,10 @@ export function takeBackAnswers(
   if (matches.length > 0 && !clearFixes(project, jobId, matches, undefined, press?.evicted)) return { ok: false, reason: 'storage' };
   const cleared = loadFixes(project);
   const undone = store.undo({ jobId, entries: answers.map(({ record }) => record!) });
-  if (undone.ok) return { ok: true, taken: answers.length };
+  if (undone.ok) {
+    forget(project, jobId, answers.map(({ row, record }) => ({ row, kind: record!.kind === 'original' ? 'original' : 'left-out' })));
+    return { ok: true, taken: answers.length };
+  }
   if (matches.length > 0 && before.ok) putBack(project, cleared, before.fixes);
   return undone;
 }

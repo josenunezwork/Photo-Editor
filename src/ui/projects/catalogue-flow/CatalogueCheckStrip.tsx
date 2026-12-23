@@ -15,9 +15,7 @@ import { projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/proje
 import { canPointCutoutFix, groupNeedCheckRows, needCheckDeliveryChoices, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
 import { ProjectMethodRunningDetails, runningHoldReasons, type ProjectMethodRunningReason } from '@/ui/projects/project-methods-lazy/ProjectMethodRunningView';
-import { holdFailureReason } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
-import { normalizeHoldReason } from '@/lib/automation/project/context/contextTypes';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { SettleIn } from '@/ui/projects/SettleIn';
@@ -37,7 +35,8 @@ import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { pageChoiceOrdinals, resolveGroupOnPage, type PageChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 import { NeedYouChoices } from '@/ui/projects/remember/NeedYouChoices';
 import { NEED_YOU_CHOICES_COPY } from '@/ui/projects/remember/needYouChoicesCopy';
-import { recordPersonChoices, type PersonChoiceRow } from '@/ui/projects/remember/recordChoice';
+import { ChoicesFailedLine } from '@/ui/projects/remember/ChoicesFailedLine';
+import { recordPersonChoices } from '@/ui/projects/remember/recordChoice';
 import type { AskAgainOutcome } from '@/ui/projects/remember/rememberCopy';
 import { GroupEngineBoardLine } from '@/ui/projects/group-engine/GroupEngineBoardLine';
 import { useLastGroupSend } from '@/ui/projects/group-engine/useLastGroupSend';
@@ -450,8 +449,6 @@ export interface CatalogueNeedYouProps {
   readonly readyCount?: number;
   readonly renderThumb?: (ref: LibraryDocumentRef) => ReactNode;
   readonly renderGroupExtras?: NeedYouRowProps['renderGroupExtras'];
-  /** Called once the person's choices from this row reached the project record (Remember this reads them). */
-  readonly onChoicesRecorded?: () => void;
   /**
    * A second line under one reason's line (Remember this, or the question asking the person's earlier answer
    * again). The page decides what it says; `again` is this row's own decision for that reason's photos.
@@ -480,7 +477,7 @@ export interface NeedYouSecondLineRow {
  */
 export function CatalogueNeedYou({
   project, jobId, held, runOrdinal, renderTile, onOpenInAsk, onOpenFullReview, setAside, onPutBack, readyCount, renderThumb, renderGroupExtras,
-  onChoicesRecorded, secondLine, waitReason = null,
+  secondLine, waitReason = null,
 }: CatalogueNeedYouProps) {
   const queue = useCatalogueCheckQueue(project, jobId);
   const { entries, lookDefinition } = queue;
@@ -505,11 +502,6 @@ export function CatalogueNeedYou({
   const tooSmall = useMemo(() => (entries ?? []).filter(entry => entry.group.kind === 'would-enlarge').map(entry => entry.row), [entries]);
   const keepSize = useMemo(() => pageChoiceOrdinals(tooSmall, 'keep-size', lookDefinition), [lookDefinition, tooSmall]);
   const smaller = useMemo(() => pageChoiceOrdinals(tooSmall, 'smaller-result', lookDefinition), [lookDefinition, tooSmall]);
-  // Never blocks the press: a refused or failed record write is counted out by `recordPersonChoices`.
-  const record = (rows: readonly PersonChoiceRow[]) => {
-    if (rows.length === 0) return;
-    void recordPersonChoices(project, jobId, rows).then(written => { if (written > 0) onChoicesRecorded?.(); });
-  };
   const heldRows = useMemo(() => (entries ?? []).map(entry => entry.row), [entries]);
   const byRef = useMemo(() => new Map((entries ?? []).map(entry => [entry.row.documentRefId, entry])), [entries]);
   const asideIds = useMemo(() => new Set((setAside ?? []).map(ref => ref.id)), [setAside]);
@@ -523,8 +515,6 @@ export function CatalogueNeedYou({
     if (!result.ok) { setMessage({ text: entries === null || queue.unavailable ? COPY.needYouNothingDecided : COPY.notSaved, alert: true }); return; }
     setLast(result.decisions);
     setMessage({ text: COPY.needYouDecided(result.decisions.length, kind, result.skipped), press: result.decisions });
-    record(result.decisions.map(({ row }) => ({ ordinal: row.ordinal, refId: row.documentRefId,
-      reason: normalizeHoldReason(holdFailureReason(row.failure)), outcome: kind === 'original' ? 'original' : 'omit' })));
   };
   const choose = async (choice: PageChoice) => {
     const ordinals = choice === 'keep-size' ? keepSize : smaller;
@@ -537,7 +527,7 @@ export function CatalogueNeedYou({
       const outcome = await resolveGroupOnPage({ project, jobId, choice, ordinals, watchSubject: modelNeed.watch, signal: modelNeed.signal() });
       const rows = new Map(tooSmall.map(row => [row.ordinal, row]));
       // Only photos that now hold a draft made with this choice: a press that made nothing records nothing.
-      record(outcome.promoted.flatMap(ordinal => {
+      void recordPersonChoices(project, jobId, outcome.promoted.flatMap(ordinal => {
         const row = rows.get(ordinal);
         return row ? [{ ordinal, refId: row.documentRefId, reason: 'source-enlargement-required' as const, outcome: choice }] : [];
       }));
@@ -606,6 +596,7 @@ export function CatalogueNeedYou({
       <p aria-atomic="true" className="min-w-0 text-secondary" role={message.alert ? 'alert' : 'status'}>{message.text}</p>
       {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" disabled={waitReason !== null} title={waitReason ?? undefined} onClick={undo}>{COPY.needYouUndo}</button> : null}
     </div> : null}
+    <ChoicesFailedLine project={project} />
     <ObjectModelNeedLine need={modelNeed} />
     {!queue.live && modelNeed.photos === 0 ? <ObjectModelRunLine projectId={project.id} jobId={jobId} held={heldRows} /> : null}
   </div>;

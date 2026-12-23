@@ -242,7 +242,8 @@ describe('useCatalogueCheckQueue: Undo and rollback put back what the press repl
     expect(decisions()).toEqual([]);
     const after = fixes()!;
     expect(after.filter(fix => fix.jobId === 'job').map(fix => [fix.ordinal, fix.kind])).toEqual([[3, 'by-hand']]);
-    expect(after.filter(fix => fix.jobId === 'older-job').map(fix => fix.ordinal)[0]).toBe(4);
+    // The later write made its room by dropping one of the press's own, which its delivery decision repeats.
+    expect(after.filter(fix => fix.jobId === 'older-job').map(fix => fix.ordinal)[0]).toBe(3);
   });
 });
 

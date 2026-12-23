@@ -34,6 +34,7 @@ import { projectMethodFixHead, type ProjectMethodFix } from '@/lib/automation/pr
 import type { AnswerRun } from '@/lib/automation/project/decide';
 import { takeBackSaved } from '@/ui/projects/catalogue-flow/deliveryStep';
 import type { useDecide } from '@/ui/projects/decide/useDecide';
+import { ChoicesFailedLine } from '@/ui/projects/remember/ChoicesFailedLine';
 import { loadFixes, subscribeFixes } from '@/ui/projects/projectMethodFixes';
 import { recordFix, clearFix } from '@/ui/projects/projectMethodFixRecords';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -2104,6 +2105,7 @@ export function ProjectMethodNeedCheckGroups({
           })}
         </ul>
       </details> : null}
+      <ChoicesFailedLine project={project} />
       {undoError ? <p role="alert" className="text-[12px] text-primary">{undoError === 'stale' ? DECISION_COPY.undoChanged : DECISION_COPY.storage}</p> : null}
       {confirmation ? <ProjectMethodGroupDecision busy={busy} snapshot={confirmation.snapshot}
         onClose={() => setConfirmation(null)}

@@ -1,10 +1,27 @@
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { type ProjectMethodFix, projectMethodFixHead } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { loadGroupDecisions, recordKey } from './groupDecisionRecords';
 import { type ProjectIdentity, type ClearProjectMethodFixMatch, type FixStorage, type EvictedProjectMethodFixes, isId, isCount, isFix, type RecordProjectMethodFixEntry, type RecordProjectMethodFix, type RecordedProjectMethodFixes, storageKey, parseProjectMethodFixes, listeners, type UpdatedFixes, MAX_PROJECT_METHOD_FIXES_CHARS, MAX_PROJECT_METHOD_FIXES } from '@/ui/projects/projectMethodFixes';
 
 /**
- * The one place the ledger is written, and so the one place its bounds are kept: every write, a restore included,
- * drops the oldest records first. Null when the ledger could not be read or written.
+ * The order records are dropped in at the bound: oldest first, but before all others the ones a delivery decision
+ * repeats. Readers take those answers from the decision, while a Ready card's answer and a hand or Ask fix are saved
+ * nowhere else.
+ */
+function dropOrder(project: ProjectIdentity, fixes: readonly ProjectMethodFix[]): readonly ProjectMethodFix[] {
+  const decided = new Map((loadGroupDecisions(project) ?? []).map(record => [recordKey(record), record]));
+  const repeated = new Set(fixes.filter(fix => {
+    const decision = decided.get(recordKey(fix));
+    return decision !== undefined && (decision.kind === 'omit' ? 'left-out' : 'original') === fix.kind
+      && decision.recordedHead.headTileDocumentId === fix.recordedHead.tileDocumentId
+      && decision.recordedHead.revisionAtAdd === fix.recordedHead.revisionAtAdd && decision.recordedHead.versionCount === fix.recordedHead.versionCount;
+  }));
+  return [...repeated, ...fixes.filter(fix => !repeated.has(fix))];
+}
+
+/**
+ * The one place the ledger is written, and so the one place its bounds are kept, on every write, a restore included.
+ * Null when the ledger could not be read or written.
  */
 export function updateFixes(project: ProjectIdentity, storage: FixStorage | undefined,
   update: (fixes: ProjectMethodFix[], saved: string | null) => ProjectMethodFix[] | null): UpdatedFixes | null {
@@ -12,13 +29,19 @@ export function updateFixes(project: ProjectIdentity, storage: FixStorage | unde
     const store = storage ?? window.localStorage;
     const key = storageKey(project);
     const current = store.getItem(key);
-    const next = update(parseProjectMethodFixes(current), current);
+    let next = update(parseProjectMethodFixes(current), current);
     if (next === null) return { dropped: [], saved: null };
-    const dropped = next.splice(0, Math.max(0, next.length - MAX_PROJECT_METHOD_FIXES));
+    let dropped: readonly ProjectMethodFix[] = [];
     let saved = JSON.stringify({ v: 1, fixes: next });
-    while (saved.length > MAX_PROJECT_METHOD_FIXES_CHARS && next.length) {
-      dropped.push(next.shift()!);
-      saved = JSON.stringify({ v: 1, fixes: next });
+    if (next.length > MAX_PROJECT_METHOD_FIXES || saved.length > MAX_PROJECT_METHOD_FIXES_CHARS) {
+      const all = next, order = dropOrder(project, all);
+      let count = Math.max(0, all.length - MAX_PROJECT_METHOD_FIXES);
+      do {
+        dropped = order.slice(0, count++);
+        const gone = new Set(dropped);
+        next = all.filter(fix => !gone.has(fix));
+        saved = JSON.stringify({ v: 1, fixes: next });
+      } while (saved.length > MAX_PROJECT_METHOD_FIXES_CHARS && next.length);
     }
     store.setItem(key, saved);
     for (const listener of [...listeners]) listener();

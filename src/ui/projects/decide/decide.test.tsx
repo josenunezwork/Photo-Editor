@@ -7,14 +7,20 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { clearProjectChanges } from '@/state/projectChangeOrder';
+import { clearProjectChanges, newestProjectChange, newestTakenBackChange } from '@/state/projectChangeOrder';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { NEED_YOU_COPY } from '@/ui/projects/catalogue-flow/needYouCopy';
 import { currentPhotoAnswers, standingAnswerKinds } from '@/ui/projects/photoAnswers';
+import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';
+import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
+import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { REMEMBER_COPY } from '@/ui/projects/remember/rememberCopy';
 import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from '@/ui/projects/project-methods-lazy/projectMethodFixCopy';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisionCopy';
 
 /**
- * A person's answer about a held photo, with the real Fix ledger, decision store and project record behind the press.
+ * A person's answer about a held photo, pressed on the project page and in Full Review, with the real queue, Fix
+ * ledger, decision store and project record behind both.
  */
 const items = vi.hoisted(() => ({ value: [] as unknown[], reading: null as Promise<void> | null }));
 vi.mock('@/lib/automation/project/jobs/database', async importOriginal => {
@@ -38,7 +44,9 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
 } }));
 await import('fake-indexeddb/auto');
 const { projectRecord } = await import('@/lib/automation/project/record');
+const { clearNotedAnswer, decideAnswers, noteAnswer } = await import('./answers');
 const { ProjectMethodReview } = await import('@/ui/projects/project-methods-lazy/ProjectMethodReview');
+const { CatalogueNeedYou } = await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip');
 
 const PHOTOS = 4;
 const refId = (ordinal: number) => `p${ordinal}`;
@@ -73,11 +81,21 @@ afterEach(() => {
 /** What the poll does every few seconds: the same run, read again, in new objects. */
 const renewJobs = () => act(() => useAutomationJobsStore.setState(state => ({ jobs: structuredClone(state.jobs) })));
 const review = () => render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={null} jobId="job" onDone={vi.fn()} project={project} />);
+const page = () => render(<CatalogueNeedYou project={project} jobId="job" held={project.documents} runOrdinal={id => Number(id.slice(1))}
+  renderTile={ref => ref.title} />);
 /** Opens Full Review's confirmation for the whole group. */
 async function open(kind: 'original' | 'omit') {
   fireEvent.click(await screen.findByRole('button', { name: GROUP_COPY[kind](PHOTOS) }));
   return within(await screen.findByRole('alertdialog'));
 }
+async function pressInReview(kind: 'original' | 'omit') {
+  const dialog = await open(kind);
+  await act(async () => { fireEvent.click(dialog.getByRole('button', { name: GROUP_COPY[kind](PHOTOS) })); });
+}
+const pressOnPage = async (name: string) => {
+  await waitFor(() => expect(document.querySelector('[data-need-you-group="cropped-at-edge"]')).not.toBeNull());
+  fireEvent.click(screen.getByRole('button', { name }));
+};
 
 /** The answer every reader of the page, hub, Activity and exports goes by, for each photo. */
 const run: ProjectPhotoOpenRun = { jobId: 'job', createdAt: 1, madeAt: 2, endedAt: 2, ready: false };
@@ -85,6 +103,7 @@ const answers = () => [...standingAnswerKinds(currentPhotoAnswers(project),
   { openRuns: new Map(project.documents.map(ref => [ref.id, [run]])), runCreatedAt: new Map([['job', 1]]) }).values()];
 const recorded = async () => (await projectRecord().readEventsOfType({ projectId: project.id, projectCreatedAt: 1 }, 'choice-made')).rows
   .map(event => event.type === 'choice-made' ? `${event.ordinal}:${event.outcome}` : '');
+const each = (outcome: string) => project.documents.map((_, ordinal) => `${ordinal}:${outcome}`);
 const all = (kind: string) => project.documents.map(() => kind);
 
 describe('Full Review’s confirmation', () => {
@@ -132,5 +151,59 @@ describe('Full Review’s one-photo menu', () => {
     expect(await screen.findByText(FIX_COPY.notSaved)).toBeTruthy();
     expect(answers()).toEqual([]);
     expect(await recorded()).toEqual([]);
+  });
+});
+
+describe('what the project remembers', () => {
+  it('has a group answered in Full Review once for each photo, as it has one answered on the page', async () => {
+    review();
+    await pressInReview('omit');
+    await waitFor(async () => expect(await recorded()).toEqual(each('omit')));
+    expect(answers()).toEqual(all('left-out'));
+  });
+
+  it('follows Undo and Redo, in the order they were pressed', async () => {
+    page();
+    await pressOnPage(NEED_YOU_COPY.originals(PHOTOS));
+    await waitFor(() => expect(newestProjectChange(project.id, 1)).not.toBeNull());
+    await act(async () => { await undoProjectGridChange(newestProjectChange(project.id, 1)!); });
+    expect(answers()).toEqual([]);
+    await act(async () => { await redoProjectGridChange(newestTakenBackChange(project.id, 1)!); });
+    expect(answers()).toEqual(all('original'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(async () => expect(await recorded()).toEqual([...each('original'), ...each('undone'), ...each('original'), ...each('undone')]));
+    expect(answers()).toEqual([]);
+  });
+
+  it('follows Full Review’s own Undo too, also of a press from an earlier visit', async () => {
+    const store = createProjectMethodGroupDecisions(project);
+    const rows = project.documents.map(({ id }, ordinal): ProjectMethodResultRow => ({ ordinal, documentRefId: id, state: 'needs-check', reason: null, recordedHead: head(ordinal) }));
+    expect(decideAnswers({ project, run: { jobId: 'job', fencingEpoch: 1, status: 'succeeded' }, store, rows, kind: 'original' }).ok).toBe(true);
+    review();
+    fireEvent.click(await screen.findByRole('button', { name: GROUP_COPY.undo }));
+    await waitFor(async () => expect(await recorded()).toEqual([...each('original'), ...each('undone')]));
+    expect(answers()).toEqual([]);
+  });
+
+  it('has the answer given on one card while the run was still going, until it is cleared', async () => {
+    const row: ProjectMethodResultRow = { ordinal: 1, documentRefId: 'p1', state: 'needs-check', reason: null, recordedHead: head(1) };
+    expect(noteAnswer(project, 'job', row, 'left-out')).toBe(true);
+    // A Ready result set aside is no answer about a photo the look held.
+    expect(noteAnswer(project, 'job', { ...row, ordinal: 2, documentRefId: 'p2', state: 'changed' }, 'left-out')).toBe(true);
+    expect(clearNotedAnswer(project, 'job', row)).toBe(true);
+    await waitFor(async () => expect(await recorded()).toEqual(['1:omit', '1:undone']));
+  });
+
+  it('says so when a choice does not reach it, until one does, and the answer itself is saved', async () => {
+    page();
+    const append = vi.spyOn(projectRecord(), 'appendEvents').mockResolvedValue({ ok: false, refusal: 'unsafe-row' });
+    await pressOnPage(NEED_YOU_COPY.leaveOut(PHOTOS));
+    expect(await screen.findByText(REMEMBER_COPY.choiceFailed)).toBeTruthy();
+    expect(answers()).toEqual(all('left-out'));
+    append.mockRestore();
+    await act(async () => { await undoProjectGridChange(newestProjectChange(project.id, 1)!); });
+    await pressOnPage(NEED_YOU_COPY.leaveOut(PHOTOS));
+    await waitFor(() => expect(screen.queryByText(REMEMBER_COPY.choiceFailed)).toBeNull());
+    expect(await recorded()).toEqual(each('omit'));
   });
 });
