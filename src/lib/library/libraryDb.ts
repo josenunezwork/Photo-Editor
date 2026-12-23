@@ -2468,6 +2468,7 @@ async function loadLibraryMaintenance(): Promise<LibraryMaintenance> {
   libraryMaintenance = createLibraryMaintenance({
     transact: (action, deleteCreativeProjectId) => withTileIntegrityLock(() => transactProjectRows(action, deleteCreativeProjectId)),
     readRows: () => runStore<unknown[]>(PROJECTS_STORE, 'readonly', store => store.getAll()),
+    openLibrary: openDb,
     deleteCleanupMarker: async operationId => { await runStore(PROJECTS_STORE, 'readwrite', store => store.delete(seriesCleanupKey(operationId))); },
     projectIncarnation, projectForWrite: projectRowForWrite, readProjectIncarnation: id => ensureProjectIncarnation(id, undefined, true), projectIncarnationKey,
     projectSyncConsentKey: projectSyncConsentKeyV1, projectSyncOperationKey: projectSyncOperationKeyV2,
@@ -2538,6 +2539,9 @@ export async function failTileDeletion(tileDocumentId: string, fence: number, no
   return (await loadLibraryMaintenance()).failTileDeletion(tileDocumentId, fence, now);
 }
 
+/** A deleted project's leftovers wait to be removed (`projectLeftovers.ts`), which only the full check finishes. */
+const isProjectRemoval = (value: unknown) => isRecord(value) && Array.isArray(value.id) && value.id[0] === 'project-removal-v1';
+
 /**
  * Reconciles physical inventory against authoritative metadata. Missing
  * referenced tiles are reported only; they are never turned into deletions.
@@ -2546,7 +2550,7 @@ export async function failTileDeletion(tileDocumentId: string, fence: number, no
 export async function reconcileTileIntegrity(physicalTileIds: readonly string[], now = Date.now()): Promise<TileIntegrityReconcileReport> {
   // The fast path observes the same authoritative row transaction as a full reconciliation.
   if (!libraryMaintenance && physicalTileIds.length === 0) {
-    const empty = await withTileIntegrityLock(() => transactProjectRows(rows => rows.maintenance.size === 0 && collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds).size === 0
+    const empty = await withTileIntegrityLock(() => transactProjectRows(rows => rows.maintenance.size === 0 && collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds).size === 0 && !rows.values.some(isProjectRemoval)
       ? { referencedTileIds: [], missingReferencedTileIds: [], orphanTileIds: [], corruptMaintenanceRecords: rows.corruptMaintenanceCount } : null));
     if (empty) return empty;
   }
