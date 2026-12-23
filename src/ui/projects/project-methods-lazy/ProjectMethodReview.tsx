@@ -7,6 +7,7 @@ import { automationJobsDatabase, type AutomationJobControlAction } from '@/lib/a
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
   type ProjectMethodKeepRefusal, type ProjectMethodKeepSelection, type ProjectMethodStaleLookReason, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { answerRunEnded, answerRunOf, sameAnswerRun } from '@/lib/automation/project/decide';
 import { markProjectMethodTiming, measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
 import { projectMethodRunRestIds } from './projectMethodRunRest';
 import { ProjectMethodInspector, type ProjectMethodInspectorPrefetch } from './ProjectMethodInspector';
@@ -37,6 +38,7 @@ import {
   type ProjectMethodReviewOverride,
 } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { useDecide } from '@/ui/projects/decide/useDecide';
 import type { ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -72,8 +74,8 @@ import { useProjectMethodStorageRelease } from './projectMethodStorageRelease';
 import { ProjectMethodStorageReportDetails } from './ProjectMethodStorageReportDetails';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
-import { decideOnePhoto, useProjectMethodGroupDecisions, type ExportReviewedSelection } from './projectMethodGroupDecisions';
-import { openProjectMethodFixMenu, ProjectMethodRowFixMenu, useProjectMethodFixes } from './ProjectMethodFixMenu';
+import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
+import { openProjectMethodFixMenu, ProjectMethodRowFixMenu, type ProjectMethodFixes } from './ProjectMethodFixMenu';
 import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_DECISION_COPY } from './projectMethodGroupDecisionCopy';
 import { groupNeedCheckRows, ledgerDeliveryOriginalIds, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
@@ -309,8 +311,6 @@ const ResultCardShell = memo(function ResultCardShell({ ordinal, title, pending 
   </li>;
 });
 
-type ReviewFixesHandle = ReturnType<typeof useProjectMethodFixes>;
-
 interface PreparedResultCardProps {
   readonly row: ProjectMethodResultRow;
   readonly title: string;
@@ -341,9 +341,9 @@ interface PreparedResultCardProps {
   readonly lookBackdrop: ReturnType<typeof projectMethodBackdropOf>;
   readonly lookGuides: ReturnType<typeof projectMethodGuidesOf>;
   readonly connected: boolean;
-  readonly fixes: ReviewFixesHandle;
+  readonly fixes: ProjectMethodFixes;
   // Primitive fix states ensure memo re-renders this card whenever its own fix ledger state changes.
-  readonly fixRecorded: ReturnType<ReviewFixesHandle['recorded']>;
+  readonly fixRecorded: ReturnType<ProjectMethodFixes['recorded']>;
   readonly fixFailed: boolean;
   readonly fixRecordable: boolean;
   readonly fixUnreadable: boolean;
@@ -363,7 +363,7 @@ interface PreparedResultCardProps {
   readonly onApplyAgainCard: (documentRefId: string, undoneOperationId: string) => void;
   readonly onOpenInEditorCard: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onOpenInAskCard?: (documentRefId: string) => void;
-  readonly onSetAsideFix: (row: ProjectMethodResultRow, kind: 'original' | 'left-out') => void;
+  readonly onSetAsideFix: (row: ProjectMethodResultRow) => void;
 }
 
 const PreparedResultCard = memo(function PreparedResultCard({
@@ -829,8 +829,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const scope = job?.plan.projectMethod;
   const targets = scope?.targets;
-  const groupDecisions = useProjectMethodGroupDecisions(project, jobId);
-  const fixes = useProjectMethodFixes(project, jobId, job, groupDecisions.read);
+  const answers = useDecide(project, jobId, job);
+  const { read: decisions, fixes } = answers;
   const [activeInspectorOrdinal, setActiveInspectorOrdinal] = useState<number | null>(null);
   const inspectorOpener = useRef<HTMLElement | null>(null);
   const lastInspectorRefId = useRef<string | null>(null);
@@ -2083,8 +2083,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
   const unfinished = remaining.filter(row => projectMethodReviewItemUnfinished(row.state));
   const allChecks = terminal && !paused && !stopped && !blockedByStaleLook ? remaining
     : remaining.filter(row => !projectMethodReviewItemUnfinished(row.state));
-  const deliveryTerminal = job?.status === 'succeeded' || job?.status === 'failed' || job?.status === 'cancelled';
-  const partition = splitNeedCheckDecisions(allChecks, groupDecisions.read, { project, scope, terminal: deliveryTerminal && terminal });
+  const deliveryTerminal = job ? answerRunEnded(job) : false;
+  const partition = splitNeedCheckDecisions(allChecks, decisions, { project, scope, terminal: deliveryTerminal && terminal });
   const checks = partition.unresolved;
   // Free… shows wherever the screen says prepared results filled the room: a storage-full group or a run paused for it.
   const storageHeld = job?.methodHold?.kind === 'storage-full' && (paused || resumeStopped);
@@ -2095,7 +2095,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
   const resolvedCount = partition.original.length + partition.omit.length;
   // Ready cards resolved through Fix this photo (Use the original) count too, by the export's own ledger checks.
   const ledgerOriginals = scope && fixes.ledger
-    ? ledgerDeliveryOriginalIds(project, scope, rows, groupDecisions.read, partition, fixes.ledger) : [];
+    ? ledgerDeliveryOriginalIds(project, scope, rows, decisions, partition, fixes.ledger) : [];
   const originalIds = [...new Set([...partition.original.map(({ row }) => row.documentRefId), ...ledgerOriginals])];
   const readCurrentChecks = async () => {
     if (!job || !scope) return () => null;
@@ -2105,10 +2105,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
     return () => {
       const freshJob = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
       const freshProject = useLibraryStore.getState().projects.find(item => item.id === project.id);
-      if (!freshJob || freshJob.plan !== job.plan || freshJob.fencingEpoch !== job.fencingEpoch
-        || freshJob.status !== job.status || projectMethodReviewIsLive(freshJob)
+      if (!freshJob || !sameAnswerRun(answerRunOf(job), answerRunOf(freshJob)) || projectMethodReviewIsLive(freshJob)
         || !freshProject || freshProject.createdAt !== project.createdAt) return null;
-      return { rows: freshRows, project: freshProject, scope };
+      return { rows: freshRows, project: freshProject };
     };
   };
   const leftToProcess = stopped ? unfinished.filter(row => refs.has(row.documentRefId)).length : 0;
@@ -2134,13 +2133,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
     : showBulkKeepSummary ? COPY.bulkKeepSummary(keepSummary.requested, keepSummary.kept, keepSummary.notKept.length, movedToChecks)
       : COPY.keptCount(kept, preparedCount);
   const keptIds = rows.filter(row => row.state === 'kept' && refs.has(row.documentRefId)).map(row => row.documentRefId);
+  // A Ready card the person answered another way leaves Keep All Ready.
+  const leaveReady = ({ state, ordinal }: ProjectMethodResultRow) => { if (state === 'changed' && !held.has(ordinal)) toggleHold(ordinal); };
   const fixMenu = (row: ProjectMethodResultRow, tabIndex?: number) => <ProjectMethodRowFixMenu connected={connected} disabled={busy} fixes={fixes}
     onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} photo={refs.get(row.documentRefId)} row={row} tabIndex={tabIndex}
-    onSetAside={(fixed, kind) => {
-      // A Ready card leaves Keep All Ready; an eligible check also gets the one-photo delivery decision it stands for.
-      if (fixed.state === 'changed') { if (!held.has(fixed.ordinal)) toggleHold(fixed.ordinal); return; }
-      if (scope && fixed.recordedHead && partition.eligible.has(fixed)) decideOnePhoto(groupDecisions.store, jobId, { ...fixed, recordedHead: fixed.recordedHead }, kind);
-    }} />;
+    onSetAside={leaveReady} />;
 
   const awaitingBulkCapacity = changed.some(ordinal => !held.has(ordinal) && awaitingCapacity(ordinal));
   const keepAllReady = (owner: HTMLButtonElement) => {
@@ -2353,11 +2350,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
     onApplyAgain,
     onOpenInEditor,
     onOpenInAsk,
-    setAsideFix: (fixed: ProjectMethodResultRow, kind: 'original' | 'left-out') => {
-      // A Ready card leaves Keep All Ready; an eligible check also gets the one-photo delivery decision it stands for.
-      if (fixed.state === 'changed') { if (!held.has(fixed.ordinal)) toggleHold(fixed.ordinal); return; }
-      if (scope && fixed.recordedHead && partition.eligible.has(fixed)) decideOnePhoto(groupDecisions.store, jobId, { ...fixed, recordedHead: fixed.recordedHead }, kind);
-    },
+    leaveReady,
   });
   cardActionsRef.current = {
     toggleHold,
@@ -2369,24 +2362,19 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
     onApplyAgain,
     onOpenInEditor,
     onOpenInAsk,
-    setAsideFix: (fixed, kind) => {
-      if (fixed.state === 'changed') { if (!held.has(fixed.ordinal)) toggleHold(fixed.ordinal); return; }
-      if (scope && fixed.recordedHead && partition.eligible.has(fixed)) decideOnePhoto(groupDecisions.store, jobId, { ...fixed, recordedHead: fixed.recordedHead }, kind);
-    },
+    leaveReady,
   };
   const fixesRef = useRef(fixes);
   fixesRef.current = fixes;
-  const stableFixes = useMemo<ReviewFixesHandle>(() => ({
+  const stableFixes = useMemo<ProjectMethodFixes>(() => ({
     get unreadable() { return fixesRef.current.unreadable; },
     get ledger() { return fixesRef.current.ledger; },
     failed: row => fixesRef.current.failed(row),
     recorded: row => fixesRef.current.recorded(row),
     recordable: row => fixesRef.current.recordable(row),
     begin: (row, kind) => fixesRef.current.begin(row, kind),
-    record: (row, kind) => fixesRef.current.record(row, kind),
+    answer: (row, kind) => fixesRef.current.answer(row, kind),
     clear: row => fixesRef.current.clear(row),
-    recordMany: (list, kind) => fixesRef.current.recordMany(list, kind),
-    clearMany: (list, written) => fixesRef.current.clearMany(list, written),
   }), []);
   const handleToggleHoldCard = useCallback((ordinal: number) => cardActionsRef.current.toggleHold(ordinal), []);
   const handleTogglePinCard = useCallback((row: ProjectMethodResultRow) => cardActionsRef.current.togglePin(row), []);
@@ -2405,9 +2393,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
   const handleOpenInAskCard = useCallback((documentRefId: string) => {
     cardActionsRef.current.onOpenInAsk?.(documentRefId);
   }, []);
-  const handleSetAsideFixCard = useCallback((fixed: ProjectMethodResultRow, kind: 'original' | 'left-out') => {
-    cardActionsRef.current.setAsideFix(fixed, kind);
-  }, []);
+  const handleSetAsideFixCard = useCallback((fixed: ProjectMethodResultRow) => cardActionsRef.current.leaveReady(fixed), []);
   const differenceStatus = (state: ProjectMethodResultRow['state'], total: number) => {
     const ranking = differenceRankings.get(state);
     if (!ranking) return null;
@@ -2802,7 +2788,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
       <ProjectMethodNeedCheckGroups
         busy={busy}
         connected={connected}
-        delivery={{ ...groupDecisions, scope, partition, readCurrent: readCurrentChecks }}
+        delivery={{ ...answers, scope, partition, readCurrent: readCurrentChecks }}
         enabledCapabilityIds={enabledLatestCapabilityIds}
         jobId={jobId}
         lookDefinition={lookDefinition}
