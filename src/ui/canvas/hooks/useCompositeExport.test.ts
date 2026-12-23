@@ -126,7 +126,7 @@ describe('useCompositeExport', () => {
     data.set([9, 8, 7, 128], 5 * 4);
     const read = vi.fn(async (_document: EditorDocument) => ({ width: 3, height: 2, data }));
     const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x']));
-    const { held, write } = stubClipboard();
+    const { held } = stubClipboard();
     const showToast = vi.fn();
     const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: { readCompositePixelsSrgbAsync: read } as unknown as Compositor }, showToast })));
     try {
