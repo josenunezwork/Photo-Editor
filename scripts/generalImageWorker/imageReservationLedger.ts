@@ -15,6 +15,7 @@ import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
   SPEND_LEDGER_LOCKED_MESSAGE,
   SPEND_LEDGER_UNREADABLE_MESSAGE,
+  SPEND_RECORD_BLOCKED,
   effectiveSpendCallChargedMicros,
   effectiveSpendCallOverageMicros,
   parseGeneralImageSpendCallEntry,
@@ -57,6 +58,8 @@ export interface AssignmentAllowanceCheckResult {
 
 export interface ResetUnreadableResult {
   readonly ok: boolean;
+  /** Tells the person what to move. It names a path on this computer, so it goes to them only. */
+  readonly blocked?: string;
   readonly archivedPath?: string;
   readonly priorSpendUnknown: boolean;
 }
@@ -823,8 +826,8 @@ class SpendRecordBlockedError extends Error {
   constructor(entry: string, folder: boolean) {
     const name = entry.length > 300 ? basename(entry).slice(-300) : entry;
     super(folder
-      ? `The folder for the spending record can't be opened. Bring back "${name}", then start a new spending record.`
-      : `The spending record can't be replaced. Move "${name}" somewhere else, then start a new spending record.`);
+      ? `${SPEND_RECORD_BLOCKED.folder}"${name}", then start a new spending record.`
+      : `${SPEND_RECORD_BLOCKED.entry}"${name}" somewhere else, then start a new spending record.`);
   }
 }
 
@@ -928,11 +931,9 @@ function buildLedger(
     for (const observe of dispatchObservers) observe();
   };
 
-  /** Why the last reset was refused, for the person who asked. */
-  let resetBlocked: string | null = null;
   const healthMessage = (): string | null =>
     healthState === 'unreadable'
-      ? resetBlocked ?? SPEND_LEDGER_UNREADABLE_MESSAGE
+      ? SPEND_LEDGER_UNREADABLE_MESSAGE
       : healthState === 'locked'
         ? SPEND_LEDGER_LOCKED_MESSAGE
         : null;
@@ -1414,14 +1415,12 @@ function buildLedger(
           return { ok: false, priorSpendUnknown: cache.priorSpendUnknown };
         }
         if (lockedFilePath) {
-          resetBlocked = null;
           let started: Awaited<ReturnType<typeof startNewRecord>>;
           try {
             started = await startNewRecord(resolve(lockedFilePath), disk, cache.spendCaps, closeController.signal);
           } catch (error) {
             if (!(error instanceof SpendRecordBlockedError)) throw error;
-            resetBlocked = error.message;
-            return { ok: false, priorSpendUnknown: cache.priorSpendUnknown };
+            return { ok: false, blocked: error.message, priorSpendUnknown: cache.priorSpendUnknown };
           }
           if (!started) {
             // The next paid turn waits for the lock and opens whatever is there by then.

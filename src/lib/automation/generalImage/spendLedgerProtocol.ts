@@ -91,6 +91,9 @@ export const MAX_SPEND_SNAPSHOT_CALL_DETAILS = 256;
 export const MAX_SPEND_SNAPSHOT_UNMATCHED_DETAILS = 128;
 
 export const SPEND_LEDGER_UNREADABLE_MESSAGE = "The spending record couldn't be read, so nothing was sent.";
+/** Why a new record was refused. The panel shows a worker's message only when it starts with one of these: other text may be a raw error. */
+export const SPEND_RECORD_BLOCKED = { entry: "The spending record can't be replaced. Move ", folder: "The folder for the spending record can't be opened. Bring back " } as const;
+export const isSpendRecordBlockedMessage = (message: string): boolean => Object.values(SPEND_RECORD_BLOCKED).some(start => message.startsWith(start));
 export const SPEND_LEDGER_LOCKED_MESSAGE = 'The spending record is in use or its lock port is taken by another program.';
 
 const SPEND_CALL_STATUSES: readonly GeneralImageSpendCallStatus[] = ['held', 'settled', 'unconfirmed', 'released', 'cleared'];

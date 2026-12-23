@@ -2135,9 +2135,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
         const reset = await reservationLedger.resetUnreadable();
         if (!reset.ok) {
-          send(response, 409, reservationLedger.health() === 'unreadable'
-            ? { code: 'spend-ledger-unreadable', message: reservationLedger.healthMessage() }
-            : { code: 'spend-ledger-not-unreadable' }, origin);
+          send(response, 409, reset.blocked ? { code: 'spend-ledger-unreadable', message: reset.blocked } : { code: 'spend-ledger-not-unreadable' }, origin);
           return;
         }
         if (beforeDeadline()) send(response, 200, serializeGeneralImageResetUnreadableLedgerResponse({

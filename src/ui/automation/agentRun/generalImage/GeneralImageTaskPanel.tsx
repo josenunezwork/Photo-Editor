@@ -66,7 +66,7 @@ import { askPointedObjectOutlineV1, askPointerScopeSentenceV1, askRemovalSeedV1,
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImagePartialProgressLine } from './generalImagePartialProgress';
-import { SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
+import { SPEND_LEDGER_LOCKED_MESSAGE, isSpendRecordBlockedMessage } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { engineFailFastGuard, engineProviderOutcome, isEngineProviderError } from './engineFailFastGuard';
 import { currentGeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
@@ -2559,7 +2559,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       {view?.ledgerState === 'unreadable' ? (
         <section data-general-image-ledger-unreadable="true" className="grid gap-2 rounded border border-danger bg-danger-surface p-2">
           <p className="text-[12px] leading-5 text-primary">{COPY.spendLedgerUnreadable}</p>
-          <p className="text-[12px] leading-5 text-primary">{view.ledgerMessage && view.ledgerMessage !== SPEND_LEDGER_UNREADABLE_MESSAGE ? view.ledgerMessage : COPY.newSpendingRecordLimits}</p>
+          <p className="text-[12px] leading-5 text-primary">{view.ledgerMessage && isSpendRecordBlockedMessage(view.ledgerMessage) ? view.ledgerMessage : COPY.newSpendingRecordLimits}</p>
           <button
             type="button"
             data-general-image-reset-spending-record="true"

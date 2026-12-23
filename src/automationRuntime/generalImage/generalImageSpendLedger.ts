@@ -6,7 +6,7 @@ import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { canAutoRetryPaidImageFailure, isVerifiedEmptyImageReply } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { nearMissSlotFits, paidTurnSlotFor, plannedExtraSlotHolds, type PaidTurnSlotKind } from '@/lib/automation/generalImage/paidTurnCalls';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
-import { SPEND_LEDGER_UNREADABLE_MESSAGE, effectiveSpendCallChargedMicros, effectiveSpendCallOverageMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
+import { SPEND_LEDGER_UNREADABLE_MESSAGE, isSpendRecordBlockedMessage, effectiveSpendCallChargedMicros, effectiveSpendCallOverageMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type {
   GeneralImageImageReceipt,
   GeneralImageSpendCallEntry,
@@ -1089,9 +1089,11 @@ export function createGeneralImageSpendLedger(
       ports.set({ ledgerState: state.ledgerState, ledgerMessage: state.ledgerMessage, priorSpendUnknown: state.priorSpendUnknown });
       await syncFromWorkerLedger();
       return response.reset;
-    } catch {
-      // The refusal may say what to move; the ledger's own message carries it to the panel.
-      await syncFromWorkerLedger();
+    } catch (error) {
+      if (!ports.disposed() && error instanceof Error && isSpendRecordBlockedMessage(error.message)) {
+        state.ledgerMessage = error.message;
+        ports.set({ ledgerMessage: state.ledgerMessage });
+      }
       return false;
     }
   }

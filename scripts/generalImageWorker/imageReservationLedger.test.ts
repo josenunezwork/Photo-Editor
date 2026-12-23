@@ -10,6 +10,7 @@ import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
   SPEND_LEDGER_LOCKED_MESSAGE,
   SPEND_LEDGER_UNREADABLE_MESSAGE,
+  isSpendRecordBlockedMessage,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import {
   acquireLoopbackLock,
@@ -797,7 +798,16 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     let made = 0;
     const setUp = async (row: Row, marker: string | null) => {
       tempDir ??= await mkdtemp(join(tmpdir(), 'gimpshop-ledger-states-'));
-      const base = join(tempDir, String(made++));
+      // Hundreds of records mean hundreds of lock ports: skip a folder whose port some other program holds.
+      let base: string;
+      let free: boolean;
+      do {
+        base = join(tempDir, String(made++));
+        const real = await resolveSpendLedgerRealPath(base);
+        const locks = [await acquireLoopbackLock(join(real, 'state', 'image-reservations.json')), await acquireLoopbackLock(join(real, 'kept.json'))];
+        free = locks.every(lock => lock !== null);
+        await Promise.all(locks.map(lock => lock && closeServer(lock)));
+      } while (!free);
       const state = join(base, 'state');
       await mkdir(state, { recursive: true });
       await writeFile(join(state, 'neighbour.txt'), 'neighbour');
@@ -832,7 +842,9 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
         const reset = await ledger.resetUnreadable();
         if (row?.blocked) {
           expect(reset.ok).toBe(false);
-          expect(ledger.healthMessage()).toContain(await realpath(join(state, '..')).then(base => row.folderLost ? `Bring back "${state}"` : `Move "${join(base, 'state', 'image-reservations.json')}"`));
+          expect(isSpendRecordBlockedMessage(reset.blocked!)).toBe(true);
+          expect(ledger.healthMessage()).toBe(SPEND_LEDGER_UNREADABLE_MESSAGE);
+          expect(reset.blocked).toContain(await realpath(join(state, '..')).then(base => row.folderLost ? `Bring back "${state}"` : `Move "${join(base, 'state', 'image-reservations.json')}"`));
           expect(await everything(join(state, '..'))).toEqual(before);
           await (row.folderLost ? mkdir(join(state, '..', 'gone')) : rename(path, `${path}.moved`));
           expect((await ledger.resetUnreadable()).ok).toBe(true);
