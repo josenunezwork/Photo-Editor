@@ -87,7 +87,8 @@ import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReview
 import { unusualReadyOrdinals } from './projectMethodReadyLens';
 import { PROJECT_METHOD_INSPECTOR_COPY as INSPECT_COPY } from './projectMethodInspectorCopy';
 import { PROJECT_METHOD_REVIEW_KEYS_COPY as KEYS_COPY } from './projectMethodReviewKeysCopy';
-import { loadHoldsWithAsides, pruneHolds, setHold } from '@/ui/projects/projectMethodReviewHolds';
+import { loadHoldsWithAsides, pruneHolds } from '@/ui/projects/projectMethodReviewHolds';
+import { changeReviewHold } from '@/ui/projects/first-row/setAside';
 import { useKeepJoin } from '@/ui/projects/keep-join/useKeepJoin';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
 import { useProjectMethodRunWorkerStatus } from './projectMethodSlowPhoto';
@@ -1090,12 +1091,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
     && targets?.[row.ordinal]?.documentRefId === row.documentRefId
     && holds.documents.get(row.ordinal) === row.documentRefId ? [row.ordinal] : [])), [rows, targets, holds.documents]);
   const changeHold = (ordinal: number, documentRefId: string, on: boolean) => {
-    const failed = !setHold(project, jobId, ordinal, documentRefId, on);
+    const failed = !changeReviewHold({ project, jobId, ordinal, documentRefId }, on, held.has(ordinal));
     setUnsavedHolds(current => {
       if (current.has(ordinal) === failed) return current;
       const next = new Set(current);
-      if (failed) next.add(ordinal);
-      else next.delete(ordinal);
+      next[failed ? 'add' : 'delete'](ordinal);
       return next;
     });
     if (on || !failed) setHolds(current => {

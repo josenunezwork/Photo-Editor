@@ -52,7 +52,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
   // the runtime's own availability happens to say.
   const progressing = progressive !== null;
   const ownKeep = useAskKeep({ view, onKeep, progressing });
-  const { canKeep, pending, checking, reason, failure, keep } = keepControl ?? ownKeep;
+  const { canKeep, pending, checking, samePhoto, unchecked, reason, failure, keep } = keepControl ?? ownKeep;
   // CP1 §11: a committed Keep leaves a receipt, not a Keep control that can only refuse.
   // It clears the moment the next draft starts (publication leaves `committed`) or the
   // person changes the photo themselves (`sourceStatus` stops being `current`).
@@ -107,7 +107,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
       : decision?.kind === 'no-change' ? <>
         <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noChange}</p>
         <button type="button" className={ASK_CONTROL_CLASS} onClick={onUseCurrentPhoto} disabled={!view.actions['dismiss-preview'].enabled}>{ASK_COPY.noChangeAction}</button>
-      </> : keepElsewhere ? partial ? <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.keepPartialDetail}</p> : null
+      </> : keepElsewhere ? partial ? <p className="text-[11px] leading-4 text-secondary">{samePhoto || unchecked ? reason : ASK_COPY.keepPartialDetail}</p> : null
       : keepOffered ? <>
         <button type="button" className={ASK_PRIMARY_CLASS} onClick={keep} disabled={!canKeep} aria-describedby={`${id}-keep-reason`}
           data-ask-keep="panel" data-ask-keep-checking={checking ? 'true' : undefined}>

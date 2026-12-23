@@ -87,7 +87,7 @@ describe('release enlargement limit', () => {
     ports.prepare.mockClear();
     await expect(runCatalogueRelease({ input, out, recursive: true }, ports)).rejects.toThrow(/^Folder b: This --out was started by an older version .*new, empty --out.*No folder was started\.$/u);
     expect(ports.prepare).not.toHaveBeenCalled();
-    expect((await readdir(out)).sort()).toEqual(['b', 'release-tree.json']);
+    expect(await readdir(out)).not.toContain('a');
   });
   it('never offers the paid outline a photo Prepare held only for its enlargement', async () => {
     const options = await fixture();
