@@ -26,7 +26,8 @@ import { executeMethodWork, methodWorkerCount, methodWorkerMemoryEstimate } from
 import * as methodRecurringCaptions from './methodRecurringCaptions';
 import { continueMethodRun } from './methodContinue';
 import { LOOK_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
-import { assertMethodDestination, openCompletedMethodRun, runMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
+import { assertMethodDestination, openCompletedMethodRun, runMethodFiles, verifyMethodOriginal, writeVerified, type MethodRunRow } from './methodRun';
+import { smallPhotosNote } from './methodVerdict';
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_MARGIN_REVIEW_TITLE, methodExceptionReport } from './report';
 import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
@@ -426,6 +427,44 @@ it('writes a same-size fallback with native scale, actual fill and the applied L
   expect(execute).not.toHaveBeenCalled();
 });
 
+it('finishes the small photos of a folder with one answer, which is a setting of the run and changes no other photo', async () => {
+  const fixture = await setup();
+  // The product of product.png is 100 px wide and needs 1.28 times its size here; the one of large.png fits as it is.
+  const method = { ...fixture.method, artifact: { ...fixture.method.artifact,
+    targetProfile: { ...fixture.method.artifact.targetProfile, width: 160, height: 160 } } };
+  const large = { width: 200, height: 160, data: new Uint8Array(200 * 160 * 4) };
+  for (let y = 10; y < 150; y++) for (let x = 30; x < 170; x++) large.data.set([80, 100, 120, 255], (y * 200 + x) * 4);
+  await writeFile(join(fixture.input, 'large.png'), encodeRgba8Png(large));
+  const options = { ...fixture, method, brandMarks: 'off' as const, keepCaptions: true };
+  const asked = await runMethodFiles(options);
+  expect(asked.rows).toMatchObject([{ source: 'large.png', status: 'written' }, { status: 'needs-check', failures: ['source-enlargement-required'], outputs: [] }]);
+  for (const name of ['run.json', 'receipt.json', 'rows.ndjson']) {
+    expect(await readFile(join(fixture.out, name), 'utf8')).not.toMatch(/"(?:answers|notes|smallPhoto)"/);
+  }
+  expect(await runMethodFiles({ ...options, answers: { smallPhotos: 'ask' }, resume: true })).toEqual(asked);
+
+  await expect(runMethodFiles({ ...options, answers: { smallPhotos: 'finish' }, resume: true })).rejects.toThrow('--small-photos changed');
+  const answered = await runMethodFiles({ ...options, answers: { smallPhotos: 'finish' }, out: join(fixture.root, 'finished') });
+  expect(answered.rows[0]).toEqual(asked.rows[0]);
+  expect(answered).toMatchObject({ written: 2, needsCheck: 0, answers: { smallPhotos: 'finish' }, notes: [expect.stringMatching(/^1 small photo finished: /)] });
+  expect(answered.rows[1]).toMatchObject({ verdict: 'pass', fallback: 'limited-enlargement', outputWidth: 160, outputHeight: 160,
+    smallPhoto: { scale: expect.closeTo(1.245, 2), margin: expect.closeTo(0.11, 2) } });
+  expect(await runMethodFiles({ ...options, answers: { smallPhotos: 'finish' }, out: join(fixture.root, 'finished'), resume: true })).toEqual(answered);
+  await expect(runMethodFiles({ ...options, baseline: 0.9, answers: { smallPhotos: 'finish' }, out: join(fixture.root, 'line') })).rejects.toThrow('--baseline');
+});
+
+it.each([
+  [{}, {}, ['--small-photos finish', '--resume']],
+  [{ allowSmaller: true }, {}, ['--allow-smaller', '--small-photos finish', '--resume']],
+  [{ baseline: 0.9 }, {}, ['--small-photos keep-size', '--resume']],
+  [{ baseline: 0.9, answers: { smallPhotos: 'larger' } }, { makesAgain: true }, ['--small-photos larger', '--small-photos keep-size']],
+  [{ baseline: 0.9, answers: { smallPhotos: 'keep-size' } }, {}, []],
+  [{ answers: { smallPhotos: 'keep-size' } }, { savesMarks: true }, ['--small-photos keep-size', '--small-photos finish', '--resume', '--save-brand-marks']],
+] as const)('the note on small photos of a run with %j %j names only the options to change', (run, command, options) => {
+  const row = { source: 'a.png', status: 'needs-check', failures: ['source-enlargement-required'] } as unknown as MethodRunRow;
+  expect(smallPhotosNote([row], run, command)!.match(/--small-photos [a-z-]+|--[a-z-]+/g) ?? []).toEqual(options);
+});
+
 it.each([1, 2])('syncs each photo before progress and resumes after a torn journal tail with %i jobs', async jobs => {
   const concurrency = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(jobs);
   try {
@@ -455,6 +494,26 @@ async function checkInterruptedRun(jobs: number) {
   expect((await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line).source))
     .toEqual(['0.png', '1.png', '2.png', '3.png', 'product.png']);
 }
+
+it.each([1, 2])('finishes the photos in hand when the run is stopped, and the next run makes only the others, with %i jobs', async jobs => {
+  const fixture = await setup();
+  for (let i = 0; i < 8; i++) await writeFile(join(fixture.input, `${i}.png`), fixture.bytes);
+  const concurrency = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(jobs);
+  try {
+    const stop = new AbortController();
+    let started = 0;
+    const finished: string[] = [];
+    await expect(runMethodFiles({ ...fixture, jobs, signal: stop.signal, execute: work => {
+      if (++started === 3) stop.abort(new Error('stopped-by-person'));
+      return executeMethodWork(work);
+    }, onProgress: progress => { finished.push(progress.row.source); } })).rejects.toThrow('stopped-by-person');
+    expect(started).toBeLessThan(9);
+    expect(finished).toEqual(['0.png', '1.png', '2.png', '3.png', '4.png', '5.png', '6.png', '7.png'].slice(0, started));
+    const execute = vi.fn(executeMethodWork);
+    expect(await runMethodFiles({ ...fixture, jobs, resume: true, execute })).toMatchObject({ count: 9, written: 9 });
+    expect(execute).toHaveBeenCalledTimes(9 - started);
+  } finally { concurrency.mockRestore(); }
+});
 
 it('publishes in input order even when another photo fails before the first photo finishes', async () => {
   const fixture = await setup();

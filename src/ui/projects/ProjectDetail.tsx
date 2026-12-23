@@ -191,6 +191,8 @@ import { useSpotCheckCounts } from './first-row/useSpotCheckCounts';
 import { restStops, walkStops, type WalkStop } from './first-row/walkOrder';
 import { useLookScope } from './catalogue-flow/useLookScope';
 import { projectMethodReviewIsLive } from './projectMethodReviewModel';
+import { usePageSeats } from './page-frame/pageSeats';
+import type { QuickLookResultSource } from './page-frame/useQuickLookResult';
 import type { RunDetailsInput } from './catalogue-flow/RunDetails';
 import { loadFixes } from './projectMethodFixes';
 import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
@@ -745,13 +747,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     actions?.showToast(PROJECT_BUSY_REFUSAL, 'info');
     return true;
   }, [actions]);
-  const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
-    if (value && waitsForKeep()) return;
+  const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null): boolean => {
+    if (value && waitsForKeep()) return false;
     methodsFlowRevision.current++;
     rememberProjectMethodsFlow(project.id, value);
     if (value) setReviewReturn(null);
     setMethodsOpenState(value);
+    return true;
   }, [project.id, waitsForKeep]);
+  const seats = usePageSeats(project.id, {
+    openMethods: flow => { const opened = setMethodsOpen(flow); if (opened) setMethodReviewVisit(visit => visit + 1); return opened; },
+    openRunFolder: () => setCommandLine('results'),
+    sayAskPhotosGone: () => actions?.showToast(PROJECT_DOCUMENT_SELECTION_COPY.askPhotosUnavailable, 'error'),
+  });
   const focusCatalogueBand = useCallback(() => {
     window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band]')?.focus({ preventScroll: true }));
   }, []);
@@ -794,15 +802,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (request.repeatGoal) {
         setMethodReviewVisit(visit => visit + 1);
         setMethodsOpen({ reviewJobId: null, repeatGoal: request.repeatGoal });
-      } else if (request.targetPhotoIds?.length) {
-        setMethodReviewVisit(visit => visit + 1);
-        setMethodsOpen({ reviewJobId: null, targetPhotoIds: request.targetPhotoIds });
-      } else if (request.looks) openLooksDialogRef.current();
+      } else if (request.targetPhotoIds?.length) seats.runLookOn({ photoIds: request.targetPhotoIds });
+      else if (request.looks) openLooksDialogRef.current();
       else openMethods();
     };
     openRequestedMethods();
     return subscribeProjectMethodsRequest(openRequestedMethods);
-  }, [project.id, openMethods, setMethodsOpen]);
+  }, [project.id, openMethods, seats, setMethodsOpen]);
   useEffect(() => {
     const openRequestedReview = () => {
       const reviewJobId = takeProjectMethodReview(project.id);
@@ -2457,7 +2463,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         return () => {
           const job = getJob();
           const freshProject = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
-          if (!job || job.plan !== initialJob.plan || job.fencingEpoch !== initialJob.fencingEpoch
+          if (!job || job.fencingEpoch !== initialJob.fencingEpoch
             || job.lease || (job.status !== 'succeeded' && job.status !== 'failed' && job.status !== 'cancelled')
             || !freshProject || freshProject.createdAt !== project.createdAt
             || methodsFlowRevision.current !== expectedFlow || !selection.isCurrentView()) return null;
@@ -3015,12 +3021,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const openFullReview = (
     destination: Extract<ProjectWaitingDestination, { kind: 'review' }>,
     opener: HTMLButtonElement,
-    reviewPhotoId?: string,
   ) => {
-    const flow = projectWaitingMethodsFlow(destination);
-    if (!flow) return;
     rememberDialogOpener(opener);
-    setMethodsOpen(reviewPhotoId ? { ...flow, reviewPhotoId } : flow);
+    setMethodsOpen(projectWaitingMethodsFlow(destination));
   };
   /** An overview number: exactly its photos, so every other filter and a triage list end. */
   const showStage = (set: ProjectStageSet | 'added') => {
@@ -3038,11 +3041,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       return;
     }
     if (destination.kind === 'new-photos' && (ingestOwnerRef.current || cardIngest?.hasRequest(project.id))) return;
-    // Photos needing a check are settled on the grid, by group: the first group's first button takes focus.
-    if (destination.kind === 'review' && destination.section === 'checks') {
-      const first = document.querySelector<HTMLElement>('[data-project-detail] [data-need-you-row] [data-need-you-action]');
-      if (first) { first.scrollIntoView?.({ block: 'nearest' }); first.focus({ preventScroll: true }); return; }
-    }
+    if (destination.kind === 'review' && destination.section === 'checks') { seats.openReviewDesk({ jobId: destination.jobId, opener }); return; }
     rememberDialogOpener(opener);
     setMethodsOpen(projectWaitingMethodsFlow(destination));
   };
@@ -3071,17 +3070,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }, () => actions.showToast(CATALOGUE_BAND_COPY.keepUnavailable, 'error'))
       .finally(() => { endCatalogueKeepAll(project.id); focusCatalogueBand(); });
   };
-  /** Opens Ask beside this project on one photo. Review's `Fix with Ask` and the check strip share it. */
-  const openPhotoInAsk = __AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? (refId: string): boolean => {
-    const current = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
-    if (!current?.documents.some(ref => ref.id === refId && ref.source.kind !== 'placeholder')) {
-      actions?.showToast(PROJECT_DOCUMENT_SELECTION_COPY.askPhotosUnavailable, 'error');
-      return false;
-    }
-    if (!openHubAskEntry(__AGENT_RUNS__, project.id)) return false;
-    selectProjectReviewPhotos(project.id, [refId]);
-    return true;
-  } : undefined;
+  /** `Fix with Ask`, on the page's lines and in Review; absent in a build without Ask, which then draws no button. */
+  const openPhotoInAsk = __AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? (refId: string): boolean => seats.askAbout([refId]) : undefined;
   // Ask beside this page sends an engine request's photo here to open, as a double-click on its tile does.
   const openForAskEngine = useRef(handleOpenDocument);
   openForAskEngine.current = handleOpenDocument;
@@ -3296,9 +3286,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     onShowProposal: askForLookProposal,
     // Ask passes the count its own step named, so its Keep N keeps N even if the band moved since Ask drew it.
     onKeepReady: (jobId, count) => keepReadyFromBand(jobId, count ?? bandKeepCount(stageModel.primary)),
-    onShowHeld: () => {
-      const first = document.querySelector<HTMLElement>('[data-project-detail] [data-need-you-row] [data-need-you-action]');
-      if (first) { first.scrollIntoView?.({ block: 'nearest' }); first.focus({ preventScroll: true }); } else focusCatalogueBand();
+    onShowHeld: jobId => {
+      if (!seats.openReviewDesk({ jobId: jobId || (resultRunId ?? ''), opener: methodsTriggerRef.current })) focusCatalogueBand();
     },
     onChangeLook: () => { rememberDialogOpener(methodsTriggerRef.current); setMethodsOpen({ reviewJobId: null }); },
     onExport: () => beginProjectExportReview(),
@@ -3548,7 +3537,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     {
       key: 'command-line-results', label: COMMAND_LINE_RESULTS_MENU_COPY.open, detail: COMMAND_LINE_RESULTS_MENU_COPY.openDetail,
       dataAttribute: 'data-project-command-line-results',
-      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('results'); },
+      onSelect: () => { seats.openRunFolder({ opener: archiveExportTriggerRef.current }); },
     },
   ], [
     {
@@ -3679,6 +3668,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onUndo={selection.undoable ? () => void selection.undoMarks(selection.undoable!) : undefined} /></Suspense> : null;
   // One tile, shared by the pinned row and the windowed grid.
   // A pinned tile sits outside the grid's roving focus, so each one is its own Tab stop.
+  /** The unkept result this photo's tile shows, for Quick Look: an Ask draft, or the Look run's unless an unsaved edit covers it. */
+  const tileResult = (ref: LibraryDocumentRef): QuickLookResultSource => {
+    const ask = askResults?.byRef.get(ref.id), state = photoResolvedStates.get(ref.id);
+    if (ask && ask.state !== 'none') return ask.state === 'ready' ? { askUrl: ask.afterUrl } : {};
+    return { fromRun: (state === 'ready' || state === 'held') && !projectUnsavedSessionPreview(ref, editSession(ref)) };
+  };
   const renderGridTile = (ref: LibraryDocumentRef, pinned = false, size: { readonly width: number; readonly height: number } = grid.size, compact = false) => {
     const session = editSession(ref);
     const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
@@ -4041,10 +4036,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
           return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned} waitReason={keepingDrafts ? PROJECT_BUSY_REFUSAL : null}
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
-            onOpenFullReview={(photoId, opener) => openFullReview({ kind: 'review', jobId: resultRunId, section: 'checks' }, opener, photoId)}
+            onOpenFullReview={(photoId, opener) => { seats.openReviewDesk({ jobId: resultRunId, photoId, opener }); }}
             setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={bandKeepCount(stageModel.primary)}
             renderThumb={ref => <Suspense fallback={null}><NeedYouThumb photo={ref} /></Suspense>}
-            onChoicesRecorded={remembered.refresh} secondLine={needYouSecondLine}
+            secondLine={needYouSecondLine}
             renderTile={ref => <div style={{ width: grid.size.width }}>{renderGridTile(ref, true)}</div>} /></Suspense> : plainRow;
         })() : null}
         {firstRow.mode !== 'none' ? <Suspense fallback={null}><FirstRow view={firstRow}
@@ -4651,7 +4646,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {photoRename.notice}
       {photoRename.dialog}
       {grid.quickLook ? <ProjectQuickLook count={grid.quickLookCount} ofSelection={grid.quickLookSelection} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook}
-        onFlag={value => gridMetadata.flag(grid.quickLook!.id, value)} onRate={value => gridMetadata.rate(grid.quickLook!.id, value)} markError={gridMetadata.status?.error ? gridMetadata.status.message : null} photo={grid.quickLook} nameNumber={nameNumbers.get(grid.quickLook.id)} status={photoStatusWord(grid.quickLook.id)} /> : null}
+        onFlag={value => gridMetadata.flag(grid.quickLook!.id, value)} onRate={value => gridMetadata.rate(grid.quickLook!.id, value)} markError={gridMetadata.status?.error ? gridMetadata.status.message : null} photo={grid.quickLook} projectId={project.id} result={tileResult(grid.quickLook)} nameNumber={nameNumbers.get(grid.quickLook.id)} status={photoStatusWord(grid.quickLook.id)} /> : null}
       {grid.info ? <Suspense fallback={null}><PhotoInfoDialog onClose={grid.closeInfo} photo={grid.info} status={photoStatusWord(grid.info.id)} /></Suspense> : null}
       <ProjectDocumentOpenStatus
         busy={working}

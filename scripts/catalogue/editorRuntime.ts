@@ -8,6 +8,7 @@ import { openImageFile } from '@/lib/image/open';
 import type { ColorProfileSummary } from '@/lib/image/documentColorSettings';
 import { checkMarketplaceImage } from '@/lib/marketplace/checker';
 import { applyCutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
+import { findFrameCuts, FRAME_CUT_LIMIT, type FrameCut } from '@/lib/marketplace/frameCut';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { productBackground } from '@/lib/marketplace/productSeparation';
 import { MARKETPLACE_PROFILES } from '@/lib/marketplace/profiles';
@@ -63,6 +64,12 @@ export const PREPARE_FRAME_OPTIONS = { glassBodyOnlyWhenRecognised: true } as co
  */
 export function prepareRenderHolds(outlineHolds: string[], evidence: { readonly bodyAltered?: boolean; readonly backdropInOpenings?: number }): string[] {
   return [...outlineHolds, ...(evidence.bodyAltered ? ['product-body-altered'] : []), ...(evidence.backdropInOpenings ? ['background-residual'] : [])];
+}
+
+/** What a person should look at before using a Prepare render. A note never holds the photo and changes no pixel. */
+export function prepareRenderNotes(frameCuts: readonly FrameCut[] | null): string[] {
+  return frameCuts?.length
+    ? [`product-touches-photo-edge(${frameCuts.map(({ side, share }) => `${side}=${share.toFixed(3)}`).join(',')},limit=${FRAME_CUT_LIMIT})`] : [];
 }
 
 export interface AnalyzeSourceRequest {
@@ -125,6 +132,8 @@ export interface RenderCandidateSizeResult {
   readonly expectedSubjectCenterY?: number;
   /** Reasons the render itself must not be released, whatever produced them. */
   readonly renderHolds?: readonly string[];
+  /** Reasons a person should look at the render, which can still be released (`prepareRenderNotes`). */
+  readonly renderNotes?: readonly string[];
 }
 
 export interface RenderCandidateResponse {
@@ -643,6 +652,9 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       fullRgba = compositor.readCompositePixelsSrgb(loaded.document).data;
     }
     compositor.resources.disposeAll();
+    // On the photo as it came, before any tone change. A photo with its own transparency is trimmed to its product on purpose.
+    const renderNotes = cached.cutoutMethod === 'none' || cached.cutoutMethod === 'alpha-input' ? []
+      : prepareRenderNotes(findFrameCuts({ width, height, rgba: fullRgba }, fullAlpha, cached.sweep));
 
     const tTone0 = performance.now();
     const backdrop = request.toneAdjustment?.backdrop;
@@ -798,6 +810,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       renderedSizes.push({
         name: target.name,
         ...(renderHolds.length ? { renderHolds } : {}),
+        ...(renderNotes.length ? { renderNotes } : {}),
         width: target.width,
         height: target.height,
         continuation: renderedProgram.continuation,

@@ -7,9 +7,10 @@ import { loadGroupDecisions, recordKey, subscribeGroupDecisions } from './groupD
 import { loadFixes, subscribeFixes } from './projectMethodFixes';
 
 /**
- * The person's answers about photos a look held: Use the Original, Leave Out, or a fix of their own. They are saved in
- * two places. The page's buttons and Review's one-photo menu write the Fix ledger; Review's group buttons write only
- * its delivery decisions. Reading one place alone would act on an answer the person has since changed in the other.
+ * The person's answers about photos a look held: Use the Original, Leave Out, or a fix of their own. `decide/` saves
+ * the first two in two places, the Fix ledger and Review's delivery decisions. Either can hold an answer the other does
+ * not: a Ready card's is in the ledger alone, an earlier version's group press in the decisions alone, and a full
+ * ledger drops what a decision repeats. Reading one place alone would miss an answer, or act on one changed since.
  */
 export interface PhotoAnswer extends ProjectMethodFix {
   /** Review's delivery decision says the same. Without one, `ledgerAnswerStands` tells whether the answer still counts. */

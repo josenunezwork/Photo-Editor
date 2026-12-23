@@ -1,5 +1,5 @@
 import { runReason, RUN_REASONS, type RunReasonCode } from './reasons';
-import type { RunNote, RunVerdict } from './types';
+import type { RunNote, RunPlace, RunVerdict } from './types';
 
 /**
  * What the words the tools and the app use today mean in `run-v1`. `null` is a word that is no answer of the computer's:
@@ -11,6 +11,11 @@ const pass: Meaning = ['pass', null];
 const look = (code: RunReasonCode = 'needs-a-look'): Meaning => ['look', code];
 const held = (code: RunReasonCode = 'needs-a-look'): Meaning => ['held', code];
 const failed = (code: RunReasonCode = 'tool-error'): Meaning => ['failed', code];
+
+const ENGINE_ENDINGS = {
+  idle: null, planning: null, experimenting: null, reviewing: null, publishing: null, published: null, stopped: null,
+  ready: look(), partial: look('corrected-in-part'), unsupported: held('step-not-possible'), expired: failed('outcome-unknown'), failed: failed(),
+} as const;
 
 export const RUN_OUTCOMES = {
   /** The plain answer of `marketplace:batch`, `catalogue:fix`, `catalogue:one-shape` and `studio:crops`. */
@@ -42,12 +47,10 @@ export const RUN_OUTCOMES = {
   appGrid: { none: null, ready: pass, 'needs-check': held(), held: null, fixed: null, kept: null },
   /** Nothing measured an Ask result: a model's own review is advice, so `ready` is for a person to look at. */
   askSetTile: { preparing: null, ready: look(), 'needs-engine': held('step-not-possible'), kept: null, undone: null, error: failed() },
-  engineTask: {
-    idle: null, planning: null, experimenting: null, reviewing: null, 'needs-input': null, publishing: null, published: null, stopped: null,
-    // Paused at a point the person chose, not judged unfit.
-    held: null,
-    ready: look(), partial: look('corrected-in-part'), unsupported: held('step-not-possible'), expired: failed('outcome-unknown'), failed: failed(),
-  },
+  /** `needs-input` is a turn still open; `held` is paused at a point the person chose, not judged unfit. */
+  engineTask: { ...ENGINE_ENDINGS, 'needs-input': null, held: null },
+  /** The same task when a command sent the photo: nobody is there to answer or go on, so what waits for a person is how it ends. */
+  engineSend: { ...ENGINE_ENDINGS, 'needs-input': held('needs-an-answer'), held: held('engine-paused') },
 } as const satisfies Readonly<Record<string, Readonly<Record<string, Meaning>>>>;
 export type RunOutcomeGroup = keyof typeof RUN_OUTCOMES;
 
@@ -90,7 +93,6 @@ const WORDS: ReadonlyMap<string, RunReasonCode> = new Map([
   ...each('more-than-one-product', 'part-ambiguous', 'incomplete-pair'),
   ...each('person-in-photo', 'person-or-animal', 'has-a-person', 'has-person', 'person-detected'),
   ...each('scene-photo', 'lifestyle-source', 'room-scene', 'busy-scene', 'cluttered-surroundings'),
-  ...each('backdrop-not-plain', 'mark-not-on-plain-background', 'capability-mask-not-on-plain-background'),
   ...each('product-cut-off', 'cropped-at-source-frame', 'sourceFrame', 'product-touches-photo-edge', 'source-clip'),
   ...each('needs-marks', 'no-explicit-photo-crop-grant', 'missing-or-invalid-protection'),
   ...each('mask-unusable', 'mask-unreadable', 'mask-size-mismatch', 'mask-empty', 'mask-covers-whole-photo', 'supplied-matte-size-mismatch', 'box-outside-photo'),
@@ -112,7 +114,8 @@ const WORDS: ReadonlyMap<string, RunReasonCode> = new Map([
   ...each('crop-too-close', 'product-close-to-crop-edge', 'crop-cuts-through-something'),
   // Logos and text
   ...each('logo-or-text', 'vendor-mark-present', 'overlay-text', 'possible-overlay-text', 'margin-text', 'adjacent-text-or-marks', 'edge-text-or-marks'),
-  ...each('logo-not-removed', 'logo-residual', 'logo-uncertain', 'corner-mark-residual', 'invalid-margin-marks', 'patch'),
+  ...each('logo-not-removed', 'logo-residual', 'logo-uncertain', 'corner-mark-residual', 'invalid-margin-marks', 'patch', 'mark-not-on-plain-background',
+    'capability-mask-not-on-plain-background'),
   ...each('logo-kept', 'logo-kept-not-native', 'logo kept'),
   ...each('added-logo-problem', 'invalid-replacement-mark', 'logo-aspect-mismatch', 'logo-differs', 'logo-changed', 'logo-pixel-limit', 'mark', 'mark-overlap', 'mark-not-visible',
     'mark-clearance', 'placement-out-of-bounds', 'minimum-height-applied', 'replacement-logo-low-contrast'),
@@ -182,29 +185,46 @@ export interface RunAnswer {
   readonly code: RunReasonCode | null;
   readonly reason: string | null;
   readonly notes?: readonly RunNote[];
+  readonly at?: readonly RunPlace[];
   readonly detail?: string;
 }
+
+/** A reason a tool gives, with the place or the number it found, when it has one. */
+export interface RunFinding extends Omit<RunPlace, 'code'> { readonly reason: string }
 
 /**
  * One tool outcome in the shared words, or null when the word is no answer (see RUN_OUTCOMES). Give the reasons with the
  * deciding one first: it sets the code, and turns `held` into `failed` when it says the photo was never judged. A word or
  * reason this list does not know can only make the answer stricter, never a `pass`.
  */
-export function runAnswer(group: RunOutcomeGroup, word: string, reasons: readonly string[] = []): RunAnswer | null {
+export function runAnswer(group: RunOutcomeGroup, word: string, reasons: readonly (string | RunFinding)[] = []): RunAnswer | null {
   const words: Readonly<Record<string, Meaning>> = RUN_OUTCOMES[group];
   const meaning = Object.prototype.hasOwnProperty.call(words, word) ? words[word]! : held();
   if (!meaning) return null;
-  const given = [...new Set(reasons.map(reasonCodeOf).filter(code => code !== null))];
-  const detail = reasons.length ? { detail: reasons.join('; ') } : {};
+  const found = reasons.map((entry): RunFinding & { code: RunReasonCode | null } => {
+    const finding = typeof entry === 'string' ? { reason: entry } : entry;
+    return { ...finding, code: reasonCodeOf(finding.reason) };
+  });
+  const given = [...new Set(found.flatMap(({ code }) => code === null ? [] : [code]))];
+  const detail = found.length ? { detail: found.map(({ reason }) => reason).join('; ') } : {};
   const notesOf = (codes: readonly RunReasonCode[]) => codes.length ? { notes: codes.map(code => ({ code, reason: RUN_REASONS[code].sentence })) } : {};
-  if (meaning[0] === 'pass') return { verdict: 'pass', code: null, reason: null, ...notesOf(given), ...detail };
+  /** A word that is not in the list belongs to `own`, the line's code, only when no other reason gave that code. */
+  const placesFor = (own: RunReasonCode | null) => {
+    const at = found.flatMap(({ code: known, box, value, limit }): RunPlace[] => {
+      const code = known ?? (given.length ? null : own);
+      return code === null || !box && value === undefined ? []
+        : [{ code, ...(box ? { box } : {}), ...(value === undefined ? {} : { value }), ...(limit === undefined ? {} : { limit }) }];
+    });
+    return at.length ? { at } : {};
+  };
+  if (meaning[0] === 'pass') return { verdict: 'pass', code: null, reason: null, ...notesOf(given), ...placesFor(null), ...detail };
   const code = given[0] ?? meaning[1]!;
   const { verdicts, sentence } = runReason(code)!;
   // A tool that failed did not judge the photo, whatever reason it gives.
   if (meaning[0] === 'failed' && !verdicts.includes('failed')) {
     const own = meaning[1]!;
-    return { verdict: 'failed', code: own, reason: RUN_REASONS[own].sentence, ...notesOf(given), ...detail };
+    return { verdict: 'failed', code: own, reason: RUN_REASONS[own].sentence, ...notesOf(given), ...placesFor(own), ...detail };
   }
   const verdict = verdicts.includes(meaning[0]) ? meaning[0] : 'failed';
-  return { verdict, code, reason: sentence, ...notesOf(given.slice(1)), ...detail };
+  return { verdict, code, reason: sentence, ...notesOf(given.slice(1)), ...placesFor(code), ...detail };
 }

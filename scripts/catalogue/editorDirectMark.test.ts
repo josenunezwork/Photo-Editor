@@ -365,3 +365,23 @@ it('holds a photo whose render reports an outline hold, naming the size', async 
     ]);
   }
 });
+
+it('releases a photo that cuts its product off, unchanged, and asks for a look at it', async () => {
+  const { out, run } = await fixture('png', { blockingQc: [] });
+  const note = 'product-touches-photo-edge(bottom=0.402,limit=0.025)', qualify = qualification.qualifyEncodedProductImage;
+  editor.renderCandidate.mockImplementation(async input => {
+    const cut = editor.renderCandidate.mock.calls.length === 1, rendered = await frame(input);
+    return cut ? { ...rendered, sizes: rendered.sizes.map(size => ({ ...size, renderNotes: [note] })) } : rendered;
+  });
+  const check = vi.spyOn(qualification, 'qualifyEncodedProductImage').mockImplementation(input => ({ ...qualify(input), verdict: 'pass', reasons: [],
+    tierVerdicts: { marketplaceCard: 'pass', strictNative: 'pass' }, feasibilityStatus: 'auto-ready' }));
+  try {
+    const { rows } = (await run())!;
+    expect(rows.map(row => [row.status, row.approvedForRelease])).toEqual([['prepared', true], ['prepared', true]]);
+    expect(rows.flatMap(row => row.outputs.map(output => output.sha256))).toEqual(stagedDigests.png);
+    const noted = rows.map(row => row.exceptions.filter(entry => entry.reason === 'render:' + note).map(entry => entry.blocking));
+    expect([...noted].sort()).toEqual([[], [false, false]]);
+    const triage = JSON.parse(await readFile(join(out, 'triage.json'), 'utf8')) as { rows: { photo: string; status: string }[] };
+    expect(rows.map(row => triage.rows.find(item => item.photo === row.sourceImage)?.status)).toEqual(noted.map(notes => (notes.length ? 'review' : 'completed')));
+  } finally { check.mockRestore(); }
+});
