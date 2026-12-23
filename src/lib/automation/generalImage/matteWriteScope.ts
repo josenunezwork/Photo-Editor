@@ -1,6 +1,7 @@
 import type { Size } from '@/lib/marketplace/types';
 import type { Layer, LayerProgram, MatteExpr, MatteGrid, MatteWriteScope, PartAtlas, PartRef, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
 import { backdropBridgeWriteScope, evaluateExpr, isProtectedCornerMarkRef, protectedPartMask, collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
+import { isStructuralRemovalFill } from './structuralRemovalFill';
 
 export interface BevelRimExclusion {
   readonly personMask: Uint8Array | null;
@@ -362,21 +363,27 @@ export function layerWriteScope(
   };
 }
 
+/** Share of a removal's target up to which what it may write is only the soft edge of an object that lies on a product. */
+const NEXT_TO_NOTHING_WRITABLE = 0.1;
+
 /**
- * What a local removal may write. A found product gives up the object it takes out, unless that product then leaves the
- * inpaint nothing to write and a plain fill may replace it: the inpaint is refused, and the fill that follows takes the
- * object out with no smear of the product beside it. `limitWrites` is the runner's own cut of a scope. Asked where drafts
- * compete, so a runner that replays an inpaint only sees one that was let through.
+ * What a local removal may write. A found product gives up the object it takes out, except where it leaves next to
+ * nothing to write and a plain fill may replace the layer. A fill that continues its surroundings (an inpaint, a
+ * structural fill) would carry the product into the gap there, so it may write nothing and is refused; the plain fill
+ * that takes over does not. `limitWrites` is the runner's own cut of a scope. Asked where drafts compete: the runner
+ * replays with the product given up, so a fill must be refused here, not only narrowed.
  */
 export function localRemovalWriteScope(
   program: LayerProgram, layer: Layer, matte: Pick<ResolvedMatte, 'writeScope'>, permitted: ResolvedMatte, atlas: PartAtlas,
   grid: MatteGrid, permission: Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined, markTarget: MatteExpr,
   limitWrites: (scoped: Uint8Array | undefined) => Uint8Array | undefined, plainFillMayReplace: () => boolean,
 ): MatteWriteScope | undefined {
-  if (layer.kind === 'patch' && 'inpaint' in layer.source && removedObjectRefs(markTarget, atlas).length) {
+  const continues = layer.kind === 'patch' && ('inpaint' in layer.source || 'fill' in layer.source && isStructuralRemovalFill(layer.source.fill));
+  if (continues && removedObjectRefs(markTarget, atlas).length) {
     const kept = layerWriteScope(program, layer, matte, atlas, permission, markTarget, { keepProducts: true });
     const limit = limitWrites(kept?.(grid, permitted.roi));
-    if (limit && !limitWriteAlpha(permitted.alpha, limit).some(Boolean) && plainFillMayReplace()) return kept;
+    const area = permitted.alpha.filter(Boolean).length, writable = limit && limitWriteAlpha(permitted.alpha, limit).filter(Boolean).length;
+    if (writable !== undefined && writable <= area * NEXT_TO_NOTHING_WRITABLE && plainFillMayReplace()) return (_grid, roi) => new Uint8Array(roi.width * roi.height);
   }
   return layerWriteScope(program, layer, matte, atlas, permission, markTarget);
 }

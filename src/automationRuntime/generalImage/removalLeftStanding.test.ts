@@ -5,6 +5,7 @@ import type { GeneralImageCanvasPort, GeneralImageWorkerPort } from '@/lib/autom
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from './generalImageTaskController';
+import { touchingBoxScene } from './removalLeftStanding.fixture';
 import { runLayerProgramFlow } from './layerProgramFlow';
 import { createFixture, rect, size, solid } from './layerProgramFlow.unionPaid.fixture';
 
@@ -118,6 +119,18 @@ async function removeBoxInTask(noun: string, on = false) {
     data.set(product ? [170, 30, 40, 255] : x >= 50 && x < 110 && y >= top && y < 85 ? [40, 60, 120, 255] : floor, (y * width + x) * 4);
     if (on ? x >= 49 && x < 111 && y >= top && y < 86 && !product : x >= 49 && x < 111 && y >= 34 && y < 86) alpha[y * width + x] = 255;
   }
+  const task = await removeInTask(noun, { width, height, data, found: alpha }, crop => {
+    const fill = new Uint8Array(crop.width * crop.height * 4);
+    for (let i = 0; i < fill.length; i += 4) fill.set(floor, i);
+    return fill;
+  });
+  return { phase: task.phase, inpaints: task.inpaints, centre: [...task.pixels.subarray((75 * width + 80) * 4, (75 * width + 80) * 4 + 3)] };
+}
+
+type Crop = Readonly<{ width: number; height: number; data: Uint8Array; hole: Uint8Array }>;
+
+/** Asks the real task controller to remove `noun`; the finder answers with `found`, and `fill` stands in for the inpaint. */
+async function removeInTask(noun: string, { width, height, data, found }: { width: number; height: number; data: Uint8Array; found: Uint8Array }, fill: (crop: Crop) => Uint8Array) {
   const photo = encodeGeneralImagePixels(width, height, data)!;
   let inpaints = 0;
   const worker = {
@@ -131,14 +144,14 @@ async function removeBoxInTask(noun: string, on = false) {
       : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain.', deliverBestDraft: true, summary: 'Retain.' }),
     sceneSamQuery: async query => query.kind === 'count-glass-panes' ? { kind: 'glass-panes', panes: null }
       : query.kind === 'segment-text' && query.text === noun
-        ? { kind: 'masks', masks: [{ alpha8Base64: Buffer.from(alpha).toString('base64'), width, height, score: 0.9, scoreKind: 'predicted-iou' }] }
+        ? { kind: 'masks', masks: [{ alpha8Base64: Buffer.from(found).toString('base64'), width, height, score: 0.9, scoreKind: 'predicted-iou' }] }
         : { kind: 'masks', masks: [], confirmedEmpty: true },
     runLayerSource: async request => {
       inpaints++;
       if (request.kind !== 'lama') return { kind: 'refused', sourceKind: `worker:${request.kind}`, reason: 'Not used here.' };
-      const fill = new Uint8Array(request.crop.width * request.crop.height * 4);
-      for (let i = 0; i < fill.length; i += 4) fill.set(floor, i);
-      return { kind: 'pixels', pixels: encodeGeneralImagePixels(request.crop.width, request.crop.height, fill)!, summary: 'Filled.', measurements: {} };
+      const { width: wide, height: high } = request.crop, hole = new Uint8Array(Buffer.from(request.alpha8Base64, 'base64'));
+      const filled = fill({ width: wide, height: high, data: decodeGeneralImagePixels(request.crop)! as Uint8Array, hole });
+      return { kind: 'pixels', pixels: encodeGeneralImagePixels(wide, high, filled)!, summary: 'Filled.', measurements: {} };
     },
     experiment: async () => { throw new Error('unused'); }, imageEdit: async () => { throw new Error('unused'); }, cancel: async () => {},
   } satisfies GeneralImageWorkerPort;
@@ -147,8 +160,7 @@ async function removeBoxInTask(noun: string, on = false) {
     await controller.start({ goal: `Remove the ${noun}.`, assets: [{ id: 'source', name: 'Photo', role: 'source', ...photo }],
       binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'source', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 1_200_000 });
     const view = controller.getSnapshot(), draft = view.candidates.find(entry => entry.id === view.selectedCandidateId) ?? view.candidates.at(-1);
-    const pixels = draft ? decodeGeneralImagePixels(draft.pixels)! : data;
-    return { phase: view.phase, inpaints, centre: [...pixels.subarray((75 * width + 80) * 4, (75 * width + 80) * 4 + 3)] };
+    return { phase: view.phase, inpaints, pixels: draft ? decodeGeneralImagePixels(draft.pixels)! as Uint8Array : data };
   } finally { controller.dispose(); }
 }
 
@@ -164,4 +176,31 @@ it('keeps the product in a whole Ask task when a search for its handle answered 
 
 it('takes a tray from under a product with a plain fill, not with an inpaint that can smear the product', async () => {
   expect(await removeBoxInTask('tray', true)).toEqual({ phase: 'ready', inpaints: 0, centre: [200, 200, 200] });
+});
+
+/** Carries the nearest known pixel of the same row or column into the hole, as an inpaint does beside a product. */
+function smear({ width, height, data, hole }: Crop): Uint8Array {
+  const out = data.slice();
+  for (let i = 0; i < hole.length; i++) if (hole[i]) {
+    const x = i % width, y = Math.floor(i / width);
+    for (let k = 1; k < width + height; k++) {
+      const from = [x >= k ? i - k : -1, x + k < width ? i + k : -1, y >= k ? i - k * width : -1, y + k < height ? i + k * width : -1].find(at => at >= 0 && !hole[at]);
+      if (from === undefined) continue;
+      out.set(data.subarray(from * 4, from * 4 + 4), i * 4);
+      break;
+    }
+  }
+  return out;
+}
+
+it.each([4300416, 4300440, 4300388])('leaves the floor, not the product, where a soft-edged box touched it (scene %i)', async seed => {
+  const scene = touchingBoxScene(seed), result = await removeInTask('white box', { ...scene, data: scene.photo }, smear);
+  let error = 0, pixels = 0;
+  scene.object.forEach((value, i) => {
+    if (!value) return;
+    pixels++;
+    error += Math.max(...[0, 1, 2].map(c => Math.abs(result.pixels[i * 4 + c]! - scene.truth[i * 4 + c]!)));
+  });
+  expect(result.phase).toBe('ready');
+  expect(error / pixels).toBeLessThan(5);
 });
