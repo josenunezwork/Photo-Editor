@@ -16,6 +16,7 @@ import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTyp
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { paidRemovalBrief, paidRemovalBriefFields } from '@/lib/automation/generalImage/paidRemovalBrief';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
+import { buildTurnBrief, type TurnBriefSubject } from '@/lib/automation/generalImage/turnBrief';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
@@ -293,6 +294,44 @@ function plannerBody(request: GeneralImageModelRequest, compact = false) {
   for (const label of [...parts.map(entry => entry.label), goal, NAME_MARK, LOOK_MARK, ...Object.values(KEPT_BACK)]) expect(JSON.stringify([schema, declarations]).toLowerCase()).not.toContain(label.toLowerCase());
   return rest;
 }
+
+/**
+ * What the planner sentence must say for each thing the builder lists. `null` means the sentence does not name it today:
+ * a yes or no, or the engine's own step names and settings. A new subject has to be given its words, or its `null`, here.
+ */
+const PLANNER_SENTENCE_NAMES: Readonly<Record<TurnBriefSubject, RegExp | null>> = {
+  'your-words': /your words/iu,
+  'photo-size': /photo size/u,
+  'photo-contents': /names, places and colours of things in/u,
+  photo: /previews, close-ups/u,
+  draft: /previews, close-ups/u,
+  reference: /plus 1 reference photo/u,
+  'saved-looks': /names and descriptions of your saved Looks/u,
+  'earlier-edits': /steps from earlier edits/u,
+  'edit-steps': null, 'marked-area': null, 'reference-attached': null,
+};
+describe('the builder’s own list of what a turn sends', () => {
+  const pictures = ([['logo', 'reference'], ['candidate-draft', 'candidate']] as const).map(([id, role]) =>
+    renderGeneralImagePreviewFromBytes(64, 64, new Uint8Array(64 * 64 * 4).fill(20), id, role, 64));
+  const cases = Object.keys(plannerTurns).flatMap(mode => [true, false].map(share => ({ mode: mode as GeneralImageLayerProgramMode, share })));
+  it.each(cases)('$mode turn, previews $share: names every field and picture sent, and the card covers it', ({ mode, share }) => {
+    const marked = markedRequest(plannerTurns[mode]);
+    const request = { ...marked, shareEvidence: share, previews: [...marked.previews, ...pictures] };
+    const { contract, sends } = buildTurnBrief(request, plannerTurns[mode]);
+    expect(contract).toEqual(prepareGeneralImageModelContract(request));
+    const listed = (place: string) => sends.filter(item => item.place === place).map(item => item.name);
+    const { scene: sentScene, ...fields } = JSON.parse(contract.metadata) as { scene?: object };
+    expect(listed('metadata').sort()).toEqual([...Object.keys(fields), ...Object.keys(sentScene ?? {}).map(key => `scene.${key}`)].sort());
+    expect(listed('previews')).toEqual(contract.previews.map(preview => (JSON.parse(preview.metadata) as { assetId: string }).assetId));
+    // The card says only what this turn has, so a subject given to the wrong field or picture is not named.
+    const extra = mode === 'plan' ? ['looks', 'earlier-edits'] as const : [];
+    const row = describeGeneralImageSendRecipients({ plannerLabel: null, plannerPaidLimit: null, imageServiceActive: true, serviceLabel: null, approvedReferenceNames: ['logo'], extraData: { withPreview: extra, wordsOnly: extra } });
+    for (const subject of new Set(sends.flatMap(item => item.tells))) {
+      const named = PLANNER_SENTENCE_NAMES[subject];
+      if (named) expect(share ? row.plannerSentence : row.plannerWordsOnlySentence, subject).toMatch(named);
+    }
+  });
+});
 
 const signal = new AbortController().signal;
 /** What a transport adds around the contract: its own text stands, the contract's text is named by its place. */

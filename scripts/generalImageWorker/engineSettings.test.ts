@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  ENGINE_SETTINGS_FLAGS, INSTALLED_PYTHON_TOOLS, engineDoctor, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile, installedPythonTools,
-  defaultEngineImageService, mergeEngineSettings, parseEngineSettings, prepareEngineLaunch, readEngineSettings, writeEngineSettings, type EngineDoctorPorts,
+  ENGINE_SETTINGS_FLAGS, INSTALLED_PYTHON_TOOLS, engineDoctor, engineDoctorPorts, engineDoctorReport, engineSettingsPath, installedPlannerProfile, installedPythonTools,
+  defaultEngineImageService, mergeEngineSettings, parseEngineSettings, prepareEngineLaunch, type EngineDoctorPorts,
 } from './engineSettings';
+import { engineSettingsChange } from './engineSettingsSave';
 import { GEMINI_IMAGE_DEFAULT_MODEL, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
 import { geminiImageCostBound } from './imagePrices';
 import { generalImageLauncherBackendConfiguration } from './launcherBackend';
@@ -21,6 +22,8 @@ const readySessionClient = (credentials: Record<string, string>) => async () => 
   getCachedSessionCredentials: async ({ aliases }: { profile: string; aliases: readonly string[] }) =>
     Object.fromEntries(aliases.map(alias => [alias, credentials[alias]])),
 });
+
+const settingsIn = (args: readonly string[]) => engineSettingsChange(args).set;
 
 const ports = (overrides: Partial<EngineDoctorPorts> = {}): EngineDoctorPorts => ({
   exists: async () => true,
@@ -133,17 +136,6 @@ describe('engine settings', () => {
     expect(mergeEngineSettings([], saved)).toEqual(['--docker-socket', '/run/d.sock', '--planner-provider', 'codex-cli', '--planner-executable', '/opt/codex', '--planner-executable-profile', 'installed']);
   });
 
-  it('saves what a command line spells out and reads it back, with owner-only permissions', async () => {
-    const path = join(await mkdtemp(join(tmpdir(), 'engine-settings-')), 'nested', 'engine.json');
-    const settings = engineSettingsFromArgs(['--save-settings', '--docker-socket', '/run/docker.sock', '--planner-provider', 'codex-cli', '--port', '48732', '--fixture']);
-    expect(settings).toEqual({ 'docker-socket': '/run/docker.sock', 'planner-provider': 'codex-cli' });
-    await writeEngineSettings(path, settings);
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
-    expect(await readEngineSettings(path)).toEqual(settings);
-    expect(await readEngineSettings(join(tmpdir(), 'engine-settings-absent.json'))).toEqual({});
-    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(settings);
-  });
-
   it('takes its path from the environment before the home directory', () => {
     expect(engineSettingsPath({ GIMPSHOP_ENGINE_SETTINGS: '/tmp/x.json' })).toBe('/tmp/x.json');
     expect(engineSettingsPath({})).toMatch(/\.config\/gimpshop\/engine\.json$/);
@@ -189,7 +181,7 @@ describe('engine settings', () => {
       'planner-provider': 'agy-cli',
       'planner-turn-timeout-sec': '600',
     });
-    expect(engineSettingsFromArgs(['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '600'])).toEqual({
+    expect(settingsIn(['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '600'])).toEqual({
       'planner-provider': 'codex-cli',
       'planner-turn-timeout-sec': '600',
     });
@@ -216,7 +208,7 @@ describe('engine settings', () => {
       'critic-provider': 'agy-cli',
       'critic-model': 'gemini-4-carbon',
     });
-    expect(engineSettingsFromArgs([
+    expect(settingsIn([
       '--planner-provider', 'codex-cli', '--critic-provider', 'agy-cli', '--critic-model', 'gemini-4-carbon',
     ])).toEqual({
       'planner-provider': 'codex-cli',
@@ -314,7 +306,7 @@ describe('engine startup check', () => {
     expect(parseEngineSettings('{"planner-provider":"codex-cli","model-service-tier":"fast"}')).toEqual({
       'planner-provider': 'codex-cli', 'model-service-tier': 'fast',
     });
-    expect(engineSettingsFromArgs(['--planner-provider', 'codex-cli', '--model-service-tier', 'fast'])).toEqual({
+    expect(settingsIn(['--planner-provider', 'codex-cli', '--model-service-tier', 'fast'])).toEqual({
       'planner-provider': 'codex-cli', 'model-service-tier': 'fast',
     });
     expect(mergeEngineSettings([], { 'planner-provider': 'codex-cli', 'model-service-tier': 'fast' })).toEqual([
@@ -416,7 +408,7 @@ describe('image service line', () => {
     expect(await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini'])).toEqual({ name: 'Image service', ok: true, detail: 'Off: tasks never send the photo to an image service.' });
     const saved = parseEngineSettings('{"image-provider":"openai","image-cost-micros":500000,"sam31-python":"/opt/sam/python"}');
     const merged = mergeEngineSettings(['--planner-provider', 'agy-cli', '--image-provider', 'none'], saved);
-    expect(engineSettingsFromArgs(merged)).toEqual({
+    expect(settingsIn(merged)).toEqual({
       'planner-provider': 'agy-cli',
       'image-provider': 'none',
       'sam31-python': '/opt/sam/python',
@@ -430,9 +422,9 @@ describe('image service line', () => {
 
   it('loads the provider order, honors either CLI override, and checks all configured recipients', async () => {
     const saved = parseEngineSettings('{"image-providers":"gemini,openai","image-cost-micros":1500000}');
-    expect(engineSettingsFromArgs(mergeEngineSettings([], saved))).toEqual(saved);
-    expect(engineSettingsFromArgs(mergeEngineSettings(['--image-provider', 'openai'], saved))).toEqual({ 'image-provider': 'openai', 'image-cost-micros': '1500000' });
-    expect(engineSettingsFromArgs(mergeEngineSettings(['--image-providers', 'openai,gemini'], { 'image-provider': 'gemini' }))).toEqual({ 'image-providers': 'openai,gemini' });
+    expect(settingsIn(mergeEngineSettings([], saved))).toEqual(saved);
+    expect(settingsIn(mergeEngineSettings(['--image-provider', 'openai'], saved))).toEqual({ 'image-provider': 'openai', 'image-cost-micros': '1500000' });
+    expect(settingsIn(mergeEngineSettings(['--image-providers', 'openai,gemini'], { 'image-provider': 'gemini' }))).toEqual({ 'image-providers': 'openai,gemini' });
     const args = mergeEngineSettings(['--planner-provider', 'codex-cli'], saved);
     expect(await imageService(args, { environment: { GEMINI_API_KEY: 'fixture-key' } })).toMatchObject({ ok: false, detail: expect.stringContaining('OPENAI_API_KEY') });
     expect(await imageService(args, { environment: { GEMINI_API_KEY: 'fixture-key', OPENAI_API_KEY: 'fixture-key' } })).toMatchObject({ ok: true, detail: expect.stringContaining('gemini → openai') });
@@ -609,7 +601,7 @@ describe('image service line', () => {
 
   it('persists and checks optional --image-best-of 2 for Gemini while keeping it off by default', async () => {
     expect(parseEngineSettings('{"image-best-of":2}')).toEqual({ 'image-best-of': '2' });
-    expect(engineSettingsFromArgs(['--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-best-of', '2'])).toEqual({
+    expect(settingsIn(['--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-best-of', '2'])).toEqual({
       'image-provider': 'gemini', 'image-cost-micros': '1500000', 'image-best-of': '2',
     });
     const bestOf = await imageService(

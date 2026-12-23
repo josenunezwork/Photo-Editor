@@ -322,7 +322,7 @@ export function resetProjectReadyDraftUrlsForTests(): void {
 }
 
 /** The newest Look run in this project that targets the photo, as `jobId` NUL `ordinal`, or null. */
-function readyDraftKey(jobs: readonly AutomationJobRecord[], projectId: string, photoId: string): string | null {
+export function projectReadyDraftKey(jobs: readonly AutomationJobRecord[], projectId: string, photoId: string): string | null {
   let best: { job: AutomationJobRecord; ordinal: number } | null = null;
   for (const job of jobs) {
     if (job.plan.kind !== 'project-method-v1' || job.plan.target.kind !== 'project' || job.plan.target.projectId !== projectId) continue;
@@ -335,10 +335,10 @@ function readyDraftKey(jobs: readonly AutomationJobRecord[], projectId: string, 
 /**
  * The run's prepared result for a photo whose look state is `ready`, as an image URL for its grid tile; null before
  * the read lands, when the photo is not ready (kept photos show their stored head), or when no draft was staged. The
- * pixels are the same staged preview the Check strip shows; nothing is written.
+ * pixels are the staged preview Quick Look opens on; nothing is written.
  */
 export function useProjectReadyDraft(projectId: string, photoId: string, ready: boolean): string | null {
-  const key = useAutomationJobsStore(state => ready ? readyDraftKey(state.jobs, projectId, photoId) : null);
+  const key = useAutomationJobsStore(state => ready ? projectReadyDraftKey(state.jobs, projectId, photoId) : null);
   const [draft, setDraft] = useState<{ key: string; url: string } | null>(null);
   useEffect(() => {
     if (activeDraftProjectId !== projectId) {
@@ -413,7 +413,7 @@ function itemFailureContext(item: AutomationJobItem): {
 export function useProjectPhotoHoldReason(projectId: string, photoId: string, held: boolean): ProjectGridHoldReason | null {
   const key = useAutomationJobsStore(state => {
     if (!held) return null;
-    const draftKey = readyDraftKey(state.jobs, projectId, photoId);
+    const draftKey = projectReadyDraftKey(state.jobs, projectId, photoId);
     if (!draftKey) return null;
     const jobId = draftKey.slice(0, draftKey.indexOf('\u0000'));
     const job = state.jobs.find(candidate => candidate.id === jobId);
