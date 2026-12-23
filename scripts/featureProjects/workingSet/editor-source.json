@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "796e107262fb4dd1b690d42bbc772dbdd52d2836",
-  "editorRevision": "796e107262fb4dd1b690d42bbc772dbdd52d2836",
+  "qualifiedBase": "2090624dee47313143c94c44913c939c9783e8e6",
+  "editorRevision": "2090624dee47313143c94c44913c939c9783e8e6",
   "files": [
     {
       "path": "index.html",
@@ -10361,8 +10361,8 @@
     },
     {
       "path": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "sha256": "9e82548e06b82188d7bafe8aaf05c9b94f2a5c3ddd84b551fe9f0702446779bf",
-      "bytes": 84806
+      "sha256": "ba737966c649c7256b8aed003b0512a8674b8bde6c88522f3ebefe1d080f7390",
+      "bytes": 86558
     },
     {
       "path": "src/lib/marketplace/pointObjectParts.ts",
@@ -11421,8 +11421,8 @@
     },
     {
       "path": "src/lib/selection/subjectBackgroundFill.ts",
-      "sha256": "1379a55f34f5dd4514cc1dd0126d4b91c65bfc386fc4b80d4824ac26f1231b2b",
-      "bytes": 129916
+      "sha256": "1c3a8297ebdcfabb628fd9c4c4aba66d69c386a4047be42bfa664266eb79c5c3",
+      "bytes": 130794
     },
     {
       "path": "src/lib/selection/subjectMask.ts",
