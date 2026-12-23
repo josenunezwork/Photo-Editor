@@ -5,7 +5,7 @@ export const GENERAL_IMAGE_MODEL_ROUTING_COPY = Object.freeze({
   limit: 'The model-call limit was reached.',
   repairLimit: 'The repair-model request limit was reached.',
   allowance: 'The model allowance cannot cover the next request.',
-  allowanceUnconfirmed: 'Not sent. An earlier request got no clear answer, so what it cost is not known, and nothing more is sent on its spending limit.',
+  allowanceUnconfirmed: 'Not sent. An earlier request got no clear answer about what it cost, so nothing more is sent on its spending limit.',
   policyChanged: 'The paired model routing policy changed during this assignment.',
   providerUnavailable: 'The selected model was unavailable or refused the request.',
   invalidProposal: 'The model returned an edit plan the editor could not use. Try the request again.',

@@ -545,7 +545,8 @@ describe('a spending limit stopped by a charge that is not known', () => {
     { reservationId: taskId, assignmentId: 'set', taskId, reservedMicros, heldAt: 1, status, ...(chargedMicros === undefined ? {} : { chargedMicros }) });
   const spend = (overrides: Partial<NonNullable<AskSetSessionView['engineSpend']>> = {}): NonNullable<AskSetSessionView['engineSpend']> => ({
     assignmentId: 'set', allowanceMicros: 10_000_000, settledMicros: 1_000_000, heldMicros: 0, unconfirmedMicros: 500_000, remainingMicros: 8_500_000,
-    remainingModelMicros: 8_500_000, remainingImageMicros: 0, blocked: true, consentKey: 'consent', calls: [call('a', 'settled', 1_000_000), call('b', 'unconfirmed', 500_000)], ...overrides });
+    remainingModelMicros: 8_500_000, remainingImageMicros: 0, blocked: true, consentKey: 'consent',
+    photoHold: { modelMicros: 100_000, imageMicros: 0, totalMicros: 100_000 }, calls: [call('a', 'settled', 1_000_000), call('b', 'unconfirmed', 500_000)], ...overrides });
   const show = (engineSpend: NonNullable<AskSetSessionView['engineSpend']>, props: Partial<AskSetReviewSurfaceProps> = {}) => {
     const start = vi.fn();
     const tiles = [1, 2].map(ordinal => makeTile({ id: `t${ordinal}`, ordinal, name: `Photo ${ordinal}`, status: 'needs-engine', checked: false, afterUrl: null }));
@@ -569,11 +570,25 @@ describe('a spending limit stopped by a charge that is not known', () => {
   it.each([
     ['a call cost more than its hold', spend({ unconfirmedMicros: 0, calls: [call('a', 'settled', 1_000_000, 1_200_000)] })],
     ['a call is still out', spend({ heldMicros: 100_000 })],
-    ['nothing is left', spend({ remainingMicros: 0 })],
   ])('offers no Continue when %s', (_, engineSpend) => {
     show(engineSpend);
     expect(document.querySelector('[data-ask-set-engine-blocked]')).not.toBeNull();
     expect(continueButton()).toBeNull();
+  });
+
+  const imageHold = { modelMicros: 100_000, imageMicros: 1_500_000, totalMicros: 1_600_000 };
+  it.each([
+    ['nothing is left', '$0.00', spend({ remainingMicros: 0, remainingModelMicros: 0 })],
+    ['the total is short', '$0.05', spend({ remainingMicros: 50_000, remainingModelMicros: 50_000 })],
+    // The default limits, $1.50 for the model and $2.00 for images, after one lost image call held at $1.50.
+    ['the images part is short', '$1.998', spend({ remainingMicros: 1_998_000, remainingModelMicros: 1_498_000, remainingImageMicros: 500_000, photoHold: imageHold })],
+    ['the model part is used up', '$2.00', spend({ remainingMicros: 2_000_000, remainingModelMicros: 0, remainingImageMicros: 2_000_000, photoHold: imageHold })],
+  ])('says a higher limit is needed, and opens nothing, when %s', (_, left, engineSpend) => {
+    show(engineSpend);
+    expect(continueButton()).toBeNull();
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.engineBlockedShort(left))).toBeTruthy();
+    const held = { epoch: 1, limits: 'l', id: 'set', allowance: { modelMicros: 9_000_000, imageMicros: 9_000_000, totalMicros: 18_000_000 } };
+    expect(askSetContinuedAssignment(held, engineSpend, { assignmentId: 'set', leftMicros: 99_000_000 }, 'next')).toBeNull();
   });
 
   it('says it beside a group’s own card without offering Continue there', () => {
@@ -585,11 +600,16 @@ describe('a spending limit stopped by a charge that is not known', () => {
   it('never opens more than what is left, counting a cleared charge as spent and keeping the model and image parts apart', () => {
     const held = { epoch: 1, limits: 'l', id: 'set', allowance: { modelMicros: 6_000_000, imageMicros: 4_000_000, totalMicros: 10_000_000 }, earlierMicros: 250_000 };
     const press = { assignmentId: 'set', leftMicros: 99_000_000 };
-    const record = spend({ remainingModelMicros: 5_000_000, remainingImageMicros: 3_500_000, calls: [...spend().calls, call('c', 'cleared', 7_000_000)] });
+    // Limits of $6 and $4, $1 settled and $0.50 lost for the model, $2 cleared. Nobody recorded which part the $2 came from, so neither gets it back.
+    const record = spend({ remainingModelMicros: 4_500_000, remainingImageMicros: 4_000_000, calls: [...spend().calls, call('c', 'cleared', 2_000_000)] });
     expect(askSetContinuedAssignment(held, record, press, 'next')).toMatchObject({ id: 'next', limits: 'l',
-      allowance: { modelMicros: 1_500_000, imageMicros: 1_500_000, totalMicros: 1_500_000 }, earlierMicros: 8_750_000 });
+      allowance: { modelMicros: 2_500_000, imageMicros: 2_000_000, totalMicros: 4_500_000 }, earlierMicros: 3_750_000 });
     expect(askSetContinuedAssignment(held, spend({ remainingModelMicros: 5_000_000 }), { ...press, leftMicros: 2_000_000 }, 'next')?.allowance)
       .toEqual({ modelMicros: 2_000_000, imageMicros: 0, totalMicros: 2_000_000 });
+    // A total smaller than its two parts bounds both; and what the person was shown must itself cover a photo.
+    expect(askSetContinuedAssignment(held, { ...record, remainingMicros: 3_000_000 }, press, 'next')?.allowance)
+      .toEqual({ modelMicros: 1_000_000, imageMicros: 1_000_000, totalMicros: 1_000_000 });
+    expect(askSetContinuedAssignment(held, spend(), { ...press, leftMicros: 50_000 }, 'next')).toBeNull();
     for (const refused of [spend({ blocked: undefined }), spend({ heldMicros: 1 }), spend({ priorSpendUnknown: true }), spend({ assignmentId: 'other' }), null]) {
       expect(askSetContinuedAssignment(held, refused, press, 'next')).toBeNull();
     }

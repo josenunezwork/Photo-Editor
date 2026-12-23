@@ -15,13 +15,13 @@ export function AskSetEngineBlocked({ block, photos, open, disabled, buttonRef, 
   open: boolean; disabled: boolean; buttonRef: Ref<HTMLButtonElement>; onContinue: () => void;
 }>) {
   const offered = photos !== null && block.canContinue;
+  const next = offered ? photos > 0 ? COPY.engineBlockedLeft(formatGeneralImageMoney(block.leftMicros, 'left')) : COPY.engineBlockedRetryHint
+    : photos !== null && block.short ? COPY.engineBlockedShort(formatGeneralImageMoney(block.leftMicros, 'left')) : null;
   return <div data-ask-set-engine-blocked={block.kind} className="flex w-full flex-wrap items-center justify-between gap-2">
     <div className="grid min-w-60 flex-1 gap-0.5" role="status">
       <p className="text-primary">{block.kind === 'unconfirmed' ? COPY.engineBlockedUnconfirmed(block.photos, formatGeneralImageMoney(block.unknownMicros))
         : block.kind === 'over' ? COPY.engineBlockedOver : COPY.engineBlockedLate}</p>
-      {offered ? <p className="text-[11px] text-secondary">
-        {photos > 0 ? COPY.engineBlockedLeft(formatGeneralImageMoney(block.leftMicros, 'left')) : COPY.engineBlockedRetryHint}
-      </p> : null}
+      {next ? <p className="text-[11px] text-secondary">{next}</p> : null}
     </div>
     {offered && photos > 0 ? <button ref={buttonRef} type="button" data-ask-set-engine-continue="true" className={ASK_CONTROL_CLASS}
       aria-expanded={open} disabled={disabled} onClick={onContinue}>{COPY.engineContinue(photos)}</button> : null}

@@ -13,6 +13,8 @@ import { codexAppServerAuthFile } from './codexAppServerProcess';
 import { verifyCodexExecutable } from './codexCliProcess';
 import { createCodexCliGeneralImageProviderBackend, createCodexCliRoutingPolicy } from './codexCliProvider';
 import { generalImageModelInputParts, prepareGeneralImageModelContract } from './modelContract';
+import { createInMemoryImageReservationLedger } from './imageReservationLedger';
+import { modelAllowanceRefusal } from './modelAllowanceRefusal';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 
 vi.mock('./codexAppServerProcess', async importOriginal => ({ ...await importOriginal<typeof import('./codexAppServerProcess')>(), codexAppServerAuthFile: vi.fn() }));
@@ -261,6 +263,19 @@ describe('shared assignment model spend', () => {
   expect(status).toBe(409);
   expect(body).toEqual({ code: 'model-allowance-unconfirmed' });
   expect(spend).toMatchObject({ blocked: true, unconfirmedMicros: 1000, remainingMicros: 3000 });
+ });
+
+ it.each(['cleared', 'settled late'] as const)('still names the unclear answer, not the money, once the charge that stopped the allowance is %s', async end => {
+  const ledger = createInMemoryImageReservationLedger();
+  await ledger.checkOrCreateAssignment('photos', 0, { modelMicros: 4000, totalMicros: 4000 });
+  await ledger.reserveAssignmentCall('model', { reservationId: 'lost', assignmentId: 'photos', taskId: 'first', reservedMicros: 1000 }, new AbortController().signal);
+  await ledger.markUnconfirmed('lost');
+  if (end === 'cleared') await ledger.clearUnconfirmed('photos', 'lost');
+  else await ledger.settle('lost', { chargedMicros: 400, costStatus: 'actual', estimated: false });
+  const record = ledger.assignmentSnapshot('photos');
+  expect(record).toMatchObject({ blocked: true, unconfirmedMicros: 0 });
+  expect(modelAllowanceRefusal(record)).toEqual({ code: 'model-allowance-unconfirmed' });
+  await ledger.close();
  });
 
  it.each(['overage', 'unconfirmed'] as const)('waits for settlement and blocks siblings after %s', async failure => {

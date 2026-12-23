@@ -130,7 +130,7 @@ export async function runPaidOutline(input: {
     } else pending.push(row);
   }
   const unanswered = [...photos.values()].filter(photo => photo.earlier).length;
-  if (unanswered) input.log?.(`Paid outline: ${unanswered} photo(s) not sent again: an earlier call for them got no clear answer and may have been charged.`);
+  if (unanswered) input.log?.(`Paid outline: ${unanswered} photo(s) not sent again: an earlier call for them got no clear answer and may have been charged. Only a release into a new --out folder sends them again, and it pays for every outline again.`);
   const before = ledger.committedMicros();
   const affordable = Math.max(0, Math.floor((input.capMicros - before) / reserveMicros));
   input.log?.(`Paid outline: ${pending.length} held photo(s) would be sent to Google (${model}), each as one 1K copy, up to ${usd(reserveMicros)} a photo`

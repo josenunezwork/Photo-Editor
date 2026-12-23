@@ -229,8 +229,10 @@ export interface InternalTileData {
    */
   personChecked?: boolean;
   engineController?: GeneralImageTaskController;
-  /** The task Stop ended in the middle of its work: a photo whose charge stays unknown is not sent again by itself. */
-  engineStoppedTaskId?: string;
+  /** The engine tasks this photo was last sent as, and their allowance. Kept when Stop ends them; the person's Try Again clears it. */
+  engineSent?: { readonly assignmentId: string; readonly taskIds: Set<string> };
+  /** One of those calls may be charged and got no clear answer (askSetEngineOutcomes.ts). */
+  engineOutcomeUnknown?: boolean;
   refreshEngineTile?: () => void;
   engineDispatchCurrent?: () => Promise<boolean>;
   enginePresentedCandidateId?: string;

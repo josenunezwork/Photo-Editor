@@ -26,19 +26,26 @@ not known (ADR 0177). Three faults made that stop wider and less honest than it 
 2. **Everything else stays uncertain**: a timeout, an abort, an unproved cleanup, and any failure after the prompt was
    written. That includes a quota or sign-in refusal that answers the prompt itself. Antigravity had the photo by then,
    and its own answer is not proof about the charge.
-3. **The stop has its own code, `model-allowance-unconfirmed`.** `model-budget-exhausted` is left for a limit that cannot
+3. **The stop has its own code, `model-allowance-unconfirmed`.** It keeps that code when the charge is settled late or
+   cleared, because the limit stays stopped for the same reason. `model-budget-exhausted` is left for a limit that cannot
    cover the call and for a call that cost more than its hold.
 4. **The Ask set says it, and offers Continue.** The set shows how many photos got no clear answer, the most they may have
    cost and what is left. Continue opens the usual send confirmation with what is left as its limit. Only the press on
    Send These Photos opens a new allowance. Its total is the smallest of what the engine's record says is left after the press,
-   what the person was shown, and the limit it continues; its model and image parts are bounded in the same way. A
-   settled, held, unconfirmed or cleared charge counts in full. So all of a set's continued allowances together stay
-   inside the limit the person confirmed.
-5. **Continue is not offered** after a call that cost more than its hold, while a call is still out, when earlier spending
-   is unknown, when nothing is left, or inside a group's own run, which has its own approval (ADR 0305).
-6. **A photo that may be paid for is sent again only by the person.** A photo stopped in the middle of a call whose charge
-   is unknown leaves the waiting photos and shows Try Again; Continue does not include it. A task on the old allowance
-   sends nothing more once the set has continued from it.
+   what the person was shown, and the limit it continues; its model and image parts are the smallest of what is left of each
+   and that total. A settled, held, unconfirmed or cleared charge counts in full. The record does not say whether a cleared
+   charge was for the model or for images, so it counts against both parts. So all of a set's continued allowances together
+   stay inside the limit the person confirmed, and inside each part of it.
+5. **Continue is not offered** when what is left of the total, the model part or the image part cannot cover one more photo;
+   after a call that cost more than its hold; while a call is still out; when earlier spending is unknown; or inside a
+   group's own run, which has its own approval (ADR 0305). In the first case the set says that a higher limit is needed.
+   A photo that what is left cannot cover stays waiting, before and after a Continue, so a higher limit still sends it.
+6. **A photo that may be paid for is sent again only by the person's own Try Again.** The photo itself remembers the tasks it
+   was last sent as and on which allowance. Before any send, the engine's record of that allowance is read, whichever
+   allowance the set is on by then. A call there that is unconfirmed, cleared or still held takes the photo out of the
+   waiting ones, and it says that it may have been charged. If that record cannot be read, nothing is sent and the set says
+   its spending status is unavailable. Stop does not put a photo that already failed back among the waiting ones. A task on
+   the old allowance sends nothing more once the set has continued from it.
 7. **A paid outline without a clear answer is recorded as `outcome-unknown`** with its full reservation. A rerun does not
    send that photo, nor one whose earlier run was killed during its call. Only an explicit `retryUnknown` sends it again,
    and both charges then count against the cap. A key wrapper that never started sent nothing and is charged nothing.
