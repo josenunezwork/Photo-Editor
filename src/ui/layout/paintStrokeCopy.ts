@@ -11,6 +11,9 @@ export const paintStrokeCopy = {
   historyLabel: (label: string, target: 'layer' | 'mask') => (target === 'mask' ? `${label} on mask` : label),
   /** Shown once when a brush stroke, bucket click or gradient drag runs at 0% opacity and paints nothing. */
   zeroOpacityNoPaint: 'Opacity is 0%, so nothing was painted. Raise Opacity in the options bar.',
+  /** Shown when a stroke or fill falls wholly outside the selection. */
+  selectionLimitsPainting: 'The selection limits painting to the area inside it. Deselect to paint anywhere.',
+  deselect: 'Deselect',
   /** The source sits on see-through pixels, as on a new empty layer. */
   sourceEmpty: 'Nothing to copy there on this layer.',
   sampleAllLayers: 'Use All layers',

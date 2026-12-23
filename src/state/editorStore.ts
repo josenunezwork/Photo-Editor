@@ -183,7 +183,7 @@ import {
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
-import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
+import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
 import { documentSelectionToSource, layerDocumentCorners, layerRotationCenter, sourceSelectionToDocument, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
@@ -6047,6 +6047,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         flushPendingRasterCommit();
       }
       setLayerPixelBoundsReader(bridge?.readLayerPixelBounds ?? null);
+      setLayerAlphaReader(bridge?.readLayerAlphaNear ?? null);
       set({ resourceBridge: bridge });
       refreshMaskTokens(get().document, bridge);
     },

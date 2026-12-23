@@ -1,5 +1,5 @@
 import { maskPropertiesFragmentShader } from './shaders/maskProperties';
-import { documentForMaskOverlay, maskCompositeGeometry, maskGeometry } from '@/lib/layer/maskProperties';
+import { documentForMaskOverlay, layerMaskInEffect, maskCompositeGeometry, maskGeometry } from '@/lib/layer/maskProperties';
 import { documentToSourcePoint, prepareSourceToDocumentPoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 } from './gl/creativePartnerCaptureLease';
@@ -5829,6 +5829,21 @@ export class Compositor {
       ? { x: read[0], y: h - read[3], w: read[2] - read[0], h: read[3] - read[1] } : null;
     this.pixelBounds.set(texture, { revision, generation: texture.storageMutationGeneration, box });
     return box;
+  }
+
+  /** The strongest opacity, 0 to 1, of a raster layer's pixels under its mask within `reach` of a top-left source point; null when not resident. */
+  readLayerAlphaNear(layer: Layer, point: { readonly x: number; readonly y: number }, reach: number): number | null {
+    const texture = this.disposed || this.isContextLost() || layer.type !== 'raster' ? null : this.resources.getTexture(layer.id);
+    if (!texture) return null;
+    const { w, h } = layerSourceSize(layer);
+    const x = Math.max(0, Math.min(w - 1, Math.floor(point.x - reach))), y = Math.max(0, Math.min(h - 1, Math.floor(point.y - reach)));
+    const rect = { x, y, w: Math.max(1, Math.min(w, Math.ceil(point.x + reach)) - x), h: Math.max(1, Math.min(h, Math.ceil(point.y + reach)) - y) };
+    const mask = layerMaskInEffect(layer) ? this.withGlState(() => this.withScissorDisabled(() => this.effectiveMask(layer))) : null;
+    const pixels = this.readback.readTextureRegionSrgb(texture, w, h, rect);
+    const cover = mask && this.readback.readTextureRegionSrgb(mask, w, h, rect, true);
+    let strongest = 0;
+    for (let at = 0; pixels && at < pixels.data.length; at += 4) strongest = Math.max(strongest, pixels.data[at + 3]! * (cover ? cover.data[at]! / 255 : 1));
+    return pixels && strongest / 255;
   }
 
   readLayerPixelsSrgb(layer: Layer): ReadbackPixels | null {

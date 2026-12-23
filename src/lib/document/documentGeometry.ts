@@ -45,6 +45,8 @@ export interface DocumentGeometryPlan {
   readonly expectedRevision: number;
   readonly operation: DocumentGeometryOperation;
   readonly outputSize: Size;
+  /** Where a point of the photo is after the step. */
+  readonly mapPoint: (point: Point) => Point;
   /** Revision-neutral successor. The host owns the single history/revision publication. */
   readonly after: Document;
   readonly selectionOperation: SelectionGeometryOperation;
@@ -494,7 +496,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   const nextSelectionBytes = selectionPlan?.outputBytes ?? billedSourceSelectionBytes;
   const retained = estimateDocumentRetainedBytes(after) - billedSourceSelectionBytes + nextSelectionBytes;
   if (!Number.isSafeInteger(retained) || retained < 0) return { kind: 'refused', reason: 'invalid-document' };
-  return { kind: 'planned', expectedDocument: before, expectedDocumentId: before.id, expectedRevision: before.revision, operation, outputSize: output, after, selectionOperation, selectionPlan, resourceEntries, predictedRetainedBytes: retained };
+  return { kind: 'planned', expectedDocument: before, expectedDocumentId: before.id, expectedRevision: before.revision, operation, outputSize: output, mapPoint: map, after, selectionOperation, selectionPlan, resourceEntries, predictedRetainedBytes: retained };
 }
 
 /** Applies an already-admitted selection result only while the exact plan source is current. */
