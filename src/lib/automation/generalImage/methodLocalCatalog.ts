@@ -18,6 +18,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodLocalSubject.ts',
   'src/lib/automation/generalImage/methodBrandMarks.ts',
   'src/lib/automation/generalImage/methodLocalSam.ts',
+  'src/lib/automation/generalImage/methodLocalPrintedPanel.ts',
   'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts',
   'src/lib/automation/generalImage/sceneModelTypes.ts',
   'src/lib/automation/generalImage/methodSamProtocol.ts',
