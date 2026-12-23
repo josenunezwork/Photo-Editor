@@ -64,7 +64,6 @@ import {
 import type { decodeToDocument } from '@/lib/image/open';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
-import { isUnreadableRawTiff } from '@/lib/image/rawTiff';
 import {
   clearHubOpenTransitionFrame,
   registerPendingFullResolutionUpgrade,
@@ -104,7 +103,7 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, openTabLimitMessage, placeLayeredRefusalMessage, recentAccessFallbackMessage, unsupportedOpenFileMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, recentAccessFallbackMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -160,10 +159,12 @@ import {
 } from '@/ui/canvas/recoverySessionCopy';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import type { CanvasInteraction, CloneSession, InlineTextEditState, LiquifySession, MoveSession, StrokeSession } from './interactionTypes';
+import type { BatchOpenFileOptions, DocumentIOActions, DocumentIOPorts, DocumentTabFailureFeedback, FilePickerMode, LifecycleOpenOptions, LoadedProjectLayer, OpenProjectRuntimeOptions, OpenPublicationEffect, RepairOpenOptions } from './documentIoContracts';
+import { LayeredPlaceRefusal, UnsupportedOpenFile, decodeOrExplain, explainedFailure, fileOpenFailure, joinNotes, openFailureReason, placeBatchStoppedMessage, readOpenedImageNotes, refuseCameraRaw, sizeRefusal } from './documentOpenFailure';
+export type { DocumentIOActions, DocumentIOPorts, FilePickerMode } from './documentIoContracts';
 
 import type {
   OpenFileListOptions,
-  OpenImageFileOptions,
   LibrarySnapshotCaptureRequest,
   AutomationDocumentLease,
   AutomationTransientDocumentLease,
@@ -173,7 +174,7 @@ import type {
 } from '@/ui/canvas/CanvasActionsContext';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
-//   1. IO and Lifecycle Contracts      — File modes, loaded resources, ports, and action types define one document boundary.
+//   1. IO and Lifecycle Contracts      — Lifecycle ports and open helpers; the other types are in documentIoContracts.ts, failure reasons in documentOpenFailure.ts.
 //   2. Editor Chrome Busy Bridge       — Tab transitions publish one synchronous inert-state signal to the surrounding shell.
 //   3. Document Lifecycle Closure      — Loading, tabs, transient edits, persistence, and export share ordered transition refs.
 //   4. Public Document IO Facade       — Pickers, drops, Recents, Library snapshots, and replacement bind the lifecycle to UI actions.
@@ -182,128 +183,10 @@ import type {
 
 // ── 1. IO and Lifecycle Contracts ─────────────────────────────────────────────
 
-export type FilePickerMode = 'open' | 'place' | 'replace-contents';
-
-interface DocumentTabFailureFeedback {
-  reported: boolean;
-}
-
 class LayeredExportPreflightRefusal extends Error {
   constructor(message: string, readonly notificationTone: 'info' | 'error' | null = 'info') {
     super(message);
   }
-}
-
-/** Multi-file opens pass a collector so every failed file lands in one application notice. */
-interface BatchOpenFileOptions extends OpenImageFileOptions {
-  readonly onOpenFailure?: (error: unknown) => void;
-  /** Receives a file that opened as a smaller copy, so the batch notice can name it. */
-  readonly onOpenedSmallerCopy?: (fileName: string) => void;
-}
-
-/** Reported to a batch collector for a file no open route accepts. */
-class UnsupportedOpenFile extends Error {}
-
-/** A layered document sent to Place: it opens in its own tab, never as one layer. */
-class LayeredPlaceRefusal extends Error {}
-
-/**
- * A decode worker that went silent settles with `ImageDecodeStalledError`. Matched by
- * name: a static import of the decode client would pull it into this boot chunk.
- */
-function isStalledDecode(error: unknown): error is Error & { readonly fileName: string } {
-  return error instanceof Error && error.name === 'ImageDecodeStalledError' && typeof (error as { fileName?: unknown }).fileName === 'string';
-}
-
-/** A multi-file Place stops when its document is closed or replaced; name what was left out. */
-function placeBatchStoppedMessage(names: readonly string[]): string {
-  const shown = names.slice(0, 3).join(', ');
-  const more = names.length > 3 ? ` and ${(names.length - 3).toString()} more` : '';
-  return `${names.length.toString()} ${names.length === 1 ? 'file was' : 'files were'} not placed because the document changed: ${shown}${more}.`;
-}
-
-/** A file refused only for its size, which `openOversizedCopy` may still open in part. By name, like the one above. */
-function sizeRefusal(error: unknown): SizeRefusal | null {
-  return error instanceof Error && error.name === 'ArchiveLimitError' && (error as Error & SizeRefusal).code !== 'entry-count-limit'
-    ? error as Error & SizeRefusal
-    : null;
-}
-
-function openFailureReason(error: unknown, fileName: string): OpenFailureReason {
-  if (error instanceof FileOpenRefusal && error.reason) return error.reason;
-  if (sizeRefusal(error)) return 'oversized';
-  if (error instanceof UnsupportedOpenFile) return 'unsupported';
-  if (error instanceof LayeredPlaceRefusal) return 'layered';
-  if (isStalledDecode(error)) return 'stalled';
-  if (error instanceof TextureLimitError) return 'too-large';
-  const decodeReason = openDecodeReason(error, fileName);
-  return decodeReason === 'tiff-layout' ? 'unsupported' : decodeReason ?? 'damaged';
-}
-
-/** Refuses a camera RAW before a decoder can open the thumbnail in it as the photo. */
-async function refuseCameraRaw(file: File): Promise<void> {
-  if (await isUnreadableRawTiff(file)) throw new FileOpenRefusal(openDecodeFailureMessage('raw', file.name), 'raw');
-}
-
-/** `error` as a refusal that says what is wrong with the file, read from its bytes; `error` itself when that cannot load. */
-function explainedFailure(file: File, error: unknown): Promise<unknown> {
-  return import('@/lib/image/openDiagnosis')
-    .then((diagnosis) => diagnosis.diagnoseImageFailure(file, error))
-    .then((problem) => new FileOpenRefusal(problem.message, problem.reason), () => error);
-}
-
-/** Runs one image decode; a failure with no plain reason of its own is explained from the file's bytes. */
-async function decodeOrExplain<T>(file: File, decode: () => Promise<T>): Promise<T> {
-  try {
-    return await decode();
-  } catch (error) {
-    if (error instanceof TextureLimitError || error instanceof FileOpenRefusal || isStalledDecode(error) || openDecodeReason(error, file.name)) throw error;
-    throw await explainedFailure(file, error);
-  }
-}
-
-/** What the browser's own decode left out (later frames, exact CMYK colors), beside the notes the open already has. */
-function readOpenedImageNotes(file: File): Promise<string[]> {
-  return import('@/lib/image/openDiagnosis').then((diagnosis) => diagnosis.openedImageNotes(file), () => []);
-}
-
-function joinNotes(warning: string | null, notes: readonly string[]): string | null {
-  return [warning, ...notes].filter(Boolean).join(' ') || null;
-}
-
-function fileOpenFailure(error: unknown, fallback: string, fileName?: string): string {
-  if (isStalledDecode(error)) return IO_COPY.openStalled(error.fileName);
-  if (error instanceof PhotoshopSupportUnavailableError) return photoshopSupportCopy.unavailable;
-  if (error instanceof TextureLimitError || error instanceof FileOpenRefusal) return error.message;
-  const decodeReason = openDecodeReason(error, fileName);
-  return decodeReason ? openDecodeFailureMessage(decodeReason, fileName) : fallback;
-}
-
-interface OpenProjectRuntimeOptions {
-  dirty?: boolean;
-  savedProjectName?: string | null;
-  startContext?: 'blank-canvas' | null;
-  recordRecent?: boolean;
-  /** Compatibility spelling used by the direct CanvasView project route. */
-  rememberRecent?: boolean;
-  announce?: boolean;
-  transitionToken?: DocumentTransitionToken;
-  /** One-use local Recents association carried from the exact open request. */
-  recentCaptureToken?: object;
-  deferPublication?: (effect: OpenPublicationEffect) => void;
-}
-
-type OpenPublicationEffect = () => void;
-
-interface RepairOpenOptions extends BatchOpenFileOptions {
-  beforeRepairPublication?: () => Promise<void>;
-  repairPublicationStillAllowed?: () => boolean;
-  onRepairPublication?: (owner: DocumentTabTransitionOwner) => void;
-}
-
-interface LifecycleOpenOptions extends RepairOpenOptions {
-  /** Holds feedback and Recents metadata until the tab transaction publishes. */
-  deferPublication?: (effect: OpenPublicationEffect) => void;
 }
 
 function deferOpenPublication(options: LifecycleOpenOptions | OpenProjectRuntimeOptions, effect: OpenPublicationEffect): void {
@@ -347,18 +230,6 @@ function flushOpenPublicationEffects(effects: readonly OpenPublicationEffect[]):
   }
 }
 
-interface LoadedProjectMask {
-  width: number;
-  height: number;
-  data: Float32Array;
-}
-
-interface LoadedProjectLayer {
-  layer: Layer;
-  bitmap: ImageBitmap | null;
-  mask: LoadedProjectMask | null;
-}
-
 /** A write to a file, from its first byte until its outcome is published. `lost`: someone else took the file since. */
 interface FileWrite {
   readonly handle: FileSystemFileHandle;
@@ -373,114 +244,6 @@ async function waitForDocumentIdle(tabIsBusy: () => boolean): Promise<boolean> {
   }
   return !busy();
 }
-
-export interface DocumentIOPorts {
-  readonly activeDocumentTabIdRef: { readonly current: string };
-  readonly documentTabsRef: { readonly current: readonly DocumentTabSession[] };
-  readonly fileInputRef: MutableRefObject<HTMLInputElement | null>;
-  readonly filePickerModeRef: MutableRefObject<FilePickerMode>;
-  readonly pendingHandlesRef: MutableRefObject<Map<object, { readonly file?: File; readonly handle: FileSystemFileHandle }>>;
-  /** Latest admitted token per Recents id; completion may persist only when current. */
-  readonly latestRecentCaptureTokensRef: MutableRefObject<Map<string, object>>;
-  /** Tokens whose matching Recents capture has not settled yet. */
-  readonly activeRecentCaptureTokensRef: MutableRefObject<Set<object>>;
-  /** Weak predecessor links for transitive failed-open restoration. */
-  readonly recentCapturePredecessorsRef: MutableRefObject<WeakMap<object, object | undefined>>;
-  /** Explicit lifecycle witness for every admitted Recent capture. */
-  readonly recentCaptureStatesRef: MutableRefObject<Map<object, 'pending' | 'consumed'>>;
-  readonly documentFileHandlesRef: MutableRefObject<Map<string, FileSystemFileHandle>>;
-  readonly importProjectArchiveFile: (file: File) => Promise<void>;
-  readonly isOpenable: (file: File) => boolean;
-  readonly isOpenableName: (name: string) => boolean;
-  readonly isProjectArchive: (file: Pick<File, 'name' | 'type'>) => boolean;
-  readonly isPhotoshop: (file: Pick<File, 'name' | 'type'>) => boolean;
-  readonly openImage: (file: File, mode?: FilePickerMode, options?: BatchOpenFileOptions) => Promise<boolean | void>;
-  readonly openProject: (file: File, options?: BatchOpenFileOptions, writableHandle?: FileSystemFileHandle) => Promise<boolean | void>;
-  readonly openOpenRaster: (file: File, options?: BatchOpenFileOptions) => Promise<boolean | void>;
-  /** `layeredTiff` is a TIFF's Photoshop layers already read by `readTiffPhotoshopLayersFromFile`. */
-  readonly openPhotoshop: (file: File, options?: BatchOpenFileOptions, layeredTiff?: ParsedPhotoshopDocument) => Promise<boolean | void>;
-  readonly showToast: ShowNotification;
-  readonly compositorRef: MutableRefObject<Compositor | null>;
-  readonly librarySnapshotIdentityMatches: (
-    liveDocument: EditorDocument | null,
-    capturedDocument: EditorDocument,
-    request: LibrarySnapshotCaptureRequest,
-  ) => boolean;
-  readonly remapImportedProjectIds: (document: EditorDocument) => {
-    document: EditorDocument;
-    sourceLayerIdByRuntimeId: ReadonlyMap<string, string>;
-  };
-  readonly assertSnapshotResourcePixels: (
-    resource: { width: number; height: number; data: Uint8Array },
-    width: number,
-    height: number,
-    label: string,
-  ) => void;
-  readonly snapshotRgbaToMask: (pixels: Uint8Array, width: number, height: number) => Float32Array;
-  readonly runAsNewDocumentTab: (
-    title: string,
-    operation: (transitionToken: DocumentTransitionToken) => Promise<unknown>,
-    options?: {
-      origin?: DocumentTabSession['origin'];
-      allowSessionByteCeiling?: boolean;
-      retainBusyOnSuccess?: boolean;
-      executionGateAlreadyOwned?: boolean;
-      failureFeedback?: DocumentTabFailureFeedback;
-      failureAction?: (error: unknown) => ToastAction | undefined;
-      /** A batch open collects the failure for its one summary notice; no per-file notice is shown. */
-      onFailure?: (error: unknown) => void;
-      transitionToken?: DocumentTransitionToken;
-      /** Runs under the acquired Web Lock/transition before the pending tab is published. */
-      beforePending?: (transitionToken: DocumentTransitionToken, source: Readonly<{ document: EditorDocument | null; tabId: string }>) => Promise<void> | void;
-      /** A checked publisher retains an uncertain publication for quarantine instead of ordinary rollback. */
-      preserveFailedPublication?: () => boolean;
-      /** Runs outside the tab transaction after a successful tab publication. */
-      afterPublished?: () => void;
-      onPermanentPublication?: (owner: DocumentTabTransitionOwner) => void;
-    },
-  ) => Promise<boolean>;
-  /**
-   * CR9 § 3A — the source-agnostic transient lease from the lifecycle hook, so
-   * a Library snapshot can use the same fenced, guaranteed-discarded tab the
-   * `File` path already uses.
-   */
-  readonly withTransientDocumentLease: <T>(
-    open: (transitionToken: DocumentTransitionToken) => Promise<void>,
-    callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
-    options?: { isolateDocument?: boolean; openFailureMessage?: string },
-  ) => Promise<T>;
-  readonly setLoadedDocument: (
-    document: EditorDocument,
-    options: { dirty?: boolean; savedProjectName?: string | null; transitionToken?: DocumentTransitionToken; initialSavedSelections?: readonly SavedSelection[] },
-  ) => void;
-}
-
-export interface DocumentIOActions {
-  readonly openFileByMode: (file: File, mode: FilePickerMode, options?: OpenImageFileOptions, handle?: FileSystemFileHandle) => Promise<OpenFileResult>;
-  readonly openFileList: (files: File[], options?: OpenFileListOptions, handles?: readonly (FileSystemFileHandle | null)[]) => Promise<void>;
-  readonly openFolderPicker: () => Promise<void>;
-  readonly openFilePicker: () => Promise<void>;
-  readonly openRecentEntry: (entry: RecentFileEntry) => Promise<void>;
-  readonly handleCanvasDrop: (
-    files: File[],
-    handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
-  ) => Promise<void>;
-  readonly openPickedFiles: (files: File[], mode: FilePickerMode) => Promise<void>;
-  /** Swap the active raster layer's pixels, keeping its transform, mask, styles, and stacking. */
-  readonly replaceLayerContents: (file: File) => Promise<void>;
-  readonly captureLibrarySnapshot: (
-    fidelity: SnapshotFidelity,
-    requestOrDocumentId?: string | LibrarySnapshotCaptureRequest,
-  ) => Promise<AuthoritativeSavedProjectDocumentSnapshot>;
-  readonly openLibrarySnapshotInTab: (tileDocumentId: string, title: string, options?: { preserveHubOnOpen?: boolean }) => Promise<OpenLibrarySnapshotResult>;
-  readonly withTransientLibrarySnapshotDocument: <T>(
-    request: { readonly tileDocumentId: string; readonly title: string },
-    callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
-    options?: { isolateDocument?: boolean; preserveHubOnOpen?: boolean },
-  ) => Promise<T>;
-  readonly openDocumentInTab: (document: EditorDocument, title: string) => Promise<void>;
-}
-
 
 export interface DocumentLifecyclePorts {
   readonly ensureRendererReady?: () => Promise<void>;
@@ -3188,7 +2951,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     fileInputRef.current?.click();
   }, [fileInputRef, filePickerModeRef]);
 
-
   storageCloseRef.current = (tabId) => { void closeDocumentTab(tabId, undefined, true); };
 
   /**
@@ -5066,7 +4828,6 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       useEditorStore.getState().setDocument(document, { dirty: false, transitionToken });
     });
   }, [runAsNewDocumentTab]);
-
 
   /** Replace the source while retaining the scene and native snapshots for history replay. */
   const replaceLayerContents = useCallback(async (file: File) => {

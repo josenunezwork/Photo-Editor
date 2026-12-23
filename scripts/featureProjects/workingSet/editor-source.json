@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a1a091206564e399c93c5445531bd96fc3cc13a7",
-  "editorRevision": "a1a091206564e399c93c5445531bd96fc3cc13a7",
+  "qualifiedBase": "244d1c73626bfead0c882dff9560380fb915edb7",
+  "editorRevision": "244d1c73626bfead0c882dff9560380fb915edb7",
   "files": [
     {
       "path": "index.html",
@@ -14701,8 +14701,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "83084c86d118d7a3580804053908325cdc045a9e8bf033f284ceb42490f34419",
-      "bytes": 257923
+      "sha256": "241b443e7df6c295852c3a1fc689ba1d171307c223e2ccd928bbdd466a20a091",
+      "bytes": 245975
+    },
+    {
+      "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskParts.tsx",
+      "sha256": "8aea9666f26fd0f1e93e0c336f6dd8829a6ffb21db00ea5fbb9839ec381ef038",
+      "bytes": 4604
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageThreadLiveLine.tsx",
@@ -15323,6 +15328,11 @@
       "path": "src/ui/automation/agentRun/generalImage/generalImageTaskCompletion.ts",
       "sha256": "1c813f0ed7f3f2caf0836582f0a5492e8b36ea98726aa019b0cf1c7c62f0492d",
       "bytes": 926
+    },
+    {
+      "path": "src/ui/automation/agentRun/generalImage/generalImageTaskSentences.ts",
+      "sha256": "4e7c78dc5a31c20a3a1d87dcea408d9d6a700694ae6607d2f1ff5124bb232fe7",
+      "bytes": 9288
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageThreadSeat.ts",
@@ -16465,9 +16475,19 @@
       "bytes": 4797
     },
     {
+      "path": "src/ui/canvas/hooks/documentIoContracts.ts",
+      "sha256": "f5d80a997d577834c2d7bbf6544687c54d9489e0ccfb01f1a10e3146dbe74127",
+      "bytes": 9448
+    },
+    {
       "path": "src/ui/canvas/hooks/documentIoErrorCopy.ts",
       "sha256": "6f3702471923eb8f0f5414263cb422211133fc583c9a34f4a557913dc90471c0",
       "bytes": 2986
+    },
+    {
+      "path": "src/ui/canvas/hooks/documentOpenFailure.ts",
+      "sha256": "3f4ed3e625e75315b1071411b0e820d8474e6c33582337a964f7ce011b5a11a8",
+      "bytes": 4905
     },
     {
       "path": "src/ui/canvas/hooks/documentPagingCopy.ts",
@@ -16686,8 +16706,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "f3c912a4406d0a7f8582967388af80cc8629ed499fb806ce47431955a7ec12f2",
-      "bytes": 270326
+      "sha256": "2a397710abccb97c1541829947c6f023b35c81d7d9aececf2448206ff3755829",
+      "bytes": 258523
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
