@@ -9,8 +9,11 @@ Decided by: lane font-present, under the owner's delegation of product decisions
 ## Context
 
 `document.fonts.check` answers true for a font that does not exist, unless the page declared it with `@font-face`. Three places
-trusted it: the "font missing" hold of recorded text, Ask's edit of existing words, and Creative Studio. Ask therefore redrew a
-layer in a substitute font on a device without the layer's font.
+trust it: the "font missing" hold of recorded text, the checked edit of a layer's existing words written for Ask, and Creative
+Studio. With a missing font each would draw the words in a substitute and call it right.
+
+None of the three can meet a missing font today. Nothing in the app calls the checked edit
+(`executeAgentTextContentUpdateV1`); recorded text and Creative Studio cannot name a font and always use the default list.
 
 ## Decision
 
@@ -26,6 +29,6 @@ layer in a substitute font on a device without the layer's font.
 
 ## Consequences
 
-- Ask refuses to edit the words of a layer whose font is missing, and leaves its pixels alone.
-- Recorded text and Creative Studio behave as before: neither can name a font today, so both always use the default list. The
-  recorded hold starts to work for the first step kind that carries a font.
+- Nothing a person sees changes today, in Ask, recorded text or Creative Studio. The three guards are ready for later callers.
+- When Ask first calls the checked edit, a layer whose font is missing will be refused and its pixels left alone.
+- The recorded hold will start to work for the first step kind that carries a font.

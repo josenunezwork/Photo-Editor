@@ -10,7 +10,7 @@ function page(installed: string[], faces: { family: string; status: string }[] =
     measured.push(context.font);
     const families = context.font.replace(/^72px /, '').split(', ');
     const first = families.find(family => family === 'serif' || family === 'monospace' || installed.includes(family))!;
-    const drawn = first === 'Courier' ? 'monospace' : first;
+    const drawn = first === 'Courier' ? 'monospace' : first === 'Times' ? 'serif' : first;
     return { width: drawn.length, fontBoundingBoxAscent: drawn.charCodeAt(1), fontBoundingBoxDescent: 0 };
   } };
   vi.stubGlobal('document', {
@@ -51,8 +51,9 @@ describe('fontFamilyListIsThere', () => {
 describe('page fonts', () => {
   it('finds an installed font, including one that is itself a fallback, and not an invented one', async () => {
     const { pageFontIsReady: ready } = await load();
-    page(['Arial', 'Courier']);
+    page(['Arial', 'Courier', 'Times']);
     expect(ready('16px Courier', 'Courier'), 'drawn as this page draws monospace').toBe(true);
+    expect(ready('16px Times, serif', 'Times, serif'), 'drawn as this page draws serif').toBe(true);
     expect(ready('16px Arial, sans-serif', 'Arial, sans-serif')).toBe(true);
     expect(document.fonts.check('16px Nope, sans-serif')).toBe(true);
     expect(ready('16px Nope, sans-serif', 'Nope, sans-serif')).toBe(false);
@@ -64,13 +65,15 @@ describe('page fonts', () => {
   });
 
   it('measures a found font once, looks again for a missing one, and forgets when the page fonts change', async () => {
-    const { pageFontFamilyIsThere: there } = await load();
+    const { pageFontIsReady } = await load();
+    const there = (family: string) => pageFontIsReady(`16px ${family}`, family);
     const now = page(['Arial']);
     expect(there('Arial')).toBe(true);
     const once = now.measured.length;
     expect(there('Arial')).toBe(true);
     expect(now.measured.length).toBe(once);
     expect(there('Later')).toBe(false);
+    expect(there('Later'), 'still missing when asked again').toBe(false);
     now.installed.push('Later');
     expect(there('Later')).toBe(true);
     now.installed.length = 0;

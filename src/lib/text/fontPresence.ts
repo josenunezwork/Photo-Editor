@@ -60,7 +60,11 @@ export function fontFamilyListIsThere(list: string, isThere: (family: string) =>
 const found = new Set<string>();
 let foundWith = '';
 
-export function pageFontFamilyIsThere(family: string): boolean {
+/**
+ * Private: a canvas ignores a font it cannot parse and keeps the last one, so an invalid name would measure as some
+ * other font. `pageFontIsReady` asks `document.fonts.check` first, which throws for such a name.
+ */
+function pageFontFamilyIsThere(family: string): boolean {
   const pageFonts = Array.from(document.fonts, face => `${face.family}:${face.status}`).join('\n');
   if (pageFonts !== foundWith) { found.clear(); foundWith = pageFonts; }
   if (found.has(family)) return true;
