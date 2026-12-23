@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -719,19 +720,44 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     expect(bar()!.querySelector('[data-ask-result-parts-list]')).toBeNull();
   });
 
-  it('puts × only on the newest part and calls the withdrawal once when clicked', () => {
-    const graph = makeGraph([
-      { kind: 'temperature', instanceId: 'op-warm', scope: whole, temperaturePermille: 230, tintPermille: 0 },
-      { kind: 'brightness-contrast', instanceId: 'op-bc', scope: whole, brightnessPermille: 0, contrastPermille: 150 },
-      { kind: 'vignette', instanceId: 'op-vig', scope: whole, vignettePermille: -240 },
-    ]);
-    const onWithdrawNewest = vi.fn();
-    render(<AskDraftBar {...base({ graph, onWithdrawNewest })} />);
-    const removes = bar()!.querySelectorAll<HTMLButtonElement>('[data-ask-result-part-remove]');
-    expect(removes).toHaveLength(1);
-    expect(removes[0]!.getAttribute('data-ask-result-part-remove')).toBe('op-vig');
-    fireEvent.click(removes[0]!);
-    expect(onWithdrawNewest).toHaveBeenCalledTimes(1);
+  describe('× on the last part', () => {
+    const light = (shadowsPermille: number) => ({ kind: 'shadows-highlights' as const, instanceId: 'op-sh', scope: whole, shadowsPermille, highlightsPermille: 0 });
+    const warm = { kind: 'temperature' as const, instanceId: 'op-warm', scope: whole, temperaturePermille: 230, tintPermille: 0 };
+    const bright = { kind: 'exposure' as const, instanceId: 'op-ev', scope: whole, exposureMilliEv: 350 };
+    const empty = { ...makeGraph([warm]), operations: [] };
+    const removes = () => [...bar()!.querySelectorAll<HTMLButtonElement>('[data-ask-result-part-remove]')];
+    const refine = (previewWords?: (text: string) => ReturnType<typeof makeGraph> | null, busy = false) => ({
+      busy, onSend: vi.fn(), onScope: vi.fn(), onTryAgain: vi.fn(), ...(previewWords ? { previewWords } : {}) });
+
+    it('sends "Undo that" when the newest request holds that part alone', () => {
+      const port = refine(text => text === 'Undo that' ? makeGraph([bright]) : null);
+      render(<AskDraftBar {...base({ graph: makeGraph([bright, light(200)]), refine: port })} />);
+      expect(removes().map(node => node.getAttribute('aria-label'))).toEqual(['Remove Shadows +20%']);
+      fireEvent.click(removes()[0]!);
+      expect(port.onSend).toHaveBeenCalledExactlyOnceWith('Undo that');
+    });
+
+    it('names the part when "Undo that" would take the whole request back', () => {
+      const port = refine(text => text === 'Undo the shadows' ? makeGraph([warm, bright]) : empty);
+      render(<AskDraftBar {...base({ graph: makeGraph([warm, bright, light(200)]), refine: port })} />);
+      fireEvent.click(removes()[0]!);
+      expect(port.onSend).toHaveBeenCalledExactlyOnceWith('Undo the shadows');
+    });
+
+    it('offers no × when no words take out that part alone, while Ask is busy, or with nothing to read the words', () => {
+      const graph = makeGraph([bright, light(200)]);
+      // Everything goes; a part stays but moves; the part itself stays.
+      for (const left of [empty, makeGraph([{ ...bright, exposureMilliEv: 200 }]), graph]) {
+        const view = render(<AskDraftBar {...base({ graph, refine: refine(() => left) })} />);
+        expect(removes()).toEqual([]);
+        view.unmount();
+      }
+      for (const port of [refine(() => makeGraph([bright]), true), refine()]) {
+        const view = render(<AskDraftBar {...base({ graph, refine: port })} />);
+        expect(removes()).toEqual([]);
+        view.unmount();
+      }
+    });
   });
 
   it('leaves Less and More out of the refine row when the bar holds its own amount', () => {
@@ -743,7 +769,7 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     expect([...refineRow.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Only Here', 'Try Again']);
   });
 
-  it('gives the bar seat to AskKeptPill for Kept and Discarded without replaying the old ghost exit', () => {
+  it('gives the bar seat to AskKeptPill for Kept and Discarded without replaying the old ghost exit', async () => {
     const onUndo = vi.fn();
     const onBringBack = vi.fn();
     const rendered = render(<AskDraftBar {...base({ settled: { kind: 'kept', key: 'k1', onUndo } })} />);
@@ -752,11 +778,13 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     expect(seat.getAttribute('data-ask-draft-bar')).toBe('true');
     const keptPill = seat.querySelector<HTMLElement>('[data-ask-kept-pill="kept"]')!;
     expect(keptPill).not.toBeNull();
+    await passSwapHold();
     fireEvent.click(within(keptPill).getByRole('button', { name: 'Undo' }));
     expect(onUndo).toHaveBeenCalledTimes(1);
     rendered.rerender(<AskDraftBar {...base({ settled: { kind: 'discarded', key: 'd1', onBringBack } })} />);
     const discardedPill = workspace.querySelector<HTMLElement>('[data-ask-kept-pill="discarded"]')!;
     expect(discardedPill).not.toBeNull();
+    await passSwapHold();
     fireEvent.click(within(discardedPill).getByRole('button', { name: 'Bring Back' }));
     expect(onBringBack).toHaveBeenCalledTimes(1);
     expect(workspace.querySelector('[data-ask-draft-bar-ghost]')).toBeNull();

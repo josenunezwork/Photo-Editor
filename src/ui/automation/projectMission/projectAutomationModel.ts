@@ -31,6 +31,7 @@ import {
   serializeLookPresetSnapshotsCanonical,
   type LookPresetSnapshotV1,
 } from '@/lib/automation/project/lookPresetSnapshots';
+import { builtInRecipeStepLabel } from '@/lib/automation/recipe/builtInRecipeFit';
 import { recordedStepLabel } from '@/ui/automation/shared/recordedStepLabel';
 import { projectBatchActionPolicyErrors } from '@/lib/automation/project/projectBatchActionPolicy';
 import {
@@ -472,12 +473,12 @@ function reviewDetail(step: AutomationRecipeStep): string | null {
 }
 
 export function projectAutomationReviewedSteps(
-  recipe: Pick<AutomationRecipe, 'steps'>,
+  recipe: Pick<AutomationRecipe, 'id' | 'steps'>,
 ): ProjectAutomationReviewedStep[] {
   return recipe.steps.map((step, index) => ({
     detail: reviewDetail(step),
     index: index + 1,
-    label: recordedStepLabel(step),
+    label: builtInRecipeStepLabel(recipe, step, recordedStepLabel),
     type: step.type,
   }));
 }

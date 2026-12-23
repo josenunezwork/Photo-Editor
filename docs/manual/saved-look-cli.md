@@ -70,6 +70,9 @@ errors. Keep `npm --silent` so npm does not add its own banner. Read the counts 
 `photos` array. Each row has `source` relative to `--in`, `status` and `reason`.
 `outputPath` is the verified PNG path relative to `--out`, or `null` when no
 complete pair was delivered. Only use `written` rows as batch output.
+Each photo also has a `verdict`: `pass` (use it), `look` (made, but look at it first, for example because the new
+logo blends into the background) or `held` (do not use it). `verdictReason` says why in plain words. `receipt.json` has
+the same two as `verdict` and `reason` on each row, and `verdicts` in the summary counts them.
 `needs-check/` contains review drafts with both a PNG and editable `.gimpshop`
 project where the method produced a result. The full `receipt.json` has all
 output hashes and reasons. `exceptions.json` lists the failed checks.
@@ -170,16 +173,23 @@ records `{"mode":"file"}` with the file name and the set's SHA-256.
 
 ## Upgrade a stale look file
 
-When the editor updates its on-device method helpers or checks, an older
+When the editor changes code that can alter a look's output, how it reads photos included, an older
 `general-image-method-v6` file can fail validation as stale. For a CLI-authored look
-without a reference tone, refresh it against the installed catalog into a new file:
+without a reference tone, refresh it into a new file, trying it on sample photos first:
 
 ```sh
-npm --silent run method -- upgrade --in /shop/old.look.json --out /shop/new.look.json
+npm --silent run method -- upgrade --in /shop/old.look.json --out /shop/new.look.json \
+  --sample /shop/sample-photos
 ```
 
 The command never overwrites `--out` and prints one JSON object with `file`,
-`previousDigest`, `methodDigest`, and `changed`. Looks with a reference tone are
+`previousDigest`, `methodDigest`, `changed` and `sample`. It runs the refreshed look on the
+sample folder, keeps the results in `new-sample` beside the new file for you to look at, and
+writes the look only if at least one photo finished; `sample.held` says why any were held. A look
+file holds no earlier results, so the command cannot tell you whether the new ones differ:
+compare them yourself before you run the new look on a whole folder. Use
+at least three different photos for a look that removes logos. A file that is already current
+needs no sample. Looks with a reference tone are
 refused because the reference photo must be measured again (recreate them with
 `method create --reference-photo FILE` or in Make These Consistent). Older `v1`–`v5`
 looks, recorded automations, role methods, looks with stale custom capabilities, and
@@ -241,14 +251,27 @@ identifies each folder and its look digest.
 
 ## Continue a run
 
-To continue an interrupted run, use the same command, input and output with
-`--resume`. Keep the look, parameters, auxiliary inputs, `--allow-smaller` setting, and runtime settings
-the same, including a `--brand-marks` file: the run is bound to the set's SHA-256.
-The CLI verifies already journaled sources and outputs, retains their
-completed verdicts and continues unfinished photos. A temporary failure, such as
-a local model being unavailable, can be retried. The receipt and review reports
-reflect the latest verified journal state. `resumed` counts the journaled
-photos reused. A file written before its journal row is reused if its bytes
-match the regenerated output. If bytes conflict, start a new `--out` without
-`--resume`. Use a new directory when changing inputs or settings, too. Run one
-writer at a time against an output directory.
+Run the same command again to continue an interrupted run. A finished photo is kept only while its original, the
+settings and its output files are the ones on record; anything else is made again. The shared corner marks and captions
+are learned from the whole folder, so adding, removing or changing a photo usually makes every photo again. The same
+happens when a `--witness-sources` photo changed, or when the last run had to learn them without a photo because its worker
+died. A photo is also made again when its file in `--mattes` was added, changed or removed.
+
+- If the look, an option or an on-device model setting changed, the command stops, names the change and leaves the
+  folder as it was. Add `--resume` to make the photos again with the new settings.
+- `--fresh` makes every photo again.
+- A folder that no method run made, or a run of a different photo folder, is refused and left as it was.
+- An earlier file is replaced only when its new one is ready, and a different earlier file is kept in
+  `.replaced-outputs` inside `--out`, each version beside the last. The end of the run says how many files and how much
+  space that folder holds. Delete it when you no longer need it.
+- A second run on the same folder is refused while the first is active. A lock left by a killed run clears itself.
+
+When a photo's worker process crashes, runs out of memory or gives no answer for 15 minutes, the photo is tried once
+more on a fresh worker. If that fails too it is recorded as held, the run goes on, and the next run tries it again. Five
+different photos in a row that end their workers stop the run with exit 1; the finished photos are saved.
+
+The end of the run prints how many photos were done, retried, failed or already done. The JSON summary has the same
+counts in `thisRun`. `resumed` counts the photos an earlier run had already finished.
+
+Role methods (`--layer-program` with a `.role-method.json`) keep their own `--resume` and do not use these rules. Other
+`--layer-program` runs need a new `--out`.
