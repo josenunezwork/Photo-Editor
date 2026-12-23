@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -53,7 +53,7 @@ it.each(['ends', 'answers'])('finishes the photo in hand at Ctrl+C when its work
 
   making = () => {}; made = 0;
   const { receipt } = await run();
-  expect([made, await rows(), await readdir(join(out, 'run-v1'))]).toEqual([1, ['1.png', '2.png', '3.png'], expect.not.arrayContaining(['now.json'])]);
+  expect([made, await rows(), await readNow(out)]).toEqual([1, ['1.png', '2.png', '3.png'], null]);
   expect(receipt.rows).toEqual((await run('clean')).receipt.rows);
 }, 60_000);
 
