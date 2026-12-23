@@ -44,8 +44,9 @@ retry failed photos, run the same command again with the same `--out`; no flag i
   in `--out`, the command stops and names it. Add `--resume` to continue with the new settings (photos they
   change are made again), `--fresh` to make every photo again, or use another folder. For `catalogue:fix`
   the settings are those of the report; a report measured again after you added photos continues.
-- `--fresh` deletes nothing. A finished file is replaced when its new one is ready, and files the new
-  settings no longer use stay. Use it after updating GIMPshop if you want every photo made by the new version.
+- No picture is deleted. One that a different picture takes the place of is kept in `.replaced-outputs` inside `--out`,
+  each version beside the last; only you may delete that folder. Files the new settings no longer use stay. Use `--fresh`
+  after updating GIMPshop if you want every photo made by the new version.
 - A folder made before settings were recorded continues too. Each photo is checked by itself, and the run
   says how many it kept and how many it made again.
 - A folder with other files in it, or with a run of another command or another photo folder, is refused.
@@ -55,6 +56,10 @@ Each run ends with a count on stderr of photos done, retried and done, failed wi
 done, and says how many of them still need your review. The result JSON on stdout and the exit codes are
 unchanged: a refused folder exits 1. `marketplace:batch` continues in the same way; there the messages are on
 stdout (stderr with `--json`) and a refused folder exits 2.
+
+The answer for each photo is also in `run-v1/` inside `--out`, in one form for every batch command: see
+[reading a run](../run-contract.md). `npm run run:read -- OUT` shows it, and `--exit-codes run-v1` makes the command use
+the shared exit codes.
 
 Fixed PNGs
 and the correction manifest are byte-identical for the same input bytes, grouping, report,
