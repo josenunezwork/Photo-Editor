@@ -12,7 +12,7 @@ import {
   analyzePhotoForBrandMarks, buildLocalMethodMarkEvidence, createBrandMarkLearner, deserializeBrandMarkSet, detectOverlayText,
   downscaleForBrandMarkLearning, serializeBrandMarkSet, type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
-import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
+import { LOOK_RUN_ALL_FORMATS_CODE_DIGEST } from '../methodLocalDigest/runCode';
 import { applyCapabilityExclusionMask, validateLocalMethodMarkEvidence, type ValidatedLocalMethodMark } from '@/lib/automation/generalImage/methodLocalSubject';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { proposeDetachedCornerMarks, withBrandMarkPhotoScope, type BrandMarkBox, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
@@ -51,10 +51,10 @@ const NOTHING_TO_CLEAN: CleanSourceResult = { bytes: null, cleanedSha256: null, 
 
 /**
  * A resume reuses the learned set and each "nothing to clean" answer only under the same revision, set of source
- * hashes and source hash. The saved-Look digest moves whenever mark learning or detection is declared to behave
+ * hashes and source hash. The code digest moves whenever mark learning or detection is declared to behave
  * differently (both are covered files); bump the prefix for a change to this file's own decisions.
  */
-export const PREPARE_MARK_GUARD_CACHE_REVISION = `prepare-mark-guard-cache-v1:${PREPARE_MARK_CLEAN_REVISION}:${LOCAL_METHOD_IMPLEMENTATION_DIGEST}`;
+export const PREPARE_MARK_GUARD_CACHE_REVISION = `prepare-mark-guard-cache-v1:${PREPARE_MARK_CLEAN_REVISION}:${LOOK_RUN_ALL_FORMATS_CODE_DIGEST}`;
 
 const NOTHING_TO_CLEAN_RECORD = '{"finding":null,"findings":[]}\n';
 

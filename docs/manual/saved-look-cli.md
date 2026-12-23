@@ -173,16 +173,23 @@ records `{"mode":"file"}` with the file name and the set's SHA-256.
 
 ## Upgrade a stale look file
 
-When the editor updates its on-device method helpers or checks, an older
+When the editor changes code that can alter a look's output, how it reads photos included, an older
 `general-image-method-v6` file can fail validation as stale. For a CLI-authored look
-without a reference tone, refresh it against the installed catalog into a new file:
+without a reference tone, refresh it into a new file, trying it on sample photos first:
 
 ```sh
-npm --silent run method -- upgrade --in /shop/old.look.json --out /shop/new.look.json
+npm --silent run method -- upgrade --in /shop/old.look.json --out /shop/new.look.json \
+  --sample /shop/sample-photos
 ```
 
 The command never overwrites `--out` and prints one JSON object with `file`,
-`previousDigest`, `methodDigest`, and `changed`. Looks with a reference tone are
+`previousDigest`, `methodDigest`, `changed` and `sample`. It runs the refreshed look on the
+sample folder, keeps the results in `new-sample` beside the new file for you to look at, and
+writes the look only if at least one photo finished; `sample.held` says why any were held. A look
+file holds no earlier results, so the command cannot tell you whether the new ones differ:
+compare them yourself before you run the new look on a whole folder. Use
+at least three different photos for a look that removes logos. A file that is already current
+needs no sample. Looks with a reference tone are
 refused because the reference photo must be measured again (recreate them with
 `method create --reference-photo FILE` or in Make These Consistent). Older `v1`–`v5`
 looks, recorded automations, role methods, looks with stale custom capabilities, and

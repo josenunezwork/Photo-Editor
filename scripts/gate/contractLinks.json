@@ -70,8 +70,8 @@
     },
     {
       "test": "src/lib/automation/generalImage/methodLocalCatalogClosure.test.ts",
-      "reason": "Reads pinned digest entries and walks Method and catalogue runtime import closures from disk.",
-      "include": ["^scripts/methodLocalDigest/entries/pinned/", "^src/lib/(?:automation/generalImage|marketplace|selection|segmentation|pixelOps)/.*\\.tsx?$", "^src/model/Selection.*\\.ts$", "^src/tools/(?:select/.*|autoStraighten)\\.ts$", "^src/engine/ops/(?:curveMath|studioLightField)\\.ts$", "^src/ui/automation/agentRun/creative/partner/regions/.*\\.ts$", "^scripts/catalogue/.*\\.ts$"],
+      "reason": "Reads the saved-Look code parts and walks Method and catalogue runtime import closures from disk.",
+      "include": ["^scripts/methodLocalDigest/codeParts\\.ts$", "^src/lib/(?:automation/generalImage|marketplace|selection|segmentation|pixelOps)/.*\\.tsx?$", "^src/model/Selection.*\\.ts$", "^src/tools/(?:select/.*|autoStraighten)\\.ts$", "^src/engine/ops/(?:curveMath|studioLightField)\\.ts$", "^src/ui/automation/agentRun/creative/partner/regions/.*\\.ts$", "^scripts/catalogue/.*\\.ts$"],
       "exclude": ["\\.test\\.tsx?$"],
       "scopes": ["fast", "gate"]
     },
