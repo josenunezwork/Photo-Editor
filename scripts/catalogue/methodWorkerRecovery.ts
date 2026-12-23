@@ -6,6 +6,7 @@ import { endWorkerProcesses, outOfMemoryText, WorkerLosses, WorkerLostError, WOR
 import { decodedSourceCacheForkEnv } from './localMethod';
 import type { CaptionPhoto, CaptionPhotoMeasure } from './methodRecurringCaptions';
 import { createMethodWorker, type MethodPhoto, type MethodSetPhoto, type MethodWorkerChild, type MethodWorkerOptions } from './methodWorker';
+import { OWN_PROCESS_GROUP } from './sharedObjectModel';
 
 /** Starts the `failures` entry of a photo that ended every worker it was given, so a later run tries it again. */
 export const METHOD_WORKER_LOST = 'worker-lost';
@@ -49,7 +50,7 @@ export function createRecoveringMethodWorker(options: MethodWorkerOptions, recov
   const start = (): MethodWorkerChild => {
     const mark = randomUUID();
     const child = fork(resolve(import.meta.dirname, '../../node_modules/vite-node/vite-node.mjs'), [resolve(import.meta.dirname, 'methodWorker.ts'), '--method-worker'], {
-      serialization: 'advanced', stdio: ['ignore', 'ignore', 'pipe', 'ipc'], execArgv: [],
+      ...OWN_PROCESS_GROUP, serialization: 'advanced', stdio: ['ignore', 'ignore', 'pipe', 'ipc'], execArgv: [],
       env: { ...process.env, ...decodedSourceCacheForkEnv(), [WORKER_MARK_ENV]: mark },
     });
     const exited = new Promise<void>(done => {

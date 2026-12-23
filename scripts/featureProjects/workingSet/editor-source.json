@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "eb548ec9062bb17c6deb465d16d60d51cb3f2773",
-  "editorRevision": "eb548ec9062bb17c6deb465d16d60d51cb3f2773",
+  "qualifiedBase": "d7fa3ce003081a73817e0394d7875932366d5d9e",
+  "editorRevision": "d7fa3ce003081a73817e0394d7875932366d5d9e",
   "files": [
     {
       "path": "index.html",
@@ -5946,8 +5946,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "f0a3331ea0a0aec1737e7d513f86ed7892d9901d2293ee41c1d47b1b08384385",
-      "bytes": 23785
+      "sha256": "41a16863c39afd0faa2b8a4ad7702f4f030808037bfb6a3771f1c7ed13ebcc4d",
+      "bytes": 23842
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -6055,6 +6055,11 @@
       "bytes": 6060
     },
     {
+      "path": "src/lib/automation/generalImage/methodRunAnswers.ts",
+      "sha256": "47e2efea29474eb95f3b7d83d0ad8ab0d5eb30558ceb560fc709bd7cbc4ee4f0",
+      "bytes": 2349
+    },
+    {
       "path": "src/lib/automation/generalImage/methodSamProtocol.ts",
       "sha256": "6aaabd286029493f0435ab8f312207416e060f51816686e4ad42448a7d09c3ce",
       "bytes": 2840
@@ -6073,6 +6078,11 @@
       "path": "src/lib/automation/generalImage/methodSampleTestFixtures.ts",
       "sha256": "752faa00e70c937d305326ad411eca80e9c57cad543f96794bb48014451b3e33",
       "bytes": 4587
+    },
+    {
+      "path": "src/lib/automation/generalImage/methodSmallPhoto.ts",
+      "sha256": "3880f3c3619082d791e9ef265c37e5f9526df81bc4bad0dbaf941976f4509349",
+      "bytes": 10206
     },
     {
       "path": "src/lib/automation/generalImage/methodSupportSetPreparationProtocol.ts",
@@ -9696,8 +9706,8 @@
     },
     {
       "path": "src/lib/library/batchExportFileSize.ts",
-      "sha256": "2e414103625318028b8ed13df857f93bb98d054db48f89e394a0984bd55de790",
-      "bytes": 4971
+      "sha256": "dd42308135dedb96ce7b736debcfb73758c3cbf89016316ab298a18407dc5d59",
+      "bytes": 4983
     },
     {
       "path": "src/lib/library/batchExportNamePlanner.ts",
