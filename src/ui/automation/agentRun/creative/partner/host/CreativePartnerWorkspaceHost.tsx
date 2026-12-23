@@ -3,8 +3,9 @@ import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalIma
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { askPerspectiveServedOnDevice } from './askPerspectiveFaceRoute';
-import { lacksPicture, pictureGoesWith, reviewedHandOff, staysOnDevice, unsentCardHandOff, useUnsentEngineCard, type EngineHandOff, type EngineOpenRequest, type UnsentEngineCard } from './engineHandOff';
+import { lacksPicture, pictureGoesWith, reviewedHandOff, staysOnDevice, unsentCardHandOff, useEngineTaskPicture, useUnsentEngineCard, type EngineHandOff, type EngineOpenRequest, type UnsentEngineCard } from './engineHandOff';
 import { askForReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+import { ASK_REFERENCE_DROP_COPY } from '@/ui/automation/agentRun/creative/partner/askReferenceDropCopy';
 import { requestProjectVersionInspection } from '@/ui/projects/projectVersionInspectionRequest';
 import { requestProjectInstructions, requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
@@ -679,12 +680,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // The request the engine's panel was opened with, and the turn whose Send card then closed unsent. Closing drops the
   // panel with its request, so that turn keeps a visible Ask Again, which opens the card again and never sends.
   const engineCardGoal = useRef<string | null>(null);
-  const [unsentEngineTurn, unsentCard] = useUnsentEngineCard();
+  const [unsentEngineTurn, unsentCard] = useUnsentEngineCard(), taskPicture = useEngineTaskPicture(engineStartShown, currentDocumentId);
   /** Any new turn from the person drops a held hand-off, and an unsent card's: they belong to the request that made them. */
   const dropHeldHandOff = (words?: string) => { heldHandOffRef.current = null; setHeldHandOff(null); unsentCard.leave(words, currentDocumentId); };
   useEffect(() => {
     engineCardGoal.current = null;
-    unsentCard.close(null);
+    unsentCard.close(null); taskPicture.closed();
     heldHandOffRef.current = null;
     setHeldHandOff(null);
     setEngineSetupRequest(0);
@@ -695,7 +696,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setGeneralImageOpen(false);
       onEnginePanelOpenChange(false);
     }
-  }, [currentDocumentId, onEnginePanelOpenChange, unsentCard]);
+  }, [currentDocumentId, onEnginePanelOpenChange, unsentCard, taskPicture]);
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
   // The words Ask's engine reply carries into the engine's ordinary (non-express) panel; a new id opens it again.
   const [engineOpenRequest, setEngineOpenRequest] = useState<EngineOpenRequest | null>(null);
@@ -2345,9 +2346,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     localFrameAttempt.current?.abort();
-    // Words that mean an added image, with none to go, stay in the box; a set's "this image" is the open photo.
-    if ((input.type === 'submit' || input.type === 'steer') && generalImageTasksAvailable && !generalImageOpen && currentDocumentId !== null && !askSet.view.open
-      && setRequestFor(input.text) === null && lacksPicture(input.text, handOffPlace())) { askForReference(currentDocumentId, draftRef.current.text); return; }
+    // Words that mean an added image, with none to go, stay in the box.
+    if ((input.type === 'submit' || input.type === 'steer') && !generalImageOpen
+      && imageIsMissing(input.text, liveEngineKeep && engineSendFor(input.text) === 'usual')) { askForReference(currentDocumentId, draftRef.current.text); return; }
     if (!NOT_A_NEW_TURN.has(input.type)) dropHeldHandOff('text' in input ? input.text : undefined);
     if (input.type === 'submit' || input.type === 'steer') {
       const triage = parsePhotoTriageRequest(input.text);
@@ -2719,7 +2720,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (turn === 'match' && how === 'person' && draftRef.current.text.trim() === words) changeDraft({ text: '', context: null });
     return true;
   };
-  const handOffPlace = () => ({ documentId: currentDocumentId, projectId: consumedProjectId, boxWords: draftRef.current.text, areaMarked: hasAskArea, card: unsentCard.current() });
+  const handOffPlace = () => ({ documentId: currentDocumentId, projectId: consumedProjectId, boxWords: draftRef.current.text, areaMarked: hasAskArea, card: unsentCard.current(),
+    keptHasPicture: liveEngineKeep && connection.needsReconnect !== true && taskPicture.keptHasPicture(consumedProjectId) });
+  /** Whether a send of these words is refused until an image is added. A set's "this image" is the open photo. */
+  const imageIsMissing = (text: string, continues: boolean) => generalImageTasksAvailable && currentDocumentId !== null && !askSet.view.open
+    && setRequestFor(text) === null && lacksPicture(text, handOffPlace(), continues);
   /**
    * The engine's pause applies here and nowhere else: every route decides its hand-off exactly as it does unpaused, and
    * only an automatic one (Ask acting on a send, never the person's click, engine words or Send) is held while the
@@ -2749,6 +2754,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return true;
     }
     dropHeldHandOff();
+    taskPicture.handedOver(handOff, place);
     // The card is still unsent while the engine is being connected; its words then open it again from here.
     unsentCard.close(handOff.sink === 'setup' && handOff.restored ? place.card : null);
     deliverHandOff(handOff, deviceCannot);
@@ -2823,7 +2829,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const changeGeneralImageOpen = (open: boolean, localUpscale = false, unsent?: UnsentEngineCard['held']) => {
     if (!open) {
       const goal = engineCardGoal.current, latest = latestUserMessageRef.current;
-      engineCardGoal.current = null;
+      engineCardGoal.current = null; taskPicture.closed();
       unsentCard.close(goal !== null && engineStartShown && !localUpscaleOpen ? { messageId: latest?.engine?.on === 'engine' ? latest.id : null, goal, held: unsent } : null);
       setConnectionGoal(null);
       setEngineOpenRequest(previous => previous?.localFrameCapture || previous?.restored ? { id: previous.id, goal: previous.goal } : previous);
@@ -2934,6 +2940,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    */
   const discardSendRefusal = (text: string): string | null => {
     if (text.trim().length > CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters) return ASK_REFUSAL_COPY['invalid-input'];
+    // The discarded task ends with its wait, so nothing is left to continue.
+    if (imageIsMissing(text, false)) return ASK_REFERENCE_DROP_COPY.missing;
     if (parsePhotoTriageRequest(text) !== null) return projectForTriage() ? null : PHOTO_TRIAGE_COPY.noProject;
     if (isHoldWhy(text)) return ASK_COPY.discardedWait;
     if (projectWorkspace && askProjectExportRequest(text) !== null) return null;
@@ -3393,6 +3401,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           engineEstimate: routeLine === null ? null : <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span data-ask-route-line="true" className="inline-block pl-[13px] text-muted">{routeLine}</span>{routeLineEngine && engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div>,
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={input => onInput(input)} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <details data-general-image-engine="absent" className="group mb-2 text-[11px] leading-4 text-muted"><summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded [&::-webkit-details-marker]:hidden"><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-transform duration-[var(--mo-exit)] ease-pro group-open:rotate-90 motion-reduce:transition-none"><path d="M6 3.75L10.25 8L6 12.25" /></svg>{ASK_THREAD_COPY.engineAbsentSummary}</summary><p className="mt-1">{COPY.engineAbsent}</p></details> : null}{generalImageTasksAvailable ? <GeneralImageThreadContext.Provider value={engineThreadSeat}><GeneralImageTaskEntry onExportKept={exportEngineKept} exportKeptEnabled={engineExportCommandEnabled && !askOwnKeptRow} onOpenEngineDoor={engineStatusShown ? () => setEngineDoorOpenRequest(value => value + 1) : undefined} onKept={result => {
             const admitted = keptUndo.admit(result.before, result.layerId);
+            if (!result.again) taskPicture.kept(consumedProjectId);
             setEngineKeepState(admitted ? { continuable: !result.upscale } : null);
             setKeptRepeat(admitted && result.request && currentDocumentId ? { documentId: currentDocumentId, request: { ...result.request, madeBy: 'engine' } } : null);
             setUndone(false);

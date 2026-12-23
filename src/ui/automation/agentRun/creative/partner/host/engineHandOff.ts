@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
 import { askWordsNeedPicture } from '@/ui/automation/agentRun/creative/partner/askReferenceWords';
-import { carryAskReference, handBackAskReference, peekAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+import { carryAskReference, handBackAskReference, hasAskReferenceFor, peekAskReference, useStagedAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { hasProjectReferences } from '@/ui/automation/agentRun/creative/partner/askProjectReferenceMemory';
 import type { GeneralImageUnsentRequest } from '@/ui/automation/agentRun/generalImage/generalImageUnsentRequest';
 
@@ -60,14 +60,27 @@ export function unsentCardHandOff<T extends EngineHandOff>(handOff: T, card: Uns
   return { sink: handOff.sink === 'setup' ? 'setup' : 'review', goal: held.goal.trim() ? held.goal : card.goal, restored: held };
 }
 
-/** Where a request is made: its photo and project, the words in the box, whether an area is marked, and the card that closed unsent. */
+/**
+ * Where a request is made: its photo and project, the words in the box, whether an area is marked, the card that closed
+ * unsent, and whether a continuation still has the image its kept task began with (`useEngineTaskPicture`).
+ */
 export interface HandOffPlace {
   readonly documentId: string | null;
   readonly projectId: string | null;
   readonly boxWords: string;
   readonly areaMarked: boolean;
   readonly card: UnsentEngineCard | null;
+  readonly keptHasPicture: boolean;
 }
+
+/** The words whose Send card took the added image and closed before it was read, or undefined: then the card has it. */
+const unreadImageOf = ({ goal, restored }: EngineHandOff, card: UnsentEngineCard | null): string | undefined =>
+  (restored ? restored.askImage === null : card && !card.held && isCardOf(card, goal)) ? card?.goal ?? goal : undefined;
+
+/** Whether a hand-off whose words mean an image has one to go with it. Changes nothing. */
+const hasPicture = (handOff: EngineHandOff, from: HandOffPlace): boolean => handOff.sink === 'continue' && from.keptHasPicture
+  || (handOff.restored ? handOff.restored.references.length > 0 : hasProjectReferences(from.projectId))
+  || hasAskReferenceFor(from.documentId, handOff.goal, unreadImageOf(handOff, from.card));
 
 /**
  * Puts the added image with the words that leave for the engine. False when the words mean an image and there is none:
@@ -75,16 +88,62 @@ export interface HandOffPlace {
  */
 export function pictureGoesWith(handOff: EngineHandOff, from: HandOffPlace): boolean {
   if (staysOnDevice(handOff)) return true;
-  const { goal, restored } = handOff, { card } = from;
+  const { goal, restored } = handOff, unread = unreadImageOf(handOff, from.card);
   const meant = askWordsNeedPicture(goal, from.areaMarked);
-  if (restored ? restored.askImage === null : card && !card.held && isCardOf(card, goal)) handBackAskReference(from.documentId, card?.goal ?? goal, goal);
+  if (meant && !hasPicture(handOff, from)) return false;
+  if (unread !== undefined) handBackAskReference(from.documentId, unread, goal);
   if (!restored?.references.length) carryAskReference(from.documentId, goal, meant || sameWords(goal, from.boxWords));
-  return !meant || peekAskReference(from.documentId, goal) !== null || (restored ? restored.references.length > 0 : hasProjectReferences(from.projectId));
+  return true;
 }
 
-/** The same question before a send leaves the box, asked only of words that mean an image. */
-export const lacksPicture = (words: string, from: HandOffPlace): boolean => askWordsNeedPicture(words, from.areaMarked)
-  && !pictureGoesWith(unsentCardHandOff({ sink: 'review', goal: words }, from.card && isCardOf(from.card, words) ? typedAgain(from.card, words) : null), from);
+/**
+ * The same question of words that have not left the box. It changes nothing, so what only asks (a refusal shown while
+ * the person types) may use it. `continues`: Send would continue the kept task instead of making a new request.
+ */
+export const lacksPicture = (words: string, from: HandOffPlace, continues = false): boolean => askWordsNeedPicture(words, from.areaMarked)
+  && !hasPicture(unsentCardHandOff<EngineHandOff>({ sink: continues ? 'continue' : 'review', goal: words },
+    from.card && isCardOf(from.card, words) ? typedAgain(from.card, words) : null), from);
+
+export interface EngineTaskPicturePort {
+  /** This hand-off starts the engine's next task, or continues the kept one. Told once its image is with it (`pictureGoesWith`). */
+  readonly handedOver: (handOff: EngineHandOff, from: HandOffPlace) => void;
+  /** The task's result was kept in this project, and the task waits behind it. */
+  readonly kept: (projectId: string | null) => void;
+  /** The panel closed. Unless a Keep closed it, its task is gone. */
+  readonly closed: () => void;
+  /** Whether a continuation of the kept result has the image its task began with. */
+  readonly keptHasPicture: (projectId: string | null) => boolean;
+}
+
+/**
+ * Whether the engine's kept task has an image: its follow-ups send again what it began with. The panel does not say, so
+ * this knows only when there is none: the request left the box at once without one, was done on this device, or its task
+ * is gone and a follow-up starts afresh. A Send card or form may have been given an image there (`startShown`), so
+ * such a task counts as having one: a wrong no would refuse a good request.
+ */
+export function useEngineTaskPicture(startShown: boolean, documentId: string | null): EngineTaskPicturePort {
+  // An image added or removed changes what may be sent, so the host that asks `lacksPicture` while it draws, draws again.
+  useStagedAskReference(documentId);
+  const [{ shown, port }] = useState(() => {
+    let onDevice = false, task = true, closesKept = false;
+    let kept = null as Readonly<{ projectId: string | null }> | null;
+    return {
+      shown: () => { task = !onDevice; },
+      port: {
+        handedOver: (handOff, from) => {
+          onDevice = staysOnDevice(handOff);
+          task = !onDevice && (handOff.sink === 'review' || handOff.sink === 'setup' || handOff.sink === 'continue' && from.keptHasPicture
+            || hasProjectReferences(from.projectId) || peekAskReference(from.documentId, handOff.goal) !== null);
+        },
+        kept: projectId => { kept = task ? { projectId } : null; closesKept = true; },
+        closed: () => { if (!closesKept) kept = null; closesKept = false; onDevice = false; task = true; },
+        keptHasPicture: projectId => kept !== null && kept.projectId === projectId,
+      } satisfies EngineTaskPicturePort,
+    };
+  });
+  useEffect(() => { if (startShown) shown(); }, [startShown, shown]);
+  return port;
+}
 
 export interface UnsentEngineCardPort {
   readonly current: () => UnsentEngineCard | null;

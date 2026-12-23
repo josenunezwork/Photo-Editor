@@ -208,6 +208,15 @@ export function handBackAskReference(documentId: string | null, takenFor: string
 }
 
 /**
+ * Whether an added image would go with `words` that mean one: it waits in the box or went with these very words, or it
+ * can be handed back from the Send card `takenFor` was sent with. Changes nothing.
+ */
+export function hasAskReferenceFor(documentId: string | null, words: string, takenFor?: string): boolean {
+  return documentId !== null && (state.staged?.documentId === documentId || peekAskReference(documentId, words) !== null
+    || takenFor !== undefined && lastTaken?.documentId === documentId && sameWords(lastTaken.words, takenFor));
+}
+
+/**
  * Lets the image in the box go to the engine with words that were not sent from the box as they are: a part of the
  * message it was sent with, or words that take it (`takesIt`: they mean an image, or are the box's own). Any other
  * words leave it in the box, so a request never picks up an image added for another one.

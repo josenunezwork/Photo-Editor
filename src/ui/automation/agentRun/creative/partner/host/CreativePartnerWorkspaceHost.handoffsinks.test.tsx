@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useLayoutEffect } from 'react';
+import { useContext, useLayoutEffect } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
@@ -26,6 +26,7 @@ import { clearAskMarkedArea, resetAskAreaState, resolveActiveAskArea, setAskMark
 import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { GeneralImageThreadContext, type GeneralImageThreadSeat } from '@/ui/automation/agentRun/generalImage/generalImageThreadSeat';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import { EditorCommandRegistryProvider, useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -50,6 +51,8 @@ const effects = vi.hoisted(() => ({
   connection: null as null | { phase: 'found' | 'connected'; worker: GeneralImageWorkerStatus | null; needsReconnect: boolean },
   connectionListeners: new Set<() => void>(),
   onKept: null as ((result: never) => void) | null,
+  onOpenChange: undefined as ((open: boolean) => void) | undefined,
+  seat: null as unknown,
   keptBefore: null as (() => unknown) | null,
   /** The panel's read of an added picture waits for this. */
   pictureRead: Promise.resolve() as Promise<void>,
@@ -116,6 +119,8 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', async imp
     // The host's own Keep hand-back and the editor History mark a Keep starts from, for a kept engine result.
     const keptUndo = useGeneralImageKeptUndo();
     effects.onKept = props.onKept as never;
+    effects.onOpenChange = props.onOpenChange;
+    effects.seat = useContext(GeneralImageThreadContext);
     effects.keptBefore = keptUndo.before;
     record('open', props.openRequest);
     record('express', props.expressRequest);
@@ -277,6 +282,8 @@ afterEach(() => {
   effects.inputs.length = 0;
   effects.connection = null;
   effects.pictureRead = Promise.resolve();
+  effects.onOpenChange = undefined;
+  effects.seat = null;
   effects.seen.clear();
 });
 
@@ -995,6 +1002,74 @@ describe('an added picture stays with its request', { timeout: 60_000 }, () => {
     await cardShown();
     expect(pictures()).toHaveLength(1);
     expect(document.body.textContent).not.toContain(ASK_REFERENCE_DROP_COPY.missing);
+    expect(started()).toBe(false);
+  });
+
+  describe('a follow-up on a kept result', () => {
+    const MORE_LIKE_IT = 'Make it look more like this image';
+    /** The engine's task ends in a Keep, as the panel reports one: the result first, then that the panel closed. */
+    const keepResult = async () => {
+      const before = effects.keptBefore!();
+      act(() => { useEditorStore.getState().addLayer({ name: 'Kept result' }); });
+      act(() => { effects.onKept!({ outcome: 'kept', before, layerId: useEditorStore.getState().activeLayerId! } as never); effects.onOpenChange!(false); });
+      await settle();
+      effects.log.length = 0;
+    };
+
+    it('goes on with the picture its task began with, until that task is gone', async () => {
+      await start('offered');
+      addPicture();
+      await sendWords('Place our logo on the mug');
+      await cardShown();
+      await keepResult();
+      await sendWords(MORE_LIKE_IT);
+      expect(handOffs()).toEqual([`continue:${MORE_LIKE_IT}`]);
+      expect(document.body.textContent).not.toContain(ASK_REFERENCE_DROP_COPY.missing);
+      // Closed without a Keep, the follow-up took the task with it: the next one would start afresh, without the picture.
+      act(() => { effects.onOpenChange!(false); });
+      await settle();
+      await sendWords(MORE_LIKE_IT);
+      expect(handOffs()).toEqual([`continue:${MORE_LIKE_IT}`]);
+      expect(box().value).toBe(MORE_LIKE_IT);
+      expect(document.body.textContent).toContain(ASK_REFERENCE_DROP_COPY.missing);
+    });
+
+    it('is not sent when its task left the box at once without one', async () => {
+      // The photo is never read, so the task stays as it was sent and no card asks again.
+      effects.capture.mockReturnValue(new Promise(() => {}));
+      await start('remembered');
+      await sendWords('Put it on a beach');
+      expect(handOffs()).toEqual(['express:Put it on a beach']);
+      await keepResult();
+      await sendWords(MORE_LIKE_IT);
+      expect(handOffs()).toEqual([]);
+      expect(box().value).toBe(MORE_LIKE_IT);
+      expect(document.body.textContent).toContain(ASK_REFERENCE_DROP_COPY.missing);
+      // Any other follow-up goes on as it did.
+      await sendWords('Make the sand whiter');
+      expect(handOffs()).toEqual(['continue:Make the sand whiter']);
+    });
+  });
+
+  it('words refused for want of a picture leave a discarded result its Undo, until the picture is added', async () => {
+    effects.connection = { phase: 'connected', worker: status, needsReconnect: false };
+    await start('remembered');
+    const seat = () => effects.seat as GeneralImageThreadSeat;
+    const undo = vi.fn(), finish = vi.fn(() => { seat().onDiscardWaiting!(null); effects.onOpenChange!(false); });
+    act(() => { effects.onOpenChange!(true); seat().onDiscardWaiting!({ finish, undo }); });
+    await settle();
+    await sendWords(LOOK);
+    expect(finish).not.toHaveBeenCalled();
+    expect(undo).not.toHaveBeenCalled();
+    expect(box().value).toBe(LOOK);
+    expect(document.body.textContent).toContain(ASK_REFERENCE_DROP_COPY.missing);
+    expect(handOffs()).toEqual([]);
+    // Asking whether the words may go hands nothing over: the picture is still in the box when they do.
+    addPicture();
+    fireEvent.click(box().closest('form')!.querySelector('button[type="submit"]')!);
+    await cardShown();
+    expect(finish).toHaveBeenCalledTimes(1);
+    expect(pictures()).toHaveLength(1);
     expect(started()).toBe(false);
   });
 
