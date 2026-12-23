@@ -20,7 +20,7 @@ import {
   subjectProductsV1,
   type RoleProgramCompileContext,
 } from '@/lib/automation/generalImage/roleProgram';
-import { isCpuAdjustmentOp } from '@/lib/automation/generalImage/cpuAdjustmentOps';
+import { cpuDrawsAdjustment } from '@/lib/automation/generalImage/cpuAdjustmentOps';
 import {
   ROLE_PROGRAM_LIMITS,
   ROLE_PROGRAM_SCHEMA,
@@ -171,7 +171,7 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
     switch (step.kind) {
       case 'role-layer': {
         // Replays and runs draw on the CPU. Held here, so automations saved before this are refused too, unrewritten.
-        if (step.literal.kind === 'adjust' && !isCpuAdjustmentOp(step.literal.node.type)) {
+        if (step.literal.kind === 'adjust' && !cpuDrawsAdjustment(step.literal.node)) {
           hold(step.id, 'editor-only');
           continue;
         }

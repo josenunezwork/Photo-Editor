@@ -1,4 +1,5 @@
-import type { AdjustmentOpType } from '@/model/AdjustmentNode';
+import type { AdjustmentOpType, CurveMap, LevelsMap } from '@/model/AdjustmentNode';
+import type { AdjustmentNodeValue } from './layerProgramTypes';
 
 /**
  * Which editor operations `applyAdjustmentNodeToRaster` draws. The editor draws all of them on the GPU; Ask drafts,
@@ -77,6 +78,25 @@ export type CpuAdjustmentOpType = { [K in keyof CpuOps]: CpuOps[K] extends true 
 /** False also for a type name this version does not know: a stored program may carry any well-formed name. */
 export function isCpuAdjustmentOp(type: string): type is CpuAdjustmentOpType {
   return Object.hasOwn(CPU_ADJUSTMENT_OPS, type) && CPU_ADJUSTMENT_OPS[type as AdjustmentOpType];
+}
+
+/** Curves and Levels can edit transparency in the editor; the CPU kernels write colour only. */
+function editsAlpha({ type, params }: Pick<AdjustmentNodeValue, 'type' | 'params'>): boolean {
+  if (type === 'curves') {
+    return ((params.curves as Partial<CurveMap> | undefined)?.alpha ?? []).some(point => Math.abs(point.x - point.y) > 1e-6);
+  }
+  if (type !== 'levels') return false;
+  const alpha = (params.levels as Partial<LevelsMap> | undefined)?.alpha;
+  return alpha !== undefined
+    && (alpha.lowInput !== 0 || alpha.highInput !== 1 || alpha.gamma !== 1 || alpha.lowOutput !== 0 || alpha.highOutput !== 1);
+}
+
+/**
+ * Whether the CPU path draws this node. `isCpuAdjustmentOp` alone is not enough: an alpha curve on an opaque photo would
+ * come back unchanged. Settings it reads differently from the editor are listed in the ADR, not refused.
+ */
+export function cpuDrawsAdjustment<T extends Pick<AdjustmentNodeValue, 'type' | 'params'>>(node: T): node is T & { type: CpuAdjustmentOpType } {
+  return isCpuAdjustmentOp(node.type) && !editsAlpha(node);
 }
 
 /** The CPU path has no kernel for this operation. Callers hold the photo; they never carry on without the step. */

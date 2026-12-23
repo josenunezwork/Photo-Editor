@@ -5,9 +5,8 @@ import { readStudioLightField, studioLightFieldBounds } from '@/engine/ops/studi
 import { hexToRgba } from '@/lib/color/color';
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import type { CurveControlPoint, CurveMap, LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
-import { AdjustmentUnavailableOnDeviceError, isCpuAdjustmentOp, type CpuAdjustmentOpType } from './cpuAdjustmentOps';
+import { AdjustmentUnavailableOnDeviceError, cpuDrawsAdjustment, type CpuAdjustmentOpType } from './cpuAdjustmentOps';
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
-import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import { padPixelRect } from './nativeRoiExecution';
 
 const LINEAR_BUCKETS = 4096;
@@ -739,7 +738,6 @@ function buildPixelKernel(
   node: AdjustmentNodeValue,
   source: Raster,
   roi: PixelRect,
-  catalogueRevision: typeof ROLE_PROGRAM_SCHEMA | undefined,
 ): PixelKernel {
   const RT = SRGB8_ROUNDTRIP;
   const LIN = SRGB8_TO_LINEAR;
@@ -912,18 +910,6 @@ function buildPixelKernel(
       };
     }
     case 'black-white': {
-      if (catalogueRevision === ROLE_PROGRAM_SCHEMA) {
-        // The role-program catalogue leaves the tone alone; the pixel still takes the linear round trip.
-        return {
-          srgb: false,
-          run: (r, g, b, _rx, t) => {
-            t[0] = LIN[r]!;
-            t[1] = LIN[g]!;
-            t[2] = LIN[b]!;
-            return true;
-          },
-        };
-      }
       const weights = [
         numParam(node, 'red', 0.4), numParam(node, 'yellow', 0.6), numParam(node, 'green', 0.4),
         numParam(node, 'cyan', 0.6), numParam(node, 'blue', 0.2), numParam(node, 'magenta', 0.8),
@@ -1202,12 +1188,10 @@ export function applyAdjustmentNodeToRaster(
   roi: PixelRect,
   alpha: Uint8Array | null,
   node: AdjustmentNodeValue,
-  catalogueRevision?: typeof ROLE_PROGRAM_SCHEMA,
   curveSampling?: 'editor',
   spatialScale = 1,
 ): Raster {
-  const { type } = node;
-  if (!isCpuAdjustmentOp(type)) throw new AdjustmentUnavailableOnDeviceError(String(type));
+  if (!cpuDrawsAdjustment(node)) throw new AdjustmentUnavailableOnDeviceError(String(node.type));
   const opacity = clamp01(node.opacity ?? 1);
   if (opacity <= 0) {
     return { width: source.width, height: source.height, data: source.data.slice() };
@@ -1306,5 +1290,5 @@ export function applyAdjustmentNodeToRaster(
     return applyChannelLuts(source, out, roi, alpha, opacity, channelLuts);
   }
 
-  return applyPixelKernel(source, out, roi, alpha, opacity, buildPixelKernel(type, node, source, roi, catalogueRevision));
+  return applyPixelKernel(source, out, roi, alpha, opacity, buildPixelKernel(node.type, node, source, roi));
 }

@@ -3,7 +3,6 @@ import type { CurveMap, LevelsMap } from '@/model/AdjustmentNode';
 import { AdjustmentUnavailableOnDeviceError, isCpuAdjustmentOp } from './cpuAdjustmentOps';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
-import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import { createAdjustmentNode, defaultLevelsMap, OP_DEFINITIONS } from '@/engine/ops/registry';
 
 function makeGradientRaster(width: number, height: number): Raster {
@@ -121,9 +120,6 @@ describe('applyAdjustmentNodeToRaster', () => {
       96, 96, 96, 255,
       255, 0, 0, 255,
     ));
-    const legacy = applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: 5, height: 1 }, null,
-      { type: 'black-white', params: {} }, ROLE_PROGRAM_SCHEMA);
-    expect(legacy.data).toEqual(source.data);
   });
 
   it('preserves pixels outside ROI, where alpha is zero, and where source alpha is zero', () => {
@@ -394,7 +390,6 @@ describe('layerProgramAdjustments.toneParity', () => {
         { x: 0, y: 0, width: 1, height: 1 },
         null,
         { type: 'levels', params: { levels, space: 'perceptual' } },
-        undefined,
         'editor',
       );
 

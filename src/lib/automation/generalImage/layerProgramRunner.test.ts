@@ -1538,7 +1538,7 @@ it('samples outside a spatial adjustment ROI in preview and native Keep without 
   const fullFrameDeltas: number[] = [];
   for (const { source, result, matte, neighbour, scale } of matrices) {
     const fullFrame = { x: 0, y: 0, width: source.width, height: source.height };
-    const reference = applyAdjustmentNodeToRaster(source, fullFrame, matte, node, undefined, undefined, scale);
+    const reference = applyAdjustmentNodeToRaster(source, fullFrame, matte, node, undefined, scale);
     expect(result.data).not.toEqual(source.data);
     expect(matte[10 * source.width + neighbour]).toBe(0);
     expect(matte[10 * source.width + neighbour + 1]).toBeGreaterThan(0);

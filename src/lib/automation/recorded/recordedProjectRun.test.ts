@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { defaultLevelsMap } from '@/engine/ops/registry';
+
 import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
@@ -82,6 +84,7 @@ describe('runRecordedProjectBatchV1 (rec-batchrun2)', () => {
   it.each([
     ['tritone', { shadowColor: '#102040', midtoneColor: '#a06030', highlightColor: '#fff0d0' }],
     ['glow', { amount: 0.8, radius: 6, threshold: 0.2 }],
+    ['levels', { levels: { ...defaultLevelsMap(), alpha: { ...defaultLevelsMap().alpha, highOutput: 0.5 } } }],
   ] as const)('holds the photo for a recorded %s, which the batch path cannot draw, instead of reporting it done without it', async (type, params) => {
     const effect: RecordedStepV1 = {
       id: 'fx', say: 'Effect on the whole photo', from: { historyIndex: 2, producer: 'operator-add-effect' }, kind: 'role-layer',
