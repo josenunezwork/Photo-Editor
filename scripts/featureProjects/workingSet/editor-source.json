@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0051d82ff1b09c6430cb50b789fda4e1748fbd03",
-  "editorRevision": "0051d82ff1b09c6430cb50b789fda4e1748fbd03",
+  "qualifiedBase": "aeaab26738f0e77298cbdcf817327680bbe2be26",
+  "editorRevision": "aeaab26738f0e77298cbdcf817327680bbe2be26",
   "files": [
     {
       "path": "index.html",
@@ -7536,8 +7536,8 @@
     },
     {
       "path": "src/lib/automation/project/schedule/runSchedule.ts",
-      "sha256": "4f3b48ebcb10c0ce4d5ac51555fbe696718a2e9b7dd11313a0988ab0c13f59d3",
-      "bytes": 15138
+      "sha256": "a55e4651ee02f3c527969d5b6235c3a994b8478b97703f9daa5c1537b79bbbd1",
+      "bytes": 16471
     },
     {
       "path": "src/lib/automation/provider/agentBrowserProviderTurn.ts",
@@ -18636,8 +18636,8 @@
     },
     {
       "path": "src/ui/layout/AppShell.tsx",
-      "sha256": "98f644a990f6c3a9f232f167b8d34cdbceaf9e5e9d0db6fbce4010b3698732af",
-      "bytes": 117335
+      "sha256": "9cc71696bbca46fc57b75778500cea01208d4aba12ba078e737e76b968fe0377",
+      "bytes": 117424
     },
     {
       "path": "src/ui/layout/AskPanelRail.tsx",
@@ -18778,6 +18778,11 @@
       "path": "src/ui/layout/PanelDock.tsx",
       "sha256": "d7780100965dbf3388776e2c60bf4d953583a6c286a289392cb6207e1ac1d599",
       "bytes": 63551
+    },
+    {
+      "path": "src/ui/layout/ScheduledRunsSeat.tsx",
+      "sha256": "067d7a6d782b54de658db024ab2e3412714a0cdef172bc33fd4d025b69887763",
+      "bytes": 1888
     },
     {
       "path": "src/ui/layout/ShapeSelectionHost.tsx",
@@ -21046,8 +21051,8 @@
     },
     {
       "path": "src/ui/projects/ScheduleRunDialog.tsx",
-      "sha256": "d68ebe8a05c7c576e4c4158cefbe6318218dee39ceebfdbf20c48d41bd4f2fcd",
-      "bytes": 36200
+      "sha256": "8945b50c4e919875243df5c94a8969aa5b443948c85232b3da5d46c6161e6b3b",
+      "bytes": 36761
     },
     {
       "path": "src/ui/projects/SettleIn.tsx",
