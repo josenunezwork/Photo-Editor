@@ -62,7 +62,7 @@ import { DEFAULT_IMAGE_FAILURE_MESSAGE, ImageServiceFailure } from './imageServi
 import { UnsentModelTurnError } from './unsentModelTurnError';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
-  parseGeneralImageWorkerSpendCaps,
+  parseGeneralImageWorkerSpendCapsRequest,
   serializeGeneralImageClearUnconfirmedHoldResponse,
   serializeGeneralImageResetUnreadableLedgerResponse,
   serializeGeneralImageSetAllowanceResponse,
@@ -1766,11 +1766,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       }
       if (spendCapsRoute) {
         if (request.method === 'POST') {
-          const caps = parseGeneralImageWorkerSpendCaps(await readBody(request, 512, controller.signal, imageCache));
-          if (!caps) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+          const sent = parseGeneralImageWorkerSpendCapsRequest(await readBody(request, 512, controller.signal, imageCache));
+          if (!sent) { send(response, 400, { code: 'invalid-request' }, origin); return; }
           if (!beforeDeadline() || controller.signal.aborted) return;
-          if (!await reservationLedger.setSpendCaps(caps)) { send(response, 409, { code: 'spend-caps-unavailable' }, origin); return; }
-          send(response, 200, caps, origin);
+          const refusal = await reservationLedger.setSpendCaps(sent.caps, sent.confirmation);
+          if (refusal) { send(response, 409, refusal, origin); return; }
+          send(response, 200, sent.caps, origin);
         } else {
           if (reservationLedger.health() !== 'ready') { send(response, 409, { code: 'spend-caps-unavailable' }, origin); return; }
           send(response, 200, reservationLedger.spendCaps(), origin);
