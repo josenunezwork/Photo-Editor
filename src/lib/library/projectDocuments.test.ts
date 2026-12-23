@@ -294,7 +294,7 @@ describe('project document snapshots', () => {
     expect(loaded?.document.height).toBe(4);
     expect(loaded?.document.layers.map((layer) => layer.id)).toEqual([background.id, overlay.id]);
 
-    expect(loaded?.composite!.data).toEqual(composite.data);
+    expect(loaded?.composite.data).toEqual(composite.data);
     expect(loaded?.layerPixels.get(background.id)?.data).toEqual(sources.get(background.id)?.data);
     expect(loaded?.layerPixels.get(overlay.id)?.data).toEqual(sources.get(overlay.id)?.data);
     expect(loaded?.maskPixels.get(overlay.id)?.data).toEqual(masks.get(overlay.id)?.data);
@@ -1092,8 +1092,8 @@ describe('project document snapshots', () => {
     expect(idA).not.toBe(idB);
     const loadedA = await loadProjectDocumentSnapshot(idA);
     const loadedB = await loadProjectDocumentSnapshot(idB);
-    expect(loadedA?.composite!.data).toEqual(first.composite.data);
-    expect(loadedB?.composite!.data).toEqual(second.composite.data);
+    expect(loadedA?.composite.data).toEqual(first.composite.data);
+    expect(loadedB?.composite.data).toEqual(second.composite.data);
   });
 
   it('recovers a snapshot-write crash window through provisioning and fenced drain', async () => {
@@ -1159,8 +1159,8 @@ describe('project document snapshots', () => {
     }
 
     const after = await loadProjectDocumentSnapshot(originalId);
-    expect(after?.composite!.data).toEqual(before?.composite!.data);
-    expect(after?.composite!.data).not.toEqual(second.composite.data);
+    expect(after?.composite.data).toEqual(before?.composite.data);
+    expect(after?.composite.data).not.toEqual(second.composite.data);
     expect(await loadTileMaintenanceRecords()).toEqual([]);
   });
 
@@ -1425,7 +1425,7 @@ describe('preallocated fresh project snapshots', () => {
     const saved = await saveProjectDocumentSnapshotAtIdV1(source, 'journal-output');
     expect(saved).toMatchObject({ tileDocumentId: 'journal-output', fidelity: 'editable' });
     const loaded = await loadProjectDocumentSnapshot(saved.tileDocumentId);
-    expect(loaded?.composite!.data).toEqual(source.composite.data);
+    expect(loaded?.composite.data).toEqual(source.composite.data);
     expect(loaded?.layerPixels.size).toBe(2);
     expect(loaded?.maskPixels.size).toBe(1);
     expect((await loadTileMaintenanceRecords())[0]).toMatchObject({ tileDocumentId: 'journal-output', phase: 'provisioning' });
@@ -1449,14 +1449,14 @@ describe('preallocated fresh project snapshots', () => {
     const results = await Promise.allSettled([saveProjectDocumentSnapshotAtIdV1(source, 'journal-output'), saveProjectDocumentSnapshotAtIdV1(source, 'journal-output')]);
     expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
     expect(results.filter(result => result.status === 'rejected')).toHaveLength(1);
-    expect((await loadProjectDocumentSnapshot('journal-output'))?.composite!.data).toEqual(source.composite.data);
+    expect((await loadProjectDocumentSnapshot('journal-output'))?.composite.data).toEqual(source.composite.data);
   });
 
   it('preserves existing orphan snapshot bytes and cancels only the failed new reservation', async () => {
     const original = twoLayerDocument();
     await storeRawSnapshot('journal-output', original.document, new Map([[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, original.composite]]), 'flattened');
     await expect(saveProjectDocumentSnapshotAtIdV1(input(), 'journal-output')).rejects.toThrow('already exists');
-    expect((await loadProjectDocumentSnapshot('journal-output'))?.composite!.data).toEqual(original.composite.data);
+    expect((await loadProjectDocumentSnapshot('journal-output'))?.composite.data).toEqual(original.composite.data);
     expect(await loadTileMaintenanceRecords()).toEqual([]);
   });
 
@@ -1482,7 +1482,7 @@ describe('preallocated fresh project snapshots', () => {
       .toEqual({ status: 'refused', reason: 'head-moved' });
     expect(await discardFreshProjectDocumentSnapshotV1(output)).toEqual({ status: 'deleted' });
     expect(await loadProjectDocumentSnapshot(output.tileDocumentId)).toBeNull();
-    expect((await loadProjectDocumentSnapshot(old.tileDocumentId))?.composite!.data).toEqual(source.composite.data);
+    expect((await loadProjectDocumentSnapshot(old.tileDocumentId))?.composite.data).toEqual(source.composite.data);
     expect((await loadProject('project'))?.documents[0].versions).toBeUndefined();
   });
 
@@ -1681,7 +1681,7 @@ describe('preallocated fresh project snapshots', () => {
     const loadedEdited = await loadProjectDocumentSnapshot(editedSaved.tileDocumentId);
     expect(loadedEdited?.fidelity).toBe('editable');
     expect(loadedEdited?.layerPixels.get(baseLayer.id)?.data).toEqual(sourceData);
-    expect(loadedEdited?.composite!.data).toEqual(adjustedData);
+    expect(loadedEdited?.composite.data).toEqual(adjustedData);
     expect((loadedEdited?.document.layers[0] as unknown as { adjustments?: unknown[] })?.adjustments).toEqual([
       { id: 'adj-1', type: 'brightness-contrast', enabled: true, params: { brightness: 18, contrast: 12 } },
     ]);
@@ -1820,7 +1820,7 @@ describe('snapshot format compatibility (legacy tiles beside shared resources)',
     const after = await loadProjectDocumentSnapshot('legacy-head');
     expect(after?.fidelity).toBe('editable');
     expect(after?.document).toEqual(before?.document);
-    expect(after?.composite!.data).toEqual(composite.data);
+    expect(after?.composite.data).toEqual(composite.data);
     expect(after?.layerPixels.get(background.id)?.data).toEqual(sources.get(background.id)?.data);
     expect(after?.layerPixels.get(overlay.id)?.data).toEqual(sources.get(overlay.id)?.data);
     expect(after?.maskPixels.get(overlay.id)?.data).toEqual(masks.get(overlay.id)?.data);
@@ -1832,7 +1832,7 @@ describe('snapshot format compatibility (legacy tiles beside shared resources)',
     const newer = await loadProjectDocumentSnapshot(saved.tileDocumentId);
     expect(newer?.layerPixels.get(overlay.id)?.data).toEqual(sources.get(overlay.id)?.data);
     expect(newer?.maskPixels.get(overlay.id)?.data).toEqual(masks.get(overlay.id)?.data);
-    expect(newer?.composite!.data).toEqual(solidBuffer(6, 4, 7).data);
+    expect(newer?.composite.data).toEqual(solidBuffer(6, 4, 7).data);
 
     await storeRawSnapshot('legacy-second', document, new Map([[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, composite]]), 'flattened');
     await deleteProjectDocumentSnapshot(saved.tileDocumentId);
@@ -2150,7 +2150,7 @@ describe('projectDocuments.codecCompat', () => {
       const loaded = await loadProjectDocumentSnapshot('old-codec-full-load');
       expect(loaded).not.toBeNull();
       expect(counts.decode).toBe(3);
-      expect(loaded!.composite!.data).toEqual(compositePixels().data);
+      expect(loaded!.composite.data).toEqual(compositePixels().data);
       const layerId = loaded!.document.layers[0]!.id;
       expect(loaded!.layerPixels.get(layerId)?.data).toEqual(sourcePixels().data);
       expect(loaded!.maskPixels.get(layerId)?.data).toEqual(maskPixels().data);
@@ -2297,7 +2297,7 @@ describe('projectDocuments.codecCompat', () => {
       expect(loadDocSpy).toHaveBeenCalledTimes(1);
       expect(maxActiveDecode).toBeGreaterThan(1);
       expect(maxActiveDecode).toBeLessThanOrEqual(4);
-      expect(loaded!.composite!.data).toEqual(composite.data);
+      expect(loaded!.composite.data).toEqual(composite.data);
       layers.forEach((layer, idx) => {
         expect(loaded!.layerPixels.get(layer.id)?.data).toEqual(layerBuffers[idx]!.data);
       });

@@ -90,8 +90,8 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
     if (!current()) throw new Error(COPY.firstSaveChanged);
     const request = { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
     const thumbnail = await captureFittingLibraryThumbnail(async () => (await actions.snapshotComposite({ maxEdge: 192, ...request }))?.dataUrl ?? null);
-    if (!current()) throw new Error(COPY.firstSaveChanged);
-    const saved = await actions.captureLibrarySnapshot('editable', { ...request, ownedFresh: true, pictureOptional: true });
+    if (!thumbnail || !current()) throw new Error(COPY.firstSaveChanged);
+    const saved = await actions.captureLibrarySnapshot('editable', { ...request, ownedFresh: true });
     let committed = false;
     let quota: StorageFullError | null = null;
     try {
@@ -207,7 +207,7 @@ export async function saveLinkedProjectDocument(
       refreshProjectPhotoCache(project);
       return fail(projectPhotoConflictMessage(projectPhotoConflictOrigin(project, ref, document)));
     }
-    if (projectDocumentMatchesOpenHead(document, project, ref) || (saved?.refId === ref.id && !saved.leftPictureOut)) {
+    if (projectDocumentMatchesOpenHead(document, project, ref) || saved?.refId === ref.id) {
       recordLinkedProjectSaveAttempt(document, null);
       actions.showToast(COPY.alreadySavedIn(project.name), 'info');
       return true;

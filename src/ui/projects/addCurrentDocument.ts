@@ -19,7 +19,6 @@ import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, SnapshotFidelity } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { saveProjectEdit } from './saveProjectEdit';
-import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { getProjectDocumentLink, projectDocumentLink, recordProjectDocumentCommit, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
@@ -59,10 +58,10 @@ export async function addCurrentDocument({
     const thumb = await actions.snapshotComposite({ maxEdge: 192, ...captureRequest });
     return thumb?.dataUrl ?? null;
   });
-  if (!thumbnail && useEditorStore.getState().document !== document) {
+  if (!thumbnail) {
     throw new Error('The photo changed before it could be added. Review it and try again.');
   }
-  const saved = await actions.captureLibrarySnapshot(fidelity, { ...captureRequest, pictureOptional: true });
+  const saved = await actions.captureLibrarySnapshot(fidelity, captureRequest);
 
   const title = document.name.trim().length > 0 ? document.name.trim() : 'Untitled';
   const ref: LibraryDocumentRef = {

@@ -96,8 +96,8 @@ async function expectUpright(file: File): Promise<void> {
   const tile = (doc.source as { tileDocumentId: string }).tileDocumentId;
   expect(tile).not.toBe('old-tile');
   const loaded = await loadProjectDocumentSnapshot(tile);
-  expect({ w: loaded?.composite!.width, h: loaded?.composite!.height }).toEqual({ w: 4, h: 6 });
-  expect(Array.from(loaded!.composite!.data)).toEqual(Array.from(UPRIGHT.data));
+  expect({ w: loaded?.composite.width, h: loaded?.composite.height }).toEqual({ w: 4, h: 6 });
+  expect(Array.from(loaded!.composite.data)).toEqual(Array.from(UPRIGHT.data));
   expect(doc.importedSnapshot).toEqual({
     tileDocumentId: tile, revision: doc.revisionAtAdd, sourceByteHash: await sha256Blob(file), byteLength: file.size,
     compositeHash: await sha256Bytes(UPRIGHT.data), sourceFilename: 'big.jpg',

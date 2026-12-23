@@ -197,7 +197,7 @@ describe('save a project photo edit', () => {
     const capture = vi.fn<CanvasActions['captureLibrarySnapshot']>(async (fidelity, request) => {
       const source = useEditorStore.getState().document!;
       expect(fidelity).toBe('editable');
-      expect(request).toEqual({ documentId: source.id, expectedDocument: source, expectedRevision: source.revision, ownedFresh: true, pictureOptional: true });
+      expect(request).toEqual({ documentId: source.id, expectedDocument: source, expectedRevision: source.revision, ownedFresh: true });
       return saveProjectDocumentSnapshotAtIdV1({ document: source, fidelity, composite: pixels(60),
         readLayerPixels: layer => layer.id === base.id ? basePixels : overlayPixels,
         readMaskPixels: () => mask }, `standalone-${source.revision.toString()}`);

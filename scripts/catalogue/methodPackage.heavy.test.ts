@@ -109,7 +109,7 @@ describe('methodReviewProject', () => {
       const addDocumentToProject = vi.fn<ImportProjectArchiveDeps['addDocumentToProject']>(async () => {});
       const expectedPng = await decodeRgba8Png(await readFile(join(out, run.rows[2]!.outputs.find(item => item.path.endsWith('.png'))!.path)));
       const saveSnapshot = vi.fn<ImportProjectArchiveDeps['saveSnapshot']>(async snapshot => {
-        expect(snapshot.composite!.data).toEqual(expectedPng.data);
+        expect(snapshot.composite.data).toEqual(expectedPng.data);
         expect(snapshot.document.layers.map(layer => [layer.id, layer.visible])).toEqual([['result', true], ['source', false]]);
         expect(snapshot.readLayerPixels(snapshot.document.layers[1]!)?.data).toEqual(pixels.rgba);
         expect(snapshot.readMaskPixels?.(snapshot.document.layers[1]!)).toBeDefined();

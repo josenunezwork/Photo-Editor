@@ -33,9 +33,6 @@ exported file, with nothing in History to show why.
   beside its photos, an adjustment layer keeps each area on the photo it lies on.
 - When the graphics card refuses an area's texture, the screen may show that frame without the adjustment. Everything that
   reads or bakes pixels goes through `Compositor.composite` or the layer samples, which draw once more and then fail.
-- A person's save to Projects does not fail over its picture. The version is stored with every layer and marked
-  `withoutComposite`; exports and previews of it have no picture until the photo is saved again. Older builds cannot open
-  such a version.
 - An adjustment whose record is missing or damaged stays, switched off, and every way of opening the file says so. It is never widened.
 
 ## Files

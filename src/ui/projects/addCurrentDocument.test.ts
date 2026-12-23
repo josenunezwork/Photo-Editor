@@ -35,7 +35,6 @@ describe('addCurrentDocument', () => {
       documentId: 'document-a',
       expectedDocument: document,
       expectedRevision: document.revision,
-      pictureOptional: true,
     });
     expect(addDocumentToProject).toHaveBeenCalledWith('project-a', ref);
     expect(ref.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-a', fidelity: 'editable' });

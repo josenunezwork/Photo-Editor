@@ -165,7 +165,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
         })
       : null;
     if (!attempt.current()) return;
-    const saved = await captureSnapshot(fidelity, { ...captureRequest, ownedFresh: true, pictureOptional: true });
+    const saved = await captureSnapshot(fidelity, { ...captureRequest, ownedFresh: true });
     let committed = false;
     try {
       if (!attempt.current()) return;

@@ -86,7 +86,6 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
-import { readLibraryLayer, readLibraryPicture } from './librarySnapshotReads';
 import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
 import { DOCUMENT_DEPTH_COPY, PROJECT_SAVE_CLOSE_REASON, PROJECT_SAVE_WAITING_COPY, SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import { canAddDocumentTab as hasDocumentTabCapacity, createEmptyDocumentTab, documentTabLimitMessage, documentTabSessionCapacityError, documentTabTitle, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TABS_SESSION_BYTES, nextDocumentTabIdAfterClose, type DocumentTabSession, type SmartObjectContentsEdit } from '@/lib/document/documentTabs';
@@ -117,7 +116,7 @@ import {
   retireRecentCapture,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, noteSaveLeftPictureOut, readProjectCollectionSave, recordLinkedProjectSaveAttempt, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, recordLinkedProjectSaveAttempt, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -4648,7 +4647,6 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       expectedDocument: suppliedRequest.expectedDocument,
       expectedRevision: suppliedRequest.expectedRevision,
       ownedFresh: suppliedRequest.ownedFresh === true,
-      pictureOptional: suppliedRequest.pictureOptional === true,
     };
     const capturedDocument = request.expectedDocument ?? currentDocument;
 
@@ -4706,11 +4704,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     };
 
     assertCaptureStillMatches();
-    const composite = readLibraryPicture(fidelity, request, () => readPixelOnlyDocumentOutput(
+    const composite = readPixelOnlyDocumentOutput(
       'library-flattened-snapshot',
       capturedDocument,
       (target) => compositor.readCompositePixelsSrgb(target),
-    ));
+    );
     assertCaptureStillMatches();
     const saveSnapshot = request.ownedFresh
       ? (input: Parameters<typeof saveProjectDocumentSnapshotDetailed>[0]) => saveProjectDocumentSnapshotAtIdV1(input, createId('library-doc'))
@@ -4721,11 +4719,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       composite,
       readLayerPixels: (layer) => {
         assertCaptureStillMatches();
-        return readLibraryLayer(fidelity, PROJECT_LINKED_COPY.layersUnreadable, () => compositor.readLayerPixelsSrgb(layer));
+        return compositor.readLayerPixelsSrgb(layer);
       },
       readMaskPixels: (layer) => {
         assertCaptureStillMatches();
-        return readLibraryLayer(fidelity, PROJECT_LINKED_COPY.layersUnreadable, () => compositor.readMaskPixelsSrgb(layer));
+        return compositor.readMaskPixelsSrgb(layer);
       },
     });
 
@@ -4743,8 +4741,6 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
 
     noteSaveLeftMaskOut(capturedDocument, stored.unreadable.length > 0);
-    noteSaveLeftPictureOut(capturedDocument, composite === null);
-    if (composite === null) showToast(PROJECT_LINKED_COPY.savedWithoutPicture, 'info');
     reportLostMasks(stored, 'saved', showToast);
 
     return saved as AuthoritativeSavedProjectDocumentSnapshot;

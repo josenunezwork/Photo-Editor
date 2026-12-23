@@ -6,7 +6,7 @@ import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import type { PixelBuffer } from '@/lib/export/encode';
-import { parseGimpshopProject } from '@/lib/project/gimpshop';
+import { createGimpshopArchive, parseGimpshopProject } from '@/lib/project/gimpshop';
 
 import type { LoadedProjectDocumentSnapshot } from './projectDocuments';
 import {
@@ -186,15 +186,23 @@ describe('snapshot ⇄ sync archive round-trip', () => {
     expect((failure as SyncArchiveTooLargeError).actualBytes).toBeGreaterThan(MAX_SYNC_OBJECT_BYTES);
   });
 
-  it('restores a photo and its selection from an archive that has no composite entry', async () => {
-    const snapshot = { ...twoLayerSnapshot(), composite: null };
-    const archive = await snapshotToSyncArchive(snapshot);
-    expect(unzipSync(archive)).not.toHaveProperty(['composite.png']);
-    const restored = await syncArchiveToSnapshot(archive);
-    expect(restored.composite).toBeNull();
-    expect(restored.layerPixels).toEqual(snapshot.layerPixels);
-    expect(restored.maskPixels).toEqual(snapshot.maskPixels);
-    expect(restored.document.selection?.data).toHaveLength(8);
+  it('rejects a plain saved project that has no composite entry', async () => {
+    const legacyArchive = await createGimpshopArchive({
+      document: createDocument({
+        name: 'Saved project',
+        width: 4,
+        height: 2,
+        layers: [createGroupLayer({ id: 'group', name: 'Group', width: 4, height: 2 })],
+      }),
+      readLayerPixels: () => null,
+      readMaskPixels: () => null,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      encodePixels: fakeEncode,
+    });
+
+    await expect(syncArchiveToSnapshot(legacyArchive, { decodePng: fakeDecode })).rejects.toThrow(
+      /not a backup-enabled archive/i,
+    );
   });
 
   it('carries rich text runs through a backup archive and bumps its version', async () => {
