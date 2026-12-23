@@ -9,34 +9,45 @@ A follow-up after Keep sends the engine a goal that carries the earlier goal ins
 read the first of those lines. From the second follow-up on, older words could open a paid picture the newest request
 never asked for, and a newest request that did ask was refused.
 
+Three attempts to work out the newest words from what happened to each pass (started, retried, stopped, queued) each
+left a case where older words counted again.
+
 ## Decision
 
-One reader, `newestPersonWords` in `src/lib/automation/generalImage/followupGoal.ts`, sits beside the only builder of
-these goals. Every check that opens a paid picture from the goal's words uses it. In a chain, a later
-correction, queued direction or line typed with Continue replaces the goal's words, and stays the newest request through
-Stop, Continue, an answer, a repair and "try again" (`newestRequest.ts`).
+One fact and one comparison (`newestRequest.ts`):
 
-The follow-up session records what the person last typed before handing it to the task. When that differs from the words
-the task holds, something was lost on the way, and nothing is bought.
+- The follow-up session keeps the last request the person typed in the chat, whatever became of it: queued, dropped by
+  Stop, or in a pass that failed, was undone or was corrected. Starting, stopping, failing or retrying a pass never
+  changes it.
+- A run that continues the chat may use the paid image model only when the newest request it holds is that same request,
+  and that request asks for it. When they differ, or the run comes without that record (a goal from a saved chat), no
+  paid picture is offered and no paid call is sent; on-device work goes on.
 
-- What may now happen: a newest follow-up that asks for the image model is offered it, whatever came before.
-- What may not: words from an earlier follow-up never open a paid picture or a whole-photo call. When the newest words
-  cannot be read for certain (a person typed their own "Follow-up:" line, the goal is cut short, Stop dropped a
-  queued direction no plan had read, however early it was typed, or "try again" runs a goal that later words replaced), no paid picture is offered and no paid call is sent; on-device work continues. A
-  kept request with such a line stays unreadable for the rest of its chain.
-- A direction the person takes back while it waits counts as never typed. New words make the request readable again.
-- Continue without words after a kept correction that asked for the image model offers it again: those are still the
-  person's newest words. Before this change that correction was ignored here.
-- One typed "Follow-up:" line is still read: a first request that starts "Previous request:" and a reply that quotes the
-  engine's whole fixed sentence before that line. The words read then come from that same newest reply.
+Strength words, "undo" and "try again" sent to the session are not requests, nor are an answer to a question, a marked
+area and the label of "Try a Paid Patch Anyway".
+
+- What may now happen: a newest follow-up that asks for the image model is offered it, whatever came before. Continue
+  without words, an answer or a repair after a correction that asked still offers it.
+- What may not: words from an earlier request never open a paid picture or a whole-photo call, also when "try again" runs
+  that request once more. Typing the request again always makes it the newest.
+- The record moves back only when the person withdraws a direction that is still waiting, and only when nothing was typed
+  after it.
 
 Prices, limits, holds, defaults, recipients and the consent questions are unchanged.
 
+## What this refuses that it could allow
+
+- **Undo, or choosing an earlier version, then "try again".** The record stays on the undone request, so the earlier paid
+  request is not offered again until it is typed. A version does not know for certain which words made it: a correction or
+  a line typed with Continue is not part of the goal it keeps, and Continue starts counting revisions from zero again.
+- "Try again" after a correction, also one that asked for the image model: the retry runs the goal from before it.
+- "Try again" typed to continue a stopped request, and the result bar's Try Again sentence, count as typed words.
+- A newest request that holds a "Follow-up:" line of its own.
+
 ## Not covered
 
-A first request that is not a follow-up still speaks for itself after a correction or after Continue with new words, as
-before this change: its words can offer a paid picture the new words did not ask for. The whole-photo consent tests rely
-on that ("Make it warmer" continues a request for generated glass), so changing it needs its own decision. An answer to
-a question is not a request: it neither asks for a paid picture nor withdraws one, even when it says not to use the image
-model. A direction queued while the photo is being prepared still leaves that run waiting until the person presses Stop,
-as before; only its effect on paid pictures is settled here.
+A chat's first request still speaks for itself after Continue, an answer or a repair, whatever was said or dropped in
+between, as before this change: its words can offer a paid picture the new words did not ask for. The whole-photo consent tests rely
+on that for a task without a chat, so changing it needs its own decision. An answer that says not to use the image model
+withdraws nothing. A direction queued while the photo is being prepared still leaves that run waiting until the person
+presses Stop, as before; only its effect on paid pictures is settled here.

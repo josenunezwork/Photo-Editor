@@ -1,61 +1,52 @@
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { isFollowupGoal, newestPersonWords } from '@/lib/automation/generalImage/followupGoal';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageTaskController } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 
 /** How the task controller records an answer to a question, or a marked area. Neither is a request, so it replaces none. */
 const isAnswer = (line: string) => line === PIXEL_LOCK_COPY.markedAreaAnswer || /^Regarding “[^]*”, the user answered “[^]*”\.$/u.test(line);
 
 /**
- * The newest words that may ask for a paid picture, read at the start of each run of a task, before the run takes the
- * session's direction. Null when they cannot be read for certain; the caller then refuses.
+ * The words that may ask for a paid picture, read at the start of each run of a task, before the run takes the
+ * session's direction. Null allows none.
  *
- * In a follow-up chain the last correction, queued direction or line typed with Continue replaces the goal's words, also
- * when a run brings no direction of its own (Continue without words, an answer, a repair). A first goal that is not a
- * follow-up still speaks for itself: see draft-er-engine-paidwords.
+ * In a run that continues a chat, the newest request the run holds must be the last one the person typed (`lastTyped`).
+ * When they differ, words were lost on the way or the run repeats an older goal, and nobody can say the person still
+ * asks for a paid picture. `said`: what the task was told after the goal.
  *
- * `said`: what the task was told after the goal. `lastTyped`: what the person last typed after the goal, from the
- * follow-up session. When they differ, words were lost on the way (Stop dropped a queued direction, or a retry runs an
- * older goal), and what the task holds is not the newest request.
+ * Without `lastTyped` this is the first run of a chat, whose goal speaks for itself (draft-er-engine-paidwords); a
+ * follow-up goal that arrives without it allows nothing.
  */
-export function readNewestRequest(goal: string, steer: string | null, said: readonly string[], lastTyped: string | null): string | null {
-  if (!isFollowupGoal(goal)) return steer ?? newestPersonWords(goal);
-  const request = steer ?? said.filter(line => !isAnswer(line)).at(-1);
-  // A full list of answers may have pushed an earlier request out.
-  const newest = request ?? (said.length >= GENERAL_IMAGE_LIMITS.maxHistory ? null : newestPersonWords(goal));
-  return lastTyped === null || lastTyped === newest ? newest : null;
+export function readNewestRequest(goal: string, steer: string | null, said: readonly string[], lastTyped?: string): string | null {
+  if (lastTyped === undefined) return isFollowupGoal(goal) ? null : steer ?? goal;
+  const held = steer ?? said.filter(line => !isAnswer(line)).at(-1) ?? newestPersonWords(goal);
+  return held === lastTyped ? held : null;
 }
 
 /**
- * What the person last typed after a pass's goal, for `readNewestRequest`. The follow-up session records it before the
- * words go to the task, so it also knows a direction the task never read. Null: nothing since the goal.
+ * The last request the person typed in a chat, whatever became of it: queued, dropped by Stop, or in a pass that
+ * failed, was undone or was corrected. Nothing that happens to a pass may change it; a case that seems to need that
+ * would let older words buy a picture. It moves back only when the person takes waiting words back. `waiting`: the
+ * direction the running plan has not read yet.
  */
-export function createTypedRequests() {
-  let last: string | null = null;
-  let beforeQueue: string | null = null;
+export function createLastTyped(waiting: () => string | undefined) {
+  let last = '';
+  let beforeWaiting = '';
   const type = (text: string) => {
-    // The feasibility choice's own label carries on with the same request.
-    if (text.trim() !== GENERAL_IMAGE_FEASIBILITY_COPY.override) last = text.trim();
+    const words = text.trim();
+    // This button's label arrives like a correction, but a label is not a request.
+    if (words && words !== GENERAL_IMAGE_FEASIBILITY_COPY.override) last = words;
   };
   return {
-    last: () => last,
+    read: () => last,
     type,
-    /** A new pass whose goal holds the newest words. */
-    startPass() { last = null; },
-    /**
-     * A retry runs a step's goal again. Words typed after that goal (`typed`, kept with the step) or in the pass that is
-     * ending still count as newer; when both exist and differ, no goal can match.
-     */
-    retryPass(typed: string | null) { last = typed === null || typed === last ? last : last === null ? typed : ''; },
-    steer(text: string, send: (text: string) => ReturnType<GeneralImageTaskController['steer']>) {
-      const before = last;
+    /** Words that may have to wait. Replacing words that still wait keeps what stood before those. */
+    steer(text: string) {
+      if (last !== waiting()) beforeWaiting = last;
       type(text);
-      const outcome = send(text);
-      if (outcome === 'refused') last = before;
-      if (outcome === 'queued') beforeQueue = before;
-      return outcome;
     },
-    /** The person took back the direction that was still waiting. */
-    withdraw() { last = beforeQueue; },
+    /** Whatever was typed after the waiting words stays the newest. */
+    withdraw() {
+      if (last === waiting()) last = beforeWaiting;
+    },
   };
 }

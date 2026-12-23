@@ -185,7 +185,7 @@ import { maskAsset, sourceAsset } from './generalImageTaskAdmission';
 import { createGeneralImageProgramWorkerSources, resolveProgramUpscaler } from './generalImageProgramWorkerSources';
 import type { createGeneralImageClickScope } from './generalImageClickScope';
 import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
-import { likelyPersonWords } from '@/lib/automation/generalImage/followupGoal';
+import { plannerGoalPersonWords } from './plannerGenerativeAdmission';
 import { readNewestRequest } from './newestRequest';
 import { carryNotAddressed, checkGoalCoverage, goalPartsForReview, planDoesPart } from '@/lib/automation/generalImage/goalCoverage';
 import { createPaidPatchCache, type PaidPatchCache } from './paidPatchCache';
@@ -1442,8 +1442,8 @@ export function createGeneralImageProgramTask<RequestToken>(
     let paidRescueTrace: readonly PaidRescueTraceEvent[] | undefined;
     let regionalRepairTrace: readonly RegionalRepairTraceEvent[] | undefined;
     activeSession.pendingGrounding = undefined;
-    // Only these words may ask for a paid picture; null (not readable for certain) sends none.
-    const newestWords = readNewestRequest(ports.view().goal, activeSession.pendingSteerDirection, ports.userDirections(), captured.lastTyped?.() ?? null);
+    // Only these words may ask for a paid picture; null sends none.
+    const newestWords = readNewestRequest(ports.view().goal, activeSession.pendingSteerDirection, ports.userDirections(), captured.lastTyped?.());
     const steerDirection = activeSession.pendingSteerDirection;
     activeSession.pendingSteerDirection = null;
     const forcedRepairDoubt = activeSession.pendingForcedRepairDoubt ?? null;
@@ -2652,7 +2652,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     /** The person's words this task's plan answers for. A kept photo already holds the goal and the directions before its Keep. */
     const requestWords = (): string => {
       const kept = captured.earlierRequest?.keptDirections;
-      return kept === undefined ? [likelyPersonWords(ports.view().goal), ...ports.userDirections()].join('\n')
+      return kept === undefined ? [plannerGoalPersonWords(ports.view().goal), ...ports.userDirections()].join('\n')
         : ports.userDirections().slice(kept).join('\n');
     };
     const carryLeftOut = (direction: string, own: readonly string[], state: 'accounted' | 'unknown') => {

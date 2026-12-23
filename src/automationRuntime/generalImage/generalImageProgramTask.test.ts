@@ -302,7 +302,7 @@ it.each([
     pixels: encodeGeneralImagePixels(size.width, size.height, new Uint8Array(photo.length).fill(255))!,
     chargedMicros: 50_000, costStatus: 'actual', measurements: {}, summary: 'Generated the requested object.',
   });
-  await start({ goal: generalImageFollowupGoal(previous, reply, false) });
+  await start({ goal: generalImageFollowupGoal(previous, reply, false), lastTyped: () => reply });
   if (admitted) {
     expect(refusedRungs).not.toContain('source:generative');
     expect(imageEdit).toHaveBeenCalledOnce();

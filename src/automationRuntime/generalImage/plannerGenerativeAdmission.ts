@@ -29,14 +29,26 @@ export function admitsInitialGenerativeSource(goal: string): boolean {
     || /^replace\b[^.!?]*\b(?:badge|label|logo|watermark|attached|provided)\b/iu.test(request));
 }
 
+/**
+ * The person's own words in a plan goal. A post-Keep follow-up goal (generalImageFollowupGoal, or the follow-up re-plan
+ * frame) carries the latest words on its `Follow-up:` line; any other goal is the person's instruction as given. A later
+ * follow-up nests the earlier composed goal as its `Previous request:` (generalImageFollowupController.ts), so the
+ * latest words are on the LAST `Follow-up:` line, not the first. This is a guess good enough to check what a plan covers;
+ * whether a paid picture may be offered is decided by readNewestRequest (newestRequest.ts).
+ */
+export function plannerGoalPersonWords(goal: string): string {
+  if (!goal.startsWith('Previous request: ')) return goal;
+  const lines = [...goal.matchAll(/^Follow-up: ([^\n]*)$/gmu)];
+  return lines.at(-1)?.[1] ?? goal;
+}
+
 export type PlannerGenerativeNeedDecision =
   | Readonly<{ admitted: true }>
   | Readonly<{ admitted: false; refusal: 'no-need' | 'already-asked' | 'starting-program' | 'service' | 'unreadable-request' | 'on-device-request' | 'scene-staging' }>;
 
 /**
- * Whether the planner's `needsNewPixels` judgement opens the generative Source for one re-plan. `goal` is the person's own
- * newest instruction (steer direction, or newestPersonWords), never planner text or a composed follow-up frame; null when
- * it could not be read for certain, which opens nothing.
+ * Whether the planner's `needsNewPixels` judgement opens the generative Source for one re-plan. `goal` is what
+ * readNewestRequest allows, never planner text or a composed follow-up frame; null opens nothing.
  */
 export function decidePlannerGenerativeNeed(input: Readonly<{
   goal: string | null;

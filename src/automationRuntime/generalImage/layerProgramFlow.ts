@@ -180,8 +180,8 @@ import { ablateLayerBlame, blameAblationEligible, describeLayerBlame } from './l
 import { measureRecolorResidueMatte } from '@/lib/automation/generalImage/residueMatte';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
-import { newestPersonWords } from '@/lib/automation/generalImage/followupGoal';
 import { admitsInitialGenerativeSource, decidePlannerGenerativeNeed } from './plannerGenerativeAdmission';
+import { newestPersonWords } from '@/lib/automation/generalImage/followupGoal';
 import { measureAttachedShadowConfidence } from '@/lib/automation/generalImage/objectShadowGrounding';
 import type { NativeMarkRead } from '@/lib/automation/generalImage/nativeMarkGrounding';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
@@ -770,7 +770,7 @@ export interface LayerProgramFlowInput extends SecondDraftHost {
   readonly prewarm?: (signal: AbortSignal) => Promise<void>;
   readonly imageServicesAllowed: boolean;
   readonly initialGenerativeAdmission?: boolean;
-  /** The person's newest words, the only ones that may open a paid picture; null when unreadable. The task knows of corrections `goal` does not hold; left out: read from `goal`. */
+  /** What readNewestRequest allows: the only words that may open a paid picture, null for none. The task always gives it; a replay, with no chat behind it, reads `goal`. */
   readonly newestWords?: string | null;
   readonly paidPatchCache?: PaidPatchCache;
   readonly paidPatchRecipient?: string;
