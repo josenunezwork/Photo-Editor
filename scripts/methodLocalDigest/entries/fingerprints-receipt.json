@@ -1,15 +1,14 @@
 {
-  "base": "dcf63c601dabe40fe512ea3d772a54c8f7de14edc141890300c57238f81d43aa",
-  "result": "c1bb49a366e0ef195f240d4076a2a5b8b981e72cd0c8c66e073ee45784b038be",
+  "base": "068d91cbbc44c1d0d9b7e286802188dfda1c810eba6fad9d88a5964db8831ab9",
+  "result": "49dd7138755a4e5bf05a5d432c49a5b42b9fe430e6a015cb4b499858b8f2b6f2",
   "declarations": [
     {
-      "lane": "eng-which",
+      "lane": "bat-replace",
       "files": [
-        "src/lib/automation/generalImage/sceneModelBuilder.ts",
-        "src/lib/automation/generalImage/sceneModelTypes.ts"
+        "scripts/catalogue/methodRun.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds one lazily measured read, getLocalRemovalExtra, whose only caller is layerProgramFlow.ts (Ask). Parts, mattes, write scopes and getAttachedShadow are unchanged, and no saved-Look runner reads the new method."
+      "reason": "Adds an optional callback that reports the logos and captions a run learned. No picture, hold or receipt changes."
     }
   ]
 }

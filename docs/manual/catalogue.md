@@ -45,7 +45,7 @@ folder. Prepare reads PNG and JPEG; WebP, HEIC (and `.jpe`) originals go straigh
 them (HEIC with the editor's own decoder, upright, color profile converted to sRGB). Other entries are not
 processed but are listed under `skipped` in the dry-run plan and in `report.json`: TIFF, AVIF and other photo formats (`unsupported-format`) and subfolders
 (`subfolder-not-read`) count in `skippedPhotos` and make the exit code 2; other files are listed as
-`not-an-image`; dotfiles are ignored. Convert such photos to PNG or JPEG and use a fresh `--out`.
+`not-an-image`; dotfiles are ignored. Convert such photos to PNG or JPEG and run the same command again.
 `--recursive` reads subfolders too: each folder that holds originals is released into the same
 relative folder under `--out` with its own `report.json`, every folder gets the same canvas size,
 and `release-tree.json` at the top sums them up and lists unreadable entries by relative path. Each
@@ -118,10 +118,29 @@ reasons), and `logo kept: removal unsafe` advisories. A photo that needs a large
 so use the top-level `held` count for the number of held photos. Originals with Prepare errors
 stay held. Method sees only held originals that Prepare has not already released.
 
-Rerun the same command to resume. It checks the original file hashes and Look before reusing the
-existing stage journals, which verify their own outputs. Prepare's source logo check also keeps the
+Rerun the same command to resume. A finished release where nothing changed only checks the hashes of its originals and
+pictures and gives the same report. After you replace, add or remove photos in the input folder, the same command makes
+only those photos again and keeps the rest with their numbers and file names. `release-work.json` records what makes that
+safe: each kept photo has the same original, the same output files, the same Look, and the same version of the code and
+models. If any of these differs or cannot be read, the photo is made again; after an update of the tool that is every
+photo. A photo Prepare failed on after an update stays marked until it is made again. Other photos can be made again too,
+when a new one changes the brightness target of its product or the logos and captions shared across the folder. Method
+learns those, so when every new photo passes Prepare, one kept Method photo is made again to find out; if they changed,
+the other kept Method photos are too, and the run says how many. The canvas size stays as it was, also with
+`--recursive`. An accept or reject about a replaced photo no longer counts, and the package leaves the photo out until
+you answer again. An answer follows its original when the file gets another name, moves to another folder, or leaves and
+comes back. Later Method
+runs of a release are in `method-updates/`; earlier ones are left as they were. A release with paid outlines does not
+take changed photos.
+
+`release-state.json` says whether the release is complete. It is `working` from a run's first write to its last, and
+`catalogue:package` and `catalogue:review` answers are refused while it is `working`: run the same command again to
+finish it. A release started with `--recursive` is always continued with it, and one started without it, without it;
+the other form is refused before anything is written.
+
+An unfinished run is continued: the stages reuse their journals, which verify their own outputs. Prepare's source logo check also keeps the
 set's learned corner marks and each "nothing to clean" answer under `prepared/mark-guard/`, keyed by
-file contents, so a resume rechecks only photos that had a mark or a hold. Changed sources or settings need a fresh
+file contents, so a resume rechecks only photos that had a mark or a hold. A changed Look or changed settings need a fresh
 output directory. When the Look removes logos, Method sets a small detached piece in a corner of a plain backdrop aside as a
 logo before it counts products (receipt `cornerMarksSetAside`), so a badged photo is no longer held as
 "more than one product"; a mark pressed against the product is still not removed. Exit **0** means every photo released; **2** means the run completed with holds or skipped photos;
@@ -350,8 +369,11 @@ finished one. The draft comes from the last stage that made a picture, and `repo
 unsaved answers in the browser until they are recorded. `--accept` and `--reject` do the same by photo name, for the
 picture the last review page showed (in a `--recursive` release, name the photo with its folder).
 
-Answers are kept in `review-decisions.json` in the release folder, which rerunning the release does not touch. An answer
-is about the exact picture and original you saw. If either changes, the answer no longer counts and the photo asks again.
+Answers are kept in one `review-decisions.json` at the top of the release, also with `--recursive`, and rerunning the
+release does not touch it. The last answer about a picture counts for every identical copy of the photo in the release,
+at once. Answers that older versions kept in each folder are read in once; if two of them disagree, the photo stays out
+and is listed for you to look at again. An answer
+is about the exact picture and original you saw, not about the photo's name. If either changes, the answer no longer counts and the photo asks again.
 Answers that cannot be tied to a present picture are listed and not recorded (exit **2**); the others are saved. Run the
 same file again once the picture is back: answers already recorded are skipped, and the missing ones are tried again.
 
