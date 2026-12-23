@@ -60,9 +60,11 @@ describe('a removal whose first paid patch fails uses the second try the person 
     expect(delivered(outcome)).toEqual(delivered(one.outcome));
   }, 120_000);
 
-  it.each(['blocked', 'unknown'] as const)('first call %s, so no picture came back: nothing more is spent', async first => {
-    const { outcome, requests } = await replay(syntheticScene(), { first });
-    expect(requests, attemptsOf(outcome)).toHaveLength(1);
+  it.each(['blocked', 'unknown'] as const)('first call %s, so no picture came back: nothing more is spent, even with a free ordinary slot', async first => {
+    for (const graphic of [false, true]) {
+      const { outcome, requests } = await replay(syntheticScene(), { first, graphic });
+      expect(requests, attemptsOf(outcome)).toHaveLength(1);
+    }
   }, 120_000);
 
   it('a turn shown as one call, or an allowance that covers one, sends one', async () => {

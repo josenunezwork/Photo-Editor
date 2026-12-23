@@ -24,10 +24,15 @@ two, never both.
   Nano Banana 2.1 the mask too, unless both marks are box-shaped and go in words; for Nano Banana 3 the removal's target,
   which a wider zone does not change, or the mask where the person marked the area.
 - The device cannot foresee every engine fallback: for a small photo or a see-through patch, Nano Banana 3 also describes a
-  box in words. So the engine has the last word (`postedImageRequests.ts`). It keeps a SHA-256 of the last body posted for
-  each edit of a task, drops it with the task, and refuses an equal one as not sent. The hold is released and the first
-  outcome stands. The device asks for this on the automatic second try only (`repeats=refused` in Accept, which an older
-  engine ignores), so a person's own Try Again may repeat a request.
+  box in words. So the engine has the last word (`postedImageRequests.ts`). It keeps a SHA-256 of what decides the picture
+  in each request a task has posted, drops them with the task, and refuses a second try that matches one, as not sent. The
+  hold is released and the first outcome stands. The hash leaves out OpenAI's `stream` and `partial_images`: they only say
+  how the reply arrives. Gemini's body is hashed whole.
+- The device asks for this on every automatic second try and never on a person's own Try Again (`repeats=refused` on the
+  JSON type in Accept, which an older engine ignores and which never asks for a stream).
+- Every automatic second draft is marked at one place, whichever slot is free, so it always gets the ledger read and the
+  repeat check. The spend ledger picks its slot: the near-miss slot when the turn was planned with one, otherwise an
+  ordinary slot. In a turn with an approved graphic the graphic's own retry slot therefore stays free for the graphic.
 - A turn shown as one call has no slot and sends one call.
 - The call is the same kind of request to the same recipient: a crop of the task photo and its mask. The zone's halo is
   32 px instead of 16 and is still cut by the person's marked area, people and protected parts.

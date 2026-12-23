@@ -2,17 +2,15 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import jpeg from 'jpeg-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { createGeneralImageWorkerClient, GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_PROTOCOL as version, type GeneralImageServiceRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL as version, type GeneralImagePixels, type GeneralImageServiceRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { askSetEngineWorker } from '@/ui/automation/agentRun/creative/partner/askSetEngineCanvas';
 import { GENERAL_IMAGE_TEST_POLICY as policy, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { attemptsOf, REGIONAL, replay, syntheticScene } from '@/test/secondTryReplay';
 import { createGeminiFullFrameImageService } from './geminiImageService';
+import { ImageServiceFailure } from './imageServiceFailure';
 import { createOpenAIImageService } from './openAIImageService';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
 
@@ -44,40 +42,24 @@ const freePort = () => new Promise<number>((resolve, reject) => {
   });
 });
 
-/** The photo the provider was sent with the white cable painted over, so the reply passes the engine's checks and the flow can judge it. */
-async function cleanReply({ mime_type, data }: Readonly<{ mime_type: string; data: string }>, as: 'jpeg' | 'png'): Promise<string> {
-  const bytes = Buffer.from(data, 'base64');
-  const { width, height, data: pixels } = mime_type === 'image/jpeg' ? jpeg.decode(bytes) : await decodeRgba8Png(bytes);
-  const clean = Uint8Array.from(pixels);
-  for (let at = 0; at < clean.length; at += 4) if (clean[at]! > 156 || clean[at]! < 100) clean.set([133, 136, 128, 255], at);
-  return Buffer.from(as === 'jpeg' ? jpeg.encode({ width, height, data: clean }, 95).data : encodeRgba8Png({ width, height, data: clean })).toString('base64');
-}
-
-/** What decides the picture in a posted request, written out here on its own terms (everything except how it is delivered), and the photo sent. */
-async function pictureOf(init: RequestInit): Promise<{ key: string; photo: Readonly<{ mime_type: string; data: string }> }> {
-  if (typeof init.body === 'string') {
-    const { input } = JSON.parse(init.body) as { input: readonly { type: string; mime_type: string; data: string }[] };
-    return { key: init.body, photo: input.find(part => part.type === 'image')! };
-  }
+/** What decides the picture in a posted request, written out here on its own terms: everything except how it is delivered. */
+async function pictureOf(init: RequestInit): Promise<string> {
+  if (typeof init.body === 'string') return init.body;
   const form = await new Response(init.body, { headers: init.body instanceof Blob ? { 'Content-Type': init.body.type } : {} }).formData();
-  let key = '';
+  let picture = '';
   for (const [name, value] of form.entries()) {
     if (name === 'stream' || name === 'partial_images') continue;
-    key += `${name}=${typeof value === 'string' ? value : Buffer.from(await value.arrayBuffer()).toString('base64')}|`;
+    picture += `${name}=${typeof value === 'string' ? value : Buffer.from(await value.arrayBuffer()).toString('base64')}|`;
   }
-  const photo = form.get('image[]') as File;
-  return { key, photo: { mime_type: photo.type, data: Buffer.from(await photo.arrayBuffer()).toString('base64') } };
+  return picture;
 }
 
-async function engine(provider: 'gemini' | 'openai', source: GeneralImageServiceRequest['source'], marked: boolean) {
+async function engine(provider: 'gemini' | 'openai', source: GeneralImageServiceRequest['source'], clean: GeneralImagePixels, marked: boolean) {
   const pictures: string[] = [];
   const fetcher: typeof fetch = async (_url, init) => {
     if (init?.method !== 'POST') return Response.json({ models: [{ name: `models/${MODEL}` }], data: [{ id: 'gpt-image-1' }] });
-    const { key, photo } = await pictureOf(init);
-    pictures.push(key);
-    return Response.json(provider === 'openai' ? { data: [{ b64_json: await cleanReply(photo, 'png') }], usage: { input_tokens: 400, output_tokens: 1120, input_tokens_details: { text_tokens: 100, image_tokens: 300 }, output_tokens_details: { image_tokens: 1120 } } }
-      : { status: 'completed', model: MODEL, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: await cleanReply(photo, 'jpeg') }] }], usage: { total_input_tokens: 400, total_output_tokens: 1120,
-        input_tokens_by_modality: [{ modality: 'text', tokens: 142 }, { modality: 'image', tokens: 258 }], output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }] } });
+    pictures.push(await pictureOf(init));
+    return new Response('{}', { status: 400 });
   };
   const adapter = provider === 'openai' ? createOpenAIImageService({ apiKey: 'fixture-key', fetcher, maxCostMicrosPerCall: 500_000 })
     : createGeminiFullFrameImageService({ model: MODEL, apiKey: 'fixture-key', maxCostMicrosPerCall: 1_500_000, fetcher });
@@ -89,7 +71,12 @@ async function engine(provider: 'gemini' | 'openai', source: GeneralImageService
     port, origin, token, reservationLedgerPath: join(directory, 'ledger.json'),
     backend: {
       status: async () => ({ version, workerId: 'routes', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService }),
-      imageEdit: (request, editSignal, onPartial) => adapter.imageEdit(request, editSignal, onPartial),
+      // The fake provider only keeps requests; once one is posted, the clean picture stands in for its reply.
+      imageEdit: (request, editSignal, onPartial) => adapter.imageEdit(request, editSignal, onPartial).catch((error: unknown) => {
+        if (!(error instanceof ImageServiceFailure) || error.dispatch !== 'sent') throw error;
+        return { pixels: clean, summary: 'Edited', measurements: {}, chargedMicros: 40_000, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros,
+          usage: { textInputTokens: 120, imageInputTokens: 258, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 } };
+      }),
       propose: async request => generalImageTestTurn(request, { kind: 'question', question: 'Ready?', options: [] }),
     },
     runner: { available: async () => true, experiment: unexpected, cancel: async () => undefined },
@@ -140,7 +127,8 @@ describe('no automatic second draft buys the same picture twice, and Try Again a
       const mark = { x: (size.width >> 1) - 20, y: (size.height >> 1) - 12, width: 40, height: 24 };
       const scene = syntheticScene(size, mark);
       if (route.seeThrough) for (let y = mark.y + 2; y < mark.y + 12; y++) for (let x = mark.x + 2; x < mark.x + 12; x++) scene.source.data[(y * size.width + x) * 4 + 3] = 0;
-      const { client, pictures, fields } = await engine(provider, { id: 'source', name: 'Source', role: 'source', ...encodeGeneralImagePixels(size.width, size.height, scene.source.data)! }, route.marked === true);
+      const { client, pictures, fields } = await engine(provider, { id: 'source', name: 'Source', role: 'source', ...encodeGeneralImagePixels(size.width, size.height, scene.source.data)! },
+        encodeGeneralImagePixels(size.width, size.height, scene.paidClean.data)!, route.marked === true);
       const worker = route.set ? askSetEngineWorker(client, async () => true) : client;
       const listener = () => undefined;
       const edit = (request: GeneralImageServiceRequest, shown: boolean, options?: Parameters<GeneralImageWorkerPort['imageEdit']>[4]) =>
