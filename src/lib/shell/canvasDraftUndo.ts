@@ -65,6 +65,8 @@ interface UndoneDraft {
 let clock = 0;
 const editTimes = new WeakMap<Command, number>();
 const undoTimes = new WeakMap<Command, number>();
+/** When each point was placed, so a path put away under another tool keeps its place in time when it returns. */
+const pointTimes = new WeakMap<object, number>();
 const owned: Record<CanvasDraftOwner, OwnedDraft> = {
   tools: { port: null, draft: null, steps: [] },
   'transform-selection': { port: null, draft: null, steps: [] },
@@ -152,7 +154,12 @@ function timeDraft(own: OwnedDraft, next: CanvasDraft | null): void {
     if (marks.length < own.steps.length && marks[0] !== own.steps[0]!.mark) own.steps = [];
     own.steps.length = Math.min(own.steps.length, marks.length);
     marks.forEach((mark, index) => {
-      if (own.steps[index]?.mark !== mark) own.steps[index] = { mark, time: ++clock };
+      if (own.steps[index]?.mark === mark) return;
+      const point = typeof mark === 'object' ? mark : null;
+      // Redo puts a point back now, so it is the newest thing done, whenever it was first placed.
+      const time = (!restoring && point && pointTimes.get(point)) || ++clock;
+      if (point) pointTimes.set(point, time);
+      own.steps[index] = { mark, time };
     });
   } else if (next) {
     // Back at an earlier state, by Undo, Escape or the drag itself: nothing changed since, so its time stands.

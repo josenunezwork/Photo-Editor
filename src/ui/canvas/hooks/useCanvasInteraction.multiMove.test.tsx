@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document as EditorDocument } from '@/model/Document';
-import { activeLayerOf, createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { activeLayerOf, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
@@ -195,3 +195,36 @@ describe('Move tool guide snapping by the visible box', () => {
 function canvas() {
   return screen.getByRole('region', { name: 'Canvas' });
 }
+
+describe('Move press on something locked, with Auto-select on', () => {
+  const text = (extra: Partial<Layer> = {}): Layer => raster('words', 100, 100, {
+    text: { ...createTextContent(40, 40), x: 0, y: 0, boxWidth: 40, boxHeight: 40 }, ...extra,
+  });
+  const photo = () => createRasterLayer({ id: 'photo', name: 'photo', width: 300, height: 300 });
+  const group = () => createGroupLayer({ id: 'group', name: 'Group', width: 300, height: 300, locked: true });
+
+  it.each([
+    ['locked text', () => [photo(), text({ locked: true })], 'words', /“words” is locked/],
+    ['text in a locked group', () => [photo(), text({ parentId: 'group' }), group()], 'words', /“words” is in a locked group/],
+    ['a locked picture', () => [photo(), raster('logo', 100, 100, { locked: true })], 'logo', /“logo” is locked/],
+  ] as const)('stops at %s, moves nothing and says why each time', (_name, layers, active, message) => {
+    const { canvas, before } = open(layers(), [active], active);
+    for (let time = 1; time <= 2; time += 1) {
+      drag(canvas, { x: 120, y: 120 }, { x: 160, y: 140 });
+      expect(showToast).toHaveBeenCalledTimes(time);
+    }
+    expect(showToast).toHaveBeenLastCalledWith(expect.stringMatching(message), 'info');
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(undoLabels()).toEqual([]);
+    // Beside it the photo still moves.
+    drag(canvas, { x: 20, y: 20 }, { x: 50, y: 20 });
+    expect(offsetOf('photo')).toEqual({ x: 30, y: 0 });
+  });
+
+  it('still reaches through it to the layer picked in the Layers panel', () => {
+    const { canvas } = open([photo(), text({ locked: true })], ['photo'], 'photo');
+    drag(canvas, { x: 120, y: 120 }, { x: 150, y: 120 });
+    expect(offsetOf('photo')).toEqual({ x: 30, y: 0 });
+    expect(showToast).not.toHaveBeenCalled();
+  });
+});

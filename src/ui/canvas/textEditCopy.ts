@@ -61,6 +61,13 @@ export function lockedTextLayerEditRefusalMessage(layerName: string, lockedByGro
   return '“' + layerName + (lockedByGroup ? '” is in a locked group. Unlock the group first.' : '” is locked. Unlock the text layer first.');
 }
 
+/** The same refusal for a Move press on anything locked. */
+export function lockedLayerMoveRefusalMessage(layer: { readonly name: string; readonly locked: boolean; readonly text?: unknown }): string {
+  return layer.text || !layer.locked
+    ? lockedTextLayerEditRefusalMessage(layer.name, !layer.locked)
+    : '“' + layer.name + '” is locked. Unlock the layer first.';
+}
+
 export function hiddenTextLayerEditRefusalMessage(layerName: string): string {
   return '“' + layerName + '” is hidden. Show it first: check the eye and opacity of the layer and its groups in Layers.';
 }

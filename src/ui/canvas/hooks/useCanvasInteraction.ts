@@ -241,7 +241,7 @@ import {
 } from '@/ui/canvas/pixelOps/coverage';
 import { pickableColor, pickerSampleWindow } from '@/ui/canvas/pixelOps/pickerSample';
 import { applySelectionEdit } from '@/ui/canvas/pixelOps/selectionEdit';
-import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
+import { lockedLayerMoveRefusalMessage, lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 // The clone/heal source sentences are shared with the Tool Options control that
 // arms the gesture, so they live in that surface's copy module — a leaf with no
 // runtime of its own — rather than being written twice.
@@ -291,7 +291,7 @@ import {
   snapAngleEndpoint,
   strokeAxisPoint,
   type StrokeAxisLock,
-  moveTargetLayer,
+  movePressAt,
   moveHistoryLabel,
   moveSelectionIds,
   moveTargetOffsets,
@@ -306,6 +306,8 @@ import { useCanvasInteractionState, type CanvasInteractionState } from './useCan
 import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { useCropPutAway } from './useCropPutAway';
+import { SHOWS_PEN_PATH, usePenPutAway } from './usePenPutAway';
+import { useSelectionLimitNotice } from './useSelectionLimitNotice';
 import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRing';
 import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
@@ -3750,6 +3752,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     showToast(refusal.message, 'info', refusal.action);
   }, [showToast]);
 
+  const selectionLimit = useSelectionLimitNotice(showToast);
+
   // The locked-text refusal names the layer under the POINTER, not the active
   // layer, and a refused press changes neither — so this guard remembers the
   // layer it last named instead of sharing the flag above, which nothing in a
@@ -4568,6 +4572,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     (target: DrawableTarget, region: Selection, documentSelection: Selection | null, regionIsDocumentSized: boolean) => {
       if (toolOptions.fillOpacity <= 0) return;
       const coverage = bucketFillCoverage(target, region, documentSelection, regionIsDocumentSized);
+      const filled = useEditorStore.getState().document;
+      if (filled) selectionLimit.fill(filled, !coverage && documentSelection !== null
+        && bucketFillCoverage(target, region, null, regionIsDocumentSized) !== null);
       if (!coverage) return;
 
       const fillLabel = paintStrokeCopy.historyLabel('Bucket fill', target.kind);
@@ -4628,7 +4635,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         { consumesFreshCanvas: target.kind === 'layer' },
       );
     },
-    [applyCoverage, applyCoverageRegion, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, dirtyRef, foregroundColor, pendingAsyncCommitRef, planTileHistory, restoreTarget, toolOptions.fillOpacity],
+    [applyCoverage, applyCoverageRegion, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, dirtyRef, foregroundColor, pendingAsyncCommitRef, planTileHistory, restoreTarget, selectionLimit, toolOptions.fillOpacity],
   );
 
   // One fill at a time, in click order: a click made while an earlier fill is
@@ -5852,7 +5859,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (steppedDraftEpochRef.current !== epoch) return false;
       const state = useEditorStore.getState();
       if (!fromDocumentId || state.document?.id !== fromDocumentId) return false;
-      if (live.type === 'pen') return state.activeTool === 'pen';
+      if (live.type === 'pen') return true;
       if (live.type === 'magneticLasso') return state.activeTool === 'magneticLasso';
       return state.activeTool === 'lasso' && state.toolOptions.lassoMode === 'polygon';
     };
@@ -5865,7 +5872,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         settleDraftStep(draft, shiftKey);
       },
       isAlive,
-      canRestart: () => !interactionRef.current && !hasLiveCanvasDraft(),
+      canRestart: () => !interactionRef.current && !hasLiveCanvasDraft()
+        && (live.type !== 'pen' || SHOWS_PEN_PATH.has(useEditorStore.getState().activeTool)),
     });
   }, [endDraftSteps, interactionRef, settleDraftStep]);
 
@@ -6099,13 +6107,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
   }, [interactionRef, retireSteppedDraft, setInteraction, showToast, vectorStyleFromToolOptions]);
 
-  // Abandons an unfinished path on a tool or document switch, exactly as the
-  // magnetic-lasso effect above abandons an unfinished boundary.
-  useEffect(() => {
-    setInteraction((current) => (current?.type === 'pen' ? null : current));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
-  }, [activeTool, document?.id, setInteraction]);
-
   useEffect(() => {
     if (activeTool === 'shape' && document) {
       return;
@@ -6116,6 +6117,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [activeTool, document?.id, setInteraction]);
 
   useCropPutAway({ activeTool, containerRef, document, interactionRef, setInteraction });
+  // After the other tools' cleanups, so a path coming back is not cleared by them.
+  usePenPutAway({ activeTool, containerRef, documentId: document?.id ?? null, interactionRef, setInteraction });
 
   // A Text tool placement drag is dropped the same way, so its release cannot
   // open a text box under another tool or document.
@@ -7354,13 +7357,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (event.button === 0 && !keepsFocus && !claimCanvasKeyboard(event)) {
       // Leaving the field committed it. This press was planned against the
       // state before that commit (its point mapped through the old viewport),
-      // so drop it. A new document also ends a straight-line anchor and a Pen
-      // draft whose anchors belong to the old one. A new viewport or tool
-      // option leaves those document-space anchors valid, so they stay.
-      if (useEditorStore.getState().document !== currentDocument) {
-        straightPaintGesture?.retire();
-        if (activeTool === 'pen') setInteraction(null);
-      }
+      // so drop it. A new document also ends a straight-line anchor. A Pen
+      // path stays: `usePenPutAway` puts it away if the photo itself changed.
+      if (useEditorStore.getState().document !== currentDocument) straightPaintGesture?.retire();
       event.preventDefault();
       return;
     }
@@ -7639,10 +7638,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (activeTool === 'pen') {
       event.preventDefault();
-      if (useEditorStore.getState().document !== currentDocument) {
-        setInteraction(null);
-        return;
-      }
+      if (useEditorStore.getState().document !== currentDocument) return;
 
       const existing = interaction?.type === 'pen' ? interaction : null;
       const first = existing?.anchors[0] ?? null;
@@ -7770,9 +7766,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (activeTool === 'move') {
       const editTarget = useEditorStore.getState().activeEditTarget;
-      const layer = editTarget?.kind === 'mask' ? activeLayerOf(document) : moveTargetLayer(document, docPoint, toolOptions.moveAutoSelect);
+      const { target: layer, lockedOnTop } = editTarget?.kind === 'mask' ? { target: activeLayerOf(document), lockedOnTop: null }
+        : movePressAt(document, docPoint, toolOptions.moveAutoSelect, useEditorStore.getState().selectedLayerIds);
 
       if (!layer) {
+        if (lockedOnTop) {
+          showToast(lockedLayerMoveRefusalMessage(lockedOnTop), 'info');
+          event.preventDefault();
+        }
         return;
       }
 
@@ -8158,7 +8159,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     updateCursor(point);
     moveHoverRef.current = activeTool === 'move' && document && event.buttons === 0 && !spacePressedRef.current
       && !quickMaskActive && activeEditTarget?.kind !== 'mask' && toolOptions.moveAutoSelect !== 'off'
-      ? moveTargetLayer(document, docPoint, toolOptions.moveAutoSelect)?.id ?? null : null;
+      ? movePressAt(document, docPoint, toolOptions.moveAutoSelect, selectedLayerIds).target?.id ?? null : null;
     const selectionMove = selectionMoveRef.current;
     if (selectionMove?.pointerId === event.pointerId) {
       // The overlay reads this delta each frame; no document or React state per move.
@@ -8650,7 +8651,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       // Shift keeps the next segment on a multiple of 45°, except onto the first anchor, which closes the path.
       const last = interaction.anchors.at(-1);
-      const cursor = last && !penDraftCanClose(interaction.anchors, docPoint, viewport.zoom)
+      const cursor = activeTool !== 'pen' ? null : last && !penDraftCanClose(interaction.anchors, docPoint, viewport.zoom)
         ? snapAngleEndpoint(last, docPoint, event.shiftKey) : docPoint;
       setInteraction({ ...interaction, cursor });
       event.preventDefault();
@@ -9009,7 +9010,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (cancelled && interaction) {
+    if (cancelled && interaction && interaction.type !== 'pen') {
       marqueeGestureRef.current = null;
       lassoGestureRef.current = null;
       if (interaction.type === 'transform') {
@@ -9101,7 +9102,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     } else if (interaction?.type === 'pen') {
       // The pen gesture survives pointerup: only the handle drag ends here, so the
       // next click keeps extending the same path.
-      setInteraction(cancelled ? null : { ...interaction, drag: undefined });
+      setInteraction({ ...interaction, drag: undefined });
     } else if (interaction?.type === 'vectorEdit') {
       if (interaction.pointerId === event.pointerId) {
         const store = useEditorStore.getState();
@@ -9943,6 +9944,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     hidePickerLoupe();
   }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, hidePickerLoupe, lastCursorRef, moveHoverRef, placePressBlockReadout, setCropHoverTarget, setCursor, setRulerHover, setTransformHoverCursor, straightPaintGesture]);
 
+  // Around the handlers, not inside them: every paint tool begins and ends its own session in there.
+  const documentPointOf = (event: PointerEvent<HTMLElement>) => screenToDocument(getLocalPoint(event.clientX, event.clientY));
+  const pressAndWatch = (event: PointerEvent<HTMLElement>) => {
+    if (activeDrawableStroke()) return onPointerDown(event);
+    onPointerDown(event);
+    selectionLimit.press(activeDrawableStroke(), documentPointOf(event), activeTool === 'liquify' ? toolOptions.liquifySize : toolOptions.brushSize);
+  };
+  const moveAndWatch = (event: PointerEvent<HTMLElement>) => {
+    onPointerMove(event);
+    if (activeDrawableStroke()) selectionLimit.move(event.pointerId, documentPointOf(event));
+  };
+  const endAndWatch: typeof endPointer = (event, cancelledBecauseHidden) => {
+    const finished = event.type === 'pointerup' && !cancelledBecauseHidden && activeDrawableStroke()?.pointerId === event.pointerId;
+    endPointer(event, cancelledBecauseHidden);
+    selectionLimit.release(event.pointerId, finished);
+  };
+
   const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
     if (!document) return;
     const positiveRect = { ...rect, w: Math.max(1, rect.w), h: Math.max(1, rect.h) };
@@ -9980,15 +9998,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     commitActiveTransform,
     commitCrop,
     cursorClass,
-    endPointer,
+    endPointer: endAndWatch,
     gradientControls,
     gradientLine: interaction || pressBlock ? null : gradientEdit.line,
     healEdgeReadoutRef,
     onCanvasClick,
     onCanvasContextMenu,
     onCanvasDoubleClick,
-    onPointerDown,
-    onPointerMove,
+    onPointerDown: pressAndWatch,
+    onPointerMove: moveAndWatch,
     pickerLoupeRef,
     pressBlock,
     pressBlockReadoutRef,

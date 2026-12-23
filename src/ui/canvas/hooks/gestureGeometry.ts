@@ -159,11 +159,32 @@ export function textLayerAtDocumentPoint(document: EditorDocument, point: LocalP
 export function lockedTextLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
   return layersAtDocumentPoint(document, point).find((layer) => layer.text && layerHasLockedAncestry(document, layer)) ?? null;
 }
+/** The unlocked layer a Move press would pick up. `movePressAt` decides whether a locked layer above it stops the press. */
 export function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
   if (mode === 'off') return activeLayerOf(document);
   // A layer inside a locked group is as locked as the group: auto-select passes it by.
   const hit = layersAtDocumentPoint(document, point).find((layer) => !layerHasLockedAncestry(document, layer)) ?? null;
   return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
+}
+/**
+ * What a Move press lands on. A locked layer on top stops the press, so a drag on locked text never carries off the
+ * photo under it. The one layer still reached through it is one already picked in the Layers panel.
+ */
+export function movePressAt(
+  document: EditorDocument,
+  point: LocalPoint,
+  mode: 'off' | 'layer' | 'group',
+  selectedLayerIds: readonly string[],
+): { readonly target: Layer | null; readonly lockedOnTop: Layer | null } {
+  const target = moveTargetLayer(document, point, mode);
+  if (mode === 'off') return { target, lockedOnTop: null };
+  const hits = layersAtDocumentPoint(document, point);
+  const top = hits[0];
+  if (!top || !layerHasLockedAncestry(document, top)) return { target, lockedOnTop: null };
+  const reached = hits.find((layer) => !layerHasLockedAncestry(document, layer));
+  const picked = (layer: Layer | null | undefined) => Boolean(layer)
+    && (layer!.id === document.activeLayerId || selectedLayerIds.includes(layer!.id));
+  return picked(target) || picked(reached) ? { target, lockedOnTop: null } : { target: null, lockedOnTop: top };
 }
 /**
  * The layers a Move press or nudge carries along with `target`: the whole

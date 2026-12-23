@@ -1,0 +1,133 @@
+import { useMemo, useRef } from 'react';
+
+import { operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
+import type { Document } from '@/model/Document';
+import { selectionBoundsInWindow, type PointShape, type Selection } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
+import { mirrorPoints, type RadialSymmetryOptions, type SymmetryMode } from '@/tools/paint/symmetry';
+import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
+
+/** True when any selected pixel lies under a round dab. Document pixels. */
+export function dabReachesSelection(selection: Selection, center: PointShape, radius: number): boolean {
+  const { bounds, data, width, height } = selection;
+  // A dab under a pixel wide still paints the pixel it is in.
+  const reach = Math.max(1, radius);
+  if (!bounds || center.x + reach < bounds.x || center.y + reach < bounds.y
+    || center.x - reach >= bounds.x + bounds.w || center.y - reach >= bounds.y + bounds.h) return false;
+  const top = Math.max(0, Math.floor(center.y - reach));
+  const bottom = Math.min(height, Math.ceil(center.y + reach));
+  for (let y = top; y < bottom; y += 1) {
+    const dy = Math.max(0, Math.abs(y + 0.5 - center.y) - 0.5);
+    const half = Math.sqrt(Math.max(0, reach * reach - dy * dy));
+    if (selectionBoundsInWindow(width, data, Math.floor(center.x - half), Math.ceil(center.x + half), y, y + 1)) return true;
+  }
+  return false;
+}
+
+/** The stroke sessions' common ground, and the symmetry only Brush, Pencil and Eraser strokes carry. */
+export interface WatchedStroke {
+  readonly pointerId: number;
+  readonly straightSegment?: boolean;
+  readonly symmetryMode?: SymmetryMode;
+  readonly radialSymmetry?: RadialSymmetryOptions;
+}
+
+interface Watch {
+  readonly stroke: WatchedStroke;
+  readonly document: Document;
+  readonly selection: Selection | null;
+  readonly history: unknown;
+  readonly radius: number;
+  last: PointShape;
+  /** Some of the stroke was over the photo, so without the selection it would have painted. */
+  overPhoto: boolean;
+  reached: boolean;
+}
+
+export interface SelectionLimitNotice {
+  /** After a press: `stroke` is the paint session it started, if any. */
+  readonly press: (stroke: WatchedStroke | null, point: PointShape, diameter: number) => void;
+  readonly move: (pointerId: number, point: PointShape) => void;
+  /** After a release: says the selection is why, when the whole stroke fell outside it. */
+  readonly release: (pointerId: number, finished: boolean) => void;
+  /** A fill: `blocked` when only the selection kept it from painting. */
+  readonly fill: (document: Document, blocked: boolean) => void;
+}
+
+/**
+ * Says that a selection limits painting when a stroke or fill falls wholly outside it, which otherwise looks
+ * like a dead tool. Once per selection, until some paint lands: the next strokes are quiet.
+ */
+export function useSelectionLimitNotice(showToast: ShowNotification): SelectionLimitNotice {
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
+  return useMemo(() => {
+    let watch = null as Watch | null;
+    let toldAbout = null as string | null;
+    /** The end of the last stroke, where a Shift-click line starts. */
+    let lineStart = null as PointShape | null;
+
+    const settle = (document: Document, blocked: boolean) => {
+      const selection = document.selection;
+      if (!selection || !blocked) {
+        toldAbout = null;
+        return;
+      }
+      if (toldAbout === selection.id) return;
+      toldAbout = selection.id;
+      showToastRef.current(paintStrokeCopy.selectionLimitsPainting, 'info', {
+        label: paintStrokeCopy.deselect,
+        run: () => {
+          const live = useEditorStore.getState();
+          if (live.document?.id === document.id && live.document.selection) live.selectNone();
+        },
+      }, undefined, { ...operationNotificationPolicy(document.id, 'info'), replaceKey: 'selection-limit' });
+    };
+
+    const extend = (current: Watch, to: PointShape) => {
+      const from = current.last;
+      current.last = to;
+      const { document, radius, selection, stroke } = current;
+      if (current.reached || !selection) return;
+      const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / Math.max(1, radius / 2)));
+      const axis = { cx: document.width / 2, cy: document.height / 2 };
+      for (let step = 1; step <= steps && !current.reached; step += 1) {
+        const x = from.x + (to.x - from.x) * step / steps;
+        const y = from.y + (to.y - from.y) * step / steps;
+        current.overPhoto ||= x > -radius && y > -radius && x < document.width + radius && y < document.height + radius;
+        current.reached = [{ x, y }, ...mirrorPoints({ x, y }, stroke.symmetryMode ?? 'off', axis, stroke.radialSymmetry)]
+          .some((point) => dabReachesSelection(selection, point, radius));
+      }
+    };
+
+    return {
+      press: (stroke, point, diameter) => {
+        watch = null;
+        const { document, history } = useEditorStore.getState();
+        if (!stroke || !document) return;
+        const start = stroke.straightSegment && lineStart ? lineStart : point;
+        watch = {
+          stroke, document, selection: document.selection, history, radius: diameter / 2,
+          last: start, overPhoto: false, reached: false,
+        };
+        extend(watch, start);
+        extend(watch, point);
+      },
+      move: (pointerId, point) => {
+        // A Shift-click line has both its ends at the press; later movement paints nothing.
+        if (watch?.stroke.pointerId === pointerId && !watch.stroke.straightSegment) extend(watch, point);
+      },
+      release: (pointerId, finished) => {
+        const ended = watch;
+        if (ended?.stroke.pointerId !== pointerId) return;
+        watch = null;
+        lineStart = ended.last;
+        if (!finished || (!ended.reached && !ended.overPhoto)) return;
+        // Geometry decides, but a stroke that made a History step did paint something.
+        settle(ended.document, !ended.reached && useEditorStore.getState().history === ended.history);
+      },
+      fill: settle,
+    };
+  }, []);
+}

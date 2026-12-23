@@ -2104,6 +2104,58 @@ describe('how a stroke feels under the hand', () => {
     hook.unmount();
   });
 
+  const selectBox = () => act(() => useEditorStore.getState().applySelection(
+    rasterizeRectangle({ x: 10, y: 10, w: 40, h: 40 }, { width: 200, height: 200, antialias: false }), 'replace', 'Marquee select'));
+
+  it.each(['brush', 'pencil', 'eraser', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'clone', 'heal', 'liquify', 'bucket'] as const)(
+    'says once that the selection is why %s changed nothing outside it, and offers Deselect', async (tool) => {
+      const { env, hook, click, showToast } = setup(tool, { liquifySize: 16 });
+      if (tool === 'bucket') {
+        // A band below the box, so a fill from outside cannot flow into it.
+        const pixels = env.ensureLayer('photo');
+        for (let y = 60; y < 64; y += 1) for (let x = 0; x < SIZE; x += 1) pixels.set([0, 0, 0, 255], (y * SIZE + x) * 4);
+      }
+      if (tool === 'clone') act(() => useEditorStore.getState().setCloneSource({ documentId: useEditorStore.getState().document!.id, point: { x: 100, y: 90 } }));
+      selectBox();
+      const { history } = useEditorStore.getState();
+      const told = () => showToast.mock.calls.filter(([message]) => message === paintStrokeCopy.selectionLimitsPainting);
+      click(120, 120);
+      click(140, 120);
+      await vi.waitFor(() => expect(told()).toHaveLength(1));
+      expect(useEditorStore.getState().history).toBe(history);
+
+      const { label, run } = told()[0]![2] as { label: string; run: () => void };
+      expect(label).toBe('Deselect');
+      act(run);
+      expect(useEditorStore.getState().document!.selection).toBeNull();
+      hook.unmount();
+    });
+
+  it('stays quiet about the selection when the stroke, a mirrored copy or a Shift-click line reaches it', () => {
+    const { hook, click, at, showToast } = setup('brush');
+    const told = () => showToast.mock.calls.filter(([message]) => message === paintStrokeCopy.selectionLimitsPainting).length;
+    const drag = (points: readonly (readonly [number, number])[]) => act(() => {
+      hook.result.current.interaction.onPointerDown(at('pointerdown', ...points[0]!));
+      points.slice(1).forEach((point) => hook.result.current.interaction.onPointerMove(at('pointermove', ...point)));
+      hook.result.current.interaction.endPointer(at('pointerup', ...points.at(-1)!));
+    });
+    selectBox();
+    // Right across the box between two reported points, and back out.
+    drag([[30, 120], [30, 0], [120, 0]]);
+    expect(told()).toBe(0);
+    act(() => useEditorStore.getState().updateToolOptions({ symmetryMode: 'vertical' }));
+    click(170, 30);
+    expect(told()).toBe(0);
+    act(() => useEditorStore.getState().updateToolOptions({ symmetryMode: 'off' }));
+    click(120, 30);
+    expect(told()).toBe(1);
+    // Paint landing in the box starts a new series.
+    click(30, 30);
+    click(120, 30);
+    expect(told()).toBe(2);
+    hook.unmount();
+  });
+
   it('heals along every point the browser reported, not just the last one of each frame', async () => {
     const { env, hook, at } = setup('heal');
     speck(env, 100, 60);

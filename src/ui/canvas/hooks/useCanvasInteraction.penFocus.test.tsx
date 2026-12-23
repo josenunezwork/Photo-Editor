@@ -261,7 +261,7 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     chord(true);
     expect(canvas.dataset.anchors).toBe('0');
 
-    // Switching tools drops undone points even after returning to Pen.
+    // Under another tool Redo is the document's; back on the Pen the path starts again from its first point.
     anchors.forEach((point) => press(canvas, point));
     chord();
     chord();
@@ -270,8 +270,63 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     act(() => useEditorStore.getState().setActiveTool('brush'));
     expect(canvasDraftRedoLabel()).toBeNull();
     act(() => useEditorStore.getState().setActiveTool('pen'));
-    expect(canvasDraftRedoLabel()).toBeNull();
+    expect(canvasDraftRedoLabel()).toBe('Pen anchor');
     chord(true);
+    expect(canvas.dataset.anchors).toBe('1');
+  });
+
+  it('keeps an unfinished path while another tool is used, and goes on from it', () => {
+    const { canvas } = selectPen();
+    const chord = (shiftKey = false) => fireEvent.keyDown(canvas, { key: 'z', metaKey: true, shiftKey });
+    const tool = (id: 'move' | 'hand' | 'crop' | 'lasso' | 'pen') => act(() => useEditorStore.getState().setActiveTool(id));
+    anchors.forEach((point) => press(canvas, point));
+    chord();
+    for (const other of ['move', 'crop', 'lasso', 'hand'] as const) {
+      tool(other);
+      expect(canvas.dataset.anchors).toBe(other === 'hand' ? '2' : '0');
+      tool('pen');
+      expect(canvas.dataset.anchors).toBe('2');
+    }
+
+    // An edit made under the other tool is newer than every point, and Redo of the point outlives a tool change.
+    chord(true);
+    expect(canvas.dataset.anchors).toBe('3');
+    tool('move');
+    act(() => useEditorStore.getState().addGuide('vertical', 20));
+    tool('pen');
+    chord();
+    expect([canvas.dataset.anchors, useEditorStore.getState().document!.guides.length]).toEqual(['3', 0]);
+    chord();
+    chord();
+    expect(canvas.dataset.anchors).toBe('1');
+    chord(true);
+    press(canvas, [80, 80]);
+    expect(canvas.dataset.anchors).toBe('3');
+
+    act(() => canvas.focus());
+    key('Enter');
+    expect(activeLayerOf(useEditorStore.getState().document)?.vector?.shapes[0]?.path.subpaths[0]?.anchors)
+      .toEqual([[10, 10], [65, 25], [80, 80]].map(([x, y]) => ({ x, y })));
+    tool('move');
+    tool('pen');
+    expect(canvas.dataset.anchors).toBe('0');
+  });
+
+  it('forgets an abandoned path, and shows a kept one only on its own photo', () => {
+    const { canvas } = selectPen();
+    const first = useEditorStore.getState().document!;
+    anchors.forEach((point) => press(canvas, point));
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Next photo')));
+    expect(canvas.dataset.anchors).toBe('0');
+    act(() => useEditorStore.getState().setActiveTool('move'));
+    act(() => useEditorStore.getState().setActiveTool('pen'));
+    expect(canvas.dataset.anchors).toBe('0');
+    act(() => useEditorStore.getState().setDocument(first));
+    expect(canvas.dataset.anchors).toBe('3');
+    act(() => canvas.focus());
+    key('Escape');
+    act(() => useEditorStore.getState().setActiveTool('move'));
+    act(() => useEditorStore.getState().setActiveTool('pen'));
     expect(canvas.dataset.anchors).toBe('0');
   });
 

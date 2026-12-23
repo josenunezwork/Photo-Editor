@@ -86,6 +86,10 @@ history command labeled **Move layer** (or **Move group** when the target is a g
   - `Off` — the drag always moves the currently active layer, regardless of what is under the pointer.
   - `Layer` — the topmost visible, unlocked raster layer under the pointer becomes active and moves.
   - `Group` — the same hit test, but the drag moves the hit layer's nearest enclosing group as a unit.
+
+  With `Layer` or `Group`, a locked layer on top stops the press: nothing moves, and a message names the
+  layer and says to unlock it (or its group) first. To drag a layer that lies under a locked one, select
+  it in the Layers panel first.
 - **X / Y** numeric fields for where the layer's artwork starts: its words, shape or paint, not an empty
   document-sized frame. These are shared with the Free Transform tool, whose box fits the artwork too.
 - **Align to** — `Canvas` / `Selection` / `Each other`, then six align buttons and two distribute
