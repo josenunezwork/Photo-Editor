@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9f98d30600984a1cccd48c15c5d9a0e19300a4cf",
-  "editorRevision": "9f98d30600984a1cccd48c15c5d9a0e19300a4cf",
+  "qualifiedBase": "d3634b8e1c0de073e633b6f60f410a1303010c02",
+  "editorRevision": "d3634b8e1c0de073e633b6f60f410a1303010c02",
   "files": [
     {
       "path": "index.html",
@@ -4055,6 +4055,11 @@
       "bytes": 1711
     },
     {
+      "path": "src/lib/automation/agent/creativePartner/regions/backdropReach.ts",
+      "sha256": "93083ac9d3aa14d31a731bb18052e89a30e8c4b86b56d414a99a22fd4b30b3c4",
+      "bytes": 27636
+    },
+    {
       "path": "src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts",
       "sha256": "ce960125d393202077e0803a9add5034bc1ee0d0d09f5ab3e0d14a1081d2f766",
       "bytes": 8943
@@ -4126,8 +4131,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts",
-      "sha256": "ae16cb84d52e8c57b3fc0a453440adbb058822680217b24815a7f8db6c21cbce",
-      "bytes": 44187
+      "sha256": "106e974accd393e16d130f7ff60b9a56cc334a1e81448805e98a5d8effb683c4",
+      "bytes": 45245
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest.ts",
