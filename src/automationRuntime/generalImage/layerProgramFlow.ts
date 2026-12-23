@@ -890,6 +890,8 @@ export interface LayerProgramFlowInput {
 const ATTACHED_SHADOW_PART = 'attached-shadow\u0000';
 /** Names a picked target (`{ pick }`) where a part name is expected; no part name holds a NUL. */
 const PICKED_SHADOW_KEY = 'pick\u0000';
+const attachedShadowRef = (key: string): PartRef =>
+  key.startsWith(PICKED_SHADOW_KEY) ? { pick: Number(key.slice(PICKED_SHADOW_KEY.length)) } : { part: key };
 /** A local matte takes more than the confident shadow only for an object it may remove at least this share of. */
 const LOCAL_EXTRA_MIN_REMOVABLE = 0.5;
 /** What a person reads when a repair pass's review could not finish and the last reviewed draft is kept. */
@@ -940,6 +942,13 @@ function unionAttachedShadowLeaves(expr: MatteExpr, has: (part: string) => boole
     return kept === expr.minus[0] ? expr : { minus: [kept, expr.minus[1]] };
   }
   return expr;
+}
+
+/** Whether `key` names a target of `expr` whose shadow would join it: the leaves `unionAttachedShadowLeaves` extends. */
+function isAttachedShadowTarget(expr: MatteExpr, key: string): boolean {
+  let found = false;
+  unionAttachedShadowLeaves(expr, leaf => { found ||= leaf === key; return false; });
+  return found;
 }
 
 /**
@@ -1879,7 +1888,9 @@ function checkedRemovalWrite(
   const limit = markTarget && options.workingSource
     ? limitLocalRemovalWrites(layer, matte, options.workingSource, scoped, options.userPermissionMask).limit
     : scoped;
-  return { roi: matte.roi, alpha: matte.alpha, ...(limit ? { limit } : {}), where: layer.where, intent: say };
+  const own = options.counted && resolvedMatteWriteAlpha(options.counted(layer), atlas.workingSize, matte.roi);
+  const alpha = own?.length === matte.alpha.length ? matte.alpha.map((value, i) => own[i] ? value : 0) : matte.alpha;
+  return { roi: matte.roi, alpha, ...(limit ? { limit } : {}), where: layer.where, intent: say };
 }
 
 /**
@@ -1887,14 +1898,14 @@ function checkedRemovalWrite(
  * them when there are several. A person, product or label over it, a protected or subtracted part and a selection each
  * keep pixels, cut by the runner's own limits.
  */
-function removableShare(program: LayerProgram, ref: PartRef, atlas: PartAtlas, resolve: ResolveMatteFn, options: ProductCoverCheckOptions): number {
+function removableShare(program: LayerProgram, key: string, atlas: PartAtlas, resolve: ResolveMatteFn, options: ProductCoverCheckOptions): number {
   const { width, height } = atlas.workingSize;
-  const core = atlas.getMask(ref, 'working');
+  const core = atlas.getMask(attachedShadowRef(key), 'working');
   const pixels = core?.reduce((count, value) => value >= 128 ? count + 1 : count, 0);
   if (!core || !pixels) return 0;
   let least = 1;
   for (const layer of program.pre) {
-    if (!collectMatteRefs(layer.where).some(other => 'part' in ref ? 'part' in other && other.part === ref.part : 'pick' in other && other.pick === ref.pick)) continue;
+    if (!isAttachedShadowTarget(layer.where, key)) continue;
     const write = checkedRemovalWrite(program, layer, atlas, resolve, options);
     if (!write) continue;
     const { roi, alpha, limit } = write, whole = alpha.length === width * height;
@@ -1914,6 +1925,11 @@ export interface ProductCoverCheckOptions {
   readonly goal?: string;
   /** The pre section's base raster; without it the continuous-surface exclusion is not applied (a larger, safer write). */
   readonly workingSource?: Raster;
+  /**
+   * The matte whose pixels count, when a layer also writes more than that: the rim and the wider shadow of its object
+   * must not make a removal too large. The other options still describe the real write.
+   */
+  readonly counted?: (layer: Extract<Layer, { kind: 'patch' }>) => ResolvedMatte;
 }
 
 /**
@@ -3043,16 +3059,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   // What a local matte takes beyond that (`getLocalRemovalExtra`) is read only when this run can send no paid image
   // call: a local draft's matte also shapes the area and picture a paid repair sends, and those must not grow.
   const paidImagePossible = imageServicesAllowed && scene.generativeEditAvailable === true;
+  const keptShadowOf = (key: string): Uint8Array | null => key.startsWith(PICKED_SHADOW_KEY) ? null : confidentShadowOf(key);
   const localShadows = new Map<string, Readonly<{ extra: Uint8Array; kept: Uint8Array; mask: Uint8Array }>>();
   /** What a local removal takes beside its target: `kept` the confident shadow, `extra` what goes beyond it. */
   const localShadowOf = (active: LayerProgram, key: string, take: 'all' | 'extra' = 'all'): Uint8Array | null => {
-    const ref: PartRef = key.startsWith(PICKED_SHADOW_KEY) ? { pick: Number(key.slice(PICKED_SHADOW_KEY.length)) } : { part: key };
-    const kept = take === 'all' && 'part' in ref ? confidentShadowOf(ref.part) : null;
+    const ref = attachedShadowRef(key);
+    const kept = take === 'all' ? keptShadowOf(key) : null;
     if (paidImagePossible) return kept;
     const extra = input.sceneModel?.getLocalRemovalExtra?.(ref) ?? null;
     if (!extra && !kept) return null;
     // The shadow of an object that has to stay is not touched, and one that mostly stays loses no more than before.
-    const share = removableShare(active, ref, atlas, resolveMatte,
+    const share = removableShare(active, key, atlas, resolveMatte,
       { userPermissionMask, writePermissionMask: input.writePermissionMask, goal: input.goal });
     if (!share) return null;
     if (!extra || share < LOCAL_EXTRA_MIN_REMOVABLE) return kept;
@@ -5968,8 +5985,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         stagedScopedExecution = null;
       } else {
         try {
-          refuseProductCoveringRemoval(activeProgram, shadowAtlas(activeProgram, atlas), shadowResolve(activeProgram, resolveMatte),
-            { userPermissionMask, writePermissionMask: input.writePermissionMask, goal: input.goal, workingSource });
+          const kept = paidImagePossible ? null : attachedShadowUnion(activeProgram, keptShadowOf, atlas.workingSize);
+          refuseProductCoveringRemoval(activeProgram, shadowAtlas(activeProgram, atlas), shadowResolve(activeProgram, resolveMatte), {
+            userPermissionMask, writePermissionMask: input.writePermissionMask, goal: input.goal, workingSource,
+            ...(paidImagePossible ? {} : { counted: layer => (kept?.resolve(resolveMatte) ?? resolveMatte)(layer.where, layer.protect, atlas, 'working') }),
+          });
           execution = await executeLayerProgram({
             bevelRimExclusion: getBevelRimExclusion(),
             program: activeProgram,

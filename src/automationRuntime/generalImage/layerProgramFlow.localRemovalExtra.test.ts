@@ -422,17 +422,33 @@ describe('a product part around the object', () => {
     return { model, where };
   }
 
-  it('refuses the same removals as before, and only those', async () => {
+  it('never stops a removal that went through before', async () => {
     const seen = new Set<string>();
     for (const picked of [true, false]) for (const source of [undefined, ring]) for (const grow of [0, 1, 2, 3, 4, 5, 6, 8, 10]) {
       const { model, where } = await onProduct(rect(RIGHT.x - grow, RIGHT.y - grow, RIGHT.w + 2 * grow, RIGHT.h + 2 * grow), picked);
       const run = async (scene: SceneModel) => await remove(twoBoxes, picture(table), scene, where, { source });
       const before = await run(withoutExtra(model)), now = await run(model), name = `${picked ? 'pick' : 'part'} ${source ? 'ring' : 'lama'} ${grow}`;
       seen.add(before.status);
-      if (process.env.DBG) console.log('DBG', name, before.status, now.status);
       if (before.status === 'completed') expect(now.status, name).toBe('completed');
     }
     expect([...seen].sort()).toEqual(['cannot-meet', 'completed']);
+  });
+
+  it('is still refused when the picked object takes most of that product', async () => {
+    const large: Box = { x: 16, y: 16, w: 72, h: 72 }, small: Box = { x: 1, y: 1, w: 8, h: 8 };
+    const data = picture((x, y) => inside(large, x, y) || inside(small, x, y) ? [240, 240, 238]
+      : table(x, y).map(v => v * shadowOf(large, x, y)) as unknown as Rgb);
+    const { model, result } = await grounded(data, [], find, { segmentText: async noun =>
+      (noun === 'product' ? [rect(large.x, large.y, large.w, large.h)] : /box/.test(noun) ? [tight(small), tight(large)] : [])
+        .map(alpha => ({ alpha, width: W, height: H, score: 0.95, scoreKind: 'predicted-iou' as const })) });
+    await model.ensurePart({ kind: 'people-and-products' } as never);
+    const chosen = (result as Extract<typeof result, { status: 'ambiguous' }>).candidates.find(part => part.mask.resolveWorkingMask()[50 * W + 50]! >= 128)!;
+    expect(model.getLocalRemovalExtra!({ part: chosen.name })?.some(Boolean)).toBe(true);
+    for (const source of [undefined, ring]) {
+      const { status, raster } = await remove(data, picture(table), model, { pick: model.getPickForPart(chosen.name)! }, { source });
+      expect(status, source ? 'ring' : 'lama').toBe('cannot-meet');
+      expect(written(raster, data).some(Boolean)).toBe(false);
+    }
   });
 });
 
