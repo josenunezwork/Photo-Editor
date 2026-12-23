@@ -375,6 +375,10 @@
       "reason": "Reads temporary catalog-card output directories created inside each test."
     },
     {
+      "test": "scripts/catalogue/releaseDecisions.test.ts",
+      "reason": "Lists only the temporary release folders it creates; does not walk the repository."
+    },
+    {
       "test": "scripts/catalogue/batchContinue.test.ts",
       "reason": "Reads only the temporary output folders it makes."
     },
