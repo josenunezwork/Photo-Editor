@@ -7,11 +7,12 @@ import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { likelyPersonWords, newestPersonWords } from '@/lib/automation/generalImage/followupGoal';
 import { generalImageFollowupGoal } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY } from './generalImageFollowupCopy';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
-import { createNewestRequestReader } from './newestRequest';
+import { createTypedRequests, readNewestRequest } from './newestRequest';
 import * as workerSources from './generalImageProgramWorkerSources';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
@@ -48,13 +49,13 @@ function chain() {
   const first = current;
   const binding = () => ({ documentId: 'doc', revision, generation: 1 });
   const plans: GeneralImageModelRequest[] = [];
-  const during: { plan?: () => Promise<void>; question?: boolean } = {};
+  const during: { plan?: () => Promise<void>; scene?: () => Promise<void>; status?: () => Promise<void>; question?: boolean } = {};
   const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => {
     if (request.layerProgram?.mode === 'review') return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Done.' });
     plans.push(request);
     await during.plan?.();
     if (during.question) { during.question = false; return generalImageTestTurn(request, { kind: 'question', question: 'Which side?', options: ['Left', 'Right'] }); }
-    tone += 40;
+    tone += 25;
     return generalImageTestTurn(request, {
       kind: 'layer-program-plan', intent: [{ id: 'edit', layerId: 'panel', say: 'Change the panel.' }], queries: [],
       pre: [{ id: 'panel', kind: 'patch', where: { pick: 1 }, source: { fill: [16, tone, 75] }, detail: 'none' }],
@@ -71,11 +72,11 @@ function chain() {
     }),
   };
   const worker: GeneralImageWorkerPort = {
-    status: async () => ({ ...candidateFixtureStatus, imageService }), propose, imageEdit, experiment: vi.fn(), cancel: vi.fn(async () => undefined),
+    status: async () => { await during.status?.(); return { ...candidateFixtureStatus, imageService }; }, propose, imageEdit, experiment: vi.fn(), cancel: vi.fn(async () => undefined),
   };
   const controller = createGeneralImageFollowupController(() => createGeneralImageTaskController(worker, canvas, {
     createTaskId: () => `task-${++tasks}`,
-    layerProgramHooks: { buildSceneAndAtlas: () => ({ atlas, scene }) },
+    layerProgramHooks: { buildSceneAndAtlas: async () => { await during.scene?.(); return { atlas, scene }; } },
   }), canvas, 1_000);
   onTestFinished(() => controller.dispose());
   const session = generalImageFollowups(controller)!;
@@ -239,29 +240,150 @@ it('a direction Stop dropped before any plan read it lets nothing be bought', as
   expect(f.offered(continued)).toBe(false);
 });
 
+const B = 'Just make it brighter';
+/** Two kept turns, then a third (PAID unless `act` says otherwise); `prepare` arms what happens during it. */
+async function paidThird(prepare: (f: ReturnType<typeof chain>) => void, act = async (f: ReturnType<typeof chain>) => f.session.send(PAID)) {
+  const f = chain();
+  await f.start('Recolor the panel navy');
+  await f.keep();
+  await f.session.send('Make it green');
+  await f.keep();
+  prepare(f);
+  await act(f);
+  return f;
+}
+const once = (f: ReturnType<typeof chain>, at: 'plan' | 'scene' | 'status', act: () => void) => {
+  f.during[at] = async () => { f.during[at] = undefined; act(); };
+};
+const queueThenStop = (f: ReturnType<typeof chain>) => { expect(f.controller.steer(B)).toBe('queued'); f.controller.stop(); };
+
+it.each<[string, () => Promise<ReturnType<typeof chain>>]>([
+  ['before the worker answered', () => paidThird(f => { once(f, 'status', () => { queueThenStop(f); }); })],
+  ['while the photo was prepared', () => paidThird(f => { once(f, 'scene', () => { queueThenStop(f); }); })],
+  ['while the plan was out', () => paidThird(f => { once(f, 'plan', () => { queueThenStop(f); }); })],
+  ['before Stop, which came once the run had ended', async () => {
+    const f = await paidThird(g => { once(g, 'scene', () => { expect(g.controller.steer(B)).toBe('queued'); }); });
+    f.controller.stop();
+    return f;
+  }],
+  ['while a continued run prepared the photo', () => paidThird(f => { once(f, 'plan', () => { f.controller.stop(); }); }, async f => {
+    await f.session.send(PAID);
+    once(f, 'scene', () => { queueThenStop(f); });
+    await f.controller.continueAssignment!(null);
+  })],
+  ['after the words Continue brought', () => paidThird(f => { once(f, 'plan', () => { f.controller.stop(); }); }, async f => {
+    await f.session.send('Make it blue');
+    once(f, 'status', () => { queueThenStop(f); });
+    await f.controller.continueAssignment!(PAID);
+  })],
+])('a queued direction Stop dropped lets nothing be bought: typed %s', async (_, reach) => {
+  const f = await reach();
+  expect(f.controller.getSnapshot().phase).toBe('stopped');
+  // The first continuation may itself be stopped before it plans; the words stay lost.
+  once(f, 'scene', () => { f.controller.stop(); });
+  await f.controller.continueAssignment!(null);
+  const sources = vi.spyOn(workerSources, 'createGeneralImageProgramWorkerSources');
+  onTestFinished(() => sources.mockRestore());
+  const refusals: string[] = [];
+  f.during.plan = async () => {
+    f.during.plan = undefined;
+    const crop: RgbCrop = { roi: { x: 0, y: 0, ...size }, ...size, data: photo.slice() };
+    await sources.mock.calls.at(-1)![1].dispatchGenerativeSource({ prompt: 'The panel.', refs: [], rgbCrop: crop, alpha: region, ring: region }, null)
+      .catch((caught: unknown) => { refusals.push(String(caught)); });
+  };
+  const continued = f.plans.length;
+  await f.controller.continueAssignment!(null);
+  expect(f.plans.length).toBeGreaterThan(continued);
+  expect(f.offered(continued)).toBe(false);
+  expect(refusals.join()).toContain('could not be read');
+  expect(f.imageEdit).not.toHaveBeenCalled();
+});
+
+it.each([
+  { name: 'new words that ask', words: PAID, withdrawn: false },
+  { name: 'taking the direction back', words: null, withdrawn: true },
+])('$name after a dropped direction makes the request readable again', async ({ words, withdrawn }) => {
+  const f = await paidThird(g => { once(g, 'scene', () => {
+    g.controller.steer('Make it calmer');
+    expect(g.controller.steer(B)).toBe('replaced');
+    if (withdrawn) g.controller.withdrawDirection();
+    g.controller.stop();
+  }); });
+  const continued = f.plans.length;
+  await f.controller.continueAssignment!(words);
+  expect(f.offered(continued)).toBe(true);
+});
+
+it.each([
+  { name: 'a direction queued during the plan', kept: false, later: B, offered: false },
+  { name: 'that direction, once its result was kept', kept: true, later: B, offered: false },
+  { name: 'nothing', kept: false, later: null, offered: true },
+  { name: 'nothing, once the result was kept', kept: true, later: null, offered: true },
+])('try again offers no paid picture from words replaced by $name', async ({ kept, later, offered }) => {
+  const f = await paidThird(g => { if (later) once(g, 'plan', () => { expect(g.controller.steer(later)).toBe('queued'); }); });
+  if (kept) await f.keep();
+  for (let retry = 0; retry < 2; retry++) {
+    const again = f.plans.length;
+    await f.session.send('try again');
+    expect(f.plans.length).toBeGreaterThan(again);
+    expect(f.offered(again)).toBe(offered);
+  }
+});
+
+it('an earlier step tried again after a later pass still knows the words that replaced its goal', async () => {
+  const f = await paidThird(g => { once(g, 'plan', () => { expect(g.controller.steer(B)).toBe('queued'); }); });
+  await f.session.send('try again');
+  const select = async (step: number) => {
+    f.session.select(step);
+    await vi.waitFor(() => { expect(f.session.snapshot().selected).toBe(step); });
+  };
+  await select(1);
+  await f.session.send('Make it blue');
+  expect(f.session.snapshot().count).toBe(2);
+  await select(1);
+  const again = f.plans.length;
+  await f.session.send('try again');
+  expect(newestPersonWords(f.plans[again]!.goal)).toBe(PAID);
+  expect(f.offered(again)).toBe(false);
+});
+
+it('a new follow-up that asks is offered a paid picture after an earlier one was corrected', async () => {
+  const f = await paidThird(() => undefined, async g => { await g.session.send('Make it blue'); });
+  await f.controller.correct(B);
+  await f.keep();
+  const asked = f.plans.length;
+  await f.session.send(PAID);
+  expect(f.offered(asked)).toBe(true);
+});
+
 it('an answer replaces no request, and what cannot be known allows nothing', () => {
   const goal = generalImageFollowupGoal('Recolor the panel navy', PAID, false);
-  const idle = { pendingSteerDirection: null };
   const answer = 'Regarding “Which side?”, the user answered “Left\nor right”.';
-  const read = (said: readonly string[], of = goal) => createNewestRequestReader()(idle, of, said);
+  const read = (said: readonly string[], lastTyped: string | null = null, of = goal) => readNewestRequest(of, null, said, lastTyped);
   expect(read([])).toBe(PAID);
   expect(read([answer, PIXEL_LOCK_COPY.markedAreaAnswer])).toBe(PAID);
-  expect(read(['Make it brighter', answer])).toBe('Make it brighter');
+  expect(read([B, answer], B)).toBe(B);
   expect(read(Array<string>(GENERAL_IMAGE_LIMITS.maxHistory).fill(answer))).toBeNull();
-  expect(read(['Make it brighter'], PAID)).toBe(PAID);
+  expect(read([B], B, PAID)).toBe(PAID);
+  // Words the task never got: still unknown after an answer or a marked area.
+  expect(read([], B)).toBeNull();
+  expect(read([answer, PIXEL_LOCK_COPY.markedAreaAnswer], B)).toBeNull();
+  expect(readNewestRequest(goal, PAID, [], B)).toBeNull();
+  expect(readNewestRequest(goal, B, [B], B)).toBe(B);
+});
 
-  const reader = createNewestRequestReader();
-  const said: readonly string[] = [];
-  const stopped = { pendingSteerDirection: null as string | null };
-  expect(reader(stopped, goal, said)).toBe(PAID);
-  stopped.pendingSteerDirection = 'Make it brighter';
-  expect(reader(idle, goal, said)).toBeNull();
-  // Still unknown on the next continuation and after an answer; a new request, or a new list for a new goal, is known.
-  const again = { pendingSteerDirection: null };
-  expect(reader(again, goal, said)).toBeNull();
-  expect(reader(again, goal, [answer])).toBeNull();
-  expect(reader({ pendingSteerDirection: null }, goal, [answer, PAID])).toBe(PAID);
-  expect(reader({ pendingSteerDirection: null }, goal, [])).toBe(PAID);
+it('a retry matches no goal when its step and the ending pass were given different later words', () => {
+  const typed = createTypedRequests();
+  typed.type(GENERAL_IMAGE_FEASIBILITY_COPY.override);
+  expect(typed.last()).toBeNull();
+  typed.type(PAID);
+  typed.retryPass(B);
+  expect(readNewestRequest(generalImageFollowupGoal('Navy', PAID, false), null, [], typed.last())).toBeNull();
+  typed.startPass();
+  typed.retryPass(B);
+  expect(typed.last()).toBe(B);
+  typed.steer('Make it calmer', () => 'refused');
+  expect(typed.last()).toBe(B);
 });
 
 it('reads all of the newest reply through both real builders, and nothing when the lines do not pair up', () => {

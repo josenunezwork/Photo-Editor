@@ -3093,7 +3093,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     return layer => resolve(layer.where, layer.protect, baseAtlas, 'working');
   };
   const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true;
-  const newestWords = input.steerDirection ?? (input.newestWords === undefined ? newestPersonWords(goal) : input.newestWords);
+  const newestWords = input.newestWords === undefined ? input.steerDirection ?? newestPersonWords(goal) : input.newestWords;
   // `let`: the planner's needsNewPixels judgement may open it for one re-plan (decidePlannerGenerativeNeed).
   let initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true
     && newestWords !== null && admitsInitialGenerativeSource(newestWords);
