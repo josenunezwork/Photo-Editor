@@ -1,9 +1,14 @@
 /**
- * Numbers ADR drafts at landing. Lanes write `docs/adr/draft-<lane>.md`; two lanes that each
- * picked "the next free number" used to collide on the number and on the index row. The lander
- * runs this on the merged tree: every draft gets the next number after the highest one in the
- * directory or the index, is renamed and retitled, links to it are rewritten, and the index gains
- * a row for every numbered record that lacks one. Usage: node scripts/adr-drafts.mjs
+ * Dates decision-record drafts at landing, and prints the index of records.
+ *
+ * Lanes write `docs/adr/draft-<lane>.md`. On the merged tree the lander runs this with no arguments:
+ * every draft becomes `docs/adr/<landing day>-<title slug>.md`, loses "ADR draft" from its heading,
+ * and links to it are rewritten. Nothing here may read a counter or write a file all lanes share
+ * (a next number, a row in README.md): two lanes landing at once would conflict on it.
+ * Records numbered before 2026-12-22 (`0219-….md`) keep their names, so "ADR 0219" still resolves.
+ *
+ * Usage: node scripts/adr-drafts.mjs                    date the drafts (the lander)
+ *        node scripts/adr-drafts.mjs --index [words]    print every record, or those matching all words
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
@@ -11,18 +16,17 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ADR_DIR = 'docs/adr';
-const INDEX = `${ADR_DIR}/README.md`;
-const NUMBERED = /^(\d{4})-.+\.md$/u;
-const DRAFT = /^draft-.+\.md$/u;
-const ROW = /^\| (\d{4}) \|/u;
+const DRAFT = /^draft-(.+)\.md$/u;
+const RECORD = /^(\d{4}-\d{2}-\d{2}|\d{4})-.+\.md$/u;
+// One label before the title: "ADR 0188 —", "ADR — ", "Draft:", "Draft ADR (lane):", "0138 —".
+const LABEL = /^(?:(?:draft\s+ADR|ADR\s+draft)(?:\s+\(?[\w-]+\)?)?|ADR(?:\s+(?:\d+|X+|N+))?|draft|\d{4}(?:-\d{2}-\d{2})?)(?:\s*[—–:]\s*|\s+-\s+)/iu;
 
-/** The record's title without its "ADR 0188 —", "ADR draft —" or "1." numbering prefix. */
+/** The record's title without its number, date or draft label. */
 export function adrTitle(text) {
   const heading = text.split('\n').find(line => line.startsWith('# '));
   if (!heading) return null;
-  const title = heading.slice(2).trim()
-    .replace(/^ADR\s+(?:\d+|draft|X+|N+)\s*[—–:-]\s*/iu, '')
-    .replace(/^\d+\.\s+/u, '');
+  let title = heading.slice(2).trim().replace(/^\d+\.\s+/u, '');
+  while (LABEL.test(title)) title = title.replace(LABEL, '');
   return title || null;
 }
 
@@ -34,96 +38,81 @@ export function adrSlug(title, max = 60) {
   return (end > 0 ? cut.slice(0, end) : slug.slice(0, max)).replace(/-+$/u, '');
 }
 
-const isIndexed = (index, file) => index.includes(`](${file})`) || index.includes('`' + file + '`');
-
-/** Adds a row for each numbered record the index does not name, in number order. */
-function withRows(index, rows) {
-  const lines = index.split('\n');
-  for (const { number, row } of rows) {
-    let at = -1;
-    for (let i = 0; i < lines.length; i++) {
-      const match = ROW.exec(lines[i]);
-      if (match && match[1] <= number) at = i;
-    }
-    if (at < 0) at = lines.findIndex(line => /^\|\s*-+\s*\|/u.test(line));
-    if (at < 0) throw new Error(`${INDEX} has no records table`);
-    lines.splice(at + 1, 0, row);
-  }
-  return lines.join('\n');
-}
-
-function plan(root) {
+/** Every record in the directory: numbered ones, then dated ones, then drafts not landed yet. */
+export function adrRecords(root) {
   const dir = resolve(root, ADR_DIR);
-  const files = readdirSync(dir).filter(name => NUMBERED.test(name)).sort();
-  const index = readFileSync(resolve(root, INDEX), 'utf8');
-  const counts = new Map();
-  for (const file of files) { const n = NUMBERED.exec(file)[1]; counts.set(n, (counts.get(n) ?? 0) + 1); }
-  const duplicates = [...counts].filter(([, count]) => count > 1).map(([n]) => n).sort();
-  const missing = files.filter(file => !isIndexed(index, file)).map(file => {
-    const text = readFileSync(join(dir, file), 'utf8');
-    const number = NUMBERED.exec(file)[1];
-    return { file, number, row: `| ${number} | [${adrTitle(text) ?? file}](${file}) |` };
+  return readdirSync(dir).sort().flatMap(file => {
+    const id = RECORD.exec(file)?.[1] ?? (DRAFT.test(file) ? 'draft' : null);
+    return id ? [{ id, file, title: adrTitle(readFileSync(join(dir, file), 'utf8')) ?? file }] : [];
   });
-  return { index, duplicates, missing };
 }
 
-/** Regenerates the index rows: every numbered record gets a row; existing rows are kept as written. */
-export function syncAdrIndex(root) {
-  const { index, duplicates, missing } = plan(root);
-  if (missing.length) writeFileSync(resolve(root, INDEX), withRows(index, missing));
-  return { indexed: missing.map(({ file }) => file), duplicates };
+/** The printed index, one record a line, kept to those whose line holds every word. */
+export function adrIndex(root, words = []) {
+  return adrRecords(root)
+    .map(({ id, file, title }) => `${id.padEnd(10)}  ${title}  (${ADR_DIR}/${file})`)
+    .filter(line => words.every(word => line.toLowerCase().includes(word.toLowerCase())));
 }
 
-function trackedFilesMentioning(root, needle) {
+function trackedFilesMentioning(root, needles) {
   try {
-    return execFileSync('git', ['grep', '-l', '-F', '-e', needle], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+    return execFileSync('git', ['grep', '-l', '-z', '-F', ...needles.flatMap(needle => ['-e', needle])], { cwd: root, encoding: 'utf8' })
+      .split('\0').filter(Boolean);
   } catch (error) {
     if (error.status === 1) return [];
     throw error;
   }
 }
 
-export function promoteAdrDrafts(root) {
+/** The local calendar day, as YYYY-MM-DD. */
+function localDay(now = new Date()) {
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+}
+
+export function promoteAdrDrafts(root, day = localDay()) {
   const dir = resolve(root, ADR_DIR);
-  const drafts = readdirSync(dir).filter(name => DRAFT.test(name)).sort();
-  const index = readFileSync(resolve(root, INDEX), 'utf8');
-  const used = [
-    ...readdirSync(dir).map(name => NUMBERED.exec(name)?.[1]),
-    ...index.split('\n').map(line => ROW.exec(line)?.[1]),
-  ].filter(Boolean).map(Number);
-  let next = Math.max(0, ...used) + 1;
-  // Validate every draft before writing anything, so a refusal leaves the tree as it was.
-  const promoted = drafts.map(draft => {
-    const text = readFileSync(join(dir, draft), 'utf8');
-    const title = adrTitle(text);
+  const taken = new Set(readdirSync(dir));
+  // Name every draft before writing anything, so a refusal leaves the tree as it was.
+  const promoted = [...taken].filter(name => DRAFT.test(name)).sort().map(draft => {
+    const title = adrTitle(readFileSync(join(dir, draft), 'utf8'));
     if (!title) throw new Error(`${ADR_DIR}/${draft} has no "# " title`);
-    if (next > 9999) throw new Error(`ADR number would run past 9999 for ${ADR_DIR}/${draft}`);
-    const number = String(next++).padStart(4, '0');
-    const file = `${number}-${adrSlug(title) || draft.slice('draft-'.length, -3)}.md`;
-    const lines = text.split('\n');
-    lines[lines.findIndex(line => line.startsWith('# '))] = `# ADR ${number} — ${title}`;
-    return { draft, file, number, text: lines.join('\n') };
+    const lane = DRAFT.exec(draft)[1];
+    const slug = adrSlug(title) || lane;
+    // Two records with one title on one day: the lane name, unique by branch, tells them apart.
+    const file = [`${day}-${slug}.md`, `${day}-${slug}-${lane}.md`].find(name => !taken.has(name));
+    if (!file) throw new Error(`${ADR_DIR}/${draft}: ${day}-${slug}-${lane}.md already exists`);
+    taken.add(file);
+    return { draft, file, title };
   });
-  for (const { draft, file, text } of promoted) {
-    for (const path of trackedFilesMentioning(root, draft)) {
-      if (path === `${ADR_DIR}/${draft}` || !existsSync(resolve(root, path))) continue;
-      const source = readFileSync(resolve(root, path), 'utf8');
-      writeFileSync(resolve(root, path), source.split(draft).join(file));
-    }
-    renameSync(join(dir, draft), join(dir, file));
-    writeFileSync(join(dir, file), text);
+  if (!promoted.length) return [];
+  // Links first, while drafts still have their tracked names: one draft may link to another.
+  for (const path of trackedFilesMentioning(root, promoted.map(({ draft }) => draft))) {
+    const absolute = resolve(root, path);
+    if (!existsSync(absolute)) continue;
+    const source = readFileSync(absolute, 'utf8');
+    writeFileSync(absolute, promoted.reduce((text, { draft, file }) => text.split(draft).join(file), source));
   }
-  const { indexed, duplicates } = syncAdrIndex(root);
-  return { promoted: promoted.map(({ draft, file, number }) => ({ draft, file, number })), indexed, duplicates };
+  for (const { draft, file, title } of promoted) {
+    const lines = readFileSync(join(dir, draft), 'utf8').split('\n');
+    lines[lines.findIndex(line => line.startsWith('# '))] = `# ${title}`;
+    writeFileSync(join(dir, draft), lines.join('\n'));
+    renameSync(join(dir, draft), join(dir, file));
+  }
+  return promoted.map(({ draft, file }) => ({ draft, file }));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const result = promoteAdrDrafts(process.cwd());
-    for (const { draft, file } of result.promoted) console.log(`ADR ${draft} -> ${file}`);
-    for (const file of result.indexed) console.log(`ADR index row added: ${file}`);
-    for (const number of result.duplicates) console.log(`WARN two ADR files share number ${number}; renumber one by hand`);
-    if (!result.promoted.length && !result.indexed.length) console.log('ADR drafts: none; index complete');
+    const [mode, ...words] = process.argv.slice(2);
+    if (mode === '--index') {
+      for (const line of adrIndex(process.cwd(), words)) console.log(line);
+    } else if (mode !== undefined) {
+      throw new Error('Usage: node scripts/adr-drafts.mjs [--index [words]]');
+    } else {
+      const promoted = promoteAdrDrafts(process.cwd());
+      for (const { draft, file } of promoted) console.log(`ADR ${draft} -> ${file}`);
+      if (!promoted.length) console.log('ADR drafts: none');
+    }
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

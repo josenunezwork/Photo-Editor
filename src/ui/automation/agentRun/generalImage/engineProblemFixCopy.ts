@@ -51,6 +51,7 @@ export const ENGINE_FAILURE_COPY = Object.freeze({
   limitUnknown: 'The image engine’s model is out of usage for now.',
   back: 'The image engine is back.',
   refused: 'The image engine declined this request.',
+  recovering: 'The image engine is recovering from a slow step, so this didn’t start. Try again in a minute or two.',
   timedOut: 'This took too long and was stopped.',
   paused: 'The image engine has failed three times, so Ask paused it.',
   actions: Object.freeze({
