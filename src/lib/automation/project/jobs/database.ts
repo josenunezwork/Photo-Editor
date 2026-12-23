@@ -1,5 +1,5 @@
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
-import { PROJECT_METHOD_APPLY_CHUNK_SIZE, PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodReviewOverride } from './projectMethodTypes';
+import { PROJECT_METHOD_APPLY_CHUNK_SIZE, PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodHeldDraft, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodReviewOverride } from './projectMethodTypes';
 import type { CapturedMethodJournalWrite, MethodJournalWrite, PrefetchedMethodUndoTarget, ProjectMethodStageResult, ProjectMethodStoppedRunRelease } from './projectMethodStorage';
 import type { LibraryProject } from '@/lib/library/types';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
@@ -1669,6 +1669,14 @@ export class AutomationJobsDatabase {
 
   async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {
     return (await this.loadMethodStorage()).readMethodCandidate(jobId, ordinal);
+  }
+
+  /** The picture behind a photo held for a check; it is never a result. See `ProjectMethodHeldDraft`. */
+  async storeHeldMethodDraft(...args: Parameters<ReturnType<typeof import('./projectMethodStorage')['createProjectMethodStorage']>['storeHeldMethodDraft']>): Promise<boolean> {
+    return (await this.loadMethodStorage()).storeHeldMethodDraft(...args);
+  }
+  async readHeldMethodDraft(jobId: string, ordinal: number): Promise<ProjectMethodHeldDraft | null> {
+    return (await this.loadMethodStorage()).readHeldMethodDraft(jobId, ordinal);
   }
 
   /** Withdraws an intent that published nothing; see the storage method for the receipt rule. */

@@ -37,7 +37,15 @@ const joined = vi.hoisted(() => vi.fn(async (_project: unknown, _jobId: string, 
 // The record's answer the page keeps up to date (`useKeepJoin`); by default it cannot tell, which keeps as before.
 const readJoin = vi.hoisted(() => vi.fn(async (): Promise<unknown> => { throw new Error('no record'); }));
 vi.mock('@/lib/automation/project/keepJoin/keepJoin', () => ({ keepJoinOrdinals: joined, readKeepJoin: readJoin }));
+// The person's rows written to the project record, in order.
+const recorded = vi.hoisted(() => [] as { type: string; resultId?: string }[]);
+vi.mock('@/lib/automation/project/record/index', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/automation/project/record/index')>(),
+  projectRecord: () => ({ appendEvent: async (event: { type: string; resultId?: string }) => { recorded.push({ type: event.type, resultId: event.resultId }); return { ok: true }; } }),
+}));
 const { ProjectMethodReview } = await import('./ProjectMethodReview');
+// Loaded here, so the page's own on-demand load of it is immediate.
+await import('@/lib/automation/project/record/index');
 
 const IDS = ['a', 'b', 'c'];
 const HOLD_KEY = 'gimpshop.projectMethodReview.holds.v1:p:1';
@@ -100,6 +108,23 @@ it('does not count a held photo as ready, before or after Keep All Ready', async
   expect(nav.queryByRole('link', { name: 'Ready (1)' })).toBeNull();
   expect(card('a').getByRole('button', { name: REVIEW_COPY.held }).getAttribute('aria-pressed')).toBe('true');
   expect(JSON.parse(localStorage.getItem(HOLD_KEY)!)).toEqual({ v: 1, jobs: { job: [{ ordinal: 0, documentRefId: 'a' }] } });
+});
+
+it('records Set Aside and its release as the grid does, which is what Keep N reads, and nothing for a photo that was not held', async () => {
+  const rowsOf = (ordinal: number) => recorded.filter(row => row.resultId === `method:job:${ordinal.toString()}`).map(row => row.type);
+  renderReview();
+  await screen.findByRole('region', { name: COPY.readySection(3) });
+  keep.mockImplementationOnce(async (_jobId: string, ordinals: readonly number[], _ports: unknown, notify: (ordinal: number, outcome: string, done: number) => Promise<void>) => {
+    await notify(ordinals[0]!, 'kept', 1);
+    return ['kept'];
+  });
+  fireEvent.click(card('c').getByRole('button', { name: COPY.keep }));
+  await screen.findByRole('region', { name: COPY.readySection(2) });
+  fireEvent.click(card('b').getByRole('button', { name: REVIEW_COPY.hold }));
+  await waitFor(() => expect(rowsOf(1)).toEqual(['result-set-aside']));
+  fireEvent.click(card('b').getByRole('button', { name: REVIEW_COPY.held }));
+  await waitFor(() => expect(rowsOf(1)).toEqual(['result-set-aside', 'result-put-back']));
+  expect(rowsOf(2)).toEqual([]);
 });
 
 it('Keep Passing names and keeps only the passing photos the record lets join, read again at the press', async () => {

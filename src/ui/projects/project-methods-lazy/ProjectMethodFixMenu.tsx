@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { MoreHorizontal } from 'lucide-react';
-import { projectMethodFixHead, type ProjectMethodFix, type ProjectMethodFixHead, type ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { projectMethodFixHead, type ProjectMethodFixHead, type ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { projectMethodRunEndedAt } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { loadFixes, subscribeFixes, type RecordedProjectMethodFixes, type RecordProjectMethodFixEntry } from '@/ui/projects/projectMethodFixes';
-import { recordFix, recordFixesReplacing, clearFix, clearFixes } from '@/ui/projects/projectMethodFixRecords';
+import type { useDecide } from '@/ui/projects/decide/useDecide';
+import { loadFixes, subscribeFixes } from '@/ui/projects/projectMethodFixes';
+import { recordFix } from '@/ui/projects/projectMethodFixRecords';
 import { projectAskFixHeadKey, rememberProjectAskFixNote } from '@/lib/library/projectAskFixNote';
-import { classifyNeedCheckRow } from './projectMethodNeedCheckModel';
+import type { GroupDecisionRead } from './projectMethodGroupDecisions';
+import { classifyNeedCheckRow, ledgerFixStands, type ReviewedDeliveryFixes } from './projectMethodNeedCheckModel';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './projectMethodFixCopy';
 import { ICON_GHOST } from '@/ui/projects/projectButtonStyles';
@@ -70,8 +74,9 @@ export function resetPendingProjectMethodFixes(): void {
   pending.clear();
 }
 
-export function useProjectMethodFixes(project: PhotoProject, jobId: string) {
+export function useProjectMethodFixes(project: PhotoProject, jobId: string, job: AutomationJobRecord | null, decisions: GroupDecisionRead) {
   const { id, createdAt } = project;
+  const endedAt = job ? projectMethodRunEndedAt(job) : -Infinity;
   const [read, setRead] = useState(() => loadFixes({ id, createdAt }));
   const [failedOrdinal, setFailedOrdinal] = useState<number | null>(null);
   useEffect(() => {
@@ -80,17 +85,21 @@ export function useProjectMethodFixes(project: PhotoProject, jobId: string) {
   }, [id, createdAt]);
   useEffect(() => { settleProjectMethodFixes(project, jobId); }, [project, jobId]);
 
+  /** The answer the row's card may show: one that no longer counts would tell the person the photo is settled. */
   const recorded = (row: ProjectMethodResultRow): ProjectMethodFixKind | undefined => {
     if (!read.ok) return undefined;
     const fix = read.fixes.find(entry => entry.jobId === jobId && entry.ordinal === row.ordinal && entry.documentRefId === row.documentRefId);
     const photo = fix && photoOf(project, fix.documentRefId);
     const head = photo && projectMethodFixHead(photo);
-    return fix && head && sameHead(head, fix.fixedHead) ? fix.kind : undefined;
+    return fix && head && sameHead(head, fix.fixedHead) && ledgerFixStands(fix, row, decisions, endedAt) ? fix.kind : undefined;
   };
-  /** Whether this row can carry a ledger record: the run recorded its head and the photo is a real saved photo. */
+  /**
+   * Whether this row can carry a ledger record: the run recorded its head and the photo is a real saved photo. While
+   * another tab is changing the photo no delivery decision can join the record, and it would read as taken back.
+   */
   const recordable = (row: ProjectMethodResultRow): boolean => {
     const photo = photoOf(project, row.documentRefId);
-    return Boolean(read.ok && row.recordedHead && photo && projectMethodFixHead(photo));
+    return Boolean(read.ok && row.recordedHead && !row.peerBusy && photo && projectMethodFixHead(photo));
   };
   const begin = (row: ProjectMethodResultRow, kind: 'by-hand' | 'ask') => {
     const photo = photoOf(project, row.documentRefId);
@@ -106,57 +115,17 @@ export function useProjectMethodFixes(project: PhotoProject, jobId: string) {
     pending.set(key, { projectId: id, createdAt, jobId, ordinal: row.ordinal, documentRefId: row.documentRefId, kind, recordedHead, openedHead });
     while (pending.size > MAX_PENDING) pending.delete(pending.keys().next().value!);
   };
-  const record = (row: ProjectMethodResultRow, kind: 'original' | 'left-out'): boolean => {
-    const photo = photoOf(project, row.documentRefId);
-    const recordedHead = fixHeadOf(row.recordedHead);
-    pending.delete(pendingKey(id, createdAt, jobId, row.ordinal));
-    const ok = Boolean(photo && recordedHead && recordFix({ id, createdAt }, { jobId, ordinal: row.ordinal, kind, recordedHead }, photo));
-    setFailedOrdinal(ok ? null : row.ordinal);
-    return ok;
-  };
-  const clear = (row: ProjectMethodResultRow) => {
-    pending.delete(pendingKey(id, createdAt, jobId, row.ordinal));
-    setFailedOrdinal(clearFix({ id, createdAt }, jobId, row.ordinal) ? null : row.ordinal);
-  };
-  /** `record` for several photos in one ledger write, all or nothing. Returns what the write did (for `clearMany`), or null. */
-  const recordMany = (rows: readonly ProjectMethodResultRow[], kind: 'original' | 'left-out'): RecordedProjectMethodFixes | null => {
-    const entries: RecordProjectMethodFixEntry[] = [];
-    let unrecordable = null as number | null;
-    for (const row of rows) {
-      const photo = photoOf(project, row.documentRefId);
-      const recordedHead = fixHeadOf(row.recordedHead);
-      pending.delete(pendingKey(id, createdAt, jobId, row.ordinal));
-      if (photo && recordedHead) entries.push({ fix: { jobId, ordinal: row.ordinal, kind, recordedHead }, photo });
-      else unrecordable ??= row.ordinal;
-    }
-    const written = unrecordable === null ? recordFixesReplacing({ id, createdAt }, entries) : null;
-    setFailedOrdinal(written ? null : unrecordable ?? rows[0]?.ordinal ?? null);
-    return written;
-  };
-  /**
-   * `clear` for several photos in one ledger write. With `written` (a `recordMany` result) it undoes that write for
-   * these rows: each of its records is cleared only while it is still that record (same kind and time), and the
-   * record it replaced is put back in its place, so a fix made since under the same photo stays and an earlier
-   * decision is not lost.
-   */
-  const clearMany = (rows: readonly ProjectMethodResultRow[], written?: RecordedProjectMethodFixes): boolean => {
+  /** An answer supersedes the hand or Ask fix waiting for the same photos. */
+  const forget = (rows: readonly Pick<ProjectMethodResultRow, 'ordinal'>[]) => {
     for (const row of rows) pending.delete(pendingKey(id, createdAt, jobId, row.ordinal));
-    const own = (entry: ProjectMethodFix, row: ProjectMethodResultRow) => entry.jobId === jobId && entry.ordinal === row.ordinal;
-    const matches = rows.flatMap(row => {
-      if (!written) return [{ ordinal: row.ordinal }];
-      const fix = written.records.find(entry => own(entry, row));
-      const restore = written.replaced.find(entry => own(entry, row));
-      return fix ? [{ ordinal: fix.ordinal, kind: fix.kind, decidedAt: fix.decidedAt, ...(restore ? { restore } : {}) }] : [];
-    });
-    const ok = matches.length === 0 || clearFixes({ id, createdAt }, jobId, matches, undefined, written?.evicted);
-    setFailedOrdinal(ok ? null : rows[0]?.ordinal ?? null);
-    return ok;
   };
   const failed = (row: ProjectMethodResultRow) => failedOrdinal === row.ordinal;
-  return { unreadable: !read.ok, ledger: read.ok ? { jobId, fixes: read.fixes } : null, failed, recorded, recordable, begin, record, clear, recordMany, clearMany };
+  const ledger = useMemo<ReviewedDeliveryFixes | null>(() => read.ok ? { jobId, fixes: read.fixes, endedAt } : null, [endedAt, jobId, read]);
+  return { unreadable: !read.ok, ledger, failed, setFailedOrdinal, recorded, recordable, begin, forget };
 }
 
-export type ProjectMethodFixes = ReturnType<typeof useProjectMethodFixes>;
+/** What a card's menu reads and does; the answers themselves are written in `decide/`. */
+export type ProjectMethodFixes = ReturnType<typeof useDecide>['fixes'];
 
 const openers = new WeakMap<HTMLElement, () => void>();
 
@@ -255,12 +224,12 @@ export function ProjectMethodRowFixMenu({ row, photo, fixes, tabIndex, disabled,
   readonly connected: boolean;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onOpenInAsk?: (documentRefId: string) => void;
-  /** Called after Use the original or Leave it out is recorded, so the card can leave Keep All Ready. */
-  readonly onSetAside?: (row: ProjectMethodResultRow, kind: 'original' | 'left-out') => void;
+  /** Called after Use the original or Leave it out is saved, so a Ready card can leave Keep All Ready. */
+  readonly onSetAside?: (row: ProjectMethodResultRow) => void;
 }) {
   if (!photo || photo.source.kind === 'placeholder') return null;
   const recordable = fixes.recordable(row);
-  const setAside = (kind: 'original' | 'left-out') => () => { if (fixes.record(row, kind)) onSetAside?.(row, kind); };
+  const setAside = (kind: 'original' | 'left-out') => () => { if (fixes.answer(row, kind)) onSetAside?.(row); };
   return <ProjectMethodFixMenu disabled={disabled} notSaved={fixes.failed(row)} recorded={fixes.recorded(row)} tabIndex={tabIndex}
     onEditByHand={onOpenInEditor ? opener => { fixes.begin(row, 'by-hand'); onOpenInEditor(row.documentRefId, opener); } : undefined}
     onAsk={connected && onOpenInAsk ? () => { fixes.begin(row, 'ask'); onOpenInAsk(row.documentRefId); } : undefined}

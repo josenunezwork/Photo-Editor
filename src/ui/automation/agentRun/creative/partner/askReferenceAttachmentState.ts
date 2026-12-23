@@ -63,7 +63,8 @@ export function askReferenceRouteLine(route: AskReferenceRoute | undefined): str
 type Slot<T> = Readonly<{ documentId: string } & T> | null;
 
 interface AskReferenceAttachmentRawState {
-  readonly staged: Slot<{ attachment: AskReferenceAttachment; unused?: boolean; use?: AskReferenceUse }>;
+  /** `askedFor`: the box had asked for an image for these `words`, while it said `box`, when this one was added. */
+  readonly staged: Slot<{ attachment: AskReferenceAttachment; unused?: boolean; use?: AskReferenceUse; askedFor?: Readonly<{ words: string; box: string }> }>;
   /** `turn` is the thread's record of this send (`askTurnInputs`), which says whether the image went once that is known. */
   readonly submitted: Slot<{ attachment: AskReferenceAttachment; words: string; turn: number }>;
 }
@@ -76,6 +77,12 @@ let watchedDocumentId: string | null = null;
 let unusedTimer: ReturnType<typeof setTimeout> | null = null;
 // Bumped by every stage or removal, so a file still being read for a drop never lands over a newer choice.
 let attachSequence = 0;
+/** The hand-off the engine's panel took last, for a Send card that closed unsent before it had read the image. */
+let lastTaken: AskReferenceAttachmentRawState['submitted'] = null;
+/** The request refused because its words mean an image and none is there for it, with the box's words at that moment. */
+let missing: Slot<{ words: string; box: string }> = null;
+/** The box's words when a use last wrote its sentence into them: their "this image" is an added one, whatever else they say. */
+let written: Slot<{ text: string }> = null;
 
 function stopUnusedTimer(): void {
   if (unusedTimer !== null) clearTimeout(unusedTimer);
@@ -94,6 +101,12 @@ function write(next: AskReferenceAttachmentRawState): void {
   emit();
 }
 
+function clearMissing(): void {
+  if (missing === null) return;
+  missing = null;
+  emit();
+}
+
 function sameWords(left: string, right: string): boolean {
   return left.trim() === right.trim();
 }
@@ -109,6 +122,8 @@ function watchDocument(): void {
     const id = next.document?.id ?? null;
     if (id === watchedDocumentId) return;
     watchedDocumentId = id;
+    lastTaken = written = null;
+    clearMissing();
     write(EMPTY);
   });
 }
@@ -127,7 +142,9 @@ export function stageAskReference(documentId: string, attachment: AskReferenceAt
   if (!documentId) return;
   attachSequence += 1;
   watchDocument();
-  write({ staged: Object.freeze({ documentId, attachment: Object.freeze({ ...attachment }) }), submitted: null });
+  const askedFor = missing?.documentId === documentId ? Object.freeze({ words: missing.words, box: missing.box }) : undefined;
+  clearMissing();
+  write({ staged: Object.freeze({ documentId, attachment: Object.freeze({ ...attachment }), askedFor }), submitted: null });
 }
 
 /** Removes the attachment for one document, or every attachment when no document is named. */
@@ -148,6 +165,7 @@ export function clearAskReference(documentId?: string | null): void {
  */
 export function handoffAskReferenceOnSubmit(documentId: string | null, words: string): void {
   stopUnusedTimer();
+  clearMissing();
   const staged = documentId !== null && state.staged?.documentId === documentId ? state.staged : null;
   if (!staged) { forgetAskTurnImage(); write({ staged: state.staged, submitted: null }); return; }
   const submitted = Object.freeze({ documentId: staged.documentId, attachment: staged.attachment, words,
@@ -177,10 +195,69 @@ export function takeAskReference(documentId: string | null, words: string): AskR
   const attachment = peekAskReference(documentId, words);
   if (!attachment) return null;
   const turn = state.submitted!.turn;
+  lastTaken = state.submitted;
   stopUnusedTimer();
   write({ staged: state.staged?.attachment === attachment ? null : state.staged, submitted: null });
   noteAskTurnImage(turn, 'waiting');
   return attachment;
+}
+
+/**
+ * Hands the image that went with `takenFor` over once more, now for `words`: its Send card closed unsent before the
+ * image was read, so the card that opens again reads it itself. An image that was read comes back with the card instead.
+ */
+export function handBackAskReference(documentId: string | null, takenFor: string, words: string): void {
+  if (documentId === null || lastTaken?.documentId !== documentId || !sameWords(lastTaken.words, takenFor) || peekAskReference(documentId, words)) return;
+  write({ staged: state.staged, submitted: Object.freeze({ ...lastTaken, words }) });
+}
+
+/** Whether these words are a part of the message the image in the box was sent with, which Ask answered without it. */
+function isPartOfSent(words: string): boolean {
+  const { staged, submitted } = state;
+  return submitted !== null && submitted.attachment === staged?.attachment && submitted.words.toLowerCase().includes(words.trim().toLowerCase());
+}
+
+/**
+ * Whether the image in the box goes with `words` that leave for the engine while the box says `box`: they are the box's
+ * own, a part of the message it was sent with, or the request the box asked for it for. In an empty box no words claim
+ * it, so there a request that is `without` one takes it. Never give it to any other request: the words it was added for
+ * would then go, and could start at once, without it.
+ */
+function boxImageGoesWith(documentId: string | null, words: string, box: string, without: boolean): boolean {
+  const { staged } = state;
+  if (documentId === null || staged?.documentId !== documentId || !words.trim()) return false;
+  return sameWords(words, box) || isPartOfSent(words) || staged.askedFor?.box === box && sameWords(staged.askedFor.words, words)
+    || without && !box.trim();
+}
+
+/**
+ * Whether there is an added image for `words` that mean one: it went with these very words, it goes with them from the
+ * box, or it can be handed back from the Send card `takenFor` was sent with. Changes nothing.
+ */
+export function hasAskReferenceFor(documentId: string | null, words: string, box: string, takenFor?: string): boolean {
+  return peekAskReference(documentId, words) !== null || boxImageGoesWith(documentId, words, box, true)
+    || takenFor !== undefined && documentId !== null && lastTaken?.documentId === documentId && sameWords(lastTaken.words, takenFor);
+}
+
+/** Lets the image in the box go to the engine with words that were not sent from the box as they are, when it goes with them. */
+export function carryAskReference(documentId: string | null, words: string, box: string, without: boolean): void {
+  if (peekAskReference(documentId, words) || !boxImageGoesWith(documentId, words, box, without)) return;
+  if (isPartOfSent(words)) write({ staged: state.staged, submitted: Object.freeze({ ...state.submitted!, words }) });
+  else handoffAskReferenceOnSubmit(documentId, words);
+}
+
+/** The host refused `words` that mean an image and have none: the box asks for it until an image is added or what it says (`box`) changes. */
+export function askForReference(documentId: string | null, words: string, box: string): void {
+  if (documentId === null) return;
+  watchDocument();
+  missing = Object.freeze({ documentId, words, box });
+  emit();
+}
+
+/** Whether the box still holds the words it was refused with, so it asks for the image they mean. */
+export function useAskReferenceMissing(documentId: string | null, box: string): boolean {
+  const asked = useSyncExternalStore(subscribe, () => missing, () => missing);
+  return documentId !== null && asked?.documentId === documentId && asked.box === box;
 }
 
 /** What the composer shows as attached for this document. */
@@ -225,6 +302,7 @@ export function chooseAskReferenceUse(documentId: string | null, use: AskReferen
   if (documentId === null || staged?.documentId !== documentId) return false;
   if (staged.use !== use) write({ staged: Object.freeze({ ...staged, use }), submitted: state.submitted });
   const text = askReferenceUseText(use, current);
+  written = Object.freeze({ documentId, text });
   setText(text);
   if (field) {
     const place = () => {
@@ -235,6 +313,11 @@ export function chooseAskReferenceUse(documentId: string | null, use: AskReferen
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(place); else place();
   }
   return true;
+}
+
+/** Whether these are the words a use wrote for an image added to this document, so they mean it even once it is removed. */
+export function writtenForReference(documentId: string | null, words: string): boolean {
+  return documentId !== null && written?.documentId === documentId && sameWords(written.text, words);
 }
 
 export type AskReferenceAttachOutcome = 'staged' | 'unreadable' | 'too-large' | 'superseded';
@@ -261,6 +344,8 @@ export function resetAskReferenceAttachmentState(): void {
   unsubscribeDocument?.();
   unsubscribeDocument = null;
   watchedDocumentId = null;
+  lastTaken = written = null;
+  clearMissing();
   write(EMPTY);
 }
 

@@ -143,7 +143,7 @@ export function selectProjectWaitingReview(
   looks?: readonly ProjectLookLabel[],
   project?: Pick<LibraryProject, 'documents'>,
   holdsByJobId?: ReadonlyMap<string, ProjectWaitingHolds>,
-  /** Photos the person settled themselves (the Fix ledger, still on that head): no longer an open check. */
+  /** Photos the person settled themselves (`standingAnswerKinds`, still on that head): no longer an open check. */
   fixedPhotoIds?: ReadonlySet<string>,
 ): ProjectWaitingReviewSelection {
   const ordered = orderedProjectWaitingMethods(jobs);

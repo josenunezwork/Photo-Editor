@@ -5,6 +5,7 @@ import {
 } from '@/lib/automation/generalImage/approvedReferences';
 import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
 import { loadProjectStrict, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
+import { hasProjectReferences, rememberedByProject } from '@/ui/automation/agentRun/creative/partner/askProjectReferenceMemory';
 
 export interface GeneralImageProjectReferencePhoto {
   readonly id: string;
@@ -13,8 +14,6 @@ export interface GeneralImageProjectReferencePhoto {
   readonly height: number;
   readonly thumbnailUrl: string | null;
 }
-
-const rememberedByProject = new Map<string, readonly GeneralImageAsset[]>();
 
 /**
  * Local-only per-project reference photo attachment memory (ADR 0164).
@@ -26,10 +25,7 @@ export const generalImageProjectReferences = Object.freeze({
     if (!projectId) return [];
     return rememberedByProject.get(projectId) ?? [];
   },
-  has(projectId: string | null): boolean {
-    if (!projectId) return false;
-    return (rememberedByProject.get(projectId)?.length ?? 0) > 0;
-  },
+  has: hasProjectReferences,
   set(projectId: string, assets: readonly GeneralImageAsset[]): void {
     const bounded = assets
       .filter(asset => asset.role === 'reference')
