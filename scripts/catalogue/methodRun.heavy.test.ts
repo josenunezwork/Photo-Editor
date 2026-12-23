@@ -1,3 +1,4 @@
+import { LOOK_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
 import { execFile } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,7 +12,7 @@ import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { learnBrandMarks, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import * as methodBrandMarksModule from '@/lib/automation/generalImage/methodBrandMarks';
-import { localMethodIdentity, LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
+import { localMethodIdentity } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import * as capabilitySandbox from './capabilityNodeSandbox';
@@ -77,7 +78,7 @@ it('binds supplied mattes to upright JPEG pixels for both swapped and unchanged 
 });
 
 const admission = {
-  localMethodImplementationDigest: LOCAL_METHOD_IMPLEMENTATION_DIGEST,
+  localMethodImplementationDigest: LOOK_RUN_CODE_DIGEST,
   sam31: { enabled: false, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND },
   isNet: { enabled: false, modelId: SALIENT_OBJECT_MODEL.id, sha256: SALIENT_OBJECT_MODEL.sha256, url: SALIENT_OBJECT_MODEL.url },
 };

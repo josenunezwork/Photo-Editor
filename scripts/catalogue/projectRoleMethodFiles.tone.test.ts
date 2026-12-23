@@ -9,6 +9,7 @@ import { runProjectRoleBatch, type ProjectRoleBatchRow } from '@/lib/automation/
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import { encodePngBytes } from '../engine-eval/imageIo';
+import { ROLE_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
 import { runProjectRoleMethodFiles as runFiles } from './projectRoleMethodFiles';
 
 async function runProjectRoleMethodFiles(options: Parameters<typeof runFiles>[0]) {
@@ -84,12 +85,12 @@ it('keeps the summary in run.json and a resume reuses it, including after a stop
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const text = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 
-/** Writes what main wrote for a set-median run: one runProjectRoleBatch call per photo, run.json without a tone summary. */
-async function writeMainRun(ctx: Awaited<ReturnType<typeof setup>>, count = 3) {
+/** Writes a set-median run without a tone summary in run.json: one runProjectRoleBatch call per photo. */
+async function writeMainRun(ctx: Awaited<ReturnType<typeof setup>>, count = 3, code: string | undefined = ROLE_RUN_CODE_DIGEST) {
   const names = Object.keys(photos);
   await mkdir(ctx.out);
   const root = await realpath(ctx.input);
-  await writeFile(join(ctx.out, 'run.json'), text({ schema: 'project-role-run-v1', methodDigest: ctx.method.contentDigest, input: root, photos: names }));
+  await writeFile(join(ctx.out, 'run.json'), text({ schema: 'project-role-run-v1', methodDigest: ctx.method.contentDigest, code, input: root, photos: names }));
   for (const [index, name] of names.slice(0, count).entries()) {
     await runProjectRoleBatch(ctx.method, [name], async id => ({ source: photos[id]!, peopleChecked: 'clear' }), async (row, raster) => {
       const key = String(index + 1).padStart(3, '0');
@@ -117,6 +118,17 @@ it('resumes a partial main-written run with no tone summary on any row', async (
   const result = await runProjectRoleMethodFiles({ ...ctx, resume: true });
   expect(result.rows).toHaveLength(3);
   expect(result.rows.every(row => row.setSummary === undefined)).toBe(true);
+});
+
+it('refuses to resume a run made by other code, or one that does not say which, and changes nothing', async () => {
+  for (const code of ['0'.repeat(64), '']) {
+    const ctx = await setup();
+    await writeMainRun(ctx, 1, code);
+    if (!code) await writeFile(join(ctx.out, 'run.json'), (await readFile(join(ctx.out, 'run.json'), 'utf8')).replace('  "code": "",\n', ''));
+    const before = (await readdir(ctx.out)).sort();
+    await expect(runProjectRoleMethodFiles({ ...ctx, resume: true })).rejects.toThrow(/code that renders role methods changed.*new --out/);
+    expect((await readdir(ctx.out)).sort()).toEqual(before);
+  }
 });
 
 it('rejects a run.json tone summary that is malformed, unexpected, or disagrees with a saved receipt', async () => {

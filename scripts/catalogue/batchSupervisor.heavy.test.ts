@@ -249,7 +249,8 @@ it('settles a normal close() once and keeps a result sent just before the worker
   try {
     for (let round = 0; round < 10; round++) {
       await expect(worker.request({ kind: 'send-then-exit', photo: 's' + round })).resolves.toMatchObject({ photo: 's' + round });
-      await new Promise(resolve => setTimeout(resolve, 50));
+      // A request that comes before the exit is seen replaces the worker without counting a death.
+      await expect.poll(() => worker.deathCount, { timeout: 5000 }).toBe(round + 1);
     }
     expect(worker.deathCount).toBe(10);
     await worker.request({ kind: 'ok', photo: 'last' });

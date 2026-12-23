@@ -109,7 +109,7 @@ export interface LibraryDocumentRef {
   productFamily?: LibraryProductFamilyOverride;
   /**
    * Local-only: which shot of its product this photo is, an id in the project's shot list. Read through `photoShotId`
-   * (`products-lazy/productSheet.ts`); excluded from the Cloud allowlist, carried only by a Back Up Project file.
+   * (`productSheet.ts`); excluded from the Cloud allowlist, carried only by a Back Up Project file.
    */
   shot?: string;
   /**

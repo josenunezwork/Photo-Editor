@@ -18,6 +18,9 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 
 const effects = vi.hoisted(() => ({ createSession: vi.fn() }));
+// The hold on a control that has just changed meaning has its own tests (AskSwapHold); here each press comes at once.
+vi.mock('@/ui/primitives/startHeldAfterStop', async original => ({ ...await original<object>(), useHeldAfterSwap: () => false }));
+
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
   return { ...actual, probeEngineOnAskOpen: async () => {}, generalImageConnection: { ...actual.generalImageConnection, discover: vi.fn(async () => {}) } };

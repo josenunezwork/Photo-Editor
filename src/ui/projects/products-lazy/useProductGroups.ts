@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { LibraryDocumentRef, LibraryProductDetails } from '@/lib/library/types';
-import type { ProductGroup } from '@/lib/library/products-lazy/productSheet';
+import type { ProductGroup } from '@/lib/library/productSheet';
 import { groupProductFamilies } from '@/ui/projects/families-lazy/productFamilies';
 import { cachedProductShape, scanProjectFamilyShapes } from '@/ui/projects/families-lazy/projectFamilyScan';
 import type { ScannedProductShape } from '@/ui/projects/families-lazy/productFamilyShapes';

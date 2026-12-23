@@ -14,6 +14,8 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Checkbox } from '@/ui/primitives/Checkbox';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
 import { Switch } from '@/ui/primitives/Switch';
@@ -270,6 +272,8 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const preparingStatus = preparingProgress && preparingProgress.key === preparationKey && preparingProgress.total > 0
     ? `Preparing previews: ${COPY.progress(preparingProgress.done, preparingProgress.total)}…`
     : COPY.preparing;
+  // Keep N, Stop and Done share one seat: a separate late click on Stop or Done must not keep.
+  const slotHeld = useHeldAfterSwap(running ? 'stop' : outcomes ? 'done' : 'keep');
   return <Dialog open icon={Sparkles} tone="ask" title={COPY.title} description={COPY.description} returnFocusFallback={askComposerForFocus} onOpenChange={open => { if (!open && !busyRef.current) { preparationAbort.current?.abort(); onClose(); } }} dismissable={!running && !adding}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
       <p role="status" className="mr-auto text-[12px] tabular-nums text-secondary">{running ? stopping ? COPY.stoppingAfter(stopping.name) : COPY.progress(processing?.index ?? 0, previewCount, processing?.name)
@@ -279,8 +283,8 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       {running ? <button className={ASK_CONTROL_CLASS} aria-disabled={stopping ? true : undefined}
           onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) stop(); }}><SteadyLabel busy={stopping !== null} rest={COPY.stop} working={COPY.stopping} /></button>
         : outcomes ? <button className={ASK_CONTROL_CLASS} onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) onClose(); }}>{COPY.close}</button>
-        : <button className={ASK_PRIMARY_CLASS} disabled={!ready || !previewCount} aria-disabled={adding || undefined}
-          onKeyDown={ignoreHeldEnter} onClick={() => { if (!adding) previewTabs.trackRun(apply()); }}>{COPY.keepCount(previewCount)}</button>}
+        : <button className={ASK_PRIMARY_CLASS} disabled={!ready || !previewCount}
+          onKeyDown={ignoreHeldEnter} {...busyRefusal(adding || slotHeld, () => { previewTabs.trackRun(apply()); })}>{COPY.keepCount(previewCount)}</button>}
     </>}>
     <div className="grid gap-4" data-ask-set-sheet="true">
       <p className="text-[13px] text-primary">{COPY.lookLabel}: {look.name}</p>

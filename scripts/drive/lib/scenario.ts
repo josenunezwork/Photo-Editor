@@ -35,6 +35,7 @@ export type DriveStep =
   | { readonly step: 'still'; readonly caret?: boolean; readonly scrollbars?: boolean; readonly off?: boolean }
   | { readonly step: 'clearToasts' }
   | ({ readonly step: 'click'; readonly double?: boolean; readonly ms?: number; readonly timeoutMs?: number } & DriveTarget)
+  | { readonly step: 'clickAgain' }
   | ({ readonly step: 'hover'; readonly ms?: number; readonly timeoutMs?: number } & DriveTarget)
   | { readonly step: 'type'; readonly text: string; readonly perCharMs?: number }
   | { readonly step: 'key'; readonly key: string }
@@ -71,6 +72,7 @@ const STEP_KEYS: Readonly<Record<DriveStepKind, readonly string[]>> = {
   still: ['caret', 'scrollbars', 'off'],
   clearToasts: [],
   click: ['anchor', 'photo', 'role', 'name', 'exact', 'double', 'ms', 'timeoutMs'],
+  clickAgain: [],
   hover: ['anchor', 'photo', 'role', 'name', 'exact', 'ms', 'timeoutMs'],
   type: ['text', 'perCharMs'],
   key: ['key'],
@@ -207,6 +209,7 @@ function validateStep(raw: unknown, where: string, anchors: ReadonlySet<string>)
       optBool(raw.off, `${where}.off`);
       break;
     case 'clearToasts':
+    case 'clickAgain':
       break;
     case 'click':
     case 'hover':

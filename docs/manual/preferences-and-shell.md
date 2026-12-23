@@ -105,7 +105,7 @@ touch the document, and it does not delete presets or saved colors.
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |
 | **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this switch leaves the current layout alone. Sub-description: *Opens Ask beside each photo. Closing Ask turns this off; opening it turns this back on.* | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
-| **Allow paid images** | Shown in builds with AI providers enabled. Sub-description: *Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one. With the image engine on, change the limit from Spending limits… in Ask’s Image Engine panel.* | Also adjustable in Ask |
+| **Allow paid images** | Shown in builds with AI providers enabled. Sub-description: *Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one. With the image engine on, change the limit from Spending limits… in Ask’s Image Engine panel.* Raising a limit there asks you to confirm the old and new amounts; lowering one does not. | Also adjustable in Ask |
 
 ### Accounts
 

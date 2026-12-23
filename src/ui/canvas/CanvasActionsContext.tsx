@@ -1,4 +1,4 @@
-import type { ShowNotification } from '@/lib/platform/notifications';
+import type { NotificationAction, ShowNotification } from '@/lib/platform/notifications';
 import type { AskSetReferenceStatistics, AskSetMode, AskSetPreview, KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
 import type { AskSetFullSizeApplyRequest } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 import type { CollectionRevisionSourceRequest, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
@@ -216,10 +216,7 @@ export interface HistoryScrubPreview {
   label: string;
 }
 
-export interface ToastAction {
-  label: string;
-  run: () => void;
-}
+export type ToastAction = NotificationAction;
 
 export interface CapturedImagePalette {
   readonly colors: readonly string[];
@@ -433,7 +430,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   copyCompositeToClipboard: (scale?: ClipboardImageScale, scope?: ClipboardCopyScope) => Promise<void>;
   cutPixelsToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
   pasteImageFromClipboard: () => Promise<void>;
-  resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;
+  resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void | Promise<unknown>;
   /** Canvas Size with a colored fill for the new space. The person's own dialog only, like Trim. */
   resizeCanvasWithFill?: (request: import('@/lib/document/canvasFrame').CanvasFillRequest) => void;
   trimCanvas?: (rect: import('@/lib/document/trimScan').TrimRect) => void;

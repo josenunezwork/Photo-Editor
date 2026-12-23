@@ -255,6 +255,7 @@ const ASK_SET_SOURCE_FILES = [
   'useAskSetReviewLeave.ts',
   'useAskSetEngine.ts',
   'useAskSetTiles.ts',
+  'host/useAskSetFixIngress.ts',
   '../../../../hooks/useRealUnmount.ts',
 ];
 

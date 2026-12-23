@@ -13,7 +13,8 @@ import { scheduleIdentity } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
 import type { ProjectMenuOpener } from './projectMenuOpener';
-import { computeSchedulePreset, ScheduleRunDialog, startScheduledRun } from './ScheduleRunDialog';
+import { computeSchedulePreset, ScheduleRunDialog } from './ScheduleRunDialog';
+import { startScheduledRun } from './scheduledRunStart';
 
 const fake = vi.hoisted(() => ({
   scheduler: { schedule: vi.fn((_input: ScheduleInput) => ({ id: 'new-1' })), cancel: vi.fn() },
@@ -26,6 +27,7 @@ const fake = vi.hoisted(() => ({
   login: null as null | { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> },
   submit: vi.fn(async (_submission: unknown) => ({ status: 'created', job: { id: 'job-s' } })),
   projects: [] as unknown[],
+  closed: [] as unknown[],
   newIds: [] as string[],
   policies: [] as unknown[],
   controller: new AbortController(),
@@ -37,7 +39,7 @@ vi.mock('@/lib/platform/host/platformHost', () => ({
   getPlatformHost: () => ({ background: { hold: vi.fn(), release: vi.fn() }, login: fake.login }),
 }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
-  useAutomationJobCoordinator: () => ({ submitProjectMethod: fake.submit }),
+  publishedAutomationJobCoordinator: () => ({ submitProjectMethod: fake.submit }),
 }));
 vi.mock('@/lib/platform/scheduledRunNotice', () => ({
   createScheduledRunNotifier: () => () => undefined,
@@ -66,7 +68,7 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
     try { return { state: 'submitted', ...await run(() => undefined, controller.signal) }; } catch { return { state: controller.signal.aborted ? 'stopped' : 'failed' }; }
   },
 }));
-vi.mock('@/ui/projects/catalogue-flow/useProjectLookAuthoring', () => ({ readSource: vi.fn() }));
+vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', () => ({ readProjectMethodSource: vi.fn() }));
 vi.mock('@/lib/library/projectPhotoPrepStore', () => ({ readValidPhotoPreps: vi.fn() }));
 vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/projectMethodCoverage', () => ({
@@ -79,7 +81,7 @@ vi.mock('@/ui/projects/away/objectModelAsk', () => ({
     download: modelDownload, withdraw: vi.fn() }),
 }));
 vi.mock('@/state/libraryStore', () => ({
-  useLibraryStore: Object.assign(() => undefined, { getState: () => ({ projects: fake.projects }), subscribe: () => () => undefined }),
+  useLibraryStore: Object.assign(() => undefined, { getState: () => ({ projects: fake.projects, closedProjects: fake.closed }), subscribe: () => () => undefined }),
 }));
 
 const project = { id: 'p1', name: 'Project', documents: [], createdAt: 1_700_000_000_000 } as unknown as LibraryProject;
@@ -116,6 +118,7 @@ beforeEach(async () => {
   await database.list();
   fake.submit.mockClear();
   fake.projects = [];
+  fake.closed = [];
   fake.newIds = [];
   fake.policies = [];
   fake.consume.mockClear();
@@ -338,8 +341,6 @@ describe('a scheduled run', () => {
     fake.looks = [SAVED_LOOK];
     fake.projects = [{ ...project, documents: ids.map(id => ({ id })) }];
     fake.newIds = ['new-1', 'new-2'];
-    // The dialog hands the scheduler the newest submit.
-    await openDialog();
   });
 
   it('starts nothing without the tick and its row says how to let it run', async () => {
@@ -404,6 +405,18 @@ describe('a scheduled run', () => {
     fake.projects = [live];
     fake.whileReading = async () => { fake.projects = [{ ...live, deletedAt: 1 }]; };
     expect(await startScheduledRun(entry)).toBe('project-deleted');
+    expect(fake.submit).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing for a project that holds something unreadable, and never calls it deleted', async () => {
+    await tickSchedule();
+    const [live] = fake.projects as object[];
+    fake.projects = [{ ...live, unreadablePhotos: [{ index: 0 }] }];
+    expect(await startScheduledRun(entry)).toBe('project-unreadable');
+    fake.projects = [];
+    fake.closed = [{ id: 'p1', inTrash: false }];
+    expect(await startScheduledRun(entry)).toBe('project-unreadable');
+    expect(fake.policies).toEqual([]);
     expect(fake.submit).not.toHaveBeenCalled();
   });
 

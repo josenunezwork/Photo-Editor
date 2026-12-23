@@ -138,8 +138,16 @@ describe('methodUpgrade', () => {
     return encodeRgba8Png({ width, height, data });
   }
 
+  async function sampleFolder(root: string, photo: Uint8Array = opaqueProductPng()) {
+    const sample = join(root, 'sample-photos');
+    await mkdir(sample);
+    await writeFile(join(sample, 'product.png'), photo);
+    return sample;
+  }
+
   it('refreshes stale helper and check digests into a runnable look while preserving settings', async () => {
     const root = await makeRoot();
+    vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'off');
     const original = join(root, 'original.look.json');
     const stale = join(root, 'stale.look.json');
     const upgraded = join(root, 'upgraded.look.json');
@@ -154,7 +162,7 @@ describe('methodUpgrade', () => {
       maxEnlargement: '1.5',
       whenTooSmall: 'keep-size',
       keepSizeMinFill: '0.65',
-      removeLogo: true,
+      removeLogo: false,
     });
 
     const parsed = JSON.parse(await readFile(original, 'utf8'));
@@ -165,7 +173,7 @@ describe('methodUpgrade', () => {
 
     await expect(resolveLocalMethodInvocation(JSON.parse(await readFile(stale, 'utf8')))).rejects.toThrow('local-capability-mismatch');
 
-    const result = await upgradeMethodFile({ input: stale, out: upgraded });
+    const result = await upgradeMethodFile({ input: stale, out: upgraded, sample: await sampleFolder(root) });
     expect(result.changed).toBe(true);
     expect(result.file).toBe(upgraded);
     expect(result.previousDigest).not.toBe(result.methodDigest);
@@ -178,7 +186,7 @@ describe('methodUpgrade', () => {
       maxEnlargement: 1.5,
       whenTooSmall: 'keep-size',
       keepSizeMinFill: 0.65,
-      logos: { policy: 'remove' },
+      logos: { policy: 'keep' },
     });
     expect(invocation.method.artifact.helpers.find(h => h.op === 'frame-subject')).toMatchObject({
       edgeClipped: 'anchor-flush',
@@ -253,8 +261,24 @@ describe('methodUpgrade', () => {
     await expect(upgradeMethodFile({ input: link, out: join(root, 'link-out.look.json') })).rejects.toThrow();
   });
 
+  it('writes no refreshed look until it has finished a sample photo', async () => {
+    const root = await makeRoot();
+    vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'off');
+    const stale = join(root, 'stale.look.json');
+    const out = join(root, 'out.look.json');
+    await createMethodFile({ file: join(root, 'base.look.json'), name: 'Sample', size: '1000x1000', removeLogo: false });
+    const parsed = JSON.parse(await readFile(join(root, 'base.look.json'), 'utf8'));
+    parsed.artifact.helpers[0].digest = '0'.repeat(64);
+    await writeFile(stale, JSON.stringify(parsed));
+    await expect(upgradeMethodFile({ input: stale, out })).rejects.toThrow(/--sample PHOTO_DIR/);
+    // Nothing stands out in a flat picture, so the look holds it.
+    const flat = encodeRgba8Png({ width: 1200, height: 1000, data: new Uint8Array(1200 * 1000 * 4).fill(255) });
+    await expect(upgradeMethodFile({ input: stale, out, sample: await sampleFolder(root, flat) })).rejects.toThrow(/no look file was written/);
+    await expect(access(out)).rejects.toMatchObject({ code: 'ENOENT' });
+  }, 60_000);
+
   it('exposes method upgrade on the CLI and names it in STALE_METHOD_FILE', async () => {
-    expect(STALE_METHOD_FILE).toContain('npm --silent run method -- upgrade --in OLD.look.json --out NEW.look.json');
+    expect(STALE_METHOD_FILE).toContain('npm --silent run method -- upgrade --in OLD.look.json --out NEW.look.json --sample PHOTO_DIR');
     const root = await makeRoot();
     const base = join(root, 'base.look.json');
     const stale = join(root, 'stale.look.json');
@@ -266,7 +290,7 @@ describe('methodUpgrade', () => {
 
     const { stdout, stderr } = await exec(process.execPath, [
       'node_modules/vite-node/vite-node.mjs', 'scripts/method.ts',
-      'upgrade', '--in', stale, '--out', upgraded,
+      'upgrade', '--in', stale, '--out', upgraded, '--sample', await sampleFolder(root),
     ]);
     expect(stderr).toBe('');
     const summary = JSON.parse(stdout);
@@ -287,17 +311,17 @@ describe('methodUpgrade', () => {
       margin: '0.1',
       background: '#ffffff',
       shadow: 'keep',
-      removeLogo: true,
+      removeLogo: false,
     });
     const parsed = JSON.parse(await readFile(original, 'utf8'));
     parsed.artifact.helpers[0].revision = 'subject-evidence-v0';
     await writeFile(stale, JSON.stringify(parsed, null, 2) + '\n');
 
-    const result = await upgradeMethodFile({ input: stale, out: upgraded });
+    const result = await upgradeMethodFile({ input: stale, out: upgraded, sample: await sampleFolder(root) });
     expect(result.changed).toBe(true);
     const invocation = await resolveLocalMethodInvocation(JSON.parse(await readFile(upgraded, 'utf8')));
     expect(invocation.methodDigest).toBe(result.methodDigest);
-    expect(invocation.method.artifact.logos).toEqual({ policy: 'remove' });
+    expect(invocation.method.artifact.logos).toEqual({ policy: 'keep' });
   });
 
   it('refuses a rebuild that would change a setting the hand-built form cannot carry', async () => {
