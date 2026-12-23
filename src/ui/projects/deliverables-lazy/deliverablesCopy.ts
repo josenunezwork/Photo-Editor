@@ -15,6 +15,7 @@ export const DELIVERABLES_COPY = {
     label: 'Destinations',
     open: (name: string) => `Open ${name}`,
     waiting: (count: number) => `${count.toString()} to export`,
+    held: (count: number) => `${count.toString()} waiting for you`,
     waitingName: (name: string, count: number) => `Show the ${photos(count)} ${name} still needs`,
     upToDate: 'Up to date',
     none: 'Nothing to export',
@@ -28,19 +29,23 @@ export const DELIVERABLES_COPY = {
   nav: { all: 'All Destinations', add: 'Add Destination', limit: (max: number) => `A project holds up to ${max.toString()} destinations.` },
   states: {
     label: 'Photos to show',
-    waiting: 'To Export', current: 'Up to Date', 'left-out': 'Left Out',
+    waiting: 'To Export', held: 'Waiting for You', current: 'Up to Date', 'left-out': 'Left Out',
     empty: {
       waiting: 'Every photo here is up to date.',
+      held: 'No photo is waiting for you.',
       current: 'No photo has been exported here in its current version.',
       'left-out': 'No photo is left out.',
     },
   },
   photo: ({ state, changed, why }: PhotoDelivery, when: string | null): string => {
     if (state === 'never') return 'Not exported yet';
+    if (state === 'held') return 'Has a result you have not kept or put back';
     if (state === 'current') return `Exported ${when ?? ''}`.trim();
-    if (state === 'left-out') return why === 'reject' ? 'Rejected, so it is left out' : 'Left out by you';
+    if (state === 'left-out') return why === 'reject' ? 'Rejected, so it is left out' : why === 'project' ? 'Left out of the project by you' : 'Left out by you';
     return `Exported ${when ?? ''}, ${changed === 'settings' ? 'settings changed since' : 'edited since'}`;
   },
+  /** Beside a photo that goes out as it is because the person chose Use the Original. */
+  original: 'Original',
   leaveOut: 'Leave Out',
   leaveOutName: (title: string) => `Leave out ${title}`,
   include: 'Include',
@@ -159,6 +164,8 @@ export const DELIVERABLES_COPY = {
     stopped: 'The export ended before this photo.',
     zipLost: 'The ZIP was not saved.',
     leftOutByChoice: 'Left out by you',
+    leftOutOfProject: 'Left out of the project by you',
+    original: 'Original, as you chose',
     skipped: 'Skipped this time: too small',
     saveCsv: 'Save as CSV',
     saveText: 'Save as Text',

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
@@ -11,6 +11,7 @@ import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMe
 import { useProjectMethodGroupDecisions } from './projectMethodGroupDecisions';
 import { PROJECT_METHOD_KEEP_MY_EDIT_COPY as EDITED_COPY } from './projectMethodKeepMyEditCopy';
 import { splitNeedCheckDecisions } from './projectMethodNeedCheckModel';
+import { useProjectMethodFixes } from './ProjectMethodFixMenu';
 import { ProjectMethodNeedCheckGroups, type ProjectMethodNeedCheckGroupsProps } from './ProjectMethodNeedCheckGroups';
 
 afterEach(() => {
@@ -69,7 +70,7 @@ describe('Take back in Fixed by you', () => {
   });
 });
 
-describe('Undo alert after a later group decision', () => {
+describe('Review’s delivery decisions beside the Fix ledger', () => {
   const ids = ['a', 'b', 'c'] as const;
   const project: LibraryProject = {
     id: 'shop', name: 'Catalogue', createdAt: 1, updatedAt: 1,
@@ -96,6 +97,11 @@ describe('Undo alert after a later group decision', () => {
       fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: DECISION_COPY.original(count) }));
     });
   };
+
+  it('offers no answer whose decision could not be saved: another tab is changing the photo', () => {
+    const { result } = renderHook(() => useProjectMethodFixes(project, 'undo-job', null, { ok: true, records: new Map() }));
+    expect([rows[0]!, { ...rows[0]!, state: 'uncertain' as const, peerBusy: true as const }].map(row => result.current.recordable(row))).toEqual([true, false]);
+  });
 
   it('drops the old Undo alert when a fresh group decision succeeds', async () => {
     render(<FailingUndoGroups jobId="undo-job" project={project} rows={rows} terminal busy={false} connected={false} />);

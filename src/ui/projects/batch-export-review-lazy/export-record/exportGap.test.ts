@@ -93,7 +93,7 @@ describe('exportGap', () => {
     expect(count(gap, 'ready-not-kept')).toBe(19);
   });
 
-  it('counts a photo edited by hand as finished, as the page\u2019s "Edited or kept" scope does, never as "No look"', () => {
+  it('counts a photo edited by hand as finished, as the page\u2019s "Finished photos" scope does, never as "No look"', () => {
     // Retouched by hand: an earlier version, and no look of any run. One has a linked original instead.
     const edited = photos('edited', 3).map((photo, index) => index === 2
       ? { ...photo, originalFolder: { folderId: 'f', relativePath: 'a.jpg' } } as unknown as Photo
