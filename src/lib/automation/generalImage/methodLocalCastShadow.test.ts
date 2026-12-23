@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { planLayout } from '@/lib/marketplace/layout';
 import type { Rect } from '@/lib/marketplace/types';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
-import { prepareShadowPlacement } from '../../../../scripts/catalogue/editorRuntime';
+import { prepareShadowPlacement } from '@/../scripts/catalogue/editorRuntime';
 import { placeProductBesideShadow, productBesideCastShadow } from './methodLocalCastShadow';
 import { measureLocalMethodPlacement, planLocalMethodLayout } from './methodLocalFraming';
 import { finishLocalMethodReview, runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
