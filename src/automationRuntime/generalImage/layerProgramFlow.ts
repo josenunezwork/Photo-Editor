@@ -7,8 +7,7 @@ import {
 } from '@/lib/automation/generalImage/removalProductCover';
 import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
-import { repeatsPaidRemovalRequest, type PaidRemovalRequestMade } from './secondDraftRepeat';
-import type { RemovalMaskStyle } from './imageRouteAvailability';
+import { createSecondDraftBook, type SecondDraftHost } from './secondDraftRepeat';
 import { ModelAdmissionError } from './generalImageModelTurns';
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
 import { describeSurgicalDefect } from '@/lib/automation/generalImage/paidPatchPrompt';
@@ -28,7 +27,6 @@ import {
   PAID_MARK_MAX_PROTECTED_CLIP_RATIO,
   paidMarkSourceScope,
   paidRemovalZone,
-  paidRequestMask,
   registerPaidMarkSource,
   registerPaidRemovalZone,
   BOX_ANSWER_FEATHER_PX,
@@ -753,7 +751,7 @@ export function buildUnionRemovalTriggerData(input: Readonly<{
     memberLayerIds: members.map(member => member.layer.id) };
 }
 
-export interface LayerProgramFlowInput {
+export interface LayerProgramFlowInput extends SecondDraftHost {
   readonly programId: string;
   readonly sourceSha256: string;
   readonly goal?: string;
@@ -773,8 +771,6 @@ export interface LayerProgramFlowInput {
   readonly initialGenerativeAdmission?: boolean;
   readonly paidPatchCache?: PaidPatchCache;
   readonly paidPatchRecipient?: string;
-  /** How the image service is told what a removal changes (`removalMaskStyle`); absent reads as 'zone'. */
-  readonly paidRemovalMaskStyle?: RemovalMaskStyle;
   readonly allowPaidRemoval?: (target: Readonly<{
     layerId: string; roi: PixelRect; alpha: Uint8Array; core: Uint8Array; canOverride: boolean;
   }>) => boolean;
@@ -870,23 +866,11 @@ export interface LayerProgramFlowInput {
   readonly waitBeforeReview?: () => Promise<boolean>;
   readonly hasImageServiceCapacity?: () => boolean;
   /**
-   * Whether the host admits one more paid image call in this turn after one has already gone. Absent or false keeps a
-   * removal to its single paid call. True lets a removal whose paid draft was refused on device, or lost to the local
-   * draft, send one second draft on a wider zone. The call still takes its own hold and every other gate.
-   */
-  readonly maySendAnotherPaidCall?: () => boolean;
-  /**
    * The near-miss second paid call (draft ADR w7-nearmiss): 'auto' (absent) lets a reviewed paid removal whose only
    * major findings are a small localized leftover take ONE focused second regional call on that leftover, through the
    * same admission, hold and ceiling as the first and only when mayRefineNearMiss admits it; 'off' never.
    */
   readonly nearMissSecondPaid?: NearMissSecondPaidSetting;
-  /**
-   * Whether the removal's one second try shown for this turn is still free: the slot of the near-miss call after a paid
-   * patch won, or of the second draft after it was refused or lost, whichever comes first. `maySendAnotherPaidCall`
-   * never sees it. Absent or false keeps every removal to the calls it had before.
-   */
-  readonly mayRefineNearMiss?: () => boolean;
   readonly hasPaidComparisonCapacity?: () => boolean;
   readonly onVerdict?: (verdict: Verdict, execution?: LayerProgramExecutionResult) => void;
 }
@@ -3117,15 +3101,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let admittedPaidSource: PaidSource | null = null;
   /** Paid Sources whose request went to the provider port (not refused, replayed or never rendered). */
   const paidSourcesSent = new WeakSet<PaidSource>();
-  /**
-   * Paid Sources a picture came back for: delivered, or charged and refused by the service (`replyCharged`).
-   * `paidSourcesSent` is set before the port may refuse the call, so it does not show that a call really went out.
-   */
-  const paidPictureBack = new WeakSet<PaidSource>();
-  /** What each paid Source asked for. */
-  const paidRequestsMade = new WeakMap<PaidSource, PaidRemovalRequestMade>();
-  /** A second draft's Source, and the first draft's it follows. */
-  const secondDraftFollows = new WeakMap<PaidSource, PaidSource>();
+  const secondDrafts = createSecondDraftBook(input, Boolean(userPermissionMask));
   /** The layer each product-cover edit's Source is for (`dispatchProductCoverEdit`). */
   const productCoverSourceLayer = new WeakMap<PaidSource, string>();
   /** Layers a product-cover edit's request went out for this run (a first draft, or its second). */
@@ -3146,30 +3122,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         return paidCache.run({ sourceSha256, recipient, source, ...replay,
           isCurrent: () => isLive() && renderSignal?.aborted !== true },
         admitted ? async () => {
-          const zone = paidRemovalZone(source);
-          // The target travels beside the mask unless the person marked the area themselves (the program task's soft zone).
-          const target = zone && !userPermissionMask && zone.core.length === alpha.length ? zone.core : undefined;
-          const request: PaidRemovalRequestMade = { prompt: source.generative.prompt, roi: { ...crop.roi }, mask: (paidRequestMask(source) ?? alpha).slice(), ...(target ? { target } : {}) };
-          const followed = secondDraftFollows.get(source), first = followed && paidRequestsMade.get(followed);
-          // Every automatic second draft passes here, whichever slot of the turn is free: the port then checks the spend and
-          // asks the engine to refuse a repeat.
-          if (followed) markNearMissSecondPaidSource(source);
-          if (first && repeatsPaidRemovalRequest(first, request, input.paidRemovalMaskStyle ?? 'zone')) {
-            throw new SourceUnavailableError('source:generative', 'A second try would send the same request again.');
-          }
-          paidRequestsMade.set(source, request);
+          secondDrafts.recordRequest(source, crop.roi, alpha);
           if (pendingPaidRepair?.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionDispatch(pendingPaidRepair.memberLayerIds.length), 'observation');
           paidSourcesSent.add(source);
           const coverLayer = productCoverSourceLayer.get(source);
           if (coverLayer !== undefined) productCoverCallSent.add(coverLayer);
-          try {
-            const reply = await port(source, crop, alpha, ring, stage, renderSignal);
-            paidPictureBack.add(source);
-            return reply;
-          } catch (error) {
-            if (error instanceof SourceUnavailableError && error.replyCharged === true) paidPictureBack.add(source);
-            throw error;
-          }
+          return secondDrafts.notePicture(source, () => port(source, crop, alpha, ring, stage, renderSignal));
         } : undefined);
       }
       if (!initialImageServicesAllowed) {
@@ -4310,8 +4268,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   };
   /** The layer whose second paid draft is being dispatched now; it passes the spent check once. */
   let secondDraftLayer = null as string | null;
-  /** Layers that have had their second draft: there is no third. */
-  const secondDraftSent = new Set<string>();
   const regionalRepairOffered = (active: LayerProgram | null, layerIds: readonly string[], draft: LayerProgramExecutionResult | null) =>
     active !== null && layerIds.length > 0 && layerIds.every(id => regionalRepairRefusal(active, id, draft) === null);
   /**
@@ -4981,19 +4937,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   /**
    * One more paid draft for a removal whose first was refused on device or lost to the local draft, when the host admits
    * another paid call: an ordinary free slot, or else the removal's one second try shown for the turn (the slot the
-   * near-miss call would take after a win, `mayRefineNearMiss`). Its Source is marked as a second try either way, and the
-   * spend ledger picks the slot. `failed` is the pending
+   * near-miss call would take after a win, `mayRefineNearMiss`); see `secondDraftRepeat.ts`. `failed` is the pending
    * repair as it stood before `restored` put the local program back. Returns true when the second draft is now pending;
    * the caller then runs it like the first.
    */
   const sendSecondPaidDraft = async (failed: PendingPaidRepair, restored: LayerProgram, wasEvaluating: boolean): Promise<boolean> => {
     const layerId = failed.layer.id;
     if (failed.memberLayerIds || failed.regionalRoute === undefined || failed.instruction === undefined
-      || secondDraftSent.has(layerId)) return false;
-    const ordinarySlot = input.maySendAnotherPaidCall?.() === true;
-    // The second try answers a picture that came back for this removal; another layer's call does not open it.
-    if (!ordinarySlot && (nearMissSetting === 'off' || !paidPictureBack.has(failed.source) || input.mayRefineNearMiss?.() !== true)) return false;
-    secondDraftSent.add(layerId);
+      || !secondDrafts.admit(layerId, failed.source)) return false;
     secondDraftLayer = layerId;
     try {
       program = restored;
@@ -5002,7 +4953,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         failed.localExecution.raster === workingSource ? undefined : failed.localExecution)
         : !await dispatchRegionalRepair(failed.regionalRoute, restored, layerId, failed.instruction, failed.localExecution, failed.pass1Read)) return false;
       // `restored` cleared the first Source, so this is the one just admitted.
-      if (admittedPaidSource) secondDraftFollows.set(admittedPaidSource, failed.source);
+      if (admittedPaidSource) secondDrafts.follow(admittedPaidSource, failed.source);
     } finally {
       secondDraftLayer = null;
     }
