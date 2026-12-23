@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, truncate, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, truncate, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import type { RunPhoto } from '@/lib/run/contract';
 import { parseBatchArgs } from '../marketplaceBatch/args';
 import { marketplacePhotoWorker, runMarketplaceBatch, type MarketplaceWork } from '../marketplaceBatch/pipeline';
 import { batchLock } from './batchJournal';
@@ -74,6 +75,14 @@ it('marketplace:batch continues an unrecorded, interrupted folder and refuses ot
   await run('out', '--fresh');
   expect(asked).toEqual(names);
   expect(await images(join(root, 'out/images/shopify'))).toEqual(expected);
+
+  // A new photo takes over the name a.jpg. The picture that had it is still a.png's.
+  await copyFile(join(input, 'c.png'), join(input, 'a.jpeg'));
+  await run('out');
+  expect(await readFile(join(root, 'out/.replaced-outputs/images/shopify/a.jpg'))).toEqual(expected[0]![1]);
+  const photos = (await readFile(join(root, 'out/run-v1/photos.ndjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as RunPhoto);
+  const owners = photos.filter(photo => photo.replaced?.some(file => file.path === '.replaced-outputs/images/shopify/a.jpg')).map(photo => photo.key);
+  expect(owners).toEqual(['a.png']);
 }, 120_000);
 
 it('catalogue:consistency and catalogue:fix continue without a flag and refuse a different target', async () => {

@@ -35,7 +35,7 @@ import { chooseMasks, suppliedCutout, type MaskChoice } from './suppliedMask';
 import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, type BatchJournal } from '../catalogue/batchJournal';
 import { marketplaceAnswer } from '../run/answers';
 import { photoDigests, withRunRecord, type RunRecorder } from '../run/record';
-import { replaceOutput } from '../run/replaced';
+import { replaceOutput, type MadeFor } from '../run/replaced';
 import { withContinuedBatch, type BatchRun, type BatchSettings } from '../catalogue/batchContinue';
 import { findPhotoDamage, type PhotoDamage, type PhotoVerdict } from '../catalogue/photoDamage';
 import { directory, environmentError, message } from '../catalogue/storage';
@@ -356,9 +356,10 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
       const digest = bytes && sha256Hex(bytes);
       const work = { args, file, stem, bytes, outDir, cacheDir, profiles, preset, presetHash, layoutMode, prompts: promptMap.get(stem) ?? [], python: deps.python, ...(masks ? { maskChoice: masks.get(file)! } : {}) };
       const isolated = workers[workerIndex];
+      const madeFor: MadeFor = (path, sha256) => journal?.maker(path, sha256) ?? file;
       const publish = async (path: string, bytes: Uint8Array) => {
         if (path.startsWith(join('held', sep))) { await directory(join(outDir, 'held')); await directory(dirname(join(outDir, path))); }
-        await (recorded ? replaceOutput(outDir, path, bytes, file) : batchWrite(outDir, path, bytes));
+        await (recorded ? replaceOutput(outDir, path, bytes, madeFor) : batchWrite(outDir, path, bytes));
       };
       const run = async () => {
         if (!isolated) return processImage({ ...work, deps, getChild, samPorts, samLock, getBrowserDecoder, publish });
@@ -392,7 +393,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
           const artifacts = [imageWork.image.segmentation?.mattePath, imageWork.image.segmentation?.foregroundPath, ...imageWork.image.outputs.map(output => output.path)];
           const outputs = [{ path: cellPath, sha256: sha256Hex(encoded) }];
           for (const artifact of artifacts) if (artifact) outputs.push(await batchArtifact(outDir, artifact));
-          outputs.push(...await withdrawPictures(outDir, file, earlier, outputs.map(output => output.path), Boolean(imageWork.hold || imageWork.image.error)));
+          outputs.push(...await withdrawPictures(outDir, madeFor, earlier, outputs.map(output => output.path), Boolean(imageWork.hold || imageWork.image.error)));
           const reason = imageWork.image.error ?? imageWork.image.segmentation?.reason ?? null;
           return { result: { cellPath }, outputs, status: imageWork.image.error ? 'failed' : reason ? 'abstained' : 'completed', reason };
         }, !recorded.run.fresh);

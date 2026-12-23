@@ -199,7 +199,7 @@ async function journalWork(journal: BatchJournal<WorkResult>, run: BatchRun, wor
     const outputs = [];
     for (const { path, bytes } of files) {
       // The previews are part of the report; only a picture is the person's to keep.
-      await (path.startsWith('images/') ? replaceOutput(work.out, path, bytes, key) : batchWrite(work.out, path, bytes));
+      await (path.startsWith('images/') ? replaceOutput(work.out, path, bytes, (file, digest) => journal.maker(file, digest) ?? key) : batchWrite(work.out, path, bytes));
       outputs.push({ path, sha256: hash(bytes) });
     }
     return { result, outputs, status: !work.target || result.status === 'corrected-fully' ? 'completed' : 'abstained', reason: result.withheld.join('; ') || null };
@@ -789,7 +789,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
         await recorder.photo({ key: row.path, sha256: row.sha256 || null, ms: receipts[index]?.receipt.durationMs,
           outputs: result?.output ? [{ path: result.output, sha256: result.outputSha256! }] : [],
           answer: fixAnswer(verdict, fixReasons({ failure: failures.get(row.path), damage: result?.damage, withheld: result?.withheld, view: approvalReason(row.comparableViewApproval),
-            conflicts: row.anchorAdjustment?.conflictFlags, flags: outputFindings.get(row.path) ?? row.flags }), reason) });
+            conflicts: row.anchorAdjustment?.conflictFlags, flags: outputFindings.get(row.path) ?? row.flags }), reason, failures.has(row.path)) });
       }
       const corrections = [...results.values()];
       const fixed = corrections.filter(result => result.output !== null).length;

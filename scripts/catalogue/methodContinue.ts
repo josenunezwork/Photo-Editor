@@ -4,13 +4,13 @@ import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { methodAnswer } from '../run/answers';
 import { openRunRecord, photoDigests, type OpenRunRecord } from '../run/record';
-import { REPLACED, setAside as setAsideFor } from '../run/replaced';
+import { REPLACED, replaceOutput, setAside as setAsideFor, type MadeFor } from '../run/replaced';
 import { batchLock, batchRead, batchWrite, clearPendingBatchWrites, missing } from './batchJournal';
 import { BatchStoppedError } from './batchSupervisor';
 import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import { readRegularMethodFile } from './methodFileIO';
 import {
-  directory, isDigest, METHOD_REPORT_NAMES, photoOutputBase, readOutput, resolveMethodPaths, retryMethodHold,
+  isDigest, METHOD_REPORT_NAMES, photoOutputBase, readOutput, resolveMethodPaths, retryMethodHold,
   runMethodFiles, suppliedMatteDigest, type MethodContinuation, type MethodReportName, type MethodRunOptions, type MethodRunRow,
 } from './methodRun';
 import { methodRowVerdict } from './methodVerdict';
@@ -104,11 +104,9 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
   const holdsPhotos = [...recorded.rows.values()].some(row => !retryMethodHold(row, false));
   /** The photo each output path belongs to, by its row or, for one that a killed run left without a row, by its name. */
   const photoOf = new Map([...recorded.rows.values()].flatMap(row => row.outputs.map(output => [output.path, row.source] as const)));
-  const setAside = async (path: string) => {
-    const photo = photoOf.get(path) ?? null;
-    await setAsideFor(root, path, photo);
-    if (photo !== null) record.setAside(photo);
-  };
+  const madeFor: MadeFor = path => photoOf.get(path) ?? null;
+  const moved = (path: string) => { const photo = madeFor(path, ''); if (photo !== null) record.setAside(photo); };
+  const setAside = async (path: string) => { await setAsideFor(root, path, madeFor); moved(path); };
 
   async function stillMatches(row: MethodRunRow, input: string, number: number, maximumBytes: number, matteDirectory?: string): Promise<boolean> {
     const original = await readRegularMethodFile(join(input, row.source), maximumBytes).catch(() => null);
@@ -197,10 +195,7 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
     },
 
     async deliver(path, bytes, digest) {
-      const before = await absent(readOutput(root, path));
-      if (before && hash(before) === digest) return;
-      if (before) await setAside(path);
-      await batchWrite(root, path, bytes);
+      if (await replaceOutput(root, path, bytes, madeFor)) moved(path);
       if (hash(await readOutput(root, path)) !== digest) throw new Error('output-readback-hash-mismatch');
     },
 

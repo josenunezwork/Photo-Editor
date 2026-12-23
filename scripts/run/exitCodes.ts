@@ -13,6 +13,8 @@ let run: 'none' | 'open' | RunRecord = 'none';
 export const noteRun = (state: 'open' | RunRecord): void => { run = state; };
 
 export interface ExitCodes {
+  /** `--exit-codes run-v1` was given. */
+  readonly shared: boolean;
   /** The command's arguments, without the flag. */
   readonly argv: readonly string[];
   /** The arguments were read: from here on an error means that the run did not finish, unless it is a usage error. */
@@ -25,7 +27,9 @@ const isUsageError = (error: unknown): boolean => error instanceof CatalogueUsag
 
 /** The shared code for a command that would end with `own`. */
 export function sharedExitCode(state: 'none' | 'open' | RunRecord, own: number, ended: { readonly accepted: boolean; readonly error?: unknown }): number {
-  if (typeof state === 'object' && state.state === 'finished' && !('error' in ended)) return state.exit!.code;
+  // A finished record says nothing about what broke after it: only a command that itself ends well (0, or 2 for photos to
+  // look at) ends on the record's code.
+  if (typeof state === 'object' && state.state === 'finished' && !('error' in ended) && (own === 0 || own === 2)) return state.exit!.code;
   if (state !== 'none') return RUN_EXIT.didNotFinish;
   if ('error' in ended) return !ended.accepted || isUsageError(ended.error) ? RUN_EXIT.badArguments : RUN_EXIT.didNotFinish;
   return own;
@@ -43,7 +47,8 @@ export function exitCodes(args: readonly string[]): ExitCodes {
       process.stderr.write(`${FLAG} takes one value, run-v1\n`);
       process.exit(RUN_EXIT.badArguments);
     }
+    process.on('uncaughtExceptionMonitor', error => { ended.error = error; });
     process.on('exit', code => { process.exitCode = sharedExitCode(run, code, ended); });
   }
-  return { argv, accepted: () => { ended.accepted = true; }, threw: error => { ended.error = error; } };
+  return { argv, shared: at >= 0, accepted: () => { ended.accepted = true; }, threw: error => { ended.error = error; } };
 }

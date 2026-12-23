@@ -197,6 +197,10 @@ function photoSummary(row: MethodRunRow) {
 
 async function main() {
   const [subcommand, ...args] = exit.argv.filter(arg => arg !== '--');
+  const help = subcommand === undefined || [subcommand, ...args].some(arg => arg === '--help' || arg === '-h');
+  if (exit.shared && !help && (subcommand !== 'run' || args.includes('--layer-program'))) {
+    throw usageError('--exit-codes works only with run, without --layer-program: nothing else here answers photo by photo.');
+  }
   if (subcommand === 'audit-set') {
     const { runAuditSetCommand } = await import('./catalogue/auditSet');
     try { await runAuditSetCommand(args); }
@@ -207,7 +211,7 @@ async function main() {
     }
     return;
   }
-  if (subcommand === undefined || [subcommand, ...args].some(arg => arg === '--help' || arg === '-h')) {
+  if (help) {
     console.log(usage);
     return;
   }
