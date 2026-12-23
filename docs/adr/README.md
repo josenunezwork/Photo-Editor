@@ -383,3 +383,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2058 | [Draft ADR mb-er-looks-size: one answer finishes the photos of a Look run whose product is too small](2058-draft-adr-mb-er-looks-size-one-answer-finishes-the-photos-of.md) |
 | 2059 | [Draft ADR mb-er-batch-line: a photo's line says the reason, the place and the one next step](2059-draft-adr-mb-er-batch-line-a-photo-s-line-says-the-reason.md) |
 | 2060 | [Draft ADR mb-er-service-rejoin: one press on Connect brings a tab back to the engine](2060-draft-adr-mb-er-service-rejoin-one-press-on-connect-brings-a.md) |
+| 2061 | [Draft ADR mb-er-projects-decide: one writer for a person's answers about held photos](2061-draft-adr-mb-er-projects-decide-one-writer-for-a-person-s.md) |

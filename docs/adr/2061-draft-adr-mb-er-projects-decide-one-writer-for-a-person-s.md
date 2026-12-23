@@ -1,4 +1,4 @@
-# Draft ADR mb-er-projects-decide: one writer for a person's answers about held photos
+# ADR 2061 — Draft ADR mb-er-projects-decide: one writer for a person's answers about held photos
 
 Status: draft (lane mb-er-projects-decide, 2026-12-23), decided by the engine round's manager under the owner's delegation.
 Amends ADR 2053 (who writes an answer; its reading rules stand), ADR 0301 (what reaches the project record) and ADR 0304
