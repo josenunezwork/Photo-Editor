@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d5e14c46ad0a4aac11a42e6b6064eae11a853adc",
-  "editorRevision": "d5e14c46ad0a4aac11a42e6b6064eae11a853adc",
+  "qualifiedBase": "bd238bc440a188f3cc4870cd1145272d01e1ebf1",
+  "editorRevision": "bd238bc440a188f3cc4870cd1145272d01e1ebf1",
   "files": [
     {
       "path": "index.html",
@@ -11023,6 +11023,51 @@
       "path": "src/lib/retainedBufferBytes.ts",
       "sha256": "8ce096ea16d7b95824dd96d924ea472b52715b1422a3fb7e4c32c516a5b58139",
       "bytes": 1895
+    },
+    {
+      "path": "src/lib/run/contract/index.ts",
+      "sha256": "2dbb2741079b4cd30be5f60bd99a0c72cfc723c75814401d6421024c1c5a77e8",
+      "bytes": 269
+    },
+    {
+      "path": "src/lib/run/contract/outcomes.ts",
+      "sha256": "ca48902f78f593f1f1a92c5d2ab5c0fc201571b503b60173f1c8c48425e4359d",
+      "bytes": 16022
+    },
+    {
+      "path": "src/lib/run/contract/read.ts",
+      "sha256": "31a6af02a156fe1168e19ec4448fba1db30f03a67cd76f3bda7f74ca58f536e2",
+      "bytes": 2613
+    },
+    {
+      "path": "src/lib/run/contract/reasons.ts",
+      "sha256": "ba13136af505e94e0f23198f4ce33531a86ebd93bc3e71e9420c4270eec7f7f1",
+      "bytes": 6527
+    },
+    {
+      "path": "src/lib/run/contract/samples/photos.ndjson",
+      "sha256": "5608d6003958f17a7068b2df2f06848d55eb2d6777895fe6c5598064db14d27c",
+      "bytes": 2492
+    },
+    {
+      "path": "src/lib/run/contract/samples/run.json",
+      "sha256": "5b374117b8a2df0f8f35fe06bd7ba16301cc017679f8bfa3e97ae5efc8047b47",
+      "bytes": 670
+    },
+    {
+      "path": "src/lib/run/contract/types.ts",
+      "sha256": "67352dad883838483c962052cc2a7102eb3650da7d94e2484aabdcd21d487759",
+      "bytes": 5811
+    },
+    {
+      "path": "src/lib/run/contract/validate.ts",
+      "sha256": "ea29eb3754ed51408bf008ba175df47755088df040a2662c82bb93993881086d",
+      "bytes": 8776
+    },
+    {
+      "path": "src/lib/run/contract/write.ts",
+      "sha256": "3e226ddd037c94b3b6c5a34b5e82c3a94825e462724a5beaded24ddc110bfb07",
+      "bytes": 8372
     },
     {
       "path": "src/lib/seamCarving.ts",
