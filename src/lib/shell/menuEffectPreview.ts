@@ -5,7 +5,7 @@ import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitness
 import type { AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
-import { updateLayer } from '@/model/Document';
+import { addAdjustments } from '@/model/AdjustmentArea';
 import { activeLayerOf } from '@/model/Layer';
 import type { HistogramData } from '@/model/Histogram';
 import { useEditorStore } from '@/state/editorStore';
@@ -101,7 +101,10 @@ export function menuEffectPreviewBinding(
       const before = state.document!;
       const nodes = instantiateOpPresetNodes(preset, opPresetInstanceKey(before.id, before.revision, layerId, preset.id));
       // The completed-command boundary owns the one committed revision.
-      const after = { ...updateLayer(before, layerId, (layer) => ({ ...layer, effects: [...layer.effects, ...nodes] })), revision: before.revision };
+      const added = addAdjustments(before, layerId, nodes);
+      // The plain command refuses for the same reason, and says why.
+      if (!added.ok) return fallback();
+      const after = { ...added.document, revision: before.revision };
       prepared = null;
       const node = nodes[0]!;
       const witness = 'type' in source ? bindHistoryRecipeMintWitnessPlanV1(createExactHistoryRecipeMintWitnessV1({

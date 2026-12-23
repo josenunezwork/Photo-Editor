@@ -1,0 +1,240 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createNewAdjustmentNode } from '@/engine/ops/registry';
+import type { OpPreset } from '@/engine/ops/presets';
+import { buildPortableLookDocumentV1, buildDocumentGeometryDocumentV1, buildResizedCanvasDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
+import { executeMintedRecipeStep } from '@/lib/automation/recipe/mintedSteps';
+import { planDocumentGeometry, type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import { buildLutEffect } from '@/lib/layer/lutEffect';
+import { mappedLayer, mirrorMap, translationMap } from '@/lib/layer/layerSetTransform';
+import { menuEffectPreviewBinding } from '@/lib/shell/menuEffectPreview';
+import { createLookPresetPreview, documentForLookPresetPreview } from '@/lib/shell/lookPresetPreview';
+import { repeatLastFilter, subscribeLastAppliedFilter } from '@/lib/shell/repeatLastFilter';
+import { planPointTextSourceV1 } from '@/lib/text/pointTextSourcePlan';
+import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
+import { addAdjustments, adjustmentAreaSelection, layerUnitMap, resolveAdjustmentArea } from '@/model/AdjustmentArea';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import type { HistogramData } from '@/model/Histogram';
+import { createDocument, type Document } from '@/model/Document';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type Layer, type TextContent } from '@/model/Layer';
+import { createLutAsset } from '@/model/LutAsset';
+import { rasterizeRectangle } from '@/model/Selection';
+import type { CreativeAssignmentCompilerPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import { createCreativePartnerSelectionNeutralCompilerV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
+import { areasInSubjectFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
+import { duplicateEffectNode } from './effectStateHelpers';
+import { cloneLayerForest } from './layerStateHelpers';
+import { planUniformTextScale } from './textUniformScale';
+import { useEditorStore, type LayerResourceBridge } from './editorStore';
+
+const SIZE = { width: 16, height: 12 };
+const AREA = { x: 3, y: 1, w: 4, h: 2 };
+const store = () => useEditorStore.getState();
+const marquee = (rect = AREA) => rasterizeRectangle(rect, { ...SIZE, antialias: false });
+
+const look: OpPreset = { id: 'look', label: 'Look', nodes: [{ type: 'exposure', params: { exposure: 0.4 } }] };
+
+beforeEach(() => {
+  const photo = createRasterLayer({ id: 'photo', name: 'Photo', ...SIZE });
+  store().setDocument(createDocument({ id: 'doc', name: 'Doc', ...SIZE, layers: [photo], activeLayerId: 'photo' }));
+  const bins = () => Uint32Array.from({ length: 256 }, (_, index) => (index > 40 && index < 200 ? 4 : 0));
+  const histogram: HistogramData = { bins: 256, luminance: bins(), red: bins(), green: bins(), blue: bins(), max: 4, sampleCount: 636 };
+  useEditorStore.setState({
+    documentByteAdmissionWarning: null,
+    resourceBridge: {
+      captureHistogram: () => histogram, captureCompositeSample: () => null, copyLayer: vi.fn(), restoreLayer: vi.fn(), flipLayer: vi.fn(), cropLayer: vi.fn(), replaceLayer: vi.fn(), resampleDrawable: vi.fn(),
+      disposeBackup: vi.fn(), createLayer: vi.fn(),
+    } as unknown as LayerResourceBridge,
+  });
+});
+afterEach(() => { useEditorStore.setState({ resourceBridge: null }); store().setDocument(null); });
+
+/** Every way the app puts an adjustment on a layer, or shows one before it is added. Each returns the document it makes. */
+const ADD_PATHS: Record<string, () => Document | null | Promise<Document | null>> = {
+  'Adjustments panel and Adjustments menu': () => { store().addEffectToActiveLayer('exposure'); return store().document; },
+  'Auto Levels': () => { store().applyAutoLevels(); return store().document; },
+  'Auto Color': () => { store().applyAutoColor(); return store().document; },
+  'Auto Contrast': () => { store().applyAutoContrast(); return store().document; },
+  'Auto White Balance': () => { store().applyAutoWhiteBalance(); return store().document; },
+  'a look': () => { store().applyPresetDefinition(look); return store().document; },
+  'the preview of a look': () => {
+    const document = store().document!;
+    const preview = createLookPresetPreview(document, 'photo', look, nextTransientRenderRevision(0))!;
+    return documentForLookPresetPreview(document, preview);
+  },
+  'a menu command after its preview': () => {
+    const binding = menuEffectPreviewBinding({ type: 'exposure' }, 'Exposure', () => true, () => null);
+    binding.preview.show();
+    binding.onSelect();
+    return store().document;
+  },
+  'Repeat last filter': () => {
+    const stop = subscribeLastAppliedFilter(() => undefined);
+    store().addEffectToActiveLayer('gaussian-blur');
+    expect(repeatLastFilter()).toBe(true);
+    stop();
+    return store().document;
+  },
+  'a 3D LUT and Match Color': async () => {
+    const asset = await createLutAsset('lut', { kind: '3d', size: 2, title: 'Lut', domainMin: [0, 0, 0], domainMax: [1, 1, 1], data: new Float32Array(24) } as never);
+    const made = buildLutEffect(store().document!, 'photo', asset);
+    return made.ok ? made.after : null;
+  },
+  'a saved look in an automation': () => {
+    const document = store().document!;
+    return buildPortableLookDocumentV1(document, document.layers[0]!, { ...look, schemaVersion: 1, opEngineVersion: 'op-registry-v1' } as never);
+  },
+  'an Ask look on the photo': () => {
+    const source = store().document!;
+    const document = { ...source, layers: source.layers.map((layer) => ({ ...layer, effects: [createNewAdjustmentNode('exposure')] })) };
+    const compiler = createCreativePartnerSelectionNeutralCompilerV1({
+      compile: () => ({ code: 'compiled', document, proofStages: [], affectedLayerIds: ['photo'], affectedEffectIds: [document.layers[0]!.effects[0]!.id] }),
+      matchesPreparedGraph: () => true,
+    } as unknown as CreativeAssignmentCompilerPortV1);
+    const compiled = compiler.compile({ sourceDocument: source, anchorDocument: source } as never);
+    return compiled.code === 'compiled' ? compiled.document : null;
+  },
+  'a recorded step played back': async () => {
+    await executeMintedRecipeStep({ type: 'minted-effect-add', op: 'exposure', scope: 'layer', params: { exposure: 0.2, blackLevel: 0 }, opacityBps: 10_000 } as never);
+    return store().document;
+  },
+};
+
+const newNodes = (document: Document | null): AdjustmentNode[] => document?.layers.flatMap((layer) => layer.effects) ?? [];
+
+describe('every way of adding an adjustment', () => {
+  it.each(Object.entries(ADD_PATHS))('%s: takes the selection as its area, and nothing selected as the whole layer', async (_name, add) => {
+    const empty = store().document!;
+    const whole = newNodes(await add());
+    expect(whole.length).toBeGreaterThan(0);
+    for (const node of whole) expect(node).not.toHaveProperty('area');
+
+    store().setDocument(empty);
+    store().setSelectionDirect(marquee());
+    const inArea = newNodes(await add());
+    expect(inArea).toHaveLength(whole.length);
+    for (const node of inArea) expect(resolveAdjustmentArea(node.area!)?.bounds).toEqual(AREA);
+    expect(store().document?.selection?.bounds).toEqual(AREA);
+  });
+});
+
+function shown(document: Document): Record<string, unknown> {
+  return Object.fromEntries(document.layers.flatMap((layer) => layer.effects.map((node) => [layer.id, adjustmentAreaSelection(document, layer, node)?.bounds ?? null])));
+}
+
+/** A photo with an offset, an adjustment layer and a group, each with an adjustment in the same marquee. */
+function picture(photo: Partial<Layer> = {}): Document {
+  const layers = [
+    { ...createRasterLayer({ id: 'photo', name: 'Photo', width: 10, height: 8, offset: { x: 2, y: 0 } }), ...photo },
+    createAdjustmentLayer({ id: 'look', name: 'Look', ...SIZE, effects: [] }),
+    createGroupLayer({ id: 'group', name: 'Group', ...SIZE }),
+  ];
+  let document: Document = { ...createDocument({ id: 'doc', name: 'Doc', ...SIZE, layers, activeLayerId: 'photo' }), selection: marquee() };
+  for (const { id } of layers) {
+    const added = addAdjustments(document, id, [createNewAdjustmentNode('exposure')]);
+    if (!added.ok) throw new Error(added.message);
+    document = added.document;
+  }
+  return { ...document, selection: null };
+}
+
+const planned = (operation: DocumentGeometryOperation) => (document: Document) => {
+  const plan = planDocumentGeometry(document, operation);
+  if (plan.kind !== 'planned') throw new Error(plan.kind);
+  return plan.after;
+};
+
+type Box = { x: number; y: number; w: number; h: number };
+/** Every operation that moves, turns or rewrites a whole picture, and where the marquee's part of the picture ends up. */
+const DOCUMENT_OPERATIONS: Record<string, [(document: Document) => Document, Box]> = {
+  'Rotate 90 clockwise': [planned({ kind: 'rotate-90-cw' }), { x: 9, y: 3, w: 2, h: 4 }],
+  'Rotate 90 counter-clockwise': [planned({ kind: 'rotate-90-ccw' }), { x: 1, y: 9, w: 2, h: 4 }],
+  'Rotate 180': [planned({ kind: 'rotate-180' }), { x: 9, y: 9, w: 4, h: 2 }],
+  'Flip image horizontal': [planned({ kind: 'flip-horizontal' }), { x: 9, y: 1, w: 4, h: 2 }],
+  'Flip image vertical': [planned({ kind: 'flip-vertical' }), { x: 3, y: 9, w: 4, h: 2 }],
+  'Crop': [planned({ kind: 'crop', x: 2, y: 1, width: 8, height: 6 }), { x: 1, y: 0, w: 4, h: 2 }],
+  'Canvas size': [planned({ kind: 'resize-canvas', width: 20, height: 16, anchor: 'bottom-right' }), { x: 7, y: 5, w: 4, h: 2 }],
+  'Image size': [planned({ kind: 'scale-image', width: 32, height: 24 }), { x: 6, y: 2, w: 8, h: 4 }],
+  'automation: canvas size': [(document) => buildResizedCanvasDocumentV1(document, 20, 16, 'bottom-right'), { x: 7, y: 5, w: 4, h: 2 }],
+};
+
+describe('every operation that rewrites the picture', () => {
+  it.each(Object.entries(DOCUMENT_OPERATIONS))('%s: keeps each area on its part of the picture', (_name, [run, expected]) => {
+    const before = picture();
+    expect(shown(before)).toEqual({ photo: AREA, look: AREA, group: AREA });
+    expect(shown(run(before))).toEqual({ photo: expected, look: expected, group: expected });
+  });
+
+  it.each([
+    ['automation: flip horizontal', 'flip-horizontal' as const, { x: 9, y: 1, w: 4, h: 2 }],
+    ['automation: flip vertical', 'flip-vertical' as const, { x: 3, y: 9, w: 4, h: 2 }],
+    ['automation: rotate clockwise', 'rotate-90-cw' as const, { x: 9, y: 3, w: 2, h: 4 }],
+    ['automation: rotate counter-clockwise', 'rotate-90-ccw' as const, { x: 1, y: 9, w: 2, h: 4 }],
+  ])('%s', (_name, operation, expected) => {
+    const full = { ...picture(), layers: [picture({ offset: { x: 0, y: 0 }, size: { w: 16, h: 12 }, sourceSize: { w: 16, h: 12 } }).layers[0]!] };
+    expect(shown(buildDocumentGeometryDocumentV1(full, operation))).toEqual({ photo: expected });
+  });
+});
+
+/** Operations on one photo layer. The marquee's part of the layer moves with the layer's own pixels. */
+const LAYER_OPERATIONS: Record<string, [(document: Document) => Document, Box]> = {
+  'Flip layer horizontal': [() => { store().flipLayer('photo', 'horizontal'); return store().document!; }, { x: 7, y: 1, w: 4, h: 2 }],
+  'Flip layer vertical': [() => { store().flipLayer('photo', 'vertical'); return store().document!; }, { x: 3, y: 5, w: 4, h: 2 }],
+  'Undo a layer flip': [() => { store().flipLayer('photo', 'horizontal'); store().undo(); return store().document!; }, AREA],
+  'Mirror with Free Transform': [(document) => ({ ...document, layers: document.layers.map((layer) => layer.id === 'photo' ? mappedLayer(layer, mirrorMap({ x: 7, y: 4 }, 'horizontal'), 'horizontal')! : layer) }), { x: 7, y: 1, w: 4, h: 2 }],
+  'Move': [(document) => ({ ...document, layers: document.layers.map((layer) => layer.id === 'photo' ? mappedLayer(layer, translationMap(2, 3))! : layer) }), { x: 5, y: 4, w: 4, h: 2 }],
+  'Extend to a product frame': [(document) => {
+    const [photo] = document.layers as [Layer];
+    // The 10 by 8 source is drawn at half size, 4 right and 2 down in a 16 by 12 frame.
+    const moved = areasInSubjectFrameV1(photo, { scale: 0.5, translateX: 4, translateY: 2 } as never, { width: 10, height: 8 }, SIZE);
+    return { ...document, layers: [{ ...moved, offset: { x: 0, y: 0 }, size: { w: 16, h: 12 }, sourceSize: { w: 16, h: 12 } }] };
+  }, { x: 4, y: 2, w: 2, h: 1 }],
+};
+
+describe('every operation that rewrites one layer', () => {
+  it.each(Object.entries(LAYER_OPERATIONS))('%s: keeps the area on the same part of the layer', (_name, [run, expected]) => {
+    const before = { ...picture(), layers: [picture().layers[0]!] };
+    store().setDocument(before);
+    expect(shown(run(before))).toEqual({ photo: expected });
+  });
+
+  it('Trim layer to the canvas keeps the area where it was', () => {
+    const wide = picture({ size: { w: 24, h: 12 }, sourceSize: { w: 24, h: 12 }, offset: { x: -4, y: 0 } });
+    store().setDocument({ ...wide, layers: [wide.layers[0]!] });
+    store().cropLayerToBounds('photo');
+    expect(store().document!.layers[0]!.size.w).toBe(16);
+    expect(shown(store().document!)).toEqual({ photo: AREA });
+  });
+});
+
+describe('text', () => {
+  const words = { content: 'Hi', x: 4, y: 4, fontSize: 12, fontFamily: 'Arial', color: '#000000', align: 'left', bold: false, italic: false, letterSpacing: 0, lineHeight: 1.2, boxWidth: 8 } as TextContent;
+
+  it('growing the box of a line of text leaves the area where it was', () => {
+    const [shownLayer] = picture({ text: { ...words, boxWidth: undefined } }).layers as [Layer];
+    // Only words with every adjustment switched off grow their box.
+    const layer = { ...shownLayer, effects: shownLayer.effects.map((node) => ({ ...node, enabled: false })) };
+    const plan = planPointTextSourceV1(layer, layer.text!, { left: -2, top: -1, right: 13, bottom: 9 }, false);
+    if (plan.kind !== 'grow') throw new Error(plan.kind);
+    expect(plan.layer.size).toEqual({ w: 15, h: 10 });
+    expect(shown({ ...picture(), layers: [plan.layer] })).toEqual({ photo: AREA });
+  });
+
+  it('scaling the type scales the area with it', () => {
+    const document = picture({ text: words, offset: { x: 0, y: 0 } });
+    const [layer] = document.layers as [Layer];
+    const plan = planUniformTextScale(layer, document.layers, 2, { x: 0, y: 0 }, false)!;
+    expect(shown({ ...document, width: 32, height: 24, layers: [{ ...layer, ...plan }] })).toEqual({ photo: { x: 6, y: 2, w: 8, h: 4 } });
+  });
+});
+
+describe('copies', () => {
+  it('a duplicated adjustment and a duplicated layer keep the area', () => {
+    const before = picture();
+    const twin = duplicateEffectNode(before, 'photo', before.layers[0]!.effects[0]!.id)!;
+    expect(adjustmentAreaSelection(twin.document, twin.document.layers[0]!, twin.node)?.bounds).toEqual(AREA);
+    const { clones } = cloneLayerForest(before, ['photo']);
+    expect(adjustmentAreaSelection(before, clones[0]!, clones[0]!.effects[0]!)?.bounds).toEqual(AREA);
+    expect(layerUnitMap(clones[0]!, 16, 12)).toEqual(layerUnitMap(before.layers[0]!, 16, 12));
+  });
+});

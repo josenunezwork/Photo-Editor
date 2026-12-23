@@ -1,3 +1,4 @@
+import { adjustmentAreaBytesTotal, storedAdjustmentAreas, type StoredAdjustmentAreas } from '@/model/AdjustmentArea';
 import { assertEmbeddedSourceBindings, cloneEmbeddedSources, embeddedSourceBytes } from '@/model/EmbeddedSource';
 /**
  * Dirty-tab crash recovery. Version 2 stores structured document metadata and
@@ -126,10 +127,11 @@ type RecoveryDefaultedField =
 export type RecoveryDocumentMetadata =
   Omit<Document, 'selection' | RecoveryDefaultedField>
   & Partial<Pick<Document, RecoveryDefaultedField>>
+  & StoredAdjustmentAreas
   & { selection?: RecoverySelectionMetadata | null };
 
 /** A stored recovery document with every `Document` field present, ready to restore. */
-export type MigratedRecoveryDocumentMetadata = Omit<Document, 'selection'> & {
+export type MigratedRecoveryDocumentMetadata = Omit<Document, 'selection'> & StoredAdjustmentAreas & {
   selection: RecoverySelectionMetadata | null;
 };
 
@@ -2321,6 +2323,7 @@ function cloneViewport(viewport: Viewport): Viewport {
 function cloneDocumentMetadata(document: Document): RecoveryDocumentMetadata {
   return {
     ...document,
+    ...storedAdjustmentAreas(document),
     colorSettings: {
       ...document.colorSettings,
       sourceProfile: { ...document.colorSettings.sourceProfile },
@@ -3178,7 +3181,8 @@ export function estimateTiledSessionBytes(session: StoredTiledSession): number {
   }
 
   const savedSelectionBytes = recoverySavedSelectionsBytes(session.savedSelections ?? []);
-  const total = pixelBytes + metadataBytes + embeddedProfileBytes + lutBytes + embeddedSourceBytes(session.document.originalEmbeddedSources) + savedSelectionBytes;
+  const total = pixelBytes + metadataBytes + embeddedProfileBytes + lutBytes + embeddedSourceBytes(session.document.originalEmbeddedSources) + savedSelectionBytes
+    + adjustmentAreaBytesTotal(session.document.adjustmentAreas);
   return Number.isSafeInteger(total) ? total : Number.POSITIVE_INFINITY;
 }
 

@@ -1,3 +1,4 @@
+import { adjustmentAreaBytesTotal, documentAdjustmentAreaRecords } from '@/model/AdjustmentArea';
 import { embeddedSourceBytes } from '@/model/EmbeddedSource';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from '@/engine/ops/layerEffectCacheBudget';
 import { embeddedColorProfileRetainedBytes } from '@/lib/image/documentColorSettings';
@@ -240,6 +241,7 @@ export function estimateDocumentRetainedBytes(document: Document): number {
 
   // A parked inactive tab is charged its 8-bit snapshot, never decoded here.
   bytes += documentSelectionRetainedBuffer(document)?.byteLength ?? 0;
+  bytes += adjustmentAreaBytesTotal(documentAdjustmentAreaRecords(document));
   bytes += embeddedColorProfileRetainedBytes(document.embeddedColorProfile);
   bytes += documentLutAssetBytes(document.lutAssets) + embeddedSourceBytes(document.originalEmbeddedSources);
 

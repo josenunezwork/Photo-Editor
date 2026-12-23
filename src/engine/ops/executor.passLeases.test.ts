@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { OpExecutor, type SelectionClip } from './executor';
+import { stampAdjustmentAreas } from '@/model/AdjustmentArea';
+import { createRasterLayer } from '@/model/Layer';
+import { rasterizeRectangle } from '@/model/Selection';
+import { AdjustmentAreaTextures } from './adjustmentAreaTextures';
+import { OpExecutor } from './executor';
 import { OP_DEFINITIONS, createAdjustmentNode } from './registry';
 
 const FAULT = 'injected GPU fault';
@@ -35,6 +39,11 @@ function createHarness(context = false) {
     return made;
   };
   const lut = () => { step(); return texture(256, 1); };
+  let areaUploads = 0;
+  const areaGl = new Proxy({}, {
+    get: (_target, name: string) => /^[A-Z]/.test(name) ? name.length
+      : (...args: unknown[]) => { if (/^tex(Sub)?Image2D$/.test(name) && args.at(-1) instanceof Uint8Array) areaUploads += 1; return name === 'getParameter' ? 4 : {}; },
+  }) as WebGL2RenderingContext;
   const executor = Object.assign(Object.create(OpExecutor.prototype) as object, {
     gl: { LINEAR: 0x2601, NEAREST: 0x2600 },
     pool: {
@@ -60,6 +69,7 @@ function createHarness(context = false) {
     lutAssets: { asset: { digest: 'digest', domainMin: [0, 0, 0], domainMax: [1, 1, 1], size: 2 } },
     homographyScratch: new Float32Array(9),
     docCoordFrame: null,
+    areaTextures: new AdjustmentAreaTextures(areaGl),
     exactSpatialOps: false,
     cachedIntermediateBlur: null,
     activeEffectInputContext: context ? { layerId: 'layer', baseKey: 'base', upstreamHash: '' } : null,
@@ -68,7 +78,17 @@ function createHarness(context = false) {
     executor, leased, cacheFramebuffers, texture,
     arm(at: number) { steps = 0; failAt = at; },
     get steps() { return steps; },
+    get areaUploads() { return areaUploads; },
   };
+}
+
+/** The nodes as they are added while a marquee is on the picture. */
+function inArea(nodes: AdjustmentNode[]): AdjustmentNode[] {
+  const layer = createRasterLayer({ name: 'Layer', width: 96, height: 64 });
+  const stamped = stampAdjustmentAreas({ layers: [layer], width: 96, height: 64,
+    selection: rasterizeRectangle({ x: 8, y: 8, w: 40, h: 20 }, { width: 96, height: 64 }) }, layer, nodes);
+  if (!stamped.ok) throw new Error(stamped.message);
+  return stamped.nodes;
 }
 
 type Harness = ReturnType<typeof createHarness>;
@@ -124,13 +144,24 @@ describe('OpExecutor pool leases under a faulting GPU step', () => {
     expectEveryFaultReleasesItsLeases((harness) => harness.executor.applyEffects(source(harness), [effect], 96, 64));
   });
 
-  it('a clipped two-node stack hands back every lease', () => {
-    const clip = (harness: Harness) => ({
-      texture: harness.texture(96, 64), documentSize: [96, 64], layerOffset: [0, 0], layerSize: [96, 64],
-      layerRotation: 0, layerIsDocument: true, layerHomography: null, cacheKey: 'clip',
-    }) as unknown as SelectionClip;
-    expectEveryFaultReleasesItsLeases((harness) => harness.executor.applyEffects(
-      source(harness), [node('vibrance', {}, 0.5), node('sepia')], 96, 64, clip(harness)));
+  it('a two-node stack made in one area hands back every lease', () => {
+    const effects = inArea([node('vibrance', {}, 0.5), node('sepia')]);
+    expectEveryFaultReleasesItsLeases((harness) => harness.executor.applyEffects(source(harness), effects, 96, 64));
+  });
+
+  it('a slider drag in an area costs one extra pass a tick and uploads the area once', () => {
+    const harness = createHarness();
+    const [made] = inArea([node('exposure')]);
+    const cost = (effects: AdjustmentNode[]) => {
+      const before = harness.steps;
+      harness.executor.applyEffects(source(harness), effects, 96, 64);
+      return harness.steps - before;
+    };
+    const plain = cost([node('exposure')]);
+    const ticks = Array.from({ length: 20 }, (_, tick) => cost([{ ...made!, params: { ...made!.params, exposure: tick / 20 } }]));
+    // A program lookup and a draw: what the clip by the live selection cost before areas.
+    expect(new Set(ticks)).toEqual(new Set([plain + 2]));
+    expect(harness.areaUploads).toBe(1);
   });
 
   it.each([
@@ -138,7 +169,7 @@ describe('OpExecutor pool leases under a faulting GPU step', () => {
     ['color-fill', {}],
   ] as const)('a subject-safe %s hands back every lease', (type, params) => {
     expectEveryFaultReleasesItsLeases((harness) => harness.executor.applyEffects(
-      source(harness), [node(type, { ...params, subjectSafeMask: true })], 96, 64, null,
-      harness.texture(96, 64) as unknown as Parameters<OpExecutor['applyEffects']>[5]));
+      source(harness), [node(type, { ...params, subjectSafeMask: true })], 96, 64,
+      harness.texture(96, 64) as unknown as Parameters<OpExecutor['applyEffects']>[4]));
   });
 });

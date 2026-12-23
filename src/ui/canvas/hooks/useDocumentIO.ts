@@ -133,6 +133,7 @@ import type {
 import { createDocument, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
+import { missingAreaMessage } from '@/model/AdjustmentArea';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
@@ -799,7 +800,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
 
-      const { parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
+      const { documentWithProjectSelection, parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
       const { readProjectLayerDepth } = await import('./documentDepth');
       const project = await parseGimpshopProject(file);
       assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
@@ -926,7 +927,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
 
         setLoadedDocument(
-          { ...runtimeProject.document, selection },
+          documentWithProjectSelection(runtimeProject.document, project.manifest, selection),
           {
             dirty: runtimeOptions.dirty ?? false,
             savedProjectName: runtimeOptions.savedProjectName === undefined
@@ -948,6 +949,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (runtimeOptions.announce !== false) noteOpened('Opened ' + file.name);
           if (project.document.bitDepth === 16 && !compositor.caps.colorBufferFloat) showToast(DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit, 'info');
           else if (unusableDepthLayers > 0) showToast(DOCUMENT_DEPTH_COPY.depthUnusable(unusableDepthLayers), 'info');
+          const missingAreas = missingAreaMessage(runtimeProject.document);
+          if (missingAreas) showToast(missingAreas, 'error');
         });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
@@ -4768,6 +4771,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
         setLoadedDocument(runtimeDocument, { dirty: false, savedProjectName: null, transitionToken });
         compositor.invalidate();
+        const missingAreas = missingAreaMessage(runtimeDocument);
+        if (missingAreas) showToast(missingAreas, 'error');
       } catch (error) {
         failureReason = fileOpenFailure(error, failureReason);
         for (const resourceId of createdResourceIds) {

@@ -1,13 +1,15 @@
 /**
  * The one answer to "which part of the photo does this look change?", for the recorder and the agent check. A look
- * lasts through its layer's mask, not through what is selected while it is tuned, so only the layer is read here.
+ * applies through its layer's mask or its own area, not through what is selected while it is tuned.
  */
 import { passThroughGroupEligibility } from '@/engine/groupCompositing';
 import { layerMaskInEffect } from '@/lib/layer/maskProperties';
+import { areaMadeFromSelection, areaStayedPut, type AdjustmentArea } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import type { Command } from '@/state/history';
 import { commandWroteMask, maskOriginOf } from '@/state/maskOrigins';
+import { readHistoryRecipeMintTransitionV1 } from './historyRecipeMintWitness';
 
 export type LookAreaLayerRule = 'harmless' | 'must-be-default' | 'checked';
 
@@ -23,7 +25,7 @@ export const LOOK_AREA_LAYER_RULES: Readonly<Record<keyof Layer, LookAreaLayerRu
   collapsed: 'harmless',
   colorLabel: 'harmless',
   sourceProvenance: 'harmless',
-  // 'ignore' only says that a live selection never limits the layer; its own mask still does.
+  // Only read when an older file is opened; nothing is limited by it.
   adjustmentSelection: 'harmless',
 
   type: 'checked',
@@ -116,6 +118,22 @@ function maskStayedPut(layer: Layer, before: Document): boolean {
   return was !== undefined && place(was) === place(layer);
 }
 
+/**
+ * The step whose starting selection an adjustment's own area was made from. An area that has since moved with its
+ * layer, or was made before History began, has no name here.
+ */
+export function adjustmentAreaOriginV1(document: Document, layer: Layer, area: AdjustmentArea, entries: readonly Command[]): LookAreaV1 {
+  if (!areaStayedPut(document, layer, area)) return OTHER_AREA;
+  for (let entryIndex = entries.length - 1; entryIndex >= 0; entryIndex -= 1) {
+    const entry = entries[entryIndex]!;
+    const before = readHistoryRecipeMintTransitionV1(entry.recipeMintWitness, entry)?.before;
+    if (before && before.width === document.width && before.height === document.height && areaMadeFromSelection(area, before.selection)) {
+      return { kind: 'area', entryIndex, before, fromSelection: true };
+    }
+  }
+  return OTHER_AREA;
+}
+
 /** `entries` is the applied History that led to `document`; `nodeId` names one look on the layer. */
 export function lookAreaV1(document: Document, layerId: string, entries: readonly Command[], nodeId?: string): LookAreaV1 {
   const byId = new Map(document.layers.map((layer) => [layer.id, layer]));
@@ -138,6 +156,8 @@ export function lookAreaV1(document: Document, layerId: string, entries: readonl
   const own = settingInTheWay(layer, document);
   if (own) return { kind: 'inexact', why: own };
   if (groups.some((group) => settingInTheWay(group, document) || !passThroughGroupEligibility(group).eligible || layerMaskInEffect(group))) return GROUPED;
+  const area = nodeId !== undefined ? layer.effects.find((effect) => effect.id === nodeId)?.area : undefined;
+  if (area) return layerMaskInEffect(layer) ? OTHER_AREA : adjustmentAreaOriginV1(document, layer, area, entries);
   if (!layerMaskInEffect(layer)) return { kind: 'whole-photo' };
   const { inverted, density, feather, offset } = layer.maskProperties ?? {};
   if (inverted || (density ?? 1) !== 1 || feather || offset?.x || offset?.y) return OTHER_AREA;

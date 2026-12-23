@@ -12,7 +12,8 @@ import {
   OPEN_BLEND_IF_RANGE,
   type LayerQuad,
 } from '@/model/Layer';
-import { createFullSelection } from '@/model/Selection';
+import { addAdjustments } from '@/model/AdjustmentArea';
+import { createFullSelection, rasterizeRectangle } from '@/model/Selection';
 
 import { Compositor } from './Compositor';
 import { createAdjustmentNode } from './ops/registry';
@@ -144,13 +145,8 @@ interface Harness {
   markLayerStale: ReturnType<typeof vi.fn>;
 }
 
-interface SelectionKeyProbe {
-  selectionCacheKey: (document: Document, layers: readonly Layer[]) => string;
-  subtreeLayers: (document: Document, roots: readonly Layer[], parentById: undefined) => Layer[];
-}
-
-function exposureNode(selection?: 'ignore') {
-  return { ...createAdjustmentNode('exposure'), id: 'exp', ...(selection ? { selection } : {}), params: { exposure: 0.5, blackLevel: 0 } };
+function exposureNode() {
+  return { ...createAdjustmentNode('exposure'), id: 'exp', params: { exposure: 0.5, blackLevel: 0 } };
 }
 
 function makeHarness(document: Document): Harness {
@@ -179,7 +175,6 @@ function makeHarness(document: Document): Harness {
   compositor.cachedDocumentId = document.id;
   compositor.cachedLayers = document.layers;
   compositor.cachedSelection = document.selection;
-  compositor.cachedSelectionKey = (compositor as unknown as SelectionKeyProbe).selectionCacheKey(document, document.layers);
   compositor.cachedRevision = document.revision;
   compositor.cachedVariant = 'full';
   compositor.cachedWidth = document.width;
@@ -337,82 +332,27 @@ describe('compositeVariant admission', () => {
     expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 0, incrementalComposites: 0 });
   });
 
-  it('recomposites a selection-only change when an adjustment layer reads the selection', () => {
-    const reading = createAdjustmentLayer({ id: 'adj', name: 'adj', width: 512, height: 512, effects: [exposureNode()] });
-    const document = paintDocument([reading]);
-    const { compositor } = makeHarness(document);
-
-    const selected = { ...document, selection: createFullSelection(document.width, document.height) };
-    compositor.compositeVariant(selected, 'full');
-
-    expect(compositor.renderLayerSequence).toHaveBeenCalledTimes(1);
-    expect(compositor.cachedSelection).toBe(selected.selection);
-    expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 1, incrementalComposites: 0 });
-
-    // The same adjustment kept for the whole layer, or with every node kept, never samples it.
-    for (const ignoring of [
-      createAdjustmentLayer({ id: 'adj', name: 'adj', width: 512, height: 512, effects: [exposureNode()], adjustmentSelection: 'ignore' }),
-      createAdjustmentLayer({ id: 'adj', name: 'adj', width: 512, height: 512, effects: [exposureNode('ignore')] }),
-    ]) {
-      const ignoringDocument = paintDocument([ignoring]);
-      const harness = makeHarness(ignoringDocument);
-      harness.compositor.compositeVariant({ ...ignoringDocument, selection: createFullSelection(512, 512) }, 'full');
-      expect(harness.compositor.renderLayerSequence).not.toHaveBeenCalled();
-    }
-  });
-
-  it('recomposites a selection-only change when a group effect or a clipped layer reads the selection', () => {
-    const group = { ...createGroupLayer({ id: 'G', name: 'G', width: 512, height: 512 }), effects: [exposureNode()] };
-    const child = createRasterLayer({ id: 'C', name: 'C', width: 512, height: 512, parentId: 'G' });
-    const clipped = { ...createRasterLayer({ id: 'K', name: 'K', width: 512, height: 512 }), clipToBelow: true, effects: [exposureNode()] };
-
-    for (const document of [paintDocument([group, child]), paintDocument([clipped])]) {
+  it('renders no layer again for a selection change, whatever adjustments the picture has', () => {
+    const size = { width: 512, height: 512 };
+    const whole = { ...createRasterLayer({ id: 'W', name: 'W', ...size }), effects: [exposureNode()] };
+    const inArea = { ...createRasterLayer({ id: 'A', name: 'A', ...size }) };
+    const made = paintDocument([whole, inArea]);
+    const added = addAdjustments({ ...made, selection: rasterizeRectangle({ x: 8, y: 8, w: 64, h: 64 }, size) }, 'A', [exposureNode()]);
+    if (!added.ok) throw new Error(added.message);
+    const group = { ...createGroupLayer({ id: 'G', name: 'G', ...size }), effects: [exposureNode()] };
+    const documents = {
+      'whole layer and area': added.document,
+      'adjustment layer': paintDocument([createAdjustmentLayer({ id: 'adj', name: 'adj', ...size, effects: [exposureNode()] })]),
+      'group': paintDocument([group, createRasterLayer({ id: 'C', name: 'C', ...size, parentId: 'G' })]),
+      'clipped layer': paintDocument([{ ...whole, clipToBelow: true }]),
+    };
+    for (const [name, document] of Object.entries(documents)) {
       const { compositor } = makeHarness(document);
-      compositor.compositeVariant({ ...document, selection: createFullSelection(512, 512) }, 'full');
-      expect(compositor.renderLayerSequence).toHaveBeenCalledTimes(1);
+      for (const selection of [createFullSelection(512, 512), rasterizeRectangle({ x: 1, y: 1, w: 9, h: 9 }, size), null]) {
+        compositor.compositeVariant({ ...document, selection }, 'full');
+      }
+      expect(compositor.renderLayerSequence, name).not.toHaveBeenCalled();
     }
-
-    // Group and clip-run backdrop keys follow only their own subtree.
-    const plainGroup = createGroupLayer({ id: 'P', name: 'P', width: 512, height: 512 });
-    const plainChild = createRasterLayer({ id: 'PC', name: 'PC', width: 512, height: 512, parentId: 'P' });
-    const readingChild = { ...createRasterLayer({ id: 'RC', name: 'RC', width: 512, height: 512, parentId: 'P' }), effects: [exposureNode()] };
-    const selection = createFullSelection(512, 512);
-    const probe = makeHarness(paintDocument()).compositor as unknown as SelectionKeyProbe;
-    const keyFor = (document: Document, root: Layer) =>
-      probe.selectionCacheKey(document, probe.subtreeLayers(document, [root], undefined));
-
-    const siblingReads = { ...paintDocument([plainGroup, plainChild, group, child]), selection };
-    expect(keyFor(siblingReads, plainGroup)).toBe('sel-unread');
-    expect(keyFor(siblingReads, group)).toBe(`sel:${selection.id}`);
-    const nestedReads = { ...paintDocument([plainGroup, readingChild]), selection };
-    expect(keyFor(nestedReads, plainGroup)).toBe(`sel:${selection.id}`);
-  });
-
-  it('never serves a stale frame when the document switches between reading and ignoring the selection', () => {
-    const base = paintDocument([{ ...createRasterLayer({ id: 'E', name: 'E', width: 512, height: 512 }), effects: [exposureNode()] }]);
-    const readingLayers = base.layers;
-    const ignoringLayers = base.layers.map((layer) => (layer.id === 'E' ? { ...layer, effects: [exposureNode('ignore')] } : layer));
-    const { compositor } = makeHarness(base);
-    const renders = () => compositor.renderLayerSequence.mock.calls.length;
-    const select = () => createFullSelection(512, 512);
-
-    compositor.compositeVariant({ ...base, selection: select() }, 'full');
-    expect(renders()).toBe(1);
-    compositor.compositeVariant({ ...base, layers: ignoringLayers, selection: select() }, 'full');
-    expect(renders()).toBe(2);
-    compositor.compositeVariant({ ...base, layers: ignoringLayers, selection: select() }, 'full');
-    expect(renders()).toBe(2);
-    compositor.compositeVariant({ ...base, layers: ignoringLayers, selection: null }, 'full');
-    expect(renders()).toBe(2);
-    const backToReading = { ...base, layers: readingLayers, selection: select() };
-    compositor.compositeVariant(backToReading, 'full');
-    expect(renders()).toBe(3);
-    compositor.compositeVariant(backToReading, 'full');
-    expect(renders()).toBe(3);
-    compositor.compositeVariant({ ...backToReading, selection: select() }, 'full');
-    expect(renders()).toBe(4);
-    compositor.compositeVariant({ ...backToReading, selection: null }, 'full');
-    expect(renders()).toBe(5);
   });
 
   it('falls back to an unscissored full composite after invalidate()', () => {
@@ -1538,52 +1478,6 @@ describe('Compositor.drawTextureLayer with a quad', () => {
     expect(uniform(compositor, 'uUseHomography')).toEqual({ kind: 'int', value: 0 });
     expect(uniform(compositor, 'uLayerIsDocument')).toEqual({ kind: 'int', value: 1 });
     expect(uniformNames(compositor)).not.toContain('uInverseHomography');
-  });
-});
-
-describe('Compositor.selectionClip', () => {
-  interface ClipHarness {
-    resources: { getSelectionTexture: ReturnType<typeof vi.fn> };
-    selectionClip: (document: unknown, layer: Layer, layerIsDocument: boolean) => {
-      layerHomography: readonly number[] | null;
-      cacheKey: string;
-    } | null;
-  }
-
-  function clipHarness(): ClipHarness {
-    const compositor = Object.create(Compositor.prototype) as ClipHarness;
-    compositor.resources = { getSelectionTexture: vi.fn(() => ({ bind: vi.fn() })) };
-    return compositor;
-  }
-
-  const document = { width: 200, height: 120, selection: { id: 'sel-1' } };
-
-  it('carries no homography for a quad-less layer and keeps its cache key affine', () => {
-    const compositor = clipHarness();
-    const clip = compositor.selectionClip(document, createRasterLayer({ name: 'Plain', width: 200, height: 80 }), false);
-
-    expect(clip?.layerHomography).toBeNull();
-    expect(clip?.cacheKey.endsWith(':affine')).toBe(true);
-  });
-
-  it('normalizes the quad map by the source-pixel rect, not the display rect', () => {
-    const compositor = clipHarness();
-    const layer = {
-      ...createRasterLayer({ name: 'Warped', width: 200, height: 80, sourceSize: { w: 400, h: 160 } }),
-      quad: KEYSTONE,
-    };
-
-    const clip = compositor.selectionClip(document, layer, false);
-
-    expect(clip?.layerHomography).toEqual(homographyFromRect(400, 160, KEYSTONE.corners as QuadCorners));
-    expect(clip?.cacheKey.endsWith(':affine')).toBe(false);
-  });
-
-  it('drops the quad on a document-space draw', () => {
-    const compositor = clipHarness();
-    const group = { ...createGroupLayer({ name: 'Group', width: 200, height: 80 }), quad: KEYSTONE };
-
-    expect(compositor.selectionClip(document, group as Layer, true)?.layerHomography).toBeNull();
   });
 });
 });

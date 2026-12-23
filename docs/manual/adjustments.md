@@ -46,9 +46,10 @@ carries four things:
 | `params` | The operation's parameter values. |
 | `enabled` | Whether the node participates in the render. |
 | `opacity` | Effect strength 0..1 — the per-node **Fade**. Defaults to 1. |
+| `area` | The part of the picture the operation changes. Left out when it covers the whole layer. |
 
 When the compositor draws a layer it renders the layer source, then executes the **enabled** nodes in
-list order, then applies the layer mask, selection, opacity, transform, layer styles, and blend mode.
+list order, each inside its own area, then applies the layer mask, opacity, transform, layer styles, and blend mode.
 Changing a parameter changes the node, and the frame is recomputed from the original source pixels.
 The source texture is never overwritten.
 
@@ -646,6 +647,9 @@ in the stored stack; exit Solo to judge the full stack.
 | Move Down *(Adjustment actions)* | Moves it one position later; unavailable for the last adjustment. |
 | Duplicate *(Adjustment actions)* | Inserts a copy immediately after the adjustment, with the same parameters and seed. |
 | Delete *(Adjustment actions)* | Deletes the adjustment. Selection follows the next adjustment, then the previous one; deleting the last returns to Add. |
+| Select This Area *(Adjustment actions)* | Selects the part of the picture the adjustment changes. |
+| Use Current Selection *(Adjustment actions)* | Moves the adjustment to what is selected now. |
+| Cover Whole Layer *(Adjustment actions)* | Takes the area away, so the adjustment changes the whole layer. |
 | Double-click **Strength** label *(More settings)* | Restores 100% strength while retaining parameters and LUT references. |
 
 Rows are also **draggable**. A thin accent line shows an eligible drop position in the original
@@ -773,26 +777,36 @@ layer with sampled pixels — see [What can go wrong](#what-can-go-wrong).
 
 ## How adjustments interact with the rest of the document
 
-### Selections clip filters — live
+### An adjustment keeps the area it was made in
 
-While a selection is active, the compositor mixes each layer's original and adjusted pixels by
-selection coverage, including feather and antialiasing. The clip is evaluated **on every frame from
-the current selection**, not captured when the node was added. Deselect and the same nodes apply to
-the whole layer again.
+Add an adjustment while something is selected and it changes only that area, soft edges included. Add
+it with nothing selected, or with everything selected, and it changes the whole layer. That holds for
+every way of adding one: the Adjustments panel, the menus, looks, the Auto commands, **Repeat Last
+Filter**, a 3D LUT, **Match Color** and Ask.
 
-This is a genuine difference from a bake-on-apply editor. If you want a permanently limited
-adjustment, use one of the durable mechanisms instead: a layer mask on a raster layer, an adjustment
-layer scoped to **Clipping Base** or **Parent Group**, or a merge that bakes the current result.
+Selecting something else afterwards, or deselecting, never changes a finished adjustment. Neither does
+changing its settings. The selection stays active after you add, so several adjustments can share it.
+An adjustment with an area says **Selected area** in the list, and its **Adjustment actions** menu has
+**Select This Area**, **Use Current Selection** and **Cover Whole Layer**. Each is one Undo step.
+
+- The area moves with the picture when you move, turn, mirror, resize or crop it.
+- It is saved in the `.gimpshop` file. Builds from before areas existed cannot open a file that has
+  one, or one saved with a selection still active over a whole-layer adjustment.
+- An older file saved with an active selection gives that selection to its adjustments, so it opens
+  looking as it did and stays that way after you deselect.
+- If an area in a file cannot be read, the adjustment is kept but switched off, and the app says so.
+  Choose a new area in its menu to turn it back on.
+- A saved look has no area of its own. Applied while something is selected, it takes that area.
+- One document holds up to 64 MB of areas. Past that, adding inside another selection is refused with
+  a message.
 
 ### Masks
 
 For a **raster layer**, the effect stack runs first and the layer mask is applied to the result, so a
 mask does limit where that layer's own effects appear. Group layers behave the same way.
 
-For an **adjustment layer**, the renderer mixes the adjusted backdrop using only the layer's opacity
-and, in a clipping run, the base's alpha. A mask added to an adjustment layer is stored in the
-document but does not currently limit the adjustment. Use **Clipping Base** or **Parent Group** scope,
-or an active selection, to limit an adjustment layer's reach.
+For an **adjustment layer**, the mask limits where the adjusted picture replaces the one below.
+**Clipping Base** and **Parent Group** scope limit its reach too.
 
 ### Group layers
 
@@ -879,7 +893,7 @@ PSD import can reconstruct eligible non-clipped Levels layers as native editable
 adjustments. This subset requires RGB8, composite-channel controls with identity
 individual RGB channels, Normal blending, full Fill and supported layer settings.
 Masks must be absent or implicit full-white masks with zero bounds and supported
-metadata. The imported node uses perceptual Levels and ignores the current selection.
+metadata. The imported node uses perceptual Levels and covers the whole layer.
 Edit its controls in the Adjust panel and save a native project to retain editability.
 Clipped Levels and unsupported variants produce layer-specific warnings. A
 composite-only fallback retains the merged image and records omitted adjustments.
@@ -938,12 +952,8 @@ first, or add the Levels node manually.
 **Add makes a new layer when a group is selected.** Groups hold no adjustments of their own, so the
 operation arrives as an adjustment layer above the group.
 
-**A mask on an adjustment layer has no visible effect.** This is the documented limit above: the
-renderer applies layer masks to raster and group layers, not to the adjustment-mix path. Use
-Clipping Base scope, Parent Group scope, or a selection.
-
-**Your adjustment suddenly covers the whole layer.** Selection clipping is live. Deselecting
-(**Cmd+D**) removes the restriction from every effect on every layer at once.
+**Your adjustment covers only part of the layer.** Something was selected when you added it; the list
+says **Selected area**. Choose **Cover Whole Layer** in its **Adjustment actions** menu.
 
 **"This adjustment has no settings."** Expected for Invert and Linear Invert. Use the node's
 effect opacity to fade them.

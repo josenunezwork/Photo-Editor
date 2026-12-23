@@ -10,7 +10,7 @@ import {
   updateLayer,
   type Document,
 } from '@/model/Document';
-import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentParamValue } from '@/model/AdjustmentNode';
 import type { EffectDropPosition } from '@/model/EditorValueTypes';
 import {
   activeLayerOf,
@@ -199,14 +199,14 @@ export function setEffectStackEnabledValue(document: Document, layerId: string, 
   if (!layer || layer.effects.length === 0 || layer.effects.every((effect) => effect.enabled === enabled)) {
     return document;
   }
-  if (enabled && layer.effects.every((effect) => effect.disabledReason === 'missing-lut-asset' && !effect.enabled)) {
+  if (enabled && layer.effects.every(adjustmentUnavailable)) {
     return document;
   }
 
   return updateLayer(document, layerId, (current) => ({
     ...current,
     effects: current.effects.map((effect) => (
-      effect.enabled === enabled || (enabled && effect.disabledReason === 'missing-lut-asset')
+      effect.enabled === enabled || (enabled && adjustmentUnavailable(effect))
         ? effect
         : { ...effect, enabled }
     )),

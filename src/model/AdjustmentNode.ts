@@ -1,3 +1,5 @@
+import type { AdjustmentArea } from './AdjustmentArea';
+
 export type AdjustmentOpType =
   | 'brightness-contrast'
   | 'levels'
@@ -100,11 +102,18 @@ export interface AdjustmentNode {
   enabled: boolean;
   /** Effect strength 0..1 — mixes the node's output with its input (Photoshop "Fade"). Defaults to 1. */
   opacity?: number;
-  /** Archive admission may disable an asset-backed node whose immutable local payload is absent. */
-  disabledReason?: 'missing-lut-asset';
+  /** Archive admission may disable a node whose immutable local payload is absent. */
+  disabledReason?: 'missing-lut-asset' | 'missing-area';
+  /** The part of the picture this node changes; absent means the whole layer. See AdjustmentArea.ts. */
+  area?: AdjustmentArea;
   /**
-   * The node was kept for the whole layer (an Ask look kept with no selection), so a marquee drawn later does not
-   * clip it. Other nodes on the same layer still follow the live selection.
+   * Written by Ask for work kept with nothing selected, and by files older than areas. It means "the whole layer", so
+   * opening an older file that was saved with a live selection gives this node no area.
    */
   selection?: 'ignore';
+}
+
+/** Switched off because something it needs is missing, so turning it back on would show the wrong picture. */
+export function adjustmentUnavailable(node: AdjustmentNode): boolean {
+  return !node.enabled && node.disabledReason !== undefined;
 }

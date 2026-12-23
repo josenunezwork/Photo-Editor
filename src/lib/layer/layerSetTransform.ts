@@ -3,6 +3,7 @@
  * where each lands when the frame is moved, sized, turned or mirrored. Pure model geometry; `state/layerSetTransform`
  * writes it to the document.
  */
+import { remapAdjustmentAreas, UNIT_FLIP_HORIZONTAL, UNIT_FLIP_VERTICAL } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { Point } from '@/model/types';
@@ -233,7 +234,10 @@ export function mappedLayer(layer: Layer, map: LayerSetMap, mirror?: MirrorAxis)
   const w = Math.hypot(u.x, u.y), h = Math.hypot(v.x, v.y);
   const reach = Math.max(w, h);
   if (!(w > 0) || !(h > 0) || !Number.isFinite(reach)) return null;
-  const mask = movedMask(layer, map, from, centroid(corners));
+  const mask = {
+    ...movedMask(layer, map, from, centroid(corners)),
+    ...(mirror ? { effects: remapAdjustmentAreas(layer.effects, mirror === 'horizontal' ? UNIT_FLIP_HORIZONTAL : UNIT_FLIP_VERTICAL) } : {}),
+  };
   const square = Math.abs(u.x * v.x + u.y * v.y) <= 1e-7 * w * h && u.x * v.y - u.y * v.x > 0
     && Math.hypot(tl.x + br.x - tr.x - bl.x, tl.y + br.y - tr.y - bl.y) <= 1e-7 * reach;
   if (square) {

@@ -10,6 +10,7 @@ export const MANIFEST_PATH = 'manifest.json';
 export const ARCHIVE_LABEL = '.gimpshop ZIP archive';
 export const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
 export const SAVED_SELECTION_ASSET_PREFIX = 'selections/';
+export const ADJUSTMENT_AREA_ASSET_PREFIX = 'areas/';
 export const LUT_ASSET_PREFIX = 'luts/';
 export const MAX_LUT_ARCHIVE_ENTRY_BYTES = DOCUMENT_LUT_MAX_SIZE ** 3 * 3 * Float32Array.BYTES_PER_ELEMENT;
 export const UNEXPECTED_EMBEDDED_SOURCE_MESSAGE = 'This .gimpshop file contains an unexpected embedded source entry.';
@@ -20,10 +21,10 @@ export function projectEntryLimit(profileAsset: string | null, sourceSizes: Read
     ? MAX_PROJECT_MANIFEST_BYTES
     : entryName === profileAsset
       ? MAX_EMBEDDED_ICC_PROFILE_BYTES
-      // A stored selection is bounds-cropped 8-bit by construction, so its
+      // A stored selection, or an adjustment's area, is bounds-cropped 8-bit by construction, so its
       // entry gets the codec's own ceiling rather than the generic 512 MB
       // archive-entry limit.
-      : entryName.startsWith(SAVED_SELECTION_ASSET_PREFIX)
+      : entryName.startsWith(SAVED_SELECTION_ASSET_PREFIX) || entryName.startsWith(ADJUSTMENT_AREA_ASSET_PREFIX)
         ? MAX_SAVED_SELECTION_BYTES
         : entryName.startsWith(EMBEDDED_SOURCE_PREFIX)
           ? sourceSizes.get(entryName) ?? EMBEDDED_SOURCE_MAX_BYTES

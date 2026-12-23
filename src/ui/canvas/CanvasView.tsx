@@ -1,3 +1,4 @@
+import { missingAreaMessage, restoreStoredAdjustmentAreas } from '@/model/AdjustmentArea';
 import { DialogWait, WaitLine } from '@/ui/primitives/Waiting';
 import { HUB_KEEP_WAIT, hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
@@ -6387,10 +6388,10 @@ export function CanvasView() {
 
       // Read before the document goes live; a missing project or photo restores unlinked.
       const linkRestoredDocument = await prepareRecoveryProjectLink(session.projectLink);
-      const settled = await settleRestoredMasks(session, {
+      const settled = await settleRestoredMasks(session, restoreStoredAdjustmentAreas({
         ...migrateRecoveryDocumentMetadata(session.document),
         selection,
-      });
+      }));
       const sourceDocument: EditorDocument = settled.document;
       assertDocumentFitsTextureLimit(sourceDocument, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(sourceDocument);
@@ -6509,6 +6510,8 @@ export function CanvasView() {
         installRecoveredDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections },
           { install: setLoadedDocument, link: linkRestoredDocument });
         compositor.invalidate();
+        const missingAreas = missingAreaMessage(runtimeProject.document);
+        if (missingAreas) showToast(missingAreas, 'error');
         if (restoredIn8Bit) {
           showToast(compositor.caps.colorBufferFloat ? DOCUMENT_DEPTH_COPY.recoveredIn8Bit : DOCUMENT_DEPTH_COPY.recoveredOn8BitDevice, 'info', undefined, undefined, { ...operationNotificationPolicy(null, 'info'), subject: { kind: 'application', key: 'restored-depth' } });
         }

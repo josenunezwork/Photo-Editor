@@ -11,7 +11,7 @@ function serializeEnabledEffects(effects: readonly AdjustmentNode[], lutAssets: 
     type: effect.type,
     opacity: effect.opacity ?? 1,
     params: effect.params,
-    selection: effect.selection ?? null,
+    area: effect.area ?? null,
     lutDigest: effect.type === '3d-lut' && typeof effect.params.assetId === 'string'
       ? lutAssets[effect.params.assetId]?.digest ?? null
       : null,
@@ -62,19 +62,9 @@ export function buildCurveInputSignature(
     parentId = document.layers.find(entry => entry.id === parentId)?.parentId ?? null;
   }
 
-  let readsSelection = false;
   const layers = document.layers.filter(entry => below.has(entry.id)).map(entry => {
     const effects = entry.id === layer.id ? entry.effects.slice(0, index) : entry.effects;
     const enabledEffects = serializeEnabledEffects(effects, document.lutAssets);
-    if (
-      entry.visible
-      && entry.opacity > 0
-      && enabledEffects.length > 0
-      && enabledEffects.some(effect => effect.selection !== 'ignore')
-      && (entry.type !== 'adjustment' || entry.adjustmentSelection !== 'ignore')
-    ) {
-      readsSelection = true;
-    }
     if (!entry.visible) {
       return { id: entry.id, visible: false, parentId: entry.parentId, clipToBelow: entry.clipToBelow };
     }
@@ -98,7 +88,6 @@ export function buildCurveInputSignature(
       maskProperties: entry.maskProperties ?? null,
       blendIf: entry.blendIf ?? null,
       adjustmentScope: entry.adjustmentScope ?? null,
-      adjustmentSelection: entry.adjustmentSelection ?? null,
       effects: enabledEffects,
       styles: entry.styles.filter(style => style.enabled),
       sourceRevision: getSourceRevision?.(entry.id) ?? 0,
@@ -112,7 +101,6 @@ export function buildCurveInputSignature(
     height: document.height,
     layerId: layer.id,
     nodeId,
-    selectionId: readsSelection ? (document.selection?.id ?? null) : null,
     layers,
   });
 }

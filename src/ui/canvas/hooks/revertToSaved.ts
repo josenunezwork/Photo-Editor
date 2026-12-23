@@ -132,7 +132,7 @@ async function reloadFile(
       source = { ...source, layers: source.layers.map((layer) => (layer.type === 'raster' ? { ...layer, sourceProvenance } : layer)) };
     }
     const { document: remapped } = remapImportedDocumentIds(source);
-    const document = selections ? { ...remapped, selection: selections.selection } : remapped;
+    const document = selections ? selections.select(remapped) : remapped;
     admit(document);
     for (const layer of document.layers) onCreated(layer.id);
     installPreparedReopen(prepared, document, compositor);

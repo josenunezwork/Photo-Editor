@@ -103,7 +103,9 @@ async function loadCopy(fileName: string, plan: OversizedDocumentPlan, ports: Ov
       if (!compositor.uploadsSucceeded()) throw new FileOpenRefusal(OVERSIZED_FILE_COPY.noGraphicsMemory(fileName));
     }
     const selection = await readSelection(plan, compositor);
-    ports.setLoadedDocument({ ...document, selection }, {
+    const { documentWithProjectSelection } = await import('@/lib/project/gimpshop');
+    ports.setLoadedDocument(plan.projectVersion === null ? { ...document, selection }
+      : documentWithProjectSelection(document, { version: plan.projectVersion }, selection, plan.selectionLeftOut), {
       dirty: true,
       savedProjectName: null,
       transitionToken,
