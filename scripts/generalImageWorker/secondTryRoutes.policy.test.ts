@@ -176,17 +176,17 @@ const ROUTES: readonly Route[] = [
   { name: 'approved graphic', graphic: true, marked: true },
   { name: 'approved graphic, allowance for one extra call', graphic: true, marked: true, allowance: 2 * REGIONAL + 50_000 },
   { name: 'marked area', marked: true },
-  { name: 'set', marked: true, set: true, size: { width: 1024, height: 480 } },
-  { name: 'small photo', marked: true, size: { width: 1024, height: 480 } },
-  { name: 'approved graphic, small photo', graphic: true, marked: true, size: { width: 1024, height: 480 } },
-  { name: 'approved graphic, small photo, allowance for one extra call', graphic: true, marked: true, size: { width: 1024, height: 480 }, allowance: 2 * REGIONAL + 50_000 },
+  { name: 'set', marked: true, set: true, size: { width: 512, height: 480 } },
+  { name: 'small photo', marked: true, size: { width: 512, height: 480 } },
+  { name: 'approved graphic, small photo', graphic: true, marked: true, size: { width: 512, height: 480 } },
+  { name: 'approved graphic, small photo, allowance for one extra call', graphic: true, marked: true, size: { width: 512, height: 480 }, allowance: 2 * REGIONAL + 50_000 },
   { name: 'see-through patch', marked: true, seeThrough: true },
 ];
 
 describe('no automatic second draft buys the same picture twice, and Try Again always goes out', () => {
   it.each(ROUTES.flatMap(route => (['gemini', 'openai'] as const).flatMap(provider => [true, false].map(partials => [route.name, provider, partials, route] as const))))(
     '%s, %s, partial pictures %s', async (_name, provider, partials, route) => {
-      const size = route.size ?? { width: 1024, height: 1024 };
+      const size = route.size ?? { width: 512, height: 512 };
       const mark = { x: (size.width >> 1) - 20, y: (size.height >> 1) - 12, width: 40, height: 24 };
       const scene = syntheticScene(size, mark);
       if (route.seeThrough) for (let y = mark.y + 2; y < mark.y + 12; y++) for (let x = mark.x + 2; x < mark.x + 12; x++) scene.source.data[(y * size.width + x) * 4 + 3] = 0;
@@ -224,9 +224,9 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
     async retryKind => {
       // For the graphic print (needs >= 512 px a side for NB3's tagged-mask window), put a see-through patch inside the
       // removal mark so NB3 falls back to the word-described box on the removal while posting a real graphic print on Edit 2.
-      const size = retryKind === 'graphic' ? { width: 1024, height: 600 } : { width: 1024, height: 480 };
-      const mark: PixelRect = retryKind === 'graphic' ? { x: 760, y: 280, width: 40, height: 24 } : { x: 492, y: 228, width: 40, height: 24 };
-      const stickerBox: PixelRect = { x: 100, y: 100, width: 40, height: 24 };
+      const size = retryKind === 'graphic' ? { width: 640, height: 512 } : { width: 512, height: 480 };
+      const mark: PixelRect = retryKind === 'graphic' ? { x: 540, y: 240, width: 40, height: 24 } : { x: 236, y: 228, width: 40, height: 24 };
+      const stickerBox: PixelRect = { x: 40, y: 40, width: 40, height: 24 };
       const scene = syntheticScene(size, mark);
       if (retryKind === 'graphic') {
         for (let y = mark.y + 2; y < mark.y + 12; y++) for (let x = mark.x + 2; x < mark.x + 12; x++) {
@@ -362,8 +362,8 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
   );
 
   it('two edits in one run: retrying the second edit after an empty reply never clears the first, so the first edit’s automatic second draft is still refused', async () => {
-    const size = { width: 1024, height: 480 };
-    const scene = syntheticScene(size, { x: 492, y: 228, width: 40, height: 24 });
+    const size = { width: 512, height: 480 };
+    const scene = syntheticScene(size, { x: 236, y: 228, width: 40, height: 24 });
     const source = { id: 'source', name: 'Source', role: 'source' as const, ...encodeGeneralImagePixels(size.width, size.height, scene.source.data)! };
     const clean = encodeGeneralImagePixels(size.width, size.height, scene.paidClean.data)!;
     const { client, pictures, fields } = await engine('gemini', source, clean, true, {
@@ -371,11 +371,11 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
     });
     const req1: GeneralImageServiceRequest = {
       version, taskId: TASK, intentEpoch: 0, prompt: 'Remove the white cable.', cropOnly: true, patchKind: 'remove', maxCostMicros: REGIONAL,
-      source, mask: rectMask(size.width, size.height, { x: 492, y: 228, width: 40, height: 24 }), ...fields,
+      source, mask: rectMask(size.width, size.height, { x: 236, y: 228, width: 40, height: 24 }), ...fields,
     } as GeneralImageServiceRequest;
     const req2: GeneralImageServiceRequest = {
       version, taskId: TASK, intentEpoch: 0, prompt: 'Remove the blue sticker.', cropOnly: true, patchKind: 'remove', maxCostMicros: REGIONAL,
-      source, mask: rectMask(size.width, size.height, { x: 100, y: 100, width: 40, height: 24 }), ...fields,
+      source, mask: rectMask(size.width, size.height, { x: 60, y: 60, width: 40, height: 24 }), ...fields,
     } as GeneralImageServiceRequest;
 
     await client.imageEdit(req1, signal, undefined, undefined, { run: '0-1' });
@@ -385,7 +385,7 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
     await client.imageEdit(req2, signal, undefined, undefined, { run: '0-1' });
     // Edit 1's wider automatic second draft posts the same NB3 body on a small photo and must still be refused.
     const req1Wider: GeneralImageServiceRequest = {
-      ...req1, mask: rectMask(size.width, size.height, { x: 476, y: 212, width: 72, height: 56 }),
+      ...req1, mask: rectMask(size.width, size.height, { x: 220, y: 212, width: 72, height: 56 }),
     };
     await expect(client.imageEdit(req1Wider, signal, undefined, undefined, { refuseRepeat: true, run: '0-1' }))
       .rejects.toMatchObject({ dispatch: 'notSent', reason: 'repeated-request' });
@@ -394,19 +394,19 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
   }, 60_000);
 
   it('Try Again in the middle starts a new run without clearing the old run, and an older client without a run id stays strict', async () => {
-    const size = { width: 1024, height: 480 };
-    const scene = syntheticScene(size, { x: 492, y: 228, width: 40, height: 24 });
+    const size = { width: 512, height: 480 };
+    const scene = syntheticScene(size, { x: 236, y: 228, width: 40, height: 24 });
     const source = { id: 'source', name: 'Source', role: 'source' as const, ...encodeGeneralImagePixels(size.width, size.height, scene.source.data)! };
     const clean = encodeGeneralImagePixels(size.width, size.height, scene.paidClean.data)!;
     const { client, pictures, fields } = await engine('gemini', source, clean, true);
 
     const req1: GeneralImageServiceRequest = {
       version, taskId: TASK, intentEpoch: 0, prompt: 'Remove the white cable.', cropOnly: true, patchKind: 'remove', maxCostMicros: REGIONAL,
-      source, mask: rectMask(size.width, size.height, { x: 492, y: 228, width: 40, height: 24 }), ...fields,
+      source, mask: rectMask(size.width, size.height, { x: 236, y: 228, width: 40, height: 24 }), ...fields,
     } as GeneralImageServiceRequest;
     const req2: GeneralImageServiceRequest = {
       version, taskId: TASK, intentEpoch: 0, prompt: 'Remove the blue sticker.', cropOnly: true, patchKind: 'remove', maxCostMicros: REGIONAL,
-      source, mask: rectMask(size.width, size.height, { x: 100, y: 100, width: 40, height: 24 }), ...fields,
+      source, mask: rectMask(size.width, size.height, { x: 60, y: 60, width: 40, height: 24 }), ...fields,
     } as GeneralImageServiceRequest;
 
     // Older client (omits run id): repeating req2 never clears req1, so req1's automatic second try is still refused.
@@ -430,23 +430,23 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
   }, 60_000);
 
   it('a new turn (advanceIntent) clears prior-turn memory so the new turn’s distinct automatic second draft is sent', async () => {
-    const size = { width: 1024, height: 1024 };
-    const scene = syntheticScene(size, { x: 492, y: 492, width: 40, height: 24 });
+    const size = { width: 512, height: 512 };
+    const scene = syntheticScene(size, { x: 236, y: 244, width: 40, height: 24 });
     const source = { id: 'source', name: 'Source', role: 'source' as const, ...encodeGeneralImagePixels(size.width, size.height, scene.source.data)! };
     const clean = encodeGeneralImagePixels(size.width, size.height, scene.paidClean.data)!;
     const { client, pictures, fields } = await engine('openai', source, clean, true);
 
     const reqA: GeneralImageServiceRequest = {
       version, taskId: TASK, intentEpoch: 0, prompt: 'Remove the white cable.', cropOnly: true, patchKind: 'remove', maxCostMicros: REGIONAL,
-      source, mask: rectMask(size.width, size.height, { x: 492, y: 492, width: 40, height: 24 }), ...fields,
+      source, mask: rectMask(size.width, size.height, { x: 236, y: 244, width: 40, height: 24 }), ...fields,
     } as GeneralImageServiceRequest;
     const reqB: GeneralImageServiceRequest = {
       version, taskId: TASK, intentEpoch: 0, prompt: 'Remove the white cable.', cropOnly: true, patchKind: 'remove', maxCostMicros: REGIONAL,
-      source, mask: rectMask(size.width, size.height, { x: 476, y: 476, width: 72, height: 56 }), ...fields,
+      source, mask: rectMask(size.width, size.height, { x: 220, y: 228, width: 72, height: 56 }), ...fields,
     } as GeneralImageServiceRequest;
     const reqC: GeneralImageServiceRequest = {
       version, taskId: TASK, intentEpoch: 1, prompt: 'Remove the white cable.', cropOnly: true, patchKind: 'remove', maxCostMicros: REGIONAL,
-      source, mask: rectMask(size.width, size.height, { x: 484, y: 484, width: 56, height: 40 }), ...fields,
+      source, mask: rectMask(size.width, size.height, { x: 228, y: 236, width: 56, height: 40 }), ...fields,
     } as GeneralImageServiceRequest;
 
     // Turn 0 posts reqA and distinct automatic second try reqB (no run id -> older client too).
@@ -465,8 +465,8 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
     const dir = mkdtempSync(join(tmpdir(), 'eng-secondtry-restart-'));
     tempDirs.push(dir);
     const ledgerPath = join(dir, 'spend-ledger.json');
-    const size = { width: 1024, height: 480 };
-    const scene = syntheticScene(size, { x: 492, y: 228, width: 40, height: 24 });
+    const size = { width: 512, height: 480 };
+    const scene = syntheticScene(size, { x: 236, y: 228, width: 40, height: 24 });
     const source = { id: 'source', name: 'Source', role: 'source' as const, ...encodeGeneralImagePixels(size.width, size.height, scene.source.data)! };
     const clean = encodeGeneralImagePixels(size.width, size.height, scene.paidClean.data)!;
     const port = await freePort();
@@ -474,7 +474,7 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
     const eng1 = await engine('gemini', source, clean, true, { ledgerPath, port, allowanceMicros: 250_000 });
     const req1: GeneralImageServiceRequest = {
       version, taskId: TASK, intentEpoch: 0, prompt: 'Remove the white cable.', cropOnly: true, patchKind: 'remove', maxCostMicros: REGIONAL,
-      source, mask: rectMask(size.width, size.height, { x: 492, y: 228, width: 40, height: 24 }), ...eng1.fields,
+      source, mask: rectMask(size.width, size.height, { x: 236, y: 228, width: 40, height: 24 }), ...eng1.fields,
     } as GeneralImageServiceRequest;
     await eng1.client.imageEdit(req1, signal, undefined, undefined, { run: '0-1' });
     expect(eng1.pictures).toHaveLength(1);
