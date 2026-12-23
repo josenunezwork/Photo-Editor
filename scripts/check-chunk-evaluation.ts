@@ -162,9 +162,9 @@ export const EVALUATION_SAFE_IMPORT_CYCLES: readonly (readonly string[])[] = [
   ['selectionMask8', 'worker-codec-core'],
 ];
 
-/** True when the cycle's chunk names are exactly one allow-listed set. */
+/** True when the cycle's chunks are exactly one allow-listed set. Two chunks of one name count twice, so they never pass as one. */
 export function isEvaluationSafeCycle(cycle: readonly string[], allowList: readonly (readonly string[])[] = EVALUATION_SAFE_IMPORT_CYCLES): boolean {
-  const names = [...new Set(cycle.map(chunkName))].sort();
+  const names = [...new Set(cycle)].map(chunkName).sort();
   return allowList.some(entry => entry.length === names.length && [...entry].sort().every((name, index) => name === names[index]));
 }
 
