@@ -1298,7 +1298,7 @@ export function AppShell() {
           <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
               aria-hidden={creativeStudioOpen || undefined}
-              className="app-chrome relative grid h-full w-full overflow-hidden bg-app text-primary"
+              className="app-chrome relative grid h-full w-full overflow-clip bg-app text-primary"
               data-ask-stage={agentSharedRowActive || undefined}
               data-hub-open={hubOpen ? 'true' : 'false'}
               data-zen={zenMode || undefined}
