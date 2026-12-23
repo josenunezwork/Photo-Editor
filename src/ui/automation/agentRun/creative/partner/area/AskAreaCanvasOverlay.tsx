@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
@@ -991,7 +992,7 @@ export function AskAreaCanvasOverlay({
         if (combined) applyMark(binding, combined);
         else clearAskMarkedArea(liveDoc);
       }
-      composerRef?.current?.focus({ preventScroll: true });
+      focusUnlessTyping(composerRef?.current);
     };
     if (!sampleMergedPixels) {
       withoutPixels();
@@ -1116,7 +1117,8 @@ export function AskAreaCanvasOverlay({
         } else {
           setAskAreaToolMode('idle');
         }
-        composerRef?.current?.focus({ preventScroll: true });
+        // The finder can take seconds, and a double-click that opens text for editing starts it too.
+        focusUnlessTyping(composerRef?.current);
       })
       .finally(() => {
         pickEnded();

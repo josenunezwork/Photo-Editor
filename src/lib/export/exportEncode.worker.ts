@@ -1,6 +1,7 @@
 import { preloadExportResizeWasm, resizeExportPixels } from './resize';
 import { encodeExportSample } from './previewEstimate';
 import { exportResamplePlan, resampleExportPixels } from './exportResample';
+import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeDeepPixelsToBlob, encodePixelsToBlob } from './encoding';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
@@ -61,8 +62,12 @@ scope.onmessage = ({ data: request }) => {
       }
       if (request.exactPng) {
         if (!request.pixels) throw new Error('There are no pixels to export.');
-        const { encodeRgba8Png } = await import('./pngWriter');
-        const bytes = encodeRgba8Png(request.pixels);
+        const { data, width, height } = request.pixels;
+        // Refused here for both encoders: the wasm one would write a file too large to open again.
+        checkedRgba8BufferByteLength(width, height, 'PNG image');
+        const { encodePngWasm, PNG_WASM_PACK_MODE } = await import('./pngWasmEncode');
+        const bytes = await encodePngWasm(data, width, height, PNG_WASM_PACK_MODE)
+          ?? (await import('./pngWriter')).encodeRgba8Png(request.pixels);
         scope.postMessage({ id: request.id, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' }) });
         return;
       }

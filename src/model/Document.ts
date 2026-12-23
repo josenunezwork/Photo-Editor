@@ -127,19 +127,11 @@ export function createBlankDocument(width: number, height: number, name = 'Untit
   });
 }
 
-/**
- * What Ask writes at the front of the id of a look it kept: that Ask made it, and a fingerprint of what it made
- * (`keptLookMemory.ts`). Only this part outlives a renewal; the rest is new every time, so two copies of one photo
- * never share an id.
- */
-const KEPT_LOOK_TAG = /^cp-(?:adjustment|ordered-adjustment|frame-effects|(?:global|effect|local|product)-[0-9a-f]{16})(?=-)/u;
-const renewedId = (id: string, prefix: string) => createId(KEPT_LOOK_TAG.exec(id)?.[0] ?? prefix);
-
 export function remapImportedDocumentIds(document: Document): {
   document: Document;
   sourceLayerIdByRuntimeId: Map<string, string>;
 } {
-  const layerIdMap = new Map(document.layers.map((layer) => [layer.id, renewedId(layer.id, 'layer')]));
+  const layerIdMap = new Map(document.layers.map((layer) => [layer.id, createId('layer')]));
   const sourceLayerIdByRuntimeId = new Map<string, string>();
   const layers = document.layers.map((layer) => {
     const id = layerIdMap.get(layer.id) ?? createId('layer');
@@ -148,7 +140,7 @@ export function remapImportedDocumentIds(document: Document): {
       ...layer,
       id,
       parentId: layer.parentId ? layerIdMap.get(layer.parentId) ?? null : null,
-      effects: layer.effects.map((effect) => ({ ...effect, id: renewedId(effect.id, 'effect') })),
+      effects: layer.effects.map((effect) => ({ ...effect, id: createId('effect') })),
       styles: layer.styles.map((style) => ({ ...style, id: createId('style') })),
     };
   });

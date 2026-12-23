@@ -12,9 +12,10 @@ import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
 /**
  * Where a failure is drawn. `seat-below` and `seat-above` are for chrome too small to hold a sentence (a 52 px
  * rail, a one-row bar): the seat keeps its place in the grid and the notice floats off its lower or upper edge.
- * `corner` is for surfaces that draw over the canvas and own no box of their own.
+ * `corner` is for surfaces that draw over the canvas and own no box of their own. `stage` is for a pane beside the
+ * canvas: the notice floats at the stage's lower right edge, below dialogs, and takes no width from the canvas.
  */
-export type SurfacePresentation = 'dialog' | 'inline' | 'seat-below' | 'seat-above' | 'page' | 'corner';
+export type SurfacePresentation = 'dialog' | 'inline' | 'seat-below' | 'seat-above' | 'page' | 'corner' | 'stage';
 
 export interface LazySurfaceBoundaryProps {
   children: ReactNode;
@@ -134,7 +135,7 @@ const SURFACE_PRIMARY_BUTTON_CLASS = BUTTON_PRIMARY_LARGE;
 
 /** Whether a surface that breaks twice is worth a reload: the editor cannot be worked without it. */
 const ESCALATES: Record<SurfacePresentation, boolean> = {
-  dialog: false, inline: false, corner: false, page: true, 'seat-below': true, 'seat-above': true,
+  dialog: false, inline: false, corner: false, stage: false, page: true, 'seat-below': true, 'seat-above': true,
 };
 
 const FLOATING_NOTICE_CLASS = 'w-[min(22rem,calc(100vw-1rem))] rounded-floating border border-hairline bg-panel-raised p-3 shadow-floating';
@@ -150,6 +151,7 @@ function SurfaceFrame({ name, onClose, presentation = 'inline', children }: Pick
     case 'seat-below': return <SurfaceSeat>{section('absolute left-2 top-1 z-cover ' + FLOATING_NOTICE_CLASS)}</SurfaceSeat>;
     case 'seat-above': return <SurfaceSeat>{section('absolute bottom-1 left-2 z-cover ' + FLOATING_NOTICE_CLASS)}</SurfaceSeat>;
     case 'page': return <div className="absolute inset-0 z-cover grid place-items-center bg-canvas p-4">{section(FLOATING_NOTICE_CLASS)}</div>;
+    case 'stage': return <div className="relative w-0 shrink-0" data-surface-seat="stage">{section('absolute bottom-16 right-3 z-cover ' + FLOATING_NOTICE_CLASS)}</div>;
     // Portalled so that no positioned or pointer-transparent canvas layer can clip it or take its clicks.
     case 'corner': return createPortal(section('fixed bottom-10 left-1/2 z-over-dialog -translate-x-1/2 ' + FLOATING_NOTICE_CLASS), document.body);
     default: return section('min-h-0 min-w-0 max-w-full overflow-y-auto rounded bg-panel p-3');
