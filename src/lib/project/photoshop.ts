@@ -1,6 +1,7 @@
 import { photoshopEmbeddedSourceProofs, type PhotoshopEmbeddedSourceProof } from './photoshopEmbeddedSourceEnvelope';
 import { photoshopSourceRegistry } from './photoshopEmbeddedSources';
 import { importPhotoshopLevels, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
+import { beginPsdInflate } from './psdCompressionAdapter';
 import { photoshopExportCopy } from './photoshopCopy';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
@@ -679,6 +680,7 @@ export async function readPhotoshopHandleSummary(
 ): Promise<PhotoshopHandleSummary> {
   const maxFileBytes = positiveLimit(options.maxFileBytes, MAX_PHOTOSHOP_FILE_BYTES, 'PSD file byte limit');
   const maxDecodedBytes = positiveLimit(options.maxDecodedBytes, MAX_PHOTOSHOP_DECODED_BYTES, 'PSD decoded-memory limit');
+  beginPsdInflate();
 
   if (file.size > maxFileBytes) {
     throw new PhotoshopLimitError(psdFileTooLarge(file.size, maxFileBytes), 'file-size');
@@ -806,6 +808,7 @@ export function parsePhotoshopBuffer(
 ): ParsedPhotoshopDocument {
   const maxFileBytes = positiveLimit(options.maxFileBytes, MAX_PHOTOSHOP_FILE_BYTES, 'PSD file byte limit');
   const maxDecodedBytes = positiveLimit(options.maxDecodedBytes, MAX_PHOTOSHOP_DECODED_BYTES, 'PSD decoded-memory limit');
+  beginPsdInflate();
 
   if (bytes.byteLength > maxFileBytes) {
     throw new PhotoshopLimitError(psdFileTooLarge(bytes.byteLength, maxFileBytes), 'file-size');

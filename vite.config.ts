@@ -479,7 +479,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['menu-rare-desktop-runs', 'src/lib/automation/project/hotFolder/hotFolderLedger.ts'],
     ['menu-rare-desktop-runs', 'src/ui/projects/away/keptFileRecords.ts'],
     ['menu-rare-desktop-runs', 'src/ui/projects/away/reshotPorts.ts'],
-    ['menu-rare-desktop-runs', 'src/ui/projects/away/unattendedRun.ts'],
+    ['menu-rare-schedule-start', 'src/ui/projects/away/unattendedRun.ts'],
     ['mask-reuse', 'src/ui/dialogs/layerMaskReviewConfirm.ts'],
     ['recorded-leaf', 'src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts'],
     ['agent-preparation-shared', 'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts'],
@@ -681,6 +681,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/compositeGenerativeGrounding.ts',
     // logoPlacement's cylinder wrap; unpinned it lands in agent-image-task and the kernels import the task back.
     'src/lib/automation/generalImage/cylinderSurface.ts',
+    // The kernels' operation list, also read by the recorded compiler; unpinned it lands in agent-image-task and forms a cycle.
+    'src/lib/automation/generalImage/cpuAdjustmentOps.ts',
     'src/lib/automation/generalImage/damageDetectors.ts',
     'src/lib/automation/generalImage/detailTransfer.ts',
     'src/lib/automation/generalImage/framingRaster.ts',
@@ -1296,6 +1298,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/project/projectArchiveDetails.ts' },
   { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/project/projectArchiveRecord.ts' },
   { chunk: 'project-families', match: 'prefix', path: 'src/ui/projects/families-lazy/' },
+  // Products and By Product both read it, and Products already loads By Product's chunk; in Products' own chunk it made a cycle.
+  { chunk: 'project-families', match: 'exact', path: 'src/lib/library/productSheet.ts' },
   { chunk: 'project-overview', match: 'prefix', path: 'src/ui/projects/overview-lazy/' },
   { chunk: 'project-products', match: 'prefix', path: 'src/ui/projects/products-lazy/' },
   { chunk: 'project-products', match: 'prefix', path: 'src/lib/library/products-lazy/' },
@@ -1653,9 +1657,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/projects/HotFolderPanel.tsx',
     'src/ui/projects/ScheduleRunDialog.tsx',
     'src/ui/projects/useProjectMenuOpener.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-desktop-runs', match: 'exact', path })),
+  // The app shell starts due runs on any screen, so their start must not bring in the panels above.
+  ...([
+    'src/ui/projects/scheduledRunStart.ts',
     'src/lib/automation/project/schedule/runSchedule.ts',
     'src/lib/platform/scheduledRunNotice.ts',
-  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-desktop-runs', match: 'exact', path })),
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-schedule-start', match: 'exact', path })),
   // Photo Info and Document Info load on first open. The shared sheet has its own chunk, so the File menu's Document
   // Info never pulls the project page's models in with it.
   ...([

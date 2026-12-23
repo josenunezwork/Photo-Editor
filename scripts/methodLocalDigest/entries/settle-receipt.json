@@ -1,15 +1,16 @@
 {
-  "base": "4cbfeb7f0540fe37f0df9e445d79bc0fcc2c7f4dbb121751d2028d3112267c52",
-  "accepted": "9bb1fa1778e51c0e1fcf8a5e7f86a650cb61a7962e82a8837653f4632d041eec",
+  "base": "d88b410b165d6b95a5a14d3b2933e564f1cbeac36439253498ddf508cedb27a6",
+  "accepted": "705c3ccfd5fc1e3fce2699a55bbbe0b908c74553d15ea2d5d629618f4bc28e6f",
   "declarations": [
     {
-      "lane": "bat-enlarge",
+      "lane": "mb-op-refuse",
       "files": [
-        "scripts/catalogue/localMethod.ts",
-        "scripts/catalogue/methodWorker.ts"
+        "src/lib/automation/generalImage/cpuAdjustmentOps.ts",
+        "src/lib/automation/generalImage/layerProgramAdjustments.ts",
+        "src/lib/automation/generalImage/layerProgramRunner.ts"
       ],
-      "kind": "identity-change",
-      "reason": "In a catalogue release without a ground line, a product past the Look's enlargement limit is finished within the limit (smaller frame or wider margin) instead of being kept at native scale or held. Other runs are unchanged."
+      "kind": "equivalent",
+      "reason": "applyAdjustmentNodeToRaster now throws for the 38 operations it has no kernel for, and for Curves or Levels that edit alpha, where it returned the photo unchanged; and it draws black-white for role programs, where it returned the photo unchanged. The other operations run the same code. No saved Look reaches any of these: Look recipes carry no adjustment node, the only nodes compileMethodV6ToRoleProgram emits are exposure (roleProgram.ts match-catalogue-tone and match-set-tone), and the native Look runner emits only patches and draws tone through its own exposure and temperature tables (methodLocalRunner.ts). Recorded automations and project role methods, which can carry these operations, are not keyed on this digest."
     }
   ],
   "legacyIdentity": []

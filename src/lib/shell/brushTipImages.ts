@@ -1,10 +1,15 @@
+import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import type { StoredBrushTip } from '@/lib/shell/brushTipLibrary';
 import { type BrushTip, decodeTipFromImageData, MAX_BRUSH_TIP_EDGE, MAX_BRUSH_TIP_SOURCE_EDGE } from '@/tools/paint/brushTip';
 
-function canvasForBitmap(bitmap: ImageBitmap): OffscreenCanvas {
-  if (bitmap.width > MAX_BRUSH_TIP_SOURCE_EDGE || bitmap.height > MAX_BRUSH_TIP_SOURCE_EDGE) {
+function assertTipSize({ width, height }: { width: number; height: number }): void {
+  if (width > MAX_BRUSH_TIP_SOURCE_EDGE || height > MAX_BRUSH_TIP_SOURCE_EDGE) {
     throw new Error('Brush tip images must be 4096 × 4096 pixels or smaller.');
   }
+}
+
+function canvasForBitmap(bitmap: ImageBitmap): OffscreenCanvas {
+  assertTipSize(bitmap);
   const scale = Math.min(1, MAX_BRUSH_TIP_EDGE / Math.max(bitmap.width, bitmap.height));
   const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
   const context = canvas.getContext('2d', { willReadFrequently: true });
@@ -21,6 +26,8 @@ function tipFromCanvas(canvas: OffscreenCanvas, id: string, name: string): Brush
 
 export async function decodeBrushTipPngFile(file: File, id: string, name: string): Promise<{ stored: StoredBrushTip; tip: BrushTip }> {
   if (file.type !== 'image/png' && !file.name.toLowerCase().endsWith('.png')) throw new Error('Choose a PNG image for the brush tip.');
+  const declared = await probeImageMetadataDimensionsFast(file);
+  if (declared) assertTipSize(declared);
   const bitmap = await createImageBitmap(file);
   try {
     const canvas = canvasForBitmap(bitmap);

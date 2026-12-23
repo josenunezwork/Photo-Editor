@@ -8,6 +8,8 @@ import { isAllowedEmptyImageFinishReason } from '@/lib/automation/generalImage/p
 import {
   AI_KEYS_PROFILE, buildGeminiInteractionsRequestBody, sanitizedOrchestratorEnv, type SingleCallPayload, type SingleCallReply,
 } from '../engine-eval/imggenCoreFlowPilot';
+import { machineSpendLogPath, spendCallKey, spendRunKey } from '../spendTotal/read';
+import { recordSpend } from '../spendTotal/record';
 import { geminiImageActualCost, geminiNoImageActualCost } from './imagePrices';
 
 /**
@@ -485,8 +487,20 @@ export class PaidBatch {
 }
 
 // ── Ledger replay and collection ───────────────────────────────────────────────
-export async function appendBatchLedger(directory: string, entry: Omit<LedgerEvent, 'timestamp'>) {
-  await appendFile(join(directory, 'batch-ledger.jsonl'), JSON.stringify({ ...entry, timestamp: new Date().toISOString() }) + '\n', { mode: 0o600 });
+export async function appendBatchLedger(directory: string, entry: Omit<LedgerEvent, 'timestamp'>, spendLog: string | null = machineSpendLogPath()) {
+  const at = new Date().toISOString();
+  let written = false;
+  try {
+    await appendFile(join(directory, 'batch-ledger.jsonl'), JSON.stringify({ ...entry, timestamp: at }) + '\n', { mode: 0o600 });
+    written = true;
+  } finally {
+    // Also counted, not capped, in the shared record. A hold that could not be written stops the batch, so it is not shared.
+    if (entry.id !== undefined && entry.event !== 'job' && (written || entry.event !== 'reserved')) {
+      const run = spendRunKey(directory), micros = entry.micros ?? 0;
+      await recordSpend(spendLog, { event: entry.event === 'reserved' || entry.event === 'settled' ? entry.event : entry.status === 'not-submitted' ? 'released' : 'unconfirmed',
+        tool: 'clean-plate-batch', run, call: spendCallKey('clean-plate-batch', run, entry.round ?? 1, entry.id), micros, reservedMicros: micros, at });
+    }
+  }
 }
 
 export interface PendingBatchJob { readonly jobName: string; readonly round: number; readonly items: readonly { id: string; quote: number }[] }
