@@ -5,7 +5,7 @@ import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
-import { wholePhotoRoute } from '@/automationRuntime/generalImage/imageRouteAvailability';
+import { wholePhotoCallFitsServiceCeiling, wholePhotoRoute } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { imageServiceSupportsApprovedReferences } from '@/lib/automation/generalImage/approvedReferences';
 import { countMaskAssetAreas } from '@/lib/automation/generalImage/regionOverlay';
 import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
@@ -269,6 +269,8 @@ export interface GeneralImageSendCardProps {
   /** Display-only translucent overlay aligned to `photoUrl` showing the marked area directly on the card thumbnail. */
   readonly areaOverlayUrl?: string | null;
   readonly hasMarkedArea?: boolean;
+  /** The area is one the engine found, not a mark the person made. */
+  readonly engineArea?: boolean;
   readonly areaToolMode?: 'idle' | 'point' | 'brush';
   readonly areaFinding?: boolean;
   readonly onAdjustArea?: (mode: 'point' | 'brush') => void;
@@ -305,7 +307,7 @@ export interface GeneralImageSendCardProps {
  * full form is one step away under More options. One calm surface: header, the image-service switch with its money
  * line and limit, then the optional marking and references, separated by hairlines rather than nested boxes.
  */
-export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, extraData, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, stopNotice = null, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, extraData, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, engineArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, stopNotice = null, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const [editingLimit, setEditingLimit] = useState(false);
   const [limitDraft, setLimitDraft] = useState('');
@@ -341,7 +343,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
   const resolvedRegionSummary = regionData?.summary ?? regionSummary;
   const thumbnailMarked = hasMarkedArea || Boolean(areaOverlayUrl) || Boolean(resolvedRegionSummary);
   const cropFirst = Boolean(regionalCropScope ?? (hasMarkedArea || Boolean(regionData)));
-  const wholePhoto = service ? wholePhotoRoute(service) : 'asks-first';
+  const wholePhoto = service ? wholePhotoRoute(service, engineArea) : 'asks-first';
   const extra = [...(extraData?.withPreview ?? []), ...(extraData?.wordsOnly ?? [])];
   const recipients = describeGeneralImageSendRecipients({
     plannerLabel,
@@ -686,7 +688,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
           <div className="grid gap-2 pb-2 pt-1 text-[11px] leading-4 text-secondary">
             {worker ? <p className="break-words">{generalImageWorkerSummary(worker)}</p> : null}
             {service && rawServiceName ? <p data-general-image-shared-service="true" className="break-words">{
-              cropFirst && wholePhoto === 'asks-first' && effectiveRequiredHoldMicros > 0 && effectiveRequiredHoldMicros < minSingleImageHoldMicros
+              cropFirst && wholePhoto === 'asks-first' && wholePhotoCallFitsServiceCeiling(service) && effectiveRequiredHoldMicros > 0 && effectiveRequiredHoldMicros <= minSingleImageHoldMicros
                 ? COPY.sharedImageServiceRegionalDetail(rawServiceName, generalImageMoney(effectiveRequiredHoldMicros), generalImageMoney(minSingleImageHoldMicros))
                 : COPY.sharedImageServiceDetail(rawServiceName, generalImageMoney(service.maxCostMicrosPerCall))
             }</p> : null}

@@ -736,6 +736,7 @@ export const IMAGE_ENGINE_CORE_SOURCE_PATHS = Object.freeze([
   'src/automationRuntime/generalImage/generalImageSpendLedger.ts',
   'src/automationRuntime/generalImage/generalImageTaskAdmission.ts',
   'src/automationRuntime/generalImage/generalImageWorkerDeliveryGate.ts',
+  'src/automationRuntime/generalImage/wholePhotoStop.ts',
   'src/ui/automation/agentRun/generalImage/GeneralImageMethodLocalization.tsx',
   'src/ui/automation/agentRun/generalImage/GeneralImageMethodSupportSetEvidence.tsx',
   'src/ui/automation/agentRun/generalImage/collection/collectionCopy.ts',

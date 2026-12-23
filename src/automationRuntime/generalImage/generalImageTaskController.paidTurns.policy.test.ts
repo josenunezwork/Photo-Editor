@@ -812,7 +812,7 @@ describe('the reservation point', () => {
 
 describe('the Send card’s separate-click sentence', () => {
   const CAPS = [500_000, 200_001, 200_000, 180_000, 150_001, 150_000, 100_000];
-  it.each(CAPS)('is promised only when no call of a marked-area turn can send the whole photo unasked (cap %i)', async cap => {
+  it.each(CAPS)('is kept by every call of a marked-area turn, whatever it costs (cap %i)', async cap => {
     // A turn whose first call is already the whole photo, and one that sends a crop first, then the whole photo, and has
     // the second call place a ticked reference adds.
     const outcomes: { asked: boolean; wholeSent: boolean }[] = [];
@@ -839,8 +839,8 @@ describe('the Send card’s separate-click sentence', () => {
       } finally { greedy.asks = 4; f.controller.dispose(); }
     }
     const service = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: cap, executionRevision: LOW_CEILING_REVISION };
-    expect(wholePhotoRoute(service)).toBe(outcomes.some(outcome => outcome.wholeSent) ? 'sent-without-asking' : 'asks-first');
-    // The second call of the crop-first turn is what goes unasked at $0.20 or less.
-    expect(outcomes.map(outcome => outcome.wholeSent)).toEqual([cap <= 150_000, cap <= REGIONAL]);
+    expect(wholePhotoRoute(service)).toBe('asks-first');
+    // Above $0.20 the second call of the crop-first turn fits no slot, so it is refused unsent and there is nothing to ask.
+    expect(outcomes).toEqual([{ asked: true, wholeSent: false }, { asked: cap <= REGIONAL, wholeSent: false }]);
   });
 });

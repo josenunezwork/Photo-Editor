@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { chooseWholePhotoIfAsked } from '@/test/generalImageWholePhotoHoldTestHelper';
 import { alignCandidateToSourceOutsideMask, buildGeneralImagePixelLockSummary, compositeWithInwardMaskLock, generalImageResultScopeSentence, parseGeneralImagePixelLockSummary } from './pixelLock';
 import { PIXEL_LOCK_COPY } from './pixelLockCopy';
 import { encodeGeneralImagePixels } from './pixels';
@@ -128,6 +129,7 @@ describe('pixel-lock result summary and changed-area mask payload', () => {
       maxImageCostMicros: 2_000_000,
       maxModelCostMicros: 5_000_000,
     });
+    await chooseWholePhotoIfAsked(controller);
 
     const snap = controller.getSnapshot();
     expect(snap.phase).toBe('ready');

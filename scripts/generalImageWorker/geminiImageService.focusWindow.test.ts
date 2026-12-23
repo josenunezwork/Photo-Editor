@@ -3,6 +3,7 @@ import * as jpeg from 'jpeg-js';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { sentPhotoShare } from '@/lib/automation/generalImage/sentPhotoShare';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import {
   createExperimentalGeminiFullFrameImageService,
@@ -520,7 +521,7 @@ const reply = (bytes: Uint8Array) => new Response(JSON.stringify({ status: 'comp
   steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: Buffer.from(bytes).toString('base64') }] }] }), { status: 200 });
 const images = (body: Body) => body.input.filter(part => part.type === 'image');
 
-interface Run { readonly body: Body | null; readonly posts: number; readonly result: Awaited<ReturnType<ReturnType<typeof createGeminiFullFrameImageService>['imageEdit']>> | null; readonly error: unknown; readonly source: Uint8Array; readonly mask: Uint8Array }
+interface Run { readonly request: GeneralImageServiceRequest; readonly body: Body | null; readonly posts: number; readonly result: Awaited<ReturnType<ReturnType<typeof createGeminiFullFrameImageService>['imageEdit']>> | null; readonly error: unknown; readonly source: Uint8Array; readonly mask: Uint8Array }
 async function run(options: {
   size?: { width: number; height: number }; box?: Box; model?: GeminiImageModel;
   /** Paints the model's answer from the base it was sent and the mask it was sent. */
@@ -552,7 +553,7 @@ async function run(options: {
   for (const key of options.drop ?? []) delete (request as unknown as Record<string, unknown>)[key];
   let result: Run['result'] = null, error: unknown = null;
   try { result = await adapter.imageEdit(request, signal()); } catch (caught) { error = caught; }
-  return { body, posts, result, error, source, mask: planes.mask };
+  return { request, body, posts, result, error, source, mask: planes.mask };
 }
 const INK = [27, 42, 74];
 const fillOutline = (base: { data: Uint8Array }, mask: Uint8Array) => { for (let i = 0; i < mask.length / 4; i++) if (mask[i * 4]) base.data.set(INK, i * 4); };
@@ -613,6 +614,19 @@ describe('graphic print request on the tagged mask', () => {
     const small = await run({ size: { width: 640, height: 480 }, box: { x: 250, y: 200, w: 150, h: 60 }, paint: fillOutline });
     expect([small.posts, (small.error as { dispatch?: string }).dispatch]).toEqual([0, 'notSent']);
   });
+
+  it.each([[512, 512, 100, 1], [700, 512, 100, 0.74], [700, 512, 330, 0.74], [640, 520, 100, 0.8]])(
+    'prints on a %i x %i photo, box %i, and shows %f of it, which the page reads the same way', async (width, height, w, shows) => {
+      const size = { width, height }, box = { x: (width - w) >> 1, y: 220, w, h: 60 };
+      const plain = await run({ size, box, paint: fillOutline });
+      const marked = await run({ size, box, paint: fillOutline, extra: { markedPhoto: { share: 1, photo: plain.request.source, transform: null } } });
+      expect([plain.posts, marked.posts]).toEqual([1, 1]);
+      const base = await decodePngPixels(Buffer.from(images(marked.body!)[0]!.data!, 'base64'));
+      const planned = sentPhotoShare({ ...plain.request, markedPhotoShare: 1 }, 1);
+      expect(planned).toBeCloseTo(base.width * base.height / (width * height), 2);
+      // 90% and more is asked about in the page first; after the yes the service sends it.
+      expect(planned).toBeCloseTo(shows, 1);
+    });
 
   it('still refuses a reference on any other crop-only call', async () => {
     for (const extra of [{ patchKind: 'remove' as const }, { patchKind: 'clean-plate' as const }, { patchKind: 'surgical-repair' as const }]) {

@@ -1,9 +1,9 @@
-import { isWholePhotoEngineRegionCoverage, measureMaskEditableFraction } from '@/lib/automation/generalImage/editScope';
-import type { GeneralImageFramedServiceInput } from '@/lib/automation/generalImage/framing';
-import { generalImageFrameExtensionMask, renderGeneralImageFrame, renderGeneralImageFrameExtension, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
-import { GEMINI_PASTE_FEATHER_PIXELS } from './geminiFrameMapping';
+import { isWholePhotoEngineRegionCoverage, measureMaskEditableFraction } from './editScope';
+import type { GeneralImageFramedServiceInput } from './framing';
+import { generalImageFrameExtensionMask, renderGeneralImageFrame, renderGeneralImageFrameExtension, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
+import type { GeneralImageAsset } from './types';
+import { GEMINI_PASTE_FEATHER_PIXELS } from './paidFocusWindow';
 
 function maskAlpha(bytes: Uint8Array): Uint8Array {
   const alpha = new Uint8Array(bytes.length / 4);

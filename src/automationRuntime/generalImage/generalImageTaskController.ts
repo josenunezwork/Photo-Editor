@@ -64,8 +64,7 @@ import {
   measureMaskEditableFraction,
   resolveGeneralImageAreaOrigin,
   type GeneralImageLocalProgramKeepConditions,
-  type GeneralImageLocalProgramKeepScope,
-} from '@/lib/automation/generalImage/editScope';
+  type GeneralImageLocalProgramKeepScope } from '@/lib/automation/generalImage/editScope';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import {
   detachAsset, isReservedTaskAssetId, isValidAsset, maskAsset, sourceAsset,
@@ -80,6 +79,7 @@ import { orderLayerProgramDrafts, restoreLayerProgramDraft } from './generalImag
 import type { GeneralImageFrameHandoff, GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft, type ReplayedProgram } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
+import { carriedMark, createWholePhotoConsent } from './wholePhotoStop';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 import { createGeneralImageModelTurns, createGeneralImageWorkerAdmission } from './generalImageModelTurns';
 import { GeneralImageMethods } from './generalImageMethods';
@@ -353,12 +353,10 @@ export function createGeneralImageTaskController(
    */
   const planPaidTurn = () => spend.planTurn(status?.imageService?.maxCostMicrosPerCall ?? null, allowanceHeadroom(),
     status?.imageService && input?.areaEdit === true && !agreedServiceHold ? regionalImageDisclosedHoldMicros(status.imageService) : null);
-  /**
-   * Start beside a marked area shows the regional hold. Every later paid control of the task (the whole-photo
-   * re-ask, Send, an answer, the whole-photo go-ahead, Continue) shows the service's per-call hold, so using one
-   * lets the first call hold that. A new Start begins again at what Start shows.
-   */
+  // Start beside a marked area shows the regional hold. Every later paid control of the task shows the service's per-call
+  // hold, so using one lets the first call hold that (it does not agree to send the whole photo). A new Start begins again.
   let agreedServiceHold = false;
+  const wholePhotoConsent = createWholePhotoConsent({ input: () => input, service: () => status?.imageService, turn: () => view.taskId && `${view.taskId}:${view.intentRevision}` });
   /** Ends a turn paused at the whole-photo stop without the larger hold; set by the run that stopped. */
   let wholePhotoHoldStop: (() => Promise<void>) | null = null;
   const agreeServiceHold = () => {
@@ -701,6 +699,7 @@ export function createGeneralImageTaskController(
     now,
     set,
     journal: (text, stage = 'plan') => journal(stage, text),
+    needsWholePhotoClick: wholePhotoConsent.needsClick,
   }, options.spendLedgerPollMs);
 
   const workerAdmission = createGeneralImageWorkerAdmission();
@@ -1063,7 +1062,7 @@ export function createGeneralImageTaskController(
         ...(nextCanonicalKey !== undefined ? { canonicalRegionKey: nextCanonicalKey } : {}),
         ...(nextCanonicalRegion !== undefined ? { canonicalRegion: nextCanonicalRegion } : {}),
         ...(nextAreaEdit !== undefined ? { areaEdit: nextAreaEdit } : {}),
-        ...(nextAreaOrigin !== undefined ? { areaOrigin: nextAreaOrigin } : {}),
+        ...(nextAreaOrigin !== undefined ? { areaOrigin: nextAreaOrigin } : {}), ...carriedMark(input, capture),
         maxImageCostMicros: isLocalFrameTask() ? 0 : remainder,
         maxModelCostMicros: modelRemainder,
         ...(view.phase === 'published' ? { earlierRequest: Object.freeze({
@@ -1146,7 +1145,7 @@ export function createGeneralImageTaskController(
     signal: () => lifecycle.abort?.signal,
     set,
     // The whole-photo go-ahead's control shows the service's per-call hold.
-    onAuthorized: () => { agreeServiceHold(); journal('plan', PIXEL_LOCK_COPY.showAreaWholePhotoOption); },
+    onAuthorized: () => { wholePhotoConsent.agree(); agreeServiceHold(); journal('plan', PIXEL_LOCK_COPY.showAreaWholePhotoOption); },
     begin,
   });
 
@@ -1157,7 +1156,7 @@ export function createGeneralImageTaskController(
     lifecycle,
     spend,
     modelTurns,
-    clickScope,
+    clickScope, needsWholePhotoClick: wholePhotoConsent.needsClick,
     modelCallCapField,
     deliveryGate,
     candidatePrograms,
@@ -1377,7 +1376,7 @@ export function createGeneralImageTaskController(
     },
     async start(nextInput) {
       if (stopTeardown || disposed || lifecycle.keeping || lifecycle.transition !== null || ACTIVE_PHASES.has(view.phase) || lifecycle.running) return;
-      agreedServiceHold = false;
+      agreedServiceHold = false; wholePhotoConsent.reset();
       wholePhotoHoldStop = null;
       frozenForFollowup = false;
       const admission = validateGeneralImageTaskInput(nextInput);
@@ -1584,7 +1583,7 @@ export function createGeneralImageTaskController(
         // The yes: the same request runs again, now under the hold the option's paid control showed.
         if (answer === PIXEL_LOCK_COPY.wholePhotoHoldOption) {
           wholePhotoHoldStop = null;
-          agreeServiceHold();
+          wholePhotoConsent.agree(); agreeServiceHold();
           journal('plan', PIXEL_LOCK_COPY.wholePhotoHoldOption);
           set({ question: null });
           await begin();

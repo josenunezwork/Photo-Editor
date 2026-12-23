@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -734,6 +735,10 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       fireEvent.click(screen.getByRole('button', { name: COPY.sendDirection }));
       resolveSlowPlanner();
 
+      // Send agreed to the hold, not to the whole photo of a marked-area request: that has its own button.
+      const sendWhole = await screen.findByRole('button', { name: PIXEL_LOCK_COPY.wholePhotoHoldOption });
+      expect(dispatchedCount).toBe(0);
+      fireEvent.click(sendWhole);
       await waitFor(() => expect(dispatchedCount).toBe(1), { timeout: 1000 });
       expect(dispatchedHeldMicros).toBe(1_500_000);
     } finally {

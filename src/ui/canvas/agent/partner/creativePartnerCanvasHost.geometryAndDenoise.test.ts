@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
+import { plainBackgroundCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import {
   materializeDocumentGeometryPlan,
   planDocumentGeometry,
@@ -1829,8 +1830,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     whiteStays(kept, ask.h.maskStore);
   });
 
-  // When the mask cannot hold the product whole, a look asked alone keeps the flood's own mask, exactly as before, and
-  // one said with a crop goes on the whole photo, as one message did before.
+  // When the mask leaves much of the product out, a look asked alone keeps the flood's own mask, and one said with a crop
+  // goes on the whole photo, so that no seam shows inside the product.
   it('keeps "darken it" to the flood\'s own mask when a white product fades into the background', async () => {
     const ask = await conversing(whiteCabinet(true));
     await ask.say('darken it');
@@ -1849,6 +1850,176 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const graph = ask.view().currentDraft!.graph;
     expect(graph.regions).toHaveLength(0);
     expect(graph.operations.filter(operation => operation.kind !== 'crop').every(operation => operation.scope.kind === 'whole-photo')).toBe(true);
+  });
+  // A white mug, its middle brightening towards the backdrop, with a blue print.
+  it('leaves no seam inside a white mug for "darken it and crop to square"', async () => {
+    const pixels = new Uint8Array(400 * 300 * 4).fill(255);
+    for (let y = 70; y < 240; y++) for (let x = 125; x < 275; x++) {
+      const v = Math.round(253 - 28 * Math.abs((x - 200) / 75) ** 3), print = Math.hypot(x - 200, y - 155) < 30;
+      pixels.set(print ? [40, 90, 170, 255] : [v, v, v, 255], (y * 400 + x) * 4);
+    }
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.regions).toHaveLength(0);
+    expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'whole-photo'], ['crop', 'whole-photo']]);
+    await keepsInOneStep(ask, [300, 300]);
+  });
+  // A grainy white bowl that brightens towards its foot, and a stored cutout that ends where it gets pale, as
+  // the app's own cutout does on the same drawing.
+  it('leaves no seam inside a white bowl whose stored cutout misses its pale foot', async () => {
+    const pixels = new Uint8Array(400 * 300 * 4).fill(255), alpha = new Uint8Array(400 * 300);
+    for (let y = 80; y < 220; y++) for (let x = 60; x < 340; x++) {
+      if (Math.hypot(x - 200, y - 80) >= 139) continue;
+      const speck = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0, tone = Math.min(253, 236 + (y - 80) / 6);
+      const v = Math.min(255, Math.round(tone + ((speck >>> 7) % 5) - 2));
+      pixels.set([v, v, v, 255], (y * 400 + x) * 4);
+      if (tone < 245) alpha[y * 400 + x] = 255;
+    }
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'whole-photo'], ['crop', 'whole-photo']]);
+  });
+  // REVIEW 2 (agy-neon): two-panel white cabinet whose real app cutout holds only the lower panel and stops at the
+  // internal seam, leaving the fading upper panel (33%) outside the mask.
+  it('leaves no seam inside a two-panel white cabinet whose app cutout misses its fading upper panel', async () => {
+    const pixels = new Uint8Array(400 * 300 * 4).fill(255);
+    for (let y = 96; y < 230; y++) for (let x = 100; x < 300; x++) {
+      const v = y >= 140 ? 230 : Math.round(244 + 10 * ((140 - y) / 44));
+      pixels.set([v, v, v, 255], (y * 400 + x) * 4);
+    }
+    const alpha = plainBackgroundCutout({ width: 400, height: 300, data: pixels })!;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'whole-photo'], ['crop', 'whole-photo']]);
+  });
+  // REVIEW 2 (agy-neon): two-tone mug with a fading white rim when no cutout is stored (also fails with app cutout).
+  it('leaves no seam inside a two-tone mug with a fading white rim when no cutout is stored', async () => {
+    const pixels = new Uint8Array(400 * 300 * 4).fill(255);
+    for (let y = 98; y < 230; y++) for (let x = 135; x < 265; x++) {
+      if (y >= 120) pixels.set([45, 70, 120, 255], (y * 400 + x) * 4);
+      else { const v = Math.round(244 + 10 * ((120 - y) / 22)); pixels.set([v, v, v, 255], (y * 400 + x) * 4); }
+    }
+    subjectCutout.compute.mockResolvedValue(null as never);
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'whole-photo'], ['crop', 'whole-photo']]);
+  });
+  // REVIEW 2 (agy-neon): navy jar with a pale yellow upper section ([255,255,246], tone=9, |light-255|=3) missed by app cutout.
+  it('leaves no seam inside a navy jar whose app cutout misses its pale yellow upper section', async () => {
+    const pixels = new Uint8Array(400 * 300 * 4).fill(255);
+    for (let y = 68; y < 235; y++) for (let x = 145; x < 255; x++) {
+      pixels.set(y >= 135 ? [35, 60, 120, 255] : [255, 255, 246, 255], (y * 400 + x) * 4);
+    }
+    const alpha = plainBackgroundCutout({ width: 400, height: 300, data: pixels })!;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'whole-photo'], ['crop', 'whole-photo']]);
+  });
+  // REVIEW 2 (agy-neon): 100%-masked dark gold cuff on a gently vignetted white studio backdrop (248..255) with app cutout.
+  it('keeps the white background white for a gold cuff on a mildly vignetted white sweep', async () => {
+    const pixels = new Uint8Array(400 * 300 * 4);
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
+      const dx = (x - 200) / 200, dy = (y - 150) / 150;
+      const bg = Math.round(255 - 7 * Math.min(1, (dx * dx + dy * dy) / 1.5));
+      const d = Math.hypot(x - 200, y - 150);
+      const cuff = d >= 60 && d <= 74 && !(x > 200 && Math.abs(y - 150) < 28);
+      pixels.set(cuff ? [180, 140, 50, 255] : [bg, bg, bg, 255], (y * 400 + x) * 4);
+    }
+    const alpha = plainBackgroundCutout({ width: 400, height: 300, data: pixels })!;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'region'], ['crop', 'whole-photo']]);
+  });
+  // REVIEW 2 (agy-neon): 100%-masked dark desk lamp on pure 255 white with a smooth soft shadow inside its C-shape.
+  it('keeps the white background white for a dark desk lamp over a soft shadow', async () => {
+    const pixels = new Uint8Array(400 * 300 * 4);
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
+      const base = x >= 115 && x < 245 && y >= 220 && y < 236;
+      const post = x >= 120 && x < 134 && y >= 80 && y < 220;
+      const arm = x >= 120 && x < 255 && y >= 78 && y < 92;
+      const shade = x >= 230 && x < 275 && y >= 92 && y < 120;
+      if (base || post || arm || shade) pixels.set([35, 35, 40, 255], (y * 400 + x) * 4);
+      else {
+        const sh = Math.round(255 - 16 * Math.exp(-(((x - 195) / 85) ** 2 + ((y - 165) / 60) ** 2)));
+        pixels.set([sh, sh, sh, 255], (y * 400 + x) * 4);
+      }
+    }
+    subjectCutout.compute.mockResolvedValue(null as never);
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'region'], ['crop', 'whole-photo']]);
+  });
+  // REVIEW 2 (agy-neon): 100%-masked solid box with a smooth Gaussian cast shadow (sigma=4, 16px penumbra, grain=1) to the frame edge.
+  it('keeps the white background white for a solid product casting a smooth Gaussian shadow to the frame edge', async () => {
+    const erf = (z: number) => {
+      const s = Math.sign(z), a = Math.abs(z), t = 1 / (1 + 0.3275911 * a);
+      const p = (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
+      return s * (1 - p * Math.exp(-a * a));
+    };
+    const pixels = new Uint8Array(400 * 300 * 4);
+    let seed = 1;
+    for (let y = 0, i = 0; y < 300; y++) for (let x = 0; x < 400; x++, i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const n = Math.round(((seed / 0xffffffff) * 2 - 1) * 1);
+      const sx = 0.5 * (1 + erf((x - 190) / (4 * Math.SQRT2)));
+      const sy = 0.5 * (erf((y - 185) / (4 * Math.SQRT2)) - erf((y - 220) / (4 * Math.SQRT2)));
+      const [r, g, b] = x >= 120 && x < 200 && y >= 70 && y < 220 ? [40, 70, 120] : [255 - 11 * sx * sy, 255 - 11 * sx * sy, 255 - 11 * sx * sy];
+      pixels.set([Math.max(0, Math.min(255, Math.round(r + n))), Math.max(0, Math.min(255, Math.round(g + n))), Math.max(0, Math.min(255, Math.round(b + n))), 255], i);
+    }
+    const alpha = plainBackgroundCutout({ width: 400, height: 300, data: pixels })!;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'region'], ['crop', 'whole-photo']]);
+  });
+  // REVIEW 2 (agy-neon): 100%-masked solid bottle with a smooth interior elliptical softbox shadow (sigma=2.5, grain=2).
+  it('keeps the white background white for a solid bottle over a smooth softbox floor shadow', async () => {
+    const erf = (z: number) => {
+      const s = Math.sign(z), a = Math.abs(z), t = 1 / (1 + 0.3275911 * a);
+      const p = (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
+      return s * (1 - p * Math.exp(-a * a));
+    };
+    const pixels = new Uint8Array(400 * 300 * 4);
+    let seed = 1;
+    for (let y = 0, i = 0; y < 300; y++) for (let x = 0; x < 400; x++, i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const n = Math.round(((seed / 0xffffffff) * 2 - 1) * 2);
+      const pxOutside = (Math.hypot((x - 235) / 100, (y - 210) / 24) - 0.75) * 24;
+      const v = 255 - 9 * 0.5 * (1 - erf(pxOutside / (2.5 * Math.SQRT2)));
+      const [r, g, b] = x >= 165 && x < 235 && y >= 55 && y < 210 ? [35, 65, 115] : [v, v, v];
+      pixels.set([Math.max(0, Math.min(255, Math.round(r + n))), Math.max(0, Math.min(255, Math.round(g + n))), Math.max(0, Math.min(255, Math.round(b + n))), 255], i);
+    }
+    const alpha = plainBackgroundCutout({ width: 400, height: 300, data: pixels })!;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'region'], ['crop', 'whole-photo']]);
+  });
+  it('crops, and changes no white, when "darken it and crop to square" finds no product on the white', async () => {
+    // One white face within the background's own tone all over: nothing for the look to hold.
+    const pixels = new Uint8Array(400 * 300 * 4).fill(255);
+    for (let y = 60; y < 240; y++) for (let x = 110; x < 290; x++) pixels.set([250, 250, 250, 255], (y * 400 + x) * 4);
+    subjectCutout.compute.mockResolvedValue(null as never);
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    expect(ask.view().refusal).toBeNull();
+    expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toEqual(['crop']);
+    expect(ask.view().reply).toMatchObject({ skipped: ['darken it'] });
+    const kept = await keepsInOneStep(ask, [300, 300]);
+    expect(kept.layers.filter(layer => layer.effects.length > 0)).toEqual([]);
   });
 
   // Said in one message, a crop and a look keep the order asked, so Ask draws no crop frame: the draft itself is the

@@ -1,6 +1,7 @@
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { chooseWholePhotoIfAsked, withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHoldTestHelper';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
@@ -109,7 +110,7 @@ describe('worker service /v1/image-edit NDJSON partial streaming', () => {
     await service.listen();
 
     const client = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${token}`);
-    const controller = createGeneralImageTaskController(client, { capture: vi.fn(), publish: vi.fn() });
+    const controller = withSimulatedWholePhotoHoldYes(createGeneralImageTaskController(client, { capture: vi.fn(), publish: vi.fn() }));
     const input = {
       goal: PARTIAL_STREAM_GOAL, assets: [source, mask], areaOrigin: 'person' as const,
       binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: null,
@@ -179,7 +180,7 @@ describe('worker service /v1/image-edit NDJSON partial streaming', () => {
       goal: PARTIAL_STREAM_GOAL, assets: [source, mask], areaOrigin: 'person',
       binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: null,
       sharePreviews: false, maxImageCostMicros: PARTIAL_STREAM_CAP, maxModelCostMicros: 5_000_000,
-    });
+    }).then(() => chooseWholePhotoIfAsked(controller));
     try {
       await vi.waitFor(() => expect(fixture.requested, controller.getSnapshot().summary).toBe(true));
       fixture.partial(0);

@@ -11,7 +11,8 @@ import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/a
 import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/host/askProjectContext';
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
 import { analyseLightBackground, lightBackgroundSubjectMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
-import { excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundProductMaskV1, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
+import { excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundMaskHoldsProductV1, lightBackgroundProductMaskV1, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
+import { withoutUnheldLook } from './creativePartnerUnheldLook';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
@@ -1748,30 +1749,29 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const reference = analyseLightBackground(sample.sample);
             if (reference) {
               const pixels = sample.source.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(sample.source.document), 1500);
-              // A look asked alone keeps the flood's own mask, plus any faces it missed that are certain. Said with a crop or
-              // turn, the look keeps to the product only where the mask holds it whole, and otherwise lies on the whole
-              // photo, as before. A brief that keeps the backdrop white keeps the flood by tone.
+              // A look keeps the flood's own mask, plus any faces it missed that are certain. Said with a crop or turn, it
+              // does so only when the mask holds the product whole and leaves little of it out: otherwise a seam could show
+              // inside the product, so the look lies on the whole photo. A brief that keeps the backdrop white keeps the
+              // flood by tone.
               const decided = briefWhite ? null : lightBackgroundProductMaskV1(pixels, reference, peekCutout());
-              const working = !decided ? lightBackgroundSubjectMask(pixels, reference, peekCutout())
-                : framing && !decided.whole ? null : decided.mask;
-              const alpha8 = working ? expandLightBackgroundMask(working, request.attempt.source.width, request.attempt.source.height, sample.source.document.selection) : null;
-              if (working && alpha8 && alpha8.some(value => value > 0) && alpha8.some(value => value === 0)) {
+              const working = decided?.mask ?? lightBackgroundSubjectMask(pixels, reference, peekCutout());
+              const seam = framing && decided !== null && !lightBackgroundMaskHoldsProductV1(decided);
+              const alpha8 = expandLightBackgroundMask(working, request.attempt.source.width, request.attempt.source.height, sample.source.document.selection);
+              if (!seam && alpha8.some(value => value > 0) && alpha8.some(value => value === 0)) {
                 const adopted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'subject', alpha8 }, signal);
                 if (adopted.code !== 'accepted') return adopted;
                 if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
                 lightBackgroundRegion = adopted.region;
                 lightBackgroundMask = { working, selection: sample.source.document.selection };
-              } else if (alpha8 && !alpha8.some(value => value > 0)) {
-                const submitted = new Set(interpreted.submittedClauseIds);
-                interpreted = { ...interpreted, graph: request.graph, brief: { ...interpreted.brief,
-                  clauses: interpreted.brief.clauses.map(clause => submitted.has(clause.clauseId) && clause.support === 'executable' ? { ...clause, support: 'already-satisfied', assessment: 'unattempted' } : clause) } };
+              } else if (!alpha8.some(value => value > 0)) {
+                interpreted = withoutUnheldLook(interpreted, request.graph, framing);
               }
             }
           }
           if (wholeFrame.includingBackground && !briefWhite) automaticProtectionOff = true;
           if ((!framedCompound || briefWhite) && lightBackgroundRegion && !automaticProtectionOff) interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true, briefWhite, wholePhotoKeptLooks());
           // A look left on the whole photo beside one on the product cannot go through the frame change together.
-          if (framing && !framedCompound && !briefWhite && interpreted !== unscoped && interpreted.code === 'interpreted'
+          if (framing && !framedCompound && !briefWhite && lightBackgroundRegion && interpreted !== unscoped && interpreted.code === 'interpreted'
             && !adapter?.frameCarriesProductLook?.(interpreted.graph)) interpreted = unscoped;
           // Sorted by kind, the looks lie on the old frame. Where the frame change cannot carry a vignette, grain or pattern
           // there, the draft keeps the order asked instead, which lays them on the new frame, as one message does.

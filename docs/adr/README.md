@@ -387,3 +387,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2062 | [Draft ADR — mb-er-ask-picture: an added image stays with its request, and words that mean one are not sent without it](2062-draft-adr-mb-er-ask-picture-an-added-image-stays-with-its.md) |
 | 2063 | [Draft ADR mb-er-looks-keepdraft: a held photo keeps the picture that was made](2063-draft-adr-mb-er-looks-keepdraft-a-held-photo-keeps-the.md) |
 | 2064 | [Draft ADR — A batch run says whether it lives, and one Ctrl+C stops it cleanly](2064-draft-adr-a-batch-run-says-whether-it-lives-and-one-ctrl-c.md) |
+| 2065 | [ADR — Draft — A look said with a crop or turn keeps a white background unless that would leave a seam in the product](2065-adr-draft-a-look-said-with-a-crop-or-turn-keeps-a-white.md) |
+| 2066 | [Draft ADR ask-wholestop: a marked-area request asks before the whole photo leaves, whatever it costs](2066-draft-adr-ask-wholestop-a-marked-area-request-asks-before.md) |
