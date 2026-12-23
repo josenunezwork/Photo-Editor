@@ -5,8 +5,11 @@ import App from './App';
 import { applyAppearance, loadAppearance, watchSystemAppearance } from './lib/platform/appearance';
 import { installGlobalErrorHandlers } from './lib/platform/errorLog';
 import { startProjectTabPresence } from './lib/library/libraryNotifications';
-import { consumeEngineOfferFromLocation } from './lib/shell/engineOffer';
+import { consumeEngineOfferFromLocation, watchEngineLinks } from './lib/shell/engineOffer';
 import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceMode';
+import { useAgentWorkspaceStore } from './lib/shell/agentWorkspaceLayout';
+import { openAskEntry } from './lib/shell/askEntryRouting';
+import { useEditorStore } from './state/editorStore';
 import { hostedAccessConfig } from './lib/hosted/config';
 import { isRetiredOfflineCacheName } from './lib/hosted/retiredOfflineCaches';
 import { bootPlatformHost } from './lib/platform/host/platformHost';
@@ -24,6 +27,11 @@ import './index.css';
 
 // ADR 0097: an image-worker link's one-run token leaves the address bar before anything else reads the location.
 consumeEngineOfferFromLocation();
+// Opened in this running tab, the same link changes only the fragment. It lands in Ask as at boot, unless the person
+// is on the Home screen or a project page: those they leave by their own press.
+watchEngineLinks(() => {
+  if (!useEditorStore.getState().hubOpen && !useAgentWorkspaceStore.getState().open) openAskEntry(__AGENT_RUNS__);
+});
 
 // Capture otherwise-invisible failures (uncaught errors, unhandled promise
 // rejections) into a local, exportable diagnostic log before anything mounts,

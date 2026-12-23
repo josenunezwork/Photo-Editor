@@ -1,20 +1,13 @@
-import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { goesOut, type PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
 import type { ProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
-/**
- * The photos the next export would deliver. A photo whose look is held (a result not yet kept) or still needs a
- * check is left out of a kept-look export, so the delivery bar never counts it as changed.
- */
+/** The photos on this device the next export would deliver, by the one rule for what goes out (`photoStanding`). */
 export function projectDeliverableDocuments(
   documents: readonly LibraryDocumentRef[],
-  lookStates: ReadonlyMap<string, ProjectPhotoLookState> | undefined,
+  decisions: PhotoDecisions,
 ): readonly LibraryDocumentRef[] {
-  return documents.filter(ref => {
-    if (ref.source.kind === 'placeholder') return false;
-    const state = lookStates?.get(ref.id);
-    return state !== 'ready' && state !== 'needs-check';
-  });
+  return documents.filter(ref => ref.source.kind !== 'placeholder' && goesOut(ref.id, decisions));
 }
 
 const isRejected = (ref: LibraryDocumentRef) => ref.flag === 'reject';
@@ -39,10 +32,10 @@ export function withoutCulledRejects(documents: readonly LibraryDocumentRef[]): 
  */
 export function projectDeliveryDiffDocuments(
   documents: readonly LibraryDocumentRef[],
-  lookStates: ReadonlyMap<string, ProjectPhotoLookState> | undefined,
+  decisions: PhotoDecisions,
   heads: Pick<ProjectDeliveryHeads, 'heads'>,
 ): readonly LibraryDocumentRef[] {
-  const deliverable = projectDeliverableDocuments(documents, lookStates);
+  const deliverable = projectDeliverableDocuments(documents, decisions);
   const delivered = new Set(withoutCulledRejects(deliverable).documents);
   return deliverable.filter(ref => delivered.has(ref) || heads.heads[ref.id] !== undefined);
 }

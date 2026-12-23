@@ -113,7 +113,7 @@ export function startProjectRecordSession(getProject: () => LibraryProject, jobI
         return p.plan.projectMethodHeadCurrent(getProject(), scope.projectCreatedAt, item.documentRefId, head);
       },
     };
-    return { db, key, source, live: isLive(job.status) };
+    return { db, key, source, steps: facts.steps ?? [], live: isLive(job.status) };
   }
 
   async function step(p: Pieces): Promise<boolean> {
@@ -145,13 +145,11 @@ export function startProjectRecordSession(getProject: () => LibraryProject, jobI
     readWanted = false;
     if (catchUp) await p.record.catchUpLookRun(ctx.db, ctx.source, ctx.key, jobId);
     const read = await ctx.db.readResultEvidenceOfJob(jobId);
+    const rows = read.rows.filter(row => row.projectId === ctx.key.projectId && row.projectCreatedAt === ctx.key.projectCreatedAt);
+    // A run from before step digests were recorded: the page plans its spot checks from the rows as they would be now.
+    const evidence = p.record.lackStepDigests(rows) ? p.record.withStepDigests(rows, ctx.steps, await ctx.source.listItems(jobId)) : rows;
     lastWork = now();
-    if (!stopped) {
-      onView({
-        evidence: read.rows.filter(row => row.projectId === ctx.key.projectId && row.projectCreatedAt === ctx.key.projectCreatedAt),
-        unreadable: read.unreadable,
-      });
-    }
+    if (!stopped) onView({ evidence, unreadable: read.unreadable });
     return true;
   }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { methodMeasurementView } from './methodSampleProof';
@@ -11,8 +11,9 @@ describe('local method sample proof', () => {
   });
 });
 
-import { acceptMethodSampleTrial, createMethodSampleProof, isIssuedMethodSampleProof, nameMethodSampleProof, parseStoredMethodSampleProof, runMethodSampleTrial, verifyMethodSampleProof } from './methodSampleProof';
+import { acceptMethodSampleTrial, createMethodSampleProof, isIssuedMethodSampleProof, methodSampleWitness, nameMethodSampleProof, parseStoredMethodSampleProof, runMethodSampleTrial, verifyMethodSampleProof } from './methodSampleProof';
 import { sampleTestProof, sampleTestSources, sampleTestVersion } from './methodSampleTestFixtures';
+import * as renderer from './methodLocalPixels';
 import { digestGeneralImageMethodDefinition } from './methodProtocol';
 
 it.each([3, 4, 5])('qualifies exactly %i source-bound accepted runner results', async count => {
@@ -60,6 +61,24 @@ it('requires every chosen sample to be accepted by the person and refuses copied
   expect(await acceptMethodSampleTrial({ ...trials[0]! })).toBe(false);
   expect(await createMethodSampleProof(context, trials.slice(0, 2))).toBeNull();
   expect(await createMethodSampleProof({ ...context, samples: [...context.samples, ...context.samples] }, [...trials, ...trials])).toBeNull();
+});
+
+it('gives a held sample its picture only when its checks were measured', async () => {
+  const version = await sampleTestVersion();
+  const [source] = await sampleTestSources(1);
+  const witness = (await methodSampleWitness('sample-0', source!))!;
+  const draw = renderer.renderLocalBackground;
+  type Rendered = Awaited<ReturnType<typeof draw>>;
+  const held = async (plant: (output: Rendered) => Rendered) => {
+    const spy = vi.spyOn(renderer, 'renderLocalBackground').mockImplementationOnce(async options => plant(await draw(options)));
+    const result = (await runMethodSampleTrial(version, witness, source!))!.result;
+    spy.mockRestore();
+    return { failures: result.receipt.failures, picture: result.status === 'needs-check' && !!result.draft };
+  };
+  expect(await held(output => ({ ...output, bodyAltered: true }))).toEqual({ failures: ['product-body-altered'], picture: false });
+  // One row short: the size check is measured, and fails.
+  expect(await held(output => ({ ...output, height: output.height - 1, rgba: output.rgba.slice(0, -4 * output.width), alpha: output.alpha.slice(0, -output.width) })))
+    .toEqual({ failures: ['output-size:outside-method-threshold'], picture: true });
 });
 
 it('refuses changed candidate pixels, exact source revisions and repeated source bytes', async () => {
@@ -161,7 +180,6 @@ it('binds markAction, enlargement, and marginAdjusted into planDigest on candida
 });
 
 import * as catalogModule from './methodLocalCatalog';
-import { vi } from 'vitest';
 import { methodSampleTrialView } from './methodSampleProof';
 import { METHOD_MODEL_COPY } from './methodModelCopy';
 it('separates sample acceptance from checks and marks catalog changes stale without stranding stored evidence', async () => {

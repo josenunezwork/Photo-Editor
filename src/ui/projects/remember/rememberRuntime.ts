@@ -17,7 +17,7 @@ import {
 } from '@/lib/automation/project/record/applyRememberedFixes';
 import { projectRecord } from '@/lib/automation/project/record/projectRecordHandle';
 import type { ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
-import type { RecordEventType, RecordEventV1 } from '@/lib/automation/project/record/recordEvents';
+import type { RecordEventV1 } from '@/lib/automation/project/record/recordEvents';
 import { isRecordHash, type ProjectKeyV1 } from '@/lib/automation/project/record/recordPrimitives';
 import type { RunBindingV1 } from '@/lib/automation/project/record/recordStores';
 import type {
@@ -27,6 +27,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { createProjectMethodGroupDecisions, type GroupDecisionRead } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { loadFixes, type LoadedFixes } from '@/ui/projects/projectMethodFixes';
 import { addHoldKeepingOthers } from '@/ui/projects/projectMethodReviewHolds';
+import { eventsOf } from './recordChoice';
 
 export type { AskAgainV1, LedgerInput, RememberedOverride, RememberedTouchV1, RememberOfferV1 };
 
@@ -216,17 +217,6 @@ function lookOfRun(job: AutomationJobRecord): { readonly methodId: string; reado
     if (!version || version.methodId !== job.plan.recipeId || typeof version.methodId !== 'string' || !isRecordHash(version.contentDigest)) return null;
     return { methodId: version.methodId, contentDigest: version.contentDigest };
   } catch { return null; }
-}
-
-async function eventsOf(db: RememberDeps['db'], project: ProjectKeyV1, type: RecordEventType): Promise<RecordEventV1[]> {
-  const out: RecordEventV1[] = [];
-  for (let afterSeq = 0; ;) {
-    const read = await db.readEventsOfType(project, type, { afterSeq });
-    out.push(...read.rows);
-    const last = read.rows[read.rows.length - 1];
-    if (!read.truncated || !last || last.seq <= afterSeq) return out;
-    afterSeq = last.seq;
-  }
 }
 
 const rememberedMarks = (events: readonly RecordEventV1[]) => events.flatMap(event =>

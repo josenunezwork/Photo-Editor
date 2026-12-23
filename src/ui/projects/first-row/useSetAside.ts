@@ -4,10 +4,9 @@
  * code with `import()` only when a press writes a row.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { NewRecordEvent } from '@/lib/automation/project/record/recordEvents';
 import type { ResultEvidenceV1 } from '@/lib/automation/project/record/resultEvidence';
 import { loadHoldsWithAsides, setAsideHold, subscribeHolds } from '@/ui/projects/projectMethodReviewHolds';
-import { putResultBack, setAsideIds, setResultAside, type ProjectRecordHolder, type SetAsidePorts } from './setAside';
+import { appendToRecord, putResultBack, setAsideIds, setResultAside, type ProjectRecordHolder, type SetAsidePorts } from './setAside';
 
 export interface SetAsideView<T> {
   /** Set-aside photos, in run order. */
@@ -19,16 +18,6 @@ export interface SetAsideView<T> {
   readonly putBack: (photos: readonly T[]) => void;
   /** Whether "Not This One" is offered on this photo: its state is 'ready' and the run is the one on the grid. */
   readonly offered: (photoId: string) => boolean;
-}
-
-/** Appends through the page's one record handle; any failure, including a failed `import()`, resolves false. */
-async function appendToRecord(event: NewRecordEvent): Promise<boolean> {
-  try {
-    const record = await import('@/lib/automation/project/record/index');
-    return (await record.projectRecord().appendEvent(event)).ok;
-  } catch {
-    return false;
-  }
 }
 
 /** The page's ports: a set-aside never pushes another run's Holds out, and the Holds list's upkeep never drops it. */
