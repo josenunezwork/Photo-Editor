@@ -16,7 +16,7 @@ import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
-import { bandExport, exportSplit, finishedPhotos, withoutLeftOut } from './projectExportPlan';
+import { bandExport, exportSplit, finishedPhotos, ownFixPhotoIds, withoutLeftOut } from './projectExportPlan';
 import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, catalogueStatusCounts, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
@@ -34,7 +34,7 @@ import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/u
 import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
-import { PROJECT_METHOD_EXPORTED_FIX_KINDS, reviewedExportKeepsRequest } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { reviewedExportKeepsRequest } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
@@ -191,7 +191,7 @@ import { useLookScope } from './catalogue-flow/useLookScope';
 import { projectMethodReviewIsLive } from './projectMethodReviewModel';
 import type { RunDetailsInput } from './catalogue-flow/RunDetails';
 import { loadFixes } from './projectMethodFixes';
-import { useProjectFixKinds, useProjectFixedPhotoIds, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
+import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectPhotoFilterEmpty } from './ProjectPhotoFilterEmpty';
 import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls';
@@ -912,14 +912,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const photoLookStates = photoLookSnapshot.states;
   // The grid, its filters and the search-hit check show a fix as `fixed`; exports keep the recorded states.
   const photoResolvedStates = photoLookSnapshot.resolvedStates;
-  const photoFixKinds = useProjectFixKinds(project);
+  const photoFixKinds = photoLookSnapshot.fixKinds;
   const photoDecisions = useMemo(() => ({ lookStates: photoLookStates, fixKinds: photoFixKinds }), [photoFixKinds, photoLookStates]);
   /** The photo's look state in the grid's own word, or null when it has none. */
   const photoStatusWord = (id: string): string | null => {
     const state = photoResolvedStates.get(id) ?? 'none';
     return state === 'none' ? null : projectLookStateWord(state, photoFixKinds.get(id));
   };
-  const exportFixedPhotoIds = useProjectFixedPhotoIds(project, PROJECT_METHOD_EXPORTED_FIX_KINDS);
+  const exportFixedPhotoIds = useMemo(() => ownFixPhotoIds(photoFixKinds), [photoFixKinds]);
   // The newest look run on this project: its record, its full-size pass and the photos left out of its look.
   const resultRunJob = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id));
   // Remember this: offers, asked-again lines, active choices and the results they made (all from the record).
@@ -1001,7 +1001,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const changedPhotoIds = useMemo(() => new Set((delivery?.changed ?? []).map(ref => ref.id)), [delivery?.changed]);
   const [destinationsOpen, setDestinationsOpen] = useState(false);
   const [destinationShownIds, setDestinationShownIds] = useState<ReadonlySet<string> | null>(null);
-  const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, photoFixKinds, delivery?.sameContent);
+  const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, delivery?.sameContent);
   const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, destinationShownIds ?? usualShownIds ?? leftAloneIds, changedPhotoIds, overview.ids);
   const showingDestination = photoQuery.query.lookState === 'destination';
   useEffect(() => {
@@ -2490,11 +2490,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           }
         },
       };
-      const label = PROJECT_METHOD_GROUP_DECISION_COPY.exportScope(lookName, captured.photos.filter(photo => 'originalDecision' in photo.disposition).length);
+      // A photo of this run left out under a newer one does not go out; `reviewExport` drops it and says so when none is left.
+      const going = captured.photos.filter(photo => photoFixKinds.get(photo.ref.id) !== 'left-out');
+      const label = PROJECT_METHOD_GROUP_DECISION_COPY.exportScope(lookName, going.filter(photo => 'originalDecision' in photo.disposition).length);
       exportReturnRef.current = returnToReview;
       if (!reviewSelectedExport(captured.photos.map(photo => photo.ref), lookBatchExportSettings(hasTransparency), lookName, label, guard)) {
         exportReturnRef.current = null;
-        refuse();
+        if (going.length > 0) refuse();
         return;
       }
       setReviewReturn(returnToReview);

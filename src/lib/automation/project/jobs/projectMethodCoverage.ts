@@ -283,7 +283,7 @@ function itemLookStateRank(
 }
 
 /**
- * Visits every saved item of `project`'s method runs with the look-state rank `readProjectPhotoLookStates` gives it.
+ * Visits every saved item of `project`'s method runs with the look-state rank `readProjectPhotoLooks` gives it.
  * One walk for both readers below, so "held" means the same photo in the grid and in a fix recorded from Ask.
  */
 export async function visitProjectItemRanks(
@@ -325,20 +325,33 @@ export async function visitProjectItemRanks(
   }
 }
 
-/**
- * Summarizes each project photo's highest-settled look state across saved job ledgers.
- * Photos with no matching job record are absent from the returned map and read as `'none'`.
- */
-export async function readProjectPhotoLookStates(
+/** Each photo's look state, and which run's unkept result it still waits on. */
+export interface ProjectPhotoLooks {
+  /** Photos with no matching job record are absent and read as `'none'`. */
+  readonly states: ReadonlyMap<string, ProjectPhotoLookState>;
+  /** The newest run with an unkept result for the photo as it is now, by photo id. */
+  readonly readyRuns: ReadonlyMap<string, { readonly jobId: string; readonly createdAt: number }>;
+  /** When each run that was read was created, by job id. */
+  readonly runCreatedAt: ReadonlyMap<string, number>;
+}
+
+/** Summarizes each project photo's highest-settled look state across saved job ledgers. */
+export async function readProjectPhotoLooks(
   project: LibraryProject,
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
   signal?: AbortSignal,
-): Promise<ReadonlyMap<string, ProjectPhotoLookState>> {
+): Promise<ProjectPhotoLooks> {
   const ranks = new Map<string, number>();
-  await visitProjectItemRanks(project, database, signal, (_job, item, _target, rank) => {
-    if (rank > (ranks.get(item.documentRefId) ?? 0)) ranks.set(item.documentRefId, rank);
+  const readyRuns = new Map<string, { readonly jobId: string; readonly createdAt: number }>();
+  const runCreatedAt = new Map<string, number>();
+  await visitProjectItemRanks(project, database, signal, ({ id: jobId, createdAt }, { documentRefId }, _target, rank) => {
+    runCreatedAt.set(jobId, createdAt);
+    if (rank > (ranks.get(documentRefId) ?? 0)) ranks.set(documentRefId, rank);
+    if (rank === LOOK_STATE_RANK.ready && createdAt > (readyRuns.get(documentRefId)?.createdAt ?? -Infinity)) {
+      readyRuns.set(documentRefId, { jobId, createdAt });
+    }
   });
-  return new Map([...ranks].map(([id, rank]) => [id, RANK_TO_LOOK_STATE[rank]!]));
+  return { states: new Map([...ranks].map(([id, rank]) => [id, RANK_TO_LOOK_STATE[rank]!])), readyRuns, runCreatedAt };
 }
 
 /** The run result that holds a photo for the person: the newest run's needs-check item, with the head it recorded. */

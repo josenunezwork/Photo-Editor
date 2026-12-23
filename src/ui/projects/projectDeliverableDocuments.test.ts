@@ -69,4 +69,9 @@ describe('a settled project goes out whole: 30 kept, 6 originals, 4 left out', (
     });
     expect([exported(docs.slice(0, 30)), exported(docs.slice(0, 36))]).toEqual([false, true]);
   });
+
+  it('holds back a kept photo the person left out after keeping it', () => {
+    const after = { ...decisions, fixKinds: new Map([...decisions.fixKinds, ['p0', 'left-out'] as const]) };
+    expect(projectDeliverableDocuments(docs, after).map(ref => ref.id)).toEqual(going.slice(1));
+  });
 });

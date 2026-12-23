@@ -9,7 +9,7 @@ import type {
   ConfirmedBatchExportReview,
 } from '@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog';
 import { finishedPhotos, withoutLeftOut } from './projectExportPlan';
-import { useProjectFixKinds, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
+import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 
 // Export Selected's settings review loads when an export is requested, not with Projects (ADR 0148).
 const ProjectBatchExportReviewDialog = retryableSurface(async () => {
@@ -54,9 +54,8 @@ function Review({ request, projectId, projectName, onSettle }: ReviewProps) {
 }
 
 function LiveProjectReview({ project, request, ...props }: ReviewProps & { project: LibraryProject }) {
-  const { states, status } = useProjectPhotoLookSnapshot(project);
+  const { states, fixKinds, status } = useProjectPhotoLookSnapshot(project);
   const lookStates = status === 'loading' && states.size === 0 ? request.lookStates : states;
-  const fixKinds = useProjectFixKinds(project);
   const current = useMemo(() => {
     const live = withoutLeftOut({ ...request, lookStates, fixKinds });
     return { ...live, scopeOptions: refreshedScopeOptions(live.scopeOptions, { lookStates, fixKinds }) };

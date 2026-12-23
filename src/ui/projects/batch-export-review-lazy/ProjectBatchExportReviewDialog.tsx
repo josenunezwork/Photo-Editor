@@ -1173,7 +1173,7 @@ export function ProjectBatchExportReviewDialog({
   if (scopeOptions?.length && scopeOptions.every(option => option.documents.length === 0)) {
     return (
       <Dialog
-        description={COPY.nothingToExport}
+        description={COPY.nothingToExport(fixKinds ? leftOutPhotoIds(fixKinds).size : 0, elsewhere?.length ?? 0)}
         footer={<button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onCancel} type="button">{COPY.close}</button>}
         icon={Download}
         onOpenChange={(shown) => { if (!shown) onCancel(); }}

@@ -1,3 +1,4 @@
+import { PROJECT_METHOD_EXPORTED_FIX_KINDS } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { goesOut, photoStanding, type PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { BatchExportReviewRequest } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
@@ -42,6 +43,10 @@ export function finishedPhotos(documents: readonly LibraryDocumentRef[], decisio
   return documents.filter(ref => goesOut(ref.id, decisions)
     && (photoStanding(ref.id, decisions) !== 'plain' || earlierVersionCount(ref) > 0));
 }
+
+/** The photos the person finished themselves, by hand or with Ask. */
+export const ownFixPhotoIds = (fixKinds: PhotoDecisions['fixKinds']): ReadonlySet<string> =>
+  new Set([...fixKinds].flatMap(([id, kind]) => PROJECT_METHOD_EXPORTED_FIX_KINDS.includes(kind) ? [id] : []));
 
 /** The photos the person chose to leave out of every export (Leave Out). */
 export const leftOutPhotoIds = (fixKinds: PhotoDecisions['fixKinds']): ReadonlySet<string> =>

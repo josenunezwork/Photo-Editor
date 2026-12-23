@@ -686,6 +686,109 @@ describe('Project Detail reviewed selection export', () => {
     expect(run.mock.calls[0]![0].refs.map(ref => ref.id)).toEqual(['kept', 'original']);
   });
 
+  /** One of the band's export buttons, once the look records have been read. */
+  const bandButton = (hook: string) => waitFor(() => {
+    const button = document.querySelector<HTMLButtonElement>(`[data-catalogue-band-${hook}]`);
+    expect(button).toBeTruthy();
+    return button!;
+  });
+
+  /** Full Review on a run with a kept photo and two held ones, and the real buttons that answer for a held photo there. */
+  async function openReview() {
+    const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
+    const { shown, job } = await catalogueFixture(['kept', 'original', 'omit']);
+    const user = userEvent.setup();
+    renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+    act(() => requestProjectMethodReview(shown.id, job.id));
+    const heading = () => screen.findByRole('heading', { name: 'original.png' });
+    return {
+      user,
+      sent: async () => {
+        await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+        return run.mock.calls[0]![0].refs.map(ref => ref.id);
+      },
+      fromMenu: async (choice: 'original' | 'left-out') => {
+        const card = (await heading()).closest<HTMLElement>('[data-project-method-result]')!;
+        await user.click(card.querySelector<HTMLButtonElement>('[data-project-method-fix-menu]')!);
+        await user.click(await waitFor(() => {
+          const item = document.querySelector<HTMLElement>(`[data-project-method-fix-choice="${choice}"]`);
+          expect(item).toBeTruthy();
+          return item!;
+        }));
+      },
+      undo: async () => {
+        const resolved = await waitFor(() => {
+          const section = document.querySelector<HTMLElement>('[data-project-method-resolved]');
+          expect(section).toBeTruthy();
+          return section!;
+        });
+        fireEvent.click(within(resolved).getByRole('button', { name: GROUP_COPY.undo, hidden: true }));
+        await waitFor(() => expect(document.querySelector('[data-project-method-resolved]')).toBeNull());
+      },
+      forGroup: async (kind: 'original' | 'omit') => {
+        const group = within((await heading()).closest('details')!);
+        await user.click(group.getByRole('button', { name: GROUP_COPY[kind](1) }));
+        await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: GROUP_COPY[kind](1) }));
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      },
+      pressExport: async () => {
+        await user.keyboard('{Escape}');
+        await user.click(await bandButton('quick-export'));
+      },
+    };
+  }
+
+  it.each(['undone', 'left out after that'] as const)('holds back a Use the Original that Full Review has %s', async change => {
+    const review = await openReview();
+    await review.fromMenu('original');
+    await review.undo();
+    if (change !== 'undone') await review.forGroup('omit');
+    await review.pressExport();
+    expect(await review.sent()).toEqual(['kept']);
+  });
+
+  it('sends an original chosen in Full Review over an earlier Leave It Out', async () => {
+    const review = await openReview();
+    await review.fromMenu('left-out');
+    await review.undo();
+    await review.forGroup('original');
+    await openExportReviewed();
+    const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
+    await review.user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
+    expect(await review.sent()).toEqual(['kept', 'original']);
+  });
+
+  it('never sends a photo left out with Full Review’s own button, also as All photos', async () => {
+    const review = await openReview();
+    await review.forGroup('omit');
+    await review.user.keyboard('{Escape}');
+    await review.user.click(await bandButton('export-change'));
+    const dialog = within(await screen.findByRole('dialog', { name: copy.projectTitle }));
+    await review.user.click(dialog.getByRole('combobox', { name: copy.scopeLabel }));
+    await review.user.click(await screen.findByRole('option', { name: copy.scopeOption(PROJECT_BATCH_EXPORT_COPY.photoScopes.all, 2) }));
+    await review.user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
+    expect(await review.sent()).toEqual(['kept', 'omit']);
+  });
+
+  it('holds back an original while a newer run’s result for it waits', async () => {
+    const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
+    const { shown, job, items } = await catalogueFixture(['kept', 'original', 'omit']);
+    const recordedHead = { tileDocumentId: 'input-original', revisionAtAdd: 1, versionCount: 0 };
+    expect(recordFix(shown, { jobId: job.id, ordinal: 1, kind: 'original', recordedHead }, shown.documents[1]!)).toBe(true);
+    const scope = job.plan.projectMethod!;
+    const newer = { ...job, id: 'newer-job', createdAt: 500, updatedAt: 600,
+      plan: { ...job.plan, projectMethod: { ...scope, targets: [scope.targets[1]!] } } } as AutomationJobRecord;
+    vi.spyOn(automationJobsDatabase, 'listItems').mockImplementation(async id => ({ corruptCount: 0, items: id === newer.id
+      ? [{ jobId: newer.id, ordinal: 0, documentRefId: 'original', status: 'succeeded', methodResult: { candidateId: 'newer' } } as unknown as AutomationJobItem]
+      : items }));
+    useAutomationJobsStore.setState({ jobs: [newer, job], hydrationState: 'ready' });
+    const user = userEvent.setup();
+    renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+    await user.click(await bandButton('quick-export'));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run.mock.calls[0]![0].refs.map(ref => ref.id)).toEqual(['kept']);
+  });
+
   it.each(['omit', 'unresolved'])('refuses an injected %s export claim', async id => {
     reviewedExportClaim = { kept: ['kept'], originals: [id] };
     const delivery = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);

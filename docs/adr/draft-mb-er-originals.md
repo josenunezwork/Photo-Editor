@@ -24,6 +24,14 @@ four numbers for one project.
 
 - The band and its one-click Export, the export sheet, Destinations and their checks, the project's strip and the hub's
   cards all read it. An answer counts only while the photo is still the one the person answered about (ADR 0204).
+- **The newest answer wins, wherever it was given.** The page's buttons and Review's one-photo menu save an answer in the
+  Fix ledger; Review's group buttons save only its delivery decisions. `src/ui/projects/photoAnswers.ts` reads both.
+  Review's Undo takes the answer out of both, so the photo waits for the person again and does not go out. While
+  Review's decisions cannot be read, no original goes out on the ledger's word alone.
+- **A newer result asks again.** When a later run made a result for the photo and nobody has kept it, an older Use the
+  Original, hand fix or Ask fix no longer settles the photo: it is undecided, on its tile too. A later run that held the
+  photo as well made nothing new to decide, so the answer stands. Leave Out always stands until the person answers
+  again or keeps the result.
 - **Leave Out never goes in an export of the project's photos**: not under "All photos", not in a selection, and no
   destination's Include brings it back. A selection of nothing but photos left out says so. Leave Out wins over an
   earlier Keep, because a Keep changes the photo and so ends any answer given before it.
@@ -46,6 +54,8 @@ you chose, not exported yet".
 
 ## Known gaps
 
-- Full Review's group buttons save to their own store and not to the Fix ledger. Photos settled only there still read as
-  undecided on the page. The page's own buttons and Review's one-photo menu write both.
 - An export typed into Ask picks its photos by flag or selection and does not read this rule yet.
+- **Export all photos** in the editor's Project panel sends every photo of the project and does not read it either.
+- A photo kept from one look and then left out still says "Kept" on its tile, while exports leave it out and name it.
+- A Use the Original undone in Full Review before this change left its Fix ledger record behind. The photo's tile still
+  says "Original", as it did, and the photo now goes out as one until the person answers for it again.

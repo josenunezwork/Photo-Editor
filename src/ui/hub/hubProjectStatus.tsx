@@ -21,7 +21,7 @@ import { projectNextStepWords } from '@/ui/projects/overview/projectOverviewCopy
 import { useProjectOverview } from '@/ui/projects/overview/useProjectOverview';
 import { projectDeliverableDocuments, projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
 import { projectCullWaiting, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
-import { useProjectFixKinds, useProjectPhotoLookSnapshot } from '@/ui/projects/useProjectPhotoLookStates';
+import { useProjectPhotoLookSnapshot } from '@/ui/projects/useProjectPhotoLookStates';
 import { useProjectWaiting, type ProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
 
 /**
@@ -132,14 +132,13 @@ export interface HubProjectStanding {
 
 function useProjectStanding(project: LibraryProject, waiting: ProjectWaiting | null) {
   const looks = useProjectPhotoLookSnapshot(project);
-  const fixKinds = useProjectFixKinds(project);
   const { sameContent } = useExportRecord(project, project.documents);
-  const { overview, receipts, heads } = useProjectOverview(project, looks, fixKinds, sameContent);
+  const { overview, receipts, heads } = useProjectOverview(project, looks, sameContent);
   const cull = useMemo(
     () => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length),
     [project.documents],
   );
-  const { states } = looks;
+  const { states, fixKinds } = looks;
   const exported = useMemo(
     () => projectIsExported({ project, documents: project.documents, receipts, heads, decisions: { lookStates: states, fixKinds }, sameContent }),
     [project, receipts, heads, states, fixKinds, sameContent],

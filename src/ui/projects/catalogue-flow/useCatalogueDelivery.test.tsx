@@ -82,3 +82,14 @@ it('does not count rejects the one-click export left out on purpose as changed',
   expect(changedIds(unRejected)).toEqual(['photo-1']);
 });
 
+it('counts the originals the person chose since the last export as changed, and never a photo they left out', () => {
+  const documents = refs(4);
+  deliver(documents, {}, ['photo-0']);
+  const decisions: PhotoDecisions = {
+    lookStates: new Map([['photo-0', 'kept'], ['photo-1', 'needs-check'], ['photo-2', 'needs-check'], ['photo-3', 'needs-check']]),
+    fixKinds: new Map([['photo-1', 'original'], ['photo-2', 'left-out']]),
+  };
+  const { result } = renderHook(() => useCatalogueDelivery(project, documents, decisions));
+  expect(result.current?.changed?.map(ref => ref.id)).toEqual(['photo-1']);
+  expect(result.current?.originalsToSend).toBe(1);
+});
