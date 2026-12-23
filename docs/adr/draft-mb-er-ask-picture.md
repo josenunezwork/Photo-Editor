@@ -23,7 +23,14 @@ new card from the words alone:
 - A card that held nothing but its unchanged words is left alone, so a plain request sent again still takes its usual
   route.
 - The same words sent again are the same request, as typed now; a newly added image replaces the old one. Other words
-  forget the card. A request never takes up an image added for another one.
+  forget the card.
+- **A request never takes up an image added for another one.** The image in the box goes with the words in the box, with
+  the message it was sent with, or with the request the box asked for it for. Send Again, Ask Again and the button for
+  the part Ask could not do leave it there when it is for other words; otherwise those words would later start without
+  it. With nothing written in the box no words claim the image, so there a request that cannot go without one takes it,
+  and so does a closed card whose own image was taken off. A request that only takes something from an image, asked for
+  while the image is there for other words, is not sent: the box says "This image goes with the words in the box. To use
+  it for that request, clear them first. Nothing was sent."
 - **No image, no send.** When the words mean an image that is not the open photo and there is none, nothing is handed
   over. The words stay where they are, and the box says "Add the image you mean, or say what to change. Nothing was
   sent." beside **Add Image**, until an image is added or the words change. Reference photos saved for the project count
@@ -36,7 +43,6 @@ new card from the words alone:
   marked, "like this" means the mark.
 - When the person chose a use for an added image, the words in the box then mean that image, whatever else they say. If
   the image is removed and those words are sent unchanged, Ask asks for it.
-- An image that was added goes with a longer request too, when some part of it takes something from an image.
 - **A follow-up on a kept result goes on.** Its task still has the image it began with, so "make it look more like this
   image" continues it. It is refused only when Ask knows there is none: the request left the box at once without one,
   was done on this device, or its task is gone.
@@ -54,6 +60,8 @@ Nothing changes in what leaves the device, prices, limits or consent. No stored 
   A continuation the panel itself declines (its allowance is used up) starts a new request from the words alone, as before.
 - A longer request that does mean an image which was never added still goes out without one, as before: "match the look
   of this image but keep the mug sharp". So does "add this logo", because the logo may already be in the photo.
+- An image added with nothing written in the box does not go with an earlier longer request sent again, even when that
+  one meant it, as before. It stays in the box; it can be added on the Send card, or the words sent again with it.
 - "Make it look like this photo" on its own is refused, even when the person meant the open photo. The line says what to
   do instead: say what to change.
 - Only the last closed card is kept, in memory, for its photo. After another request, or a switch to another photo, an

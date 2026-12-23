@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
-import { askWordsNeedPicture, askWordsTakePicture } from '@/ui/automation/agentRun/creative/partner/askReferenceWords';
+import { askWordsNeedPicture } from '@/ui/automation/agentRun/creative/partner/askReferenceWords';
 import { carryAskReference, handBackAskReference, hasAskReferenceFor, peekAskReference, useStagedAskReference, writtenForReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { hasProjectReferences } from '@/ui/automation/agentRun/creative/partner/askProjectReferenceMemory';
 import type { GeneralImageUnsentRequest } from '@/ui/automation/agentRun/generalImage/generalImageUnsentRequest';
@@ -83,11 +83,12 @@ const needsPicture = (words: string, from: HandOffPlace): boolean => askWordsNee
 /** Whether a hand-off whose words mean an image has one to go with it. Changes nothing. */
 const hasPicture = (handOff: EngineHandOff, from: HandOffPlace): boolean => handOff.sink === 'continue' && from.keptHasPicture
   || (handOff.restored ? handOff.restored.references.length > 0 : hasProjectReferences(from.projectId))
-  || hasAskReferenceFor(from.documentId, handOff.goal, unreadImageOf(handOff, from.card));
+  || hasAskReferenceFor(from.documentId, handOff.goal, from.boxWords, unreadImageOf(handOff, from.card));
 
 /**
- * Puts the added image with the words that leave for the engine. False when the words mean an image and there is none:
- * the hand-off must not be made then, or the engine is paid to guess what "this image" was.
+ * Puts the added image with the words that leave for the engine. False when the words mean an image and there is none
+ * for them: the hand-off must not be made then, or the engine is paid to guess what "this image" was. A card that lost
+ * the image it came with takes a new one as such words do; any other request leaves the image in the box.
  */
 export function pictureGoesWith(handOff: EngineHandOff, from: HandOffPlace): boolean {
   if (staysOnDevice(handOff)) return true;
@@ -95,7 +96,7 @@ export function pictureGoesWith(handOff: EngineHandOff, from: HandOffPlace): boo
   const needed = needsPicture(goal, from);
   if (needed && !hasPicture(handOff, from)) return false;
   if (unread !== undefined) handBackAskReference(from.documentId, unread, goal);
-  if (!restored?.references.length) carryAskReference(from.documentId, goal, needed || askWordsTakePicture(goal) || sameWords(goal, from.boxWords));
+  if (!restored?.references.length) carryAskReference(from.documentId, goal, from.boxWords, needed || restored?.askImage !== undefined);
   return true;
 }
 

@@ -2348,7 +2348,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     localFrameAttempt.current?.abort();
     // Words that mean an added image, with none to go, stay in the box.
     if ((input.type === 'submit' || input.type === 'steer') && !generalImageOpen
-      && imageIsMissing(input.text, liveEngineKeep && engineSendFor(input.text) === 'usual')) { askForReference(currentDocumentId, draftRef.current.text); return; }
+      && imageIsMissing(input.text, liveEngineKeep && engineSendFor(input.text) === 'usual')) { askForReference(currentDocumentId, input.text, draftRef.current.text); return; }
     if (!NOT_A_NEW_TURN.has(input.type)) dropHeldHandOff('text' in input ? input.text : undefined);
     if (input.type === 'submit' || input.type === 'steer') {
       const triage = parsePhotoTriageRequest(input.text);
@@ -2742,7 +2742,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const place = handOffPlace(), handOff = unsentCardHandOff(asked, place.card);
     if (!pictureGoesWith(handOff, place)) {
       if (turn === 'new' && !draftRef.current.text.trim()) changeDraft({ text: asked.goal, context: sessionRef.current?.client.getView().inputContext ?? null });
-      askForReference(currentDocumentId, draftRef.current.text);
+      askForReference(currentDocumentId, handOff.goal, draftRef.current.text);
       return false;
     }
     const ownsReply = giveEngineTurn(handOff.restored?.askedGoal ?? handOff.goal, onDevice ? 'device' : 'engine', how, turn);

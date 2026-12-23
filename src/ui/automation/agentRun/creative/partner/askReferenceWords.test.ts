@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ASK_REFERENCE_USES, askReferenceUseText } from './askReferenceAttachmentState';
-import { askWordsNeedPicture, askWordsTakePicture } from './askReferenceWords';
+import { askWordsNeedPicture } from './askReferenceWords';
 
 /** Requests that only take something from another picture. */
 const TAKES = [
@@ -71,12 +71,5 @@ describe('askWordsNeedPicture', () => {
   it('reads "like this" as the marked area when there is one', () => {
     expect(askWordsNeedPicture('make it look like this', true)).toBe(false);
     expect(askWordsNeedPicture('make it look like this image', true)).toBe(true);
-  });
-});
-
-describe('askWordsTakePicture', () => {
-  it('finds the words an added image goes with, whatever else the request says', () => {
-    for (const words of [...TAKES.filter(each => each !== 'make it look like this'), ...TAKES_AND_MORE]) expect(askWordsTakePicture(words), words).toBe(true);
-    for (const words of ['Put it on a beach', 'Sharpen this image', 'make it look like this photo was taken at night']) expect(askWordsTakePicture(words), words).toBe(false);
   });
 });

@@ -49,7 +49,6 @@ const CLOSE = '(?:,? (?:please|thanks|thank you|exactly|as closely as (?:possibl
 const ONLY_TAKES_PICTURE = new RegExp(`^${LEAD}${ANY}${CLOSE}$`, 'iu');
 /** Nothing but "this" to go by. With an area marked, "this" is the mark. */
 const ONLY_LIKE_THIS = new RegExp(`^${LEAD}make ${PHOTO} (?:(?:look|feel) )?(?:(?:more|just|exactly) )?like this${CLOSE}$`, 'iu');
-const TAKES_PICTURE_SOMEWHERE = new RegExp(`\\b${ANY}(?=$|[^\\w ]| (?:and|but|with|except|please|exactly)\\b)`, 'iu');
 
 const plain = (words: string): string => words.trim().replace(/\s+/gu, ' ');
 
@@ -58,6 +57,3 @@ export function askWordsNeedPicture(words: string, areaMarked = false): boolean 
   const said = plain(words);
   return ONLY_TAKES_PICTURE.test(said) || !areaMarked && ONLY_LIKE_THIS.test(said);
 }
-
-/** Whether an image that was added may go with the request: some part of it takes something from one. Never a reason to refuse. */
-export const askWordsTakePicture = (words: string): boolean => TAKES_PICTURE_SOMEWHERE.test(plain(words));

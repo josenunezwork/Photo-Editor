@@ -967,6 +967,8 @@ describe('an added picture stays with its request', { timeout: 60_000 }, () => {
     await start('offered');
     addPicture();
     await sendWords('Make it brighter and put this image in the photo');
+    // It was sent with that request, so words written since do not claim it.
+    fireEvent.change(box(), { target: { value: 'Crop it a little' } });
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-engine-remainder] button')!);
     await cardShown();
     expect(pictures()).toHaveLength(1);
@@ -1095,7 +1097,7 @@ describe('an added picture stays with its request', { timeout: 60_000 }, () => {
     expect(started()).toBe(false);
   });
 
-  it('a picture added after the card closed goes with a longer request that takes one', async () => {
+  it('a card whose picture was taken off takes the one added since, whatever else its words ask for', async () => {
     await start('offered');
     addPicture();
     await sendWords('Match the look of this image but keep the mug sharp');
@@ -1107,6 +1109,82 @@ describe('an added picture stays with its request', { timeout: 60_000 }, () => {
     await cardShown();
     expect(pictures()).toEqual([expect.stringContaining('cool-room.png')]);
     expect(started()).toBe(false);
+  });
+
+  describe('a picture added for the words in the box', () => {
+    const OWN = 'Place our logo on the mug', type = (value: string) => fireEvent.change(box(), { target: { value } });
+    const addLogo = () => { addPicture('our-logo.png'); type(OWN); };
+    const inBox = () => screen.queryByRole('button', { name: /^Remove .*our-logo/u }) !== null;
+    const sendBox = async () => { fireEvent.click(box().closest('form')!.querySelector('button[type="submit"]')!); await settle(); };
+
+    const OTHER = 'Match the lighting of this photo, and add a lamp on the desk';
+    it.each([
+      ['Send Again on a paused one', 'remembered', async () => {
+        pause();
+        await sendWords(OTHER);
+        act(() => { engineFailFastGuard.clear(); });
+        await settle();
+        return () => within(pausedBlock()!).getByRole('button', { name: ENGINE_FAILURE_COPY.actions.sendAgain });
+      }],
+      ['Ask Again on a closed card', 'offered', async () => {
+        await sendWords(OTHER);
+        await cardShown();
+        await closeCard();
+        return againButton;
+      }],
+    ] as const)('is not taken by another request: %s', async (_way, engine, sendOther) => {
+      await start(engine, engine === 'offered' ? ['Make it brighter'] : []);
+      const other = await sendOther();
+      addLogo();
+      fireEvent.click(other());
+      await cardShown();
+      expect(pictures()).toEqual([]);
+      await closeCard();
+      expect(inBox()).toBe(true);
+      type(OWN);
+      await sendBox();
+      await cardShown();
+      expect(pictures()).toEqual([expect.stringContaining('our-logo.png')]);
+      expect(started()).toBe(false);
+    });
+
+    it('stays when another request cannot go without one, which takes only a picture added for it or left with no words', async () => {
+      await start('remembered');
+      await sendWords('Make it brighter and match the lighting of this photo');
+      effects.log.length = 0;
+      const other = () => document.querySelector<HTMLButtonElement>('[data-ask-engine-remainder] button')!;
+      const refused = (line: string) => {
+        expect(handOffs()).toEqual([]);
+        expect(document.body.textContent).toContain(line);
+      };
+      addLogo();
+      fireEvent.click(other());
+      await settle();
+      refused(ASK_REFERENCE_DROP_COPY.taken);
+      expect(inBox()).toBe(true);
+      expect(box().value).toBe(OWN);
+      // With no picture there the box asks for one, and the one added then is for that request, not for its own words.
+      fireEvent.click(button(/^Remove .*our-logo/u));
+      fireEvent.click(other());
+      await settle();
+      refused(ASK_REFERENCE_DROP_COPY.missing);
+      addPicture();
+      fireEvent.click(other());
+      await cardShown();
+      expect(pictures()).toEqual([expect.stringContaining('warm-room.png')]);
+      expect(started()).toBe(false);
+    });
+
+    it('goes with the other request once its own words are cleared', async () => {
+      await start('remembered');
+      await sendWords('Make it brighter and match the lighting of this photo');
+      addLogo();
+      type('');
+      fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-engine-remainder] button')!);
+      await cardShown();
+      expect(pictures()).toEqual([expect.stringContaining('our-logo.png')]);
+      expect(started()).toBe(false);
+    });
   });
 
   it('a picture taken off the card is asked for before the card comes back', async () => {

@@ -514,7 +514,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       previewUrl={readPending ? null : attachedPreview} width={readPending ? 0 : attached!.width} height={readPending ? 0 : attached!.height}
       unused={!readPending && attachedUnused} disabled={compositionActive} onRemove={() => { if (!composing.current) removeAttachment(); }}
       route={sendRoute} use={attachedUse} onUse={readPending ? undefined : use => { chooseAskReferenceUse(attachDocumentId, use, text, onChange, fieldRef.current); }} /></Suspense> : null}
-    {unreadable !== null || imageMissing && !readPending ? <Suspense fallback={null}><AskReferenceRefusal line={unreadable ?? ASK_REFERENCE_DROP_COPY.missing} /></Suspense> : null}
+    {unreadable !== null || imageMissing && !readPending ? <Suspense fallback={null}><AskReferenceRefusal line={unreadable ?? (attached ? ASK_REFERENCE_DROP_COPY.taken : ASK_REFERENCE_DROP_COPY.missing)} /></Suspense> : null}
     <div className="relative min-w-0" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
       className={`peer block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent pb-1 pl-3 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted ${recalledAt !== null && text.length > 0 ? 'pr-14' : 'pr-3'}`}

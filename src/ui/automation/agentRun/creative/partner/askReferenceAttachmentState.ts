@@ -63,7 +63,8 @@ export function askReferenceRouteLine(route: AskReferenceRoute | undefined): str
 type Slot<T> = Readonly<{ documentId: string } & T> | null;
 
 interface AskReferenceAttachmentRawState {
-  readonly staged: Slot<{ attachment: AskReferenceAttachment; unused?: boolean; use?: AskReferenceUse }>;
+  /** `askedFor`: the box had asked for an image for these `words`, while it said `box`, when this one was added. */
+  readonly staged: Slot<{ attachment: AskReferenceAttachment; unused?: boolean; use?: AskReferenceUse; askedFor?: Readonly<{ words: string; box: string }> }>;
   /** `turn` is the thread's record of this send (`askTurnInputs`), which says whether the image went once that is known. */
   readonly submitted: Slot<{ attachment: AskReferenceAttachment; words: string; turn: number }>;
 }
@@ -78,8 +79,8 @@ let unusedTimer: ReturnType<typeof setTimeout> | null = null;
 let attachSequence = 0;
 /** The hand-off the engine's panel took last, for a Send card that closed unsent before it had read the image. */
 let lastTaken: AskReferenceAttachmentRawState['submitted'] = null;
-/** A request refused because its words mean an image nobody added, with the box's words at that moment. */
-let missing: Slot<{ box: string }> = null;
+/** The request refused because its words mean an image and none is there for it, with the box's words at that moment. */
+let missing: Slot<{ words: string; box: string }> = null;
 /** The box's words when a use last wrote its sentence into them: their "this image" is an added one, whatever else they say. */
 let written: Slot<{ text: string }> = null;
 
@@ -141,8 +142,9 @@ export function stageAskReference(documentId: string, attachment: AskReferenceAt
   if (!documentId) return;
   attachSequence += 1;
   watchDocument();
+  const askedFor = missing?.documentId === documentId ? Object.freeze({ words: missing.words, box: missing.box }) : undefined;
   clearMissing();
-  write({ staged: Object.freeze({ documentId, attachment: Object.freeze({ ...attachment }) }), submitted: null });
+  write({ staged: Object.freeze({ documentId, attachment: Object.freeze({ ...attachment }), askedFor }), submitted: null });
 }
 
 /** Removes the attachment for one document, or every attachment when no document is named. */
@@ -209,33 +211,46 @@ export function handBackAskReference(documentId: string | null, takenFor: string
   write({ staged: state.staged, submitted: Object.freeze({ ...lastTaken, words }) });
 }
 
-/**
- * Whether an added image would go with `words` that mean one: it waits in the box or went with these very words, or it
- * can be handed back from the Send card `takenFor` was sent with. Changes nothing.
- */
-export function hasAskReferenceFor(documentId: string | null, words: string, takenFor?: string): boolean {
-  return documentId !== null && (state.staged?.documentId === documentId || peekAskReference(documentId, words) !== null
-    || takenFor !== undefined && lastTaken?.documentId === documentId && sameWords(lastTaken.words, takenFor));
-}
-
-/**
- * Lets the image in the box go to the engine with words that were not sent from the box as they are: a part of the
- * message it was sent with, or words that take it (`takesIt`: they mean an image, or are the box's own). Any other
- * words leave it in the box, so a request never picks up an image added for another one.
- */
-export function carryAskReference(documentId: string | null, words: string, takesIt: boolean): void {
+/** Whether these words are a part of the message the image in the box was sent with, which Ask answered without it. */
+function isPartOfSent(words: string): boolean {
   const { staged, submitted } = state;
-  if (documentId === null || staged?.documentId !== documentId || !words.trim() || peekAskReference(documentId, words)) return;
-  if (submitted?.attachment === staged.attachment && submitted.words.toLowerCase().includes(words.trim().toLowerCase())) {
-    write({ staged, submitted: Object.freeze({ ...submitted, words }) });
-  } else if (takesIt) handoffAskReferenceOnSubmit(documentId, words);
+  return submitted !== null && submitted.attachment === staged?.attachment && submitted.words.toLowerCase().includes(words.trim().toLowerCase());
 }
 
-/** The host refused a request that means an image and has none: the box asks for it until an image is added or its words change. */
-export function askForReference(documentId: string | null, box: string): void {
+/**
+ * Whether the image in the box goes with `words` that leave for the engine while the box says `box`: they are the box's
+ * own, a part of the message it was sent with, or the request the box asked for it for. In an empty box no words claim
+ * it, so there a request that is `without` one takes it. Never give it to any other request: the words it was added for
+ * would then go, and could start at once, without it.
+ */
+function boxImageGoesWith(documentId: string | null, words: string, box: string, without: boolean): boolean {
+  const { staged } = state;
+  if (documentId === null || staged?.documentId !== documentId || !words.trim()) return false;
+  return sameWords(words, box) || isPartOfSent(words) || staged.askedFor?.box === box && sameWords(staged.askedFor.words, words)
+    || without && !box.trim();
+}
+
+/**
+ * Whether there is an added image for `words` that mean one: it went with these very words, it goes with them from the
+ * box, or it can be handed back from the Send card `takenFor` was sent with. Changes nothing.
+ */
+export function hasAskReferenceFor(documentId: string | null, words: string, box: string, takenFor?: string): boolean {
+  return peekAskReference(documentId, words) !== null || boxImageGoesWith(documentId, words, box, true)
+    || takenFor !== undefined && documentId !== null && lastTaken?.documentId === documentId && sameWords(lastTaken.words, takenFor);
+}
+
+/** Lets the image in the box go to the engine with words that were not sent from the box as they are, when it goes with them. */
+export function carryAskReference(documentId: string | null, words: string, box: string, without: boolean): void {
+  if (peekAskReference(documentId, words) || !boxImageGoesWith(documentId, words, box, without)) return;
+  if (isPartOfSent(words)) write({ staged: state.staged, submitted: Object.freeze({ ...state.submitted!, words }) });
+  else handoffAskReferenceOnSubmit(documentId, words);
+}
+
+/** The host refused `words` that mean an image and have none: the box asks for it until an image is added or what it says (`box`) changes. */
+export function askForReference(documentId: string | null, words: string, box: string): void {
   if (documentId === null) return;
   watchDocument();
-  missing = Object.freeze({ documentId, box });
+  missing = Object.freeze({ documentId, words, box });
   emit();
 }
 

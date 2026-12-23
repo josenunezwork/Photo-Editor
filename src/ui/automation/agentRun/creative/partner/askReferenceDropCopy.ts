@@ -21,6 +21,8 @@ export const ASK_REFERENCE_DROP_COPY = Object.freeze({
    * They can still have meant the open photo, so the line names the other way on too.
    */
   missing: 'Add the image you mean, or say what to change. Nothing was sent.',
+  /** The same, when the image in the box is there for the words beside it and another request was asked for. */
+  taken: 'This image goes with the words in the box. To use it for that request, clear them first. Nothing was sent.',
   /** Each use writes its sentence into the box; the person still sends it. */
   uses: Object.freeze({
     'match-look': Object.freeze({ label: 'For its look', sentence: 'Match the look of this image.' }),

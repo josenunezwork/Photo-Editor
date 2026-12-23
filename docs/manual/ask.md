@@ -154,7 +154,8 @@ The engine button in the conversation, and sending the same words again, open th
 
 If a request only takes something from an image you have not added, such as “match the look of this image”, Ask sends
 nothing and asks for it in the box. Choose **Add Image**, then send again, or say what to change in the photo. A
-follow-up on a result you kept still has the image that request began with.
+follow-up on a result you kept still has the image that request began with. An image you add goes with the words you
+write beside it; sending an earlier request again leaves it in the box.
 
 Each photo has its own conversation, and it follows the photo as you switch; with several photos open,
 the heading over the earlier steps names the photo. A project photo's conversation is there when you
