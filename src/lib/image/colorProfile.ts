@@ -386,6 +386,8 @@ function fnv1a(bytes: Uint8Array): string {
 
 /** Deflate expands at most about 1,032:1, so this much input is at most about 66 MB of work however it was built. */
 const ONE_CALL_BYTES = 64 * 1024;
+/** fflate holds a whole slice's output, in a buffer that doubles and a copy of it: at 64 KB a slice that was 280 MB. */
+const SLICE_BYTES = 16 * 1024;
 /** Input that gives nothing out for this long has ended, or never will. fflate keeps and recopies it. */
 const MAX_IDLE_BYTES = 256 * 1024;
 
@@ -404,10 +406,10 @@ export function inflateWithin(data: Uint8Array, limit: number, zlib = false): Ui
     written += part.length;
   });
   let idle = 0;
-  for (let at = 0; at < data.length && written <= limit; at += ONE_CALL_BYTES) {
+  for (let at = 0; at < data.length && written <= limit; at += SLICE_BYTES) {
     const before = written;
-    stream.push(data.subarray(at, at + ONE_CALL_BYTES), at + ONE_CALL_BYTES >= data.length);
-    idle = written > before ? 0 : idle + ONE_CALL_BYTES;
+    stream.push(data.subarray(at, at + SLICE_BYTES), at + SLICE_BYTES >= data.length);
+    idle = written > before ? 0 : idle + SLICE_BYTES;
     if (idle > MAX_IDLE_BYTES) throw new Error('The compressed data does not end where it should.');
   }
   return out.subarray(0, written);

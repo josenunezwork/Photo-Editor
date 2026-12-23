@@ -1,7 +1,9 @@
 import { constants, deflateRawSync } from 'node:zlib';
 import { zlibSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { openDecodeReason } from '@/ui/canvas/hooks/openImportCopy';
+import { PhotoshopLimitError } from '@/lib/project/photoshop';
 import { beginPsdInflate, inflate } from '@/lib/project/psdCompressionAdapter';
 import { buildPng, pngChunk } from '@/test/pngFixtures';
 
@@ -32,6 +34,21 @@ describe('image files built to exhaust the editor', () => {
     const profile = pngChunk('iCCP', Uint8Array.from([0x78, 0, 0, ...bomb]));
     const bytes = new Uint8Array(Buffer.concat([plain.subarray(0, 33), profile, plain.subarray(33)]));
     expect(elapsed(() => { expect(extractColorProfileFromBytes(bytes).data).toBeNull(); })).toBeLessThan(5_000);
+  });
+
+  it('never holds much more than the limit while it finds out that a stream is too long', () => {
+    let largest = 0;
+    const set = Uint8Array.prototype.set;
+    const spy = vi.spyOn(Uint8Array.prototype, 'set').mockImplementation(function (this: Uint8Array, ...args) {
+      largest = Math.max(largest, this.byteLength);
+      set.apply(this, args);
+    });
+    try { expect(inflateWithin(bomb, 1 << 24, true).length).toBe((1 << 24) + 1); } finally { spy.mockRestore(); }
+    expect(largest).toBeLessThan(48 << 20);
+  });
+
+  it('reports a Photoshop file over the memory limit as too large, not damaged', () => {
+    expect(openDecodeReason(new PhotoshopLimitError('Unable to read PSD: Exceeded memory limit'), 'a.psd')).toBe('too-large');
   });
 
   it('stops a Photoshop channel at the memory limit', () => {
