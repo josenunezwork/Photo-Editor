@@ -18,8 +18,6 @@ export function lightBackgroundMaskHoldsProductV1(decision: Pick<LightBackground
 const LEFT_OUT_TONE = 3;
 /** Edge pixels this near the mask are the edge of what it holds. */
 const LEFT_OUT_EDGE_REACH = 4;
-/** A patch left out is product when edges part it from the white along at least this many times its smooth rim. */
-const LEFT_OUT_WALLED = 0.5;
 
 /** An outline gap narrower than twice this share of the short side is closed; wider openings are backdrop. */
 const PRODUCT_GAP_DIVISOR = 150;
@@ -241,58 +239,28 @@ function walledBackdropPatch(backdrop: Uint8Array, free: Uint8Array, tone: Uint8
 }
 
 /**
- * Whether a 3x3 average colour `(r, g, b)` has colour of its own beyond a colourless change of light on the backdrop
- * `(refR, refG, refB)` (including highlight clipping at 255) by more than `limit`.
+ * `LightBackgroundProductDecisionV1.leftOut` for `mask`. A pixel outside `mask` is unlike the backdrop when its 3x3
+ * blurred colour (averaged over outside pixels alone) differs from the backdrop by more than `LEFT_OUT_TONE`, or the
+ * backdrop's own spread, on any channel. A patch of them is product only when edges clear of the mask part it from the
+ * white along more of its rim than fades into it. A soft shadow, a vignette or a tint thrown by the product fades, even
+ * inside an open product, so colour alone does not count. `backdrop` is what the photo's edge reaches without crossing
+ * an edge, and `free` the pixels that are no edge.
  */
-function hasOwnColour(r: number, g: number, b: number, refR: number, refG: number, refB: number, limit: number): boolean {
-  if (Math.max(r, g, b) - Math.min(r, g, b) <= limit) return false;
-  let kSum = 0, kCount = 0;
-  if (r < 254.5 && refR > 0) { kSum += r / refR; kCount++; }
-  if (g < 254.5 && refG > 0) { kSum += g / refG; kCount++; }
-  if (b < 254.5 && refB > 0) { kSum += b / refB; kCount++; }
-  if (kCount === 0) return false;
-  const k = kSum / kCount;
-  const er = r - Math.min(255, k * refR);
-  const eg = g - Math.min(255, k * refG);
-  const eb = b - Math.min(255, k * refB);
-  return Math.max(er, eg, eb) - Math.min(er, eg, eb) > limit;
-}
-
-/**
- * `LightBackgroundProductDecisionV1.leftOut` for `mask`. A pixel outside `mask` counts as unlike the backdrop when its
- * 3x3 blurred colour (averaged over outside pixels alone) differs from the backdrop by more than `LEFT_OUT_TONE` (or
- * the backdrop's own spread) on any channel and most of its outside neighbours are off the backdrop, or when it carries
- * its own colour. `backdrop` is what the photo's edge reaches without crossing an edge, and `free` the pixels that are
- * no edge. A smooth, colourless change of light (a soft shadow or a mild vignette) is backdrop even inside an open
- * product's box: a left-out patch counts only where edges clear of the mask part it from the white, or for pixels clear
- * of the mask that carry their own colour.
- */
-function shareLeftOut(mask: Uint8Array, data: LightBackgroundSample['data'], tone: Uint8Array, refR: number, refG: number, refB: number, w: number, h: number, backdrop: Uint8Array, free: Uint8Array, sameTone: number): number {
-  const n = w * h;
-  const outside = new Uint8Array(n), left = new Uint8Array(n), coloured = new Uint8Array(n);
-  const toneLimit = Math.max(LEFT_OUT_TONE, sameTone + 1);
+function shareLeftOut(mask: Uint8Array, data: LightBackgroundSample['data'], refR: number, refG: number, refB: number, w: number, h: number, backdrop: Uint8Array, free: Uint8Array, sameTone: number): number {
+  const n = w * h, unlike = Math.max(LEFT_OUT_TONE, sameTone + 1);
+  const outside = new Uint8Array(n), left = new Uint8Array(n);
   let area = 0;
   for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) {
-    if (mask[p]! < 128) {
-      outside[p] = 1;
-      let r = 0, g = 0, b = 0, off = 0, count = 0;
-      for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) {
-        const q = yy * w + xx;
-        if (mask[q]! >= 128) continue;
-        const i = q * 4;
-        count++;
-        r += data[i]!; g += data[i + 1]!; b += data[i + 2]!;
-        if (tone[q]! > sameTone) off++;
-      }
-      const mr = r / count, mg = g / count, mb = b / count;
-      const ownColour = hasOwnColour(mr, mg, mb, refR, refG, refB, LEFT_OUT_TONE);
-      if (ownColour || (Math.max(Math.abs(mr - refR), Math.abs(mg - refG), Math.abs(mb - refB)) > toneLimit && off * 2 > count)) {
-        left[p] = 1;
-        if (ownColour) coloured[p] = 1;
-      }
-      continue;
+    if (mask[p]! >= 128) { area++; continue; }
+    outside[p] = 1;
+    let r = 0, g = 0, b = 0, count = 0;
+    for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) {
+      const q = yy * w + xx, i = q * 4;
+      if (mask[q]! >= 128) continue;
+      count++;
+      r += data[i]!; g += data[i + 1]!; b += data[i + 2]!;
     }
-    area++;
+    if (Math.max(Math.abs(r / count - refR), Math.abs(g / count - refG), Math.abs(b / count - refB)) > unlike) left[p] = 1;
   }
   if (area === 0) return Infinity;
   const queue = new Int32Array(n);
@@ -319,12 +287,11 @@ function shareLeftOut(mask: Uint8Array, data: LightBackgroundSample['data'], ton
     if (seen[start] || !left[start]) continue;
     // Keep patches no backdrop reaches separate from backdrop ones so a shadow touching a face neither hides nor joins it.
     const inBackdrop = backdrop[start]!;
-    let walled = 0, smooth = 0, ownColour = 0;
+    let walled = 0, smooth = 0;
     head = 0; tail = 0;
     queue[tail++] = start; seen[start] = 1;
     while (head < tail) {
       const p = queue[head++]!, x = p % w;
-      if (coloured[p] && fromMask[p]! > LEFT_OUT_EDGE_REACH) ownColour++;
       for (const q of [x > 0 ? p - 1 : -1, x + 1 < w ? p + 1 : -1, p - w, p + w]) {
         if (q < 0 || q >= n) smooth++;
         else if (left[q] && backdrop[q] === inBackdrop) { if (!seen[q]) { seen[q] = 1; queue[tail++] = q; } }
@@ -333,7 +300,7 @@ function shareLeftOut(mask: Uint8Array, data: LightBackgroundSample['data'], ton
         else if (!free[q] && fromMask[q]! > LEFT_OUT_EDGE_REACH && fromWhite[q]! <= LEFT_OUT_EDGE_REACH) walled++;
       }
     }
-    missed += walled > smooth * LEFT_OUT_WALLED ? tail : ownColour;
+    if (walled > smooth) missed += tail;
   }
   return missed / area;
 }
@@ -662,7 +629,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
     faceBlob.push(blob[start]!);
   }
   const trusted = closed.map((ok, id) => ok && blobHasFlood[faceBlob[id]!]! && !blobUnsure[faceBlob[id]!]);
-
+  const unlike = sameTone + 3;
   // Whole: no face left unsure, no walled patch unlike the backdrop, and either almost nothing within the product
   // left out, or what is left looks like the backdrop.
   const looksWhole = (mask: Uint8Array) => {
@@ -674,8 +641,8 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
       if (mask[p]! >= 128) area++;
       else if (!backdrop[p] && free[p]) missed++;
     }
-    if (walledBackdropPatch(left, free, tone, w, h, sameTone + 3, least)) return false;
-    return missed <= area * WHOLE_UNSURE_SHARE || productLooksWhole(mask, tone, data, w, h, sameTone + 3);
+    if (walledBackdropPatch(left, free, tone, w, h, unlike, least)) return false;
+    return missed <= area * WHOLE_UNSURE_SHARE || productLooksWhole(mask, tone, data, w, h, unlike);
   };
 
   // The trusted faces, with what they enclose when it is small beside them (a highlight, a seam). A patch that runs
@@ -718,7 +685,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
   };
   const measured = (mask: Uint8Array) => {
     const whole = looksWhole(mask);
-    return { leftOut: whole ? shareLeftOut(mask, data, tone, refR, refG, refB, w, h, backdrop, free, sameTone) : Infinity, whole };
+    return { leftOut: whole ? shareLeftOut(mask, data, refR, refG, refB, w, h, backdrop, free, sameTone) : Infinity, whole };
   };
   for (; ;) {
     if (!trusted.some(Boolean)) return { mask: flood, added: false, ...measured(flood.alpha) };

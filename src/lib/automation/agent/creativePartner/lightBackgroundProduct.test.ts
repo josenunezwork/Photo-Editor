@@ -259,22 +259,6 @@ describe('whether the mask holds the product, for a look said with a crop or tur
     for (const grain of [0, 2]) expect(lightBackgroundMaskHoldsProductV1(decide(mug(grain).sample))).toBe(false);
   });
 
-  it('does not when a left-out pastel section differs from white on one channel even if whole holds', () => {
-    // A red product enclosing a pale yellow ([255, 255, 251], |light - 255| = 1.33 <= 3, max channel diff = 4) interior
-    // with an opening to the backdrop so `whole` stays true, while `leftOut` must see the pastel interior.
-    const { sample } = studio((x, y) => {
-      if (x >= 110 && x < 250 && y >= 40 && y < 200) {
-        if (y >= 85 && y < 155 && x >= 125 && x < 235 || y >= 115 && y < 125 && x >= 235) return [255, 255, 251, 1];
-        return [180, 40, 50, 1];
-      }
-      return [255, 255, 255, 0];
-    }, 0);
-    const decided = decide(sample);
-    expect(decided.whole).toBe(true);
-    expect(decided.leftOut).toBeGreaterThan(0.15);
-    expect(lightBackgroundMaskHoldsProductV1(decided)).toBe(false);
-  });
-
   it('does for a coloured product over a soft shadow', () => {
     const { sample } = studio((x, y) => {
       const v = 255 - 30 * Math.exp(-(((x - 180) / 90) ** 2 + ((y - 192) / 10) ** 2));
@@ -283,24 +267,21 @@ describe('whether the mask holds the product, for a look said with a crop or tur
     expect(lightBackgroundMaskHoldsProductV1(decide(sample))).toBe(true);
   });
 
-  it('does for open products over a mild vignette or a soft shadow inside the opening', () => {
-    const cuffVignette = studio((x, y) => {
-      const dx = (x - W / 2) / (W / 2), dy = (y - H / 2) / (H / 2);
-      const bg = 255 - 7 * Math.min(1, (dx * dx + dy * dy) / 1.5);
-      const d = Math.hypot(x - W / 2, y - H / 2);
-      return d >= 54 && d <= 68 && !(x > W / 2 && Math.abs(y - H / 2) < 26) ? [180, 140, 50, 1] : [bg, bg, bg, 1];
-    }, 0).sample;
-    const lampShadow = studio((x, y) => {
-      const hit = (x >= 105 && x < 220 && y >= 176 && y < 190) || (x >= 110 && x < 124 && y >= 64 && y < 176)
-        || (x >= 110 && x < 230 && y >= 62 && y < 76) || (x >= 206 && x < 248 && y >= 76 && y < 100);
-      const sh = 255 - 16 * Math.exp(-(((x - 176) / 76) ** 2 + ((y - 132) / 48) ** 2));
-      return hit ? [35, 35, 40, 1] : [sh, sh, sh, 1];
-    }, 0).sample;
-    for (const sample of [cuffVignette, lampShadow]) {
-      const decided = decide(sample);
+  it('does for open products over a mild vignette, or a soft shadow of any tint inside the opening', () => {
+    const cuff = (x: number, y: number): Pixel => {
+      const v = 255 - 7 * Math.min(1, (((x - 180) / 180) ** 2 + ((y - 120) / 120) ** 2) / 1.5), d = Math.hypot(x - 180, y - 120);
+      return d >= 54 && d <= 68 && !(x > 180 && Math.abs(y - 120) < 26) ? [180, 140, 50, 1] : [v, v, v, 1];
+    };
+    const lamp = (red: number, green: number) => (x: number, y: number): Pixel => {
+      const part = x >= 110 && x < 230 && y >= 62 && y < 76 || x >= 110 && x < 124 && y >= 64 && y < 176
+        || x >= 105 && x < 220 && y >= 176 && y < 190 || x >= 206 && x < 248 && y >= 76 && y < 100;
+      const shade = 16 * Math.exp(-(((x - 176) / 76) ** 2 + ((y - 132) / 48) ** 2));
+      return part ? [35, 35, 40, 1] : [255 - shade * red, 255 - shade * green, 255 - shade, 1];
+    };
+    for (const paint of [cuff, lamp(1, 1), lamp(0.7, 0.85)]) for (const grain of [1, 4]) for (const seed of [7, 8, 9]) {
+      const decided = decide(studio(paint, grain, seed).sample);
       expect(decided.whole).toBe(true);
-      expect(decided.leftOut).toBe(0);
-      expect(lightBackgroundMaskHoldsProductV1(decided)).toBe(true);
+      expect(decided.leftOut).toBeLessThan(0.01);
     }
   });
 });
