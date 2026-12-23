@@ -1,3 +1,4 @@
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { downloadBlob } from '@/lib/export/encode';
 import { useEffect, useRef, useState } from 'react';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -80,7 +81,7 @@ export function AskProjectExport({ plan, actions, active, onReply }: Readonly<{
   useEffect(() => {
     if (!running || !focusStop.current) return;
     focusStop.current = false;
-    const frame = requestAnimationFrame(() => { section.current?.querySelector<HTMLButtonElement>('section button')?.focus(); });
+    const frame = requestAnimationFrame(() => { focusUnlessTyping(section.current?.querySelector<HTMLButtonElement>('section button'), {}); });
     return () => { cancelAnimationFrame(frame); };
   }, [running]);
   return <section aria-label={COPY.exportTitle} data-ask-project-export="true" ref={section} className="grid gap-2 rounded bg-panel-raised p-3 text-[12px]">
