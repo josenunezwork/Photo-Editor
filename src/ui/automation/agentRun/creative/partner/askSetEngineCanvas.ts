@@ -6,6 +6,7 @@ import type {
   GeneralImageDeferredResource,
   GeneralImagePublication,
   GeneralImageSourceBinding,
+  GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
 
 type SourceTarget = Readonly<Pick<GeneralImageSourceBinding, 'documentId' | 'revision'>>;
@@ -19,6 +20,25 @@ export interface AskSetEngineCanvas extends GeneralImageCanvasPort {
    * `stale` unless the photo is byte for byte the one the result was made from. No worker is reached.
    */
   readonly publishAgain: (signal: AbortSignal) => Promise<GeneralImagePublication>;
+}
+
+/** One photo's worker in a set: a model or image call goes out only while the photo is still the one the run was started on. */
+export function askSetEngineWorker<Worker extends GeneralImageWorkerPort>(worker: Worker, sourceCurrent: () => Promise<boolean>): Worker {
+  const requireCurrent = async (signal: AbortSignal) => {
+    if (!await sourceCurrent() || signal.aborted) throw new DOMException('Source changed.', 'AbortError');
+  };
+  return {
+    ...worker,
+    async propose(...args: Parameters<GeneralImageWorkerPort['propose']>) {
+      await requireCurrent(args[1]);
+      return await worker.propose(...args);
+    },
+    // Every argument is passed on: the last one asks the engine to refuse a repeated second try.
+    async imageEdit(...args: Parameters<GeneralImageWorkerPort['imageEdit']>) {
+      await requireCurrent(args[1]);
+      return await worker.imageEdit(...args);
+    },
+  };
 }
 
 export function createAskSetEngineCanvas(input: {

@@ -22,8 +22,9 @@ export interface GeneralImageTaskControllerOptions {
   readonly paidGraphicPrint?: boolean;
   /**
    * The near-miss second paid call (draft ADR w7-nearmiss). 'auto' declares one more regional call slot for a turn
-   * begun by Start, shown in the Start control ("up to 2 tries") before the person agrees, that only the near-miss call
-   * on a reviewed paid removal's small localized leftover can take. Absent or 'off' declares none, and the flow never
+   * begun by Start, shown in the Start control ("up to 2 tries") before the person agrees, that only a paid
+   * removal's second try can take: the near-miss call on a small leftover, or a second draft when the first patch was
+   * refused or lost (draft ADR eng-secondtry). Absent or 'off' declares none, and the flow never
    * sends it. Set it only where every control that starts a turn words it from the same routes
    * (`GENERAL_IMAGE_SCREEN_PAID_ROUTES`, paidActionDisclosure.ts): the screens and the CLI live task set it.
    */
