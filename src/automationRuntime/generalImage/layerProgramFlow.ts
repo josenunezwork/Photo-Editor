@@ -1876,7 +1876,7 @@ function checkedRemovalWrite(
   const scope = markTarget && options.workingSource
     ? localRemovalWriteScope(program, layer, matte, matte, atlas, 'working', options.writePermissionMask, markTarget,
       kept => limitLocalRemovalWrites(layer, matte, options.workingSource!, kept, options.userPermissionMask).limit,
-      () => plainFillMayReplace(program, layer, atlas, { size: options.workingSource!, grid: 'working' }, matte))
+      edgeOf => plainFillMayReplace(program, layer, atlas, { size: options.workingSource!, grid: 'working' }, matte, edgeOf))
     : layerWriteScope(program, layer, matte, atlas, options.writePermissionMask, markTarget);
   const scoped = scope?.('working', matte.roi, undefined, admitsSoftWithin(layer.source));
   const limit = markTarget && options.workingSource
@@ -5736,7 +5736,7 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
                     const scope = localRemovalWriteScope(activeProgram, candidate, rawMatte, permitted, scopeAtlas,
                       stage.grid, writePermissionMask, target,
                       kept => limitLocalRemovalWrites(candidate, permitted, runningBase, kept, sectionPermissionMask).limit,
-                      () => plainFillMayReplace(activeProgram, candidate, scopeAtlas, { size: runningBase, grid: stage.grid }, permitted));
+                      edgeOf => plainFillMayReplace(activeProgram, candidate, scopeAtlas, { size: runningBase, grid: stage.grid }, permitted, edgeOf));
                     const scoped = scope?.(stage.grid, permitted.roi, undefined, admitsSoftWithin(source));
                     const { limit: removalLimit } = limitLocalRemovalWrites(candidate, permitted, runningBase, scoped, sectionPermissionMask);
                     const base = productLimit && removalLimit ? limitWriteAlpha(removalLimit, productLimit) : productLimit ?? removalLimit;

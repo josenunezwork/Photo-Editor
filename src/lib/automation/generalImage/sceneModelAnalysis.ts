@@ -826,7 +826,7 @@ export function isolatedSourceProductMask(source: RgbaImage): Uint8Array | null 
 type OutlineSource = Readonly<{ data: Uint8Array | Uint8ClampedArray; width: number; height: number }>;
 
 /** How far a finder's outline can lie off the object's own: a finder works on a small copy, so more on a large photo. */
-const outlineReach = ({ width, height }: Readonly<{ width: number; height: number }>) => Math.max(3, Math.ceil(Math.max(width, height) / 256));
+export const outlineReach = ({ width, height }: Readonly<{ width: number; height: number }>) => Math.max(3, Math.ceil(Math.max(width, height) / 256));
 const OUTLINE_MIN_CONTRAST = 12;
 
 /**
@@ -869,6 +869,8 @@ export function settleFoundOutline(mask: Uint8Array, { data, width, height }: Ou
     // A blend fades from pixel to pixel; a neighbour between the two in colour stays the same.
     const rim = toInner <= OUTLINE_MIN_CONTRAST || toInner < toOuter && toInner + toOuter <= contrast * 1.15 + OUTLINE_MIN_CONTRAST
       && difference(i + dy * width + dx, outer) < toOuter * 0.75;
+    // The object's colour running on past the reach is a neighbour in that colour, not a rim the finder missed.
+    if (!own && difference(outer - (dy * width + dx), inner) * 2 < contrast) continue;
     if (own ? toOuter * 2 < toInner : rim) { out[i] = own ? 0 : 255; break; }
   }
   return out;

@@ -4,6 +4,10 @@ import { isRemovalRequest } from './removalRequest';
 import { isStructuralRemovalFill } from './structuralRemovalFill';
 import type { Layer, LayerProgram, MatteExpr, MatteGrid, PartAtlas, PartAtlasPartMeta, PartRef, PixelRect, ResolvedMatte, Source } from './layerProgramTypes';
 import type { Size } from '@/lib/marketplace/types';
+import { dilateDamageMask } from './damageDetectors';
+import { projectWriteScope } from './matteExpr';
+import { removedObjectRefs } from './matteWriteScope';
+import { outlineReach } from './sceneModelAnalysis';
 
 /**
  * Highest share of a reliable product a local removal may cover solidly when the layer does not name that product as
@@ -251,11 +255,42 @@ export function localRemovalProductCover(
   return measureRemovalProductCover(atlas, grid, size, [{ roi: matte.roi, alpha: matte.alpha, limit, where, intent }], objectPart);
 }
 
-/** Whether a plain fill of a layer's whole target would be let through: it covers no product past the solid limit. */
+/** Highest share of a found product, away from the object taken out, that a plain fill may paint over in place of an inpaint. */
+const PLAIN_FILL_MAX_PRODUCT_CUT = 0.1;
+
+/**
+ * Whether a plain fill of `matte` would cut into a found product away from the object that `target` takes out. The
+ * finder's own pixels of the object, and a rim round them as wide as its outline can be off, count as the object. Both
+ * are taken on the atlas's working grid, where the masks lie, and carried onto the stage's own size.
+ */
+function plainFillCutsProduct(target: MatteExpr, atlas: PartAtlas, size: Size, { roi, alpha }: Pick<ResolvedMatte, 'roi' | 'alpha'>): boolean {
+  const { width, height } = size, working = atlas.workingSize;
+  const onStage = (mask: Uint8Array) => projectWriteScope(mask, working, size, { x: 0, y: 0, width, height });
+  const object = new Uint8Array(working.width * working.height);
+  for (const ref of removedObjectRefs(target, atlas)) atlas.getFoundMask?.(ref)?.forEach((value, i) => { if (value >= 128) object[i] = 1; });
+  const near = onStage(dilateDamageMask(object, working.width, working.height, outlineReach(working) + 1));
+  return (atlas.listPartMeta?.() ?? []).some(part => {
+    const product = part.kind === 'product' && atlas.isReliable({ part: part.id }) ? atlas.getMask({ part: part.id }, 'working') : null;
+    if (!product) return false;
+    let kept = 0, cut = 0;
+    onStage(product).forEach((value, i) => {
+      if (value < 128 || near[i]) return;
+      kept++;
+      const x = i % width - roi.x, y = Math.floor(i / width) - roi.y;
+      if (x >= 0 && y >= 0 && x < roi.width && y < roi.height && alpha[y * roi.width + x]) cut++;
+    });
+    return cut > kept * PLAIN_FILL_MAX_PRODUCT_CUT;
+  });
+}
+
+/**
+ * Whether a plain fill of a layer's whole target may stand in for a fill that continues its surroundings: it covers no
+ * product past the solid limit and, where that fill could still write an edge of `edgeOf`, cuts into no product beside it.
+ */
 export function plainFillMayReplace(
-  program: LayerProgram, layer: Layer, atlas: PartAtlas, on: Readonly<{ size: Size; grid: MatteGrid }>, matte: ResolvedMatte,
+  program: LayerProgram, layer: Layer, atlas: PartAtlas, on: Readonly<{ size: Size; grid: MatteGrid }>, matte: ResolvedMatte, edgeOf?: MatteExpr,
 ): boolean {
-  return !localRemovalProductCover(atlas, on.grid, on.size, matte, layer.where, program.intent.find(entry => entry.layerId === layer.id)?.say);
+  return !(edgeOf && plainFillCutsProduct(edgeOf, atlas, on.size, matte)) && !localRemovalProductCover(atlas, on.grid, on.size, matte, layer.where, program.intent.find(entry => entry.layerId === layer.id)?.say);
 }
 
 /** Refusal text: the fixed copy (which `failureBrief.ts` classifies by prefix) followed by the measured share. */

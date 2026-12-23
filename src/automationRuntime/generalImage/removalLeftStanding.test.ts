@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Layer, PartAtlas, PartQuery, Raster, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Size } from '@/lib/marketplace/types';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCanvasPort, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
@@ -129,16 +130,21 @@ async function removeBoxInTask(noun: string, on = false) {
 
 type Crop = Readonly<{ width: number; height: number; data: Uint8Array; hole: Uint8Array }>;
 
-/** Asks the real task controller to remove `noun`; the finder answers with `found`, and `fill` stands in for the inpaint. */
-async function removeInTask(noun: string, { width, height, data, found }: { width: number; height: number; data: Uint8Array; found: Uint8Array }, fill: (crop: Crop) => Uint8Array) {
+/**
+ * Asks the real task controller to remove `noun`; the finder answers with `found`, and `fill` stands in for the inpaint.
+ * With `frame`, the photo is first fitted to that size and the object goes from the fitted photo.
+ */
+async function removeInTask(noun: string, { width, height, data, found }: { width: number; height: number; data: Uint8Array; found: Uint8Array }, fill: (crop: Crop) => Uint8Array, frame?: Size) {
   const photo = encodeGeneralImagePixels(width, height, data)!;
   let inpaints = 0;
+  const removal: Layer = { id: 's1', kind: 'patch', where: { part: 's1' }, detail: 'none', source: { inpaint: 'lama' } };
   const worker = {
     status: async () => ({ ...candidateFixtureStatus, layerProgram: true, imageService: null, layerSources: ['lama'],
       regionCapabilities: [{}] as unknown as Awaited<ReturnType<GeneralImageWorkerPort['status']>>['regionCapabilities'] }),
     propose: async request => generalImageTestTurn(request, request.layerProgram?.mode === 'plan' ? {
-      kind: 'layer-program-plan', reframe: null, post: [], summary: 'Remove.', queries: [{ id: 's1', query: { kind: 'find', noun, count: 'one' } }],
-      pre: [{ id: 's1', kind: 'patch', where: { part: 's1' }, detail: 'none', source: { inpaint: 'lama' } }],
+      kind: 'layer-program-plan', summary: 'Remove.', queries: [{ id: 's1', query: { kind: 'find', noun, count: 'one' } }],
+      reframe: frame ? { kind: 'frame', ...frame, square: false, margin: null, marginPixels: null, padding: [255, 255, 255] } : null,
+      pre: frame ? [] : [removal], post: frame ? [removal] : [],
       intent: [{ id: 'i-s1', layerId: 's1', say: `Remove the ${noun}.` }],
     } : request.layerProgram?.mode === 'review' ? { kind: 'layer-program-review', findings: [], summary: 'Clean.' }
       : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain.', deliverBestDraft: true, summary: 'Retain.' }),
@@ -160,7 +166,7 @@ async function removeInTask(noun: string, { width, height, data, found }: { widt
     await controller.start({ goal: `Remove the ${noun}.`, assets: [{ id: 'source', name: 'Photo', role: 'source', ...photo }],
       binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'source', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 1_200_000 });
     const view = controller.getSnapshot(), draft = view.candidates.find(entry => entry.id === view.selectedCandidateId) ?? view.candidates.at(-1);
-    return { phase: view.phase, inpaints, pixels: draft ? decodeGeneralImagePixels(draft.pixels)! as Uint8Array : data };
+    return { phase: view.phase, inpaints, size: draft?.pixels ?? { width, height }, pixels: draft ? decodeGeneralImagePixels(draft.pixels)! as Uint8Array : data };
   } finally { controller.dispose(); }
 }
 
@@ -203,4 +209,45 @@ it.each([4300416, 4300440, 4300388])('leaves the floor, not the product, where a
   });
   expect(result.phase).toBe('ready');
   expect(error / pixels).toBeLessThan(5);
+});
+
+/** Share of the product in plain view that a removal changed, with the picture at any size. */
+function productLost(scene: ReturnType<typeof touchingBoxScene>, { size: { width, height }, pixels }: Readonly<{ size: Size; pixels: Uint8Array }>) {
+  let kept = 0, lost = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const from = Math.floor((y + 0.5) * scene.height / height) * scene.width + Math.floor((x + 0.5) * scene.width / width), at = y * width + x;
+    if (!scene.kept[from]) continue;
+    kept++;
+    if ([0, 1, 2].some(c => Math.abs(pixels[at * 4 + c]! - scene.photo[from * 4 + c]!) > 20)) lost++;
+  }
+  return lost / kept;
+}
+
+const enlarged = (scene: ReturnType<typeof touchingBoxScene>, times: number) => {
+  const width = scene.width * times, height = scene.height * times, data = new Uint8Array(width * height * 4), found = new Uint8Array(width * height);
+  for (let i = 0; i < found.length; i++) {
+    const from = Math.floor(Math.floor(i / width) / times) * scene.width + Math.floor(i % width / times);
+    data.set(scene.photo.subarray(from * 4, from * 4 + 4), i * 4);
+    found[i] = scene.found[from]!;
+  }
+  return { width, height, data, found };
+};
+
+it.each([9300565, 8800853, 4200066])('does not cut into the product a box stands on or covers (scene %i)', async seed => {
+  const scene = touchingBoxScene(seed), result = await removeInTask('white box', { ...scene, data: scene.photo }, smear);
+  expect(productLost(scene, result)).toBeLessThan(0.05);
+  expect(result.phase).toBe(seed === 9300565 ? 'partial' : 'ready');
+});
+
+it('does not cut into the product on a photo three times the size', async () => {
+  const scene = touchingBoxScene(9300565), result = await removeInTask('white box', enlarged(scene, 3), smear);
+  expect(result).toMatchObject({ phase: 'partial', size: { width: 1440, height: 1080 } });
+  expect(productLost(scene, result)).toBeLessThan(0.05);
+});
+
+it('keeps the inpaint, not a plain fill that cuts the product, on a photo first fitted to another size', async () => {
+  const scene = touchingBoxScene(9300077), frame = { width: 640, height: 480 };
+  const result = await removeInTask('white box', { ...scene, data: scene.photo }, smear, frame);
+  expect(result).toMatchObject({ inpaints: 1, size: frame });
+  expect(productLost(scene, result)).toBeLessThan(0.05);
 });

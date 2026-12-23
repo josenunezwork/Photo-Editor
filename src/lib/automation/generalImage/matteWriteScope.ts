@@ -373,20 +373,22 @@ const EDGE_ONLY_WRITABLE = 0.5;
  * What a local removal may write. A found product gives up the object it takes out, except where it leaves only
  * an edge to write and a plain fill may replace the layer. A fill that continues its surroundings (an inpaint, a
  * structural fill) would carry the product into the gap there, so it may write nothing and is refused; the plain fill
- * that takes over does not. `limitWrites` is the runner's own cut of a scope. Asked where drafts compete: the runner
- * replays with the product given up, so a fill must be refused here, not only narrowed.
+ * that takes over does not. With an edge to write, the plain fill must also spare the product beside the object, so it
+ * is told the target; with nothing to write, the inpaint could not run anyway. `limitWrites` is the runner's own cut of
+ * a scope. Asked where drafts compete: the runner replays with the product given up, so a fill must be refused here, not
+ * only narrowed.
  */
 export function localRemovalWriteScope(
   program: LayerProgram, layer: Layer, matte: Pick<ResolvedMatte, 'writeScope'>, permitted: ResolvedMatte, atlas: PartAtlas,
   grid: MatteGrid, permission: Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined, markTarget: MatteExpr,
-  limitWrites: (scoped: Uint8Array | undefined) => Uint8Array | undefined, plainFillMayReplace: () => boolean,
+  limitWrites: (scoped: Uint8Array | undefined) => Uint8Array | undefined, plainFillMayReplace: (edgeOf?: MatteExpr) => boolean,
 ): MatteWriteScope | undefined {
   const continues = layer.kind === 'patch' && ('inpaint' in layer.source || 'fill' in layer.source && isStructuralRemovalFill(layer.source.fill));
   if (continues && removedObjectRefs(markTarget, atlas).length) {
     const kept = layerWriteScope(program, layer, matte, atlas, permission, markTarget, { keepProducts: true });
     const limit = limitWrites(kept?.(grid, permitted.roi));
     const area = permitted.alpha.filter(Boolean).length, writable = limit && limitWriteAlpha(permitted.alpha, limit).filter(Boolean).length;
-    if (writable !== undefined && writable <= area * EDGE_ONLY_WRITABLE && plainFillMayReplace()) return (_grid, roi) => new Uint8Array(roi.width * roi.height);
+    if (writable !== undefined && writable <= area * EDGE_ONLY_WRITABLE && plainFillMayReplace(writable ? markTarget : undefined)) return (_grid, roi) => new Uint8Array(roi.width * roi.height);
   }
   return layerWriteScope(program, layer, matte, atlas, permission, markTarget);
 }

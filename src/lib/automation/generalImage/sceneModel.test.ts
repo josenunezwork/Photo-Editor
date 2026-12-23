@@ -539,6 +539,19 @@ describe('SceneModel ordinary grounding and uncertain grids', () => {
     expect([9, 28].map(x => outlined[15 * width + x])).toEqual([255, 255]);
   });
 
+  it.each([[160, 4], [1024, 5]])('leaves a thin strip of a neighbour in the object\u2019s colour out of its outline (%i px wide)', (width, thin) => {
+    const height = 40, data = new Uint8Array(width * height * 4).fill(255), mask = new Uint8Array(width * height);
+    // A box from x = 60 to x = 90 with a seam, then a strip of the product it covers, in nearly its colour, then the floor.
+    for (let y = 0; y < height; y++) for (let x = 60; x < 90 + thin; x++) data.set(x < 90 ? [200, 40, 40, 255] : [190, 48, 44, 255], (y * width + x) * 4);
+    for (let y = 5; y < 35; y++) mask.fill(255, y * width + 60, y * width + 90);
+    const row = (settled: Uint8Array) => Array.from({ length: width }, (_, x) => settled[20 * width + x] ? x : -1).filter(x => x >= 0);
+    expect(row(sceneAnalysis.settleFoundOutline(mask, { width, height, data })).at(-1)).toBe(89);
+    // A rim no wider than the reach still belongs to the object.
+    const rim = mask.map((value, i) => i % width < 88 ? value : 0);
+    for (let y = 0; y < height; y++) for (let x = 90; x < 90 + thin; x++) data.fill(255, (y * width + x) * 4, (y * width + x) * 4 + 3);
+    expect(row(sceneAnalysis.settleFoundOutline(rim, { width, height, data })).at(-1)).toBe(89);
+  });
+
   it('tells a thing standing free inside an open frame from what is printed on a box or crosses it', () => {
     const width = 80, height = 60, found = new Uint8Array(width * height);
     for (let y = 10; y < 50; y++) found.fill(255, y * width + 10, y * width + 70);
