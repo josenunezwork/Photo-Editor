@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fd589125a7a02332525202b9c501d5c0b59abd01",
-  "editorRevision": "fd589125a7a02332525202b9c501d5c0b59abd01",
+  "qualifiedBase": "cdab7bdf48cbbda8610236c7c5a86b0b55c89863",
+  "editorRevision": "cdab7bdf48cbbda8610236c7c5a86b0b55c89863",
   "files": [
     {
       "path": "index.html",
@@ -3406,8 +3406,8 @@
     },
     {
       "path": "src/engine/shaders/common.ts",
-      "sha256": "c2f9441d36e9d3d7fd14f383525f11463d3fe9a7bb60777e59095a83f3eca3a0",
-      "bytes": 4290
+      "sha256": "3d1380e02da54bfc9985b9437e6aeb2bf3aed923b549bc73ac4de81e5ecdda64",
+      "bytes": 5011
     },
     {
       "path": "src/engine/shaders/maskProperties.ts",
@@ -3416,8 +3416,8 @@
     },
     {
       "path": "src/engine/shaders/ops/blur.ts",
-      "sha256": "9bbdc72f00e370445dd10046d2b5b9198da641dc485a122e280380e8ddad8aca",
-      "bytes": 15567
+      "sha256": "8d99db3d606e18807f053e4ade123d61cfbaa6fbb950863e3f7add41f99a2dc9",
+      "bytes": 15655
     },
     {
       "path": "src/engine/shaders/ops/color.ts",
@@ -3466,8 +3466,8 @@
     },
     {
       "path": "src/engine/shaders/ops/shadowsHighlights.ts",
-      "sha256": "bc293f318a97d9789919f282b22f05af0b1863b9ae95466766a7733b2d9462f3",
-      "bytes": 2889
+      "sha256": "c9fe0e92cfdf703756ae7945a2c671eb0f228346a95c740751687cc30cb4da6b",
+      "bytes": 2986
     },
     {
       "path": "src/engine/shaders/ops/shared.ts",
@@ -3476,13 +3476,13 @@
     },
     {
       "path": "src/engine/shaders/ops/stylize.ts",
-      "sha256": "84a00cae71ca69a70f8096a4f096cb67b6faedac59e50054b33112e13d6d092c",
-      "bytes": 13915
+      "sha256": "51358f7a23f2de5d96f24b7d2c8dc1d2f37631659007fee1d4c33b234498b6ca",
+      "bytes": 13969
     },
     {
       "path": "src/engine/shaders/ops/tone.ts",
-      "sha256": "f7de5c3441eca58e921f966579b7c90b5cd0c80f04fa1040a158941142552752",
-      "bytes": 12518
+      "sha256": "ae9ca57257805a8c7be4be0df0b67d5b172e60dc4389b3b308634db14a678774",
+      "bytes": 12770
     },
     {
       "path": "src/index.css",
@@ -4880,9 +4880,19 @@
       "bytes": 233413
     },
     {
+      "path": "src/lib/automation/generalImage/adjustmentNoise.goldens.json",
+      "sha256": "3895fd2002ed6eae630768705da9842e8895d30b06c6b9eac581b21aaa0db342",
+      "bytes": 15030
+    },
+    {
       "path": "src/lib/automation/generalImage/adjustmentParity.goldens.json",
       "sha256": "1101ad7dc1e535678d723d7e87c8adb00bfcf2a006b01397693b340b789ac8e8",
       "bytes": 458439
+    },
+    {
+      "path": "src/lib/automation/generalImage/adjustmentParity.software.goldens.json",
+      "sha256": "55bc21b41e4152b4e3af4e38ddc3265eede12619d673f11ee473d0eda5154135",
+      "bytes": 101593
     },
     {
       "path": "src/lib/automation/generalImage/approvedReferences.ts",
