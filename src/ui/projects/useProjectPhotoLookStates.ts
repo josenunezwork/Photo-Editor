@@ -3,11 +3,12 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import {
   projectMethodJobs,
   projectMethodPhotos,
-  readProjectPhotoLookStates,
+  readProjectPhotoLooks,
+  type ProjectPhotoLooks,
   type ProjectPhotoLookState,
 } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import {
-  PROJECT_METHOD_FIX_KINDS, resolveFixedLookStates, resolveHeldLookStates, validFixedPhotoIds,
+  resolveFixedLookStates, resolveHeldLookStates,
   type ProjectMethodFixKind, type ProjectPhotoResolvedLookState,
 } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
@@ -15,14 +16,13 @@ import { photoReplacementEpoch, postReplaceTileDocumentIds } from '@/lib/library
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectRunOrdinal } from './catalogue-flow/useProjectRunTileState';
+import { currentPhotoAnswers, standingAnswerKinds, subscribePhotoAnswers, type PhotoAnswer } from './photoAnswers';
 import { projectGridHoldReason, type ProjectGridHoldReason } from './projectGridCopy';
-import { loadFixes, subscribeFixes } from './projectMethodFixes';
 import { loadHoldsWithAsides, subscribeHolds } from './projectMethodReviewHolds';
 import { useSameContents } from './useSameContents';
 
 const EMPTY_LOOK_STATES: ReadonlyMap<string, ProjectPhotoLookState> = new Map();
 const NO_FIXED_PHOTOS: ReadonlySet<string> = new Set();
-const NO_FIX_KINDS: ReadonlyMap<string, ProjectMethodFixKind> = new Map();
 const NO_HELD_PHOTOS: ReadonlySet<string> = new Set();
 
 /**
@@ -54,45 +54,23 @@ export function projectHeldPhotoIds(
   return held.size ? held : NO_HELD_PHOTOS;
 }
 
-/**
- * Photos whose run result the person resolved themselves (the on-device Fix ledger), still on the head they had
- * when the fix finished. A project with no valid fix always returns the same empty set.
- */
-export function useProjectFixedPhotoIds(
-  project: LibraryProject,
-  kinds: readonly ProjectMethodFixKind[] = PROJECT_METHOD_FIX_KINDS,
-): ReadonlySet<string> {
+/** The person's answers about each photo, read again whenever one is saved or undone. */
+export function usePhotoAnswers(project: LibraryProject): ReadonlyMap<string, readonly PhotoAnswer[]> {
   const [revision, setRevision] = useState(0);
-  useEffect(() => subscribeFixes(() => setRevision(value => value + 1)), []);
-  return useSameContents(useMemo(() => {
-    void revision; // A saved fix changes only the ledger, so the revision alone triggers the re-read.
-    const loaded = loadFixes(project);
-    if (!loaded.ok || !loaded.fixes.length) return NO_FIXED_PHOTOS;
-    const fixed = validFixedPhotoIds(project.documents, loaded.fixes, kinds);
-    return fixed.size ? fixed : NO_FIXED_PHOTOS;
-  }, [kinds, project, revision]));
+  useEffect(() => subscribePhotoAnswers(() => setRevision(value => value + 1)), []);
+  return useMemo(() => {
+    void revision; // A saved answer changes only device storage, so the revision alone triggers the re-read.
+    return currentPhotoAnswers(project);
+  }, [project, revision]);
 }
 
 /**
- * The kind of each valid fix, keyed by photo id, so the audit can say how a photo was resolved. A photo with more
- * than one valid fix reads its newest. A project with no valid fix returns the same empty map.
+ * Photos the person ever answered about, still on the head they had when they did, for offers to run a look: one is
+ * never offered over an answer, even one that no longer settles the photo (`standingAnswerKinds`). A project with no
+ * valid answer always returns the same empty set.
  */
-export function useProjectFixKinds(project: LibraryProject): ReadonlyMap<string, ProjectMethodFixKind> {
-  const [revision, setRevision] = useState(0);
-  useEffect(() => subscribeFixes(() => setRevision(value => value + 1)), []);
-  return useSameContents(useMemo(() => {
-    void revision; // Same trigger as the fixed-photo ids: a saved fix changes only the ledger.
-    const loaded = loadFixes(project);
-    if (!loaded.ok || !loaded.fixes.length) return NO_FIX_KINDS;
-    const kinds = new Map<string, ProjectMethodFixKind>();
-    const refs = new Map(project.documents.map(ref => [ref.id, ref]));
-    for (const fix of [...loaded.fixes].sort((left, right) => left.decidedAt - right.decidedAt)) {
-      // Only the fix's own photo: handing over the whole project costs fixes times photos on every rating.
-      const ref = refs.get(fix.documentRefId);
-      if (ref && validFixedPhotoIds([ref], [fix]).size) kinds.set(fix.documentRefId, fix.kind);
-    }
-    return kinds.size ? kinds : NO_FIX_KINDS;
-  }, [project, revision]));
+export function useProjectFixedPhotoIds(answers: ReturnType<typeof usePhotoAnswers>): ReadonlySet<string> {
+  return useSameContents(useMemo(() => answers.size ? new Set(answers.keys()) : NO_FIXED_PHOTOS, [answers]));
 }
 
 /** Tracks each photo's highest-settled look state from saved job ledgers without reading pixel bytes. */
@@ -103,7 +81,7 @@ export function useProjectPhotoLookStates(project: LibraryProject): ReadonlyMap<
 export type ProjectPhotoLookStatus = 'loading' | 'unavailable' | 'ready';
 
 /**
- * Stable signature of every photo-head field `readProjectPhotoLookStates` inspects, so metadata-only edits
+ * Stable signature of every photo-head field `readProjectPhotoLooks` inspects, so metadata-only edits
  * (rating, flag, rename, notes, product family) never trigger IndexedDB job-item reloads.
  */
 function projectPhotoHeadSignature(project: LibraryProject): string {
@@ -123,10 +101,11 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
    * nothing is fixed or held. Display only: exports and counts read `states`.
    */
   readonly resolvedStates: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
-  readonly fixedPhotoIds: ReadonlySet<string>;
+  /** The answer that settles each photo the person settled. With `states` it decides what the page's exports send (`photoStanding.ts`). */
+  readonly fixKinds: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly status: ProjectPhotoLookStatus;
 } {
-  const fixedPhotoIds = useProjectFixedPhotoIds(project);
+  const answers = usePhotoAnswers(project);
   const hydration = useAutomationJobsStore(state => state.hydrationState);
   const jobRevision = useAutomationJobsStore(state =>
     JSON.stringify(projectMethodJobs(state.jobs, project).map(job => [job.id, job.status, job.updatedAt])));
@@ -138,23 +117,23 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
     projectCreatedAt: number;
     headSignature: string;
     jobRevision: string;
-    states: ReadonlyMap<string, ProjectPhotoLookState> | null;
+    looks: ProjectPhotoLooks | null;
   } | null>(null);
   useEffect(() => {
     if (jobRevision === '[]') return;
     const targetProject = projectRef.current;
     const controller = new AbortController();
-    void readProjectPhotoLookStates(targetProject, {
+    void readProjectPhotoLooks(targetProject, {
       list: async () => ({ jobs: [...useAutomationJobsStore.getState().jobs], corruptCount: 0 }),
       listItems: id => automationJobsDatabase.listItems(id),
-    }, controller.signal).then(states => {
+    }, controller.signal).then(looks => {
       if (!controller.signal.aborted) {
         setSnapshot({
           projectId: targetProject.id,
           projectCreatedAt: targetProject.createdAt,
           headSignature,
           jobRevision,
-          states,
+          looks,
         });
       }
     }).catch(() => {
@@ -164,7 +143,7 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
           projectCreatedAt: targetProject.createdAt,
           headSignature,
           jobRevision,
-          states: null,
+          looks: null,
         });
       }
     });
@@ -172,11 +151,13 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
   }, [jobRevision, project.id, project.createdAt, headSignature]);
   // Keep settled badges across head updates while the background ledger read refreshes, so tile pills do not flash empty.
   const sameProject = snapshot?.projectId === project.id && snapshot.projectCreatedAt === project.createdAt;
-  const states = useSameContents(jobRevision !== '[]' && sameProject ? snapshot.states ?? EMPTY_LOOK_STATES : EMPTY_LOOK_STATES);
+  const looks = jobRevision !== '[]' && sameProject ? snapshot.looks : null;
+  const states = useSameContents(looks?.states ?? EMPTY_LOOK_STATES);
+  const fixKinds = useSameContents(useMemo(() => standingAnswerKinds(answers, looks), [answers, looks]));
   const current = sameProject && snapshot.headSignature === headSignature && snapshot.jobRevision === jobRevision;
   const status = hydration === 'error' ? 'unavailable'
     : hydration !== 'ready' || (jobRevision !== '[]' && !current) ? 'loading'
-      : jobRevision !== '[]' && snapshot?.states === null ? 'unavailable' : 'ready';
+      : jobRevision !== '[]' && snapshot?.looks === null ? 'unavailable' : 'ready';
   const [holdRevision, setHoldRevision] = useState(0);
   const hasJobs = jobRevision !== '[]';
   useEffect(() => hasJobs ? subscribeHolds(() => setHoldRevision(value => value + 1)) : undefined, [hasJobs]);
@@ -187,10 +168,10 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- jobRevision stands for the project's jobs, and project.id/createdAt identify the project.
   }, [hasJobs, holdRevision, jobRevision, project.id, project.createdAt]));
   const resolvedStates = useMemo(
-    () => resolveHeldLookStates(resolveFixedLookStates(states, fixedPhotoIds), heldPhotoIds),
-    [states, fixedPhotoIds, heldPhotoIds],
+    () => resolveHeldLookStates(resolveFixedLookStates(states, new Set(fixKinds.keys())), heldPhotoIds),
+    [states, fixKinds, heldPhotoIds],
   );
-  return { states, resolvedStates, fixedPhotoIds, status };
+  return { states, resolvedStates, fixKinds, status };
 }
 
 /** Drafts kept as object URLs; the oldest unheld entry is revoked past this count, so scrolling a large run holds a bounded set. */

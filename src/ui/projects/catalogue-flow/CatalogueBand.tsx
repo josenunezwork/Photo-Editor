@@ -4,7 +4,7 @@ import { ChevronDown, X } from 'lucide-react';
 import { MOTION_EASE, MOTION_MS, motionStill, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 
-import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { photoStanding, type PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
 import {
   diffProjectDeliveryState,
   readProjectDeliveryHeads,
@@ -54,6 +54,8 @@ export interface CatalogueDelivery {
   readonly status: ProjectExportReceiptStatus;
   /** Photos changed or added since their last delivery; null while the ledger is unread. */
   readonly changed: readonly LibraryDocumentRef[] | null;
+  /** Of `changed`, the originals the person chose that no export has sent yet. */
+  readonly originalsToSend: number;
   /** The last export's files from this device's record; null while unread or when no export was recorded. */
   readonly record: LastExport | null;
   /** Each photo's last written file names per export directory from this device's record. */
@@ -64,26 +66,27 @@ export interface CatalogueDelivery {
 
 /**
  * The newest export receipt for this project on this device and what changed since, read the way the old
- * delivery receipt bar read it: held and need-a-check photos are not delivered by the next export, and culled
+ * delivery receipt bar read it: held photos and photos left out are not delivered by the next export, and culled
  * rejects never exported were left out on purpose, so they never count as changed.
  */
 export function useCatalogueDelivery(
   project: Pick<LibraryProject, 'id' | 'createdAt'>,
   documents: readonly LibraryDocumentRef[],
-  lookStates?: ReadonlyMap<string, ProjectPhotoLookState>,
+  decisions: PhotoDecisions,
 ): CatalogueDelivery | null {
   const receipts = useSyncExternalStore(subscribeDelivery, readProjectExportActivity, readProjectExportActivity);
   const heads = useSyncExternalStore(subscribeDelivery,
     () => readProjectDeliveryHeads(project.id, project.createdAt), () => readProjectDeliveryHeads(project.id, project.createdAt));
   const receipt = receipts.find(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt);
   const exportRecord = useExportRecord(project, documents);
-  const changed = useMemo(() => heads ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, lookStates, heads), heads).changedOrNew, exportRecord.sameContent) : null,
-    [documents, heads, lookStates, exportRecord.sameContent]);
+  const changed = useMemo(() => heads ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, decisions, heads), heads).changedOrNew, exportRecord.sameContent) : null,
+    [documents, heads, decisions, exportRecord.sameContent]);
+  const originalsToSend = changed?.filter(ref => heads?.heads[ref.id] === undefined && photoStanding(ref.id, decisions) === 'original').length ?? 0;
   // An interrupted export leaves no record of its files, so the newest record is an earlier export's.
   const record = receipt?.outcome === 'interrupted' ? null : exportRecord.last;
   const { sameContent } = exportRecord;
   const writtenNames = exportRecord.writtenNames;
-  return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed, record, ...(writtenNames?.size ? { writtenNames } : {}), ...(sameContent.size ? { sameContent } : {}) } : null, [changed, receipt, record, sameContent, writtenNames]);
+  return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed, originalsToSend, record, ...(writtenNames?.size ? { writtenNames } : {}), ...(sameContent.size ? { sameContent } : {}) } : null, [changed, originalsToSend, receipt, record, sameContent, writtenNames]);
 }
 
 // In the export review's chunk: it loads when the person asks for the list, never with the band.
@@ -466,10 +469,8 @@ export function CatalogueBeforeButton({ before }: Readonly<{ before: CatalogueBe
 export interface CatalogueQuickExport {
   readonly count: number;
   readonly summary: string;
-  /** Of `count`, the photos with no kept look: the button's hint and name say the split. */
-  readonly withoutLook?: number;
-  /** Every photo of `withoutLook` is unedited and the Export is a plain one, so the split may call them originals. */
-  readonly asOriginals?: boolean;
+  /** "30 results and 6 originals", when the export is not only results. */
+  readonly split?: string | null;
 }
 
 /** Quiet link beside the changed-since-export line to narrow the grid to those photos and toggle back. */
@@ -648,12 +649,11 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const quickLabel = !quick ? null : primary?.kind === 'export-changed' ? COPY.exportChangedNow(quick.count)
     : quickAgain ? COPY.exportAgainNow : COPY.exportNow(quick.count);
 
-  // An Export that sends photos without the look beside the kept ones says so in its hint and name ("5 kept and 1
-  // original", or "without the look" when one has edits of its own or the Export is Export Changed).
-  const quickSplit = quick && quick.withoutLook && quick.withoutLook > 0 && quick.withoutLook < quick.count
-    ? COPY.exportSplit(quick.count - quick.withoutLook, quick.withoutLook, quick.asOriginals === true) : null;
+  // An Export that sends more than results says so beside the button, in its hint and in its name.
+  const quickSplit = quick?.split ?? null;
+  const quickWords = quick ? [quickSplit, quick.summary].filter(Boolean).join(' · ') : '';
   const button = primary && quick && quickLabel ? <Tooltip content={primaryDisabledReason ?? quickSplit} open={primaryDisabledReason === null && quickSplit === null ? false : undefined} side="top"><button type="button" className={fill}
-    aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quickSplit ? `${quickSplit} · ${quick.summary}` : quick.summary), primaryDisabledReason)}
+    aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quickWords), primaryDisabledReason)}
     data-catalogue-band-primary={primary.kind}
     data-catalogue-band-quick-export="true"
     {...busyRefusal(primaryDisabled || exportIsHeld, () => handlers.onQuickExport?.())}>{quickLabel}</button></Tooltip>
@@ -748,7 +748,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
           onClick={handlers.onDismissNewPhotos}><X aria-hidden="true" className="size-3.5" /></button></Tooltip> : null}
         {quick ? (
           <span className="hidden min-w-0 truncate pl-1 text-[12px] text-secondary min-[1100px]:inline" data-catalogue-band-export-summary="true"
-            title={quick.summary}>{quick.summary}</span>
+            title={quickWords}>{quickWords}</span>
         ) : null}
         {before ? <CatalogueBeforeButton before={before} /> : null}
         {pauseButton}

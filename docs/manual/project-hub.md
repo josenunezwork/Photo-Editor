@@ -657,14 +657,26 @@ including hidden members; **Recover Sources** still reviews the whole project.
 
 **Export Photos.** Under **Photos to include**, one line says what the export is before it starts: how many
 photos go out, how many are left out, and why (*"38 photos · 4 left out: still need you"*). **Show** lists
-their names. After an earlier export, **Changed or new since last export** is one of the choices. The
-finished export's receipt repeats what was left out.
+their names. A photo you settled with **Use the Original** goes out as it is, and the line counts it (*"36 photos: 30
+results and 6 originals"*). A photo you settled with **Leave Out**, here or in Full Review, stays out of this sheet, the
+one-click **Export** and every destination, even under **All photos**. Undo either choice and the photo waits for you
+again, unless an answer you gave about it in another run still stands. After an earlier export, **Changed or new since
+last export** is one of the choices. The finished export's receipt repeats what was left out.
+
+Some other ways out do not read **Use the Original** or **Leave Out** yet, and can still send a photo you left out:
+
+- **Project options ▸ Run Automation…**, with **Export Ready Photos…** or **Export Copy**
+- **Project options ▸ Apply Recorded Steps…**, when the steps include an export
+- an export you type into Ask
+- **Export all photos** in the editor's Project panel
+- **Make Marketplace-Ready Images…** with a project added
+- **Export** on the photo's own tile
 
 **Batch actions.** While a filter is narrowing the grid and nothing is selected, a bar floats at the foot of the page
 with one or two actions, so the photos never move:
 
 - **Export Picks…** (with the Picks filter on) / **Export Shown…** (any other filter) —
-  downloads exactly the filtered set, one file each. Stored snapshots become PNG; linked files
+  downloads the filtered set, without photos you left out, one file each. Stored snapshots become PNG; linked files
   keep their original bytes and a final filename suffix of 1–16 ASCII letters or digits, or `.bin`
   when that suffix is absent or unsafe. Planned stem collisions get ` (2)`, ` (3)` ordinals.
   The result is summarized, for example *"3 photos exported · 2 not exported."* A failed batch also names its first failed document

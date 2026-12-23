@@ -245,6 +245,17 @@ export const ASK_SET_REVIEW_COPY = {
   engineAnswerLabel: 'Answer for this photo',
   engineSendAnswer: 'Send Answer',
   engineAllowanceExhausted: 'The remaining spending limit cannot cover the next photo.',
+  /** The set's allowance is stopped for good; each line says what happened and what it did to the limit. */
+  engineBlockedUnconfirmed: (photos: number, upTo: string) =>
+    `${countNoun(Math.max(1, photos), 'photo')} got no clear answer from the image engine and may have cost up to ${upTo}, which counts against your limit. Nothing more was sent.`,
+  engineBlockedLate: 'What one request cost was not known in time, so nothing more is sent on this spending limit.',
+  engineBlockedOver: 'One request cost more than was set aside for it, so nothing more is sent on this spending limit.',
+  engineBlockedLeft: (left: string) => `You can go on with the ${left} that is left. It becomes the new limit.`,
+  engineBlockedShort: (left: string) => `The ${left} that is left cannot cover another photo. To send more, raise the image engine’s spending limit under Limits.`,
+  engineBlockedRetryHint: 'To send a photo again, press Try Again on it. It may be charged again.',
+  engineContinue: (photos: number) => `Continue with ${countNoun(photos, 'Photo')}…`,
+  engineEarlierSpend: (upTo: string) => `Up to ${upTo} was counted before you continued.`,
+  noteEngineOutcomeUnknown: 'The image engine gave no clear answer, so this photo may have been charged. Try Again sends it again.',
   noteEngineSourceUnreadable: 'This photo changed or couldn’t be read, so the image engine didn’t start on it.',
   noteEngineStartFailed: 'The image engine couldn’t start on this photo.',
   noteWaitingForEngine: 'Waiting for the image engine. Press Review and Send… above to send this photo.',

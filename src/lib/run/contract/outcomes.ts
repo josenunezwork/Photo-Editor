@@ -26,7 +26,7 @@ export const RUN_OUTCOMES = {
   catalogueFix: { 'corrected-fully': look(), 'corrected-partly': look('corrected-in-part'), skipped: held() },
   catalogueRelease: { released: pass, held: held() },
   releasePersonCheck: { clear: pass, 'set-aside': pass, person: held('person-in-photo'), unavailable: held('check-unavailable') },
-  paidOutline: { admitted: pass, refused: held('service-refused'), failed: failed('service-failed'), 'not-sent': held('spending-limit') },
+  paidOutline: { admitted: pass, refused: held('service-refused'), failed: failed('service-failed'), 'not-sent': held('spending-limit'), 'outcome-unknown': failed('outcome-unknown') },
   methodRun: { planned: null, written: pass, 'needs-check': held() },
   catalogueTone: { ok: pass, held: held(), error: failed() },
   recordedRun: { released: pass, held: held() },
@@ -126,7 +126,8 @@ const WORDS: ReadonlyMap<string, RunReasonCode> = new Map([
   ...each('step-not-possible', 'needs-the-app', 'cannot-repeat', 'font-missing', 'step-failed', 'unsupported-fixed-step', 'editing-plan-incomplete', 'cannot-meet'),
   // Sending and paying (`paid-outline-*` in a release row)
   ...each('service-refused', 'paid-outline-refused', 'reply-not-rgba'),
-  ...each('service-failed', 'paid-outline-failed', 'transport-unknown'),
+  ...each('service-failed', 'paid-outline-failed'),
+  ...each('outcome-unknown', 'paid-outline-outcome-unknown', 'transport-unknown'),
   ...each('spending-limit', 'paid-outline-not-sent', 'spend-cap', 'photo-limit'),
   // Checks nothing finer is known about
   ...each('check-not-passed', 'method-check-failed', 'failed-checks', 'capability-verdict', 'srgb', 'outside-method-threshold', 'measurement-unavailable'),

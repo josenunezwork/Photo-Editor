@@ -1,15 +1,14 @@
 {
-  "base": "dcf63c601dabe40fe512ea3d772a54c8f7de14edc141890300c57238f81d43aa",
-  "result": "c1bb49a366e0ef195f240d4076a2a5b8b981e72cd0c8c66e073ee45784b038be",
+  "base": "49dd7138755a4e5bf05a5d432c49a5b42b9fe430e6a015cb4b499858b8f2b6f2",
+  "result": "619f09b3340a70df9ba8e4ce6cb098b087b9882abae3e9da34caa9ab7dae32b1",
   "declarations": [
     {
-      "lane": "eng-which",
+      "lane": "mb-er-originals",
       "files": [
-        "src/lib/automation/generalImage/sceneModelBuilder.ts",
-        "src/lib/automation/generalImage/sceneModelTypes.ts"
+        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds one lazily measured read, getLocalRemovalExtra, whose only caller is layerProgramFlow.ts (Ask). Parts, mattes, write scopes and getAttachedShadow are unchanged, and no saved-Look runner reads the new method."
+      "reason": "projectMethodRowsFromItems adds one optional field, madeAt, to a finished Ready row: the time the stored job item ended. It is read after the run by projectMethodNeedCheckModel.ts to compare a person's answer with a newer result. No planning, rendering, matte, tone or hold code reads it, no stored row or digest includes it, and every other field of the row is unchanged, so no saved Look can produce other pixels or holds."
     }
   ]
 }

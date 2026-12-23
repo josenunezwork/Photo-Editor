@@ -27,6 +27,8 @@ project, not for the web shop or the marketplace, and the person set size, shape
 ## Consequences
 
 - Photos with a result nobody has kept stay out, as they do elsewhere. Rejected photos start left out.
+  **Amended 2026-12-22** (draft-mb-er-originals): such a photo is `held`, not "to export"; Use the Original goes out, and
+  Leave Out never does, whatever the destination's own choice says.
 - A linked file another app saved over reads as changed when its own time is later than the export's start. The browser
   must already allow reading it: a file waiting for permission, or one in a desktop folder grant (which gives no time),
   still reads as it was exported.

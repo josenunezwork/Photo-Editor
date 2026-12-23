@@ -7,7 +7,7 @@
 import type { Sha256Hex } from '@/lib/automation/core/digest';
 import type { NewRecordEvent } from '@/lib/automation/project/record/recordEvents';
 import type { LibraryProject } from '@/lib/library/types';
-import type { setHold } from '@/ui/projects/projectMethodReviewHolds';
+import { setHold } from '@/ui/projects/projectMethodReviewHolds';
 
 /** The id a look result has in the jobs database, as `lookResultId` writes it; spelled here so the page's static path holds no record code. */
 const lookResultId = (jobId: string, ordinal: number): string => `method:${jobId}:${ordinal}`;
@@ -41,7 +41,13 @@ export function setAsideIds(input: {
 
 const recordedListeners = new Set<() => void>();
 
-/** Called once each set-aside or put-back row has been written (or given up on), so a reader of the record reads again. */
+/** Rows asked for and not yet written. */
+let writing = 0;
+
+/**
+ * Called once the set-aside and put-back rows asked for have been written (or given up on), so a reader of the record
+ * reads again. Once for a press that sets many aside: each reader takes the whole run.
+ */
 export function subscribeSetAsideRecorded(listener: () => void): () => void {
   recordedListeners.add(listener);
   return () => { recordedListeners.delete(listener); };
@@ -49,7 +55,10 @@ export function subscribeSetAsideRecorded(listener: () => void): () => void {
 
 /** Fire and forget: the record port promises never to throw, and a rejection is swallowed in case one does. */
 function recordInBackground(ports: SetAsidePorts, event: NewRecordEvent): void {
+  writing += 1;
   void Promise.resolve().then(() => ports.record(event)).catch(() => false).then(() => {
+    writing -= 1;
+    if (writing > 0) return;
     for (const listener of [...recordedListeners]) {
       try { listener(); } catch { /* a reader's failure is the reader's */ }
     }
@@ -82,4 +91,28 @@ export function putResultBack(ports: SetAsidePorts, at: {
     refId: at.documentRefId, jobId: at.jobId, resultId: lookResultId(at.jobId, at.ordinal),
   });
   return true;
+}
+
+/** Appends through the page's one record handle; any failure, including a failed `import()`, resolves false. */
+export async function appendToRecord(event: NewRecordEvent): Promise<boolean> {
+  try {
+    const record = await import('@/lib/automation/project/record/index');
+    return (await record.projectRecord().appendEvent(event)).ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Review's own Set Aside and its release. The Hold is saved as Review saves it, and the same rows are written as from
+ * the grid: Keep N's rule reads the record alone, so a turn-down without a row would let the step's other results
+ * through, and a release without one would leave them out for good. `was` is whether the photo was held before; a
+ * change that changes nothing writes no row.
+ */
+export function changeReviewHold(at: {
+  readonly project: ProjectRecordHolder; readonly jobId: string; readonly ordinal: number; readonly documentRefId: string;
+}, on: boolean, was: boolean): boolean {
+  if (on === was) return setHold(at.project, at.jobId, at.ordinal, at.documentRefId, on);
+  const ports: SetAsidePorts = { setHold, record: appendToRecord };
+  return on ? setResultAside(ports, { ...at, outputDigest: null }) : putResultBack(ports, at);
 }

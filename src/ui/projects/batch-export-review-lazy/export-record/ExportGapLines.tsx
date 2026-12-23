@@ -34,10 +34,12 @@ export function ExportNameList({ names, label }: { readonly names: readonly stri
  * go out, and says so when nothing stays behind. The only action is leaving the unfinished photos out;
  * exporting them anyway is the sheet's own primary button.
  */
-export function ExportGapLines({ gap, count, onLeaveOut }: {
+export function ExportGapLines({ gap, count, split, onLeaveOut }: {
   readonly gap: ExportGap;
   /** Photos in the export; absent while the look states are unknown or where the count is already beside this line. */
   readonly count?: number;
+  /** "30 results and 6 originals", when the export sends originals the person chose. */
+  readonly split?: string | null;
   readonly onLeaveOut: (ids: readonly string[]) => void;
 }): JSX.Element | null {
   const id = useId();
@@ -54,7 +56,7 @@ export function ExportGapLines({ gap, count, onLeaveOut }: {
   }, [unfinishedCount]);
   const { notInExport, unfinishedInExport } = gap;
   const leftOut = exportLeftOutText(notInExport);
-  const summary = count ? COPY.exportSummary(count, leftOut) : leftOut;
+  const summary = count ? COPY.exportSummary(count, leftOut, split) : leftOut;
   if (summary === null && unfinishedCount === 0) return null;
 
   return (

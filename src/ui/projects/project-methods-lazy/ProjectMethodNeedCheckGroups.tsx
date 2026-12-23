@@ -82,6 +82,7 @@ import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
 import { ProjectMethodGroupDecision } from './ProjectMethodGroupDecision';
 import { captureGroupDecision, groupDecisionRowKey, holdFailureReason, type GroupDecisionRead, type GroupDecisionRecord, type GroupDecisionSnapshot, type GroupDecisionStore } from './projectMethodGroupDecisions';
+import { undoReviewDecisions } from './undoReviewDecisions';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMethodGroupDecisionCopy';
 import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
 import { ProjectMethodStorageReportDetails } from './ProjectMethodStorageReportDetails';
@@ -2069,7 +2070,7 @@ export function ProjectMethodNeedCheckGroups({
             </li>)}
           </ul>
           <button aria-describedby={`${groupId}-decision-${decidedAt}`} className={BUTTON} disabled={busy} type="button" onClick={() => {
-            const result = delivery?.store.undo({ jobId, entries });
+            const result = delivery && undoReviewDecisions(project, delivery.store, { jobId, entries });
             setUndoError(result?.ok ? null : result?.reason ?? 'stale');
             if (result?.ok) setUndoFocusOrdinal(entries[0]?.ordinal ?? null);
           }}>{DECISION_COPY.undo}</button>

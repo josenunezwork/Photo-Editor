@@ -11,7 +11,8 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProductToneSample } from '@/lib/marketplace/toneMatch';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
-import type { GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
+import type { GeneralImageTaskController } from '@/lib/automation/generalImage/types';
+import type { AskSetEngineAssignment, AskSetEngineSpend, AskSetEngineSpendSource } from './askSetEngineAllowance';
 import type { AskActiveScope } from './askSetProjectScope';
 import type {
   AskSetSample,
@@ -182,8 +183,8 @@ export function useAskSetSession(needs: AskSetSessionNeeds) {
   const engineAbortsRef = useRef(new Set<AbortController>());
   /** True while startEngine is dispatching a run; drafts it leaves open do not count. */
   const engineRunActiveRef = useRef(false);
-  /** The prepared set's one spend assignment: every run of the set (Retry, Send to Engine) counts against it. */
-  const engineAssignmentRef = useRef<{ readonly epoch: number; readonly limits: string; readonly id: string } | null>(null);
+  /** The prepared set's one spend assignment: every run of the set (Retry, Send to Engine) counts against it, or against the smaller one that continues it. */
+  const engineAssignmentRef = useRef<AskSetEngineAssignment | null>(null);
   const engineControllersRef = useRef(new Set<GeneralImageTaskController>());
   /**
    * The tasks each live Run owns, one set per Run. A Run's catch, abort and finally act only on the tasks in its own
@@ -196,14 +197,7 @@ export function useAskSetSession(needs: AskSetSessionNeeds) {
    * enginePollFenceRef. ensureEngineSpendPoll reads it while any task on the assignment is live (engineSpendLive),
    * so a paid answer sent after the Run ended (or after Stop) still shows on the line.
    */
-  const engineSpendSourceRef = useRef<{
-    readonly fence: number;
-    readonly assignmentId: string;
-    readonly spendLedger: ((assignmentId: string, signal: AbortSignal) => Promise<{
-      readonly ledgerState?: string; readonly assignment?: GeneralImageSpendLedgerSnapshot | null;
-    }>) | undefined;
-    polling: boolean;
-  } | null>(null);
+  const engineSpendSourceRef = useRef<AskSetEngineSpendSource | null>(null);
   /** Photos whose answer to an engine question is being sent: in flight, so Stop stops them. */
   const engineRepliesInFlightRef = useRef(new Set<string>());
   /**
@@ -219,7 +213,7 @@ export function useAskSetSession(needs: AskSetSessionNeeds) {
   /** Engine answers being sent now (the busy rule reads this, not render state). */
   const engineRepliesRunningRef = useRef(0);
   const [engineStarted, setEngineStarted] = useState(false);
-  const [engineSpend, setEngineSpend] = useState<GeneralImageSpendLedgerSnapshot | null>(null);
+  const [engineSpend, setEngineSpend] = useState<AskSetEngineSpend | null>(null);
   const [engineSpendUnavailable, setEngineSpendUnavailable] = useState(false);
   const pendingReferenceRef = useRef<AskSetCompiledIntent | null>(null);
   const scopeRef = useRef<AskActiveScope>(scope);
