@@ -197,6 +197,12 @@ export interface CreativePartnerCandidateAdapterV1 {
    * photo's own layers, and Keep cuts each look's mask with the frame. False once a look in the graph is not.
    */
   frameCarriesProductLook?(graph: CreativeAssignmentGraphV1): boolean;
+  /**
+   * Why the centring or floor shadow in this graph cannot be drafted: `photo`, the photo is not one flat layer that
+   * fills the canvas, or `beside`, another edit in the graph cannot go with it. Null when nothing blocks it. Drafting
+   * refuses on this same answer, so a host that asks first never sends a request down whole for this one part.
+   */
+  productEditBlock?(graph: CreativeAssignmentGraphV1): 'photo' | 'beside' | null;
   releaseRegion(region: CreativeAssignmentRegionV1): void;
   freezeProtection(input: Readonly<{ region: CreativeAssignmentRegionV1; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<Readonly<{ code: 'frozen'; protection: NonNullable<CreativeAssignmentGraphV1['protection']> }> | CreativeAssignmentRefusedV1>;
   /** The looks inside the photo that Ask may change where they are. */
@@ -521,6 +527,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     return !!photo && photo.offset.x === 0 && photo.offset.y === 0
       && [photo.size, photo.sourceSize].every(size => size.w === width && size.h === height);
   };
+  const productEditBlock = (split: SplitCreativeAssignmentGraphV1): 'photo' | 'beside' | null =>
+    split.frameSubject === null && split.floorShadow === null ? null
+      : admittedTier === 'S4' || tier === 'S4' || !photoFillsCanvas() ? 'photo'
+        : split.crop !== null || split.straighten !== null || split.denoise !== null || split.mappedGraph.regions.length > 0 ? 'beside' : null;
   /**
    * A turn on a photo with a see-through background: the compositor draws that background in place wherever its layer
    * lies, so a draft whose preview is the cropped photo itself cannot show it turned, and a sorted draft cannot carry a
@@ -761,6 +771,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         } else {
           const framed = await prepareSubjectFrameOrShadowPreviewDocumentV1({
             ...common, frameSubject: c.split.frameSubject, floorShadow: c.split.floorShadow, backdropRgb: c.split.backdropRgb,
+            transparentBackdrop: c.split.transparentBackdrop,
           });
           if (!framed) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
           preparedLayerIds.push(framed.previewLayerId);
@@ -1153,10 +1164,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         // background) may lift from it. A crop or a straighten is the editor's own document geometry, which carries every
         // layer and mask along or refuses (`geometryKeepPlan`). Every other destructive edit still refuses S4.
         if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea && !split.crop && !split.straighten || draft.graph.protection !== null
-          || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
-          || (hasSubjectFrame && (!subjectFrameContext || !photoFillsCanvas()))
-          || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
-          || (hasSubjectFrame && (split.crop !== null || split.straighten !== null)))) {
+          || ((split.crop !== null || split.straighten !== null) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
+          || (hasSubjectFrame && (!subjectFrameContext || productEditBlock(split) !== null))
+          || (split.denoise !== null && (split.crop !== null || split.straighten !== null)))) {
           return refused('unsupported');
         }
         const nativeIds = ids(split.mappedGraph, false);
@@ -1468,10 +1478,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (split.layerFromArea && (draft.graph.operations.length !== 1 || draft.graph.protection !== null)) return refused('unsupported');
       const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
       if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea && !split.crop && !split.straighten || draft.graph.protection !== null
-        || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
-        || (hasSubjectFrame && (!photoFillsCanvas() || !ports.resolveSubjectFrameContext?.(draft.graph)))
-        || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
-        || (hasSubjectFrame && (split.crop !== null || split.straighten !== null)))) {
+        || ((split.crop !== null || split.straighten !== null) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
+        || (hasSubjectFrame && (productEditBlock(split) !== null || !ports.resolveSubjectFrameContext?.(draft.graph)))
+        || (split.denoise !== null && (split.crop !== null || split.straighten !== null)))) {
         return refused('unsupported');
       }
       const result = compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: split.mappedGraph,
@@ -1540,6 +1549,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     },
     getSubjectBackgroundCapability: () => subjectBackgroundCapability,
     maskHidesPhoto: ownMaskHides,
+    productEditBlock: graph => productEditBlock(splitCreativeAssignmentGraphV1(graph)),
     frameNeedsRequestOrder(graph) {
       const split = splitCreativeAssignmentGraphV1(graph), looks = split.mappedGraph.operations;
       if (!split.crop && !split.straighten || turnHidesBackdrop(split) || looks.some(look => look.scope.kind === 'region')) return false;

@@ -1,0 +1,2 @@
+value scripts/photoJudge/browser.ts -> src/ui/automation/agentRun/creative/partner/askCopy.ts
+value scripts/photoJudge/observation.ts -> src/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy.ts

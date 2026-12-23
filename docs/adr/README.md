@@ -370,3 +370,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2045 | [Draft ADR — Five batch commands answer photo by photo in one form, and keep every picture they replace](2045-draft-adr-five-batch-commands-answer-photo-by-photo-in-one.md) |
 | 2046 | [Whitening the backdrop leaves the product alone](2046-whitening-the-backdrop-leaves-the-product-alone.md) |
 | 2047 | [Draft ADR: a background change paints over only what the backdrop reaches](2047-draft-adr-a-background-change-paints-over-only-what-the.md) |
+| 2048 | [Draft: package order, network doors and giant files are held by a check](2048-draft-package-order-network-doors-and-giant-files-are-held.md) |
