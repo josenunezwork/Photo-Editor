@@ -78,7 +78,7 @@ export const DOCUMENT_DEPTH_COPY = {
   duplicateReduced: (layers: number): string =>
     `The copy was too large to keep 16 bits per channel, so ${layersWere(layers)} copied in 8 bits. The original still has 16.`,
   savedReduced: (fileName: string, layers: number): string =>
-    `“${fileName}” was too large to keep 16 bits per channel, so ${layersWere(layers)} saved in 8 bits. The open photo still has 16. Export a 16-bit TIFF to keep them.`,
+    `“${fileName}” was too large to keep 16 bits per channel, so ${layersWere(layers)} saved in 8 bits. The open photo still has 16. The document stays unsaved. Export a 16-bit TIFF to keep them.`,
 };
 
 export const SHOW_IN_FINDER_LABEL = 'Show in Finder';
@@ -128,4 +128,4 @@ export const MISSING_MASK_COPY = {
 };
 
 /** Closing waits for a save, because the chosen file may be empty until the save ends. */
-export const PROJECT_SAVE_CLOSE_REASON = 'A save is still running or its Save dialog is open. Finish or cancel it, then close this document.';
+export const PROJECT_SAVE_CLOSE_REASON = 'A save is still running or its Save dialog is open. Wait for the save to finish, or reload the window and recover the work.';

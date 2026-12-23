@@ -664,6 +664,27 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const fileWritesRef = useRef(new Map<string, FileWrite>());
   const fileChecksRef = useRef(new Set<Promise<void>>());
   const fileLossesRef = useRef(new Map<string, number>());
+  /**
+   * Snapshots per-tab file-loss counts before an async transition so a rollback
+   * or delayed publish never turns unsaved work back into saved work in either store.
+   */
+  const captureFileLossState = useCallback(() => {
+    const known = new Map(fileLossesRef.current);
+    const lostSince = (tabId: string) => (fileLossesRef.current.get(tabId) ?? 0) !== (known.get(tabId) ?? 0);
+    const session = (tabId: string, captured: EditorDocumentSession): EditorDocumentSession =>
+      lostSince(tabId) && (!captured.dirty || captured.savedProjectDestination !== null)
+        ? { ...captured, dirty: true, savedProjectDestination: null }
+        : captured;
+    const tab = (captured: DocumentTabSession): DocumentTabSession => {
+      if (!lostSince(captured.id)) return captured;
+      const nextSession = captured.session ? session(captured.id, captured.session) : null;
+      return captured.dirty && captured.saveDestination === undefined && nextSession === captured.session
+        ? captured
+        : { ...captured, dirty: true, saveDestination: undefined, session: nextSession };
+    };
+    const tabs = (captured: readonly DocumentTabSession[]): DocumentTabSession[] => captured.map(tab);
+    return { lostSince, session, tab, tabs };
+  }, []);
   /** Resolves with no comparison left running. Decide in the same turn: the next message may start another. */
   const waitForFileChecks = useCallback(async (): Promise<void> => {
     while (fileChecksRef.current.size > 0) await Promise.allSettled(fileChecksRef.current);
@@ -1812,6 +1833,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const transitionToken = options.transitionToken ?? useEditorStore.getState().acquireDocumentTransition();
       let tokenActive = options.transitionToken === undefined;
       const previousTabId = activeDocumentTabIdRef.current;
+      const capturedLosses = captureFileLossState();
       const previousTab = documentTabsRef.current.find((tab) => tab.id === previousTabId);
       const documentBefore = useEditorStore.getState().document;
       const reuseEmptyTab = !documentBefore && previousTab?.kind === 'empty';
@@ -1912,7 +1934,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
         if (previousLiveTab) {
           if (documentBefore) await hydratePagedDocument(documentBefore);
-          restoreLiveDocumentTab(previousLiveTab, transitionToken);
+          const restoredPreviousTab = capturedLosses.tab(previousLiveTab);
+          restoreLiveDocumentTab(restoredPreviousTab, transitionToken);
+          if (capturedLosses.lostSince(previousTabId)) {
+            commitDocumentTabState(
+              documentTabsRef.current.map((tab) => tab.id === previousTabId ? restoredPreviousTab : tab),
+              previousTabId,
+            );
+          }
         }
       } else if (!documentBefore) {
         // Dispose only the failed replacement. Other tabs share the renderer.
@@ -1982,7 +2011,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try { options.afterPublished?.(); } catch { /* Metadata observers cannot downgrade publication. */ }
     }
     return opened;
-  }, [ensureRendererReady, acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
+  }, [ensureRendererReady, acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
 
   const openImageInDocumentTab = useCallback(async (
     file: File,
@@ -2101,6 +2130,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
     const sourceDocumentId = useEditorStore.getState().document?.id ?? null;
     const sourceHubOpen = useEditorStore.getState().hubOpen;
+    const capturedLosses = captureFileLossState();
     const sourceSession = useEditorStore.getState().captureDocumentSession();
 
     try {
@@ -2223,12 +2253,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
 
         transientSession = live;
+        const restoredSourceSession = capturedLosses.session(sourceTabId, sourceSession);
         useEditorStore.getState().restoreDocumentSession(
-          sourceSession,
+          restoredSourceSession,
           token,
           transitionActive ? transitionToken : undefined,
         );
-        if (!editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)) {
+        if (!editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), restoredSourceSession)) {
           throw new Error('Automation isolation integrity check failed while publishing the source session.');
         }
 
@@ -2237,7 +2268,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (reusedSourceTab) {
           syncLiveDocumentTab(tabId);
         } else if (documentTabsRef.current.some((tab) => tab.id === sourceTabId)) {
-          commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId), sourceTabId);
+          commitDocumentTabState(
+            capturedLosses.tabs(documentTabsRef.current.filter((tab) => tab.id !== tabId)),
+            sourceTabId,
+          );
         } else {
           throw new Error('Automation isolation integrity check failed while restoring the source tab.');
         }
@@ -2252,7 +2286,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       },
       restorationHolds: () => transientSourceRestorationHolds({
         currentSession: useEditorStore.getState().captureDocumentSession(),
-        sourceSession,
+        sourceSession: capturedLosses.session(sourceTabId, sourceSession),
         activeTabId: activeDocumentTabIdRef.current,
         sourceTabId,
         sourceTabPresent: documentTabsRef.current.some((tab) => tab.id === sourceTabId),
@@ -2282,7 +2316,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         releaseTabBusy();
       },
     });
-  }, [acquireTabBusy, activeDocumentTabIdRef, activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, commitDocumentTabState, compositorRef, deferHeavyWorkRef, dirtyRef, documentTabsRef, inlineTextEditRef, releaseTabBusy, setDocumentTabsBusy, setHubOpen, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabTransitionRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, captureFileLossState, commitDocumentTabState, compositorRef, deferHeavyWorkRef, dirtyRef, documentTabsRef, inlineTextEditRef, releaseTabBusy, setDocumentTabsBusy, setHubOpen, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabTransitionRef]);
 
   const withTransientImageDocument = useCallback(<T,>(
     file: File,
@@ -2344,6 +2378,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     // by this generic message.
     let branchResult: T;
     let lostSourceTab = false;
+    const capturedLosses = captureFileLossState();
 
     try {
       branchResult = await useEditorStore.getState().withRevertedDocumentState(async () => {
@@ -2365,6 +2400,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         && useEditorStore.getState().document?.id === documentId;
 
       if (sourceStillActive) {
+        if (capturedLosses.lostSince(tabId)) {
+          useEditorStore.getState().forgetDocumentSave(useEditorStore.getState().history);
+          useDocumentTabsStore.getState().markTabUnsaved(tabId);
+        }
         syncLiveDocumentTab(tabId);
       }
       releaseTabBusy();
@@ -2378,7 +2417,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       throw new Error('Automation lost its source document tab.');
     }
     return branchResult;
-  }, [acquireTabBusy, activeDocumentTabIdRef, documentTabsRef, releaseTabBusy, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, documentTabsRef, releaseTabBusy, syncLiveDocumentTab, tabOperationBusyRef]);
 
   /** Offers a copy of what fits. True when the copy opened. */
   const openWhatFits = useCallback(async (file: File, kind: OversizedKind, refusal: SizeRefusal): Promise<boolean> => {
@@ -2497,6 +2536,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
 
+      const capturedLosses = captureFileLossState();
       const targetTab = documentTabsRef.current.find((tab) => tab.id === targetTabId);
 
       if (!targetTab) {
@@ -2532,8 +2572,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
         await pageSourceForTransition(captured);
         if (targetTab.session?.document) await hydratePagedDocument(targetTab.session.document);
-        commitDocumentTabState(documentTabsRef.current, targetTabId);
-        restoreLiveDocumentTab(targetTab, transitionToken);
+        const latestTargetTab = capturedLosses.tab(targetTab);
+        commitDocumentTabState(capturedLosses.tabs(documentTabsRef.current), targetTabId);
+        restoreLiveDocumentTab(latestTargetTab, transitionToken);
         syncLiveDocumentTab(targetTabId);
         await prepareAskSetPaging(true);
         // Observation follows the native publication, never a fulfilled void promise.
@@ -2554,11 +2595,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         clearHubOpenTransitionFrame();
         outcome = { disposition: 'unconfirmed', code: 'failure' };
         const currentTab = documentTabsRef.current.find((tab) => tab.id === currentTabId);
-        commitDocumentTabState(documentTabsRef.current, currentTabId);
+        commitDocumentTabState(capturedLosses.tabs(documentTabsRef.current), currentTabId);
 
         if (currentTab) {
           if (currentTab.session?.document) await hydratePagedDocument(currentTab.session.document);
-          restoreLiveDocumentTab(currentTab, transitionToken);
+          const restoredCurrentTab = capturedLosses.tab(currentTab);
+          restoreLiveDocumentTab(restoredCurrentTab, transitionToken);
+          if (capturedLosses.lostSince(currentTabId)) {
+            commitDocumentTabState(
+              documentTabsRef.current.map((tab) => tab.id === currentTabId ? restoredCurrentTab : tab),
+              currentTabId,
+            );
+          }
         }
 
         outcome = { disposition: 'refused', code: 'failure' };
@@ -2578,7 +2626,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
   // The copy travels the project format, so it holds what a saved file would: layers, masks and saved selections, with
   // its own History and no project or file link. It opens unsaved, so closing it asks first.
@@ -2908,6 +2956,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           return;
         }
         transitionToken = source.acquireDocumentTransition();
+        const capturedLosses = captureFileLossState();
         const sourceTabs = [...documentTabsRef.current];
         const sourceSession = source.captureDocumentSession();
         releaseCorrespondence = () => {
@@ -2934,7 +2983,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
 
         if (tabId !== activeId) {
-          const remainingTabs = sourceTabs.filter((tab) => tab.id !== tabId);
+          const remainingTabs = capturedLosses.tabs(sourceTabs.filter((tab) => tab.id !== tabId));
           outcome = { disposition: 'unconfirmed', code: 'failure' };
           observeDocumentTabTransition(observer, () => ({ phase: 'publication', owner: {
             tabId: activeId, document: source.document ? new WeakRef(source.document) : null,
@@ -2987,17 +3036,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             await waitForFileChecks();
             if (fileLosses() !== lossesKnown) throw new Error(EFFECT_DRAFT_COPY.closeChanged);
           }
-          publishCloseStep(() => restoreLiveDocumentTab(targetTab, transitionToken ?? undefined), () => {
+          const currentTargetTab = capturedLosses.tab(targetTab);
+          publishCloseStep(() => restoreLiveDocumentTab(currentTargetTab, transitionToken ?? undefined), () => {
             const restored = useEditorStore.getState();
-            const expectedDraft = targetTab.session?.effectDraft;
+            const expectedDraft = currentTargetTab.session?.effectDraft;
             const draft = restored.effectDraft;
             const draftMatches = expectedDraft ? draft?.phase === 'conflict'
               && draft.layerId === expectedDraft.layerId && draft.nodeId === expectedDraft.nodeId
               && draft.kind === expectedDraft.kind && draft.token !== expectedDraft.token
               : draft === null;
             return restored.documentReplacementEpoch === source.documentReplacementEpoch + 1
-              && restored.document === (targetTab.session?.document ?? null)
-              && (targetTab.session ? restored.history === targetTab.session.history
+              && restored.document === (currentTargetTab.session?.document ?? null)
+              && (currentTargetTab.session ? restored.history === currentTargetTab.session.history
                 : restored.history.undoStack.length === 0 && restored.history.redoStack.length === 0)
               && draftMatches;
           });
@@ -3015,11 +3065,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (!targetId) publishCloseStep(() => setHubOpen(true),
             () => targetHolds() && useEditorStore.getState().hubOpen);
           const publishedTarget: DocumentTabSession = restoredSession.document ? {
-            ...targetTab, kind: 'document', title: documentTabTitle(restoredSession.document.name, restoredSession.savedProjectName),
+            ...currentTargetTab, kind: 'document', title: documentTabTitle(restoredSession.document.name, restoredSession.savedProjectName),
             dirty: restoredSession.dirty, memoryBytes: estimateDocumentSessionBytes(restoredSession), session: restoredSession,
           } : createEmptyDocumentTab(finalTargetId);
           const finalTabs = targetId
-            ? sourceTabs.filter((tab) => tab.id !== tabId).map((tab) => tab.id === targetId ? publishedTarget : tab)
+            ? capturedLosses.tabs(sourceTabs.filter((tab) => tab.id !== tabId)).map((tab) => tab.id === targetId ? publishedTarget : tab)
             : [publishedTarget];
           publishCloseStep(() => commitDocumentTabState(finalTabs, finalTargetId),
             () => targetHolds() && tabPublicationHolds(finalTabs, finalTargetId));
@@ -3050,10 +3100,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (!pairedTarget && !useEditorStore.getState().effectDraft) {
             try {
               const rollbackEpoch = useEditorStore.getState().documentReplacementEpoch;
-              publishCloseStep(() => useEditorStore.getState().restoreDocumentSession(sourceSession, undefined, transitionToken ?? undefined), () => {
+              const restoredSourceSession = capturedLosses.session(tabId, sourceSession);
+              publishCloseStep(() => useEditorStore.getState().restoreDocumentSession(restoredSourceSession, undefined, transitionToken ?? undefined), () => {
                 const current = useEditorStore.getState();
                 return current.documentReplacementEpoch === rollbackEpoch + 1
-                  && current.document === sourceSession.document && current.history === sourceSession.history
+                  && current.document === restoredSourceSession.document && current.history === restoredSourceSession.history
                   && current.effectDraft === null;
               });
               const rollback = useEditorStore.getState();
@@ -3065,7 +3116,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
               };
               publishCloseStep(() => setHubOpen(source.hubOpen),
                 () => rollbackHolds() && useEditorStore.getState().hubOpen === source.hubOpen);
-              const rollbackTabs = sourceTabs.map((tab) => tab.id === tabId ? { ...tab, session: rollbackSession } : tab);
+              const rollbackTabs = capturedLosses.tabs(sourceTabs).map((tab) => tab.id === tabId
+                ? { ...tab, dirty: rollbackSession.dirty, ...(rollbackSession.savedProjectDestination === null ? { saveDestination: undefined } : {}), session: rollbackSession }
+                : tab);
               publishCloseStep(() => commitDocumentTabState(rollbackTabs, tabId),
                 () => rollbackHolds() && tabPublicationHolds(rollbackTabs, tabId));
               releaseCorrespondence = () => rollbackHolds() && tabPublicationHolds(rollbackTabs, tabId);
@@ -3101,7 +3154,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // callback's closure, not its dependency array, to avoid a temporal-dead
   // zone during hook construction.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `saveProject` is declared below this callback, so listing it here would read it in the temporal dead zone during hook construction; every other dependency is listed.
-  }, [acquireTabBusy, activeDocumentTabIdRef, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, saveInFlightRef, saveLinkedProject, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef, waitForFileChecks]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, saveInFlightRef, saveLinkedProject, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef, waitForFileChecks]);
 
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const opened = await createSampleInTab();

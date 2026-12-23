@@ -35,6 +35,7 @@ import {
   cleanupRecoveryCheckpoint,
   clearRecoverySessionIfCurrent,
   clearRecoverySession,
+  confirmUnchangedRecoveryCheckpoint,
   isTiledRecoverySession,
   loadRecoverySession,
   loadRecoverySessions,
@@ -3140,6 +3141,84 @@ describe('sessionRecovery.savepoint', () => {
         await expect(cleanupRecoveryCheckpoint(tabId)).resolves.toMatchObject({ outcome: 'superseded' });
         await expect(loadRecoverySession(tabId)).resolves.not.toBeNull();
       } finally { releaseRecoveryCopy(tabId, dialog); releaseRecoveryCopy(tabId, 'file-lost'); }
+    });
+
+    it('keeps the owner Web Lock when a hold arrives before a queued clearRecoverySession runs, and releases it on real or failed unheld deletes', async () => {
+      const heldLocks = new Set<string>();
+      const locks: RecoveryLockManager = {
+        async request<T>(
+          name: string,
+          options: { mode?: 'exclusive' | 'shared'; ifAvailable?: boolean },
+          callback: (lock: { name: string; mode: string } | null) => T | Promise<T>,
+        ): Promise<T> {
+          if (heldLocks.has(name)) {
+            if (options.ifAvailable) return await callback(null);
+            throw new Error('unexpected lock wait');
+          }
+          heldLocks.add(name);
+          try { return await callback({ name, mode: options.mode ?? 'exclusive' }); }
+          finally { heldLocks.delete(name); }
+        },
+      };
+      vi.stubGlobal('navigator', { locks });
+      const ownerLock = (id: string) => scopedResourceName(PROCESS_RESOURCE_NAMES.recoverySessionOwner) + ':' + id;
+      const tabId = 'tab-queued-clear-lock';
+      const otherTab = 'tab-queued-clear-blocker';
+      const pixels = { width: 1, height: 1, data: new Uint8Array([10, 20, 30, 255]) };
+
+      try {
+        await expect(writeCheckpoint(tabId, base)).resolves.toMatchObject({ status: 'saved' });
+        expect([...heldLocks]).toContain(ownerLock(tabId));
+
+        // Occupy the mutation queue so clearRecoverySession waits behind another save.
+        let unblockOther!: () => void;
+        let otherStarted!: () => void;
+        const started = new Promise<void>((resolve) => { otherStarted = resolve; });
+        const blockingSave = saveTiledRecoverySession({
+          document: edited(base, 'Blocker'),
+          savedSelections: EMPTY_SAVED_SELECTIONS,
+          readLayerPixels: () => new Promise((resolve) => { otherStarted(); unblockOther = () => resolve(pixels); }),
+          readMaskPixels: () => null,
+          tabId: otherTab,
+          viewport: { zoom: 1, panX: 0, panY: 0 },
+        });
+        await started;
+
+        const clearing = clearRecoverySession(tabId);
+        holdRecoveryCopy(tabId, 'file-lost');
+        unblockOther();
+        await blockingSave;
+        await expect(clearing).resolves.toBe(false);
+        await expect(loadRecoverySession(tabId)).resolves.not.toBeNull();
+        // Copy is kept, so the owner Web Lock must stay held too.
+        expect([...heldLocks]).toContain(ownerLock(tabId));
+        const confirmed = await confirmUnchangedRecoveryCheckpoint({
+          document: base,
+          savedSelections: EMPTY_SAVED_SELECTIONS,
+          tabId,
+        });
+        expect(confirmed?.status).toBe('unchanged');
+        expect([...heldLocks]).toContain(ownerLock(tabId));
+
+        // Once unheld, a failed delete must not leave the lock held forever.
+        releaseRecoveryCopy(tabId, 'file-lost');
+        const origOpen = indexedDB.open.bind(indexedDB);
+        const brokenOpen = vi.spyOn(indexedDB, 'open').mockImplementation(() => { throw new Error('idb broken'); });
+        await expect(clearRecoverySession(tabId)).resolves.toBe(false);
+        await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+        expect([...heldLocks]).not.toContain(ownerLock(tabId));
+        brokenOpen.mockImplementation(origOpen);
+        brokenOpen.mockRestore();
+
+        // A tab that closes for good releases its lock after the real delete.
+        await expect(clearRecoverySession(otherTab)).resolves.toBe(true);
+        await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+        expect([...heldLocks]).not.toContain(ownerLock(otherTab));
+      } finally {
+        releaseRecoveryCopy(tabId, 'file-lost');
+        await clearRecoverySession(tabId);
+        await clearRecoverySession(otherTab);
+      }
     });
 
     it('save then quit before the save-time cleanup ran: the departure write removes the stale checkpoint', async () => {

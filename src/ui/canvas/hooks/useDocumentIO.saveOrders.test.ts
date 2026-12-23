@@ -110,12 +110,14 @@ async function run(base: Base, steps: readonly Step[]): Promise<string | null> {
 
   useEditorStore.getState().setDocument({ ...createBlankDocument(4, 4, '1'), bitDepth: 16 }, { dirty: true });
   const own = useEditorStore.getState().captureDocumentSession();
-  const other = { ...sessionTab('other', own), session: null, kind: 'empty' } as unknown as DocumentTabSession;
+  useEditorStore.getState().setDocument(createBlankDocument(4, 4, '50'), { dirty: false });
+  const other = sessionTab('other', useEditorStore.getState().captureDocumentSession());
+  useEditorStore.getState().restoreDocumentSession(own);
   useDocumentTabsStore.getState().publish([sessionTab('source', own), other], 'source');
   const ref = <T,>(current: T) => ({ current });
   const compositor = { invalidate: vi.fn(), getSourceRevision: () => 0, invalidateLayerCache: vi.fn(), readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn(),
-    resources: { residentLayerResourceIds: () => [], documentResourceIds: () => [], rememberDocumentResourceIds: vi.fn(), pageLayerResource: async () => true,
-      hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false } };
+    resources: { residentLayerResourceIds: () => [], documentResourceIds: (docId: string) => [docId], rememberDocumentResourceIds: vi.fn(), pageLayerResource: async () => true,
+      hydrateLayerResource: async () => { await at(); }, isLayerResourcePaged: () => false } };
   const ports = {
     activeDocumentTabIdRef: { get current() { return useDocumentTabsStore.getState().activeTabId ?? 'source'; }, set current(id: string) { useDocumentTabsStore.getState().publish(useDocumentTabsStore.getState().tabs, id); } },
     documentTabsRef: { get current() { return useDocumentTabsStore.getState().tabs; }, set current(tabs) { useDocumentTabsStore.getState().publish(tabs, useDocumentTabsStore.getState().activeTabId); } },
@@ -180,6 +182,7 @@ async function run(base: Base, steps: readonly Step[]): Promise<string | null> {
       await result.current.saveProject();
       if (base === 'save in place' || base === 'save without room for 16 bits') act('edit');
       await autosave();
+      if (base === 'close') await vi.waitFor(async () => expect(await loadRecoverySession('source')).toBeNull());
     }
     if (base === 'another document takes F') {
       result.current.syncLiveDocumentTab('source');
@@ -192,7 +195,13 @@ async function run(base: Base, steps: readonly Step[]): Promise<string | null> {
     noRoom = base === 'save without room for 16 bits';
     failWrite = base === 'failed save over itself';
     const requested = base === 'first save' || base === 'save in place' || base === 'save without room for 16 bits' ? undefined : 'copy.gimpshop';
-    if (base === 'close') { running.push(Promise.resolve(at())); await result.current.closeDocumentTab('source'); await at(); await at(); }
+    if (base === 'close') {
+      running.push(Promise.resolve(at()));
+      await result.current.closeDocumentTab('source');
+      if (tabOpen()) await result.current.closeDocumentTab('source');
+      await at();
+      await at();
+    }
     else await result.current.saveProject(requested);
     while (running.length > 0) { const waiting = running; running = []; await Promise.allSettled(waiting); }
     waits = wait;

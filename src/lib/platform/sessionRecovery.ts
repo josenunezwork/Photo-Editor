@@ -2257,13 +2257,10 @@ export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
   // A clean or closed tab has nothing left to protect, so its last checkpoint
   // outcome stops describing anything the user needs to see.
   forgetAutosaveTab(tabId);
-  // Ahead of the IndexedDB early return: a browser with no IndexedDB still
-  // released the lock it never took, and a tab that clears its checkpoint stops
-  // owning a record that no longer exists.
-  releaseRecoverySessionOwnerLock(tabId);
 
   if (!idbAvailable()) {
     // No IndexedDB means nothing was ever stored, so nothing survives.
+    releaseRecoverySessionOwnerLock(tabId);
     return true;
   }
 
@@ -2275,12 +2272,16 @@ export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
         deleteWithOneRetry(() => runStore('readwrite', (store) => store.delete(tabId))),
         deleteWithOneRetry(() => tileStore.deleteDocument(recoveryTileDocumentId(tabId))),
       ]);
-      // Release again after the queued delete in case an in-flight save committed and took the lock ahead of us.
-      releaseRecoverySessionOwnerLock(tabId);
+      // Release only after the queued delete has really run; if a hold kept the copy, the lock stays held.
+      // A failed unheld delete still releases so a closed tab does not hold its lock forever.
+      if ((legacyCleared && tilesCleared) || !recoveryCopyIsHeld(tabId)) {
+        releaseRecoverySessionOwnerLock(tabId);
+      }
       return legacyCleared && tilesCleared;
     });
   } catch {
     /* best-effort cleanup: never surface storage errors to the editing flow */
+    if (!recoveryCopyIsHeld(tabId)) releaseRecoverySessionOwnerLock(tabId);
     return false;
   }
 }

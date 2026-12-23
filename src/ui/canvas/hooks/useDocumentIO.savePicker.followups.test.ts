@@ -16,6 +16,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { recordProjectCollectionSave } from '@/ui/projects/projectCollectionSaveState';
+import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
@@ -336,5 +337,148 @@ describe('when another browser window replaces a file', () => {
     await settle();
     expect(useEditorStore.getState().dirty).toBe(false);
     expect(ports.documentFileHandlesRef.current.has('source')).toBe(true);
+  });
+
+  describe('rollbacks never turn unsaved work back into saved work', () => {
+    function mountWithTabs(onHydrate: (docId: string) => Promise<void> | void, onCloseAsk?: () => void) {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Source'), { dirty: true });
+      const sourceSession = useEditorStore.getState().captureDocumentSession();
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Other'), { dirty: false });
+      const otherSession = useEditorStore.getState().captureDocumentSession();
+      useEditorStore.getState().restoreDocumentSession(sourceSession);
+      useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession), sessionTab('other', otherSession)], 'source');
+      const showToast = vi.fn();
+      const unused = <T,>(current: T) => ({ current });
+      const compositor = {
+        invalidate: vi.fn(),
+        getSourceRevision: () => 0,
+        invalidateLayerCache: vi.fn(),
+        readLayerPixelsSrgb: vi.fn(),
+        readMaskPixelsSrgb: vi.fn(),
+        resources: {
+          residentLayerResourceIds: () => [],
+          documentResourceIds: (docId: string) => [docId],
+          rememberDocumentResourceIds: vi.fn(),
+          pageLayerResource: async () => true,
+          hydrateLayerResource: async (docId: string) => { await onHydrate(docId); },
+          isLayerResourcePaged: () => false,
+        },
+      };
+      const ports = {
+        activeDocumentTabIdRef: {
+          get current() { return useDocumentTabsStore.getState().activeTabId ?? 'source'; },
+          set current(id: string) { useDocumentTabsStore.getState().publish(useDocumentTabsStore.getState().tabs, id); },
+        },
+        documentTabsRef: {
+          get current() { return useDocumentTabsStore.getState().tabs; },
+          set current(tabs: DocumentTabSession[]) { useDocumentTabsStore.getState().publish(tabs, useDocumentTabsStore.getState().activeTabId); },
+        },
+        compositorRef: unused(compositor),
+        captureRecentAssetRef: unused(vi.fn()), latestRecentCaptureTokensRef: unused(new Map()), activeRecentCaptureTokensRef: unused(new Set()),
+        recentCapturePredecessorsRef: unused(new WeakMap()), recentCaptureStatesRef: unused(new Map()), deferHeavyWorkRef: unused(new Set()),
+        documentFileHandlesRef: unused(new Map<string, FileSystemFileHandle>()), documentFileHandleDocumentsRef: unused(new Map()),
+        saveInFlightRef: unused(new Set()), dirtyRef: unused(false), tabOperationBusyRef: unused(false), tabTransitionRef: unused(false),
+        activeSpatialContentAwareFillLeaseRef: unused(null), activeSpatialDocumentIsolationRef: unused(null),
+        closeLoadedProjectLayers: vi.fn(), cloneRef: unused(null), inlineTextEditRef: unused(null),
+        interactionRef: unused(null), liquifyRef: unused(null), moveRef: unused(null), strokeRef: unused(null),
+        fileInputRef: unused(null), filePickerModeRef: unused('open'), sourceDocumentDraftIsActive: () => false,
+        normalizeProjectFileName: (name: string) => name, sourceDocumentEditIsActive: () => false, showToast,
+        setCloseDocumentRequest: (request: CloseDocumentRequest | null) => {
+          if (!request) return;
+          onCloseAsk?.();
+          request.resolve('cancel');
+        },
+      } as unknown as DocumentLifecyclePorts;
+      return { ports, ...renderHook(() => useDocumentLifecycle(ports)) };
+    }
+
+    it.each(['before-hydrate', 'during-hydrate'] as const)('keeps the closing tab unsaved when its file is lost %s, so an immediate second close asks', async (when) => {
+      const disk: Disk = { bytes: [] };
+      const other = otherWindow();
+      const asked = vi.fn();
+      let injectOnHydrate = false;
+      const { result, unmount } = mountWithTabs(async () => {
+        if (!injectOnHydrate) return;
+        injectOnHydrate = false;
+        disk.bytes = [];
+        other.replaces(handleOn(disk));
+        await new Promise((resolve) => { setTimeout(resolve, 5); });
+      }, asked);
+      try {
+        picker.mockResolvedValueOnce(handleOn(disk, 'f.gimpshop'));
+        await expect(result.current.saveProject()).resolves.toBe(true);
+        expect(useEditorStore.getState().dirty).toBe(false);
+        expect(tab('source').dirty).toBe(false);
+
+        if (when === 'before-hydrate') {
+          const closing = result.current.closeDocumentTab('source');
+          disk.bytes = [];
+          other.replaces(handleOn(disk, 'f.gimpshop'));
+          await closing;
+        } else {
+          injectOnHydrate = true;
+          await result.current.closeDocumentTab('source');
+        }
+
+        // Immediately after rollback (before any 50 ms idle retry), both stores must stay unsaved.
+        expect(useEditorStore.getState().dirty).toBe(true);
+        expect(tab('source').dirty).toBe(true);
+
+        // An immediate second close must ask rather than silently discarding the document.
+        await result.current.closeDocumentTab('source');
+        expect(asked).toHaveBeenCalledTimes(1);
+        expect(useDocumentTabsStore.getState().tabs.some((candidate) => candidate.id === 'source')).toBe(true);
+      } finally {
+        unmount();
+      }
+    });
+
+    it('keeps the source tab unsaved when a tab switch rollback or failed open rollback restores after a file loss', async () => {
+      let activeDisk: Disk = { bytes: [] };
+      const other = otherWindow();
+      let mode: 'idle' | 'fail-then-lose' | 'lose-on-open-rollback' = 'idle';
+      let hydrateCalls = 0;
+      const { result, unmount } = mountWithTabs(async () => {
+        hydrateCalls += 1;
+        if (mode === 'fail-then-lose') {
+          if (hydrateCalls === 1) throw new Error('target hydrate failed');
+          mode = 'idle';
+          activeDisk.bytes = [];
+          other.replaces(handleOn(activeDisk, 'f.gimpshop'));
+          await new Promise((resolve) => { setTimeout(resolve, 5); });
+        } else if (mode === 'lose-on-open-rollback' && hydrateCalls === 2) {
+          mode = 'idle';
+          activeDisk.bytes = [];
+          other.replaces(handleOn(activeDisk, 'f2.gimpshop'));
+          await new Promise((resolve) => { setTimeout(resolve, 5); });
+        }
+      });
+      try {
+        // Case 1: switchDocumentTab fails on target hydrate, then source file is lost during rollback hydrate.
+        picker.mockResolvedValueOnce(handleOn(activeDisk, 'f.gimpshop'));
+        await expect(result.current.saveProject()).resolves.toBe(true);
+        expect(useEditorStore.getState().dirty).toBe(false);
+        hydrateCalls = 0;
+        mode = 'fail-then-lose';
+        await result.current.switchDocumentTab('other');
+        expect(useEditorStore.getState().dirty).toBe(true);
+        expect(tab('source').dirty).toBe(true);
+
+        // Case 2: runAsNewDocumentTab (open) fails, then source file is lost during rollback hydrate.
+        releaseRecoveryCopy('source', 'file-lost');
+        activeDisk = { bytes: [] };
+        picker.mockResolvedValueOnce(handleOn(activeDisk, 'f2.gimpshop'));
+        await expect(result.current.saveProject()).resolves.toBe(true);
+        expect(useEditorStore.getState().dirty).toBe(false);
+        hydrateCalls = 0;
+        mode = 'lose-on-open-rollback';
+        const badFile = new File([new Uint8Array([0, 1, 2])], 'broken.gimpshop');
+        await expect(result.current.openProjectInDocumentTab(badFile)).resolves.toBe(false);
+        expect(useEditorStore.getState().dirty).toBe(true);
+        expect(tab('source').dirty).toBe(true);
+      } finally {
+        unmount();
+      }
+    });
   });
 });
