@@ -32,12 +32,7 @@ const EXTENSIONS = [
 ];
 const FALLBACK_BASE_REFS = ['origin/main', 'main'];
 
-const PHOTO_WALKING_BASENAMES = new Set([
-  'projectMethodShare.test.ts',
-  'methodLocalCapabilityParity.test.ts',
-  'methodLocalRunner.test.ts',
-  'capability-author.test.ts',
-]);
+const PHOTO_WALKING_BASENAMES = new Set(['capability-author.test.ts']);
 const PHOTO_CATALOGUE_BASENAME = /^methodLocalMarginText\.catalogue-[^/]+\.test\.ts$/;
 
 /** Normalize path separators to POSIX `/` and strip leading `./`. @param {string} value */

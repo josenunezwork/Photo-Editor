@@ -59,7 +59,7 @@ function photo(value: unknown): void {
   need(value.source.sha256 === null || isSha256(value.source.sha256), 'source.sha256 is not a SHA-256 or null');
   need(isSha256(value.settings), 'settings is not a SHA-256');
   answer(value, '');
-  for (const output of list(value.outputs, 'outputs')) {
+  for (const output of [...list(value.outputs, 'outputs'), ...value.replaced === undefined ? [] : list(value.replaced, 'replaced')]) {
     need(isFields(output) && isOutputPath(output.path), 'an output path is not a plain relative path');
     need(isSha256(output.sha256), 'an output has no SHA-256');
     optional(output.width, isCount, 'an output width'); optional(output.height, isCount, 'an output height');

@@ -31,6 +31,7 @@ vi.mock('@/lib/library/providerKeyStore', () => ({
 const creativeCleanup = vi.hoisted(() => ({ delete: vi.fn(async () => undefined), clear: vi.fn(async () => undefined) }));
 vi.mock('@/lib/library/libraryDb', () => ({
   clearRecentAssets: vi.fn(async () => true),
+  openCreativeExampleDatabaseV1: vi.fn(),
   clearProjectSyncConsentsV1: vi.fn(async () => ({ complete: true, changedProjects: [] })),
   clearCreativeExampleDataV1: vi.fn(async () => true),
   deleteCreativeAssignmentDataV1: creativeCleanup.delete,

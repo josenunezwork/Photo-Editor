@@ -32,6 +32,7 @@ it('lists exactly three rows and says how many photos go', () => {
 it('says Delete Permanently leaves other projects, exports and Cloud backups alone', () => {
   expect(PROJECT_PERMANENT_DELETE_FACTS(2)).toEqual([
     { label: 'Its 2 photos, edits, saved versions, notes and saved looks', value: 'Deleted', tone: 'danger' },
+    { label: 'Any runs of this project, even one still working, and their prepared photos', value: 'Deleted', tone: 'danger' },
     { label: 'This cannot be undone', tone: 'warn' },
     { label: 'Photo files and exports on your computer', value: 'Untouched', tone: 'success' },
     { label: 'Other projects and Cloud backups', value: 'Untouched', tone: 'success' },
@@ -40,7 +41,7 @@ it('says Delete Permanently leaves other projects, exports and Cloud backups alo
 });
 it('says every photo removal deletes the stored copy too, and cannot be undone', () => {
   const local = { name: 'Campaign' };
-  expect(photoRemovalConsequence(local)).toBe('Any copy this project stores is deleted, with the edits and saved versions. This can’t be undone. Photo files and exports on your computer are not deleted.');
+  expect(photoRemovalConsequence(local)).toBe('Any saved copy in this project is deleted, with the edits and saved versions. Original files stay, linked or imported. This can’t be undone. Photo files and exports on your computer are not deleted.');
   expect(projectPhotoRemoveRejectsBody(local, 3)).toBe(`Remove all 3 rejected photos from “Campaign”, including those hidden by filters? ${photoRemovalConsequence(local)}`);
 });
 it('says a backed-up project loses the photos from Cloud at its next backup, in every removal sentence', () => {
