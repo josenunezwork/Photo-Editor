@@ -377,3 +377,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2052 | [An unconfirmed charge stops a spending limit, and the person may go on with what is left](2052-an-unconfirmed-charge-stops-a-spending-limit-and-the-person.md) |
 | 2053 | [Draft ADR mb-er-originals: every settled photo goes out, by one rule](2053-draft-adr-mb-er-originals-every-settled-photo-goes-out-by.md) |
 | 2054 | [Draft ADR mb-er-service-settings: saving one engine setting keeps the others](2054-draft-adr-mb-er-service-settings-saving-one-engine-setting.md) |
+| 2055 | [ADR draft mb-er-engine-pick: a draft is no longer replaced because the other one "leaves less mark"](2055-adr-draft-mb-er-engine-pick-a-draft-is-no-longer-replaced.md) |
+| 2056 | [Draft ADR mb-er-projects-seats: Review opens the photos it names, and Quick Look shows the result](2056-draft-adr-mb-er-projects-seats-review-opens-the-photos-it.md) |
