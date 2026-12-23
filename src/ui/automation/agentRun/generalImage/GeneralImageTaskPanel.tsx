@@ -16,6 +16,7 @@ import { generalImageFollowups } from '@/automationRuntime/generalImage/generalI
 import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { followupPassExtraSlots, paidTurnExtraSlots, type GeneralImagePaidTurnRoutes } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
+import { generalImageLiveCapture, generalImageShownPixels } from './generalImageAreaPreview';
 import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes, GeneralImageTriesStrip, GENERAL_IMAGE_VERSIONS_EMPTY, generalImageVersionsRelease, generalImageVersionsStep, useGeneralImageHeldSelectBack, type GeneralImageTryState } from './GeneralImageCandidateFilmstrip';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import {
@@ -2058,6 +2059,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     return renderMarkedAreaThumbnailOverlayUrl(activeAskArea.featheredMask, editorDocument.width, editorDocument.height, 120);
   }, [view?.taskId, activeAskArea.hasArea, activeAskArea.featheredMask, editorDocument]);
   const followups = generalImageFollowups(state.controller);
+  const liveCapture = sourceCapture && generalImageLiveCapture(followups, view?.source ?? null, sourceCapture);
   const refiningResult = !!followups?.snapshot().count && !!view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase);
   useEffect(() => {
     if (markedAnswerKey && markedAnswerKey === areaAnswerKey && activeAskArea.source === 'ask') {
@@ -3097,7 +3099,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         draftNumber={draftSettle?.number ?? null}
         latest={!selected && view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
         documentId={sourceCapture.binding.documentId}
-        sourceCapture={sourceCapture}
+        sourceCapture={liveCapture ?? sourceCapture}
         regions={view.phase === 'needs-input' ? [] : view.regions ?? []} sourceSize={view.source}
         groundingHoldSummary={questionAnswerHoldSummary}
         groundingPicks={view.phase === 'needs-input' ? view.groundingQuestion?.picks : undefined}
@@ -3113,8 +3115,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         {...(localAlternative && !localAlternative.loading && state.controller?.openLocalAlternatives ? { onNewTry: () => {
           if (!loadingAsset && !pairing) void state.controller?.openLocalAlternatives?.(presentedSelected.id).catch(() => { /* The active draft remains available. */ });
         } } : {})}
-        candidateId={presentedSelected.id} framed={presentedSelected.frame !== undefined} pixels={presentedSelected.upscale || presentedSelected.frame ? presentedSelected.pixels : (sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? presentedSelected.pixels} documentId={sourceCapture.binding.documentId}
-        sourceCapture={sourceCapture}
+        candidateId={presentedSelected.id} framed={presentedSelected.frame !== undefined} pixels={generalImageShownPixels(presentedSelected, followups)} documentId={sourceCapture.binding.documentId}
+        sourceCapture={liveCapture ?? sourceCapture}
         settledSpendLabel={draftLineSpend}
         outsidePreservedVerified={outsidePreservedVerified}
         {...(outsidePreservedVerified && selectedScopeSentence ? { outsidePreservedTitle: selectedScopeSentence.text } : {})}

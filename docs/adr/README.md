@@ -348,3 +348,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0348 | [Draft: the catalogue fix clears backdrop its first field missed](0348-draft-the-catalogue-fix-clears-backdrop-its-first-field.md) |
 | 0349 | [Draft ADR: hold a damaged photo, and never frame one that could not be cut out](0349-draft-adr-hold-a-damaged-photo-and-never-frame-one-that.md) |
 | 0350 | [Draft ADR: supplied masks, one shape, and no tone change](0350-draft-adr-supplied-masks-one-shape-and-no-tone-change.md) |
+| 2026 | [the sandbox recovers in place, and one large program at a time may use 1 GiB](2026-12-22-the-sandbox-recovers-in-place-and-one-large-program-at-a.md) |

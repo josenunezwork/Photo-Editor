@@ -7,8 +7,10 @@ import {
   type AreaEditCropPlan,
   type AreaEditRect,
 } from '@/lib/automation/generalImage/areaEdit';
-import type { GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { generalImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import type { WholePhotoScalePlan } from '@/lib/automation/generalImage/wholePhotoScale';
+import type { GeneralImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import {
   getGeneralImageKeepProgress,
   renderGeneralImageAreaPreviewPatch,
@@ -292,6 +294,36 @@ export function useGeneralImageKeepProgress(enabled: boolean): number | null {
     return subscribeGeneralImageKeepProgress(setProgress);
   }, [enabled]);
   return progress;
+}
+
+/**
+ * The capture Keep will publish to. A request sent after Keep, or a strength change on a kept result, reads the document
+ * again inside the controller; the capture the panel sent first then belongs to a photo that is gone, so its full-size
+ * pixels can no longer be read and a result over it is measured against the photo before that Keep.
+ */
+export function generalImageLiveCapture(
+  followups: GeneralImageFollowups | null,
+  source: GeneralImageAsset | null,
+  sent: GeneralImageCapture,
+): GeneralImageCapture {
+  const live = followups?.capture() ?? (source ? generalImageInspectionCapture(source) : null);
+  // Only whether the two are the same reading: which is newer is the session's to say. After Undo the revision can be the
+  // same while the first capture can no longer be read, and a marked area is read at the same revision and source.
+  return live && live.binding.documentId === sent.binding.documentId
+    && (live.sourceKey !== sent.sourceKey || live.areaEdit !== sent.areaEdit
+      || live.binding.revision !== sent.binding.revision || live.binding.generation !== sent.binding.generation) ? live : sent;
+}
+
+/**
+ * What the photo shows for a finished result: the session's own pixels, never a copy reduced for the screen. Up to
+ * 4.2 MP they are what Keep writes. Over that they are smaller than the photo, and fine detail still differs from Keep.
+ */
+export function generalImageShownPixels(
+  candidate: Pick<GeneralImageCandidate, 'pixels' | 'upscale' | 'frame'>,
+  followups: GeneralImageFollowups | null,
+): GeneralImagePixels {
+  if (candidate.upscale || candidate.frame) return candidate.pixels;
+  return followups?.pixels() ?? candidate.pixels;
 }
 
 /** At actual size, only the visible native pixels need a detailed draft; the rest stays a bounded preview. */
