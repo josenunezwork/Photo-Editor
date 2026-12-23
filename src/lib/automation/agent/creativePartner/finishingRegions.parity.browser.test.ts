@@ -43,6 +43,7 @@ describe('ADR 0102: native regional finishing effects', () => {
         const maskDigest = await (0, eval)('import("/src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts")') as typeof import('@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan');
         const mapping = await (0, eval)('import("/src/lib/automation/agent/creativePartner/treatmentMapping.ts")') as typeof import('./treatmentMapping');
         const units = await (0, eval)('import("/src/lib/automation/agent/creativePartner/documentUnits.ts")') as typeof import('./documentUnits');
+        const registry = await (0, eval)('import("/src/engine/ops/registry.ts")') as typeof import('@/engine/ops/registry');
         const width = dimensions.width; // Only the long edge sets the document-unit scale (max(width, height) / 1500), so a 2000 x 100 strip proves the same scaling as 2000 x 1500 on 15x fewer pixels.
         const height = width === 24 ? 16 : 100;
         const source = docs.createDocument({ id: 'cp-native-ranges', name: 'Native ranges', width, height,
@@ -141,7 +142,10 @@ describe('ADR 0102: native regional finishing effects', () => {
           const alphaExact = keptPixels.every((value, index) => index % 4 !== 3 || value === sourcePixels[index]);
           const effects = store.useEditorStore.getState().document!.layers[1]!.effects.map(node => ({ type: node.type, params: node.params, enabled: node.enabled, opacity: node.opacity ?? 1 }));
           const expected = mapping.mapCreativeAssignmentTreatmentV1(item.operation, 'expected');
-          if (expected) units.scaleCreativeAssignmentNodeV1(expected, Math.max(width, height) / 1500);
+          if (expected) {
+            units.scaleCreativeAssignmentNodeV1(expected, Math.max(width, height) / 1500);
+            expected.params = registry.withNewOpVersionedParams(expected.type, expected.params);
+          }
           const operationsMatch = draftOperations === JSON.stringify(store.useEditorStore.getState().document!.layers.flatMap(layer => layer.effects.map(({ type, enabled, params }) => ({ type, enabled, params }))));
           store.useEditorStore.getState().undo();
           const undonePixels = read();
