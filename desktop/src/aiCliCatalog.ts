@@ -356,8 +356,9 @@ function newerThan(a: string, b: string): boolean {
 
 /**
  * Every safe candidate that answers `--version`, newest wins (earlier candidate on a tie). An old copy earlier on the
- * list (an outdated Homebrew claude) must not hide the one the person updates and runs. `ai.list`, `ai.run` and the
- * engine's planner (`engineSetup.ts`) all pick claude with this, so they cannot use different copies.
+ * list (an outdated Homebrew claude) must not hide the one the person updates and runs. `ai.list`, `ai.run`, the
+ * engine's planner (`engineSetup.ts`) and the Accounts list (`cliAccounts.ts`) all pick claude with this, so they
+ * cannot use different copies.
  */
 export async function newestExecutable(deps: {
   readonly isSafe: (path: string) => Promise<boolean>;

@@ -26,7 +26,7 @@ import {
   type DesktopAccountCliId,
   type DesktopAccountList,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { candidatePaths, isSafeExecutable, parseVersion, SCRUBBED_PATH, scrubbedEnvironment } from './aiCliCatalog';
+import { candidatePaths, isSafeExecutable, newestExecutable, parseVersion, SCRUBBED_PATH, scrubbedEnvironment } from './aiCliCatalog';
 import { DesktopSectionError } from './ipcRouter';
 
 export const ACCOUNT_PROBE_TIMEOUT_MS = 5000;
@@ -147,16 +147,21 @@ export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
   const pending = new Map<string, unknown>();
 
   const find = async (id: DesktopAccountCliId): Promise<Found | null> => {
-    let first: string | null = null;
+    const installed: string[] = [];
     for (const path of candidates[id]) {
       if (!isSafeExecutable(await deps.stat(path))) continue;
-      first ??= path;
+      installed.push(path);
       if (id !== 'claude') break;
-      // The first claude that has the offline auth commands wins; an older one is reported but never probed.
-      const help = await deps.sandboxed(path, CLAUDE_AUTH_HELP).catch(() => ({ code: null, stdout: '' }));
-      if (help.code === 0 && claudeHasAuthCommands(help.stdout)) return withVersion(path, true);
     }
-    return first === null ? null : withVersion(first, id !== 'claude');
+    // The newest claude, else the first: the copy the engine's planner runs (`engineSetup.ts`), so the sign-in shown is its own.
+    const newest = installed.length > 1
+      ? await newestExecutable({ isSafe: async () => true, probe: path => deps.version(path) }, installed) : null;
+    const path = newest?.path ?? installed[0];
+    if (path === undefined) return null;
+    if (id !== 'claude') return withVersion(path, true);
+    // A claude without the offline auth commands is reported but never probed.
+    const help = await deps.sandboxed(path, CLAUDE_AUTH_HELP).catch(() => ({ code: null, stdout: '' }));
+    return withVersion(path, help.code === 0 && claudeHasAuthCommands(help.stdout));
   };
 
   const withVersion = async (path: string, authCommands: boolean): Promise<Found> => {

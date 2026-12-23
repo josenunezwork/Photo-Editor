@@ -4,7 +4,8 @@
 //
 // - `linked-folder-look`: import a folder of drawn photos, make a Look on three of them, apply it to all. Passes only
 //   when every photo has a result.
-// - `engine-panel-opens`: Turn On Image Engine shows the panel. It is not pressed again, so no engine starts.
+// - `engine-panel-opens`: Turn On Image Engine shows the panel. It is not pressed again, so no engine starts. When an
+//   engine already runs on this Mac, the Look shows the panel itself and has no such button; that passes too.
 //
 // Runs only under `--smoke`, on the throwaway data folder. The photos are plain shapes drawn in the page, so the look
 // needs no model and nothing is downloaded. The folder panel is answered here, in the smoke's own process: no flag or
@@ -79,6 +80,21 @@ const showProjects = `[...document.querySelectorAll('button')].find(button => bu
 /** The end of what the open window (else the page) says, for the line that names a step that did not happen. */
 const ON_SCREEN = `([...document.querySelectorAll('[role=dialog]')].at(-1) ?? document.body).innerText.replace(/\\s+/g, ' ').trim().slice(-400)`;
 
+/**
+ * Whether an open window shows the engine panel with its answer. The panel also draws while it still looks for an
+ * engine ("checking"); that must not count, or the check would pass before Turn On Image Engine is there to press.
+ */
+const ENGINE_PANEL = `[...document.querySelectorAll('[role=dialog] [data-engine-door]')].some(door =>
+  door.getAttribute('data-engine-door') !== 'checking' && door.getClientRects().length > 0
+  && ((door.querySelector('[data-engine-door-sentence]')?.innerText ?? '').trim() !== '' || door.querySelector('[data-engine-door-action=restart-engine]') !== null))`;
+
+/** Answers "shown" for a panel already on screen, "pressed" once it pressed Turn On Image Engine, false before either. */
+export const OPEN_ENGINE_PANEL = `(${ENGINE_PANEL}) ? 'shown' : ${clickScript(inDialog('Turn On Image Engine'))} && 'pressed'`;
+
+/** For the line that names a failed panel step: every engine panel's state, then what is on screen. */
+export const ENGINE_PANEL_SEEN = `'engine panel: ' + ([...document.querySelectorAll('[data-engine-door]')]
+  .map(door => door.getAttribute('data-engine-door') + (door.getClientRects().length > 0 ? '' : ' (hidden)')).join(', ') || 'none') + '; ' + ${ON_SCREEN}`;
+
 /** How many photos of the newest run ended each way ("succeeded", or the reason it was held); null while it is still going. */
 const RUN_OUTCOME = `(async () => {
   const settle = request => new Promise((resolve, reject) => {
@@ -102,12 +118,12 @@ const RUN_OUTCOME = `(async () => {
 
 export async function realUseChecks({ page, dialog, log, stepMs = STEP_MS }: RealUseOptions): Promise<Record<string, boolean>> {
   /** Asks the page until it answers something other than false or null. */
-  const until = async (step: string, script: string): Promise<unknown> => {
+  const until = async (step: string, script: string, seen = ON_SCREEN): Promise<unknown> => {
     const deadline = Date.now() + stepMs;
     for (;;) {
       const answer = await page.run(script);
       if (answer !== false && answer !== null && answer !== undefined) return answer;
-      if (Date.now() >= deadline) throw new Error(`this did not happen: ${step}. On screen: ${String(await page.run(ON_SCREEN))}`);
+      if (Date.now() >= deadline) throw new Error(`this did not happen: ${step}. On screen: ${String(await page.run(seen))}`);
       await new Promise(resolve => setTimeout(resolve, POLL_MS));
     }
   };
@@ -166,8 +182,8 @@ export async function realUseChecks({ page, dialog, log, stepMs = STEP_MS }: Rea
       })()`);
       await openLooks();
       await until('choose samples', `${clickScript(inDialog('Continue'))} || (${clickScript(inDialog('New Look'))}, false)`);
-      await press('Turn On Image Engine');
-      await until('show the engine panel', `(document.querySelector('[data-engine-door] [data-engine-door-sentence]')?.innerText ?? '').length > 0`);
+      const opened = await until('press Turn On Image Engine, or find the engine panel already shown', OPEN_ENGINE_PANEL, ENGINE_PANEL_SEEN);
+      if (opened === 'pressed') await until('show the engine panel', ENGINE_PANEL, ENGINE_PANEL_SEEN);
       return true;
     });
     return { 'linked-folder-look': look, 'engine-panel-opens': panel };
