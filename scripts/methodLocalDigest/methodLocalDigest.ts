@@ -1,431 +1,238 @@
-// Saved-Look implementation digest: lane declarations, the accepted-bytes manifest, the digest computation and the landing
-// settle step.
+// Saved-Look code fingerprints: lane declarations, the fingerprint manifest, and the landing settle step.
 //
-// The digest in methodLocalCatalog.ts is the identity of saved Looks (projectPhotoPrepStore compares it), so it is never
-// regenerated blindly. Lanes never write hashes. A lane that changes a covered file adds one declaration naming the files:
-//   entries/declare/<lane>.json         { lane, files, kind: "equivalent" | "identity-change", reason }
-// and the landing settle step, on the merged tree, turns the declarations into hashes of the merged bytes:
-//   entries/accepted.json               written only by --settle: per covered file, its digest row and accepted bytes
-//   entries/settle-receipt.json         written only by --settle: the declarations that turned the base manifest into this one
-//   entries/pinned/<path>.json          an extra source pinned to exact bytes outside the digest
-//   entries/requalify/<digest>.json     an earlier digest whose Looks must be qualified again
-// Read for in-flight lanes, never written any more:
-//   entries/equivalent/<path>.json      a whole-file hash judged equivalent to an earlier qualified revision
-//   entries/identity-change/<lane>.json a lane-wide identity-change declaration without a file list
+// The digests in methodLocalCatalog.ts are the identity of saved Looks, so they are never regenerated blindly. Lanes never
+// write hashes. A lane that changes a covered file adds one declaration naming the files:
+//   entries/declare/<lane>.json          { lane, files, kind: "equivalent" | "identity-change", reason }
+// and the landing settle step, on the merged tree, turns the declarations into fingerprints of the merged bytes:
+//   entries/fingerprints.json            written only by --settle: every accepted content of every covered file, and each part's fingerprint
+//   entries/fingerprints-receipt.json    written only by --settle: the declarations that turned the base manifest into this one
+// A part's fingerprint is a function of the covered files' bytes and nothing else, so an exact revert brings the old one back.
+// Frozen since the split, read for equivalents that landed just before it:
+//   entries/accepted.json, entries/settle-receipt.json
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { CATALOG_DIGESTS, CODE_PART_NAMES, codeDigest, codePartOf, type CodePart, type FingerprintBaseline, type PartFingerprints } from './codeParts';
 
-export const ENTRIES_DIR = 'scripts/methodLocalDigest/entries';
-export const ACCEPTED_FILE = `${ENTRIES_DIR}/accepted.json`;
-export const RECEIPT_FILE = `${ENTRIES_DIR}/settle-receipt.json`;
-export const CATALOG_SOURCE = 'src/lib/automation/generalImage/methodLocalCatalog.ts';
-const DIGEST_BUDGET = { maxDepth: 4, maxNodes: 1000, maxStringCodeUnits: 30000, maxUtf8Bytes: 40000 } as const;
+const ENTRIES_DIR = 'scripts/methodLocalDigest/entries';
+export const FINGERPRINTS_FILE = `${ENTRIES_DIR}/fingerprints.json`;
+const RECEIPT_FILE = `${ENTRIES_DIR}/fingerprints-receipt.json`;
+const PRE_SPLIT_ACCEPTED_FILE = `${ENTRIES_DIR}/accepted.json`;
+const PRE_SPLIT_EPOCH = 76;
+const CATALOG_SOURCE = 'src/lib/automation/generalImage/methodLocalCatalog.ts';
 const HEX64 = /^[0-9a-f]{64}$/;
-const CONSTANT = /export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '([0-9a-f]{64})';/;
 const LANE = /^[a-z0-9][a-z0-9._-]*$/;
-// A digest row is whatever an earlier digest committed to; one (src/lib/image/open.ts) is 62 characters and must stay byte-exact.
-const QUALIFIED = /^[0-9a-f]{1,64}$/;
-const DEFAULT_OP = 'frame-subject';
+const constantPattern = (name: string) => new RegExp(`(const ${name}: string = ')([0-9a-f]{64})(';)`);
 
-export interface EquivalentEntry { readonly file: string; readonly qualified: string; readonly equivalent: string; readonly reason?: string }
-export interface PinnedEntry { readonly file: string; readonly sha256: string; readonly reason?: string }
-export interface RequalifyEntry { readonly runner: string; readonly implementationDigest: string; readonly op: string }
-export interface IdentityDeclaration { readonly lane: string; readonly runner: string; readonly op: string; readonly reason: string }
-export type DeclarationKind = 'equivalent' | 'identity-change';
 export interface Declaration {
-  readonly lane: string; readonly files: readonly string[]; readonly kind: DeclarationKind; readonly reason: string;
-  readonly runner?: string; readonly op?: string;
+  readonly lane: string; readonly files: readonly string[]; readonly kind: 'equivalent' | 'identity-change'; readonly reason: string;
 }
+
 /**
- * One covered file in digest order. `row` is the value the digest commits to (absent: listed since the last identity change,
- * tracked but not yet in the digest). `accepted` is the sha256 of the bytes the last settle accepted. A retired row was
- * removed from the list; its row stays frozen in the digest until the next identity change so removal requalifies nothing.
+ * One covered file. `row` is what its part's fingerprint holds for it: the sha256 of the first content with this
+ * behaviour, or empty when the file adds nothing (listed as equivalent, or taken off the list as an identity change).
+ * `known` maps every content ever accepted to its row, so content seen before needs no declaration.
  */
-export type AcceptedRow =
-  | { readonly file: string; readonly row?: string; readonly accepted: string }
-  | { readonly file: string; readonly row: string; readonly retired: true };
-/** `epoch` counts identity changes since declarations began; every identity change bumps it, so the digest always moves. */
-export interface AcceptedManifest { readonly epoch?: number; readonly rows: readonly AcceptedRow[] }
-
-/** One judgement per file, named after the source path, so two lanes can only collide on the same source. */
-export const entryFileName = (sourcePath: string) => `${sourcePath.replaceAll('/', '__')}.json`;
-
-const string = (value: unknown, where: string, field: string): string => {
-  if (typeof value !== 'string' || value.length === 0) throw new Error(`${where}: "${field}" must be a non-empty string.`);
-  return value;
-};
-const hex = (value: unknown, where: string, field: string, pattern = HEX64): string => {
-  const text = string(value, where, field);
-  if (!pattern.test(text)) throw new Error(`${where}: "${field}" must be a lowercase sha256 hex digest.`);
-  return text;
-};
-const optional = (value: unknown, where: string, field: string) => value === undefined ? {} : { [field]: string(value, where, field) };
-
-async function readKind(root: string, kind: string): Promise<{ name: string; where: string; value: Record<string, unknown> }[]> {
-  const dir = join(root, ENTRIES_DIR, kind);
-  if (!existsSync(dir)) return [];
-  const names = (await readdir(dir)).filter(name => name.endsWith('.json')).sort();
-  return Promise.all(names.map(async name => {
-    const where = `${ENTRIES_DIR}/${kind}/${name}`;
-    const value: unknown = JSON.parse(await readFile(join(dir, name), 'utf8'));
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${where}: expected a JSON object.`);
-    return { name, where, value: value as Record<string, unknown> };
-  }));
+export interface FingerprintedFile {
+  readonly file: string; readonly part: string; readonly row: string; readonly unlisted?: true; readonly known: Readonly<Record<string, string>>;
 }
+export interface FingerprintManifest { readonly baseline: FingerprintBaseline; readonly parts: PartFingerprints; readonly files: readonly FingerprintedFile[] }
 
-export async function readEquivalentEntries(root: string): Promise<EquivalentEntry[]> {
-  return (await readKind(root, 'equivalent')).map(({ name, where, value }) => {
-    const file = string(value.file, where, 'file');
-    if (entryFileName(file) !== name) throw new Error(`${where}: file name must be ${entryFileName(file)}.`);
-    return { file, qualified: hex(value.qualified, where, 'qualified', QUALIFIED), equivalent: hex(value.equivalent, where, 'equivalent'),
-      ...optional(value.reason, where, 'reason') };
-  }).sort((a, b) => a.file.localeCompare(b.file));
-}
-
-export async function readPinnedEntries(root: string): Promise<PinnedEntry[]> {
-  return (await readKind(root, 'pinned')).map(({ name, where, value }) => {
-    const file = string(value.file, where, 'file');
-    if (entryFileName(file) !== name) throw new Error(`${where}: file name must be ${entryFileName(file)}.`);
-    return { file, sha256: hex(value.sha256, where, 'sha256'), ...optional(value.reason, where, 'reason') };
-  }).sort((a, b) => a.file.localeCompare(b.file));
-}
-
-export async function readRequalifyEntries(root: string): Promise<RequalifyEntry[]> {
-  return (await readKind(root, 'requalify')).map(({ name, where, value }) => {
-    const implementationDigest = hex(value.implementationDigest, where, 'implementationDigest');
-    if (`${implementationDigest}.json` !== name) throw new Error(`${where}: file name must be ${implementationDigest}.json.`);
-    return { runner: string(value.runner, where, 'runner'), implementationDigest, op: string(value.op, where, 'op') };
-  }).sort((a, b) => a.implementationDigest.localeCompare(b.implementationDigest));
-}
-
-const laneName = (value: unknown, name: string, where: string) => {
-  const lane = string(value, where, 'lane');
-  if (!LANE.test(lane) || `${lane}.json` !== name) throw new Error(`${where}: file name must be <lane>.json for a lowercase lane id.`);
-  return lane;
-};
-
-/** Legacy lane-wide identity-change declarations (entries/identity-change), still settled for lanes started before declarations. */
-async function readLegacyIdentityDeclarations(root: string): Promise<IdentityDeclaration[]> {
-  return (await readKind(root, 'identity-change')).map(({ name, where, value }) => ({ lane: laneName(value.lane, name, where),
-    runner: string(value.runner, where, 'runner'), op: string(value.op, where, 'op'), reason: string(value.reason, where, 'reason') }))
-    .sort((a, b) => a.lane.localeCompare(b.lane));
-}
+const sha256Text = (text: string) => createHash('sha256').update(text).digest('hex');
+const sha256File = async (root: string, file: string) => createHash('sha256').update(await readFile(join(root, file))).digest('hex');
 
 export async function readDeclarations(root: string): Promise<Declaration[]> {
-  return (await readKind(root, 'declare')).map(({ name, where, value }): Declaration => {
-    const lane = laneName(value.lane, name, where);
-    if (!Array.isArray(value.files) || value.files.length === 0) throw new Error(`${where}: "files" must be a non-empty array of repository paths.`);
-    const files = value.files.map((file, index) => string(file, where, `files[${index}]`));
-    const kind = value.kind;
-    if (kind !== 'equivalent' && kind !== 'identity-change') throw new Error(`${where}: "kind" must be "equivalent" or "identity-change".`);
-    return { lane, files, kind, reason: string(value.reason, where, 'reason'),
-      ...optional(value.runner, where, 'runner'), ...optional(value.op, where, 'op') };
-  }).sort((a, b) => a.lane.localeCompare(b.lane));
+  const dir = join(root, ENTRIES_DIR, 'declare');
+  if (!existsSync(dir)) return [];
+  const names = (await readdir(dir)).filter(name => name.endsWith('.json')).sort();
+  return Promise.all(names.map(async (name): Promise<Declaration> => {
+    const where = `${ENTRIES_DIR}/declare/${name}`;
+    const value = JSON.parse(await readFile(join(dir, name), 'utf8')) as Partial<Declaration> | null;
+    if (typeof value?.lane !== 'string' || !LANE.test(value.lane) || `${value.lane}.json` !== name) throw new Error(`${where}: file name must be <lane>.json for a lowercase lane id.`);
+    if (!Array.isArray(value.files) || !value.files.length || value.files.some(file => typeof file !== 'string' || !file)) throw new Error(`${where}: "files" must be a non-empty array of repository paths.`);
+    if (value.kind !== 'equivalent' && value.kind !== 'identity-change') throw new Error(`${where}: "kind" must be "equivalent" or "identity-change".`);
+    if (typeof value.reason !== 'string' || !value.reason) throw new Error(`${where}: "reason" must be a non-empty string.`);
+    return { lane: value.lane, files: value.files, kind: value.kind, reason: value.reason };
+  }));
 }
 
-const declarationRunner = (d: Declaration) => d.runner ?? `Looks qualified before ${d.lane}`;
-
-/** Every pending identity-change declaration, legacy lane-wide ones and file-level ones alike. */
-export async function readIdentityDeclarations(root: string): Promise<IdentityDeclaration[]> {
-  const declared = (await readDeclarations(root)).filter(d => d.kind === 'identity-change')
-    .map(d => ({ lane: d.lane, runner: declarationRunner(d), op: d.op ?? DEFAULT_OP, reason: d.reason }));
-  return [...await readLegacyIdentityDeclarations(root), ...declared].sort((a, b) => a.lane.localeCompare(b.lane));
+export function parseFingerprints(text: string, where = FINGERPRINTS_FILE): FingerprintManifest {
+  const value = JSON.parse(text) as FingerprintManifest | null;
+  const parts = (candidate: unknown) => typeof candidate === 'object' && candidate !== null
+    && CODE_PART_NAMES.every(name => HEX64.test(String((candidate as Record<string, unknown>)[name])));
+  if (!value || !HEX64.test(String(value.baseline?.digest)) || !parts(value.baseline.parts) || !parts(value.parts) || !Array.isArray(value.files)
+    || new Set(value.files.map(entry => entry?.file)).size !== value.files.length) throw new Error(`${where}: not a fingerprint manifest.`);
+  for (const entry of value.files) {
+    const rows = [entry.row, ...Object.values(entry.known ?? {})];
+    if (typeof entry.file !== 'string' || typeof entry.part !== 'string' || !Object.keys(entry.known ?? {}).every(key => HEX64.test(key))
+      || !rows.every(row => row === '' || HEX64.test(row))) throw new Error(`${where}: invalid entry for ${String(entry.file)}.`);
+  }
+  return value;
 }
 
-export function parseAcceptedManifest(text: string, where = ACCEPTED_FILE): AcceptedManifest {
-  const value = JSON.parse(text) as { rows?: unknown; epoch?: unknown } | null;
-  const rows = value?.rows;
-  if (!Array.isArray(rows)) throw new Error(`${where}: expected { epoch, rows: [...] }.`);
-  const epoch = value?.epoch ?? 0;
-  if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch < 0) throw new Error(`${where}: "epoch" must be a non-negative integer.`);
-  const seen = new Set<string>();
-  return { epoch, rows: rows.map((raw: Record<string, unknown>, index): AcceptedRow => {
-    const at = `${where} rows[${index}]`;
-    const file = string(raw?.file, at, 'file');
-    if (seen.has(file)) throw new Error(`${at}: duplicate file ${file}.`);
-    seen.add(file);
-    if (raw.retired === true) return { file, row: hex(raw.row, at, 'row', QUALIFIED), retired: true };
-    return { file, ...(raw.row === undefined ? {} : { row: hex(raw.row, at, 'row', QUALIFIED) }), accepted: hex(raw.accepted, at, 'accepted') };
-  }) };
-}
-
-export async function readAcceptedManifest(root: string): Promise<AcceptedManifest | null> {
-  const path = join(root, ACCEPTED_FILE);
-  return existsSync(path) ? parseAcceptedManifest(await readFile(path, 'utf8')) : null;
-}
-
-export const manifestText = (manifest: AcceptedManifest) => JSON.stringify({
+export const fingerprintText = (manifest: FingerprintManifest) => JSON.stringify({
   note: 'Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.',
-  epoch: manifest.epoch ?? 0,
-  rows: manifest.rows,
-}, null, 2) + '\n';
+  baseline: manifest.baseline, parts: manifest.parts, files: manifest.files,
+}, null, 1) + '\n';
 
-export const sha256File = async (root: string, file: string) => createHash('sha256').update(await readFile(join(root, file))).digest('hex');
-const sha256Text = (text: string) => createHash('sha256').update(text).digest('hex');
-// Epoch 0 adds no row, so the digest of every manifest written before epochs existed is unchanged.
-const digestOfRows = (rows: readonly (readonly [string, string])[], epoch = 0) => createHash('sha256')
-  .update(canonicalStableJson(epoch ? [...rows, ['#epoch', String(epoch)]] : rows, DIGEST_BUDGET)).digest('hex');
-/** The digest a manifest commits to: its rows in order, skipping rows not yet in the digest, then its epoch. */
-export const manifestDigest = (manifest: AcceptedManifest) =>
-  digestOfRows(manifest.rows.flatMap(row => row.row === undefined ? [] : [[row.file, row.row] as const]), manifest.epoch);
-
-/** A manifest that accepts today's bytes for `files`, keeping each legacy-equivalent file's qualified row. */
-export async function buildAcceptedManifest(root: string, files: readonly string[], equivalents: readonly EquivalentEntry[]): Promise<AcceptedManifest> {
-  const byFile = new Map(equivalents.map(entry => [entry.file, entry]));
-  return { epoch: 0, rows: await Promise.all(files.map(async file => {
-    const accepted = await sha256File(root, file);
-    const legacy = byFile.get(file);
-    return { file, row: legacy?.equivalent === accepted ? legacy.qualified : accepted, accepted };
-  })) };
+function partFingerprints(files: readonly FingerprintedFile[]): PartFingerprints {
+  return Object.fromEntries(CODE_PART_NAMES.map(part => [part, sha256Text(JSON.stringify(files
+    .filter(entry => entry.part === part && entry.row).map(entry => [entry.file, entry.row]).sort(([a], [b]) => (a! < b! ? -1 : 1))))]));
 }
 
-interface CoveredChange { readonly file: string; readonly change: 'edited' | 'added' | 'removed' | 'pinned'; readonly actual: string | null; readonly legacy: boolean }
-
-/** Covered files whose bytes differ from what the manifest (or a pinned entry) accepted. */
-async function coveredChanges(root: string, files: readonly string[], manifest: AcceptedManifest, equivalents: readonly EquivalentEntry[],
-  pins: readonly PinnedEntry[]): Promise<CoveredChange[]> {
-  const listed = new Set(files);
-  const tracked = new Map(manifest.rows.map(row => [row.file, row]));
-  const legacyByFile = new Map(equivalents.map(entry => [entry.file, entry]));
-  const live = await Promise.all(files.map(async (file): Promise<CoveredChange | null> => {
-    const actual = await sha256File(root, file);
-    const row = tracked.get(file);
-    if (!row || 'retired' in row) return { file, change: 'added', actual, legacy: false };
-    if (row.accepted === actual) return null;
-    const legacy = legacyByFile.get(file);
-    return { file, change: 'edited', actual, legacy: row.row !== undefined && legacy?.equivalent === actual && legacy.qualified === row.row };
+/** The manifest of a tree whose code is taken as the baseline named `digest`. */
+export async function baselineManifest(root: string, files: readonly string[], digest: string): Promise<FingerprintManifest> {
+  const entries = await Promise.all([...files].sort().map(async (file): Promise<FingerprintedFile> => {
+    const bytes = await sha256File(root, file);
+    return { file, part: codePartOf(file), row: bytes, known: { [bytes]: bytes } };
   }));
-  const removed = manifest.rows.filter(row => !listed.has(row.file) && !('retired' in row))
-    .map((row): CoveredChange => ({ file: row.file, change: 'removed', actual: null, legacy: false }));
-  const pinned = await Promise.all(pins.map(async (pin): Promise<CoveredChange | null> => {
-    const actual = await sha256File(root, pin.file);
-    return actual === pin.sha256 ? null : { file: pin.file, change: 'pinned', actual, legacy: false };
-  }));
-  return [...live, ...removed, ...pinned].filter((change): change is CoveredChange => change !== null);
+  const parts = partFingerprints(entries);
+  return { baseline: { digest, parts }, parts, files: entries };
 }
 
-/**
- * The digest the runtime constant must equal on this tree. With a manifest: its rows, where a changed file keeps its row only
- * when a pending equivalent declaration (or a legacy equivalent entry) names it, so an undeclared or identity change moves the
- * digest. Without a manifest (old trees and fixtures): each file's hash, mapped back to its qualified hash when declared equivalent.
- */
-export async function computeImplementationDigest(root: string, files: readonly string[], equivalents: readonly EquivalentEntry[]): Promise<string> {
-  const manifest = await readAcceptedManifest(root);
-  if (!manifest) return manifestDigest(await buildAcceptedManifest(root, files, equivalents));
-  const declarations = await readDeclarations(root);
-  const declared = new Set(declarations.filter(d => d.kind === 'equivalent').flatMap(d => d.files));
-  const changes = new Map((await coveredChanges(root, files, manifest, equivalents, [])).map(change => [change.file, change]));
-  const rows: (readonly [string, string])[] = [];
-  for (const row of manifest.rows) {
-    const change = changes.get(row.file);
-    if (row.row === undefined) continue;
-    // A retired row keeps its frozen value until its file is listed again; re-listing keeps it only when declared equivalent.
-    if (!change || change.legacy || declared.has(row.file)) rows.push([row.file, row.row]);
-    else if (change.actual !== null) rows.push([row.file, change.actual]);
-  }
-  const tracked = new Set(manifest.rows.map(row => row.file));
-  for (const change of changes.values()) {
-    if (change.change === 'added' && !tracked.has(change.file) && !declared.has(change.file)) rows.push([change.file, change.actual!]);
-  }
-  const identity = declarations.some(d => d.kind === 'identity-change') || (await readLegacyIdentityDeclarations(root)).length > 0;
-  return digestOfRows(rows, (manifest.epoch ?? 0) + (identity ? 1 : 0));
+/** Contents declared equivalent to the baseline by lanes that landed under the single digest: file to sha256. */
+async function preSplitEquivalents(root: string): Promise<ReadonlyMap<string, string>> {
+  const path = join(root, PRE_SPLIT_ACCEPTED_FILE);
+  if (!existsSync(path)) return new Map();
+  const { epoch, rows } = JSON.parse(await readFile(path, 'utf8')) as { epoch: number; rows: { file: string; accepted?: string }[] };
+  // Every identity change under the single digest bumped the epoch, so a later epoch holds more than equivalents.
+  if (epoch !== PRE_SPLIT_EPOCH) return new Map();
+  return new Map(rows.flatMap(row => row.accepted ? [[row.file, row.accepted] as const] : []));
 }
 
-/** Pinned sources whose bytes differ from their judgement file. */
-export async function stalePinnedSources(root: string, pins: readonly PinnedEntry[]): Promise<{ file: string; expected: string; actual: string }[]> {
-  const rows = await Promise.all(pins.map(async pin => ({ file: pin.file, expected: pin.sha256, actual: await sha256File(root, pin.file) })));
-  return rows.filter(row => row.expected !== row.actual);
-}
+type Change = { readonly file: string; readonly change: 'edited' | 'added' | 'removed' };
 
-export function readPinnedConstant(source: string): string {
-  const match = CONSTANT.exec(source);
-  if (!match) throw new Error(`${CATALOG_SOURCE}: LOCAL_METHOD_IMPLEMENTATION_DIGEST literal not found.`);
-  return match[1];
-}
-
-export type SettleResult =
-  | { readonly status: 'unchanged'; readonly digest: string }
-  | { readonly status: 'accepted'; readonly digest: string; readonly files: readonly string[]; readonly lanes: readonly string[] }
-  | { readonly status: 'settled'; readonly previous: string; readonly digest: string; readonly lanes: readonly string[] }
-  | { readonly status: 'refused'; readonly reason: string };
-
-interface SettleInput {
-  readonly files: readonly string[]; readonly manifest: AcceptedManifest; readonly equivalents: readonly EquivalentEntry[];
-  readonly pins: readonly PinnedEntry[]; readonly declarations: readonly Declaration[]; readonly legacyIdentity: readonly IdentityDeclaration[];
-}
-type SettlePlan = { readonly refused: string } | {
-  readonly refused?: undefined; readonly changes: readonly CoveredChange[]; readonly next: AcceptedManifest; readonly isIdentity: boolean;
-};
-
-/**
- * The refusal for covered files changed without a declaration. It is the text a lane sees in the catalog test and in
- * `projectMethodFlow.test.ts`, so it names the changed files, the exact file to add, its minimal shape and the rerun.
- */
-export function undeclaredChangeMessage(changes: readonly { readonly file: string; readonly change: string }[]): string {
-  const files = changes.map(change => change.file);
+/** The refusal a lane sees; maingate reads the first line to declare the files of an automatic revert. */
+function undeclaredChangeMessage(changes: readonly Change[]): string {
   return [
     `covered files changed without a declaration in ${ENTRIES_DIR}/declare/: ${changes.map(c => `${c.file} (${c.change})`).join(', ')}`,
     `Fix: add ${ENTRIES_DIR}/declare/<lane>.json naming every covered file your lane changed:`,
-    `  ${JSON.stringify({ lane: '<lane>', files, kind: 'equivalent', reason: '<evidence that no saved Look can change>' })}`,
-    'Use "kind": "identity-change" instead when saved Looks must be qualified again (scripts/methodLocalDigest/README.md).',
-    'Never edit LOCAL_METHOD_IMPLEMENTATION_DIGEST or entries/accepted.json, and never run --settle in a lane.',
+    `  ${JSON.stringify({ lane: '<lane>', files: changes.map(c => c.file), kind: 'equivalent', reason: '<evidence that no saved Look can change>' })}`,
+    'Use "kind": "identity-change" instead when Looks that run this code must be qualified again (scripts/methodLocalDigest/README.md).',
+    'Never edit the digest constants or entries/fingerprints.json, and never run --settle in a lane.',
     'Then rerun: npx vitest run src/lib/automation/generalImage/methodLocalCatalog.test.ts',
   ].join('\n');
 }
 
-/** Why this tree's digest differs from the pinned constant, for an assertion message: runs the settle step read-only. */
-export async function digestMismatchMessage(root: string, files: readonly string[]): Promise<string> {
-  const settle = await settleImplementationDigest(root, files, { write: false, bases: readBaseAcceptedTexts(root) });
-  return settle.status === 'refused' ? settle.reason
-    : `the saved-Look digest moved although the settle step would ${settle.status === 'unchanged' ? 'leave it' : 'accept it'}; see scripts/methodLocalDigest/README.md`;
+type Plan = { readonly refused: string } | { readonly refused?: undefined; readonly next: FingerprintManifest; readonly changed: readonly string[] };
+
+/** What the declarations make of this tree's bytes, or why they must be refused. */
+async function planSettle(root: string, files: readonly string[], manifest: FingerprintManifest, declarations: readonly Declaration[]): Promise<Plan> {
+  const declared = (kind: Declaration['kind']) => new Set(declarations.filter(d => d.kind === kind).flatMap(d => d.files));
+  const identity = declared('identity-change'), equivalent = declared('equivalent');
+  const preSplit = await preSplitEquivalents(root);
+  const listed = new Set(files);
+  const byFile = new Map(manifest.files.map(entry => [entry.file, entry]));
+  const undeclared: Change[] = [], regrouped: string[] = [], changed: string[] = [];
+  const next = await Promise.all([...new Set([...byFile.keys(), ...files])].sort().map(async (file): Promise<FingerprintedFile> => {
+    const entry = byFile.get(file);
+    if (!listed.has(file)) {
+      if (entry!.unlisted || !entry!.row) return { ...entry!, unlisted: true };
+      if (!identity.has(file) && !equivalent.has(file)) undeclared.push({ file, change: 'removed' });
+      changed.push(file);
+      return { ...entry!, row: identity.has(file) ? '' : entry!.row, unlisted: true };
+    }
+    const bytes = await sha256File(root, file);
+    const part = codePartOf(file);
+    const moved = entry !== undefined && entry.part !== part;
+    if (moved && equivalent.has(file) && !identity.has(file)) regrouped.push(file);
+    if (moved && !identity.has(file) && !equivalent.has(file)) undeclared.push({ file, change: 'edited' });
+    const seen = entry?.known[bytes];
+    if (seen !== undefined) {
+      if (moved || seen !== entry!.row) changed.push(file);
+      return { file, part, row: seen, known: entry!.known };
+    }
+    changed.push(file);
+    let row = bytes;
+    if (!identity.has(file)) {
+      if (entry && preSplit.get(file) === bytes) row = Object.values(entry.known)[0]!; // the baseline row, always first
+      else if (equivalent.has(file)) row = entry?.row ?? '';
+      else undeclared.push({ file, change: entry ? 'edited' : 'added' });
+    }
+    return { file, part, row, known: { ...entry?.known, [bytes]: row } };
+  }));
+  if (undeclared.length) return { refused: undeclaredChangeMessage([...new Map(undeclared.map(c => [c.file, c])).values()]) };
+  if (regrouped.length) return { refused: `moved to another part of codeParts.ts, which changes what depends on them, so declare identity-change: ${regrouped.join(', ')}` };
+  return { changed, next: { baseline: manifest.baseline, parts: partFingerprints(next), files: next } };
 }
 
-/** What settling `input` on this tree's bytes yields, or why it must be refused. `replay` (receipt check) skips the idle-declaration refusals. */
-async function planSettle(root: string, input: SettleInput, replay = false): Promise<SettlePlan> {
-  const { files, manifest, equivalents, pins, declarations, legacyIdentity } = input;
-  const coverable = new Set([...files, ...manifest.rows.map(row => row.file), ...pins.map(pin => pin.file)]);
-  for (const d of declarations) {
-    const unknown = d.files.filter(file => !coverable.has(file));
-    if (unknown.length) return { refused: `declaration ${d.lane} names files the saved-Look digest does not cover: ${unknown.join(', ')}` };
-  }
-  const changes = await coveredChanges(root, files, manifest, equivalents, pins);
-  const changed = new Set(changes.map(change => change.file));
-  const named = (file: string) => declarations.some(d => d.files.includes(file));
-  // A legacy lane-wide identity-change file names no files, so it covers every listed change (it fails safe: the digest moves).
-  const undeclared = changes.filter(change => !change.legacy && !named(change.file) && !(legacyIdentity.length && change.change !== 'pinned'));
-  if (undeclared.length) {
-    return { refused: undeclaredChangeMessage(undeclared) };
-  }
-  const identity = declarations.filter(d => d.kind === 'identity-change');
-  const idle = identity.filter(d => !d.files.some(file => changed.has(file)));
-  if (idle.length && !replay) return { refused: `identity change declared by ${idle.map(d => d.lane).join(', ')} but none of its files changed; declare equivalent or remove the declaration` };
-  if (legacyIdentity.length && !replay && !changes.some(change => change.change !== 'pinned')) {
-    return { refused: `identity change declared by ${legacyIdentity.map(d => d.lane).join(', ')} but the digest is unchanged; remove the declaration` };
-  }
-  const isIdentity = identity.length > 0 || legacyIdentity.length > 0;
-  const actualOf = new Map(changes.map(change => [change.file, change.actual]));
-  if (isIdentity) {
-    return { changes, isIdentity, next: { epoch: (manifest.epoch ?? 0) + 1, rows: await Promise.all(files.map(async file => {
-      const accepted = actualOf.get(file) ?? await sha256File(root, file);
-      return { file, row: accepted, accepted };
-    })) } };
-  }
-  const kept = manifest.rows.flatMap((row): AcceptedRow[] => {
-    const change = changes.find(c => c.file === row.file);
-    if (!change) return [row];
-    if (change.change === 'added') return [{ file: row.file, row: row.row!, accepted: change.actual! }]; // a retired file listed again
-    if (change.change === 'removed') return row.row === undefined ? [] : [{ file: row.file, row: row.row, retired: true }];
-    return [{ file: row.file, ...(row.row === undefined ? {} : { row: row.row }), accepted: change.actual! }];
-  });
-  const tracked = new Set(manifest.rows.map(row => row.file));
-  const added = changes.filter(c => c.change === 'added' && !tracked.has(c.file)).map((c): AcceptedRow => ({ file: c.file, accepted: c.actual! }));
-  return { changes, isIdentity, next: { epoch: manifest.epoch ?? 0, rows: [...kept, ...added] } };
-}
-
-interface SettleReceipt {
-  readonly base: string; readonly accepted: string;
-  readonly declarations: readonly Declaration[]; readonly legacyIdentity: readonly IdentityDeclaration[];
-}
+interface SettleReceipt { readonly base: string; readonly result: string; readonly declarations: readonly Declaration[] }
 
 /**
- * accepted.json may differ from its merge-base copy only as --settle left it: the receipt names the base text and the result,
- * and replaying its declarations from the base manifest on this tree's bytes must reproduce accepted.json byte for byte. A lane
- * that edits accepted.json (or runs --settle itself) is refused here unless the replay holds, which needs a recorded declaration.
+ * fingerprints.json may differ from its merge-base copy only as --settle left it: replaying the receipt's declarations from
+ * the base copy on this tree's bytes must reproduce it exactly, so a lane that edits it (or settles itself) is refused.
  */
-async function verifyAgainstBases(root: string, files: readonly string[], bases: readonly (string | null)[]): Promise<string | null> {
+async function verifyAgainstBases(root: string, files: readonly string[], current: string, bases: readonly (string | null)[]): Promise<string | null> {
   const known = bases.filter((text): text is string => text !== null);
-  if (!known.length) return null; // no base carries accepted.json yet: the change that introduces it
-  const current = await readFile(join(root, ACCEPTED_FILE), 'utf8');
-  if (known.includes(current)) return null;
-  const refuse = `${ACCEPTED_FILE} differs from its merge-base copy without a matching ${RECEIPT_FILE}; it is written only by --settle at landing, declare in ${ENTRIES_DIR}/declare/ instead`;
+  if (!known.length || known.includes(current)) return null; // no base carries it yet: the change that introduces it
+  const refuse = `${FINGERPRINTS_FILE} differs from its merge-base copy without a matching ${RECEIPT_FILE}; it is written only by --settle at landing, declare in ${ENTRIES_DIR}/declare/ instead`;
   if (!existsSync(join(root, RECEIPT_FILE))) return refuse;
   const receipt = JSON.parse(await readFile(join(root, RECEIPT_FILE), 'utf8')) as SettleReceipt;
   const base = known.find(text => sha256Text(text) === receipt?.base);
-  if (base === undefined || receipt.accepted !== sha256Text(current) || !Array.isArray(receipt.declarations) || !Array.isArray(receipt.legacyIdentity)) return refuse;
-  const plan = await planSettle(root, { files, manifest: parseAcceptedManifest(base, `${ACCEPTED_FILE} (merge base)`),
-    equivalents: await readEquivalentEntries(root), pins: await readPinnedEntries(root),
-    declarations: receipt.declarations, legacyIdentity: receipt.legacyIdentity }, true);
-  return plan.refused !== undefined || manifestText(plan.next) !== current ? refuse : null;
+  if (base === undefined || receipt.result !== sha256Text(current) || !Array.isArray(receipt.declarations)) return refuse;
+  const plan = await planSettle(root, files, parseFingerprints(base, `${FINGERPRINTS_FILE} (merge base)`), receipt.declarations);
+  return plan.refused !== undefined || fingerprintText(plan.next) !== current ? refuse : null;
 }
 
 /**
- * accepted.json at the merge base of HEAD with each candidate base (GATE_BASE or origin/main, then main): its text, or null
- * where that base has none. Throws when no candidate resolves, so a check without a base fails closed.
+ * fingerprints.json at the merge base of HEAD with each candidate base (GATE_BASE or origin/main, then main): its text, or
+ * null where that base has none. Throws when no candidate resolves, so a check without a base fails closed.
  */
-export function readBaseAcceptedTexts(root: string): (string | null)[] {
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+export function readBaseFingerprintTexts(root: string): (string | null)[] {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
   const refs = [...new Set([process.env.GATE_BASE || 'origin/main', 'main'])];
   const texts: (string | null)[] = [];
   for (const ref of refs) {
     let mergeBase: string;
     try { mergeBase = git('merge-base', 'HEAD', ref).trim(); } catch { continue; }
-    try { texts.push(git('show', `${mergeBase}:${ACCEPTED_FILE}`)); } catch { texts.push(null); }
+    try { texts.push(git('show', `${mergeBase}:${FINGERPRINTS_FILE}`)); } catch { texts.push(null); }
   }
-  if (!texts.length) throw new Error(`no merge base found for ${refs.join(' or ')}; cannot check ${ACCEPTED_FILE}`);
+  if (!texts.length) throw new Error(`no merge base found for ${refs.join(' or ')}; cannot check ${FINGERPRINTS_FILE}`);
   return texts;
 }
 
+export type SettleResult =
+  | { readonly status: 'refused'; readonly reason: string }
+  | { readonly status: 'unchanged' }
+  /** `movedParts` is empty when every changed file is equivalent: then no saved Look is affected. */
+  | { readonly status: 'settled'; readonly files: readonly string[]; readonly movedParts: readonly CodePart[]; readonly lanes: readonly string[] };
+
 /**
- * Landing step on the merged tree. Every covered file whose bytes differ from the manifest (or its pinned entry) must be named
- * by a pending declaration, a matching legacy equivalent entry, or (for listed files) a legacy identity-change declaration;
- * otherwise the landing is refused. All equivalent: the manifest accepts the merged bytes and the digest stays. Any identity
- * change: the epoch is bumped, the digest is recomputed from the merged bytes and the previous one is requalified. Declarations
- * are then deleted and a receipt records them. `bases` (accepted.json at the merge bases; see readBaseAcceptedTexts) makes
- * the step refuse an accepted.json that --settle did not produce; leave it out only in fixtures without git.
+ * Landing step on the merged tree. Every covered file whose content was never accepted before must be named by a pending
+ * declaration; otherwise the landing is refused. Equivalent content keeps the file's row; an identity change gives it its own,
+ * which moves only the parts that hold such a file. Declarations are then deleted and a receipt records them. `bases`
+ * (see readBaseFingerprintTexts) refuses a manifest that --settle did not produce; leave it out only in fixtures without git.
  */
 export async function settleImplementationDigest(root: string, files: readonly string[],
   options: { write: boolean; bases?: readonly (string | null)[] }): Promise<SettleResult> {
-  const catalogPath = join(root, CATALOG_SOURCE);
-  const source = await readFile(catalogPath, 'utf8');
-  const pinned = readPinnedConstant(source);
-  const manifest = await readAcceptedManifest(root);
-  if (!manifest) return { status: 'refused', reason: `${ACCEPTED_FILE} is missing` };
-  if (options.bases) {
-    const forged = await verifyAgainstBases(root, files, options.bases);
-    if (forged) return { status: 'refused', reason: forged };
+  if (!existsSync(join(root, FINGERPRINTS_FILE))) return { status: 'refused', reason: `${FINGERPRINTS_FILE} is missing` };
+  const before = await readFile(join(root, FINGERPRINTS_FILE), 'utf8');
+  const manifest = parseFingerprints(before);
+  const forged = options.bases && await verifyAgainstBases(root, files, before, options.bases);
+  if (forged) return { status: 'refused', reason: forged };
+  let source = await readFile(join(root, CATALOG_SOURCE), 'utf8');
+  for (const [name, parts] of Object.entries(CATALOG_DIGESTS)) {
+    if (constantPattern(name).exec(source)?.[2] !== codeDigest(manifest, parts)) {
+      return { status: 'refused', reason: `${name} in ${CATALOG_SOURCE} does not match ${FINGERPRINTS_FILE}; both are written only by --settle` };
+    }
   }
-  if (manifestDigest(manifest) !== pinned) return { status: 'refused', reason: `${ACCEPTED_FILE} does not commit to the pinned digest ${pinned}; it is written only by --settle` };
-  const equivalents = await readEquivalentEntries(root);
-  const pins = await readPinnedEntries(root);
   const declarations = await readDeclarations(root);
-  const legacyIdentity = await readLegacyIdentityDeclarations(root);
-  const plan = await planSettle(root, { files, manifest, equivalents, pins, declarations, legacyIdentity });
+  const plan = await planSettle(root, files, manifest, declarations);
   if (plan.refused !== undefined) return { status: 'refused', reason: plan.refused };
-  const { changes, next, isIdentity } = plan;
-  const digest = manifestDigest(next);
-  const lanes = [...legacyIdentity.map(d => d.lane), ...declarations.map(d => d.lane)].sort();
+  const after = fingerprintText(plan.next);
   if (options.write) {
-    const before = await readFile(join(root, ACCEPTED_FILE), 'utf8');
-    const after = manifestText(next);
-    await writeFile(join(root, ACCEPTED_FILE), after);
     if (after !== before) {
-      const receipt: SettleReceipt = { base: sha256Text(before), accepted: sha256Text(after), declarations, legacyIdentity };
+      for (const [name, parts] of Object.entries(CATALOG_DIGESTS)) source = source.replace(constantPattern(name), `$1${codeDigest(plan.next, parts)}$3`);
+      const receipt: SettleReceipt = { base: sha256Text(before), result: sha256Text(after), declarations };
+      await writeFile(join(root, FINGERPRINTS_FILE), after);
       await writeFile(join(root, RECEIPT_FILE), JSON.stringify(receipt, null, 2) + '\n');
+      await writeFile(join(root, CATALOG_SOURCE), source);
     }
-    for (const change of changes.filter(c => c.change === 'pinned')) {
-      const pin = pins.find(p => p.file === change.file)!;
-      const reason = declarations.filter(d => d.files.includes(change.file)).map(d => `${d.lane}: ${d.reason}`).join('; ') || pin.reason;
-      await writeFile(join(root, ENTRIES_DIR, 'pinned', entryFileName(pin.file)),
-        JSON.stringify({ file: pin.file, sha256: change.actual, ...(reason ? { reason } : {}) }, null, 2) + '\n');
-    }
-    if (isIdentity) {
-      const identity = declarations.filter(d => d.kind === 'identity-change');
-      await writeFile(catalogPath, source.replace(CONSTANT, `export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '${digest}';`));
-      const runners = [...legacyIdentity.map(d => d.runner), ...identity.map(declarationRunner)];
-      const op = legacyIdentity[0]?.op ?? identity.find(d => d.op)?.op ?? DEFAULT_OP;
-      const requalify: RequalifyEntry = { runner: runners.join('; '), implementationDigest: pinned, op };
-      await writeFile(join(root, ENTRIES_DIR, 'requalify', `${pinned}.json`), JSON.stringify(requalify, null, 2) + '\n');
-    }
-    await Promise.all([
-      ...legacyIdentity.map(d => rm(join(root, ENTRIES_DIR, 'identity-change', `${d.lane}.json`))),
-      ...declarations.map(d => rm(join(root, ENTRIES_DIR, 'declare', `${d.lane}.json`))),
-    ]);
+    await Promise.all(declarations.map(d => rm(join(root, ENTRIES_DIR, 'declare', `${d.lane}.json`))));
   }
-  if (isIdentity) return { status: 'settled', previous: pinned, digest, lanes };
-  if (!changes.length && !declarations.length) return { status: 'unchanged', digest };
-  return { status: 'accepted', digest, files: changes.map(change => change.file), lanes };
+  if (after === before && !declarations.length) return { status: 'unchanged' };
+  return { status: 'settled', files: plan.changed, lanes: declarations.map(d => d.lane),
+    movedParts: CODE_PART_NAMES.filter(part => plan.next.parts[part] !== manifest.parts[part]) };
 }

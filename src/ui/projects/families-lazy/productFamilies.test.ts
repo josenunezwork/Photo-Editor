@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { productRows } from '@/lib/library/products-lazy/productSheet';
+import { productRows } from '@/lib/library/productSheet';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import { customFamilyForPair, groupProductFamilies, parseProductNameStem } from './productFamilies';

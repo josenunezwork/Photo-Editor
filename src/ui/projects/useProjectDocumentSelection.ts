@@ -57,6 +57,8 @@ interface SelectionWorkPorts {
   release: () => void;
   busy: () => boolean;
   families?: RefObject<ProductFamilyUndoPort>;
+  /** With nothing on the page to undo: where the change just made is undone, if somewhere else. */
+  undoElsewhere?: () => string | null;
 }
 
 function isLibraryDetail(projectId: string, library: ReturnType<typeof useLibraryStore.getState>): boolean {
@@ -403,7 +405,9 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         const change = newestProjectChange(projectId, createdAt);
         if (asked && change !== asked) { say(PROJECT_DOCUMENT_SELECTION_COPY.undoNewerFirst); return false; }
         if (!change) {
-          if (takeUndoLimitNotice(projectId, createdAt)) say(PROJECT_DOCUMENT_SELECTION_COPY.undoLimit);
+          const elsewhere = ports.current.undoElsewhere?.();
+          if (elsewhere) say(elsewhere);
+          else if (takeUndoLimitNotice(projectId, createdAt)) say(PROJECT_DOCUMENT_SELECTION_COPY.undoLimit);
           return false;
         }
         const families = change.field === 'productFamily' ? ports.current.families?.current : null;

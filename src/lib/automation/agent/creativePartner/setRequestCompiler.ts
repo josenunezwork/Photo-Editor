@@ -1,8 +1,11 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
+import type { MeasuredPhotoCorrection } from './measuredPhotoCorrection';
 import { interpretCreativeAssignmentLocallyV1, splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
 import { photoComplaintCorrectionWords } from './namedProblems';
+import { plainSetWords, withoutPurpose } from './setPlainWords';
+import { setGeometryAsOnePhoto } from './setPhotoGeometry';
 import { SET_FRAMING_COPY } from './setFramingCopy';
 import { readBackgroundReplacementRequestV1 } from './regions/backgroundReplacement';
 import { repairAskSpellingV1 } from './spellingRepair';
@@ -48,6 +51,8 @@ export interface AskSetCompiledIntent {
   readonly reuseCurrentLook?: boolean;
   /** Exact operations captured from the source photo, used when relative words hit a per-photo no-op guard. */
   readonly reusedOperations?: readonly CreativeAssignmentOperationValueV1[];
+  /** Light and color measured for each project photo by Check Consistency, keyed by its project photo id. Never engine work. */
+  readonly photoOperations?: Readonly<Record<string, MeasuredPhotoCorrection>>;
 }
 
 export interface ReadAskSetRequestOptions {
@@ -299,7 +304,7 @@ function readFramingClause(words: string): { readonly square: boolean; readonly 
   return { square: /\b(?:square|same size|matching size|consistent size|uniform size)\b/iu.test(text), margin: null };
 }
 
-function localCompilerServesWords(words: string): boolean {
+function localCompilerServesWords(words: string, geometry = false): boolean {
   const cleaned = words.trim();
   if (!cleaned) return false;
   const complaint = photoComplaintCorrectionWords(cleaned);
@@ -313,7 +318,8 @@ function localCompilerServesWords(words: string): boolean {
     resourceGeneration: 1,
     rendererGeneration: 1,
     width: 1500,
-    height: 1500,
+    // On a square probe "crop square" reads as done already.
+    height: geometry ? 1130 : 1500,
     sourceDigest: digest,
     sourceDigestAlgorithm: 'sha256-native-source-v1' as const,
     sourceTier: 'S0' as const,
@@ -344,6 +350,7 @@ function localCompilerServesWords(words: string): boolean {
       scope: { kind: 'whole-photo' },
       text: query,
       photoStatistics: null,
+      ...(geometry ? { straightenProposal: { confident: true, angleMillidegrees: 1000 } as const } : {}),
     });
     return Boolean(
       interpreted
@@ -358,11 +365,32 @@ function localCompilerServesWords(words: string): boolean {
 
 /**
  * Parses a whole-set request into a structured set-draft intent, or returns `null` when the
- * wording addresses only the currently open single photo.
+ * wording addresses only the currently open single photo. Words that would leave work for the image engine are read
+ * once more in plain set words (`plainSetWords`), which count only where this device then serves all of them.
  */
 export function readAskSetRequest(
   rawText: string,
   options: ReadAskSetRequestOptions = {},
+): AskSetCompiledIntent | null {
+  const compiled = compileAskSetRequest(rawText, options);
+  if (!compiled?.engineStepWords) return compiled;
+  const typed = stripConversationalEdgesV1(repairAskSpellingV1(rawText).text);
+  const plain = plainSetWords(typed);
+  const taken = (again: AskSetCompiledIntent) => Object.freeze({ ...again, originalText: compiled.originalText, scope: plain?.selection ? 'selection' as const : compiled.scope });
+  const again = plain ? compileAskSetRequest(plain.words, options) : null;
+  if (again && again.engineStepWords === null) return taken(again);
+  // Crop and straighten said of many photos ("crop them all square", "straighten these"). Read only here, where this
+  // device then serves the whole request: a request that leaves the engine anything keeps the exact words it had.
+  const framed = compileAskSetRequest(plain?.words ?? typed, options, true);
+  return framed?.directAdjustmentWords && framed.engineStepWords === null && !framed.backgroundFill && framed.toneMatch === 'none'
+    ? taken(framed) : compiled;
+}
+
+function compileAskSetRequest(
+  rawText: string,
+  options: ReadAskSetRequestOptions = {},
+  /** Reads crop and straighten words said of many photos too. */
+  geometry = false,
 ): AskSetCompiledIntent | null {
   if (typeof rawText !== 'string' || !rawText.trim() || rawText.length > 2000) return null;
   const repaired = stripConversationalEdgesV1(repairAskSpellingV1(rawText).text);
@@ -426,7 +454,8 @@ export function readAskSetRequest(
   const subjectFilter = detectSubjectFilter(repaired);
   const mentionsConsistent = /\b(?:consistent|uniform)\b/iu.test(repaired);
 
-  const header = /^(?:(?:do|apply) (?:this|it) (?:to|on|for) |for )?([^:]+):\s*(.+)$/iu.exec(setWords);
+  // A ratio's colon ("make all of these 16:9") heads no list.
+  const header = /^(?:(?:do|apply) (?:this|it) (?:to|on|for) |for )?([^:]+):(?!\d)\s*(.+)$/iu.exec(setWords);
   let working = header && hasExplicitSetTarget(header[1]!) && !/\b(?:consistent|uniform)\b/iu.test(header[1]!)
     ? header[2]! : setWords;
   // A consistency header describes the clauses that follow, rather than an engine task.
@@ -492,9 +521,9 @@ export function readAskSetRequest(
       continue;
     }
 
-    const singlePhotoWords = words;
+    const singlePhotoWords = geometry ? setGeometryAsOnePhoto(words) : words;
     if (!singlePhotoWords || /^(?:make it|put|give|match)$/iu.test(singlePhotoWords)) continue;
-    if (localCompilerServesWords(singlePhotoWords)) {
+    if (localCompilerServesWords(singlePhotoWords, geometry)) {
       directParts.push(singlePhotoWords);
     } else {
       engineParts.push(singlePhotoWords);
@@ -546,7 +575,8 @@ export function readAskSetRequest(
     summaryBits.push(referenceLook.extraWords ? `matched ${referenceLook.extraWords}` : 'matched to reference');
   }
   if (directAdjustmentWords) {
-    summaryBits.push(directAdjustmentWords.replace(/^make it\s+/iu, ''));
+    // The drafts' title drops the stand-in "it": "crop it square" reads "Crop square".
+    summaryBits.push(withoutPurpose(directAdjustmentWords).replace(/^make it\s+/iu, '').replace(/\s+it\b/giu, ''));
   }
   if (engineStepWords && summaryBits.length === 0) {
     summaryBits.push(engineStepWords);
