@@ -104,8 +104,8 @@ The **Freehand / Polygon / Circle** toggle chooses the mode.
 - **Freehand**: drag to trace an outline. Releasing closes it. Fewer than three points commits nothing.
 - **Polygon**: click to place each corner. **Enter** closes the shape once it has three corners; a double-click on
   the canvas also closes it once at least three points exist. Hold **Shift** to snap the next edge to 45°.
-  **Backspace** or **Undo** (**Cmd+Z** / **Ctrl+Z**) removes the last corner and **Redo** puts it back, without touching
-  the document's History; **Esc** abandons the in-progress polygon.
+  **Backspace** or **Undo** (**Cmd+Z** / **Ctrl+Z**) removes the last corner and **Redo** puts it back; an edit
+  you made after that corner goes first; **Esc** abandons the in-progress polygon.
 - **Circle**: draw a ring around an object; its edge is matched on this device and you review it before
   it becomes a selection.
 
@@ -258,7 +258,8 @@ Puts a box around the outline so you can place it by hand. Only the selection ch
 - Drag inside the box to move it, a handle to scale it, and outside the box to turn it.
 - While scaling, **Shift** keeps the proportions and **Alt/Option** scales from the center. While turning, **Shift**
   holds to steps of 15°. While moving, **Shift** keeps to one axis.
-- The arrow keys move the box 1 px, or 10 px with **Shift**. **Cmd/Ctrl+Z** puts it back where it started.
+- The arrow keys move the box 1 px, or 10 px with **Shift**. **Cmd/Ctrl+Z** closes the box,
+  unless you edited the photo after you last changed it: then that edit goes first.
 - **W**, **H** and **Angle** in the bar take typed numbers, in pixels and degrees. The box keeps its center.
 - **Enter**, a double-click inside or **Apply** commits one History step, `Transform selection`. **Esc** or
   **Cancel** leaves the selection as it was, and so does changing tools.

@@ -23,7 +23,6 @@ import { clearRecentCommands, loadRecentCommands, RECENT_COMMANDS_STORAGE_KEY } 
 import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { publishHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
-import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectChangeOrder';
@@ -350,6 +349,9 @@ import { MenuBar } from './MenuBar';
 import { LazySurfaceFailure } from './LazySurfaceBoundary';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
+import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
+import { noteCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { SHORTCUTS, shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import { clearProPanelDockSplitPercent, persistAutomationPanelCollapsed, persistProPanelDockSplitPercent } from '@/lib/shell/panelDockView';
@@ -477,6 +479,187 @@ describe('history commands', () => {
     } finally {
       useEditorStore.setState({ undo: nativeUndo, redo: nativeRedo });
     }
+  });
+});
+
+describe('Undo in the menu and the palette over an unfinished canvas draft', () => {
+  it('names and takes the draft step while it is the newest, then the document edit; automation keeps to the document', () => {
+    const nativeUndo = useEditorStore.getState().undo;
+    const undo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft undo'), experienceMode: 'pro', hubOpen: false, undo });
+    let points = [{}, {}];
+    const read = () => (points.length ? { kind: 'pen', label: 'Pen anchor', points } : null);
+    const release = registerCanvasDraftUndo({ read, stepBack: () => { points = points.slice(0, -1); } });
+    const edit = { label: 'Layer Opacity', do: () => undefined, undo: () => undefined };
+    const push = () => act(() => useEditorStore.setState(({ history }) => ({ history: { ...history, undoStack: [...history.undoStack, edit] } })));
+    const row = () => capturedMenu('Edit').find((item) => item.commandId === 'editor.edit.undo')!;
+    const automationCommand = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id);
+    try {
+      render(<MenuBar />);
+      act(() => noteCanvasDraft(read()));
+      expect(row()).toMatchObject({ label: 'Undo Pen anchor', disabled: false });
+      // Automation sees only the document, which has nothing to undo yet.
+      expect(automationCommand('editor.edit.undo')).toMatchObject({ title: 'Undo', enabled: false });
+
+      push();
+      expect(row().label).toBe('Undo Layer Opacity');
+      act(() => { row().onSelect?.(); });
+      expect([undo.mock.calls, points.length]).toEqual([[['press']], 2]);
+
+      act(() => useEditorStore.setState(({ history }) => ({ history: { ...history, undoStack: [] } })));
+      act(() => { row().onSelect?.(); });
+      expect([undo.mock.calls.length, points.length]).toEqual([1, 1]);
+      act(() => { void automationCommand('editor.edit.step-backward')?.run(); });
+      expect([undo.mock.calls.length, points.length]).toEqual([2, 1]);
+      act(() => { row().onSelect?.(); });
+      expect(row()).toMatchObject({ label: 'Undo', disabled: true });
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ undo: nativeUndo });
+    }
+  });
+});
+
+describe('a box the canvas closed', () => {
+  it('is named and brought back by Redo in the menu before any document step', () => {
+    const nativeRedo = useEditorStore.getState().redo;
+    const redo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft redo'), experienceMode: 'pro', hubOpen: false, redo });
+    let box = { kind: 'crop', label: 'Crop box', mark: 'a' } as { kind: string; label: string; mark: string } | null;
+    const release = registerCanvasDraftUndo({
+      read: () => box,
+      stepBack: () => { const closed = box; box = null; return () => { box = closed; return true; }; },
+    });
+    const row = () => capturedMenu('Edit').find((item) => item.commandId === 'editor.edit.redo')!;
+    try {
+      render(<MenuBar />);
+      act(() => { noteCanvasDraft(box); undoCanvasDraft(); });
+      expect([box, row().label, row().disabled]).toEqual([null, 'Redo Crop box', false]);
+      act(() => { row().onSelect?.(); });
+      expect([box?.mark, row().label, redo.mock.calls.length]).toEqual(['a', 'Redo', 0]);
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ redo: nativeRedo });
+    }
+  });
+
+  it('REVIEW 3: automation Redo keeps to the document while a box the person closed waits', () => {
+    const nativeRedo = useEditorStore.getState().redo;
+    const redo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft redo'), experienceMode: 'pro', hubOpen: false, redo });
+    let box = { kind: 'crop', label: 'Crop box', mark: 'a' } as { kind: string; label: string; mark: string } | null;
+    const release = registerCanvasDraftUndo({ read: () => box, stepBack: () => { const closed = box; box = null; return () => { box = closed; return true; }; } });
+    const automationCommand = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id);
+    try {
+      render(<MenuBar />);
+      act(() => { noteCanvasDraft(box); undoCanvasDraft(); });
+      expect(automationCommand('editor.edit.redo')?.title).toBe('Redo');
+      act(() => { void automationCommand('editor.edit.redo')?.run(); });
+      expect(box).toBeNull();
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ redo: nativeRedo });
+    }
+  });
+
+  it('REVIEW 3: Redo never runs a document step under the name of a box that cannot come back', () => {
+    const nativeRedo = useEditorStore.getState().redo;
+    const redo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft redo'), experienceMode: 'pro', hubOpen: false, redo });
+    let box = { kind: 'crop', label: 'Crop box', mark: 'a' } as { kind: string; label: string; mark: string } | null;
+    const release = registerCanvasDraftUndo({ read: () => box, stepBack: () => { box = null; return () => false; } });
+    const row = () => capturedMenu('Edit').find((item) => item.commandId === 'editor.edit.redo')!;
+    try {
+      render(<MenuBar />);
+      act(() => { noteCanvasDraft(box); undoCanvasDraft(); });
+      expect(row().label).toBe('Redo Crop box');
+      act(() => { row().onSelect?.(); });
+      expect(redo).not.toHaveBeenCalled();
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ redo: nativeRedo });
+    }
+  });
+
+  it('automation Redo and Step Forward keep to the document, name and disable from History, and refuse while text is open', () => {
+    const nativeRedo = useEditorStore.getState().redo;
+    const redo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft redo'), experienceMode: 'pro', hubOpen: false, redo });
+    let box = { kind: 'crop', label: 'Crop box', mark: 'a' } as { kind: string; label: string; mark: string } | null;
+    const release = registerCanvasDraftUndo({
+      read: () => box,
+      stepBack: () => {
+        const closed = box;
+        box = null;
+        return {
+          canRestore: () => useEditorStore.getState().activeTool === 'crop',
+          restore: () => { box = closed; return true; },
+        };
+      },
+    });
+    const automationCommand = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id);
+    const edit = { label: 'Brush', do: () => undefined, undo: () => undefined };
+    const row = () => capturedMenu('Edit').find((item) => item.commandId === 'editor.edit.redo')!;
+    try {
+      act(() => useEditorStore.getState().setActiveTool('crop'));
+      render(<MenuBar />);
+      act(() => { noteCanvasDraft(box); undoCanvasDraft(); });
+      expect(automationCommand('editor.edit.redo')).toMatchObject({ title: 'Redo', enabled: false, disabledReason: 'Nothing to redo' });
+      expect(automationCommand('editor.edit.step-forward')).toMatchObject({ enabled: false, disabledReason: 'Nothing to redo' });
+      expect(row().label).toBe('Redo Crop box');
+
+      // A document Redo exists alongside a newer closed crop box: automation sees the document; switching tools refreshes the menu.
+      act(() => { row().onSelect?.(); });
+      expect(box?.mark).toBe('a');
+      act(() => useEditorStore.setState(({ history }) => ({ history: { ...history, redoStack: [edit] } })));
+      act(() => { undoCanvasDraft(); });
+      expect(row().label).toBe('Redo Crop box');
+      expect(automationCommand('editor.edit.redo')).toMatchObject({ title: 'Redo Brush', enabled: true });
+      act(() => { void automationCommand('editor.edit.step-forward')?.run(); });
+      expect([redo.mock.calls, box]).toEqual([[['press']], null]);
+
+      act(() => useEditorStore.getState().setActiveTool('move'));
+      expect(row().label).toBe('Redo Brush');
+      act(() => useEditorStore.getState().setActiveTool('crop'));
+      expect(row().label).toBe('Redo Crop box');
+
+      // Open text refuses automation Redo and Step Forward.
+      const refused = vi.fn();
+      const releaseText = publishCanvasDraftHistory({ stepLabel: 'Text edit', canUndo: false, canRedo: true, step: vi.fn(), refuseDocumentUndo: refused });
+      try {
+        act(() => { void automationCommand('editor.edit.redo')?.run(); });
+        act(() => { void automationCommand('editor.edit.step-forward')?.run(); });
+        expect([redo.mock.calls.length, refused.mock.calls.length]).toEqual([1, 2]);
+      } finally {
+        act(releaseText);
+      }
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ redo: nativeRedo });
+    }
+  });
+
+  it.each([false, true])('closing Search Commands with a path open leaves focus on something usable (Hub open: %s)', async (hubOpen) => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Palette focus'), experienceMode: 'pro', hubOpen });
+    // CanvasView makes the canvas inert while the Hub covers it.
+    render(<><section id="canvas-workspace" tabIndex={-1} ref={(node) => { if (node) node.inert = hubOpen; }} /><MenuBar /></>);
+    const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+    act(() => noteCanvasDraft({ kind: 'pen', label: 'Pen anchor', points: [{}, {}] }));
+    try {
+      fireEvent.keyDown(window, { key: 'k', metaKey: true });
+      fireEvent.click(await screen.findByRole('button', { name: 'Close command palette' }));
+      const active = globalThis.document.activeElement as HTMLElement;
+      // jsdom focuses inert elements; a browser does not and leaves focus on the page.
+      expect({ canvas: active.id === 'canvas-workspace', inert: Boolean(active.inert) }).toEqual({ canvas: !hubOpen, inert: false });
+    } finally { act(() => noteCanvasDraft(null)); rects.mockRestore(); useEditorStore.setState({ hubOpen: false }); }
+  });
+
+  it('gives the keyboard back to the Transform Selection box when the palette closes over it', async () => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Palette focus'), experienceMode: 'pro', hubOpen: false });
+    render(<><section id="canvas-workspace"><div data-testid="selection-box" data-transform-selection="box" tabIndex={0} /></section><MenuBar /></>);
+    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Close command palette' }));
+    expect(globalThis.document.activeElement).toBe(screen.getByTestId('selection-box'));
   });
 });
 
