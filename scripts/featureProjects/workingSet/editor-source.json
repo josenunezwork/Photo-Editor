@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ff3ec5843d03aff9049d6a7f8f889d41519f43fb",
-  "editorRevision": "ff3ec5843d03aff9049d6a7f8f889d41519f43fb",
+  "qualifiedBase": "53770f1a008821b62c423954acd091d583e4220a",
+  "editorRevision": "53770f1a008821b62c423954acd091d583e4220a",
   "files": [
     {
       "path": "index.html",
@@ -3541,8 +3541,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentHeadlessKit.ts",
-      "sha256": "b8e850b1da4b36853d9edfdf5e88176bfb428a9008c0b83e6457fad403134394",
-      "bytes": 12574
+      "sha256": "0a8fb898fec408d472773c04016de904fd68cd7f6edc0f145f8b1e9bcc4be288",
+      "bytes": 12690
     },
     {
       "path": "src/lib/automation/agent/agentImageInspection.ts",
@@ -10348,6 +10348,11 @@
       "path": "src/lib/marketplace/cutoutDetails.ts",
       "sha256": "7acf5b23c02979fce6fa0af70cef7f05c9c8c9294aa6728365f5d795fafd17fa",
       "bytes": 13363
+    },
+    {
+      "path": "src/lib/marketplace/frameCut.ts",
+      "sha256": "f6de9087fcc600621b18c1fc7a7bf6572d3a41945ad32daa707365128e155bed",
+      "bytes": 5430
     },
     {
       "path": "src/lib/marketplace/index.ts",
