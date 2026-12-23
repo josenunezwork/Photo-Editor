@@ -365,3 +365,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2040 | [Saved Looks depend only on the code that can alter their output](2040-saved-looks-depend-only-on-the-code-that-can-alter-their.md) |
 | 2041 | [Draft ADR: a landing checks every build its change can break](2041-draft-adr-a-landing-checks-every-build-its-change-can-break.md) |
 | 2042 | [Draft ADR: a batch run draws the adjustment the editor showed](2042-draft-adr-a-batch-run-draws-the-adjustment-the-editor-showed.md) |
+| 2043 | [Draft ADR: adjustments in a row keep the range the editor keeps](2043-draft-adr-adjustments-in-a-row-keep-the-range-the-editor.md) |
