@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a9cebcdd84776cdde2388d6ad287c93579351ed0",
-  "editorRevision": "a9cebcdd84776cdde2388d6ad287c93579351ed0",
+  "qualifiedBase": "607fb1349ad53b0ee2cef79ea4259ebd066f6b29",
+  "editorRevision": "607fb1349ad53b0ee2cef79ea4259ebd066f6b29",
   "files": [
     {
       "path": "index.html",
@@ -12016,8 +12016,8 @@
     },
     {
       "path": "src/lib/shell/timeFormat.ts",
-      "sha256": "935fd31ee28845c564364229f37c9b7a0945710d13b87d165a8355107b1a9297",
-      "bytes": 6297
+      "sha256": "c86a50af0da4414141c676a59fd28cb8c1bc2ca7e1cd541a278601db65ac2fbe",
+      "bytes": 7941
     },
     {
       "path": "src/lib/shell/toneAdjustmentEntry.ts",
@@ -12956,8 +12956,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
-      "sha256": "e2518d48f05f868bb52b482b4224c06e7a48fb248ca4b8134564d4741d33dd26",
-      "bytes": 58400
+      "sha256": "66deb1655bee83cd75fefc8ca33b81e4cbcda122f5ef1225b8b7745cd9d9a905",
+      "bytes": 58722
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskCropDraftOverlay.tsx",
