@@ -20,13 +20,17 @@ async function cli(script: string, args: string[], expectedExit = 0): Promise<vo
   expect(expectedExit).toBe(0);
 }
 
-// Fix manifests gained two additive receipts after the 9eeaea790 pin: the top-level `markLearning` block
-// (6ca6b07c0, native vendor-mark handling) and a per-row `enlargement` measurement (5390c20a0, enlargement-cap
-// triage), which the contact sheet also embeds. Removing exactly those lines from the written text keeps every
-// image, report and pre-existing Fix manifest and contact-sheet byte locked to the original digests.
+// Fix manifests gained additive receipts after the 9eeaea790 pin: the top-level `markLearning` block (6ca6b07c0, native
+// vendor-mark handling), a per-row `enlargement` measurement (5390c20a0, enlargement-cap triage), which the contact sheet
+// also embeds, and pass/look/held verdicts: a top-level `verdicts` count, a `verdict` and `reason` ending each row, and a
+// verdict line in the contact sheet. Removing exactly those from the written text keeps every image, report and
+// pre-existing Fix manifest and contact-sheet byte locked to the original digests.
 function withoutAdditiveFixFields(text: string, quote: '"' | '&quot;'): string {
   const rows = text.replace(new RegExp(`^[ \\t]*${quote}enlargement${quote}: [-+.\\de]+,\\n`, 'gmu'), '');
-  return quote === '"' ? rows.replace(/^ {2}"markLearning": \{\n(?: {4}"[A-Za-z]+": [^\n]*\n)+ {2}\},\n/mu, '') : rows;
+  if (quote !== '"') return rows.replace(/(<\/h2>)<p><strong>(?:PASS|LOOK|HELD)<\/strong> [^<]*<\/p>/gu, '$1');
+  return rows.replace(/^ {2}"markLearning": \{\n(?: {4}"[A-Za-z]+": [^\n]*\n)+ {2}\},\n/mu, '')
+    .replace(/^ {2}"verdicts": \{\n(?: {4}"[a-z]+": \d+,?\n)+ {2}\},\n/mu, '')
+    .replace(/,\n {6}"verdict": "(?:pass|look|held)",\n {6}"reason": [^\n]*(?=\n {4}\})/gu, '');
 }
 
 async function outputDigest(root: string, input: string, reportHash?: string, relative = ''): Promise<string> {
