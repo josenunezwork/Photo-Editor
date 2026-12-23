@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, expect, it } from 'vitest';
-import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER } from '@/lib/automation/generalImage/engineProblem';
+import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, type GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_TEST_POLICY as policy } from '@/test/generalImageModelFixture';
@@ -83,11 +83,11 @@ async function freePort(): Promise<number> {
 it.each([['recovering', 'sandbox-recovering;checked'], ['blocked', 'sandbox-down;checked']] as const)(
   'refuses a new task before any model call while the sandbox is %s, and serves it afterwards', async (paused, header) => {
     const port = await freePort(); const origin = 'http://127.0.0.1:38481';
-    let state: 'recovering' | 'blocked' | null = paused; let calls = 0; let providerReady = true;
+    let state: 'recovering' | 'blocked' | null = paused; let calls = 0; let providerReady = true; let engineProblem: GeneralImageEngineProblem | undefined;
     service = createGeneralImageWorkerService({ origin, port, token: 'a'.repeat(64),
       runner: { available: async () => state === null, quarantineState: () => state, cancel: async () => {}, experiment: async () => { throw new Error('No sandbox run'); } },
       backend: {
-        status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: policy.plannerProvider, model: policy.routine.model, providerReady, modelRouting: policy, imageService: null }),
+        status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: policy.plannerProvider, model: policy.routine.model, providerReady, modelRouting: policy, imageService: null, ...(engineProblem ? { engineProblem } : {}) }),
         propose: async () => { calls++; throw new Error('The fake model has no answer'); },
         imageEdit: async () => { throw new Error('No image calls'); },
       } });
@@ -112,6 +112,14 @@ it.each([['recovering', 'sandbox-recovering;checked'], ['blocked', 'sandbox-down
     const planner = await turn('new');
     expect(planner.status).toBe(503);
     expect(planner.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER) ?? '').not.toContain('sandbox');
+    // A changed or missing tool is named, on the refusal and on the status alike.
+    for (const kind of ['cli-missing', 'cli-updated', 'cli-not-accepted'] as const) {
+      engineProblem = { kind, tool: 'agy-cli' };
+      const status = await fetch(`http://127.0.0.1:${port}/v1/status`, { headers: { Origin: origin, Authorization: `Bearer ${'a'.repeat(64)}` } });
+      for (const answer of [await turn('new'), status]) expect(answer.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER)).toBe(`${kind};tool=agy-cli;checked`);
+    }
+    engineProblem = undefined;
+    expect(calls).toBe(1);
     providerReady = true;
     // The refusal left nothing behind: the same request is admitted once the sandbox works again.
     state = null;
