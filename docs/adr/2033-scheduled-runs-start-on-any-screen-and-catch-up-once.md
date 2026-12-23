@@ -1,4 +1,4 @@
-# ADR draft — Scheduled runs start on any screen, and catch up once
+# ADR 2033 — Scheduled runs start on any screen, and catch up once
 
 Date: 2026-12-22
 
