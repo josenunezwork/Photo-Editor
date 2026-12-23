@@ -1,0 +1,211 @@
+import { appendFile, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { CatalogueOutlierReason } from '@/lib/automation/generalImage/roleProgramTypes';
+import type { GeneralImageMethodRecipeCheck } from '@/lib/automation/generalImage/methodRecipeTypes';
+import type { GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
+import { CONTEXT_HOLD_REASONS } from '@/lib/automation/project/context/contextTypes';
+import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import type { AutomationJobItemStatus } from '@/lib/automation/project/jobs/types';
+import { PHOTO_LOOK_MOVES } from '@/lib/automation/project/record/lookStates';
+import { RECORDED_HOLD_REASON_COPY } from '@/lib/automation/recorded/recordedAutomationCopy';
+import type { RuleId } from '@/lib/marketplace';
+import {
+  checkRunPhoto, checkRunPhotoToWrite, checkRunRecord, checkRunRecordToWrite, readRun, reasonCodeOf, runAnswer, RUN_OUTCOMES, RUN_REASONS, RunWriter,
+  type RunOutcomeGroup, type RunPhoto, type RunRecord, type RunStart,
+} from '@/lib/run/contract';
+import type { AskSetTileStatus } from '@/ui/automation/agentRun/creative/partner/askSetTypes';
+import type { RecordedRunHoldReason, RecordedRunRow } from '../automation/recordedRun';
+import type { BatchRow } from '../catalogue/batchJournal';
+import type { TriageStatus } from '../catalogue/batchTriage';
+import type { correct } from '../catalogue/consistency';
+import type { MethodRunRow } from '../catalogue/methodRun';
+import type { PaidOutlinePhoto } from '../catalogue/paidOutline';
+import type { PhotoDamageKind, PhotoVerdict } from '../catalogue/photoDamage';
+import type { PrepareMarkFinding } from '../catalogue/prepareMarkGuard';
+import type { combineReleaseReport } from '../catalogue/release';
+import type { ReleasePersonReading } from '../catalogue/releasePersonCheck';
+import type { ImageRow } from '../catalogue/report';
+import type { SheetVerdict } from '../marketplaceBatch/contactSheet';
+import type { Photo, Row } from '../photoCrops/contract';
+import { openRunFolder } from './runFolder';
+
+const samples = join(import.meta.dirname, '../../src/lib/run/contract/samples');
+const sample = async () => ({ run: await readFile(join(samples, 'run.json'), 'utf8'), photos: await readFile(join(samples, 'photos.ndjson'), 'utf8') });
+const A = 'a'.repeat(64), B = 'b'.repeat(64), SETTINGS = 'c'.repeat(64);
+const photo = (key: string, change: Partial<RunPhoto> = {}): RunPhoto => ({
+  key, source: { path: key, sha256: A }, settings: SETTINGS, verdict: 'pass', code: null, reason: null,
+  outputs: [{ path: `images/${key}`, sha256: B }], ms: 5, ...change,
+});
+const start = (photos: string[], change: Partial<RunStart> = {}): RunStart => ({
+  runId: 'one', tool: 'test:tool', toolVersion: '1', kind: 'make', settings: SETTINGS, inputSha256: B, photos, ...change,
+});
+
+describe('the format', () => {
+  it('accepts the samples, and fields and codes added later', async () => {
+    const files = await sample();
+    const read = readRun(files);
+    expect(read).toMatchObject({ ok: true, value: { finished: true, run: { exit: { code: 2 } } } });
+    for (const line of files.photos.trim().split('\n')) expect(checkRunPhotoToWrite(JSON.parse(line))).toMatchObject({ ok: true });
+    expect(checkRunRecordToWrite(JSON.parse(files.run))).toMatchObject({ ok: true });
+    const newer = { ...photo('a.jpg', { verdict: 'held', code: 'invented-later', reason: 'New.', outputs: [] }), decision: { action: 'later' } };
+    expect(checkRunPhoto(newer)).toMatchObject({ ok: true });
+    expect(checkRunPhotoToWrite(newer)).toMatchObject({ ok: false });
+  });
+
+  it.each([
+    ['a fifth verdict', { verdict: 'kept' }], ['a pass with a reason', { code: 'needs-a-look', reason: 'Look.' }],
+    ['a hold without a reason', { verdict: 'held' }], ['a failed photo with a file', { verdict: 'failed', code: 'tool-error', reason: 'Broke.' }],
+    ['a path out of the folder', { outputs: [{ path: '../x.png', sha256: B }] }], ['an absolute path', { outputs: [{ path: '/x.png', sha256: B }] }],
+    ['a Windows path', { outputs: [{ path: 'C:x.png', sha256: B }] }], ['a file without a digest', { outputs: [{ path: 'x.png' }] }],
+    ['a negative cost', { cost: { usdMicros: -1, requests: 1 } }],
+  ])('refuses %s', (_, change) => {
+    expect(checkRunPhoto({ ...photo('a.jpg'), ...change })).toMatchObject({ ok: false });
+  });
+
+  it('refuses a run that claims more than its photos show', async () => {
+    const files = await sample(), run = JSON.parse(files.run) as RunRecord;
+    for (const change of [
+      { contract: 'run-v2' }, { exit: { code: 0, meaning: 'Fine.' } }, { inputs: { ...run.inputs, photos: 6 } }, { finishedAt: null },
+      { state: 'running' }, { state: 'stopped', exit: { code: 0, meaning: 'Fine.' } },
+    ]) expect(checkRunRecord({ ...run, ...change })).toMatchObject({ ok: false });
+    const lines = files.photos.split('\n');
+    expect(readRun({ ...files, photos: lines.slice(1).join('\n') })).toMatchObject({ ok: false });
+    expect(readRun({ ...files, photos: files.photos.slice(0, -1) })).toMatchObject({ ok: false });
+  });
+});
+
+describe('writing a run', () => {
+  const roots: string[] = [];
+  afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true }); });
+  const out = async () => { const root = await mkdtemp(join(tmpdir(), 'run-v1-')); roots.push(root); return root; };
+  const files = async (root: string) => ({ run: await readFile(join(root, 'run-v1/run.json'), 'utf8'), photos: await readFile(join(root, 'run-v1/photos.ndjson'), 'utf8') });
+
+  it('continues after a crash, and is finished only when every photo of this run has an answer', async () => {
+    const root = await out();
+    const first = await RunWriter.open(await openRunFolder(root), start(['a.jpg', 'b.jpg', 'gone.jpg']));
+    await Promise.all([first.record(photo('a.jpg')), first.record(photo('gone.jpg'))]);
+    await appendFile(join(root, 'run-v1/photos.ndjson'), JSON.stringify(photo('b.jpg')));
+    expect(readRun(await files(root))).toMatchObject({ ok: true, value: { finished: false, photos: [{ key: 'a.jpg' }, { key: 'gone.jpg' }] } });
+
+    const next = await RunWriter.open(await openRunFolder(root), start(['a.jpg', 'b.jpg'], { runId: 'two' }));
+    expect(next.reuse('b.jpg', A)).toBeNull();
+    expect(next.reuse('a.jpg', B)).toBeNull();
+    expect(next.reuse('a.jpg', A, B)).toBeNull();
+    await next.record(photo('b.jpg', { verdict: 'failed', code: 'tool-error', reason: 'Broke.', outputs: [] }));
+    await expect(next.finish()).rejects.toThrow('a.jpg');
+    expect(next.reuse('a.jpg', A)).toMatchObject({ verdict: 'pass' });
+    expect(next.reuse('b.jpg', A)).toBeNull();
+    await next.record(photo('b.jpg', { cost: { usdMicros: 40_000, requests: 2 } }));
+    expect(await next.finish({ usdMicros: 1, requests: 1 })).toMatchObject({
+      runId: 'one', state: 'finished', exit: { code: 0 }, totals: { pass: 2, look: 0, held: 0, failed: 0 }, cost: { usdMicros: 40_001, requests: 3 },
+    });
+    const done = await files(root);
+    expect(done.photos.trim().split('\n')).toHaveLength(2);
+    expect(readRun(done)).toMatchObject({ ok: true, value: { finished: true } });
+    await expect(next.record(photo('a.jpg'))).rejects.toThrow('ended');
+  });
+
+  it('takes no answer a tool may not give, and one bad answer does not end the run', async () => {
+    const run = await RunWriter.open(await openRunFolder(await out()), start(['a.jpg']));
+    await expect(run.record(photo('a.jpg', { outputs: [] }))).rejects.toThrow('no file');
+    await expect(run.record(photo('other.jpg'))).rejects.toThrow('not a photo of this run');
+    await expect(run.record(photo('a.jpg', { verdict: 'held', code: 'file-unreadable', reason: 'No.', outputs: [] }))).rejects.toThrow('cannot explain');
+    await expect(run.record({ ...photo('a.jpg'), decision: 'keep' } as RunPhoto)).rejects.toThrow('reserved');
+    await run.record(photo('a.jpg'));
+    expect(await run.stop('The disk is full.')).toMatchObject({ state: 'stopped', exit: { code: 1 }, totals: { pass: 1 } });
+  });
+
+  it('adds nothing after a line that may be half written', async () => {
+    const real = await openRunFolder(await out());
+    let broken = true;
+    const run = await RunWriter.open({ ...real, append: async (name, text) => { if (broken) { broken = false; await real.append(name, text.slice(0, 9)); throw new Error('disk'); } await real.append(name, text); } }, start(['a.jpg', 'b.jpg']));
+    await expect(run.record(photo('a.jpg'))).rejects.toThrow('disk');
+    await expect(run.record(photo('b.jpg'))).rejects.toThrow('disk');
+    await run.stop('The disk is full.');
+    expect(await real.read('photos.ndjson')).toBe('');
+  });
+
+  it('leaves a folder that is not a run alone', async () => {
+    const root = await out(), folder = await openRunFolder(root), mine = join(root, 'run-v1/run.json');
+    await writeFile(mine, '{"schema":"something-else"}');
+    await expect(RunWriter.open(folder, start(['a.jpg']))).rejects.toThrow('something else');
+    expect(await readFile(mine, 'utf8')).toBe('{"schema":"something-else"}');
+    const linked = await out();
+    await symlink(root, join(linked, 'run-v1'));
+    await expect(openRunFolder(linked)).rejects.toThrow('link');
+  });
+});
+
+describe('the words the tools use today', () => {
+  // The type arguments are the check: a word a tool gains is a compile error here until RUN_OUTCOMES has it.
+  const words = <Word extends string>(group: Readonly<Record<Word, unknown>>) => Object.keys(group);
+  it('all have a meaning', () => {
+    const o = RUN_OUTCOMES;
+    const groups = [
+      words<PhotoVerdict>(o.answer), words<SheetVerdict>(o.marketplaceCheck), words<BatchRow<unknown>['status']>(o.batchJournal), words<TriageStatus>(o.triage),
+      words<ImageRow['status']>(o.cataloguePrepare), words<ReturnType<typeof correct>['status']>(o.catalogueFix),
+      words<ReturnType<typeof combineReleaseReport>['rows'][number]['status']>(o.catalogueRelease), words<ReleasePersonReading['verdict']>(o.releasePersonCheck),
+      words<PaidOutlinePhoto['status']>(o.paidOutline), words<MethodRunRow['status']>(o.methodRun), words<RecordedRunRow['status']>(o.recordedRun),
+      words<Photo['status']>(o.cropPhoto), words<Row['status']>(o.cropSize), words<AutomationJobItemStatus>(o.appJobItem),
+      words<ProjectPhotoResolvedLookState>(o.appGrid), words<AskSetTileStatus>(o.askSetTile), words<GeneralImageTaskPhase>(o.engineTask),
+    ];
+    expect(groups.every(group => group.length > 0)).toBe(true);
+    expect(Object.keys(o.appPhotoUnderLook).sort()).toEqual(Object.keys(PHOTO_LOOK_MOVES).sort());
+  });
+
+  it('and so do all their reasons that come from a list', () => {
+    const reasons = <Word extends string>(list: Readonly<Record<Word, true>>) => Object.keys(list);
+    const known = [
+      ...reasons<RuleId>({
+        background: true, fill: true, size: true, aspect: true, centre: true, halo: true, fringe: true, holes: true, components: true, shadow: true, drift: true,
+        subjectArea: true, subjectVisible: true, sourceFrame: true, enlargement: true, segmentation: true, specks: true, subjectContrast: true, backdropLeak: true, debris: true,
+      }),
+      ...reasons<PhotoDamageKind>({ 'part-gone': true, 'backdrop-left': true, 'pale-turned-white': true, 'lettering-ragged': true }),
+      ...reasons<GeneralImageMethodRecipeCheck['metric']>({
+        'subject-position': true, 'subject-fill': true, 'background-evenness': true, 'background-residual': true, 'tone-clipping': true, 'source-preservation': true, 'output-size': true,
+      }),
+      ...reasons<CatalogueOutlierReason>({
+        'person-detected': true, 'subject-missing': true, 'subject-unreliable': true, 'output-size-mismatch': true, 'outside-matte-delta': true, 'enlargement-exceeded': true,
+        'fill-outlier': true, 'centering-outlier': true, 'background-residual-outlier': true, 'exposure-outlier': true, 'white-balance-outlier': true,
+        'corner-mark-residual': true, 'gating-doubt': true,
+      }),
+      ...reasons<RecordedRunHoldReason>({ 'needs-the-app': true, 'has-a-person': true, 'needs-a-look': true, 'could-not-read': true }),
+      // `vendor-mark-removed` is good news, not a reason.
+      ...reasons<Exclude<PrepareMarkFinding['reason'], 'vendor-mark-removed'>>({ 'vendor-mark-present': true, 'overlay-text': true, 'source-mark-check-unavailable': true }),
+      ...CONTEXT_HOLD_REASONS.filter(reason => reason !== 'unknown'), ...Object.keys(RECORDED_HOLD_REASON_COPY),
+    ];
+    expect(known.filter(reason => reasonCodeOf(reason) === null)).toEqual([]);
+  });
+
+  it('never turn a hold into anything softer', () => {
+    for (const { verdicts } of Object.values(RUN_REASONS)) {
+      if ((verdicts as readonly string[]).includes('look')) expect(verdicts).toContain('held');
+    }
+    const strict = { pass: 0, look: 1, held: 2, failed: 3 };
+    for (const [group, meanings] of Object.entries(RUN_OUTCOMES)) for (const [word, meaning] of Object.entries(meanings) as [string, readonly [keyof typeof strict, string | null] | null][]) {
+      for (const reason of [undefined, 'not a reason', ...Object.keys(RUN_REASONS)]) {
+        const answer = runAnswer(group as RunOutcomeGroup, word, reason === undefined ? [] : [reason]);
+        if (!meaning) { expect(answer).toBeNull(); continue; }
+        expect(strict[answer!.verdict]).toBeGreaterThanOrEqual(strict[meaning[0]]);
+        expect(checkRunPhotoToWrite({ ...photo('a.jpg', { outputs: [] }), ...answer })).toMatchObject({ ok: true });
+      }
+    }
+    expect(runAnswer('answer', 'a word from next year')).toMatchObject({ verdict: 'held' });
+  });
+
+  it('are read out of the forms the tools write', () => {
+    const cases: [RunOutcomeGroup, string, string[], object][] = [
+      ['answer', 'held', ['too-large: the PNG is over 64 megapixels'], { verdict: 'failed', code: 'file-too-large' }],
+      ['catalogueRelease', 'held', ['source-enlargement-required(needs=2.41x,limit=1.50x: supply a larger photo)'], { verdict: 'held', code: 'photo-too-small' }],
+      ['methodRun', 'needs-check', ['subject-fill:outside-method-threshold'], { verdict: 'held', code: 'wrong-position' }],
+      ['methodRun', 'needs-check', ['internal-method-error'], { verdict: 'failed', code: 'tool-error' }],
+      ['cataloguePrepare', 'held', ['qualification:halo(value=3)', 'vendor-mark-present'], { code: 'edge-rim', notes: [{ code: 'logo-or-text' }] }],
+      ['catalogueRelease', 'released', ['logo kept: removal unsafe'], { verdict: 'pass', code: null, notes: [{ code: 'logo-kept' }] }],
+      ['recordedRun', 'held', ['part-missing'], { verdict: 'held', code: 'product-not-found' }],
+    ];
+    for (const [group, word, reasons, expected] of cases) expect(runAnswer(group, word, reasons)).toMatchObject(expected);
+  });
+});

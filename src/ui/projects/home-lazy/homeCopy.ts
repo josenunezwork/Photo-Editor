@@ -31,6 +31,7 @@ export const TEMPLATES_COPY = Object.freeze({
   brandKit: 'Brand kit',
   noBrandKit: 'No brand kit',
   brandKitGone: (name: string) => `${name} (no longer on this device)`,
+  brandKitWithoutLook: (name: string) => `${name} (has no look)`,
   save: 'Save Template',
   create: 'Create Project',
   creating: 'Creating…',
@@ -85,6 +86,7 @@ export const SETUP_COPY = Object.freeze({
   missingLook: (name: string) => `The look “${name}” is no longer on this device.`,
   staleLook: (name: string) => `The look “${name}” needs to be tried again in its own project first.`,
   missingKit: (name: string) => `The brand kit “${name}” is no longer on this device.`,
+  kitWithoutLook: (name: string) => `The brand kit “${name}” has no look.`,
   missingPresets: (count: number) => `${countNoun(count, 'export preset')} no longer on this device.`,
 });
 

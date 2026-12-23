@@ -1,6 +1,6 @@
 // A scheduled run: a person picks a project, a saved Look (Method) and a local time, and the app starts that
 // run at the time while it is open. There is no system scheduler: one timer, re-armed on every wake, checks the
-// wall clock. Only a person's click in the schedule dialog creates a schedule (docs/adr/0268 pattern, held by a
+// wall clock. The app shell starts it on every screen (`ScheduledRunsSeat`). Only a person's click in the schedule dialog creates a schedule (docs/adr/0268 pattern, held by a
 // test): nothing in automation, Ask or MCP imports this module.
 //
 // This module knows nothing about React, the library or the Method code: the caller passes the run entry, the
@@ -9,7 +9,7 @@
 // Safety: a run is written as `starting` BEFORE it starts, so a crash between the two writes can never start it
 // twice (the next launch shows it as interrupted). A run that is late by more than the grace time (the app was
 // closed, or the Mac slept through it) starts only if the person ticked "run when the app next opens"; otherwise
-// it is shown as missed. Scheduling approves nothing: the run uses the same device-only policy as a watched folder.
+// it is shown as missed. However many times one look was missed in one project, it catches up once. Scheduling approves nothing: the run uses the same device-only policy as a watched folder.
 
 import { listJsonKeepingUnreadable, unreadableRowTexts } from '@/lib/library/unreadableStoredRows';
 
@@ -129,6 +129,11 @@ export interface RunSchedulerDeps {
   now(): number;
   setTimer(callback: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
+  /**
+   * Runs `work` only while no other tab is inside it, and skips it otherwise. A run is claimed and started in there, so
+   * two tabs never start one entry, and neither calls the other's `starting` entry interrupted. Omitted: one tab only.
+   */
+  exclusive?(work: () => Promise<void>): Promise<void>;
   /** The existing run entry for the project and Look. Called at most once per schedule entry. */
   start(entry: ScheduledRun): Promise<ScheduledRunStartResult>;
   /** Takes an awake hold; the returned function gives it back and is safe to call twice. Null: no desktop shell. */
@@ -140,7 +145,7 @@ export interface RunSchedulerDeps {
   /**
    * Called once per entry after the scheduler itself stored `started`, `not-started` or `missed` for it; never for
    * `waiting`, `starting` or `interrupted`, and never again for the same entry id from this scheduler. `cause` comes
-   * with `not-started` only.
+   * with `not-started` only. A missed run that a later catch-up run covers is not told either.
    */
   onOutcome?(entry: ScheduledRun, state: ScheduledRunOutcome, cause?: ScheduledRunNotStartedCause): void;
   newId?(): string;
@@ -195,12 +200,14 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
     timer = deps.setTimer(() => { timer = null; void wake(); }, ms);
   };
 
-  /** Marks a stored `waiting` entry `starting`; false when it is gone (cancelled) or no longer waiting. */
+  /**
+   * Marks a stored `waiting` entry `starting`; false when it is gone (cancelled), no longer waiting, or the mark could
+   * not be stored: a run started without its mark would start again at every later look at the clock.
+   */
   const claim = (id: string): boolean => {
     const list = readRunSchedule(deps.storage);
     if (!list.some(entry => entry.id === id && entry.state === 'waiting')) return false;
-    save(list.map(entry => (entry.id === id ? { ...entry, state: 'starting' as const } : entry)));
-    return true;
+    return save(list.map(entry => (entry.id === id ? { ...entry, state: 'starting' as const } : entry)));
   };
 
   const runOne = async (entry: ScheduledRun): Promise<void> => {
@@ -229,6 +236,15 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
     if (stored.some(entry => entry.state === 'starting' && !inFlight.has(entry.id))) {
       save(stored.map(entry => (entry.state === 'starting' && !inFlight.has(entry.id) ? { ...entry, state: 'interrupted' as const } : entry)));
     }
+    // The app was closed through several runs of one look: the newest covers the photos of them all.
+    const catchingUp = readRunSchedule(deps.storage).filter(entry => entry.state === 'waiting' && entry.runIfMissed
+      && deps.now() - entry.at > RUN_SCHEDULE_GRACE_MS && !inFlight.has(entry.id));
+    const covered = new Set(catchingUp.filter((entry, index) => catchingUp.some((other, otherIndex) =>
+      other.projectId === entry.projectId && other.methodId === entry.methodId
+      && (other.at > entry.at || (other.at === entry.at && otherIndex > index)))).map(entry => entry.id));
+    if (covered.size) {
+      save(readRunSchedule(deps.storage).map(entry => (covered.has(entry.id) && entry.state === 'waiting' ? { ...entry, state: 'missed' as const } : entry)));
+    }
     for (const entry of readRunSchedule(deps.storage)) {
       if (stopped) break;
       if (entry.state !== 'waiting' || entry.at > deps.now() || inFlight.has(entry.id)) continue;
@@ -249,7 +265,7 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
     if (evaluating) { again = true; return evaluating; }
     evaluating = (async () => {
       try {
-        do { again = false; await evaluate(); } while (again && !stopped);
+        do { again = false; await (deps.exclusive ? deps.exclusive(evaluate) : evaluate()); } while (again && !stopped);
       } finally {
         evaluating = null;
         arm();
@@ -284,7 +300,7 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
 }
 
 // ── The app's one scheduler ──────────────────────────────────────────────────────────────────
-// Kept outside React so it keeps its timer when the project page is closed.
+// Kept outside React so it keeps its timer whichever screen is shown.
 
 let shared = null as RunScheduler | null;
 const listeners = new Set<() => void>();
