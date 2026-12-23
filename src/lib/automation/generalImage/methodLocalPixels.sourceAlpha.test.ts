@@ -3,6 +3,7 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { prepareProjectMethodNativePixels } from '@/lib/automation/project/jobs/projectMethodNativePixels';
 import { cutoutDraftPixels, isSourceAlphaMatte } from './methodLocalPixels';
 import { runLocalMethod, type LocalMethodCandidate, type LocalMethodSource } from './methodLocalRunner';
+import { resolveMethodSubject } from './methodLocalSam';
 import { localMethodWorkingSource } from './methodLocalSubject';
 import { sampleTestVersion } from './methodSampleTestFixtures';
 
@@ -79,4 +80,51 @@ it('takes only the photo\'s own transparency as such: not an opaque photo, a mod
   for (let i = 3; i < opaque.length; i += 4) opaque[i] = 255;
   opaque[3] = 0;
   expect(isSourceAlphaMatte(opaque, alphaOf(opaque))).toBe(false);
+});
+
+it('draws and keeps a black product with alpha noise as solid black, and its reduced draft without hidden colour', async () => {
+  const { definition } = await sampleTestVersion(720);
+  if (definition.schema !== 'general-image-method-v6') throw new Error('Expected a local Look.');
+  const look = { ...definition, artifact: { ...definition.artifact, logos: { policy: 'keep' as const }, maxEnlargement: 1.25 } };
+  const black = (hidden: readonly number[], noise: boolean) => {
+    const photo = cutout(hidden, 1000);
+    for (let i = 0; i < photo.rgba.length; i += 4) if (photo.rgba[i + 3]) {
+      photo.rgba.set([4, 4, 4], i);
+      if (noise && photo.rgba[i + 3] === 255) photo.rgba[i + 3] = 251 + (i / 4) % 5;
+    }
+    return photo;
+  };
+  for (const mode of ['preview', 'review'] as const) {
+    const [solid, noisy, coloured] = await Promise.all([black(HIDDEN.black, false), black(HIDDEN.black, true), black(HIDDEN.colour, true)].map(async photo => {
+      const result = mode === 'review' ? await runLocalMethod(look, photo, {}, undefined, undefined, mode) : await runLocalMethod(look, photo);
+      const candidate = (result.status === 'needs-check' ? result.draft : result.candidate) as LocalMethodCandidate | undefined;
+      if (!candidate) throw new Error(JSON.stringify(result.receipt.failures));
+      return candidate;
+    }));
+    expect(noisy!.deferredRaster !== undefined, mode).toBe(mode === 'review');
+    expect(coloured!.preview.rgba, mode).toEqual(noisy!.preview.rgba);
+    let apart = 0;
+    for (let i = 0; i < noisy!.preview.rgba.length; i++) apart = Math.max(apart, Math.abs(noisy!.preview.rgba[i]! - solid!.preview.rgba[i]!));
+    expect(apart, mode).toBeLessThan(6);
+    if (mode === 'preview') {
+      const { alpha } = prepareProjectMethodNativePixels(noisy!);
+      expect(alpha[500 * 1000 + 500]).toBe(1);
+      expect(alpha[501 * 1000 + 502]).toBe(1);
+    }
+  }
+});
+
+it('reads a reduced draft\'s transparency from the full-size matte, also where a part set aside touches the product', async () => {
+  const { definition } = await sampleTestVersion(720);
+  if (definition.schema !== 'general-image-method-v6') throw new Error('Expected a local Look.');
+  const look = { ...definition, artifact: { ...definition.artifact, logos: { policy: 'keep' as const }, maxEnlargement: 1.25 } };
+  const pictures = await Promise.all([HIDDEN.black, HIDDEN.colour].map(async hidden => {
+    const photo = cutout(hidden, 1000), { evidence } = await resolveMethodSubject(look.artifact, photo);
+    // The cut falls inside one working cell, so the reduced matte no longer equals the reduced alpha.
+    const alpha = evidence!.alpha!.map((value, i) => i % 1000 > 800 ? 0 : value);
+    const result = await runLocalMethod(look, { ...photo, evidence: { ...evidence!, alpha } }, {}, undefined, undefined, 'review');
+    if (result.status !== 'review-draft') throw new Error(JSON.stringify(result.receipt.failures));
+    return result.candidate.preview.rgba;
+  }));
+  expect(pictures[1]).toEqual(pictures[0]);
 });

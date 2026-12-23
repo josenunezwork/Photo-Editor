@@ -5,6 +5,7 @@
  */
 import { deriveLocalSubjectEvidence, SOURCE_CUTOUT_TRANSPARENT_ALPHA, sourceHasTransparentExterior, TRIMMED_CUTOUT_MIN_CLEAR_CORNERS } from '@/lib/automation/generalImage/methodLocalSubject';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { solidSourceAlpha } from '@/lib/selection/sourceAlphaCoverage';
 
 /** Whether any pixel lets something through, be it one stray pixel. Such a photo needs flattening before a model sees it. */
 export function hasTransparency(rgba: Uint8Array): boolean {
@@ -30,7 +31,7 @@ export function isCutoutPhoto(rgba: Uint8Array): boolean {
 export function flattenStraightAlphaOverColor(rgba: Uint8Array, backdrop: readonly [number, number, number]): Uint8Array {
   const out = new Uint8Array(rgba.length);
   for (let p = 0; p < rgba.length; p += 4) {
-    const alpha = rgba[p + 3]!;
+    const alpha = solidSourceAlpha(rgba[p + 3]!);
     for (let c = 0; c < 3; c += 1) {
       out[p + c] = alpha === 255 ? rgba[p + c]! : alpha === 0 ? backdrop[c]!
         : encodeLinear((SRGB8_TO_LINEAR[rgba[p + c]!]! * alpha + SRGB8_TO_LINEAR[backdrop[c]!]! * (255 - alpha)) / 255);

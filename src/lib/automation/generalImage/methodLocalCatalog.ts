@@ -177,6 +177,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/selection/subjectBackgroundFill.ts',
   'src/lib/selection/keptShadowTears.ts',
   'src/lib/selection/areaAverage.ts',
+  'src/lib/selection/sourceAlphaCoverage.ts',
   'src/lib/selection/groundedContactShadow.ts',
   'src/tools/select/fuzzy.ts',
   'src/lib/marketplace/layout.ts',

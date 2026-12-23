@@ -8,6 +8,7 @@ import { resampleAxisWeights, resampleSourceOpaque } from '@/lib/marketplace/res
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { buildRebuiltShadowField } from './groundedContactShadow';
 import { evenedLuma, keptShadowIsTorn } from './keptShadowTears';
+import { solidSourceAlpha } from './sourceAlphaCoverage';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -902,7 +903,7 @@ export function decontaminateSubjectForeground(input: {
   }
   if (input.sourceAlphaCutout) {
     const foreground = rgba.slice();
-    const alpha = unitCoverage(subjectAlpha);
+    const alpha = unitCoverage(subjectAlpha.map(solidSourceAlpha));
     if (toneLuts) {
       for (let i = 0; i < foreground.length; i += 4) {
         foreground[i] = toneLuts[0][foreground[i]!]!;

@@ -1632,6 +1632,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/groundedContactShadow.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/keptShadowTears.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/areaAverage.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/sourceAlphaCoverage.ts' },
   ...([
     'src/state/projectPhotoKeepHistory.ts',
     'src/ui/hooks/useRealUnmount.ts',

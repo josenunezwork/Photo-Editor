@@ -11,7 +11,7 @@ import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { decodeSourceSrgbOrRaw } from './rawSource';
-import { flattenStraightAlphaOverColor, hasTransparency } from './sourceAlpha';
+import { flattenStraightAlphaOverColor, hasTransparency, isCutoutPhoto } from './sourceAlpha';
 import { batchRead } from './batchJournal';
 import type { SharedMethodSamPort } from './methodWorker';
 import { samWorkerPlan, SAM_PERSON_WORKERS_PER_CHILD } from './samWorkerPlan';
@@ -71,6 +71,9 @@ export async function readReleasePerson(original: Frame, ports: ReleasePersonPor
   const area = people ? people.reduce((sum, value) => sum + Number(value >= 128), 0) : 0;
   if (!people || !area) return { verdict: 'clear' };
   const personShare = area / people.length;
+  // A shop's own cutout has no room behind it, so a speck there is print on the product, not somebody in a scene. SAM is
+  // not asked: it also answers yes to a printed animal (fish drawn on a box held a kit with nobody in it).
+  if (personShare < RELEASE_PERSON_SPECK_SHARE && isCutoutPhoto(original.rgba)) return { verdict: 'set-aside', personShare };
   if (!ports.segmentObject || !ports.samSeesPerson) return { verdict: 'person', personShare };
   // SAM first: it answers in about 0.2 s where the object model takes about 5 s, and any answer but a confident "no"
   // keeps the mask whatever the product measures, so the object model runs only when its measure can still matter.

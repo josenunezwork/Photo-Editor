@@ -53,6 +53,7 @@ import { localMethodWorkingSource, resampleAlphaArea } from '@/lib/automation/ge
 import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { solidSourceAlpha } from '@/lib/selection/sourceAlphaCoverage';
 import { cutoutDoubt, flattenStraightAlphaOverColor, isCutoutPhoto, preparePixels, readTransparentBitmap, type PreparePixels } from './sourceAlpha';
 
 /**
@@ -634,7 +635,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
     if (cached.cutoutMethod === 'alpha-input' && loaded.openedPixels) {
       fullAlpha = new Uint8Array(width * height);
       for (let i = 0; i < fullAlpha.length; i += 1) {
-        fullAlpha[i] = loaded.openedPixels.data[i * 4 + 3]!;
+        fullAlpha[i] = solidSourceAlpha(loaded.openedPixels.data[i * 4 + 3]!);
       }
     } else if (cached.seed && cached.seedGrid) {
       let refined = await compositor.refineSubjectCutoutGpu(loaded.document, cached.seed, cached.seedGrid);

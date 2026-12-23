@@ -313,3 +313,50 @@ it('separates a photo with a stray clear pixel from its own backdrop, and holds 
     await rm(base, { recursive: true, force: true });
   }
 }, 55_000 * loadScale);
+
+it('centres a product beside its long shadow, notes a real cut but not lit backdrop, and draws near-solid alpha as solid', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'catalogue-shadow-place-'));
+  try {
+    const out = join(base, 'out'), assets = join(base, 'assets'), specFile = join(base, 'spec.json'), listings = join(base, 'listings.json');
+    await mkdir(assets);
+    const size = 1200;
+    const paints: Record<string, (x: number, y: number) => readonly number[]> = {
+      shadow: (x, y) => x >= 300 && x < 540 && y >= 240 && y < 900 ? [150, 60, 40] : x >= 540 && x < 810 && y >= 828 && y < 894 ? [200, 200, 200] : [250, 250, 250],
+      light: (x, y) => {
+        if (x >= 338 && x < 1050 && y >= 338 && y < 900) return [96, 44, 30];
+        const light = x < 338 ? Math.max(0, Math.min(1, (y - 188) / 300, (1088 - y) / 300)) : 0;
+        return [240 - Math.round(4 * light), 238 - Math.round(38 * light), 234 - Math.round(94 * light)];
+      },
+      cut: (x, y) => x < 1050 && y >= 338 && y < 900 ? [96, 44, 30] : [240, 238, 234],
+      noise: (x, y) => x >= 300 && x < 900 && y >= 300 && y < 900 ? [4, 4, 4, 251 + (x + y) % 5] : [0, 0, 0, 0],
+    };
+    for (const [name, paint] of Object.entries(paints)) {
+      const data = new Uint8Array(size * size * 4);
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const [r, g, b, alpha = 255] = paint(x, y);
+        data.set([r!, g!, b!, alpha], (y * size + x) * 4);
+      }
+      await writeFile(join(assets, `${name}.png`), encodeRgba8Png({ width: size, height: size, data }));
+    }
+    await writeFile(listings, JSON.stringify({ listings: [{ id: 'case', title: 'Case', images: Object.keys(paints).map(id => ({ id, path: `${id}.png` })) }] }));
+    await writeFile(specFile, JSON.stringify({ version: 1, background: '#ffffff', format: 'png', quality: 95, sizes: [{ name: 'shop', width: 500, height: 500 }], shadow: 'keep',
+      framing: { rule: 'centre', margin: 0.1 }, mark: null, filename: '{imageId}-{size}.{ext}', blockingQc: ['segmentation'], stages: { separation: 'editor', tone: 'none' } }));
+    await cli(out, [], specFile, listings, assets);
+    const { rows } = await read(out);
+    const row = (id: string) => rows.find(entry => entry.image.id === id)!, cutNote = (id: string) => /product-touches-photo-edge\(left/u.test(JSON.stringify(row(id)));
+    expect([cutNote('cut'), cutNote('light')]).toEqual([true, false]);
+    const picture = async (id: string) => redecode({ format: 'png', bytes: await readFile(join(out, row(id).outputs[0]!.path)), encoder: { name: 'disk-reopen' } }).rgba;
+    const solid = await picture('noise'), rgba = await picture('shadow');
+    let lightest = 0;
+    for (let y = 100; y < 400; y++) for (let x = 100; x < 400; x++) lightest = Math.max(lightest, solid[(y * 500 + x) * 4]!);
+    expect(lightest).toBeLessThan(8);
+    let left = 500, right = 0, shaded = 0;
+    for (let i = 0; i < 500 * 500; i++) {
+      if (rgba[i * 4]! - rgba[i * 4 + 2]! > 60) { left = Math.min(left, i % 500); right = Math.max(right, i % 500); } else if (rgba[i * 4]! < 235) shaded++;
+    }
+    expect(Math.abs((left + right + 1) / 2 - 250)).toBeLessThan(3);
+    expect(shaded).toBeGreaterThan(500);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+}, 55_000 * loadScale);

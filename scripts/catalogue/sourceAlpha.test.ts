@@ -108,3 +108,27 @@ it('shows the person check a transparent photo on white, not on the colours its 
     expect([...frame.rgba.subarray(0, 4)]).toEqual([255, 255, 255, 255]);
   }
 });
+
+it('draws nearly solid alpha as solid, so a dark product shows no grid of the backdrop', () => {
+  const size = 40, data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) data.set(i < 80 ? [255, 255, 255, 0] : [8, 9, 10, 251 + (i % 5)], i * 4);
+  expect(isCutoutPhoto(data)).toBe(true);
+  const noisy = data.slice();
+  for (let i = 0; i < 80; i++) noisy[i * 4 + 3] = 252;
+  for (const shown of [flattenStraightAlphaOverColor(data, [255, 255, 255]), preparePixels({ width: size, height: size, data: noisy }).data]) {
+    for (let i = 80; i < size * size; i++) expect([...shown.subarray(i * 4, i * 4 + 4)]).toEqual([8, 9, 10, 255]);
+  }
+});
+
+it('takes a person speck on a shop\'s own cutout for print, and still asks about one in a photo with its room', async () => {
+  const size = 100, speck = new Uint8Array(size * size).fill(255, 0, 50), hand = new Uint8Array(size * size).fill(255, 0, 300);
+  const frame = (clear: number) => {
+    const rgba = new Uint8Array(size * size * 4).fill(255);
+    for (let i = 0; i < clear; i++) rgba[i * 4 + 3] = 0;
+    return { width: size, height: size, rgba };
+  };
+  const read = (clear: number, people: Uint8Array) => readReleasePerson(frame(clear), { segmentPeople: async () => people, samSeesPerson: async () => true,
+    segmentObject: async () => ({ width: size, height: size, alpha: people }) });
+  expect((await read(2000, speck)).verdict).toBe('set-aside');
+  for (const [clear, people] of [[2000, hand], [0, speck], [5, speck]] as const) expect((await read(clear, people)).verdict).toBe('person');
+});

@@ -25,6 +25,13 @@ Two kinds of leftover backdrop were delivered as finished pictures on photos tak
 3. **When the shadow is left out, a stroke found in it holds the photo only if it is still a stroke after paper grain is
    evened out.** Lettering is; the rim of a torn shadow is not.
 
+4. **On a photo with its own transparency, alpha of 250 or more is drawn as solid.** Some background removers leave 251 to
+   254 all over a product, and over white in linear light that drew a pale grid on black. Prepare, a Look and Keep share
+   the limit (`src/lib/selection/sourceAlphaCoverage.ts`).
+5. **On such a photo the release takes a person mask under 1% of the frame for print, not for a person.** There is no room
+   behind a shop's own cutout. SAM 3.1 is not asked, because it also says yes to a printed animal. A larger mask, and any
+   mask on a photo that has its backdrop, is judged as before.
+
 ## Consequences
 
 - In one set, some products stand without a shadow beside others that have one. That was judged better than a torn one.
