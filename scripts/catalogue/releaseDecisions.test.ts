@@ -339,7 +339,7 @@ describe("a person's answers about a release", () => {
           seen.retried++;
         }
         if (move > 3 || !file) {
-          const origin = (['named', 'page', 'page', 'carried'] as const)[pick(4)]!, ordered = origin === 'carried' && pick(3) > 0;
+          const origin = (['named', 'page', 'page', 'carried'] as const)[pick(4)]!, ordered = origin === 'carried' && pick(3) > 0, legacy = pick(2);
           file = { origin, answers: Array.from({ length: 1 + pick(4) }, (_, order): ReleaseDecision => {
             const i = pick(2);
             const sha = shas[i]![pick(4) ? shown[i]! : 1 - shown[i]!]!, past = model.get(sha) ?? [];
@@ -347,14 +347,14 @@ describe("a person's answers about a release", () => {
             const inView = past.at(pick(3) ? -1 : -2);
             return { source: photos[i]!, decision: pick(2) ? 'accept' : 'reject', sourceSha256: null, pictures: [sha],
               ...(origin === 'page' ? { over: [inView ? `${inView.decision} ${inView.decidedAt}` : ''] } : {}),
-              decidedAt: new Date(pick(2 ** 31)).toISOString(), ...(ordered ? { recordedOrder: order + 1 } : {}) };
+              decidedAt: new Date(pick(2 ** 31)).toISOString(), ...(ordered && order >= legacy ? { recordedOrder: order + 1 } : {}) };
           }) };
           files.push(file);
         }
         const recorded: string[] = [], refused: string[] = [];
         for (const sha of new Set(file.answers.map(item => item.pictures[0]!))) {
           const about = file.answers.filter(item => item.pictures[0] === sha), i = photos.indexOf(about[0]!.source);
-          const unclear = about[0]!.recordedOrder === undefined && new Set(about.map(item => item.decision)).size === 2;
+          const unclear = about.every(item => item.recordedOrder === undefined) && new Set(about.map(item => item.decision)).size === 2;
           const answer = unclear ? about.filter(item => item.decision === 'reject').at(-1)! : about.at(-1)!;
           if (sha !== shas[i]![shown[i]!] || !there[i]) { refused.push(answer.source); failed.add(answer); seen.refused++; continue; }
           if (unclear) { refused.push(answer.source); seen.unclear++; }

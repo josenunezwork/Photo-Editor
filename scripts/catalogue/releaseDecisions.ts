@@ -145,8 +145,9 @@ export interface DecisionOutcome {
 }
 
 /**
- * One answer for each picture in a list. Of an accept and a reject the higher recording order counts; when the orders do
- * not say, the reject does (`unclear`), so a picture somebody rejected is never packaged on a guess.
+ * One answer for each picture in a list. Of an accept and a reject the higher recording order counts, and any order counts
+ * over none: a saved file only gains answers with an order after its older ones without. When the orders do not say, the
+ * reject counts (`unclear`), so a picture somebody rejected is never packaged on a guess.
  */
 function onePerPicture(answers: readonly ReleaseDecision[]): { answer: ReleaseDecision; unclear: boolean }[] {
   const groups = new Map<string, ReleaseDecision[]>();
@@ -156,8 +157,7 @@ function onePerPicture(answers: readonly ReleaseDecision[]): { answer: ReleaseDe
   }
   return [...groups.values()].map(group => {
     const last = Math.max(...group.map(item => item.recordedOrder ?? 0));
-    const ordered = group.every(item => item.recordedOrder !== undefined);
-    const newest = ordered ? group.filter(item => item.recordedOrder === last) : group;
+    const newest = last ? group.filter(item => item.recordedOrder === last) : group;
     const rejected = newest.filter(item => item.decision === 'reject').at(-1);
     return { answer: rejected ?? newest.at(-1)!, unclear: !!rejected && newest.some(item => item.decision === 'accept') };
   });
