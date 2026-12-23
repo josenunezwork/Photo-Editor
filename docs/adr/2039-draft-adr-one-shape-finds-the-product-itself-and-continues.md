@@ -1,4 +1,4 @@
-# Draft ADR: one shape finds the product itself and continues milder backdrops
+# ADR 2039 — Draft ADR: one shape finds the product itself and continues milder backdrops
 
 Date: 2026-12-22
 
