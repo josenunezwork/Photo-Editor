@@ -12,6 +12,7 @@ import {
   SPEND_LEDGER_UNREADABLE_MESSAGE,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import {
+  acquireLoopbackLock,
   createInMemoryImageReservationLedger,
   deriveSpendLedgerLockPort,
   openImageReservationLedger,
@@ -86,6 +87,18 @@ import { archivePaidProviderResponse, paidCarrierDiagnostics, withPaidResponseAr
 import { createOpenAIImageService } from './openAIImageService';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
+
+/** Counts every change to the disk; from number `crashAt` on they all fail, as if the engine had died there. */
+const disk = vi.hoisted(() => ({ writes: 0, crashAt: Infinity, hardLinks: true }));
+vi.mock('node:fs/promises', async importOriginal => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  const guarded = Object.fromEntries((['writeFile', 'rename', 'link', 'symlink', 'mkdir', 'unlink'] as const).map(name => [name, async (...args: never[]) => {
+    if (++disk.writes >= disk.crashAt) throw Object.assign(new Error('crashed'), { code: 'EIO' });
+    if (name === 'link' && !disk.hardLinks) throw Object.assign(new Error('no hard links here'), { code: 'ENOTSUP' });
+    return await (real[name] as (...given: never[]) => Promise<unknown>)(...args);
+  }]));
+  return { ...real, ...guarded, default: { ...real, ...guarded } };
+});
 
 const openLedgers: ImageReservationLedger[] = [];
 const openServers: Server[] = [];
@@ -770,8 +783,11 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(await reopened.ensureAssignment('asg-cap', 2_000_000)).toBe(false);
     expect(await reopened.reserve({ reservationId: 'res-over', assignmentId: 'asg-cap', taskId: 't-2', reservedMicros: 1_500_000 })).toBe(false);
     expect((await lstat(link)).isSymbolicLink()).toBe(true);
-    expect((await reopened.resetUnreadable()).ok).toBe(false);
-    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    // Only the person's own reset replaces the link, and what it pointed at stays on record.
+    const reset = await reopened.resetUnreadable();
+    expect(reset).toMatchObject({ ok: true, priorSpendUnknown: true });
+    expect((await lstat(link)).isFile()).toBe(true);
+    expect((await lstat(reset.archivedPath!)).isSymbolicLink()).toBe(true);
 
     // A record main opened by its link (link.json.initialized exists, target.json.initialized does not) whose target is now missing.
     const mainDir = join(tempDir, 'main-style');
@@ -932,6 +948,188 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       expect((await lstat(link)).isSymbolicLink()).toBe(true);
       expect(await readFile(other, 'utf8')).toBe('not a spending record');
     }
+  });
+
+  /**
+   * What each state must do. `reads`: what every reader and a new engine say. `lost`: what they say once whatever stood
+   * at the path is gone. Every state that is unreadable must allow a new record, whose history then counts as unknown.
+   *
+   * record                                      | marker  | reads            | lost
+   * absent                                      | absent  | first run        | first run
+   * absent                                      | present | unreadable       | unreadable
+   * good, version 1, link to a good one         | any     | its spend        | unreadable
+   * damaged (or a link to it), folder, lost     | any     | unreadable       | unreadable
+   *   link, link in a circle, no permission     |         |                  |
+   * inside a lost folder link                   | none    | unreadable       | (the folder and its marker are gone together)
+   * Present is good or damaged alike: only that it exists counts. A crash at any write leaves one of these states.
+   */
+  describe('every state of the record on disk', () => {
+    const lowered = { sessionMicros: 1_000_000, dailyMicros: 2_000_000 };
+    const spent = JSON.stringify({
+      version: 4, spendCaps: lowered, assignments: [{ assignmentId: 'a', allowanceMicros: 5_000_000 }],
+      records: [{ reservationId: 'r', assignmentId: 'a', taskId: 't', reservedMicros: 5_000_000, heldAt: Date.now(), status: 'settled',
+        chargedMicros: 5_000_000, costStatus: 'actual', estimated: false, settledAt: Date.now() }],
+    });
+    const version1 = JSON.stringify({ version: 1, active: [{ reservationId: 'r', taskId: 'a', reservedMicros: 5_000_000, heldAt: 1 }] });
+    const posix = process.platform !== 'win32' && process.getuid?.() !== 0;
+    type Row = Readonly<{ reads: 'missing' | 'ready' | 'unreadable'; make: (path: string, base: string) => Promise<unknown>; folderLost?: true }>;
+    const rows: Readonly<Record<string, Row>> = {
+      absent: { reads: 'missing', make: async () => undefined },
+      good: { reads: 'ready', make: path => writeFile(path, spent) },
+      'version 1': { reads: 'ready', make: path => writeFile(path, version1) },
+      'link to a good one': { reads: 'ready', make: async (path, base) => { await writeFile(join(base, 'kept.json'), spent); await symlink(join(base, 'kept.json'), path); } },
+      damaged: { reads: 'unreadable', make: path => writeFile(path, spent.slice(0, -1)) },
+      'link to a damaged one': { reads: 'unreadable', make: async (path, base) => { await writeFile(join(base, 'kept.json'), spent.slice(0, -1)); await symlink(join(base, 'kept.json'), path); } },
+      folder: { reads: 'unreadable', make: path => mkdir(path) },
+      ...(posix ? { 'no permission': { reads: 'unreadable', make: async (path: string) => { await writeFile(path, spent); await chmod(path, 0); } } as const } : {}),
+      'lost link': { reads: 'unreadable', make: (path, base) => symlink(join(base, 'gone', 'kept.json'), path) },
+      'link in a circle': { reads: 'unreadable', make: path => symlink(path, path) },
+      'inside a lost folder link': { reads: 'unreadable', folderLost: true, make: async (path, base) => { await rm(join(path, '..'), { recursive: true }); await symlink(join(base, 'gone'), join(path, '..')); } },
+    };
+    const markers = { absent: null, good: '{"version":1,"createdAt":1}', damaged: '{"ver' };
+    let made = 0;
+    const setUp = async (row: Row, marker: string | null) => {
+      tempDir ??= await mkdtemp(join(tmpdir(), 'gimpshop-ledger-states-'));
+      const base = join(tempDir, String(made++));
+      const state = join(base, 'state');
+      await mkdir(state, { recursive: true });
+      const path = join(state, 'image-reservations.json');
+      await row.make(path, base);
+      if (marker !== null) await writeFile(`${path}.initialized`, marker);
+      return { state, path };
+    };
+    /** One answer from all three readers, which must agree. */
+    const readAll = async (state: string, path: string) => {
+      const file = await readSpendLedgerFile(path);
+      const records = await readSpendRecords(state, { receipts: false });
+      const over = await wouldExceedCombinedDailyLimit(1, state);
+      expect(records.unreadable).toBe(file.state === 'unreadable');
+      expect(over === null).toBe(file.state === 'unreadable');
+      if (file.state !== 'ready') return { state: file.state };
+      if (file.priorSpendUnknown) expect(records.problems).toHaveLength(1);
+      return { state: file.state, spent: rollingDayMicros(records.calls), unknown: file.priorSpendUnknown };
+    };
+    const startsNewRecord = async (state: string, path: string, caps?: typeof lowered) => {
+      const ledger = await openTracked(path);
+      if (ledger.health() === 'unreadable') {
+        expect(await ledger.reserve({ reservationId: 'x', assignmentId: 'a', taskId: 't', reservedMicros: 1 })).toBe(false);
+        expect(await ledger.resetUnreadable()).toMatchObject({ ok: true, priorSpendUnknown: true });
+        expect(await readAll(state, path)).toEqual({ state: 'ready', spent: 0, unknown: true });
+        if (caps) expect(ledger.spendCaps()).toEqual(caps);
+      }
+      expect(ledger.health()).toBe('ready');
+      expect(await acquireLoopbackLock(await realpath(path))).toBeNull();
+      expect(await ledger.ensureAssignment('after', 100)).toBe(true);
+      await ledger.close();
+      return ledger;
+    };
+    afterEach(() => { disk.crashAt = Infinity; disk.hardLinks = true; });
+
+    it.each(Object.entries(rows).flatMap(([name, row]) => Object.entries(markers)
+      .filter(([marker]) => !row.folderLost || marker === 'absent')
+      .map(([marker, text]) => [name, marker, row, text] as const)))('record %s, marker %s', async (_name, _marker, row, text) => {
+      const reads = row.reads === 'missing' && text !== null ? 'unreadable' : row.reads;
+      const lost = reads === 'missing' ? 'missing' : 'unreadable';
+      const expected = reads === 'ready' ? { state: 'ready', spent: 5_000_000, unknown: false } : { state: reads };
+
+      // Seen by a reader only, then lost.
+      const read = await setUp(row, text);
+      expect(await readAll(read.state, read.path)).toEqual(expected);
+      if (!row.folderLost) {
+        await rm(read.path, { recursive: true, force: true });
+        expect(await readAll(read.state, read.path)).toEqual({ state: lost });
+      }
+
+      // Seen by an engine only, then lost, then started again.
+      const opened = await setUp(row, text);
+      const engine = await openTracked(opened.path);
+      expect(engine.health()).toBe(reads === 'unreadable' ? 'unreadable' : 'ready');
+      expect(engine.priorSpendUnknown()).toBe(false);
+      if (reads !== 'unreadable') expect((await engine.resetUnreadable()).ok).toBe(false);
+      await engine.close();
+      if (!row.folderLost) {
+        await rm(opened.path, { recursive: true, force: true });
+        expect(await readAll(opened.state, opened.path)).toEqual({ state: 'unreadable' });
+        await startsNewRecord(opened.state, opened.path);
+      }
+
+      // Started again as it is; the new record is guarded like any other.
+      const reset = await setUp(row, text);
+      await startsNewRecord(reset.state, reset.path);
+      expect(await readAll(reset.state, reset.path)).toEqual(reads === 'unreadable' ? { state: 'ready', spent: 0, unknown: true }
+        : { state: 'ready', spent: reads === 'ready' ? 5_000_000 : 0, unknown: false });
+      await rm(reset.path);
+      expect(await readAll(reset.state, reset.path)).toEqual({ state: 'unreadable' });
+    });
+
+    it.each(Object.entries(rows).flatMap(([name, row]) => [[name, true, row], ...(name === 'damaged' ? [[name, false, row]] : [])] as [string, boolean, Row][]))(
+      'a crash at any write while opening or starting again: record %s, hard links %s', async (name, hardLinks, row) => {
+        let crashes = 0;
+        for (let step = 1; ; step++) {
+          const { state, path } = await setUp(row, null);
+          disk.hardLinks = hardLinks;
+          disk.writes = 0;
+          disk.crashAt = step;
+          const engine = await openTracked(path).catch(() => null);
+          if (engine?.health() === 'unreadable') await engine.resetUnreadable().catch(() => undefined);
+          await engine?.close();
+          const crashed = disk.writes >= step;
+          disk.crashAt = Infinity;
+          const after = await readAll(state, path);
+          if (row.reads === 'missing') expect([{ state: 'missing' }, { state: 'ready', spent: 0, unknown: false }]).toContainEqual(after);
+          else if (row.reads === 'ready') expect(after).toEqual({ state: 'ready', spent: 5_000_000, unknown: false });
+          else expect([{ state: 'unreadable' }, { state: 'ready', spent: 0, unknown: true }]).toContainEqual(after);
+          const next = await startsNewRecord(state, path, name.includes('damaged') && hardLinks ? lowered : undefined);
+          expect(next.priorSpendUnknown()).toBe(row.reads === 'unreadable');
+          disk.hardLinks = true;
+          if (!crashed) break;
+          crashes++;
+        }
+        expect(crashes).toBeGreaterThan(2);
+      });
+
+    it('marks the path before anything else when the record and its marker both went while the engine ran', async () => {
+      const { state, path } = await setUp(rows.damaged!, null);
+      const engine = await openTracked(path);
+      await rm(path);
+      await rm(`${path}.initialized`);
+      disk.writes = 0;
+      disk.crashAt = 5;
+      await expect(engine.resetUnreadable()).rejects.toThrow('crashed');
+      expect(await readAll(state, path)).toEqual({ state: 'unreadable' });
+    });
+
+    it('lets one of two engines start again, also when the other opened the record before its link was lost', async () => {
+      await Promise.all(['damaged', 'lost link', 'inside a lost folder link', 'opened before'].map(async name => {
+        const { state, path } = await setUp(name === 'opened before' ? rows['link to a good one']! : rows[name]!, null);
+        const first = await openTracked(path);
+        if (name === 'opened before') {
+          await unlink(await realpath(path));
+          expect(await first.ensureAssignment('b', 1)).toBe(false);
+        } else await first.close();
+        const engines = name === 'opened before' ? [first, await openTracked(path)] : [await openTracked(path), await openTracked(path)];
+        // Holding the lock as unreadable already keeps the second engine out of a damaged record.
+        const started = await Promise.all(engines.map(engine => engine.resetUnreadable()));
+        expect(started.filter(result => result.ok)).toHaveLength(1);
+        const winner = engines[started.findIndex(result => result.ok)]!;
+        const loser = engines.find(engine => engine !== winner)!;
+        expect(loser.health()).toBe('locked');
+        expect(await winner.ensureAssignment('b', 100)).toBe(true);
+        await winner.close();
+        expect(await loser.retryLock()).toBe('ready');
+        expect(loser.hasAssignment('b')).toBe(true);
+        expect((await readAll(state, path)).unknown).toBe(true);
+      }));
+    });
+
+    it('keeps the spending of a record that can be read again by the time a new one is asked for', async () => {
+      const { state, path } = await setUp(rows['lost link']!, null);
+      const ledger = await openTracked(path);
+      await mkdir(join(state, '..', 'gone'));
+      await writeFile(join(state, '..', 'gone', 'kept.json'), spent);
+      expect((await ledger.resetUnreadable()).ok).toBe(true);
+      expect(await readAll(state, path)).toEqual({ state: 'ready', spent: 5_000_000, unknown: true });
+    });
   });
 
   it('does not let a dangling symlink and its target both open ready concurrently', async () => {
