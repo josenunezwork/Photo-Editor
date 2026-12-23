@@ -11,7 +11,7 @@ import { clearProjectChanges, newestProjectChange, newestTakenBackChange } from 
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { resetPendingProjectMethodFixes } from '@/ui/projects/project-methods-lazy/ProjectMethodFixMenu';
 import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';
-import { createProjectMethodGroupDecisions, decideOnePhoto } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { captureGroupDecision, createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { loadFixes, MAX_PROJECT_METHOD_FIXES, subscribeFixes } from '@/ui/projects/projectMethodFixes';
 import { recordFix } from '@/ui/projects/projectMethodFixRecords';
 import { useCatalogueCheckQueue, type CatalogueCheckDecision, type CatalogueCheckGroupResult } from './useCatalogueCheckQueue';
@@ -37,6 +37,7 @@ let queue: { readonly current: ReturnType<typeof useCatalogueCheckQueue> };
 async function setup(reasons: readonly Reason[]) {
   project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: reasons.map((_, ordinal) => photo(ordinal)) } as unknown as LibraryProject;
   items.value = reasons.map((reason, ordinal) => check(ordinal, reason));
+  useLibraryStore.setState({ projects: [project] });
   useAutomationJobsStore.setState({ jobs: [{ id: 'job', status: 'succeeded', lease: null, updatedAt: 1,
     plan: { projectMethod: { versionJson: JSON.stringify(await sampleTestVersion()), projectCreatedAt: 1,
       targets: reasons.map((_, ordinal) => ({ documentRefId: id(ordinal), ...head(ordinal) })) } } } as unknown as AutomationJobRecord] });
@@ -76,8 +77,11 @@ function fixByHandBefore(ordinal: number, decidedAt = 5) {
   const recordedHead = { tileDocumentId: `t-${ordinal}`, revisionAtAdd: null, versionCount: 0 };
   expect(recordFix(project, { jobId: 'job', ordinal, kind: 'by-hand', recordedHead }, project.documents[ordinal]!, undefined, decidedAt)).toBe(true);
 }
-/** A ledger at its bound with records of another run only, oldest first. */
+/** A ledger at its bound with records of another run only, oldest first, each repeated by its delivery decision: those a write may drop. */
 function fillLedger() {
+  expect(createProjectMethodGroupDecisions(project).setGroupDecision(captureGroupDecision('older-job', 'unknown', 'original',
+    Array.from({ length: MAX_PROJECT_METHOD_FIXES }, (_, ordinal) => ({ ordinal, documentRefId: 'old',
+      recordedHead: { headTileDocumentId: 't-old', revisionAtAdd: null, versionCount: 0 } }))))).toEqual({ ok: true });
   const head = { tileDocumentId: 't-old', revisionAtAdd: null, versionCount: 0 };
   localStorage.setItem(ledgerKey, JSON.stringify({ v: 1, fixes: Array.from({ length: MAX_PROJECT_METHOD_FIXES }, (_, ordinal) => ({
     jobId: 'older-job', ordinal, documentRefId: 'old', kind: 'original', recordedHead: head, fixedHead: head, decidedAt: ordinal })) }));
@@ -295,7 +299,7 @@ describe('Use the Original and Leave It Out in the project’s undo order', () =
     const store = createProjectMethodGroupDecisions(project);
     act(() => {
       store.undo({ jobId: 'job', entries: decisions()! });
-      decideOnePhoto(store, 'job', { ordinal: 0, documentRefId: 'p0', recordedHead: head(0) }, 'left-out');
+      store.setGroupDecision(captureGroupDecision('job', 'fix-this-photo', 'omit', [{ ordinal: 0, documentRefId: 'p0', recordedHead: head(0) }]));
     });
     let said = '';
     await act(async () => { said = await undoProjectGridChange(step()!); });
