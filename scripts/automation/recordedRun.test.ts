@@ -252,6 +252,50 @@ describe('automation:run', () => {
     expect(await access(outDir).then(() => true, () => false)).toBe(false);
   });
 
+  it('refuses an automation with an effect the batch path cannot draw, naming the step, and writes nothing', async () => {
+    const inDir = join(dir, 'effect-in');
+    const outDir = join(dir, 'effect-out');
+    await mkdir(inDir);
+    await writeFile(join(inDir, 'item.png'), photo(128, 128, 90));
+    const step = (id: string, say: string, node: { type: 'exposure' | 'tritone'; params: Record<string, number | string> }): RecordedStepV1 => ({
+      id, say, from: { historyIndex: 0, producer: 'operator-add-adjustment' }, kind: 'role-layer',
+      literal: { id, kind: 'adjust', intent: say, where: { role: 'full-frame' }, node },
+      binding: { kind: 'role', where: { role: 'full-frame' } }, status: 'decided',
+    });
+    const autoPath = await write('effect.automation.json', recordedAutomationFileTextV1({
+      schema: 'recorded-automation-v1', id: 'recorded-effect', name: 'Tritone look', createdAt: '2026-12-22T00:00:00.000Z', steer: null, constraints: [],
+      steps: [step('s1', 'Exposure on the whole photo', { type: 'exposure', params: { exposure: 0.3 } }),
+        step('s2', 'Tritone on the whole photo', { type: 'tritone', params: { shadowColor: '#102040' } })],
+    })!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
+    expect({ code, wrote: await access(outDir).then(() => true, () => false) }).toEqual({ code: 1, wrote: false });
+    expect(logs.join(' ')).toContain('Tritone on the whole photo');
+  });
+
+  it('draws a recorded Black & White, which a run once released as the photo without it', async () => {
+    const inDir = join(dir, 'bw-in');
+    await mkdir(inDir);
+    await writeFile(join(inDir, 'item.png'), photo(128, 128, 90));
+    const step = (id: string, node: { type: 'exposure' | 'black-white'; params: Record<string, number> }): RecordedStepV1 => ({
+      id, say: id, from: { historyIndex: 0, producer: 'operator-add-adjustment' }, kind: 'role-layer',
+      literal: { id, kind: 'adjust', intent: id, where: { role: 'full-frame' }, node },
+      binding: { kind: 'role', where: { role: 'full-frame' } }, status: 'decided',
+    });
+    const autoPath = await write('bw.automation.json', recordedAutomationFileTextV1({
+      schema: 'recorded-automation-v1', id: 'recorded-bw', name: 'Black and white', createdAt: '2026-12-22T00:00:00.000Z', steer: null, constraints: [],
+      steps: [step('s1', { type: 'exposure', params: { exposure: 0.3 } }), step('s2', { type: 'black-white', params: { blue: 0.9, cyan: 0.9 } })],
+    })!);
+    const logs: string[] = [];
+    expect(await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', join(dir, 'bw-out')], line => logs.push(line)), logs.join(' ')).toBe(0);
+    const out = decodeSource(await readFile(join(dir, 'bw-out', 'item-result.png')));
+    if (!out.ok) throw new Error(out.reason);
+    const { rgba, width } = out.source;
+    const centre = (64 * width + 64) * 4;
+    expect(rgba[centre]).toBeGreaterThan(90);
+    expect([rgba[centre + 1], rgba[centre + 2]]).toEqual([rgba[centre], rgba[centre]]);
+  });
+
   it('holds over-enlarged photos as needs-a-look and writes no result PNG (F4)', async () => {
     const inDir = join(dir, 'f4-in');
     const outDir = join(dir, 'f4-out');

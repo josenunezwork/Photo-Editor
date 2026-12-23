@@ -11,7 +11,7 @@ const PARTNER = resolve(process.cwd(), 'src/ui/automation/agentRun/creative/part
 const SET_EFFECT_SOURCES = [
   'useAskSetController.ts', 'useAskSetEngine.ts', 'useAskSetFollowUps.ts', 'useAskSetInspection.ts', 'useAskSetKeepUndo.ts',
   'useAskSetPreparation.ts', 'useAskSetReviewLeave.ts', 'useAskSetScope.ts', 'useAskSetSession.ts', 'useAskSetTiles.ts', 'AskSetRuntime.tsx',
-  'useDeferredAskSet.tsx',
+  'useDeferredAskSet.tsx', 'host/useAskSetFixIngress.ts',
 ];
 
 /**

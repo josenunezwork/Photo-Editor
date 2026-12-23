@@ -24,12 +24,17 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { projectAskPhotoStorageKey } from '@/ui/projects/projectAskPhotoMemory';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
-import { projectEditorSession } from '@/ui/projects/projectEditorSession';
+import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
+import { photoMeasurementFileKey, photoMeasurementSourceKey } from '@/lib/library/photoMeasurementCache';
+import { measuredCorrectionHeldBack } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import { peekReusablePhotoLook } from './host/askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { askSetLinkedFileStamp, askSetStampNeedsDigest } from './askSetSourceRevision';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, countAskSetOutcomes } from './askSetProgress';
+import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
+import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
+import { clearProjectTriage } from '@/ui/projects/projectTriageActions';
 import { resolveAskSetTargets, type AskSetExactPhotos, type AskSetRememberedScope } from './askSetTargets';
 import { ASK_SET_COPY, ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
@@ -62,9 +67,13 @@ import {
   decodeFileWorkingPixels,
   downsampleBuffer,
   isEngineOnlySetIntent,
+  askSetCropPlacement,
+  askSetGeometrySize,
+  askSetIntentReshapes,
   describeDefaultTileNote,
   deliveredTileTone,
 } from './askSetTilePure';
+import { askSetInstructions } from './askSetInstructions';
 import { MAX_ASK_SET_PHOTOS, type AskActiveScope } from './askSetProjectScope';
 import type { AskSetSettledJudgement, PreservedKeptRecord } from './askSetTypes';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -175,13 +184,18 @@ export function useAskSetSourceReads(needs: AskSetSourceReadsNeeds) {
     async (
       entry: { readonly projectId: string | null; readonly projectRefId: string | null; readonly tabId: string | null },
       projectSnapshot: LibraryProject | null,
-    ): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array; readonly sourceStamp: string; readonly tonePath?: string }> => {
+    ): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array; readonly sourceStamp: string; readonly tonePath?: string; readonly measuredKey?: string; readonly sourceSize?: InternalTileData['sourceSize'] }> => {
       const resolved = await resolveLiveTileSource(entry, projectSnapshot);
       if (resolved.kind === 'document') {
         const actions = actionsRef.current;
         if (!actions?.sampleAskSetDocument) throw new Error('Photo source unavailable.');
         const sampled = await actions.sampleAskSetDocument(resolved.doc, WORKING_DECODE_MAX_EDGE);
-        return { ...sampled, sourceStamp: resolved.stamp };
+        // Check Consistency measures the saved photo: an open one with unsaved changes is not what was measured.
+        const ref = (projectSnapshot ?? useLibraryStore.getState().projects.find(item => item.id === entry.projectId))?.documents.find(item => item.id === entry.projectRefId);
+        const tabs = useDocumentTabsStore.getState();
+        const session = ref && entry.projectId ? projectEditorSession(entry.projectId, ref.id, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document) : null;
+        const measuredKey = ref && session?.document === resolved.doc && !projectSessionHasUnsavedEdit(ref, session) ? photoMeasurementSourceKey(ref) : undefined;
+        return { ...sampled, sourceStamp: resolved.stamp, measuredKey, sourceSize: { width: resolved.doc.width, height: resolved.doc.height } };
       }
       if (resolved.kind === 'snapshot') {
         const { loadProjectDocumentComposite } = await loadProjectDocuments();
@@ -190,11 +204,14 @@ export function useAskSetSourceReads(needs: AskSetSourceReadsNeeds) {
         return {
           ...downsampleBuffer(comp.data, comp.width, comp.height, WORKING_DECODE_MAX_EDGE),
           sourceStamp: resolved.stamp,
+          sourceSize: { width: comp.width, height: comp.height },
+          measuredKey: photoMeasurementSourceKey(resolved.ref),
         };
       }
       return {
         ...(await decodeFileWorkingPixels(resolved.file, WORKING_DECODE_MAX_EDGE)),
         sourceStamp: resolved.stamp,
+        measuredKey: photoMeasurementSourceKey(resolved.ref) + photoMeasurementFileKey(resolved.file),
         tonePath: resolved.file.webkitRelativePath?.split('/').slice(1).join('/') || resolved.file.name,
       };
     },
@@ -216,7 +233,7 @@ interface AskSetPreparationNeeds {
   readonly isTileFrozen: (tileId: string) => boolean;
   readonly commitTiles: (nextOrUpdater: readonly AskSetTileView[] | ((prev: readonly AskSetTileView[]) => readonly AskSetTileView[])) => readonly AskSetTileView[];
   readonly judgementOf: (ctx: { readonly generation: number; }) => AskSetSettledJudgement | null;
-  readonly readWorkingPixelsForTarget: (entry: { readonly projectId: string | null; readonly projectRefId: string | null; readonly tabId: string | null; }, projectSnapshot: LibraryProject | null) => Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array<ArrayBufferLike>; readonly sourceStamp: string; readonly tonePath?: string | undefined; }>;
+  readonly readWorkingPixelsForTarget: (entry: { readonly projectId: string | null; readonly projectRefId: string | null; readonly tabId: string | null; }, projectSnapshot: LibraryProject | null) => Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array<ArrayBufferLike>; readonly sourceStamp: string; readonly tonePath?: string | undefined; readonly measuredKey?: string | undefined; readonly sourceSize?: InternalTileData['sourceSize']; }>;
   readonly frozenToneSamplesRef: MutableRefObject<ReadonlyMap<string, ProductToneSample>>;
   readonly followUpLogRef: MutableRefObject<SetFollowUpLog>;
   readonly makePngUrl: (pngBytes: Uint8Array<ArrayBufferLike>) => string;
@@ -376,6 +393,8 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           hasFace: faceFlag,
           needsCutout: Boolean(compiled.backgroundFill),
           frameSubjectRequested: Boolean(compiled.backgroundFill?.frameSubject),
+          // A crop or straighten can also be asked of these drafts later, so where the product sits is measured now.
+          ...(askSetIntentReshapes(compiled) ? { measureGeometry: true } : {}),
           previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
         },
         signal,
@@ -468,9 +487,14 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         if (read === 'aborted') return 'aborted';
         const { working, cutoutSeed, hasFace, analyzed, pointLanded, isProductCutout, choosableFace, isRefSource, scene, finderOffline } = read;
         internal.sourceStamp = working.sourceStamp;
+        const measuredFrom = internal.projectRefId ? compiled.photoOperations?.[internal.projectRefId]?.sourceKey : undefined;
+        // An open linked photo names its version without its file, hence the prefix; each part closes its own JSON array.
+        internal.measuredCurrent = measuredFrom !== undefined && working.measuredKey !== undefined && measuredFrom.startsWith(working.measuredKey);
         internal.workingWidth = working.width;
         internal.workingHeight = working.height;
         internal.workingRgba = working.data;
+        internal.sourceSize = working.sourceSize;
+        internal.geometry = analyzed.geometry;
         internal.statsSample = {
           width: analyzed.statsWidth,
           height: analyzed.statsHeight,
@@ -563,6 +587,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
             backgroundFill: compiled.backgroundFill,
             toneAdjustment: provisionalTone?.regional || (compiled.backgroundFill && cutoutSeed) ? provisionalTone : null,
             operations,
+            geometrySize: askSetGeometrySize(internal),
             previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
           },
           signal,
@@ -604,7 +629,13 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           : analyzed.matteReason === 'more-than-one-product'
             ? COPY.noteMoreThanOneProduct
             : rendered.framingIssue ?? describeDefaultTileNote(compiled, framingConfidence);
-        internal.defaultNote = noChange ? ASK_SET_COPY.noChange : defaultNote;
+        const reshapes = compiled.directAdjustmentWords !== null && askSetIntentReshapes(compiled) && setWordsReshapePhotos(compiled.directAdjustmentWords);
+        const noLine = noChange && reshapes && analyzed.geometry?.straighten.confident === false && /\b(?:straighten|level)\b/iu.test(compiled.directAdjustmentWords ?? '');
+        const placement = askSetCropPlacement(internal);
+        const measuredNote = measuredFrom === undefined ? null : !internal.measuredCurrent ? COPY.noteMeasuredChanged
+          : measuredCorrectionHeldBack({ intent: compiled, projectRefId: internal.projectRefId, statistics: internal.statistics }) ? COPY.noteMeasuredHeldBack : null;
+        internal.defaultNote = measuredNote ?? (noLine ? COPY.noteNoLine : noChange ? reshapes ? COPY.noteAlreadyShape : ASK_SET_COPY.noChange
+          : placement ? `${defaultNote} · ${COPY.noteCropPlacement[placement]}` : defaultNote);
         let checked = Boolean(afterUrl) && framingConfidence !== 'low';
         let deliveredNoChange = noChange;
         let toneOutcome: AskSetTileView['toneOutcome'];
@@ -627,6 +658,8 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           afterUrl: nextAfterUrl,
           checked,
           noChange: deliveredNoChange,
+          cropPlacement: placement,
+          noLine,
           ...(mode === 'retry' ? { toneOutcome } : {}),
           skipped: false,
           hasFace,
@@ -793,12 +826,26 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const only = prepOptions?.only ?? null;
       const bindVia: AskSetVia = only ? 'offer' : requestedScopeOverride ? 'scope-change' : 'typed';
       const offerProjectId = only ? { offerProjectId: only.projectId } : {};
-      const targets = resolveAskSetTargets({ words: compiled.scope, facts: bindFacts, via: bindVia, remembered: chosenScopeRef.current,
+      const targets = resolveAskSetTargets({ words: compiled.scope, onDevice: compiled.engineStepWords === null, facts: bindFacts, via: bindVia, remembered: chosenScopeRef.current,
         override: requestedScopeOverride, only });
       const { scope: chosenScope, project, photos: chosenProjectDocs, tabs: docTabs, selectedIds, hubFocusRequest } = targets;
       const tabsState = useDocumentTabsStore.getState();
       const sampling = Boolean(prepOptions?.firstOnly) && chosenProjectDocs.length > 1;
       const targetCount = chosenScope === 'tabs' ? docTabs.length : chosenProjectDocs.length;
+      // A crop these drafts cannot carry is refused before the lifecycle moment too, and drafts already made stay. Words
+      // left for the image engine are its own to answer where this build has it.
+      if (compiled.directAdjustmentWords !== null && !askSetIntentReshapes(compiled) && setWordsReshapePhotos(compiled.directAdjustmentWords)) {
+        reply(COPY.replySetCropAlone, false);
+        return;
+      }
+      if (!compiled.directAdjustmentWords && compiled.engineStepWords && !__AGENTIC_PROVIDERS__ && !compiled.backgroundFill && setWordsReshapePhotos(compiled.engineStepWords)) {
+        reply(COPY.replyNoSetCrop, false);
+        return;
+      }
+      // The project's Instructions for Ask bind a set this device drafts as they bind one photo; engine work reads its own.
+      const instructions = project && chosenScope !== 'tabs' && compiled.engineStepWords === null ? askSetInstructions(project.brief, compiled) : null;
+      if (instructions?.blocked) { reply(instructions.blocked, false); return; }
+      const withInstructions = (line: string) => [line, instructions?.line].filter(Boolean).join(' ');
       // Refuse sets over the interactive cap before the lifecycle moment so any open set stays intact and
       // thumbnails are never read for thousands of photos. Offer a Project Look run for project sets instead.
       if (targetCount > MAX_ASK_SET_PHOTOS) {
@@ -822,6 +869,9 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         }
         return;
       }
+      // The drafts take the grid from Ask's photo review; the photos it listed become the selection the set was made for.
+      if (project && targets.reviewed) selectProjectReviewPhotos(project.id, [...selectedIds]);
+      if (project && chosenScope !== 'tabs' && compiled.engineStepWords === null) clearProjectTriage();
 
       // The lifecycle moment. The message, Keep, point fix, Retry or set run in progress on the old set ends as Stop
       // ends it, the old set's engine Run included (stopEngineWork, the same abort Stop uses), and the window marker
@@ -1236,6 +1286,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const settledTiles = judgeSetBlur(medSharp);
       const outcomes = countAskSetOutcomes(settledTiles);
       const toneSummary = askSetToneSummary(settledTiles);
+      const unchanged = settledTiles.filter(tile => tile.noChange && !tile.skipped && !tile.isReferenceSource);
 
       const readyMs = Math.round(performance.now() - t0);
       if (recordedFirstMs === null) setFirstPreviewMs(readyMs);
@@ -1247,12 +1298,17 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const onGrid = activeCompiled.scope !== 'tabs' && scopeRef.current !== 'tabs' && askSetGridHosted(boundProjectId())
         && !askSetNeedsPanel({ tiles: settledTiles, inspection: null, engineRunning: false, engineStarted: false });
       if (sample && outcomes.drafts > 0) {
-        reply(ASK_SET_SCOPE_COPY.sampleReply(sample.refIds.length), true);
+        reply(withInstructions(ASK_SET_SCOPE_COPY.sampleReply(sample.refIds.length)), true);
         setSample({ ...sample, saidTotal: sample.refIds.length });
         return;
       }
-      reply?.(onGrid ? ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel)
-        : COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
+      reply?.(withInstructions(onGrid ? ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel, {
+          reference: activeCompiled.referenceLook ? settledTiles.find(tile => tile.isReferenceSource)?.name ?? null : null,
+          unchanged: unchanged.map(tile => tile.name),
+          unmatched: unchanged.length > 0 && unchanged.every(tile => tile.toneOutcome?.noPeers === true),
+          failed: outcomes.unavailable,
+        })
+        : COPY.replyPreparedSet(outcomes, toneSummary)), outcomes.drafts > 0);
     },
     [setReplyRef, beginSetLifecycleEvent, bindingRef, boundProjectId, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isCurrentPrep, isTileFrozen, judgeSetBlur, judgementOf,
       makePngUrl, markDraftNotUpdated, markPreparing, prepareSetTile, readWorkingPixelsForTarget, settleAt, settleJudgement, stopEngineWork, tearDownReplacedSet, actionsRef, bindingBeforeNewSetRef, chosenScopeRef, followUpTurnRef, frozenToneSamplesRef, internalMapRef, keptRecordsRef, newSetPendingRef, pendingEngineReplyRef, pendingReferenceRef, prepAbortRef, prepContextRef, prepGenerationRef, followUpLogRef, referenceProfileRef, scopeRef, setAllPreviewsMs, setFirstPreviewMs, setIntent, setOpen, setPreparedCount, setProjectId, setSample, setScope, tilesRef],
