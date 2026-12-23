@@ -2,6 +2,7 @@ export { createCanvasSubjectSelection, createCanvasSubjectSelectionController } 
 import { DialogWait } from '@/ui/primitives/Waiting';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { SUBJECT_SELECTION_COPY as COPY } from '@/lib/selection/subjectSelectionCopy';
 import type { SelectionCombineMode } from '@/model/Selection';
 import type { SubjectPartsChoice } from './subjectSelectionCanvas';
@@ -188,7 +189,7 @@ export function SubjectPartsReview({ mode, choice, actionLabel, choose, keep, ca
         frame = requestAnimationFrame(() => {
           if (layer() || surface?.contains(document.activeElement)) return;
           opener = document.activeElement;
-          heading.current?.focus({ preventScroll: true });
+          focusUnlessTyping(heading.current);
         });
       });
     };

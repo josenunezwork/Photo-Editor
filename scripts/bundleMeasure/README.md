@@ -17,6 +17,10 @@ These scripts are **not** run in the landing gate or per-push CI.
 - `measure-first-use.mjs <out.json>` — runs 7 cold vs warm first-use click pauses
   across the six largest lazy surfaces (Ask, Photoshop PSD, Make These Consistent,
   Export for Web, Select Subject, Creative Studio).
+- `importWeight.ts --build <main's build> [--mode agentic] [--base main]` — what this branch adds to each first use,
+  from its imports and a stored build of main, in about 5 s without building. It prints `OK`, `WARN` or `SKIP` and
+  always exits 0; `npx vite-node scripts/bundleMeasure/importWeight.ts --build <folder>`. It sees imports, moved pins
+  and roughly how much a file grew, not what tree-shaking drops or the size of a dependency.
 
 ## Changing a hard ceiling in future
 

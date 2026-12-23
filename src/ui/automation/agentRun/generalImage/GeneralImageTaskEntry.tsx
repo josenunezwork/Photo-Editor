@@ -18,6 +18,7 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy'
 import { ENGINE_DOOR_COPY } from './engineDoorCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import type { GeneralImageUnsentRequest } from './generalImageUnsentRequest';
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageCapture } from '@/lib/automation/generalImage/types';
 
 interface HostProps {
@@ -149,13 +150,13 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   useEffect(() => {
     if (Host && hostVisible) {
       const target = firstStep(task.current, revealAddress);
-      target?.focus({ preventScroll: target.matches('[data-general-image-send-card]') });
+      focusUnlessTyping(target, { preventScroll: target?.matches('[data-general-image-send-card]') });
     }
     else if (restoreFocus.current) {
       const target = returnTarget(opener.current);
-      target?.focus();
+      focusUnlessTyping(target, {});
       // A browser refuses focus on a control that is no longer drawn; the box takes it then.
-      if (!target || document.activeElement !== target) (askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus();
+      if (!target || document.activeElement !== target) focusUnlessTyping(askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current, {});
       restoreFocus.current = false; opener.current = null;
     }
   // A new host moves focus; closing or reconnecting can return it to the composer or launch button.
