@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2daeab5e8555daf7a9989e3d30815014ce29351b",
-  "editorRevision": "2daeab5e8555daf7a9989e3d30815014ce29351b",
+  "qualifiedBase": "855a223ce433d584984ce182220d1a8e1bd3c16e",
+  "editorRevision": "855a223ce433d584984ce182220d1a8e1bd3c16e",
   "files": [
     {
       "path": "index.html",
@@ -9136,8 +9136,8 @@
     },
     {
       "path": "src/lib/hosted/syncEngine.ts",
-      "sha256": "0c32f9ba0acef762884050d733ac2de95251066fb198c037c68627bf5f580275",
-      "bytes": 81954
+      "sha256": "763b6155e86ba16734a07d455c557b2063df9407fd3f3956a9e543d532e0fe88",
+      "bytes": 83304
     },
     {
       "path": "src/lib/hosted/syncErrorCopy.ts",
@@ -10171,8 +10171,8 @@
     },
     {
       "path": "src/lib/library/types.ts",
-      "sha256": "b1f2d4f1aae4f093bf3117e5e77360c4004e213d3d6d58296d2696163c47c1f8",
-      "bytes": 21477
+      "sha256": "dfdf9d633452e90911391b65404c2b39eb46ccd0af7701493a0018dd448a6a09",
+      "bytes": 21558
     },
     {
       "path": "src/lib/library/unreadableStoredRows.ts",
