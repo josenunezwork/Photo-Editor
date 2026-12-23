@@ -3,7 +3,7 @@ import { alphaBoundingBox, planLayout, type LayoutTransform } from '@/lib/market
 import {
   labelComponents, nearestSiteIndex, SQUARED_DISTANCE_NO_SITE, squaredDistanceTransform, squaredDistanceTransformInto,
 } from '@/lib/marketplace/morphology';
-import { sweepShadowWeight, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { studioSweepContrast, sweepShadowWeight, tonedStudioSweep, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { resampleAxisWeights, resampleSourceOpaque } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { buildRebuiltShadowField } from './groundedContactShadow';
@@ -75,7 +75,19 @@ export interface SubjectBackgroundFillOptions {
   readonly glassBodyOnlyWhenRecognised?: boolean;
 }
 
-export interface SubjectBackgroundFillResult {
+/** What a render found that a caller may hold the photo for. */
+interface RenderFindings {
+  /** True when sharp stroke-like structure (text or rules) was found inside the would-be shadow zone. */
+  readonly shadowStrokeDetected?: boolean;
+  /** True when the look runner's render changed pixels well inside an opaque product (it must not). */
+  readonly bodyAltered?: boolean;
+  /** Set when old backdrop would show at the product's edge, or in `backdropInOpenings`: how far it is from the new background, channel RMS. */
+  readonly backdropAtEdge?: number;
+  /** Set when openings were left as they were, since one may be a printed face, and old backdrop there would show: the grey step as strong. */
+  readonly backdropInOpenings?: number;
+}
+
+export interface SubjectBackgroundFillResult extends RenderFindings {
   readonly width: number;
   readonly height: number;
   /** Opaque sRGB8 composite over the target background colour. */
@@ -86,12 +98,6 @@ export interface SubjectBackgroundFillResult {
   readonly foreground: Uint8Array;
   /** `1` where a kept or rebuilt contact shadow darkens the background. */
   readonly shadowFootprint: Uint8Array;
-  /** True when sharp stroke-like structure (text or rules) was found inside the would-be shadow zone. */
-  readonly shadowStrokeDetected?: boolean;
-  /** True when the look runner's render changed pixels well inside an opaque product (it must not). */
-  readonly bodyAltered?: boolean;
-  /** Set when old backdrop would show at the product's edge: how far it is from the new background, channel RMS. */
-  readonly backdropAtEdge?: number;
 }
 
 export interface FramedSubjectInput extends SubjectBackgroundFillOptions {
@@ -106,18 +112,12 @@ export interface FramedSubjectInput extends SubjectBackgroundFillOptions {
   readonly preserveFramingDetail?: boolean;
 }
 
-export interface FramedSubjectResult {
+export interface FramedSubjectResult extends RenderFindings {
   readonly width: number;
   readonly height: number;
   readonly rgba: Uint8Array;
   readonly alpha: Float32Array;
   readonly shadowFootprint: Uint8Array;
-  /** True when sharp stroke-like structure (text or rules) was found inside the would-be shadow zone. */
-  readonly shadowStrokeDetected?: boolean;
-  /** True when the look runner's render changed pixels well inside an opaque product (it must not). */
-  readonly bodyAltered?: boolean;
-  /** Set when old backdrop would show at the product's edge: how far it is from the new background, channel RMS. */
-  readonly backdropAtEdge?: number;
   readonly resampledSource: Uint8Array;
   readonly transform: LayoutTransform;
   /** Full source-grid product bounds including thin/translucent parts (`alpha >= 0.12`). */
@@ -687,6 +687,8 @@ const BODY_ALTERED_LEVELS = 16, BODY_ALTERED_SHARE = 0.005;
 
 /** Nearer the old backdrop than this share of the way to the product reads as backdrop; fainter than this, nobody sees it. */
 const EDGE_BACKDROP_SHARE = 0.35, EDGE_BACKDROP_MIN_VISIBLE = 20;
+/** A whole opening shows at far less (CIELAB): 247 on white passes, 246 does not. The least reads as over 8 grey levels, a Look's usual limit. */
+const OPENING_BACKDROP_MIN_VISIBLE = 3, GREY_LEVELS_PER_LAB = 2.8;
 /** With no product beside it to compare, only a pixel this close to the old backdrop (CIELAB) counts as backdrop. */
 const EDGE_BACKDROP_ALONE = 20;
 /** A long line further than this from the old backdrop (mean CIELAB distance) is a lit edge of the product. */
@@ -739,15 +741,6 @@ const apart = (p: Lab, q: Lab) => Math.hypot(p.l - q.l, p.a - q.a, p.b - q.b);
 
 /** How deep leftover backdrop is looked for: twice the rim band. */
 const edgeBackdropBand = (width: number, height: number) => Math.min(15, 2 * subjectRimDepth(width, height));
-
-/** Whether old backdrop would show at all on the new background. */
-function oldBackdropShows(sweep: StudioSweepField, targetLin: ArrayLike<number>): boolean {
-  const target = linearRgbToLab(targetLin[0]!, targetLin[1]!, targetLin[2]!);
-  for (let k = 0; k < sweep.grid.length; k += 3) {
-    if (apart(srgb8ToLab(sweep.grid[k]!, sweep.grid[k + 1]!, sweep.grid[k + 2]!), target) >= EDGE_BACKDROP_MIN_VISIBLE) return true;
-  }
-  return false;
-}
 
 /** Clears a blob and its faint surround when no pixel next to it is more than half covered; otherwise changes nothing. */
 function clearFloating(blob: readonly number[], width: number, height: number, alpha: Float32Array): boolean {
@@ -897,7 +890,7 @@ export function decontaminateSubjectForeground(input: {
   readonly glassBodyOnlyWhenRecognised?: boolean;
   /** Only `backdropAtEdge` is wanted: the steps after it are left out. */
   readonly edgeOnly?: boolean;
-}): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null; bodyAltered?: boolean; backdropAtEdge?: number } {
+}): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null; bodyAltered?: boolean; backdropAtEdge?: number; backdropInOpenings?: number } {
   const { width, height, rgba, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
   let subjectAlpha = input.subjectAlpha;
   const n = width * height;
@@ -924,7 +917,12 @@ export function decontaminateSubjectForeground(input: {
   const subjectBox = frameFastPaths ? coverageBounds(subjectAlpha, width, height, 1, 0) : fullBox(width, height);
   const enclosedBackdrop = normalizeGlass && input.glassBodyOnlyWhenRecognised && !refractiveTrimap
     ? searchEnclosedBackdrop({ width, height, rgba, subjectAlpha, sweep, reach: Math.max(3, edgeWidth), subjectBox }) : null;
-  const targetLin = linearBackground(input.background ?? WHITE);
+  const background = input.background ?? WHITE, targetLin = linearBackground(background);
+  const backdropInOpenings = !enclosedBackdrop?.includes(PATCH_DOUBT) || !sweep ? 0
+    : GREY_LEVELS_PER_LAB * studioSweepContrast(tonedStudioSweep(sweep, toneLuts), background, OPENING_BACKDROP_MIN_VISIBLE, { width, height, holds: i => enclosedBackdrop[i] === PATCH_DOUBT });
+  const measuresEdge = !!sweep && !!input.glassBodyOnlyWhenRecognised && !refractiveTrimap && !input.sourceHasStraightAlpha
+    && studioSweepContrast(sweep, background, EDGE_BACKDROP_MIN_VISIBLE) > 0;
+  if (input.edgeOnly && !measuresEdge) return { foreground: rgba, alpha: new Float32Array(0), backdropAtEdge: backdropInOpenings };
   const foreground = rgba.slice();
   const alpha = new Float32Array(n);
   for (let i = 0; i < n; i += 1) {
@@ -1043,7 +1041,6 @@ export function decontaminateSubjectForeground(input: {
   // lowered, so a shadow or reflection outside the matte cannot be pulled in.
   let reach = search;
   let rimLowered: Uint8Array | null = null;
-  const measuresEdge = !!sweep && !!input.glassBodyOnlyWhenRecognised && !refractiveTrimap && !input.sourceHasStraightAlpha && oldBackdropShows(sweep, targetLin);
   // One depth plane serves the rim and the leftover measure, which looks deeper; a depth past the rim band reads as past it either way.
   let edgeDepthSq: Uint8Array | null = null;
   if (!interiorMatte && !refractiveTrimap) {
@@ -1228,8 +1225,8 @@ export function decontaminateSubjectForeground(input: {
     }
   }
 
-  const backdropAtEdge = measuresEdge
-    ? clearAndMeasureEdgeBackdrop(width, height, rgba, subjectAlpha, foreground, alpha, sweep, targetLin, subjectBox, enclosedBackdrop, edgeDepthSq) : 0;
+  const backdropAtEdge = Math.max(backdropInOpenings, measuresEdge
+    ? clearAndMeasureEdgeBackdrop(width, height, rgba, subjectAlpha, foreground, alpha, sweep, targetLin, subjectBox, enclosedBackdrop, edgeDepthSq) : 0);
 
   if (input.edgeOnly) return { foreground, alpha, backdropAtEdge };
 
@@ -1281,7 +1278,8 @@ export function decontaminateSubjectForeground(input: {
     }
     bodyAltered = body > 0 && altered > body * BODY_ALTERED_SHARE;
   }
-  return { foreground, alpha, glassModified, ...(bodyAltered ? { bodyAltered: true } : {}), ...(backdropAtEdge ? { backdropAtEdge } : {}) };
+  return { foreground, alpha, glassModified, ...(bodyAltered ? { bodyAltered: true } : {}), ...(backdropAtEdge ? { backdropAtEdge } : {}),
+    ...(backdropInOpenings ? { backdropInOpenings } : {}) };
 }
 
 /**
@@ -1289,7 +1287,9 @@ export function decontaminateSubjectForeground(input: {
  * for it: leftovers a pixel or two wide blend away in the reduction. Costs nothing where old backdrop would not show.
  */
 export function measureBackdropAtEdge(input: Omit<Parameters<typeof decontaminateSubjectForeground>[0], 'edgeOnly'>): number {
-  if (!input.sweep || !oldBackdropShows(input.sweep, linearBackground(input.background ?? WHITE))) return 0;
+  const { sweep, toneLuts, background = WHITE } = input;
+  if (!sweep || !(studioSweepContrast(sweep, background, EDGE_BACKDROP_MIN_VISIBLE)
+    || studioSweepContrast(tonedStudioSweep(sweep, toneLuts), background, OPENING_BACKDROP_MIN_VISIBLE))) return 0;
   return decontaminateSubjectForeground({ ...input, edgeOnly: true }).backdropAtEdge ?? 0;
 }
 
@@ -1667,11 +1667,11 @@ const PRINT_INK_STEP = 40;
  * glints; more than this share of the product means its small gaps cannot be told from itself.
  */
 const PALE_FLECK_BESIDE = 0.3, PALE_FLECK_MAX_SHARE = 0.001;
-/** Verdicts on a patch of backdrop colour: part of the product, a small gap, a gap to open, or a blank plate that may be a gap. */
-const PATCH_PRODUCT = 0, PATCH_SMALL_GAP = 1, PATCH_GAP = 2, PATCH_UNSURE = 3, GAP_EDGE = 4;
+/** Verdicts on a patch of backdrop colour: part of the product, a small gap, a gap to open, a blank plate or an opening with things in it that may be a gap. */
+const PATCH_PRODUCT = 0, PATCH_SMALL_GAP = 1, PATCH_GAP = 2, PATCH_UNSURE = 3, GAP_EDGE = 4, PATCH_DOUBT = 5;
 /** What `readCard` found of a patch; 0 is not read yet. */
 const CARD_READ = 1, CARD_PRINTED = 2;
-const isGap = (found: number | undefined) => !!found && found !== PATCH_UNSURE;
+const isGap = (found: number | undefined) => !!found && found !== PATCH_UNSURE && found !== PATCH_DOUBT;
 
 interface BackdropPatches {
   readonly w: number; readonly h: number; readonly threshold: number; readonly productArea: number; readonly reach: number;
@@ -1722,7 +1722,7 @@ function judgeBackdropPatches(p: BackdropPatches): Uint8Array {
     verdict[l] = small && thickness >= PLATE_MIN_THICKNESS && loneRectangle(p, l, box, thickness) ? PATCH_UNSURE
       : ringed[l] === 2 ? (small ? PATCH_SMALL_GAP : PATCH_GAP) : PATCH_PRODUCT;
   }
-  for (let l = 1; l < count; l += 1) if (cards[l] === CARD_PRINTED) verdict[l] = PATCH_PRODUCT; else if (doubt && filled[l]) verdict[l] = PATCH_UNSURE;
+  for (let l = 1; l < count; l += 1) if (cards[l] === CARD_PRINTED) verdict[l] = PATCH_PRODUCT; else if (doubt && filled[l]) verdict[l] = PATCH_DOUBT;
   for (let l = 1; l < count; l += 1) if (verdict[l] === PATCH_SMALL_GAP && pale[l]! >= beside[l]! * PALE_FLECK_BESIDE) flecks += size[l]!;
   if (flecks > productArea * PALE_FLECK_MAX_SHARE) for (let l = 1; l < count; l += 1) if (verdict[l] === PATCH_SMALL_GAP) verdict[l] = PATCH_PRODUCT;
   return verdict;
@@ -1822,7 +1822,7 @@ function islandsWithin(width: number, box: CoverageBox, patch: (i: number) => bo
 export function findEnclosedBackdrop(input: Parameters<typeof searchEnclosedBackdrop>[0]): Uint8Array | null {
   const found = searchEnclosedBackdrop(input);
   let any = false;
-  if (found) for (let i = 0; i < found.length; i += 1) { if (found[i] === PATCH_UNSURE) found[i] = 0; else if (found[i]) any = true; }
+  if (found) for (let i = 0; i < found.length; i += 1) { if (isGap(found[i])) any = true; else found[i] = 0; }
   return any ? found : null;
 }
 
@@ -1930,7 +1930,7 @@ function searchEnclosedBackdrop(input: {
   let enclosed = null as Uint8Array | null;
   for (let i = 0; i < wn; i += 1) {
     const l = label[i]!;
-    if (!l || dist[i] === 255 || !verdict[l] || (verdict[l] === PATCH_UNSURE && dist[i])) continue;
+    if (!l || dist[i] === 255 || !verdict[l] || (dist[i] && !isGap(verdict[l]))) continue;
     enclosed ??= new Uint8Array(width * height);
     const x = i % ww;
     enclosed[(i - x) / ww * width + wy0 * width + wx0 + x] = dist[i] && verdict[l] === PATCH_GAP ? GAP_EDGE : verdict[l]!;
@@ -2092,7 +2092,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     { mode: 'centre', canvas: targetSize, targetFill },
   );
 
-  const { foreground: sourceFg, alpha: sourceAlpha, glassModified, bodyAltered, backdropAtEdge } = decontaminateSubjectForeground({
+  const { foreground: sourceFg, alpha: sourceAlpha, glassModified, ...findings } = decontaminateSubjectForeground({
     width: sw, height: sh, rgba, subjectAlpha, background, sweep, toneLuts: input.toneLuts ?? null,
     sourceHasStraightAlpha: input.sourceHasStraightAlpha,
     sourceAlphaCutout: input.sourceAlphaCutout,
@@ -2335,8 +2335,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     alpha: outAlpha,
     shadowFootprint,
     ...(shadowStrokeDetected ? { shadowStrokeDetected: true } : {}),
-    ...(bodyAltered ? { bodyAltered: true } : {}),
-    ...(backdropAtEdge ? { backdropAtEdge } : {}),
+    ...findings,
     transform,
     sourceBbox,
   };

@@ -82,39 +82,49 @@ describe('backdrop enclosed by a product of another colour', () => {
     expect(out.bodyAltered).toBeUndefined();
   });
 
-  // A dark product with two white openings and a dark mark in each, one with a small white hole. Its opening takes the mark
-  // and with it every pixel of the hole, and looking for the hole's first pixel then never ended. They may be gaps with tags
-  // in them, or a 1 and an 8 on two stickers: both are kept and counted as leftover backdrop, which holds the photo.
-  // An endless loop cannot be timed out from inside its own process, so the render runs in a child that is stopped.
-  it('ends when an opening has taken a smaller one whole, and neither erases marks in openings nor passes them', async () => {
+  // A dark product with two openings and a dark mark in each, one with a small hole, and a third opening with nothing in it. An
+  // opening takes its mark and with it every pixel of the hole, and looking for the hole's first pixel then never ended. The two
+  // may be gaps with tags in them, or a 1 and an 8 on two stickers: both are kept, and hold the photo wherever their old backdrop
+  // would show, light grey on white and a faint tint included. An endless loop cannot be timed out from inside its own process,
+  // so the renders run in a child that is stopped.
+  it('ends when an opening has taken a smaller one whole, and neither erases marks in openings nor passes old backdrop there', async () => {
     const contents = `
-      import { decontaminateSubjectForeground } from '@/lib/selection/subjectBackgroundFill';
+      import { decontaminateSubjectForeground, frameSubjectOnBackground, measureBackdropAtEdge } from '@/lib/selection/subjectBackgroundFill';
       import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
-      const n = 240, render = hole => {
+      const n = 240, render = (hole, back, background, toneLuts) => {
         const rgba = new Uint8Array(n * n * 4).fill(255), subjectAlpha = new Uint8Array(n * n);
         const square = (left, top, side, value) => {
           for (let y = top; y < top + side; y += 1) for (let x = left; x < left + side; x += 1) rgba.fill(value, (y * n + x) * 4, (y * n + x) * 4 + 3);
         };
+        square(0, 0, n, back);
         for (let y = 40; y < 200; y += 1) subjectAlpha.fill(255, y * n + 40, y * n + 200);
         square(40, 40, 160, 40);
-        for (const left of [52, 128]) { square(left, 90, 60, 255); square(left + 23, 113, 14, 40); }
-        if (hole) square(156, 117, 5, 255);
-        const sweep = estimateStudioSweepField({ width: n, height: n, data: rgba });
-        const out = decontaminateSubjectForeground({ width: n, height: n, rgba, subjectAlpha, sweep, background: [47, 72, 88], glassBodyOnlyWhenRecognised: true });
-        let kept = 0;
+        for (const left of [52, 128]) { square(left, 90, 60, back); square(left + 23, 113, 14, 40); }
+        square(105, 160, 30, back);
+        if (hole) square(156, 117, 5, back);
+        const input = { width: n, height: n, rgba, subjectAlpha, sweep: estimateStudioSweepField({ width: n, height: n, data: rgba }), background, toneLuts, glassBodyOnlyWhenRecognised: true };
+        const out = decontaminateSubjectForeground(input), framed = frameSubjectOnBackground({ ...input, targetSize: { width: 200, height: 200 } });
+        let kept = 0, opened = 0;
         for (const left of [52, 128]) for (let y = 90; y < 150; y += 1) for (let i = y * n + left; i < y * n + left + 60; i += 1) {
           if (out.alpha[i] === 1 && out.foreground[i * 4] === rgba[i * 4]) kept += 1;
         }
-        return { kept, leftover: out.backdropAtEdge ?? 0 };
+        for (let y = 160; y < 190; y += 1) for (let i = y * n + 105; i < y * n + 135; i += 1) if (out.alpha[i] === 0) opened += 1;
+        return { kept, opened, leftover: Math.round(out.backdropAtEdge ?? 0), draft: Math.round(measureBackdropAtEdge(input)), prepare: Math.round(framed.backdropInOpenings ?? 0) };
       };
-      console.log(JSON.stringify({ plain: render(false), holed: render(true) }));`;
+      const dark = [47, 72, 88], white = [255, 255, 255], darker = Uint8Array.from({ length: 256 }, (_, v) => Math.max(0, v - 15));
+      console.log(JSON.stringify({ plain: render(false, 255, dark), holed: render(true, 255, dark), grey: render(true, 225, white),
+        tint: render(true, 240, [234, 246, 234]), same: render(true, 255, white), toned: render(true, 255, white, [darker, darker, darker]) }));`;
     const bundle = await build({ stdin: { contents, resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm', platform: 'node', logLevel: 'silent' });
     const child = promisify(execFile)(process.execPath, ['--input-type=module', '-'], { timeout: 10_000 });
     child.child.stdin!.end(bundle.outputFiles[0]!.text);
-    const { plain, holed } = JSON.parse((await child).stdout) as Record<'plain' | 'holed', { kept: number; leftover: number }>;
-    expect(plain).toEqual({ kept: 0, leftover: 0 });
-    expect(holed.kept).toBe(2 * 60 * 60);
-    expect(holed.leftover).toBeGreaterThan(100);
+    const left = (levels: number) => ({ leftover: levels, draft: levels, prepare: levels }), faces = 2 * 60 * 60, empty = 30 * 30;
+    const out = JSON.parse((await child).stdout) as Record<'plain' | 'holed' | 'grey' | 'tint' | 'same' | 'toned', unknown>;
+    expect(out.plain).toEqual({ kept: 0, opened: empty, ...left(0) });
+    expect(out.holed).toEqual({ kept: faces, opened: empty, ...left(202) });
+    expect(out.grey).toEqual({ kept: faces, opened: empty, ...left(29) });
+    expect(out.tint).toMatchObject({ kept: faces, ...left(21) });
+    expect(out.same).toEqual({ kept: faces, opened: 0, ...left(0) });
+    expect(out.toned).toMatchObject(left(15));
   }, 20_000);
 
   // A gap reads the pale tag in it together with the tag's tiny hole, then takes both. The hole's 20 pixels still count among
