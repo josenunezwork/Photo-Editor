@@ -6,8 +6,10 @@ import { renderGeneralImageAreaPreviewPatch } from '@/ui/canvas/agent/generalIma
 import { createElement, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Compositor } from '@/engine/Compositor';
+import { createGeneralImageFollowupController, generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import { initialGeneralImageTaskView } from '@/automationRuntime/generalImage/generalImageTaskView';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import type { GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCandidate, GeneralImageCanvasPort, GeneralImageCapture, GeneralImagePixels, GeneralImageTaskController, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { getDiagnostics } from '@/lib/platform/errorLog';
 import { ensureFeatheredAreaMask } from '@/lib/selection/areaMaskFeather';
@@ -18,6 +20,7 @@ import {
   createGeneralImageCanvasPort,
   renderGeneralImageNativePreviewPngAsync,
 } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
+import { generalImageLiveCapture, generalImageShownPixels } from './generalImageAreaPreview';
 import { GeneralImageCanvasResult } from './GeneralImageCanvasResult';
 
 type Rect = Readonly<{ x: number; y: number; width: number; height: number }>;
@@ -33,6 +36,8 @@ export interface ResultOverlayStage {
   readonly view: (zoom: number, panX: number, panY: number) => void;
   /** Shows another result for the same photo, as a variant or Try Again does. */
   readonly variant: (edit: ResultEdit) => void;
+  /** Session only: keeps the result on the document, then sends another request, as a person does. */
+  readonly keepAndAskAgain: () => Promise<void>;
   /** Encoded results this stage has made (held, as the app holds its results). */
   readonly results: () => number;
   readonly diagnostics: () => readonly string[];
@@ -50,6 +55,8 @@ export interface ResultOverlayInput {
   readonly zoom: number;
   /** Pan in CSS pixels; centred and rounded to whole CSS pixels when absent. */
   readonly pan?: Readonly<{ x: number; y: number }>;
+  /** The result comes from Ask's real follow-up session, which chooses the pixels and capture shown, as in the panel. */
+  readonly session?: boolean;
   /** Mounted inside React StrictMode, as development builds are. */
   readonly strict?: boolean;
 }
@@ -62,6 +69,29 @@ function paste(target: Uint8Array, targetWidth: number, patch: Uint8Array, rect:
   for (let row = 0; row < rect.height; row += 1) {
     target.set(patch.subarray(row * rect.width * 4, (row + 1) * rect.width * 4), ((rect.y + row) * targetWidth + rect.x) * 4);
   }
+}
+
+/** An engine that answers every request at once with the same change to the photo it was sent. */
+function answeringEngine(answer: (source: GeneralImagePixels) => GeneralImagePixels, keep: GeneralImageTaskController['keep']): GeneralImageTaskController {
+  let view: GeneralImageTaskView = initialGeneralImageTaskView();
+  const listeners = new Set<() => void>();
+  const nothing = async () => undefined;
+  return {
+    getSnapshot: () => view,
+    subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    start: async (request) => {
+      const source = request.assets.find(asset => asset.role === 'source')!;
+      const candidate: GeneralImageCandidate = {
+        id: 'candidate-1', pixels: answer(source), summary: '', hardChecks: 'passed', review: 'accepted', reviewSummary: '', reviewRevision: 0,
+        measurement: { changedPixels: 1, totalPixels: source.width * source.height, meanAbsoluteDelta: 1, maxOutsideMaskDelta: 0, opaquePixels: 1 },
+        requirementIds: [], metRequirementIds: [],
+      };
+      view = { ...view, taskId: 'task', assignmentId: 'assignment', phase: 'ready', source, candidates: [candidate], selectedCandidateId: candidate.id };
+      for (const listener of listeners) listener();
+    },
+    keep, answer: nothing, correct: nothing, steer: () => 'refused', withdrawDirection: () => undefined, hold: () => false, resume: nothing,
+    setPace: () => undefined, selectCandidate: () => undefined, proceed: nothing, continueAssignment: nothing, stop: () => undefined, dispose: () => undefined,
+  };
 }
 
 export async function mountResultOverlay(input: ResultOverlayInput): Promise<ResultOverlayStage> {
@@ -80,7 +110,7 @@ export async function mountResultOverlay(input: ResultOverlayInput): Promise<Res
   document.body.append(workspace);
   const renderer = new Compositor(canvas);
   const photo = createRasterLayer({ id: 'photo', name: 'photo', width: original.width, height: original.height });
-  const model = createDocument({ name: 'photo', width: original.width, height: original.height, layers: [photo], activeLayerId: 'photo' });
+  let model = createDocument({ name: 'photo', width: original.width, height: original.height, layers: [photo], activeLayerId: 'photo' });
   const canvasSize = { width: size.width, height: size.height, dpr };
   const viewport = {
     zoom,
@@ -102,7 +132,8 @@ export async function mountResultOverlay(input: ResultOverlayInput): Promise<Res
   useEditorStore.setState({ viewport: { ...viewport } });
 
   let capture: GeneralImageCapture | null = null;
-  if (route !== 'whole') {
+  let port = null as GeneralImageCanvasPort | null;
+  if (route !== 'whole' || input.session) {
     // The canvas view's resource bridge, as far as capturing the photo needs it.
     useEditorStore.setState({ resourceBridge: {
       createLayer: (layer, fill) => renderer.createLayerTexture(layer, fill),
@@ -117,7 +148,7 @@ export async function mountResultOverlay(input: ResultOverlayInput): Promise<Res
       clearLayer: layerId => renderer.clearLayer(layerId, [0, 0, 0, 0]),
       createMask: (layer, fill) => renderer.createMask(layer, fill),
     } as NonNullable<ReturnType<typeof useEditorStore.getState>['resourceBridge']> });
-    const port = createGeneralImageCanvasPort({ compositor: () => renderer as never, generation: () => 1 });
+    port = createGeneralImageCanvasPort({ compositor: () => renderer as never, generation: () => 1 });
     let areaMask: Float32Array | null = null;
     if (route === 'area') {
       const area = input.area ?? { x: Math.round(original.width * 0.2), y: Math.round(original.height * 0.15), width: Math.round(original.width * 0.3), height: Math.round(original.height * 0.25) };
@@ -151,15 +182,43 @@ export async function mountResultOverlay(input: ResultOverlayInput): Promise<Res
     return pixels;
   };
 
-  let pixels = resultFor(input.edit);
+  // What Keep does to the document: the photo's pixels and its revision change, and the photo can be sent again.
+  const keepOnDocument = async (): Promise<Awaited<ReturnType<GeneralImageTaskController['keep']>>> => {
+    renderer.uploadImageToLayer('photo', await kept());
+    model = { ...model, revision: model.revision + 1 };
+    useEditorStore.setState({ document: model });
+    draw();
+    const again = await port!.capture(new AbortController().signal, { selection: 'ignore' });
+    if (!again) throw new Error('The kept photo did not capture.');
+    return { status: 'published', historyEntryId: 'entry', layerId: 'photo', form: 'replacement', binding: again.binding, sourceKey: again.sourceKey };
+  };
+  let asked = 0;
+  const session = input.session ? createGeneralImageFollowupController(() => answeringEngine((source) => {
+    const rgba = decodeGeneralImagePixels(source)!;
+    input.edit?.(rgba, source.width, source.height);
+    // Later requests change something else too: the first change is already in the photo by then.
+    if (asked > 0) for (let y = 0; y < source.height; y += 1) for (let x = 0; x < source.width / 2; x += 1) rgba[(y * source.width + x) * 4 + 1]! ^= 64;
+    asked += 1;
+    pixels = encodeGeneralImagePixels(source.width, source.height, rgba)!;
+    return pixels;
+  }, keepOnDocument), port!) : null;
+  let pixels: GeneralImagePixels;
+  if (session) {
+    await session.start({ goal: 'Change it', assets: [capture!.asset], binding: capture!.binding, sourceKey: capture!.sourceKey,
+      sharePreviews: false, allowImageServices: false, maxImageCostMicros: 0, maxModelCostMicros: 1_000_000 } as unknown as Parameters<GeneralImageTaskController['start']>[0]);
+  } else pixels = resultFor(input.edit);
   let candidate = 1;
   const mount = document.createElement('div');
   document.body.append(mount);
   const root = createRoot(mount);
   const noop = () => undefined;
   const render = () => {
+    const view = session?.getSnapshot();
+    const followups = generalImageFollowups(session);
+    const shownCapture = view && capture ? generalImageLiveCapture(followups, view.source, capture) : capture;
     const layer = createElement(GeneralImageCanvasResult, {
-      candidateId: `result-${String(candidate)}`, pixels, documentId: model.id, sourceCapture: capture, keepLabel: 'Keep', busy: false,
+      candidateId: `result-${String(candidate)}`, documentId: model.id, sourceCapture: shownCapture,
+      pixels: view && shownCapture ? generalImageShownPixels(view.candidates[0]!, followups) : pixels, keepLabel: 'Keep', busy: false,
       onKeep: noop, onTryAgain: noop, onDiscard: noop,
     });
     root.render(input.strict ? createElement(StrictMode, null, layer) : layer);
@@ -168,7 +227,9 @@ export async function mountResultOverlay(input: ResultOverlayInput): Promise<Res
 
   /** What Keep leaves on the canvas, from Keep's own compositor (whole: the result; area: its patch; scaled: tiles). */
   const kept = async (): Promise<ImageData> => {
-    if (!capture) return imageData(original.width, original.height, decodeGeneralImagePixels(pixels)!);
+    if (!capture || (input.session && !capture.scaledPhoto?.downscaled)) return imageData(original.width, original.height, decodeGeneralImagePixels(pixels)!);
+    // Keep publishes to the document as it is now, whatever the shown result was measured against.
+    const binding = (input.session ? await port!.capture(new AbortController().signal, { selection: 'ignore', areaEdit: false }) : capture)!.binding;
     const out = new Uint8Array(original.data.buffer.slice(0));
     if (capture.areaEdit) {
       const patch = renderGeneralImageAreaPreviewPatch(capture.binding, pixels, 'replacement', false);
@@ -180,7 +241,7 @@ export async function mountResultOverlay(input: ResultOverlayInput): Promise<Res
     for (let y = 0; y < original.height; y += tile) {
       for (let x = 0; x < original.width; x += tile) {
         const rect = { x, y, width: Math.min(tile, original.width - x), height: Math.min(tile, original.height - y) };
-        const png = await renderGeneralImageNativePreviewPngAsync(capture.binding, pixels, rect);
+        const png = await renderGeneralImageNativePreviewPngAsync(binding, pixels, rect);
         if (!png) throw new Error('The full-size result does not composite.');
         paste(out, original.width, (await decodeRgba8Png(png)).data, rect);
       }
@@ -204,6 +265,15 @@ export async function mountResultOverlay(input: ResultOverlayInput): Promise<Res
     },
     variant: (edit) => {
       pixels = resultFor(edit);
+      candidate += 1;
+      render();
+    },
+    keepAndAskAgain: async () => {
+      root.render(null);
+      const publication = await session!.keep('human');
+      if (publication.status !== 'published') throw new Error(`Keep: ${publication.status}`);
+      await generalImageFollowups(session)!.send('Once more');
+      if (session!.getSnapshot().phase !== 'ready') throw new Error(`Second request: ${session!.getSnapshot().phase} ${session!.getSnapshot().summary}`);
       candidate += 1;
       render();
     },

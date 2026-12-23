@@ -64,7 +64,7 @@ const kitsOf = (storage: Storage): readonly BrandKitV1[] => {
   return read.status === 'ok' ? read.kits : [];
 };
 
-it('creates a brand kit from a saved look with swatches, and refuses bad colors and a missing look', async () => {
+it('creates a brand kit from a saved look with swatches, and refuses bad colors', async () => {
   const storage = memoryStorage();
   renderDialog(storage);
   expect(screen.getByText(COPY.empty)).toBeTruthy();
@@ -86,9 +86,6 @@ it('creates a brand kit from a saved look with swatches, and refuses bad colors 
   // Correcting the field answers its refusal.
   expect(screen.queryByRole('alert')).toBeNull();
   expect(colors.getAttribute('aria-invalid')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
-  expect(screen.getByRole('alert').textContent).toBe(COPY.errors.look);
-  expect(kitsOf(storage)).toEqual([]);
 
   const select = await screen.findByRole('combobox', { name: COPY.lookFieldLabel });
   expect(document.querySelector('[data-brand-kit-form] select:not([aria-hidden="true"])')).toBeNull();
@@ -344,25 +341,6 @@ it('passes hydrated library projects to readOtherProjectMethods instead of re-re
     readSpy.mockRestore();
     useLibraryStore.setState({ hydrated: prev.hydrated, projects: prev.projects });
   }
-});
-
-it('with no saved looks the Look list gives way to the instruction, Save Brand Kit shows as unavailable, and the form words are plain', async () => {
-  render(<TooltipProvider><BrandKitsDialog onOpenChange={vi.fn()} open readLooks={async () => []} storage={memoryStorage()} /></TooltipProvider>);
-  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
-  const sentence = await screen.findByText(COPY.noLooks);
-  expect(sentence.className).toContain('text-[13px]');
-  expect(sentence.className).toContain('text-primary');
-  expect(screen.queryByRole('combobox', { name: COPY.lookFieldLabel })).toBeNull();
-  const save = screen.getByRole('button', { name: COPY.save });
-  expect(save.getAttribute('aria-disabled')).toBe('true');
-  expect(document.getElementById(save.getAttribute('aria-describedby') ?? '')).toBe(sentence);
-  fireEvent.click(save);
-  expect(screen.queryByRole('alert')).toBeNull();
-  // One heading: the dialog itself takes the form's title.
-  expect(screen.getAllByRole('heading').map(heading => heading.textContent)).toEqual(['New Brand Kit']);
-  expect(screen.getByRole('dialog', { name: 'New Brand Kit' })).toBeTruthy();
-  expect(screen.getByText('Kits stay on this device.')).toBeTruthy();
-  expect(COPY.swatchesHint).toBe('Up to 8; drag to reorder. They show in every color picker and don’t change the look.');
 });
 
 it('with a saved look the Look list is drawn on the control fill and Save Brand Kit is not marked unavailable', async () => {

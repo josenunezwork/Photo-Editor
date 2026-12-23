@@ -20,7 +20,6 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/sam31Protocol';
-import * as runner from '@/lib/automation/generalImage/methodLocalRunner';
 import { handBuiltMethodVersion, HAND_BUILT_DEFAULTS } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import jpeg from 'jpeg-js';
 import { readFileSync } from 'node:fs';
@@ -370,16 +369,16 @@ describe('localMethod.releaseMinimum', () => {
     afterEach(() => vi.restoreAllMocks());
     it('is the 1000 px marketplace zoom minimum', () => expect(CATALOGUE_RELEASE_MIN_EDGE).toBe(1000));
 
-    it('holds a release photo whose smaller frame would be under 1000 px and whose product is too small for native scale', async () => {
+    it('finishes a small product on the smallest frame a release allows, enlarged to the limit', async () => {
       const method = await look1200();
       const bytes = squarePhoto(900, 400);
       const strict = await prepareCatalogueMethod({ method, bytes });
       expect(strict).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'], keepSizeEligible: false } });
-      const run = vi.spyOn(runner, 'runLocalMethod');
       const release = await prepareCatalogueMethod({ method, bytes, allowSmaller: true, catalogueRelease: true });
-      expect(run).toHaveBeenCalledOnce();
-      expect(release).toEqual(strict);
-      expect(release).not.toHaveProperty('framingFallback');
+      expect(release).toMatchObject({ status: 'checks-passed', framingFallback: { kind: 'limited-enlargement' }, candidate: { width: 1000, height: 1000 } });
+      if (release.status !== 'checks-passed') throw new Error('Missing candidate.');
+      expect(release.candidate.transform.scale).toBeGreaterThan(1.23);
+      expect(release.candidate.transform.scale).toBeLessThanOrEqual(1.25);
     });
   });
 });

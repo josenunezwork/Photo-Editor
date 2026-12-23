@@ -87,6 +87,7 @@ export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeR
       return code === 'too-large' ? 'too-large' : code === 'unsupported' ? 'raw' : null;
     }
     if (at.name === 'HeicDecoderUnavailableError') return 'heic-download';
+    if (at.name === 'PhotoshopLimitError') return 'too-large';
   }
   return fileName !== undefined && hasUndecodedRawExtension(fileName) ? 'raw' : null;
 }

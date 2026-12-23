@@ -930,7 +930,7 @@ describe('the production build and the checks that read it', () => {
   it('are needed by anything the build or those checks take in', () => {
     for (const file of ['src/App.tsx', 'src/App.test.tsx', 'src/index.css', 'public/_headers', 'index.html', 'package.json', 'package-lock.json', 'tailwind.config.js', 'postcss.config.js',
       'vite.config.ts', 'tsconfig.app.json', '.env.production', 'native/heal-wasm/heal.wasm', 'scripts/bundle-baseline.json', 'scripts/bundle-growth-allowances.json',
-      'scripts/chunk-policy.ts', 'scripts/sw-build.ts', 'scripts/check-bundle-budget.ts', 'scripts/worker-closure-guard.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/gate/build.mjs']) {
+      'scripts/chunk-policy.ts', 'scripts/sw-build.ts', 'scripts/check-bundle-budget.ts', 'scripts/worker-closure-guard.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts', 'scripts/remote-model-artifacts.ts', 'scripts/gate/build.mjs']) {
       expect(artifactReason({}, ['docs/example.md', file]), file).toBe(`changed: ${file}`);
     }
     expect(artifactReason({ full: true }, [])).toBe('full');
@@ -949,24 +949,26 @@ describe('the agentic chunk step', () => {
   it('is selected by an Ask, image-engine or chunk-policy change and by --full, and by nothing else', () => {
     for (const file of [askSource, 'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts', 'src/lib/automation/generalImage/types.ts',
       'src/lib/automation/agent/creativePartner/documentUnits.ts', 'src/automationRuntime/generalImage/generalImageMethods.ts',
-      'vite.config.ts', 'scripts/chunk-policy.ts', 'scripts/check-chunk-evaluation.ts']) {
+      'vite.config.ts', 'scripts/chunk-policy.ts', 'scripts/check-chunk-evaluation.ts', 'src/lib/security/cspPolicy.ts', 'scripts/inspect-client-privacy-dist.ts']) {
       expect(agenticSteps({}, [file]).lines).toEqual([`SELECT agentic: changed: ${file}`]);
     }
     expect(agenticSteps({ full: true }, ['docs/example.md']).lines).toEqual(['SELECT agentic: full']);
     expect(agenticSteps({}, null).lines).toEqual(['SELECT agentic: changed files unknown']);
     for (const file of ['src/App.tsx', 'src/ui/panels/ColorPanel.tsx', 'scripts/chunk-policy.test.ts', askSource.replace('.tsx', '.test.tsx'), 'docs/vite.config.ts']) {
-      expect(agenticSteps({}, [file])).toEqual({ lines: ['SKIP agentic: no Ask, image-engine or chunk-policy file changed'], steps: [] });
+      expect(agenticSteps({}, [file])).toEqual({ lines: ['SKIP agentic: no Ask, image-engine, chunk-policy or network-policy file changed'], steps: [] });
     }
     expect(agenticSteps({ only: 'editor-unit' }, [askSource])).toEqual({ lines: [], steps: [] });
     // A moved folder would leave its trigger matching nothing, and the step would never run again.
     for (const path of AGENTIC_TRIGGER_PATHS) expect(existsSync(resolve(path)) || existsSync(resolve(`${path}.ts`)), path).toBe(true);
   });
 
-  it('builds the agentic artifact in its own folder after the web build, then checks every static cycle in it', () => {
+  it('builds the agentic artifact in its own folder after the web build, then checks every static cycle and the privacy boundary in it', () => {
     const { steps } = agenticSteps({}, [askSource]);
-    expect(steps.map(step => [step.name, step.after])).toEqual([['agentic:build', ['build']], ['agentic:chunk-cycles', ['agentic:build']]]);
+    expect(steps.map(step => [step.name, step.after])).toEqual([['agentic:build', ['build']], ['agentic:chunk-cycles', ['agentic:build']], ['agentic:privacy-inspection', ['agentic:build']]]);
     expect(steps[1].args).toEqual(['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', '.tmp/gate-agentic']);
     for (const step of steps) expect(step.env).toMatchObject({ VITE_AGENTIC_BUILD: 'true', GIMPSHOP_BUILD_OUT_DIR: '.tmp/gate-agentic' });
+    // Without this the inspection would read the web dist and pass on the wrong artifact.
+    expect(steps[2].env).toMatchObject({ GIMPSHOP_PRIVACY_DIST: '.tmp/gate-agentic' });
   });
 });
 

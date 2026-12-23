@@ -389,6 +389,10 @@
       "reason": "Reads temporary method-create output directories created inside each test."
     },
     {
+      "test": "scripts/catalogue/release.enlargement.test.ts",
+      "reason": "Lists the temporary release output folder its own recursive run writes."
+    },
+    {
       "test": "scripts/catalogue/methodCreate.heavy.test.ts",
       "reason": "Reads temporary method-create output directories created inside each test."
     },

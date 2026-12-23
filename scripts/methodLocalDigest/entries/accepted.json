@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 73,
+  "epoch": 76,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -630,7 +630,7 @@
     {
       "file": "src/lib/image/colorProfile.ts",
       "row": "c4ef5fc58f770ee105b46aaed6968e4ee9e271b91ec67ecc096b77b66bc623bc",
-      "accepted": "c4ef5fc58f770ee105b46aaed6968e4ee9e271b91ec67ecc096b77b66bc623bc"
+      "accepted": "08848075e1229e149c2582651e272ffd3de8c106a222b153614487c9e1286961"
     },
     {
       "file": "src/lib/image/decode.worker.ts",
@@ -675,7 +675,7 @@
     {
       "file": "src/lib/image/open.ts",
       "row": "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446",
-      "accepted": "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446"
+      "accepted": "117d13a41b789aaad7419af8336c822c3172da92dd36abb43f2154752cec8308"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
@@ -699,8 +699,8 @@
     },
     {
       "file": "scripts/catalogue/localMethod.ts",
-      "row": "ca4dec277f8df32c0f1b653987cbb9f44e50c960b3a608af8694b092ff0fc3df",
-      "accepted": "ca4dec277f8df32c0f1b653987cbb9f44e50c960b3a608af8694b092ff0fc3df"
+      "row": "36b9dc972220c5d8976d1c0bba16f283be9c98313c625135dc2fe0076cde8d28",
+      "accepted": "36b9dc972220c5d8976d1c0bba16f283be9c98313c625135dc2fe0076cde8d28"
     },
     {
       "file": "scripts/catalogue/methodRun.ts",
@@ -719,8 +719,8 @@
     },
     {
       "file": "scripts/catalogue/methodWorker.ts",
-      "row": "bddf49063bd887a9607810be0eb6955f64599451c96c371140eeca0cc4b353c7",
-      "accepted": "bddf49063bd887a9607810be0eb6955f64599451c96c371140eeca0cc4b353c7"
+      "row": "92c9fe74dbc52178495f4c885a12bc63c310e4bedb880700e59cac22ba2bd4ef",
+      "accepted": "92c9fe74dbc52178495f4c885a12bc63c310e4bedb880700e59cac22ba2bd4ef"
     },
     {
       "file": "scripts/catalogue/sharedObjectModel.ts",

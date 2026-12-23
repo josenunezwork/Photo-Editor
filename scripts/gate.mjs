@@ -587,11 +587,11 @@ export function bundleBudgetArgs(env = process.env) {
   return ['vite-node', 'scripts/check-bundle-budget.ts', ...(only && only !== 'heavy' ? [] : ['--verify-baseline-pin'])];
 }
 
-/** What the production build and the two checks that read it take from the repository, besides what their scripts import. */
+/** What the production build and the checks that read it take from the repository, besides what their scripts import. */
 const ARTIFACT_INPUTS = /^(?:(?:src|public|native)\/|(?:index\.html|\.env[^/]*|\.npmrc|\.browserslistrc|[\w.-]+\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|package(?:-lock)?\.json)$|scripts\/bundle-(?:baseline|growth-allowances)\.json$)/;
-const ARTIFACT_SCRIPTS = ['vite.config.ts', 'scripts/gate/build.mjs', 'scripts/check-bundle-budget.ts', 'scripts/check-chunk-evaluation.ts'];
+const ARTIFACT_SCRIPTS = ['vite.config.ts', 'scripts/gate/build.mjs', 'scripts/check-bundle-budget.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts'];
 /** The gate steps that make or read the production build. */
-export const ARTIFACT_STEPS = ['build', 'bundle-budget', 'chunk-evaluation'];
+export const ARTIFACT_STEPS = ['build', 'privacy-inspection', 'bundle-budget', 'chunk-evaluation'];
 
 /**
  * Why this change needs the production build, or null when no changed file can alter the build or the verdict of a check
@@ -673,16 +673,20 @@ export function desktopSteps(options, changed, root = ROOT, env = process.env) {
   ] };
 }
 
-/** Paths whose change can move a module between the Ask and image-engine chunks: their sources and the chunk policy. */
+/** Paths whose change can move a module between the Ask and image-engine chunks (their sources and the chunk policy), or
+ * change what the agentic artifact may contact (its network policy and the inspection of it). */
 export const AGENTIC_TRIGGER_PATHS = [
   'src/ui/automation/agentRun/', 'src/ui/canvas/agent/', 'src/lib/automation/agent/', 'src/lib/automation/generalImage/',
   'src/automationRuntime/', 'vite.config.ts', 'scripts/chunk-policy', 'scripts/check-chunk-evaluation',
+  'src/lib/security/cspPolicy', 'scripts/inspect-client-privacy-dist', 'scripts/remote-model-artifacts',
 ];
 const AGENTIC_DIST = '.tmp/gate-agentic';
+/** Reads an artifact already built; which policy it holds it to comes from the same VITE_ flags the build had. */
+const PRIVACY_INSPECTION = ['vite-node', '--script', 'scripts/inspect-client-privacy-dist.ts'];
 
-/** The agentic build (the desktop app's) and its static import-cycle check. The web build's checks say nothing about it:
+/** The agentic build (the desktop app's) with its static import-cycle check and privacy inspection. The web build's checks say nothing about it:
  * the image engine is compiled out of the web build, so a cycle through it closes only here (Ask could not open in it,
- * 2026-12-22). A scoped landing runs both steps when a source or the chunk policy above changed; `--full` always does.
+ * 2026-12-22). A scoped landing runs these steps when a path above changed; `--full` always does.
  * It builds after the web build, in its own folder, and leaves the web dist and its reuse stamp alone.
  * @param {{ full?: boolean, only?: string }} options @param {string[] | null} changed @param {string} [root]
  * @returns {{ lines: string[], steps: import('./gate.mjs').GateStep[] }}
@@ -691,12 +695,13 @@ export function agenticSteps(options, changed, root = ROOT) {
   if (options.only) return { lines: [], steps: [] };
   const trigger = changed?.find(file => !INFRASTRUCTURE_TEST_FILE.test(file) && AGENTIC_TRIGGER_PATHS.some(path => matches(file, path)));
   const reason = options.full ? 'full' : changed === null ? 'changed files unknown' : trigger ? `changed: ${trigger}` : '';
-  if (!reason) return { lines: ['SKIP agentic: no Ask, image-engine or chunk-policy file changed'], steps: [] };
-  // Vite runs vite.config.ts's closing hook in the check too, so both steps name the same folder and mode.
+  if (!reason) return { lines: ['SKIP agentic: no Ask, image-engine, chunk-policy or network-policy file changed'], steps: [] };
+  // Vite runs vite.config.ts's closing hook in the check too, so every step names the same folder and mode.
   const env = { VITE_AGENTIC_BUILD: 'true', VITE_HOSTED_ACCESS_ENABLED: '', GIMPSHOP_BUILD_OUT_DIR: AGENTIC_DIST };
   return { lines: [`SELECT agentic: ${reason}`], steps: [
     { name: 'agentic:build', command: process.execPath, args: [viteBin(root, 'vite') ?? 'node_modules/vite/bin/vite.js', 'build'], env, needsBuild: true, after: ['build'], serialGroup: 'agentic' },
     { name: 'agentic:chunk-cycles', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', AGENTIC_DIST], env, needsBuild: true, after: ['agentic:build'], serialGroup: 'agentic', deterministic: true },
+    { name: 'agentic:privacy-inspection', command: NPX, args: PRIVACY_INSPECTION, env: { ...env, GIMPSHOP_PRIVACY_DIST: AGENTIC_DIST }, needsBuild: true, after: ['agentic:build'], serialGroup: 'agentic', deterministic: true },
   ] };
 }
 
@@ -1189,6 +1194,7 @@ export async function main(argv = process.argv.slice(2)) {
     return sharded;
   };
   const buildChecks = (/** @type {boolean} */ parallelUnits, /** @type {string[]} */ unitNames) => artifact ? [
+    { name: 'privacy-inspection', command: NPX, args: PRIVACY_INSPECTION, env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitNames : [])], serialGroup: 'artifact', deterministic: true },
     { name: 'bundle-budget', command: NPX, args: bundleBudgetArgs(), env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitNames : [])], serialGroup: 'artifact' },
     { name: 'chunk-evaluation', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitNames : [])], serialGroup: 'artifact' },
   ] : [];

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ScreenPresenter, type ScreenDrawFailure, type ScreenPictureLayer, type ScreenPictureSource } from '@/engine/gl/screenPresent';
-import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { AreaEditRect } from '@/lib/automation/generalImage/areaEdit';
 import type { GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
@@ -11,7 +11,7 @@ import { renderGeneralImageAreaPreviewPatch, renderGeneralImageScaledPreviewAsyn
 /** Device pixels kept clear inside a patch's edge, so every pixel drawn averages only texels the patch holds. */
 const PATCH_EDGE_DEVICE_PX = 2;
 
-/** Decoded results kept for drawing again: the one shown and the one before it (Compare and variants go back and forth). */
+/** Composited marked-area results kept for drawing again: the one shown and the one before it (Compare and variants go back and forth). */
 export const RESULT_SCREEN_RECENT_LIMIT = 2;
 
 /** A picture to draw. `key` names what it is (whole, area, preview, or the sharp patch with its address). */
@@ -22,18 +22,18 @@ export type ResultScreenFallback = ScreenDrawFailure | 'no-webgl' | 'patch-decod
 
 interface Remembered {
   readonly pixels: GeneralImagePixels;
-  readonly binding: object | null;
+  readonly binding: object;
   readonly value: Readonly<{ source: ScreenPictureSource; rect: AreaEditRect | null }> | null;
 }
 
 const recent: Remembered[] = [];
 
-/** How many decoded results are held right now (for tests and memory checks). */
+/** How many composited results are held right now (for tests and memory checks). */
 export function rememberedResultScreenSources(): number {
   return recent.length;
 }
 
-function remember(pixels: GeneralImagePixels, binding: object | null, make: () => Remembered['value']): Remembered['value'] {
+function remember(pixels: GeneralImagePixels, binding: object, make: () => Remembered['value']): Remembered['value'] {
   const index = recent.findIndex(entry => entry.pixels === pixels && entry.binding === binding);
   if (index >= 0) {
     const [entry] = recent.splice(index, 1);
@@ -46,12 +46,35 @@ function remember(pixels: GeneralImagePixels, binding: object | null, make: () =
   return value;
 }
 
-/** The result's own pixels, as Keep writes them. */
-function fullSource(pixels: GeneralImagePixels): Remembered['value'] {
-  return remember(pixels, null, () => {
-    const rgba = decodeGeneralImagePixels(pixels);
-    return rgba ? { source: Object.freeze({ width: pixels.width, height: pixels.height, rgba }), rect: null } : null;
-  });
+const IMAGE_ELEMENT_MAX_EDGE = 1024;
+const imageElementPixels = new WeakMap<GeneralImagePixels, GeneralImagePixels>();
+
+/**
+ * A small copy for the image element, which shows only until the canvas-drawn result replaces it: decoding every pixel
+ * there as well would hold the photo twice more. Nothing else may read it; Keep and the canvas use the result itself.
+ */
+export function resultImageElementPixels(pixels: GeneralImagePixels): GeneralImagePixels {
+  const longest = Math.max(pixels.width, pixels.height);
+  if (longest <= IMAGE_ELEMENT_MAX_EDGE || !ScreenPresenter.supported()) return pixels;
+  const known = imageElementPixels.get(pixels);
+  if (known) return known;
+  const source = decodeGeneralImagePixels(pixels);
+  if (!source) return pixels;
+  const width = Math.max(1, Math.round(pixels.width * IMAGE_ELEMENT_MAX_EDGE / longest)), height = Math.max(1, Math.round(pixels.height * IMAGE_ELEMENT_MAX_EDGE / longest));
+  const from = new Uint32Array(source.buffer, source.byteOffset, pixels.width * pixels.height);
+  const to = new Uint32Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const row = Math.floor((y + 0.5) * pixels.height / height) * pixels.width;
+    for (let x = 0; x < width; x += 1) to[y * width + x] = from[row + Math.floor((x + 0.5) * pixels.width / width)]!;
+  }
+  const small = encodeGeneralImagePixels(width, height, new Uint8Array(to.buffer)) ?? pixels;
+  imageElementPixels.set(pixels, small);
+  return small;
+}
+
+/** The result's own pixels, as Keep writes them. Its encoded pixels are held anyway, so the decoded ones are not kept. */
+function fullSource(pixels: GeneralImagePixels): NonNullable<Remembered['value']> {
+  return { source: Object.freeze({ width: pixels.width, height: pixels.height, rgba: () => decodeGeneralImagePixels(pixels) }), rect: null };
 }
 
 /** A marked-area result at the crop's full size, every pixel opaque, as Keep composites it. */

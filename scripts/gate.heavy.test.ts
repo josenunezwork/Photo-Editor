@@ -541,19 +541,19 @@ describe('the production build and the checks that read it', () => {
     expect(staticSteps({ full: false, artifact: false }).map(step => step.name)).toEqual(staticSteps({ full: false }).map(step => step.name).filter(name => name !== 'build'));
     expect(staticSteps({ full: true, artifact: false }).map(step => step.name)).toContain('build');
     const quiet = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'docs/example.md' });
-    expect(quiet.stdout).toContain('SKIP build, bundle-budget, chunk-evaluation: no changed file');
+    expect(quiet.stdout).toContain('SKIP build, privacy-inspection, bundle-budget, chunk-evaluation: no changed file');
     const touched = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/App.tsx' });
-    expect(touched.stdout).toContain('SELECT build, bundle-budget, chunk-evaluation: changed: src/App.tsx');
+    expect(touched.stdout).toContain('SELECT build, privacy-inspection, bundle-budget, chunk-evaluation: changed: src/App.tsx');
     // Nothing in the build imports this file, but its name selects the agentic steps, which start after the web build.
     const agentic = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'scripts/chunk-policy.json' });
     expect(agentic.stdout).toContain('SELECT agentic: changed: scripts/chunk-policy.json');
-    expect(agentic.stdout).toContain('SELECT build, bundle-budget, chunk-evaluation: the agentic steps follow it');
+    expect(agentic.stdout).toContain('SELECT build, privacy-inspection, bundle-budget, chunk-evaluation: the agentic steps follow it');
   });
 
   it('a gate run without them stays green, and says so', () => {
     const run = gateCli([], 'exit 0', 'echo ok', undefined, { changedPath: 'docs/example.md' });
     expect(run.stdout, run.stderr).toContain('GATE_RESULT=GREEN');
-    expect(run.stdout).not.toMatch(/=== (?:build|bundle-budget|chunk-evaluation)\b/);
+    expect(run.stdout).not.toMatch(/=== (?:build|privacy-inspection|bundle-budget|chunk-evaluation)\b/);
   }, 120_000);
 });
 
@@ -604,3 +604,13 @@ describe('the desktop step', () => {
     expect(`${red.stdout}${red.stderr}`).toContain(DESKTOP_INSTALL_HINT);
   }, 120_000);
 });
+
+it('a failing privacy inspection of either artifact turns the landing red', () => {
+  const leak = (when: string) => `case "$*" in *inspect-client-privacy-dist*) if [ ${when} ]; then echo "Client privacy dist inspection failed:"; exit 1; fi;; esac; echo ok`;
+  const web = gateCli([], 'exit 0', leak('-z "$GIMPSHOP_PRIVACY_DIST"'), undefined, { changedPath: 'src/App.tsx' });
+  expect(web.status).toBe(1);
+  expect(web.stdout).toContain('GATE_RESULT=RED:privacy-inspection scope');
+  const agentic = gateCli([], 'exit 0', leak('"$GIMPSHOP_PRIVACY_DIST" = .tmp/gate-agentic'), undefined, { changedPath: 'src/lib/security/cspPolicy.ts' });
+  expect(agentic.status).toBe(1);
+  expect(agentic.stdout).toContain('GATE_RESULT=RED:agentic:privacy-inspection scope');
+}, 120_000);
