@@ -65,6 +65,15 @@ function scene(x: number, y: number): [number, number, number] {
 
 const IMAGES = {
   patches,
+  /** A small `patches`, for the many pairs of tone operations. */
+  swatches: () => image(24, 10, (x, y) => {
+    if (y < 2) return Array(3).fill(((y * 24 + x) / 47) * 255).concat(255) as [number, number, number, number];
+    if (y < 6) {
+      const [low, high] = [[0, 255], [90, 160], [170, 245], [10, 70]][y - 2]!;
+      return [...hueColour(x / 24, low!, high!), 255];
+    }
+    return [hash(x, y, 0) * 255, hash(x, y, 1) * 255, hash(x, y, 2) * 255, y === 9 ? x * 11 : 255];
+  }),
   scene: () => image(36, 26, (x, y) => [...scene(x, y), 255]),
   /** The scene as a cut-out: a clear corner that hides bright colour, and a soft edge. */
   cutout: () => image(36, 26, (x, y) => {
@@ -286,20 +295,106 @@ add('clarity', 'large', { 'older rule, wide': { amount: 1, radius: 100 } });
 
 export const PARITY_CASES: readonly ParityCase[] = cases;
 
+/** Several adjustments in a row, each its own adjustment layer in the editor. */
+export interface ChainCase {
+  readonly name: string;
+  readonly image: ParityImageName;
+  readonly steps: readonly ChainStep[];
+}
+export interface ChainStep {
+  readonly node: AdjustmentNodeValue;
+  /** Draw through `chainMask`, as a layer mask. */
+  readonly masked?: true;
+}
+
+/** A layer mask with a clear side, a soft ramp and a full side, one byte per pixel. */
+export function chainMask(width: number, height: number): Uint8Array {
+  return Uint8Array.from({ length: width * height }, (_, i) => Math.max(0, Math.min(255, Math.round(((i % width) / width) * 400 - 60))));
+}
+
+const step = (type: CpuAdjustmentOpType, params: Params, opacity?: number): ChainStep => ({ node: { type, params, ...(opacity === undefined ? {} : { opacity }) } });
+/** The ten most used tone and colour operations: a setting that pushes values out of range, then one that brings them back. */
+const TONE: Record<string, readonly [ChainStep, ChainStep]> = {
+  exposure: [step('exposure', { exposure: 1, blackLevel: 0.03 }), step('exposure', { exposure: -1 })],
+  'brightness-contrast': [step('brightness-contrast', { brightness: 0.3, contrast: 0.4 }), step('brightness-contrast', { brightness: -0.3, contrast: -0.2 })],
+  levels: [step('levels', { space: 'linear', levels: levels({ value: { lowInput: 0.05, highInput: 0.5, clampInput: false, clampOutput: false } }) }), step('levels', { levels: levels({ value: { gamma: 0.6, highOutput: 0.8 } }) })],
+  curves: [step('curves', { curves: curves({ value: [[0, 0], [0.4, 0.7], [1, 1]] }) }), step('curves', { curves: curves({ value: [[0, 0], [0.6, 0.35], [1, 0.9]] }) })],
+  'hue-saturation': [step('hue-saturation', { saturation: only(0, 0.5), lightness: only(0, 0.2) }), step('hue-saturation', { hue: only(0, 0.1), saturation: only(0, -0.3), lightness: only(0, -0.3) })],
+  vibrance: [step('vibrance', { vibrance: 0.8, saturation: 0.3 }), step('vibrance', { vibrance: -0.5 })],
+  'color-temperature': [step('color-temperature', { temperature: 0.7 }), step('color-temperature', { temperature: -0.5, tint: 0.2 })],
+  'color-balance': [step('color-balance', balance), step('color-balance', { cyanRed: [-0.3, -0.2, 0], magentaGreen: [0, -0.1, -0.2], preserveLuminosity: false })],
+  'shadows-highlights': [step('shadows-highlights', { shadows: 0.8, highlights: 0.5 }), step('shadows-highlights', { shadows: 0.4, highlights: -0.8 })],
+  vignette: [step('vignette', { amount: 1, midpoint: 0.1 }), step('vignette', { amount: -0.8, midpoint: 0.2 })],
+};
+const SPATIAL: Record<string, ChainStep> = {
+  'gaussian-blur': step('gaussian-blur', { stdDevX: 2, stdDevY: 2 }),
+  'unsharp-mask': step('unsharp-mask', { stdDev: 2, scale: 1 }),
+  sharpen: step('sharpen', { edgeSafe: 1, stdDev: 1, scale: 1.5 }),
+  clarity: step('clarity', { edgeSafe: 1, amount: 0.6, radius: 10 }),
+  'clarity (older rule)': step('clarity', { amount: 0.6, radius: 10 }),
+  'shadows-highlights': step('shadows-highlights', { shadows: 0.5, highlights: -0.7, radius: 4 }),
+};
+const { exposure: [up, down], levels: [stretch], vignette: [glow, shade] } = TONE as Record<'exposure' | 'levels' | 'vignette', readonly [ChainStep, ChainStep]>;
+const masked = (inner: ChainStep): ChainStep => ({ ...inner, masked: true });
+const faded = (inner: ChainStep, opacity: number): ChainStep => ({ ...inner, node: { ...inner.node, opacity } });
+
+const chains: ChainCase[] = [];
+const chain = (image: ParityImageName, name: string, ...steps: ChainStep[]) => { chains.push({ name: `${name} (${image})`, image, steps }); };
+
+for (const [first, [push]] of Object.entries(TONE)) {
+  for (const [second, [, back]] of Object.entries(TONE)) chain('swatches', `${first}, ${second}`, push, back);
+}
+// Every other operation, reading values above white and below black.
+for (const [name, after] of Object.entries({
+  threshold: step('threshold', { low: 0.6 }), 'invert-perceptual': step('invert-perceptual', {}), 'invert-linear': step('invert-linear', {}),
+  desaturate: step('desaturate', {}), 'desaturate luma': step('desaturate', { mode: 'luma' }), posterize: step('posterize', { levels: 5 }),
+  'black-white': step('black-white', {}), sepia: step('sepia', { amount: 0.7 }), 'photo-filter': step('photo-filter', { density: 0.6 }),
+  'color-fill': step('color-fill', { opacity: 0.4 }), 'split-toning': step('split-toning', { amount: 0.6 }),
+  'exposure light field': step('exposure', { exposure: -1, studioLightField: field }),
+  'levels in linear light': step('levels', { space: 'linear', levels: levels({ value: { highInput: 0.9, gamma: 1.4, highOutput: 0.7, clampInput: false } }) }),
+  'curves in linear light': step('curves', { space: 'linear', curves: curves({ value: [[0, 0.1], [0.5, 0.3], [1, 0.8]] }) }),
+})) {
+  chain('swatches', `exposure, ${name}`, up, after);
+  if (name === 'invert-linear' || name === 'desaturate') chain('swatches', `exposure, ${name}, exposure`, up, after, down);
+}
+for (const image of ['scene', 'cutout'] as const) {
+  for (const [name, spatial] of Object.entries(SPATIAL)) {
+    chain(image, `exposure, ${name}`, up, spatial);
+    chain(image, `exposure, ${name}, exposure`, up, spatial, down);
+  }
+}
+chain('cutout', 'blur, blur', SPATIAL['gaussian-blur']!, SPATIAL['gaussian-blur']!);
+chain('cutout', 'blur, sharpen, vignette', SPATIAL['gaussian-blur']!, SPATIAL.sharpen!, shade);
+chain('cutout', 'blur, clarity', SPATIAL['gaussian-blur']!, SPATIAL.clarity!);
+chain('cutout', 'exposure at 60%, masked blur, exposure', faded(up, 0.6), masked(SPATIAL['gaussian-blur']!), down);
+chain('scene', 'exposure, exposure, exposure', up, up, step('exposure', { exposure: -2 }));
+chain('scene', 'vignette, exposure, vignette', glow, down, shade);
+chain('scene', 'levels, clarity, exposure', stretch, SPATIAL.clarity!, down);
+chain('scene', 'masked exposure, exposure', masked(up), down);
+chain('scene', 'exposure, masked exposure', up, masked(down));
+chain('scene', 'exposure, masked vignette at 50%, levels', up, masked(faded(shade, 0.5)), TONE.levels![1]);
+chain('scene', 'exposure, vibrance at 50%, exposure', up, faded(TONE.vibrance![0], 0.5), down);
+chain('scene', 'curves, hue-saturation, sharpen', TONE.curves![0], TONE['hue-saturation']![0], SPATIAL.sharpen!);
+chain('scene', 'temperature, exposure, shadows-highlights', TONE['color-temperature']![0], up, TONE['shadows-highlights']![1]);
+chain('long', 'exposure, wide blur, exposure', up, step('gaussian-blur', { stdDevX: 40, stdDevY: 0 }), down);
+chain('long', 'exposure, wide clarity, exposure', up, step('clarity', { edgeSafe: 1, amount: 0.6, radius: 100 }), down);
+export const CHAIN_CASES: readonly ChainCase[] = chains;
+
 /** Case name → the editor's RGBA bytes for that case, top row first. */
 export type ParityGoldens = ReadonlyMap<string, Uint8Array>;
+type RecordedCase = Pick<ParityCase, 'name' | 'image'>;
 
 /** Stored per case as base64 of gzip of the byte difference from the case's own input, which is mostly small numbers. */
-export function encodeGoldens(goldens: ParityGoldens): Record<string, string> {
-  return Object.fromEntries(PARITY_CASES.map(({ name, image: imageName }) => {
+export function encodeGoldens(goldens: ParityGoldens, recordedCases: readonly RecordedCase[] = PARITY_CASES): Record<string, string> {
+  return Object.fromEntries(recordedCases.map(({ name, image: imageName }) => {
     const input = parityImage(imageName).data;
     const difference = goldens.get(name)!.map((value, i) => value - input[i]!);
     return [name, btoa(strFromU8(gzipSync(difference, { level: 9, mtime: 0 }), true))];
   }));
 }
 
-export function decodeGoldens(stored: Readonly<Record<string, string>>): ParityGoldens {
-  return new Map(PARITY_CASES.map(({ name, image: imageName }) => {
+export function decodeGoldens(stored: Readonly<Record<string, string>>, recordedCases: readonly RecordedCase[] = PARITY_CASES): ParityGoldens {
+  return new Map(recordedCases.map(({ name, image: imageName }) => {
     const text = stored[name];
     if (!text) throw new Error(`No recorded editor output for "${name}". Record it again (see adjustmentParity.browser.test.ts).`);
     const input = parityImage(imageName).data;

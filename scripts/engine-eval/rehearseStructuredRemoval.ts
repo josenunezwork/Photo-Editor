@@ -187,13 +187,6 @@ const advisoryTools = Object.values(import.meta.glob<AdvisoryTools>(
 type MarkAtlas = PartAtlas & {
   getMarkCore?(ref: { part: string }, grid: MatteGrid, roi: PixelRect): Uint8Array | null;
 };
-const applyNativePatch: (
-  native: Raster, step: Parameters<typeof applyRetainedMaskedPatch>[1],
-  permission?: Uint8Array, tiled?: boolean, expansion?: Parameters<typeof applyRetainedMaskedPatch>[4],
-  admitted?: Uint8Array,
-) => Raster = applyRetainedMaskedPatch;
-
-
 export function offlineWorker(runner: GeneralImageComputeRunner): GeneralImageWorkerPort {
   const unavailable = async (): Promise<never> => { throw new Error('Only local removal sources are available in rehearsal.'); };
   return {
@@ -266,9 +259,8 @@ export function replayRehearsalCandidate(
   native: Raster,
   scope?: MatteWriteScope,
 ) {
-  const admitted = new Uint8Array(native.width * native.height);
   const writeScope = matte.writeScope ?? scope;
-  const result = applyNativePatch(native, {
+  const result = applyRetainedMaskedPatch(native, {
     sourceSize: { width: working.width, height: working.height },
     roi: matte.roi,
     patch: candidate.crop,
@@ -280,9 +272,8 @@ export function replayRehearsalCandidate(
     ...(candidate.preserveCoverage ? { preserveCoverage: true, preserveAlpha: true } as const : {}),
     ...(writeScope ? { nativeWriteLimit: (roi: PixelRect) => writeScope('native-roi', roi, native) } : {}),
     featherPx: 0,
-  }, undefined, false, undefined, admitted);
-  if (admitted.some(Boolean)) return { result, admitted };
-  // The legacy replay has no admission observer. Audit its exterior against the possible
+  });
+  // The replay does not say which pixels it admitted. Audit its exterior against the possible
   // write footprint, and keep that upper bound out of the exact coverage metrics.
   const edge = candidate.nativeReplay?.kind === 'edge' ? candidate.nativeReplay.matte : undefined;
   const possibleWrites = edge
@@ -293,7 +284,7 @@ export function replayRehearsalCandidate(
   if (limit) {
     for (let i = 0; i < envelope.length; i++) envelope[i] = Math.min(envelope[i]!, limit[i]!);
   }
-  return { result, admitted: null, envelope };
+  return { result, envelope };
 }
 
 export function rehearsalWorkingRaster(native: Raster, nativeReplay: boolean): Raster {
@@ -647,7 +638,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     });
     identity.onRouted?.(winner.raster, replay?.result ?? winner.raster, winner.preserveCoverage);
     const alpha = workingLimit ? winner.alpha.map((value, i) => Math.min(value, workingLimit[i]!)) : winner.alpha;
-    const writeDigest = rehearsalSourceSha(replay?.admitted ?? replay?.envelope ?? frameMask(alpha, matte, working, keepGrid));
+    const writeDigest = rehearsalSourceSha(replay?.envelope ?? frameMask(alpha, matte, working, keepGrid));
     Object.assign(identity.result, {
       outcome: 'delivered',
       routedRgbaSha256: rehearsalRasterDigest(winner.raster),
@@ -680,7 +671,6 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     const result = replay?.result ?? candidate.raster;
     const effectiveAlpha = workingLimit ? candidate.alpha.map((value, i) => Math.min(value, workingLimit[i]!)) : candidate.alpha;
     const applied = frameMask(effectiveAlpha, matte, working, native);
-    const admitted = replay?.admitted;
     const envelope = replay?.envelope;
     const attempt = {
       delivered: true, wallSeconds, reason: candidate.proposal.sourceKind,
@@ -689,18 +679,15 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     if (!physicsV2) {
       await writePngRgba(join(path, `${method}.png`), result);
       await writeMask(join(path, `${method}-edit.png`), native, applied);
-      if (admitted) await writeMask(join(path, `${method}-admitted.png`), native, admitted);
       if (envelope) await writeMask(join(path, `${method}-envelope.png`), native, envelope);
       attempts[method] = attempt;
     }
     if (candidate === competition.winner) {
       if (physicsV2) {
-        for (const name of ['routed', 'routed-edit', ...(admitted ? ['routed-admitted'] : []),
-          ...(envelope ? ['routed-envelope'] : [])]) await developmentPath(join(path, `${name}.png`), true);
+        for (const name of ['routed', 'routed-edit', ...(envelope ? ['routed-envelope'] : [])]) await developmentPath(join(path, `${name}.png`), true);
       }
       await writePngRgba(join(path, 'routed.png'), result);
       await writeMask(join(path, 'routed-edit.png'), native, applied);
-      if (admitted) await writeMask(join(path, 'routed-admitted.png'), native, admitted);
       if (envelope) await writeMask(join(path, 'routed-envelope.png'), native, envelope);
       const roi = normRectToPixelRect(near, working.width, working.height);
       const core = (atlas as MarkAtlas).getMarkCore?.({ part: 'planted-mark' }, 'working', roi);

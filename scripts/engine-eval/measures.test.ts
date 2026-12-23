@@ -190,12 +190,8 @@ describe('rehearseStructuredRemoval', () => {
       band, detail: 'preserve-hf', nativeReplay, featherPx: 0 });
     const written = result.data.filter((value, i) => i % 4 === 0 && value !== native.data[i]).length;
     expect(measured.result.data).toEqual(result.data);
-    if (measured.admitted) {
-      expect(measured.admitted.filter(Boolean)).toHaveLength(written);
-    } else {
-      expect(measured.envelope!.filter(Boolean).length).toBeGreaterThan(written);
-      expect(result.data.some((value, i) => value !== native.data[i] && !measured.envelope![i >>> 2])).toBe(false);
-    }
+    expect(measured.envelope.filter(Boolean).length).toBeGreaterThan(written);
+    expect(result.data.some((value, i) => value !== native.data[i] && !measured.envelope[i >>> 2])).toBe(false);
   });
 
   it('passes the resolved write scope to the native solver replay', () => {
@@ -212,16 +208,15 @@ describe('rehearseStructuredRemoval', () => {
       writeScope: (grid, area) => Uint8Array.from({ length: area.width * area.height }, (_, i) =>
         area.x + i % area.width >= (grid === 'working' ? 3 : 6) ? 255 : 0),
     };
-    const { result, admitted, envelope } = replayRehearsalCandidate({
+    const { result, envelope } = replayRehearsalCandidate({
       alpha, crop: { ...patch, roi },
       proposal: { id: 'remove', label: 'A', source: { fill: 'match-ring' }, detail: 'none',
         sourceKind: 'fill:match-ring', rationale: 'Surround match.' },
     }, matte, working, native);
     expect(result.data[5 * 4]).toBe(80);
     expect(result.data[6 * 4]).toBe(160);
-    const writable = admitted ?? envelope;
-    expect(writable?.[5]).toBe(0);
-    expect(writable?.[6]).toBe(255);
+    expect(envelope[5]).toBe(0);
+    expect(envelope[6]).toBe(255);
   });
 
   it('defaults physics-v2 rehearsal Docker memory to the Ask tier derived from GENERAL_IMAGE_DOCKER_LIMITS while preserving --memory override', () => {
