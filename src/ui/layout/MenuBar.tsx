@@ -1986,11 +1986,18 @@ export function MenuBar() {
         actions?.showToast(clipboardErrorMessage(error, 'Could not copy ' + target + ' CSS token.'), 'error');
       });
   }, [actions]);
+  /** Says what changed in the saved palette, or that the browser refused to store it. */
+  const reportPaletteChange = useCallback((change: () => string) => {
+    let message: string;
+    try { message = change(); }
+    catch { actions?.showToast(SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, 'error'); return; }
+    actions?.showToast(message, 'success');
+  }, [actions]);
   const saveContrastPair = useCallback(() => {
     const state = useEditorStore.getState();
 
-    actions?.showToast(savedPaletteReceiptMessage(state.addSavedColors([state.foregroundColor, state.backgroundColor])), 'success');
-  }, [actions]);
+    reportPaletteChange(() => savedPaletteReceiptMessage(state.addSavedColors([state.foregroundColor, state.backgroundColor])));
+  }, [reportPaletteChange]);
   const copySavedPaletteCssTokens = useCallback(() => {
     const state = useEditorStore.getState();
 
@@ -2064,8 +2071,8 @@ export function MenuBar() {
       return;
     }
 
-    actions?.showToast(savedPaletteReceiptMessage(state.addSavedColors(state.recentColors)), 'success');
-  }, [actions]);
+    reportPaletteChange(() => savedPaletteReceiptMessage(state.addSavedColors(state.recentColors)));
+  }, [actions, reportPaletteChange]);
   const clearRecentColorsFromMenu = useCallback(() => {
     const state = useEditorStore.getState();
 
@@ -2085,9 +2092,11 @@ export function MenuBar() {
       return;
     }
 
-    const receipt = state.sortSavedColorsByHue();
-    actions?.showToast(receipt.retained.length.toString() + ' retained ' + (receipt.retained.length === 1 ? 'color' : 'colors') + ' sorted by hue', 'success');
-  }, [actions]);
+    reportPaletteChange(() => {
+      const { retained } = state.sortSavedColorsByHue();
+      return retained.length.toString() + ' retained ' + (retained.length === 1 ? 'color' : 'colors') + ' sorted by hue';
+    });
+  }, [actions, reportPaletteChange]);
   const undoSavedPaletteChange = useCallback(() => {
     if (useEditorStore.getState().undoSavedPaletteChange()) {
       actions?.showToast('Restored the previous saved palette', 'success');

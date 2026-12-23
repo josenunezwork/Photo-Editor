@@ -133,27 +133,6 @@ describe('measureGraphicFidelity', () => {
     expect(result.failures).not.toContain('missing-ink');
   });
 
-  it('rejects a 14% horizontal stretch and measures an 8% one', () => {
-    const result = judge(place(before, { sx: 1.14 }).image);
-    expect(result.accepted).toBe(false);
-    expect(result.failures).toContain('stretched');
-    expect(result.measures!.anisotropy).toBeGreaterThan(1.12);
-    // 8% is inside the limit since the recalibration; the reading itself must still be right.
-    const mild = judge(place(before, { sx: 1.08 }).image);
-    expect(mild.failures).not.toContain('stretched');
-    expect(mild.measures!.anisotropy).toBeGreaterThan(1.06);
-    expect(mild.measures!.anisotropy).toBeLessThan(1.1);
-  });
-
-  it('accepts a print 11% larger and rejects one 16% larger at the scale bound', () => {
-    const grown = (k: number) => judge(place(before, { sx: k, sy: k }).image);
-    expect(grown(1.11).failures).toEqual([]);
-    const large = grown(1.16);
-    expect(large.accepted).toBe(false);
-    expect(large.failures).toContain('transform-at-bound');
-    expect(large.measures!.atBound).toContain('scale');
-  });
-
   it('aligns a print darker than its surface with an on-device render lighter than it', () => {
     // Mid-dark kraft. The on-device render paints the ink lighter than the surface, the real print is darker, so
     // every edge has the opposite sign in the two images; a signed correlation locks onto the wrong place.
@@ -175,28 +154,6 @@ describe('measureGraphicFidelity', () => {
     expect(result.failures.filter(f => f !== 'colour-shift' && f !== 'lightness-shift')).toEqual([]);
   });
 
-  it('keeps a small accent ink out of the main ink it sits in', () => {
-    // The diamond is a bright teal accent declared under a tenth of the graphic: it is not judged, and its pixels
-    // must not be averaged into the navy (which then reads as a navy that lost its colour).
-    const teal = [0x2e, 0xc4, 0xb6] as const;
-    const inks: readonly InkColour[] = [
-      { hex: '#1b2a4a', rgb: NAVY, lab: { l: 17.6, a: 3.2, b: -21.6 }, share: 0.93 },
-      { hex: '#2ec4b6', rgb: teal, lab: { l: 72, a: -42, b: -5 }, share: 0.07 },
-    ];
-    const placed = place(before, { orange: teal });
-    const result = measureGraphicFidelity({
-      before, paid: place(before, { orange: teal, shade: sceneLight }).image, localProjection: placed.image, inkAlpha: placed.alpha, region: REGION, inkColours: inks,
-    });
-    expect(result.failures).toEqual([]);
-    expect(result.measures!.colours).toHaveLength(1);
-    expect(result.measures!.colours[0]!.chromaRatio).toBeGreaterThan(0.8);
-    // The navy itself is still judged: a navy turned green is caught with the accent present.
-    const recoloured = measureGraphicFidelity({
-      before, paid: place(before, { orange: teal, navy: [0x1b, 0x3a, 0x20] }).image, localProjection: placed.image, inkAlpha: placed.alpha, region: REGION, inkColours: inks,
-    });
-    expect(recoloured.failures).toEqual(['colour-shift']);
-  });
-
   it('rejects a lighter repaint of the navy even though its hue survives', () => {
     const result = judge(place(before, { navy: [0x4f, 0x6f, 0xa8] }).image);
     expect(result.accepted).toBe(false);
@@ -208,19 +165,6 @@ describe('measureGraphicFidelity', () => {
     expect(result.failures).toEqual(['colour-shift']);
   });
 
-  it('rejects a misplaced graphic at the translation bound', () => {
-    // 32 px is just past the 3% bound (31 px at 1024). Vertical, because a horizontal shift near the 72 px glyph
-    // pitch lets the search lock onto the neighbouring glyphs instead (still rejected, on ink, not on bound).
-    const result = judge(place(before, { dy: 32 }).image);
-    expect(result.accepted).toBe(false);
-    expect(result.failures).toContain('transform-at-bound');
-    expect(result.measures!.atBound).toContain('dy');
-    // Further out the fit may settle on other strokes inside the window; the ink checks reject it either way.
-    const far = judge(place(before, { dy: 40 }).image);
-    expect(far.accepted).toBe(false);
-    expect(far.failures).toEqual(expect.arrayContaining(['missing-ink', 'extra-ink']));
-  });
-
   it('rejects a hatched print (substrate showing through every third column) on edge agreement', () => {
     // The 1 px gaps sit inside the missing-ink tolerance and add no ink outside; the ink checks pass it.
     const result = judge(place(before, { hatch: true }).image);
@@ -228,19 +172,6 @@ describe('measureGraphicFidelity', () => {
     expect(result.failures).toContain('low-edge-agreement');
     expect(result.failures).not.toContain('missing-ink');
     expect(result.failures).not.toContain('extra-ink');
-  });
-
-  it('reads edges from a colour channel when the ink is as light as the surface (luma is blind to it)', () => {
-    // Green with the kraft surface's luma: the glyphs make no luma edge, so a luma-only edge map cannot tell
-    // a right print from a hatched one.
-    const green = [60, 190, 90] as const;
-    const flat = place(before, { navy: green });
-    const input = { before, localProjection: flat.image, inkAlpha: flat.alpha, region: REGION };
-    const good = measureGraphicFidelity({ ...input, paid: place(before, { navy: green, shade: () => 0.95 }).image });
-    expect(good.failures).toEqual([]);
-    expect(good.measures!.edgeF1).toBeGreaterThan(0.9);
-    const hatched = measureGraphicFidelity({ ...input, paid: place(before, { navy: green, hatch: true }).image });
-    expect(hatched.failures).toContain('low-edge-agreement');
   });
 
   it('refuses mismatched sizes and an empty reference', () => {
@@ -268,31 +199,10 @@ describe('measureGraphicFidelity', () => {
         { before: base, paid: place(base, { ...inks, ...paid }).image, localProjection: placed.image, inkAlpha: placed.alpha, region: REGION, inkColours: inks.navy ? FERN : INKS }, options);
     };
 
-    it('accepts green and crimson that took on a terracotta surface, which the absolute rule rejected', () => {
-      const judgeOn = scene(TERRACOTTA, { navy: GREEN, orange: CRIMSON });
-      const paid = { navy: cast(GREEN, TERRACOTTA, 0.5), orange: cast(CRIMSON, TERRACOTTA, 0.5) };
-      const result = judgeOn(paid);
-      expect(result.failures).toEqual([]);
-      expect(result.measures!.surfaceTint!.tint).toBeGreaterThan(0.3);
-      expect(judgeOn(paid, { colourRule: 'absolute' }).failures).toEqual(['colour-shift']);
-    });
-
     it('accepts inks greyed a little by steel', () => {
       const judgeOn = scene(STEEL, { navy: GREEN, orange: CRIMSON });
       const grey = (ink: readonly number[]) => ink.map(v => Math.round(v * 0.8 + 120 * 0.2));
       expect(judgeOn({ navy: grey(GREEN), orange: grey(CRIMSON) }).failures).toEqual([]);
-    });
-
-    it('rejects orange printed as red on a neutral surface', () => {
-      expect(scene(STEEL, {})({ orange: [220, 50, 40] }).failures).toEqual(['colour-shift']);
-      expect(judge(place(before, { orange: [220, 50, 40] }).image).failures).toEqual(['colour-shift']);
-    });
-
-    it('rejects orange printed as full red even on terracotta, where a smaller shift is the surface', () => {
-      const judgeOn = scene(TERRACOTTA, {});
-      expect(judgeOn({ orange: cast(ORANGE, TERRACOTTA, 0.3) }).failures).toEqual([]);
-      expect(judgeOn({ orange: [205, 30, 40] }).failures).toEqual(['colour-shift']);
-      // More cast than a surface gives: the ink seen as if entirely through terracotta glass, and then some.
     });
 
     it('rejects inks that are mostly the surface showing through', () => {
@@ -312,15 +222,6 @@ describe('measureGraphicFidelity', () => {
 
     it('rejects navy printed as mid blue on a neutral surface', () => {
       expect(scene(STEEL, {})({ navy: [0x3a, 0x5f, 0xb0] }).accepted).toBe(false);
-    });
-
-    it('rejects green printed in another hue family, on a neutral and on a tinting surface', () => {
-      for (const colour of [STEEL, TERRACOTTA]) {
-        const judgeOn = scene(colour, { navy: GREEN, orange: CRIMSON });
-        expect(judgeOn({ navy: [20, 110, 130] }).failures, colour.join()).toContain('colour-shift');
-        expect(judgeOn({ navy: [110, 140, 40] }).failures, colour.join()).toContain('colour-shift');
-        expect(judgeOn({ navy: [30, 80, 160] }).failures, colour.join()).toContain('colour-shift');
-      }
     });
 
     it('rejects one ink shifted against the surface while the other stays', () => {

@@ -19,6 +19,8 @@ export function PROJECT_DELETE_FACTS(photoCount: number): readonly DialogFact[] 
 export function PROJECT_PERMANENT_DELETE_FACTS(photoCount: number): readonly DialogFact[] {
   return [
     { label: photoCount === 0 ? 'The project, its notes and saved looks' : `Its ${countNoun(photoCount, 'photo')}, edits, saved versions, notes and saved looks`, value: 'Deleted', tone: 'danger' },
+    // Whether there are any is known only by reading the runs, so the row always shows.
+    { label: 'Any runs of this project, even one still working, and their prepared photos', value: 'Deleted', tone: 'danger' },
     { label: 'This cannot be undone', tone: 'warn' },
     { label: 'Photo files and exports on your computer', value: 'Untouched', tone: 'success' },
     { label: 'Other projects and Cloud backups', value: 'Untouched', tone: 'success' },
@@ -26,11 +28,11 @@ export function PROJECT_PERMANENT_DELETE_FACTS(photoCount: number): readonly Dia
 }
 /**
  * The end of every sentence that asks before removing photos from a project: one photo, a selection, or the rejects.
- * The project's copy may be the only one, so it is named. Removal advances `updatedAt`, so a backed-up project
+ * The project's copy may be the only one, so it is named. An imported original stays until the project is deleted for good. Removal advances `updatedAt`, so a backed-up project
  * pushes it: the Cloud copy loses the photos too, and "Cloud backups stay" would be false here.
  */
 export function photoRemovalConsequence(project: Pick<LibraryProject, 'name' | 'sync'>): string {
-  return removalConsequence('Any copy this project stores is deleted, with the edits and saved versions.', project);
+  return removalConsequence('Any saved copy in this project is deleted, with the edits and saved versions. Original files stay, linked or imported.', project);
 }
 /**
  * The same for one photo, whose kind is known. A linked photo's picture is the person's own file and is never touched; a

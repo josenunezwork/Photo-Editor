@@ -1138,6 +1138,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // boot; this is not an on-demand network family or a precache byte eviction.
   { chunk: 'library-maintenance', match: 'exact', path: 'src/lib/library/libraryMaintenance.ts' },
   { chunk: 'library-maintenance', match: 'exact', path: 'src/lib/automation/generalImage/programMemoryStorage.ts' },
+  // It needs the storage key above and only maintenance needs it: apart, the two chunks import each other.
+  { chunk: 'library-maintenance', match: 'exact', path: 'src/lib/library/projectLeftovers.ts' },
   // Cloud-sync sidecars load through Library's fixed first-use import. Keep
   // their named chunk install-precached for offline availability while the
   // boot guard below prevents parsing it on an ordinary empty Hub open.

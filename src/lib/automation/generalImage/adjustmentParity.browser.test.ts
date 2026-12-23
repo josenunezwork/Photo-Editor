@@ -2,8 +2,9 @@ import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startModuleBrowser } from '@/test/moduleBrowser';
-import { decodeGoldens, encodeGoldens, PARITY_CASES, parityDifference, parityImage } from './adjustmentParity.testFixture';
+import { CHAIN_CASES, chainMask, decodeGoldens, encodeGoldens, PARITY_CASES, parityDifference, parityImage, type ParityGoldens, type ParityImageName } from './adjustmentParity.testFixture';
 import goldens from './adjustmentParity.goldens.json';
+import chainGoldens from './adjustmentChainParity.goldens.json';
 
 /**
  * Runs the parity cases through the editor's own `OpExecutor` and shaders and compares the recording that the unit test
@@ -82,14 +83,63 @@ it('the recorded editor output still is what the shaders draw', async () => {
   }));
   await page.close();
 
-  const fresh = new Map(PARITY_CASES.map(({ name }, i) => [name, Uint8Array.from(rendered[i]!)] as const));
+  compareOrRecord(PARITY_CASES, rendered, goldens, './adjustmentParity.goldens.json');
+}, 120_000);
+
+/** With PARITY_RECORD=1 writes the recording; otherwise fails on a case the shaders no longer draw as recorded. */
+function compareOrRecord(cases: readonly { readonly name: string; readonly image: ParityImageName }[], rendered: readonly number[][],
+  stored: Readonly<Record<string, string>>, path: string): void {
+  const fresh: ParityGoldens = new Map(cases.map(({ name }, i) => [name, Uint8Array.from(rendered[i]!)] as const));
   if (process.env.PARITY_RECORD === '1') {
-    const file = fileURLToPath(new URL('./adjustmentParity.goldens.json', import.meta.url));
-    writeFileSync(file, `${JSON.stringify(encodeGoldens(fresh), null, 1)}\n`);
+    writeFileSync(fileURLToPath(new URL(path, import.meta.url)), `${JSON.stringify(encodeGoldens(fresh, cases), null, 1)}\n`);
     return;
   }
-  const recorded = decodeGoldens(goldens);
+  const recorded = decodeGoldens(stored, cases);
   // Another GPU may round a pixel the other way.
-  const moved = PARITY_CASES.filter(({ name }) => parityDifference(fresh.get(name)!, recorded.get(name)!).max > 1).map(({ name }) => name);
+  const moved = cases.filter(({ name }) => parityDifference(fresh.get(name)!, recorded.get(name)!).max > 1).map(({ name }) => name);
   expect(moved).toEqual([]);
+}
+
+it('the recorded chains still are what the compositor exports', async () => {
+  const page = await host.browser.newPage();
+  await page.goto(host.url);
+  const rendered = await page.evaluate(async (jobs) => {
+    const [{ Compositor }, docs, layers, registry] = await Promise.all([
+      (0, eval)('import("/src/engine/Compositor.ts")') as Promise<typeof import('@/engine/Compositor')>,
+      (0, eval)('import("/src/model/Document.ts")') as Promise<typeof import('@/model/Document')>,
+      (0, eval)('import("/src/model/Layer.ts")') as Promise<typeof import('@/model/Layer')>,
+      (0, eval)('import("/src/engine/ops/registry.ts")') as Promise<typeof import('@/engine/ops/registry')>,
+    ]);
+    const renderer = new Compositor(document.createElement('canvas'));
+    const outputs: number[][] = [];
+    try {
+      for (const { steps, width, height, data, mask } of jobs) {
+        const photo = layers.createRasterLayer({ name: 'Photo', width, height });
+        renderer.uploadPixelsToLayer(photo.id, width, height, Uint8Array.from(data));
+        const adjustments = steps.map(({ node, masked }) => {
+          const layer = layers.createAdjustmentLayer({ name: node.type, width, height,
+            effects: [{ ...registry.createAdjustmentNode(node.type), params: node.params as never, opacity: node.opacity ?? 1 }] });
+          if (masked) {
+            layer.hasMask = true;
+            renderer.resources.ensureLayerTexture(layer.id, width, height);
+            renderer.uploadMaskDataTopDown(layer.id, width, height, Float32Array.from(mask, value => value / 255));
+          }
+          return layer;
+        });
+        const model = docs.createDocument({ name: 'Chain', width, height, layers: [photo, ...adjustments] });
+        // The readback a full-size export and Keep use.
+        const pixels = await renderer.readCompositePixelsSrgbAsync(model, undefined, { exactSpatialOps: true });
+        outputs.push([...pixels!.data]);
+      }
+    } finally {
+      renderer.dispose();
+    }
+    return outputs;
+  }, CHAIN_CASES.map(({ steps, image }) => {
+    const { width, height, data } = parityImage(image);
+    return { steps: steps.map(({ node, masked }) => ({ node: { type: node.type, params: { ...node.params }, opacity: node.opacity }, masked })),
+      width, height, data: [...data], mask: [...chainMask(width, height)] };
+  }));
+  await page.close();
+  compareOrRecord(CHAIN_CASES, rendered, chainGoldens, './adjustmentChainParity.goldens.json');
 }, 120_000);

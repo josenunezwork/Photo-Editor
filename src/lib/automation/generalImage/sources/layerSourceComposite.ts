@@ -289,6 +289,8 @@ export interface CompositedLayerSource {
   readonly changedPixels: number;
   readonly patch: RgbCrop;
   readonly alpha: Uint8Array;
+  /** The pixels written, when `alpha` names a wider region that only permits them. */
+  readonly written?: Uint8Array;
   readonly nativeReplay?: LayerEdgeReplay;
   readonly nativeRoi?: NativeRoiPatch;
   readonly withMatchedGrain?: () => CompositedLayerSource;
@@ -354,7 +356,7 @@ export async function renderLayerSource(
       destination, roi: matte.roi, alpha: shadow.alpha, patch: shadow.patch, detail: 'none',
     });
     // Keep needs the permitted region to reconstruct the soft footprint on the native grid.
-    return { raster, changedPixels, patch: shadow.patch, alpha: matte.alpha,
+    return { raster, changedPixels, patch: shadow.patch, alpha: matte.alpha, written: shadow.alpha,
       nativeReplay: { kind: 'studio-shadow', atlas: stage.atlas, source,
         targetsBackdrop: !!stage.where && 'part' in stage.where && stage.where.part === 'backdrop' } };
   }
