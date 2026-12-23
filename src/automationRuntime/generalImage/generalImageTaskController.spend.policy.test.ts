@@ -25,6 +25,8 @@ import {
   type GeneralImageSpendCallEntry,
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
+import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { createGeneralImageModelTurns } from './generalImageModelTurns';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
@@ -2541,4 +2543,38 @@ it.each([
     console.info(`Empty-reply ${_name}: floor=${observedFloor.mock.calls.length} dispatches=${imageEdit.mock.calls.length} ledgerReadsAfterFirst=${ledgerReadsAfterFirst}`);
     expect(view.journal.filter(e => e.summary === 'Retrying once after an empty provider reply.')).toHaveLength(expectedCalls - 1);
   } finally { controller.dispose(); observedFloor.mockRestore(); }
+});
+
+describe('a turn the worker did not admit', () => {
+  async function refuse(error: GeneralImageModelTurnError) {
+    const view = { modelCalls: 0, modelCostMicros: 0, intentRevision: 1, assignmentId: 'a', taskId: 't', tasks: [] as unknown[], modelReceipts: [] as unknown[] };
+    const signal = new AbortController().signal;
+    const turns = createGeneralImageModelTurns(24, {
+      view: () => view as never, set: next => { Object.assign(view, next); },
+      status: () => ({ ...candidateFixtureStatus, modelRouting: GENERAL_IMAGE_TEST_POLICY }) as never,
+      input: () => ({ maxModelCostMicros: 1_000_000 }) as never,
+      disposed: () => false, live: () => true, signal: () => signal,
+      beginRequest: () => 0, endRequest: () => {}, applyWorkerLedger: () => {}, fail: () => {},
+      propose: async () => { throw error; },
+    });
+    turns.startAssignment(1_000_000, false);
+    await expect(turns.propose(1, { version: GENERAL_IMAGE_PROTOCOL, taskId: 't', intentEpoch: 1, routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId,
+      role: 'planner', routing: { route: 'routine', reason: 'routine' }, previews: [] } as unknown as GeneralImageModelRequest)).rejects.toMatchObject({ reason: 'provider-unavailable' });
+    return { calls: view.modelCalls, held: turns.reserved };
+  }
+  const unavailable = (problem?: ConstructorParameters<typeof GeneralImageModelTurnError>[5]) => new GeneralImageModelTurnError('model-provider-unavailable', null, null, null, undefined, problem);
+
+  it.each(['sandbox-recovering', 'sandbox-down'] as const)('releases the hold when a %s pause refused it before any model call', async kind => {
+    expect(await refuse(unavailable({ kind, checked: true }))).toEqual({ calls: 0, held: 0 });
+  });
+
+  it.each([
+    ['no reason given', unavailable()],
+    ['a planner problem', unavailable({ kind: 'cli-missing', checked: true })],
+    ['a refusal by the model', new GeneralImageModelTurnError('provider-refused', null, null, null, undefined, { kind: 'sandbox-down', checked: true })],
+  ])('keeps the hold when it is not certain that nothing was sent: %s', async (_name, error) => {
+    const { calls, held } = await refuse(error);
+    expect(calls).toBe(1);
+    expect(held).toBeGreaterThan(0);
+  });
 });
