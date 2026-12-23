@@ -59,8 +59,10 @@ export const CATALOGUE_BAND_COPY = {
   /** The band's line after a clean export when the page has no result line to show. */
   exportFinished: 'Export finished',
   changedSince: (count: number) => `${countNoun(count, 'photo')} changed or new since the last export`,
-  /** After it, why photos nobody touched are in that count: originals the person chose that no export has sent yet. */
-  originalsToSend: (count: number) => `${countNoun(count, 'original')} you chose ${count === 1 ? 'has' : 'have'} not been exported yet`,
+  /** In its place when every one is an original the person chose that no export has sent: nothing about them changed. */
+  originalsToSend: (count: number) => `${countNoun(count, 'original')} you chose, not exported yet`,
+  /** After it when only some are. */
+  originalsAmong: (count: number) => count === 1 ? '1 is an original you chose' : `${countText(count)} are originals you chose`,
   lastExport: (when: string, summary: string) => `Last export · ${when} · ${summary}`,
   /** Beside the last-export line: opens the list of files that export wrote, kept on this device. */
   showFiles: 'Show Files',
@@ -106,12 +108,8 @@ export const CATALOGUE_BAND_COPY = {
   keptSoFar: (count: number) => `${countText(count)} kept so far`,
   /** Headline when every photo in the project is settled (kept, sent as the original, or left out). */
   allSettled: (total: number) => `All ${countText(total)} settled`,
-  /** Breakdown after "All N settled · ": drops any clause whose count is 0. */
-  allSettledBreakdown: ({ kept, originals, leftOut }: { readonly kept: number; readonly originals: number; readonly leftOut: number }) => [
-    kept > 0 ? `${countText(kept)} kept` : null,
-    originals > 0 ? countNoun(originals, 'original') : null,
-    leftOut > 0 ? `${countText(leftOut)} left out` : null,
-  ].filter(Boolean).join(', '),
+  /** After "All N settled" when no photo has a kept result: what an export would send. */
+  settledWithoutResults: (originals: number) => originals > 0 ? countNoun(originals, 'original') : 'all left out',
   /** The Keep button's tooltip when the full-size pass could not load on this page: Keep measures each draft itself. */
   checkedWhenKept: 'Keep measures each one at full size',
   /** Review stays reachable from Details, no longer from the band itself. */

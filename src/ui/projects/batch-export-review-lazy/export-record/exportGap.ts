@@ -47,7 +47,7 @@ export function exportGap(input: {
   const { universe, elsewhere = [], unchangedIds, included, lookStates, fixedPhotoIds, leftOutIds, lookStatusReady } = input;
   const includedIds = new Set(included.map(photo => photo.id));
   // A photo with no look waiting and an earlier version (a hand edit, or a linked original) is finished, as on the
-  // page's "Edited or kept" scope: it is never called "No look" or offered to leave out as unfinished. A run result
+  // page's "Finished photos" scope: it is never called "No look" or offered to leave out as unfinished. A run result
   // still waiting on a hand-edited photo keeps its own state, which is true of it.
   const whyOf = (photo: (typeof universe)[number]): ExportGapWhy => {
     if (!lookStatusReady) return 'not-chosen';

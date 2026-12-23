@@ -657,7 +657,8 @@ including hidden members; **Recover Sources** still reviews the whole project.
 
 **Export Photos.** Under **Photos to include**, one line says what the export is before it starts: how many
 photos go out, how many are left out, and why (*"38 photos · 4 left out: still need you"*). **Show** lists
-their names. After an earlier export, **Changed or new since last export** is one of the choices. The
+their names. A photo you settled with **Use the Original** goes out as it is, and the line counts it (*"36 photos: 30
+results and 6 originals"*). A photo you settled with **Leave Out** is never exported, even under **All photos**. After an earlier export, **Changed or new since last export** is one of the choices. The
 finished export's receipt repeats what was left out.
 
 **Batch actions.** While a filter is narrowing the grid and nothing is selected, a bar floats at the foot of the page

@@ -271,8 +271,8 @@ function runSplit(waiting: ProjectWaiting, inputs: CatalogueStageInputs): Catalo
 }
 
 function deliveryNote(delivery: CatalogueStageInputs['delivery']): string | undefined {
-  if (!delivery || delivery.changed === null) return undefined;
-  return delivery.changed > 0 ? COPY.changedSince(delivery.changed) : undefined;
+  if (!delivery || delivery.changed === null || delivery.changed === 0) return undefined;
+  return delivery.originalsToSend === delivery.changed ? COPY.originalsToSend(delivery.changed) : COPY.changedSince(delivery.changed);
 }
 
 export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
@@ -397,7 +397,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       // results set aside and the photos kept, which a person with checks left must still see.
       const setAside = inputs.setAside ?? 0;
       const note = [(checks ? undefined : secondaryWaiting?.label) ?? left ?? importNote, setAside > 0 ? COPY.setAside(setAside) : null,
-        keptTotal > 0 ? COPY.settled(keptTotal) : deliveryNote(delivery)].filter(Boolean).join(' · ');
+        keptTotal === 0 ? null : delivery ? COPY.keptSoFar(keptTotal) : COPY.settled(keptTotal), deliveryNote(delivery)].filter(Boolean).join(' · ');
       return result(pinnedChecks > 0 ? 'checking' : waitingStage(waiting), RESULT_GRID_COPY.needYou(pinnedChecks > 0 ? pinnedChecks : inputs.needYou ?? run!.held),
         waitingTone(waiting), primary, note || undefined);
     }
@@ -426,18 +426,20 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   if (delivery) {
     const last = COPY.lastExport(delivery.when, delivery.summary);
     if (delivery.changed !== null && delivery.changed > 0) {
-      return result('changed-since-export', COPY.changedSince(delivery.changed), 'quiet', {
+      const originalsOnly = delivery.originalsToSend === delivery.changed;
+      return result('changed-since-export', originalsOnly ? COPY.originalsToSend(delivery.changed) : COPY.changedSince(delivery.changed), 'quiet', {
         kind: 'export-changed', count: delivery.changed,
         label: PROJECT_DELIVERY_LEDGER_COPY.exportChanged(delivery.changed),
         ariaLabel: PROJECT_DELIVERY_LEDGER_COPY.exportChangedLabel(delivery.changed),
-      }, importNote ?? [delivery.originalsToSend ? COPY.originalsToSend(delivery.originalsToSend) : null, last].filter(Boolean).join(' · '));
+      }, importNote ?? [delivery.originalsToSend && !originalsOnly ? COPY.originalsAmong(delivery.originalsToSend) : null, last].filter(Boolean).join(' · '));
     }
     return result('delivered', last, 'quiet', { kind: 'export', label: COPY.exportAgain },
       importNote ?? (delivery.changed === 0 ? COPY.upToDate : undefined));
   }
   const allSettled = photoCount > 0 && (inputs.setAside ?? 0) === 0 && leftAlone === 0 && settledTotal >= photoCount;
   if (allSettled) {
-    const breakdown = COPY.allSettledBreakdown({ kept: keptTotal, originals, leftOut });
+    // Beside results, the words at Export say how many originals go too; with no result at all, only this line does.
+    const breakdown = keptTotal > 0 ? null : COPY.settledWithoutResults(originals);
     return result('settled', COPY.allSettled(photoCount), 'quiet', { kind: 'export', label: COPY.exportPhotos },
       [breakdown, importNote].filter(Boolean).join(' · ') || undefined);
   }

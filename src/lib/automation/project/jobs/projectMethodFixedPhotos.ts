@@ -10,8 +10,8 @@ export type ProjectMethodFixKind = 'by-hand' | 'ask' | 'original' | 'left-out';
 
 export const PROJECT_METHOD_FIX_KINDS: readonly ProjectMethodFixKind[] = Object.freeze(['by-hand', 'ask', 'original', 'left-out']);
 /**
- * Fixes whose saved photo is the deliverable. `original` and `left-out` are delivered by the Review group decisions
- * (the original file, or nothing), so the kept-look export never adds those photos as saved.
+ * Fixes that make a photo a result, so a look's own export may add it beside the kept photos. What the project's other
+ * exports send, originals included, is decided in `photoStanding.ts`.
  */
 export const PROJECT_METHOD_EXPORTED_FIX_KINDS: readonly ProjectMethodFixKind[] = Object.freeze(['by-hand', 'ask']);
 
