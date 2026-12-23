@@ -3,19 +3,25 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAYER_MASK_REVIEW_COPY as COPY } from './layerMaskReviewCopy';
 import { LayerMaskReviewDialogHost } from './LayerMaskReviewDialogHost';
-import { closeLayerMaskReview, confirmLayerMaskReview, useLayerMaskReviewStore, type LayerMaskReview } from './layerMaskReviewStore';
+import { closeLayerMaskReview, useLayerMaskReviewStore, type LayerMaskReview } from './layerMaskReviewStore';
+import { confirmLayerMaskReview } from './layerMaskReviewConfirm';
 
 vi.mock('./layerMaskReviewStore', async () => {
   const { create } = await import('zustand');
   const store = create<{ review: LayerMaskReview | null }>(() => ({ review: null }));
   return {
     useLayerMaskReviewStore: store,
-    admitLayerMaskReviewPresentation: () => true,
-    bindLayerMaskReviewContent: vi.fn(), focusLayerMaskReviewAction: vi.fn(),
     hasLayerMaskConsequences: (facts: LayerMaskReview['facts']) =>
       facts.effects > 0 || facts.styles > 0 || facts.kind === 'group' || !!facts.base || facts.dependents > 0,
-    captureLayerMaskReviewFocus: () => null,
     closeLayerMaskReview: vi.fn(() => store.setState({ review: null })),
+  };
+});
+vi.mock('./layerMaskReviewConfirm', async () => {
+  const { useLayerMaskReviewStore: store } = await import('./layerMaskReviewStore');
+  return {
+    admitLayerMaskReviewPresentation: () => true,
+    bindLayerMaskReviewContent: vi.fn(), focusLayerMaskReviewAction: vi.fn(),
+    captureLayerMaskReviewFocus: () => null,
     confirmLayerMaskReview: vi.fn(() => store.setState((state) => ({ review: state.review
       ? { ...state.review, phase: 'published', message: COPY.published } : null }))),
     reviewCurrentLayerMask: vi.fn(),

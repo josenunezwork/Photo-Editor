@@ -9,7 +9,7 @@ import type { Document } from '@/model/Document';
 import { openGeneralImageCollectionLearningSource, type CollectionLearningOpenPorts } from './openGeneralImageCollectionLearningSource';
 
 const db = vi.hoisted(() => ({ incarnation: 'incarnation-1' as string | null, headers: [] as unknown[] }));
-vi.mock('@/lib/library/libraryDb', () => ({ runImageCollectionTransaction: async (_project: string, _mode: IDBTransactionMode, work: (view: ImageCollectionTransaction) => unknown) => work({ incarnation: db.incarnation, rows: { headers: db.headers } } as unknown as ImageCollectionTransaction) }));
+vi.mock('@/lib/library/imageCollectionAccess', () => ({ runImageCollectionTransaction: async (_project: string, _mode: IDBTransactionMode, work: (view: ImageCollectionTransaction) => unknown) => work({ incarnation: db.incarnation, rows: { headers: db.headers } } as unknown as ImageCollectionTransaction) }));
 beforeEach(() => { db.incarnation = 'incarnation-1'; db.headers = []; });
 
 async function fixture() {

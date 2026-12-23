@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import type { AutomationJobStartReviewOwner } from '@/ui/automation/jobs/useAutomationJobStartReview';
 import type { AutomationJobControlCommand } from '@/ui/automation/jobs/automationJobControlOutcomes';
-import { automationJobEarliestStartTime } from '@/ui/automation/jobs/automationJobControlOutcomeCopy';
+import { automationJobEarliestStartTime } from '@/ui/automation/jobs/automationJobEarliestStartTime';
 import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { JOB_START_EDITOR_COPY } from './jobStartReviewCopy';

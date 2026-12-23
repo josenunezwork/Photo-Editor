@@ -8,7 +8,8 @@ import {
   DIALOG_FOOTER_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
-import { DialogPreviewStrip, DialogStatRow } from '@/ui/primitives/dialogParts';
+import { DialogStatRow } from '@/ui/primitives/dialogParts';
+import { DialogPreviewStrip } from '@/ui/primitives/dialogChoiceParts';
 import { PROJECT_VERSION_SAVE_COPY as COPY } from './projectVersionSaveCopy';
 
 export interface ProjectVersionEvictionSummary {

@@ -1,5 +1,5 @@
-import { PNG } from 'pngjs';
 import type { OutlineMapping, PaidOutlineRaster } from '@/lib/automation/generalImage/paidOutlineMatte';
+import { readPng } from '../marketplaceBatch/sourceGuard';
 import { geminiRegionalSourceJpeg } from './geminiEditInput';
 
 /**
@@ -182,7 +182,7 @@ export function parseGeminiOutlineReply(payload: unknown): GeminiOutlineReply {
   const colourType = bytes[25]!;
   const hasAlphaChannel = colourType === 4 || colourType === 6 || bytes.includes(Buffer.from('tRNS'));
   try {
-    const png = PNG.sync.read(bytes);
+    const png = readPng(bytes);
     return { status: 'image', hasAlphaChannel, raster: { width: png.width, height: png.height, rgba: new Uint8Array(png.data.buffer, png.data.byteOffset, png.data.byteLength) } };
   } catch {
     return { status: 'undecodable' };

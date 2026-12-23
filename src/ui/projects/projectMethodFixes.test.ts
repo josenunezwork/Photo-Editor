@@ -4,8 +4,9 @@ import { validFixedPhotoIds } from '@/lib/automation/project/jobs/projectMethodF
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   MAX_PROJECT_METHOD_FIXES, MAX_PROJECT_METHOD_FIXES_CHARS,
-  clearFix, clearFixes, loadFixes, parseProjectMethodFixes, recordFix, recordFixesReplacing, subscribeFixes,
+  loadFixes, parseProjectMethodFixes, subscribeFixes,
 } from './projectMethodFixes';
+import { recordFix, recordFixesReplacing, clearFix, clearFixes } from './projectMethodFixRecords';
 
 const project = { id: 'p', createdAt: 10 };
 const key = 'gimpshop.projectMethodFixes.v1:p:10';

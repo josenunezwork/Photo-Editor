@@ -3,7 +3,7 @@ import { clsx } from 'clsx';
 import { ArrowDown, ArrowLeft, ArrowUp, Copy, MoreHorizontal, RotateCcw, type LucideIcon } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
-import { getOpDefinition } from '@/engine/ops/registry';
+import { getOpDefinition, opDisplayLabel } from '@/engine/ops/registry';
 import { isSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { effectAtDefaults } from '@/state/effectStateHelpers';
@@ -91,7 +91,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
   };
 
   const definition = known && node ? getOpDefinition(node.type) : null;
-  const label = definition?.label ?? node?.type ?? '';
+  const label = (definition && opDisplayLabel(definition.type)) ?? node?.type ?? '';
   // An undo offer that only repeats the selected adjustment's name says nothing the title does not.
   const status = message || (undoLabel && !(node && undoLabel === label) ? undoLabel : '');
   if (!node && !status) return null;

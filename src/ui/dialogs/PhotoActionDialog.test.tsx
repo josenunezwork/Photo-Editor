@@ -99,6 +99,31 @@ describe('PhotoActionDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it('applies on Enter from the slider it opens on, once, and never from a held or modified Enter', () => {
+    const onSubmit = vi.fn();
+    render(
+      <TooltipProvider>
+        <PhotoActionDialog label="Surface Blur" method="surfaceBlur" onOpenChange={vi.fn()} onSubmit={onSubmit} onValuesChange={vi.fn()} open values={{ radius: 4, rangeSigma: 30 }} />
+      </TooltipProvider>,
+    );
+    const radius = screen.getByRole('slider', { name: 'Radius' });
+    // The Enter that chose the menu item may still be held down when the dialog takes focus.
+    fireEvent.keyDown(radius, { key: 'Enter', repeat: true });
+    fireEvent.keyDown(radius, { key: 'Enter', metaKey: true });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Reset' }), { key: 'Enter' });
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.keyDown(radius, { key: 'Enter' });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the filter works on the layer and not on the mask being edited', () => {
+    const layer = { ...createRasterLayer({ name: 'Product shot', width: 10, height: 10 }), hasMask: true };
+    useEditorStore.setState({ document: createDocument({ name: 'D', width: 10, height: 10, layers: [layer], activeLayerId: layer.id }), activeEditTarget: { kind: 'mask', layerId: layer.id } });
+    renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
+    expect(screen.getByText('Layer “Product shot” (not its mask)')).toBeTruthy();
+    useEditorStore.setState({ activeEditTarget: null });
+  });
+
   it('applies a typed decimal on a float parameter whose slider steps by whole numbers', () => {
     const onSubmit = vi.fn();
     render(

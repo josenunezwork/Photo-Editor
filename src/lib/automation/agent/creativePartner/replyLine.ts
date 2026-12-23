@@ -1,6 +1,6 @@
 import { dimensionText, percentText, signedPercentText } from '@/lib/shell/copyFormat';
 import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, type ColourCast } from './namedProblems';
-import { readWholeFrameLook } from './lightBackground';
+import { readWholeFrameLook } from './lightBackgroundProduct';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, readColorTreatment, type ColorRange } from './colorTreatments';
 import { describeColorFillLabelV1, describeRequestedFillV1, findSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';

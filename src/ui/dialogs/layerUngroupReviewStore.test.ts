@@ -5,8 +5,9 @@ import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRaster
 import { projectLayerUngroup } from '@/lib/layer/layerUngroup';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import { LAYER_UNGROUP_COPY as COPY } from './layerUngroupCopy';
-import { closeLayerUngroupReview, confirmLayerUngroupReview, requestLayerUngroupReview,
-  ungroupFocusPublicationIsCurrent, useLayerUngroupReviewStore } from './layerUngroupReviewStore';
+import { closeLayerUngroupReview, requestLayerUngroupReview,
+  useLayerUngroupReviewStore } from './layerUngroupReviewStore';
+import { confirmLayerUngroupReview, ungroupFocusPublicationIsCurrent } from './layerUngroupReviewConfirm';
 
 const nativeUngroup = useEditorStore.getState().ungroupLayer;
 function fixture() {

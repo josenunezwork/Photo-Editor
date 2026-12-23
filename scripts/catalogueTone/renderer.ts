@@ -1,5 +1,6 @@
 import { Compositor } from '@/engine/Compositor';
-import { analysePhotoStatistics, analysePhotoRegionStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { analysePhotoRegionStatistics } from '@/lib/automation/agent/creativePartner/photoCorrection';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { catalogueToneDocument, type ToneRegion } from './toneDocument';
 

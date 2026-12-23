@@ -1,6 +1,7 @@
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
-import { automationRunReportMarkdown, type AutomationBatchRunResult, type AutomationRunResult, type AutomationVariantRunResult } from './runtime';
+import { type AutomationBatchRunResult, type AutomationRunResult, type AutomationVariantRunResult } from './runtime';
+import { automationReportEventDetailFromUnknown } from '@/lib/automation/recipe/automationPanelReports';
 
 export type AutomationReportKind = 'batch' | 'run' | 'variants';
 export type AutomationReportSource = 'browser-api' | 'dom-event' | 'panel';
@@ -31,7 +32,7 @@ export type AutomationReportEventDetail =
 const AI_TREATMENT_PLAN_FINGERPRINT_PATTERN = /^fnv1a64:[0-9a-f]{16}$/;
 const INVALID_DATA_PROPERTY = Symbol('invalid-data-property');
 
-function strictOwnDataRecord(
+export function strictOwnDataRecord(
   value: unknown,
   expectedKeys: readonly string[],
 ): Record<string, PropertyDescriptor> | null {
@@ -67,7 +68,7 @@ function strictOwnDataRecord(
   }
 }
 
-function ownDataValue(
+export function ownDataValue(
   descriptors: Record<string, PropertyDescriptor>,
   key: string,
 ): unknown | typeof INVALID_DATA_PROPERTY {
@@ -82,7 +83,7 @@ function hasStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
-function isAutomationRunResult(value: unknown): value is AutomationRunResult {
+export function isAutomationRunResult(value: unknown): value is AutomationRunResult {
   return isRecord(value)
     && typeof value.recipeId === 'string'
     && typeof value.recipeName === 'string'
@@ -92,7 +93,7 @@ function isAutomationRunResult(value: unknown): value is AutomationRunResult {
     && isRecord(value.parameters);
 }
 
-function isAutomationBatchRunResult(value: unknown): value is AutomationBatchRunResult {
+export function isAutomationBatchRunResult(value: unknown): value is AutomationBatchRunResult {
   return isRecord(value)
     && typeof value.recipeId === 'string'
     && typeof value.recipeName === 'string'
@@ -102,7 +103,7 @@ function isAutomationBatchRunResult(value: unknown): value is AutomationBatchRun
     && hasStringArray(value.notes);
 }
 
-function isAutomationVariantRunResult(value: unknown): value is AutomationVariantRunResult {
+export function isAutomationVariantRunResult(value: unknown): value is AutomationVariantRunResult {
   return isRecord(value)
     && typeof value.recipeId === 'string'
     && typeof value.recipeName === 'string'
@@ -112,7 +113,7 @@ function isAutomationVariantRunResult(value: unknown): value is AutomationVarian
     && hasStringArray(value.notes);
 }
 
-function aiTreatmentPlanReplayProvenanceFromUnknown(value: unknown): AiTreatmentPlanReplayProvenance | null {
+export function aiTreatmentPlanReplayProvenanceFromUnknown(value: unknown): AiTreatmentPlanReplayProvenance | null {
   const descriptors = strictOwnDataRecord(value, ['kind', 'planFingerprint']);
 
   if (!descriptors) {
@@ -169,75 +170,8 @@ export function automationReportDetail(
   throw new Error('Automation report kind does not match the result payload.');
 }
 
-export function automationReportEventDetailFromUnknown(value: unknown): AutomationReportEventDetail | null {
-  const baseDescriptors = strictOwnDataRecord(value, ['kind', 'result', 'source']);
-  const replayDescriptors = baseDescriptors ?? strictOwnDataRecord(value, ['kind', 'provenance', 'result', 'source']);
-
-  if (!replayDescriptors) {
-    return null;
-  }
-
-  const kind = ownDataValue(replayDescriptors, 'kind');
-  const result = ownDataValue(replayDescriptors, 'result');
-  const source = ownDataValue(replayDescriptors, 'source');
-  const provenanceValue = Object.prototype.hasOwnProperty.call(replayDescriptors, 'provenance')
-    ? ownDataValue(replayDescriptors, 'provenance')
-    : undefined;
-  const sourceOk = source === 'browser-api' || source === 'dom-event' || source === 'panel';
-
-  if (!sourceOk) {
-    return null;
-  }
-
-  if (kind === 'run') {
-    if (!isAutomationRunResult(result)) {
-      return null;
-    }
-
-    if (provenanceValue === undefined) {
-      return { kind, result, source };
-    }
-
-    const provenance = aiTreatmentPlanReplayProvenanceFromUnknown(provenanceValue);
-
-    return provenance ? { kind, provenance, result, source } : null;
-  }
-
-  if (kind === 'batch') {
-    return provenanceValue === undefined && isAutomationBatchRunResult(result)
-      ? { kind, result, source }
-      : null;
-  }
-
-  if (kind === 'variants') {
-    return provenanceValue === undefined && isAutomationVariantRunResult(result)
-      ? { kind, result, source }
-      : null;
-  }
-
-  return null;
-}
-
 export function isAutomationReportEventDetail(value: unknown): value is AutomationReportEventDetail {
   return automationReportEventDetailFromUnknown(value) !== null;
-}
-
-/**
- * A deliberately narrow handoff: fingerprint correlation is not authentication
- * or authorization, and artifact/source identity is intentionally excluded.
- */
-export function aiTreatmentPlanReplayReportMarkdown(result: AutomationRunResult, provenance: AiTreatmentPlanReplayProvenance): string {
-  const runReport = automationRunReportMarkdown(result);
-
-  return [
-    runReport.replace(/^# Automation Run:.*$/m, '# AI Treatment Plan Replay: ' + result.recipeName),
-    '',
-    '## Replay Provenance',
-    '',
-    '- Plan fingerprint (non-cryptographic correlation only): ' + provenance.planFingerprint,
-    '- Validation: Embedded plan fingerprint and closed grammar verified.',
-    'This replay does not prove canary review, approval, project revision, or target identity.',
-  ].join('\n');
 }
 
 export function redactOpenAiAutomationSecrets(value: string): string {
@@ -259,92 +193,3 @@ export function openAiAutomationErrorLines(error: unknown, fallback: string): st
   return lines.length > 0 ? lines : [fallback];
 }
 
-export function openAiAutomationVerificationText(state: OpenAiAutomationVerificationState): string {
-  return state === 'key-needed' ? 'key needed' : state;
-}
-
-function finiteReportNumber(value: number): number {
-  return Number.isFinite(value) ? value : 0;
-}
-
-function redactedStringArray(values: readonly string[]): string[] {
-  return values.map((value) => redactOpenAiAutomationSecrets(value));
-}
-
-function openAiAutomationPanelMetadataJson(metadata: OpenAiAutomationPanelReportMetadata): string {
-  return JSON.stringify({
-    commandCount: finiteReportNumber(metadata.commandCount),
-    imageContextSource: redactOpenAiAutomationSecrets(metadata.imageContextSource),
-    responseIds: redactedStringArray(metadata.responseIds),
-    rounds: finiteReportNumber(metadata.rounds),
-    toolCallCount: finiteReportNumber(metadata.toolCallCount),
-    toolNames: redactedStringArray(metadata.toolNames),
-  }, null, 2);
-}
-
-export function openAiAutomationPanelReportMarkdown(options: {
-  errors: readonly string[];
-  instruction: string;
-  liveVerification: OpenAiAutomationVerificationState;
-  metadata?: OpenAiAutomationPanelReportMetadata | null;
-  mockVerification: OpenAiAutomationVerificationState;
-  model: string;
-  resultText: string;
-  snapshotLabel: string;
-  source: OpenAiAutomationReportSource;
-  sourceImageLabel?: string;
-}): string {
-  const errors = options.errors.map((error) => redactOpenAiAutomationSecrets(error));
-  const instruction = redactOpenAiAutomationSecrets(options.instruction.trim() || 'none');
-  const model = redactOpenAiAutomationSecrets(options.model);
-  const resultText = redactOpenAiAutomationSecrets(options.resultText.trim());
-  const snapshotLabel = redactOpenAiAutomationSecrets(options.snapshotLabel || 'not attached');
-  const sourceImageLabel = redactOpenAiAutomationSecrets(options.sourceImageLabel?.trim() || 'not selected');
-  const lines = [
-    '# OpenAI AI Edit Report',
-    '',
-    '- Source: ' + (options.source || 'unknown'),
-    '- Status: ' + (errors.length > 0 ? 'failed' : 'succeeded'),
-    '- Model: ' + model,
-    '- Mock verification: ' + openAiAutomationVerificationText(options.mockVerification),
-    '- Live verification: ' + openAiAutomationVerificationText(options.liveVerification),
-    '- Snapshot: ' + snapshotLabel,
-    '- Source image: ' + sourceImageLabel,
-    '- Instruction: ' + instruction,
-  ];
-
-  if (errors.length > 0) {
-    lines.push(
-      '',
-      '## Failure Details',
-      '',
-      '```text',
-      errors.join('\n'),
-      '```',
-    );
-  }
-
-  if (resultText.length > 0) {
-    lines.push(
-      '',
-      '## Run Summary',
-      '',
-      '```text',
-      resultText,
-      '```',
-    );
-  }
-
-  if (options.metadata) {
-    lines.push(
-      '',
-      '## Run Metadata',
-      '',
-      '```json',
-      openAiAutomationPanelMetadataJson(options.metadata),
-      '```',
-    );
-  }
-
-  return lines.join('\n');
-}
