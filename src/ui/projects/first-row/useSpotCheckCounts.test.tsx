@@ -59,8 +59,6 @@ describe('useSpotCheckCounts', () => {
     reads.looked = { ...reads.looked, rows: [...reads.looked.rows, own, unplanned] };
     rerender({ version: 1 });
     await waitFor(() => { expect(result.current.view).toMatchObject({ spot: { opened: 61, changed: 0 }, others: { opened: 1, changed: 0 }, mayBound: false }); });
-    expect(result.current.view?.checkedResultIds.has('method:job-1:60')).toBe(true);
-    expect(result.current.view?.checkedResultIds.has('method:job-1:61')).toBe(false);
   });
 
   it.each([

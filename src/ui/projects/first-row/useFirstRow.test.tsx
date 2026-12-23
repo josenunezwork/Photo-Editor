@@ -17,12 +17,11 @@ it('plans another result in place of one kept or set aside before anyone looked 
   // Both among the step's own checks, past the run's sample of 8.
   const unseen = order[10]!, seen = order[11]!;
   const ready = new Map(targetIds.map(id => [id, 'ready']));
-  const none: ReadonlySet<string> = new Set();
-  const { result, rerender } = renderHook(({ states, checkedResultIds }: { states: ReadonlyMap<string, string>; checkedResultIds: ReadonlySet<string> }) =>
-    useFirstRow({ jobId: 'job-1', defined: true, targetIds, photoOf: id => photos.get(id), states, evidence, checkedResultIds }),
-  { initialProps: { states: ready as ReadonlyMap<string, string>, checkedResultIds: none } });
+  const { result, rerender } = renderHook(({ states, counted }: { states: ReadonlyMap<string, string>; counted: ReadonlySet<number> | undefined }) =>
+    useFirstRow({ jobId: 'job-1', defined: true, targetIds, photoOf: id => photos.get(id), states, evidence, counted }),
+  { initialProps: { states: ready as ReadonlyMap<string, string>, counted: undefined as ReadonlySet<number> | undefined } });
   const planned = () => new Set(result.current.plan?.walk.map(entry => entry.ordinal));
   await waitFor(() => { expect(planned()).toEqual(new Set(order.slice(0, 20))); });
-  rerender({ states: new Map([...ready, [`ref-${unseen.toString()}`, 'kept'], [`ref-${seen.toString()}`, 'kept']]), checkedResultIds: new Set([`method:job-1:${seen.toString()}`]) });
+  rerender({ states: new Map([...ready, [`ref-${unseen.toString()}`, 'kept'], [`ref-${seen.toString()}`, 'kept']]), counted: new Set([seen]) });
   await waitFor(() => { expect(planned()).toEqual(new Set(order.slice(0, 21).filter(ordinal => ordinal !== unseen))); });
 });

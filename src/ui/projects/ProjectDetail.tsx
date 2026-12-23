@@ -1249,7 +1249,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const visibleById = useMemo(() => new Map(visibleDocuments.map(ref => [ref.id, ref])), [visibleDocuments]);
   const firstRow = useFirstRow({
     jobId: resultRunId, defined: resultGrid !== null && !askedHere && resultRunJob != null && !projectMethodReviewIsLive(resultRunJob),
-    targetIds: resultRunTargetIds, photoOf: id => visibleById.get(id), states: photoResolvedStates, evidence: projectRecordView.evidence, checkedResultIds: spotChecks.view?.checkedResultIds,
+    targetIds: resultRunTargetIds, photoOf: id => visibleById.get(id), states: photoResolvedStates, evidence: projectRecordView.evidence, counted: keepJoin.status === 'ready' ? keepJoin.counted : undefined,
   });
   // The windowed grid holds everything below the pinned row and the first row.
   const windowedDocuments = useMemo(() => resultGrid
@@ -3122,7 +3122,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const finishedRunId = waiting?.destination.kind === 'review' && waiting.destination.section === 'ready' ? waiting.destination.jobId : null;
   const measuredRun = !runJob && finishedRunId !== null && finishedRunId === resultRunId
     ? { ready: readyOrdinals.length, held: resultPinned.length, stopping: false, measured: fullSize.keepAllOrdinals?.size ?? readyOrdinals.length,
-      keepable: keepSource.length, ...spotCheckWait(keepJoin, readyOrdinals, { jobId: resultRunId, canLookThrough: firstRow.plan !== null, checkedResultIds: spotChecks.view?.checkedResultIds }),
+      keepable: keepSource.length, ...spotCheckWait(keepJoin, readyOrdinals, firstRow.plan),
       ...(fullSize.unavailable ? { checkedWhenKept: true } : {}) } : null;
   const leftAloneCount = leftAloneIds.size;
   // Keep and Save: the watched folder would write every ready photo of the run on Keep.

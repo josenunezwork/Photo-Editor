@@ -24,8 +24,6 @@ export interface SpotCheckView {
   readonly changedResultIds: readonly string[];
   /** Results with any counted look under this counter (for "the rest"). */
   readonly lookedResultIds: ReadonlySet<string>;
-  /** The ones among them whose newest counted look was a spot check. */
-  readonly checkedResultIds: ReadonlySet<string>;
 }
 
 /** The newest look at each result picture that `lookCounts` counts: same counter, full size, long enough. */
@@ -80,6 +78,5 @@ export function spotCheckView(events: readonly RecordEventV1[], counter: LookCou
     foundLater: found.size,
     changedResultIds,
     lookedResultIds: new Set(mine.map(event => event.resultId)),
-    checkedResultIds: new Set(mine.filter(isSpotCheckLook).map(event => event.resultId)),
   };
 }

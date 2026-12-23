@@ -31,43 +31,89 @@ const pick = (rows: readonly ResultEvidenceV1[], outputDigest: string | null): R
   ?? rows.find(row => row.stage === 'full-size') ?? rows.find(row => row.stage === 'draft');
 
 /**
- * Counted spot checks per acted part: the newest look at each result, planned by the run, full size, shown at least
- * MIN_COUNTED_LOOK_MS; a 'taste' change is not a change. A look at a result with no evidence row counts for nothing,
- * and one at a result in `setAside` counts as changed: the person turned it down after looking.
+ * The newest look at each result, planned or not, at full size and shown at least MIN_COUNTED_LOOK_MS. One per result,
+ * not per picture: a draft and its full-size picture are the same result, and 20 clean looks mean 20 results.
  */
-export function sampleLooksByStep(evidence: readonly ResultEvidenceV1[], looked: readonly RecordEventV1[], setAside: ReadonlySet<string> = new Set()): SampleLooksByStep {
-  // One look per result, not per picture: a draft and its full-size picture are the same result, and 20 clean looks
-  // mean 20 results. The newest stands, planned or not; then only planned ones count.
+function newestLooks(looked: readonly RecordEventV1[]): ReadonlyMap<string, LookedEvent> {
   const latest = new Map<string, LookedEvent>();
   for (const event of looked) {
     if (event.type !== 'result-looked' || event.view !== 'full-size' || event.shownMs < MIN_COUNTED_LOOK_MS) continue;
     const held = latest.get(event.resultId);
     if (!held || held.seq < event.seq) latest.set(event.resultId, event);
   }
-  const rows = rowsByResult(evidence);
-  const out = new Map<string, { looked: number; changed: number }>();
-  for (const look of latest.values()) {
-    if (!isSpotCheckLook(look)) continue;
-    const row = pick(rows.get(look.resultId) ?? [], look.outputDigest);
-    if (!row) continue;
-    const changed = (look.verdict === 'changed' && look.changedWhy !== 'taste') || setAside.has(look.resultId);
-    const keys = new Set(row.actedSteps.flatMap(step => (step.stepDigest === null ? [] : [`${step.stepId}:${step.stepDigest}`])));
-    for (const key of keys) {
-      const tally = out.get(key) ?? { looked: 0, changed: 0 };
-      out.set(key, { looked: tally.looked + 1, changed: tally.changed + (changed ? 1 : 0) });
-    }
+  return latest;
+}
+/** A 'taste' change is not a change. */
+const saysChanged = (look: LookedEvent): boolean => look.verdict === 'changed' && look.changedWhy !== 'taste';
+
+/** The newest set-aside or put-back of each result, by the record's order. */
+function newestAsides(events: readonly RecordEventV1[]): ReadonlyMap<string, { readonly seq: number; readonly aside: boolean }> {
+  const out = new Map<string, { readonly seq: number; readonly aside: boolean }>();
+  for (const event of events) {
+    if (event.type !== 'result-set-aside' && event.type !== 'result-put-back') continue;
+    const held = out.get(event.resultId);
+    if (!held || held.seq < event.seq) out.set(event.resultId, { seq: event.seq, aside: event.type === 'result-set-aside' });
   }
   return out;
 }
 
 /** Results set aside and not put back since, by the record's order. */
 export function setAsideResultIds(events: readonly RecordEventV1[]): ReadonlySet<string> {
+  return new Set([...newestAsides(events)].flatMap(([id, { aside }]) => (aside ? [id] : [])));
+}
+
+/**
+ * Results the person turned down and has not put back since: set aside, or changed by the newest look. No look is
+ * asked for: one under MIN_COUNTED_LOOK_MS writes no row, and a plainly wrong photo is set aside faster than that.
+ */
+function turnedDownResultIds(looks: ReadonlyMap<string, LookedEvent>, asides: readonly RecordEventV1[]): ReadonlySet<string> {
+  const newest = newestAsides(asides);
   const out = new Set<string>();
-  for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
-    if (event.type === 'result-set-aside') out.add(event.resultId);
-    else if (event.type === 'result-put-back') out.delete(event.resultId);
-  }
+  for (const [id, { aside }] of newest) if (aside) out.add(id);
+  for (const [id, look] of looks) if (saysChanged(look) && look.seq > (newest.get(id)?.seq ?? 0)) out.add(id);
   return out;
+}
+
+export interface CountedSpotChecks {
+  readonly byStep: SampleLooksByStep;
+  /** Results whose spot check or turn-down is in `byStep`. */
+  readonly counted: ReadonlySet<string>;
+  /** Every result turned down, also one with no evidence row to name its parts. */
+  readonly turnedDown: ReadonlySet<string>;
+}
+
+/**
+ * Per acted part: how many of its results were spot-checked (the newest look, planned by the run), and how many the
+ * person turned down by any look or none. A look at a result with no evidence row counts for nothing. One that turned
+ * a result down says nothing once the result is put back: it takes a new look to count as clean.
+ */
+export function countSpotChecks(evidence: readonly ResultEvidenceV1[], looked: readonly RecordEventV1[], asides: readonly RecordEventV1[] = []): CountedSpotChecks {
+  const looks = newestLooks(looked);
+  const turnedDown = turnedDownResultIds(looks, asides);
+  // A run has one look, so a turned-down row that cannot say which digest its step had means the one the run's others name.
+  const namedInRun = new Map<string, Set<string>>();
+  for (const row of evidence) for (const { stepId, stepDigest } of row.actedSteps) {
+    if (stepDigest === null) continue;
+    const at = `${row.jobId ?? ''}\n${stepId}`;
+    namedInRun.set(at, (namedInRun.get(at) ?? new Set()).add(`${stepId}:${stepDigest}`));
+  }
+  const byStep = new Map<string, { readonly looked: number; readonly changed: number }>();
+  const counted = new Set<string>();
+  for (const [resultId, rows] of rowsByResult(evidence)) {
+    const look = looks.get(resultId);
+    const changed = turnedDown.has(resultId);
+    const checked = look !== undefined && isSpotCheckLook(look) && (changed || !saysChanged(look));
+    const row = checked || changed ? pick(rows, look?.outputDigest ?? null) : undefined;
+    if (!row) continue;
+    counted.add(resultId);
+    const keys = new Set(row.actedSteps.flatMap(({ stepId, stepDigest }) => (stepDigest !== null ? [`${stepId}:${stepDigest}`]
+      : changed ? [...namedInRun.get(`${row.jobId ?? ''}\n${stepId}`) ?? []] : [])));
+    for (const key of keys) {
+      const tally = byStep.get(key) ?? { looked: 0, changed: 0 };
+      byStep.set(key, { looked: tally.looked + (checked ? 1 : 0), changed: tally.changed + (changed ? 1 : 0) });
+    }
+  }
+  return { byStep, counted, turnedDown };
 }
 
 /** What an ordinal's stored item holds now, read from its result receipt (`currentResults`). */
@@ -99,7 +145,7 @@ export function keepJoinOf(jobId: string, evidence: readonly ResultEvidenceV1[],
   const join = new Set<number>();
   const openEach = new Set<number>();
   const held = new Set<number>();
-  const checksLeft = new Map<number, number>();
+  const checksLeft = new Map<number, ReadonlyMap<string, number>>();
   for (const [ordinal, row] of byOrdinal) {
     const now = current?.get(ordinal);
     const draft = drafts.get(ordinal);
@@ -210,24 +256,31 @@ async function readFromRecord(db: Pick<ProjectRecordDb, 'readResultEvidenceOfJob
   const [looked, setAside, putBack] = await Promise.all([
     readAllOfType(db, project, 'result-looked'), readAllOfType(db, project, 'result-set-aside'), readAllOfType(db, project, 'result-put-back'),
   ]);
-  // The runs the looks name, newest look first; the asked run is already read and takes one of the places.
+  const asides = [...setAside.events, ...putBack.events];
+  // The runs the looks and set-asides name, newest first; the asked run is already read and takes one of the places.
   const newest = new Map<string, number>();
-  for (const event of looked.events) {
-    if (event.type !== 'result-looked') continue;
+  for (const event of [...looked.events, ...setAside.events]) {
+    if (event.type !== 'result-looked' && event.type !== 'result-set-aside') continue;
     const run = jobOfResultId(event.resultId);
     if (run !== null && run !== jobId) newest.set(run, Math.max(newest.get(run) ?? 0, event.seq));
   }
   const others = [...newest].sort((a, b) => b[1] - a[1]).slice(0, KEEP_JOIN_MAX_JOBS - 1).map(([run]) => run);
-  const otherRows = await Promise.all(others.map(run => db.readResultEvidenceOfJob(run)
-    .then(read => read.rows.filter(ofProject(project)), () => [] as ResultEvidenceV1[])));
-  const aside = setAsideResultIds([...setAside.events, ...putBack.events]);
+  const otherRuns = await Promise.all(others.map(run => db.readResultEvidenceOfJob(run)
+    .then(read => ({ run, rows: read.rows.filter(ofProject(project)), whole: !read.truncated && read.unreadable === 0 }),
+      () => ({ run, rows: [] as ResultEvidenceV1[], whole: false }))));
+  const aside = setAsideResultIds(asides);
   const current = currentResults(items);
-  // An event that could not be read may be the look that turned a part's result down, so no part is released on the rest.
-  if (![looked, setAside, putBack].every(read => read.whole)) {
+  const { byStep, counted, turnedDown } = countSpotChecks([...rows, ...otherRuns.flatMap(other => other.rows)], looked.events, asides);
+  // What could not be read may be what turned a part's result down, so no part is released on the rest: any event, or
+  // the rows of a run with a result turned down, which are what name the part.
+  const refusedRuns = new Set([...turnedDown].map(jobOfResultId));
+  if (![looked, setAside, putBack].every(read => read.whole) || otherRuns.some(({ run, whole }) => !whole && refusedRuns.has(run))) {
     const { checksLeft: _unknown, ...answer } = keepJoinOf(jobId, rows, new Map(), aside, current);
     return answer;
   }
-  return keepJoinOf(jobId, rows, sampleLooksByStep([...rows, ...otherRows.flat()], looked.events, aside), aside, current);
+  const answer = keepJoinOf(jobId, rows, byStep, aside, current);
+  if (!rows.some(row => row.actedSteps.length > 0)) return answer;
+  return { ...answer, counted: new Set(rows.flatMap(row => (row.ordinal !== null && counted.has(row.resultId) ? [row.ordinal] : []))) };
 }
 
 /** Where `keepJoinOrdinals` reads from; the defaults are the device's project record and stored run items. */

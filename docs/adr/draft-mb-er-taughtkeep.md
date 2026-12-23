@@ -29,22 +29,35 @@ checks. It never did:
 5. **The run's sample stays honest.** The added checks are not `sampled`; their look carries `taught-step` in
    `shownReasons`. The sample's estimate for the whole run ignores them, and the page claims no bound while they are in
    the count.
-6. **Twenty means twenty photos nobody turned down.** Looks at a draft and at its full-size picture are one result. A
-   result looked at as fine and later set aside counts as changed until it is put back. If any look or set-aside row
-   cannot be read, no step is released.
-7. **The band says what would help.** It gives a number of clean spot checks only when that many are left in this run and
-   would let "Keep N" take every waiting result. Otherwise it says to open each. An earlier note in the copy file
-   ruled out a count; with the plan above the count is now true.
+6. **Twenty means twenty photos looked at, and none turned down.** Looks at a draft and at its full-size picture are
+   one result. Only planned looks of at least two seconds count as clean. Turning a result down needs neither: any result
+   the step changed that stands set aside, however quickly it was, closes the step's bulk Keep, in this run and in later
+   runs of the same step. Put Back opens it again. The photo put back is then unseen: it takes a new look to count as
+   clean. Set Aside in Full Review and its release now write the same record rows as the grid's; before, they wrote
+   none. If any look or set-aside row cannot be read, or the rows of another run that holds a turned-down result, no
+   step is released.
+7. **The band says what would help.** Its number is how many of the run's planned spot checks are still to look through,
+   in the plan's own order, until "Keep N" takes every waiting result. It is counted along the plan, because a planned
+   check may show a photo no step changed and two steps may need different photos. The band gives no number, and says to
+   open each, when the plan cannot release them all or when opening each is fewer photos. An earlier note in the copy
+   file ruled out a count; counted this way it is true.
 
 ## Trade-offs
 
 - "Keep N" can now take photos nobody opened that a taught step changed. Twenty clean looks do not prove the next photo
   is clean. Keep still measures each one at full size, refuses what fails, and can be undone.
-- One turned-down spot check closes a step's bulk Keep until the step is changed or the result is put back.
+- One result set aside closes the step's bulk Keep until it is put back or the step is changed, whatever the person's
+  reason was. The other results are then opened one by one.
+- Turn-downs reach only as far as the record does. One from a run made before step digests were recorded does not count
+  in a later run, as its looks do not. Looks and turn-downs are read from the 16 runs they were last made in. A Set
+  Aside made in Full Review before this change left no row: it keeps its own photo out of "Keep N" and does not close
+  the step.
 - A result remade at its own size by a taught step is still opened one by one.
-- A large run with a taught step asks for up to 20 looks, or up to 40 with two steps that changed different photos.
+- A large run with a taught step asks for 20 looks at photos the step changed. The run's own sample is walked first, so a
+  step that changed a third of the photos takes about 40 looks in all, and so do two steps that changed different photos.
 
 ## Tests
 
 `keepJoin.taughtStep.test.ts` runs the real on-device runner on drawn pictures, records its receipts and asks the real
-record. `firstRowPolicy.test.ts` holds the plan.
+record. `firstRowPolicy.test.ts` holds the plan. `spotCheckWait.test.ts` walks the plan look by look and holds the band's
+number to the look that releases the results.

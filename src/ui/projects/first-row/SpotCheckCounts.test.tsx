@@ -6,7 +6,7 @@ import type { SpotCheckView } from './spotCheckTally';
 
 const view = (over: Partial<SpotCheckView> = {}): SpotCheckView => ({
   spot: { opened: 13, changed: 1 }, others: { opened: 0, changed: 0 }, mayBound: false, foundLater: 0,
-  changedResultIds: [], lookedResultIds: new Set(), checkedResultIds: new Set(), ...over,
+  changedResultIds: [], lookedResultIds: new Set(), ...over,
 });
 
 afterEach(cleanup);

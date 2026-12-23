@@ -35,8 +35,8 @@ export interface FirstRowInput<T> {
   readonly photoOf: (id: string) => T | undefined;
   readonly states: ReadonlyMap<string, string>;
   readonly evidence: readonly ResultEvidenceV1[];
-  /** Results of the run already spot-checked, by result id; undefined until the record has been read. */
-  readonly checkedResultIds: ReadonlySet<string> | undefined;
+  /** Results of the run whose spot check or turn-down Keep N counts already (`KeepJoin.counted`); undefined when none, or not read yet. */
+  readonly counted: ReadonlySet<number> | undefined;
 }
 
 /** One run's plan with the policy's own thresholds, so the page copies none of them. */
@@ -71,7 +71,7 @@ function sameView<T>(a: FirstRowView<T>, b: FirstRowView<T>): boolean {
  * its content is the same: the page windows its grid from `rowIds`, and a new set every render would rebuild it.
  */
 export function useFirstRow<T extends { readonly id: string }>(input: FirstRowInput<T>): FirstRowView<T> {
-  const { jobId, defined, targetIds, photoOf, states, checkedResultIds } = input;
+  const { jobId, defined, targetIds, photoOf, states, counted } = input;
   // The page's rows are one run's; a row of another run (the frame after the run changes) gives no fact here.
   const evidence = useMemo(() => input.evidence.filter(row => row.jobId === jobId), [input.evidence, jobId]);
   const { ready, resultOrdinals } = useMemo(() => {
@@ -88,8 +88,8 @@ export function useFirstRow<T extends { readonly id: string }>(input: FirstRowIn
 
   // Results a taught step changed that no look can count for any more (kept or set aside unseen): the plan picks others.
   const passedOver = useMemo(() => new Set(evidence.flatMap(({ ordinal, actedSteps }) => (ordinal !== null && actedSteps.length > 0
-    && states.get(targetIds[ordinal] ?? '') !== 'ready' && !checkedResultIds?.has(`method:${jobId}:${ordinal}`) ? [ordinal] : []))),
-  [evidence, states, targetIds, checkedResultIds, jobId]);
+    && states.get(targetIds[ordinal] ?? '') !== 'ready' && !counted?.has(ordinal) ? [ordinal] : []))),
+  [evidence, states, targetIds, counted]);
 
   const wanted = defined && jobId !== null && ready > 0;
   const key = wanted ? `${jobId}\n${resultOrdinals.join(',')}\n${evidence.length}\n${[...passedOver].join(',')}` : null;

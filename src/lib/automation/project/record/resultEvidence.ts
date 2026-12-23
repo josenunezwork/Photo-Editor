@@ -17,7 +17,7 @@ export type ResultClass = typeof RESULT_CLASSES[number];
 export type ResultMadeBy = 'device' | 'engine' | 'person' | 'command-line';
 
 export const MAX_ACTED_STEPS = 16;
-/** What a taught step changed may join the set Keep only after this many counted spot checks of its results, none changed. */
+/** What a taught step changed may join the set Keep only after this many counted spot checks of its results, with none of its results turned down. */
 export const TAUGHT_STEP_MIN_CLEAN_LOOKS = 20;
 
 /** A taught step that changed this result's pixels; a step that only checked the photo, or a mask that removed nothing, is not listed. */
@@ -137,20 +137,23 @@ export function decodeResultEvidence(value: unknown): ResultEvidenceV1 | null {
   };
 }
 
-/** Counted spot checks per acted step, keyed `${stepId}:${stepDigest}`. */
+/** Per acted step, keyed `${stepId}:${stepDigest}`: its counted spot checks, and the results of it the person turned down, spot-checked or not. */
 export type SampleLooksByStep = ReadonlyMap<string, { readonly looked: number; readonly changed: number }>;
 
 /**
- * How many more clean spot checks a result's taught steps need before "Keep N" may take it: 0 when every step has
- * earned it. Null when no number of them would do: a step with no digest, or one whose spot check the person changed.
+ * How many more clean spot checks each of a result's taught steps needs before "Keep N" may take it, by the same key:
+ * empty when every step has earned it. Null when no number of them would do: a step with no digest, or one with a
+ * result the person turned down.
  */
-export function spotChecksLeft(steps: readonly ActedStepV1[], looksByStep: SampleLooksByStep): number | null {
-  let left = 0;
+export function spotChecksLeft(steps: readonly ActedStepV1[], looksByStep: SampleLooksByStep): ReadonlyMap<string, number> | null {
+  const left = new Map<string, number>();
   for (const step of steps) {
     if (step.stepDigest === null) return null;
-    const looks = looksByStep.get(`${step.stepId}:${step.stepDigest}`);
+    const key = `${step.stepId}:${step.stepDigest}`;
+    const looks = looksByStep.get(key);
     if (looks && looks.changed > 0) return null;
-    left = Math.max(left, TAUGHT_STEP_MIN_CLEAN_LOOKS - (looks?.looked ?? 0));
+    const more = TAUGHT_STEP_MIN_CLEAN_LOOKS - (looks?.looked ?? 0);
+    if (more > 0) left.set(key, more);
   }
   return left;
 }
@@ -166,7 +169,7 @@ export function mayJoinSetKeep(evidence: ResultEvidenceV1, facts: {
   switch (evidence.resultClass) {
     case 'computed': return true;
     case 'computed-with-taught-step':
-      return spotChecksLeft(evidence.actedSteps, facts.sampleLooksByStep) === 0;
+      return spotChecksLeft(evidence.actedSteps, facts.sampleLooksByStep)?.size === 0;
     case 'generated': case 'by-hand': case 'external': return false;
   }
 }

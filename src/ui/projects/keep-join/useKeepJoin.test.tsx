@@ -6,7 +6,6 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { waitForHook as waitFor } from '@/test/waitForHook';
-import { spotCheckWait } from './spotCheckWait';
 
 const mocks = vi.hoisted(() => ({
   answers: [] as KeepJoinRead[],
@@ -64,21 +63,5 @@ describe('useKeepJoin', () => {
     await waitFor(() => expect(result.current).toBe(ready));
     rerender({ looks: 1 });
     await waitFor(() => expect(result.current).toBe(released), { timeout: 500 });
-  });
-});
-
-describe('spotCheckWait: the band never names spot checks that would not let Keep take the results', () => {
-  const read = (left: readonly (readonly [number, number])[]): KeepJoinRead =>
-    ({ status: 'ready', join: new Set(), openEach: new Set([0, 1, 2]), held: new Set(), ...(left.length ? { checksLeft: new Map(left) } : {}) });
-  const run = { jobId: 'job-1', canLookThrough: true, checkedResultIds: new Set<string>() };
-  it('names them when this run has enough left to look at', () => {
-    expect(spotCheckWait(read([[0, 2], [1, 2], [2, 2]]), [0, 1, 2], run)).toEqual({ spotCheck: 3, spotChecksLeft: 2 });
-    expect(spotCheckWait({ ...ready, openEach: new Set() }, [0, 1, 2], run)).toEqual({});
-    expect(spotCheckWait({ status: 'loading' }, [0, 1, 2], run)).toEqual({});
-  });
-  it('does not when one result can only be opened, too few are left, or nothing can be looked through', () => {
-    expect(spotCheckWait(read([[0, 2], [1, 2]]), [0, 1, 2], run)).toEqual({ spotCheck: 3 });
-    expect(spotCheckWait(read([[0, 3], [1, 3], [2, 3]]), [0, 1, 2], { ...run, checkedResultIds: new Set(['method:job-1:0']) })).toEqual({ spotCheck: 3 });
-    expect(spotCheckWait(read([[0, 2], [1, 2], [2, 2]]), [0, 1, 2], { ...run, canLookThrough: false })).toEqual({ spotCheck: 3 });
   });
 });

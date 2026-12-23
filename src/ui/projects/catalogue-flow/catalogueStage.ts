@@ -150,7 +150,7 @@ export interface CatalogueStageInputs {
     readonly keepable?: number;
     /** Ready results a taught step changed, which Keep N may not take yet. */
     readonly spotCheck?: number;
-    /** How many more clean spot checks of this run would let Keep N take them all; absent when none would. */
+    /** How many more planned spot checks, all clean, let Keep N take them all; absent when none would, or when opening each is fewer. */
     readonly spotChecksLeft?: number;
     /** The full-size pass could not load on this page: Keep measures each draft itself, and the band says so quietly. */
     readonly checkedWhenKept?: boolean } | null;
