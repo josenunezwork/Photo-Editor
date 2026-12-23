@@ -4,10 +4,13 @@
  * only when no saved project names it. Every read failure keeps the files: these can be a photo's only copy.
  */
 import { idbRequestResult } from '@/lib/platform/indexedDb';
+import { IMAGE_COLLECTION_STORES } from './imageCollectionSchema';
 
 const IMPORTED_ORIGINALS_DIRECTORY = 'gimpshop-imported-originals';
 /** An import writes the file just before its project names it. */
 const JUST_WRITTEN_MS = 60_000;
+/** Where a saved project names files: its row, its split-off handles, and the photos of its image collections. */
+const NAMING_STORES = ['projects', 'projectFileHandles', IMAGE_COLLECTION_STORES.sources] as const;
 
 /** Opens the Library's database; the caller owns that access and passes it in. */
 export type OpenLibrary = () => Promise<IDBDatabase>;
@@ -18,7 +21,8 @@ export function fileHandleNames(value: unknown, found = new Set<string>(), seen 
   seen.add(value);
   const { kind, name } = value as { kind?: unknown; name?: unknown };
   if (kind === 'file' && typeof name === 'string') found.add(name);
-  for (const child of Object.values(value)) fileHandleNames(child, found, seen);
+  const children: Iterable<unknown> = value instanceof Map || value instanceof Set ? value : Object.values(value);
+  for (const child of children) fileHandleNames(child, found, seen);
   return found;
 }
 
@@ -36,8 +40,8 @@ async function originalsDirectory(): Promise<FileSystemDirectoryHandle | null> {
 async function namesInSavedProjects(openLibrary: OpenLibrary): Promise<ReadonlySet<string>> {
   const db = await openLibrary();
   try {
-    const tx = db.transaction(['projects', 'projectFileHandles'], 'readonly');
-    const rows = await Promise.all(['projects', 'projectFileHandles'].map(name =>
+    const tx = db.transaction(NAMING_STORES, 'readonly');
+    const rows = await Promise.all(NAMING_STORES.map(name =>
       idbRequestResult<unknown[]>(tx.objectStore(name).getAll(), 'Saved projects could not be read.')));
     return fileHandleNames(rows);
   } finally { db.close(); }

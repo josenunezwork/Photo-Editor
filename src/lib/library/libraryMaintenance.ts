@@ -1,7 +1,7 @@
 /** Deferred local maintenance. The Library opener owns and injects every storage capability. */
 import { askPhotoConversationKey, clearAskPhotoConversation } from './askPhotoConversations';
 import { clearAskPhotoEditMemory } from './askPhotoEditMemory';
-import { finishProjectRemovals, removePhotoLeftovers, removeProjectLeftovers } from './projectLeftovers';
+import { finishProjectRemovals, queueProjectRemoval, removePhotoLeftovers, removeProjectLeftovers } from './projectLeftovers';
 import { clearDeletedProjectProgramMemory } from '@/lib/automation/generalImage/programMemoryStorage';
 import { isRecord } from '@/lib/guards';
 import type { LibraryProject } from './types';
@@ -224,6 +224,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       const referencedAfter = collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds);
       journalProjectSeriesCleanup(rows, store, id, incarnation, capture);
       store.delete(id);
+      queueProjectRemoval(project);
       const claims = claimDroppedProjectTiles(
         store,
         rows,
@@ -251,6 +252,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
       journalProjectSeriesCleanup(rows, store, id, incarnation, capture);
       store.delete(id);
+      queueProjectRemoval(project);
       port.journalDroppedTiles(
         store,
         rows,

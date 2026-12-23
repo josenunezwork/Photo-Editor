@@ -6,11 +6,13 @@ import {
   openCreativeExampleDatabaseV1,
 } from '@/lib/library/libraryDb';
 import { clearProviderKeys } from '@/lib/library/providerKeyStore';
-import { localStoreNamed, localStoresOf, type ErasedLibraryTable, type LocalStore } from '@/lib/platform/localStores';
+import { localStoreNamed, localStoresOf, type ErasedLibraryTable, type LocalStore, type LocalStoreKind } from '@/lib/platform/localStores';
 
 /** Sent before the databases go, for work that outlives the editor's screens and could write one back. */
 export const WORKSPACE_ERASE_EVENT = 'gimpshop:workspace-erase';
 
+/** The only databases found by listing, so the ones a failed listing leaves unknown. */
+const OPEN_PHOTO_DATABASES = 'gimpshop-resource-pages-';
 const DELETE_TIMEOUT_MS = 2_000;
 /** Each open window holds one lock per name here; pages and undo records carry the lock's owner in their name. */
 const WINDOW_LOCKS = ['gimpshop-photo-pages-session:', 'gimpshop-undo-spill-session:'] as const;
@@ -20,9 +22,11 @@ export type LocalWorkspaceEraseResult =
   /** `remaining` names, in the person's words, what is still in this browser. */
   | { readonly complete: false; readonly remaining: readonly string[] };
 
-function clearOwnedKeys(storage: Storage): void {
-  const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
-  for (const key of keys) if (key && localStoreNamed('key', key)) storage.removeItem(key);
+/** True when none of the app's keys is left. */
+function clearOwnedKeys(storage: Storage): boolean {
+  const owned = () => Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter(key => key !== null && localStoreNamed('key', key));
+  for (const key of owned()) storage.removeItem(key!);
+  return owned().length === 0;
 }
 
 /** Blocked is not failed yet: a connection in this window closes a moment later. Only the deadline settles it. */
@@ -36,12 +40,19 @@ function deleteDatabase(name: string): Promise<boolean> {
   });
 }
 
+/** Throws where the browser cannot list its databases: then nobody can say that nothing is left. */
 async function databaseNames(): Promise<string[]> {
-  return (await indexedDB.databases?.() ?? []).flatMap(({ name }) => name ? [name] : []);
+  return (await indexedDB.databases()).flatMap(({ name }) => name ? [name] : []);
 }
 
-/** Lock owners of other open windows. Their pages hold work that is on screen there, so an erase here leaves them. */
-async function ownersInOtherWindows(): Promise<readonly string[]> {
+/** Lock owners of other open windows. Their pages hold work that is on screen there, so an erase here leaves them.
+ *  Null when the browser would not say: then every page may be in use. */
+type OwnersElsewhere = readonly string[] | null;
+/** A window names its first pages without an owner until its lock is granted, so those may be a live window's too. */
+const maybeInUse = (name: string, openElsewhere: OwnersElsewhere) => openElsewhere === null || openElsewhere.length > 0
+  && (openElsewhere.some(owner => name.includes(owner)) || !/(?:^|-)o-/.test(name));
+
+async function ownersInOtherWindows(): Promise<OwnersElsewhere> {
   const locks = globalThis.navigator?.locks;
   if (typeof locks?.query !== 'function') return [];
   const probe = `gimpshop-erase:${crypto.randomUUID()}`;
@@ -53,18 +64,18 @@ async function ownersInOtherWindows(): Promise<readonly string[]> {
   });
 }
 
-async function eraseDatabase(store: LocalStore, openElsewhere: readonly string[]): Promise<boolean> {
+async function eraseDatabase(store: LocalStore, openElsewhere: OwnersElsewhere): Promise<boolean> {
   if (typeof indexedDB === 'undefined') return true;
   // Every window's undo records share one database, so it stays while another window is working.
-  if (store.name === 'gimpshop-undo-spill' && openElsewhere.length > 0) return !(await databaseNames()).includes(store.name);
+  if (store.name === 'gimpshop-undo-spill' && openElsewhere?.length !== 0) return !(await databaseNames()).includes(store.name);
   if (!store.family) return deleteDatabase(store.name);
   const names = (await databaseNames()).filter(name => name.startsWith(store.name));
-  const removed = await Promise.all(names.map(name => !openElsewhere.some(owner => name.includes(owner)) && deleteDatabase(name)));
+  const removed = await Promise.all(names.map(name => !maybeInUse(name, openElsewhere) && deleteDatabase(name)));
   return removed.every(Boolean);
 }
 
 /** Empties the folder and leaves it: code that already opened it in this window can go on using it. */
-async function eraseFolder(store: LocalStore, openElsewhere: readonly string[]): Promise<boolean> {
+async function eraseFolder(store: LocalStore, openElsewhere: OwnersElsewhere): Promise<boolean> {
   if (store.name === 'gimpshop-imported-originals') return removeUnusedImportedOriginals(openCreativeExampleDatabaseV1, null);
   const root = await globalThis.navigator?.storage?.getDirectory?.();
   if (!root) return true;
@@ -76,9 +87,11 @@ async function eraseFolder(store: LocalStore, openElsewhere: readonly string[]):
   for await (const name of folder.keys()) files.push(name);
   let complete = true;
   for (const name of files) {
-    if (openElsewhere.some(owner => name.includes(owner))) { complete = false; continue; }
+    if (maybeInUse(name, openElsewhere)) { complete = false; continue; }
     try { await folder.removeEntry(name, { recursive: true }); } catch { complete = false; }
   }
+  // Work still finishing in this window may have written one more.
+  for await (const _left of folder.keys()) return false;
   return complete;
 }
 
@@ -89,7 +102,7 @@ const LIBRARY_TABLE_ERASERS: Record<ErasedLibraryTable, () => Promise<boolean>> 
   projectSyncConsents: async () => (await clearProjectSyncConsentsV1()).complete,
 };
 
-async function eraseStore(store: LocalStore, openElsewhere: readonly string[]): Promise<boolean> {
+async function eraseStore(store: LocalStore, openElsewhere: OwnersElsewhere): Promise<boolean> {
   switch (store.kind) {
     case 'indexeddb': return eraseDatabase(store, openElsewhere);
     case 'opfs': return eraseFolder(store, openElsewhere);
@@ -109,19 +122,21 @@ export async function eraseLocalWorkspaceData(): Promise<LocalWorkspaceEraseResu
   const remaining = new Set<string>();
   const clearKeys = () => {
     for (const read of [() => window.localStorage, () => window.sessionStorage]) {
-      try { clearOwnedKeys(read()); } catch { remaining.add(localStoresOf('key')[0]!.label); }
+      try { if (!clearOwnedKeys(read())) throw new Error('A key came back.'); } catch { remaining.add(localStoresOf('key')[0]!.label); }
     }
   };
   clearKeys();
-  const openElsewhere = await ownersInOtherWindows().catch(() => []);
-  const stores = (['library-table', 'indexeddb', 'opfs', 'cache'] as const).flatMap(localStoresOf).filter(store => !store.kept);
-  await Promise.all(stores.map(async (store) => {
+  const openElsewhere = await ownersInOtherWindows().catch(() => null);
+  const erase = (kinds: readonly LocalStoreKind[]) => Promise.all(kinds.flatMap(localStoresOf).filter(store => !store.kept).map(async (store) => {
     if (!await eraseStore(store, openElsewhere).catch(() => false)) remaining.add(store.label);
   }));
+  // Library rows first: an image collection erased here must not keep an original photo from going.
+  await erase(['library-table']);
+  await erase(['indexeddb', 'opfs', 'cache']);
   // Work that was still finishing when the erase began may have written again.
   clearKeys();
   if (typeof indexedDB !== 'undefined') {
-    for (const name of await databaseNames().catch(() => [])) {
+    for (const name of await databaseNames().catch(() => null) ?? [OPEN_PHOTO_DATABASES]) {
       const store = localStoreNamed('indexeddb', name);
       if (store && !store.kept) remaining.add(store.label);
     }

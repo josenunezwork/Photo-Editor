@@ -1,8 +1,8 @@
 /**
  * What a project deleted for good leaves outside its Library row: imported originals, photo preparation, Check
  * Consistency rows, runs with their prepared photos and previews, and this device's records about it. The removal is
- * queued before it starts and leaves the queue only when every step worked, so a closed tab or a refused store is
- * finished at the next deletion or Library check. Rows are matched by project id and creation time, so nothing of
+ * queued before the project's row is gone and leaves the queue only when every step worked, so a closed tab or a
+ * refused store is finished at the next deletion or Library check. Rows are matched by project id and creation time, so nothing of
  * another project, or of this one restored later under the same id, is touched. Per-key formats live with their
  * writers; `projectLeftovers.test.ts` fails when a listed one is left behind.
  */
@@ -75,9 +75,15 @@ async function inStores<T>(name: string, wanted: readonly string[], mode: IDBTra
       tx.onabort = () => reject(tx.error ?? new Error(FAILED));
     });
     committed.catch(() => undefined);
-    const result = await work(store => present.includes(store) ? tx.objectStore(store) : null);
-    await committed;
-    return result;
+    try {
+      const result = await work(store => present.includes(store) ? tx.objectStore(store) : null);
+      await committed;
+      return result;
+    } catch (error) {
+      // Without this the half that worked would commit, and the running total could no longer be put right.
+      try { tx.abort(); } catch { /* It already ended. */ }
+      throw error;
+    }
   } finally { db.close(); }
 }
 
@@ -217,8 +223,10 @@ async function projectNow(openLibrary: OpenLibrary, projectId: string): Promise<
 
 async function removeOne(openLibrary: OpenLibrary, removal: Removal): Promise<boolean> {
   const current = await projectNow(openLibrary, removal.projectId);
-  // The same project is in the Library again (a restored backup): what is stored for it is in use.
+  // The project is in the Library: its deletion never committed, or it was put back. What is stored for it is in use.
   if (current === removal.projectCreatedAt) return true;
+  // A project this build cannot read may be the same one, so everything is kept and looked at again later.
+  if (current === 'other') return false;
   const jobIds = await projectJobIds(removal);
   const steps = await Promise.allSettled([
     // Previews first: once the jobs are gone nothing names them.
@@ -250,11 +258,23 @@ export function finishProjectRemovals(openLibrary: OpenLibrary): Promise<void> {
   });
 }
 
-/** Call only after the project's row is gone, with the row as it was. Never throws; what fails is tried again later. */
-export async function removeProjectLeftovers(openLibrary: OpenLibrary, project: LibraryProject, deletedAt = Date.now()): Promise<void> {
+function queueRemoval(project: LibraryProject, deletedAt: number): Removal {
   const removal: Removal = { projectId: project.id, projectCreatedAt: project.createdAt, deletedAt,
     originals: [...fileHandleNames(project.documents)] };
   writePending([...pendingRemovals().filter(entry => !same(entry, removal)), removal]);
+  return removal;
+}
+
+/**
+ * Call inside the transaction that deletes the row, so a tab closed right after the commit still leaves the removal
+ * queued. If the deletion does not commit, the project is found in the Library and the entry is dropped unused.
+ */
+export function queueProjectRemoval(project: LibraryProject): void { queueRemoval(project, Date.now()); }
+
+/** Call only after the project's row is gone, with the row as it was. Never throws; what fails is tried again later. */
+export async function removeProjectLeftovers(openLibrary: OpenLibrary, project: LibraryProject, deletedAt = Date.now()): Promise<void> {
+  // Queued again: another tab may have dropped the first entry before the deletion committed.
+  const removal = queueRemoval(project, deletedAt);
   const queued = pendingRemovals().some(entry => same(entry, removal));
   if (!queued) await removeOne(openLibrary, removal).catch(() => false);
   await finishProjectRemovals(openLibrary);
