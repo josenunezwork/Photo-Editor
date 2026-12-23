@@ -22,6 +22,8 @@ export interface GeneralImageLayerProgramPanelProps {
   readonly verdict: Verdict | null | undefined;
   readonly checking?: boolean;
   readonly hasDraft?: boolean;
+  /** Why the draft's own measurement fell short of the request, in plain words. */
+  readonly missed?: string | null;
   readonly focusedDoubtBox?: NormRect | null;
   readonly onFocusDoubtBox?: (box: NormRect, doubt: Doubt) => void;
   readonly onRepairDoubt?: (doubt: Doubt) => void;
@@ -57,13 +59,16 @@ function steerGesture(send: (value: number) => void, restore: number): EffectGes
   });
 }
 
-function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | undefined, hasDraft: boolean) {
+function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | undefined, hasDraft: boolean, missed: boolean) {
   // Before the first draft exists there is nothing to check yet; the canvas pill and stage line say what is running.
   if (checking && !verdict && !hasDraft) {
     return { label: COPY.verdictDrafting, tone: 'text-secondary', glyph: 'pending' as AskStatusState, orbit: true, state: 'drafting' };
   }
   if (checking && !verdict) {
     return { label: COPY.verdictChecking, tone: 'text-secondary', glyph: 'pending' as AskStatusState, orbit: true, state: 'checking' };
+  }
+  if (missed && !verdict && hasDraft) {
+    return { label: FAILURE_COPY.partlyDone, tone: 'text-warn', glyph: 'look' as AskStatusState, state: 'missed' };
   }
   const unchecked = hasDraft
     ? { label: `${COPY.intentDone} · ${FAILURE_COPY.notChecked.toLowerCase()}`, tone: 'text-secondary', glyph: 'review' as AskStatusState, state: 'unchecked' }
@@ -126,6 +131,7 @@ export function GeneralImageLayerProgramPanel({
   verdict,
   checking,
   hasDraft = true,
+  missed = null,
   focusedDoubtBox,
   onFocusDoubtBox,
   onRepairDoubt,
@@ -228,7 +234,7 @@ export function GeneralImageLayerProgramPanel({
     </li>
   );
 
-  const banner = verdictBanner(verdict, checking, hasDraft);
+  const banner = verdictBanner(verdict, checking, hasDraft, missed !== null);
   // Once the draft's verdict is in, every row says Done, so the heading moves to the past tense with them.
   const title = banner.state === 'drafting' || banner.state === 'checking' || banner.state === 'pending' ? COPY.planTitle : COPY.planTitleDone;
 
@@ -255,7 +261,9 @@ export function GeneralImageLayerProgramPanel({
       {program.intent.length > 0 ? (
         <ul className="grid gap-1.5">
           {program.intent.map(item => {
-            const status = intentRowStatus(item.layerId, verdict, doubtsByLayer, checking, hasDraft);
+            const status = missed && banner.state === 'missed'
+              ? { label: missed, tone: 'text-warn', glyph: 'look' as AskStatusState, key: 'missed' }
+              : intentRowStatus(item.layerId, verdict, doubtsByLayer, checking, hasDraft);
             return (
               <li
                 key={item.id}

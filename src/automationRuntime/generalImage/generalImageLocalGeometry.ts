@@ -3,6 +3,7 @@ import { renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRa
 import { applyLayerPhotoResize, applyLayerReframe, createLayerRenderCache, executeLayerProgram, type LayerProgramRunnerDeps } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { LayerProgram, PartAtlas, ReframeSpec } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFrameRunner';
+import { LOCAL_FRAME_ENLARGEMENT_LIMIT } from '@/lib/automation/generalImage/localFrameCopy';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { planFullViewPerspectiveFrame } from '@/lib/automation/generalImage/perspectiveStraighten';
@@ -17,7 +18,9 @@ type Geometry = NonNullable<LayerProgram['reframe']>;
 type ProgramWithGeometry<T extends Geometry> = LayerProgram & Readonly<{ reframe: T }>;
 
 export type LocalGeometryPlan =
-  | Readonly<{ kind: 'frame'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'frame' | 'perspective' }>>; draft: LocalPhotoFrameDraft }>
+  | Readonly<{ kind: 'frame'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'frame' | 'perspective' }>>; draft: LocalPhotoFrameDraft;
+      /** What kept the product smaller than the margins asked for need; absent when they are met or none were asked for. */
+      marginsMissed?: 'enlargement' | 'shadow' }>
   | Readonly<{ kind: 'perspective-refused'; summary: string }>
   | Readonly<{ kind: 'upscale'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'upscale' }>>; sharpnessRequested: boolean }>;
 
@@ -217,7 +220,12 @@ export async function planLocalGeometry(
     const explicitMargin = request.margin !== null || request.marginPixels !== null;
     if (request.background === null && explicitMargin && !measured.includes('subject-fill')
       && input.sharePreviews && input.maxModelCostMicros > 0) return null;
-    return { kind: 'frame', program, draft: { pixels: rendered.pixels, frame: rendered.frame, measured, opaquePixels } };
+    // The frame stops short of an asked margin for two reasons: the runner's enlargement limit, or room for a cast shadow.
+    const { scale, output } = rendered.frame.transform;
+    const enlarged = scale / Math.min(native.width / source.width * output.width / size.width, native.height / source.height * output.height / size.height);
+    const missed = request.frame && explicitMargin && !measured.includes('subject-fill');
+    return { kind: 'frame', program, draft: { pixels: rendered.pixels, frame: rendered.frame, measured, opaquePixels },
+      ...(missed ? { marginsMissed: enlarged > LOCAL_FRAME_ENLARGEMENT_LIMIT - 1e-3 ? 'enlargement' as const : 'shadow' as const } : {}) };
   } catch {
     return null;
   }

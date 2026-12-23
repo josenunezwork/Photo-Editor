@@ -446,7 +446,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
             throw error;
           }
         },
-        () => { const live = get().resourceBridge; if (!live) throw new Error('The canvas backing store is unavailable for mask history.'); live.restoreLayer(backupId, layerId); live.restoreMask(maskBackupId, layerId); },
+        () => { const live = get().resourceBridge; if (!live) throw new Error('The canvas backing store is unavailable for mask history.'); /* The mask first: if its copy is not there, the layer must stay as the document says. */ live.restoreMask(maskBackupId, layerId); live.restoreLayer(backupId, layerId); },
         [backupId, maskBackupId],
         layerSourceSize(layer).w * layerSourceSize(layer).h * 16,
       );

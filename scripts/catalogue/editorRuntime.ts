@@ -57,9 +57,12 @@ import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
  */
 export const PREPARE_FRAME_OPTIONS = { glassBodyOnlyWhenRecognised: true } as const;
 
-/** A Prepare size's render holds: the outline's, then `product-body-altered` when the render changed the product's body. */
-export function prepareRenderHolds(outlineHolds: string[], evidence: { readonly bodyAltered?: boolean }): string[] {
-  return evidence.bodyAltered ? [...outlineHolds, 'product-body-altered'] : outlineHolds;
+/**
+ * A Prepare size's render holds: the outline's, then `product-body-altered` when the render changed the product's body, then
+ * `background-residual` when it left old backdrop in openings it could not tell from printed faces.
+ */
+export function prepareRenderHolds(outlineHolds: string[], evidence: { readonly bodyAltered?: boolean; readonly backdropInOpenings?: number }): string[] {
+  return [...outlineHolds, ...(evidence.bodyAltered ? ['product-body-altered'] : []), ...(evidence.backdropInOpenings ? ['background-residual'] : [])];
 }
 
 export interface AnalyzeSourceRequest {

@@ -372,3 +372,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2047 | [Draft ADR: a background change paints over only what the backdrop reaches](2047-draft-adr-a-background-change-paints-over-only-what-the.md) |
 | 2048 | [Draft: package order, network doors and giant files are held by a check](2048-draft-package-order-network-doors-and-giant-files-are-held.md) |
 | 2049 | [Draft ADR eng-secondtry: a removal's second try goes to whichever call needs it first](2049-draft-adr-eng-secondtry-a-removal-s-second-try-goes-to.md) |
+| 2050 | [Draft ADR: an opening that took a smaller one whole is not surely a gap](2050-draft-adr-an-opening-that-took-a-smaller-one-whole-is-not.md) |

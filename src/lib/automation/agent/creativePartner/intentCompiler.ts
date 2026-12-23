@@ -6,6 +6,8 @@ import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
 import { repairAskSpellingV1 } from './spellingRepair';
+import { CHANGE_NAMES, EFFECT_NAMES, expandUndoList, interpretUndoList, isUndoSentence, NAMED_CHANGE_RE, UNDO_ALL_RE, UNDO_BOTH_RE, type UndoReader } from './undoList';
+import { isCreativeAssignmentExplorationRequestV1, namesCreativeAssignmentSelectedAreaV1, namesCreativeAssignmentWholePhotoV1 } from './wordingQuestions';
 import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollowUpPhraseV1, stepSteeringValueV1 } from './steeringPhrases';
 import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { readWholeFrameLook } from './lightBackgroundProduct';
@@ -132,6 +134,8 @@ export type CreativeAssignmentConversationV1<Snapshot = CreativeAssignmentGraphV
   lastChange: Readonly<{ before: Snapshot; after: Snapshot; wordings: readonly string[] }> | null;
   lastStep: Readonly<{ before: Snapshot; after: Snapshot }> | null;
   firstStep?: Readonly<{ before: Snapshot; after: Snapshot }> | null;
+  /** Every unkept change in the draft, oldest first: an undo list steps back through them. */
+  draftSteps?: readonly Readonly<{ before: Snapshot; after: Snapshot }>[];
   baselineGraph?: Snapshot | null;
   triedDirections?: readonly string[];
   steeringTrail?: readonly Readonly<{ text: string; before: Snapshot; after: Snapshot }>[];
@@ -188,6 +192,7 @@ function readProgramConversation(conversation: CreativeAssignmentConversationV1 
     lastChange: last ? { ...last, wordings: conversation.lastChange!.wordings } : null,
     lastStep: readStep(conversation.lastStep),
     firstStep: readStep(conversation.firstStep),
+    draftSteps: conversation.draftSteps?.flatMap(step => readStep(step) ?? []),
     steeringTrail: conversation.steeringTrail?.flatMap(step => {
       const graphs = readStep(step);
       return graphs ? [{ ...graphs, text: step.text }] : [];
@@ -572,14 +577,6 @@ const NUMBER = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu;
 const CLEAN_UP_TARGET_RE = /\b(?:clean (?:(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)) )?up|clean up(?: (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)))?)\b/gu;
 const FOR_SHOP_SUFFIX_RE = / for (?:(?:my|the|our|a|an) )?(?:(?:online|web|product|e-?commerce) )?(?:shop|store|listings?|website|site|catalog(?:ue)?)\b/gu;
 
-export function namesCreativeAssignmentSelectedAreaV1(text: string): boolean {
-  return /\b(?:this (?:selected )?|selected )(?:area|region|selection)\b/iu.test(text);
-}
-
-export function namesCreativeAssignmentWholePhotoV1(text: string): boolean {
-  return /\b(?:whole|entire)\s+(?:photo|image)\b|\b(?:globally|overall)\b/iu.test(text);
-}
-
 function read(wording: string): Reading {
   const repaired = repairAskSpellingV1(wording).text;
   let cleaned = stripClauseEdges(repaired.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').trim());
@@ -673,9 +670,6 @@ export function creativeAssignmentUndoWordsV1(wording: string, conversation: Cre
   return readNamedUndoV1(wording, conversation);
 }
 
-const UNDO_ALL_RE = /^(?:(?:undo|revert|reverse|clear) (?:it all|all|everything|all of (?:it|that|this|them)|all (?:my|the|your|these|those) (?:changes|edits|looks))|undo everything (?:i|you|we) did|take (?:everything|it all|all of it) (?:off|back))$/u;
-const UNDO_BOTH_RE = /^(?:undo|revert|reverse|take (?:off|back)) (?:both|both of (?:them|those|these)|both (?:changes|edits|looks))$/u;
-
 /** "Undo everything" clears the open draft; "undo both" does too, but only while the draft holds no third change. */
 function clearsDraft(wording: string, conversation: ProgramConversation | null | undefined): boolean {
   const last = conversation?.lastStep;
@@ -686,12 +680,6 @@ function clearsDraft(wording: string, conversation: ProgramConversation | null |
   return UNDO_BOTH_RE.test(words) && !!first && (creativeAssignmentFieldChangesV1(first.after, last.before).length === 0
     || creativeAssignmentFieldChangesV1(first.after, last.after).length === 0);
 }
-
-const NAMED_CHANGE_RE = /^(undo|revert|reverse|cancel|remove|drop|lose|take off|get rid of) (?:(?:the|that|my|this) )?([a-z]+(?: [a-z]+){0,2}?)( (?:look|edit|change|effect|filter|adjustment|grade))?$/u;
-/** Names of an effect rather than of something in the photo: "remove the shadow", "the glare" or "the yellow" stay removals. */
-const EFFECT_NAMES: ReadonlySet<string> = new Set('warmth|coolness|brightness|darkness|contrast|saturation|vibrance|clarity|sharpness|sharpening|grain|film grain|vignette|sepia|glow|blur'.split('|'));
-const CHANGE_NAMES: Readonly<Record<string, string>> = Object.freeze({ coolness: 'cool', darkness: 'dark', brightening: 'bright', darkening: 'dark',
-  sharpening: 'sharpen', blurring: 'blur', whitening: 'whiten' });
 
 /** The quality a clause asks to take back out ("undo the warmth" is temperature), or null when it names none. */
 function readNamedChange(wording: string): Readonly<{ property: CreativeAssignmentPropertyV1; implied: Implied }> | null {
@@ -705,8 +693,18 @@ function readNamedChange(wording: string): Readonly<{ property: CreativeAssignme
   // A noun such as "contrast" names the change whichever way it went.
   return known ? { property: known[0], implied: vocabulary.adjectives[tokens[0]!] ? known[1] : 0 } : null;
 }
-/** Whether the words name one change to take out of a draft, for the reply that says it was undone. */
-export const namesCreativeAssignmentChangeToUndoV1 = (wording: string): boolean => readNamedChange(wording) !== null;
+const UNDO_READER: UndoReader = { names: wording => readNamedChange(wording) !== null, vocabulary: CREATIVE_ASSIGNMENT_VOCABULARY_V1 };
+const undoes = (wording: string): boolean => isUndoSentence(wording, UNDO_READER);
+/** Whether the words only take changes back, one or a list of them. */
+export const namesCreativeAssignmentChangeToUndoV1 = (wording: string): boolean => UNDO_READER.names(wording)
+  || stripClauseEdges(wording) !== '' && splitLocalCreativeAssignmentSubmissionV1(wording, true).every(undoes);
+
+/** A treatment a named undo left at zero is off the photo: asking for it again is a first request. Steering counts "undo that" too. */
+function draftedOperation(request: ProgramInput, kind: OperationKind, scope: CreativeAssignmentScopeV1, isUndo = UNDO_READER.names) {
+  const held = findOperation(request.program, kind, scope);
+  return held && isNeutralOperationValue(held) && request.brief.clauses.some(clause => clause.operation?.kind === kind
+    && sameScope(clause.scope, scope) && isUndo(clause.wording)) ? undefined : held;
+}
 
 /**
  * "Undo the warmth": takes the named change out of the open draft, back to what is kept beneath it, and leaves the
@@ -1625,7 +1623,7 @@ function steerComparativeDraft(wording: string, request: ProgramInput): ParsedIt
   const allowed = kind === 'floor-shadow'
     ? field === 'softnessPermille' ? [field, 500, 2200] as const : [field, 100, 1000] as const
     : creativeAssignmentFieldRangesV1('local')[kind]?.find(([name]) => name === field);
-  const values = valuesOf(findOperation(request.program, kind, scope));
+  const values = valuesOf(draftedOperation(request, kind, scope, undoes));
   const current = values?.[field];
   if (!allowed || !values || current === undefined || current < allowed[1] || current > allowed[2]) return null;
   const fallback = (phrase.axis === 'reverse' || phrase.axis === 'intensity')
@@ -2128,10 +2126,10 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     return items;
   }
   if (request.attempt.origin === 'local' && targetScope.kind === 'whole-photo' && request.photoStatistics
-    && steps.every(([kind]) => !findOperation(request.program, kind, targetScope))) {
+    && steps.every(([kind]) => !draftedOperation(request, kind, targetScope))) {
     const planned = planPhotoAwareValues(property, direction, { small, complaint, strong: strong || emphatic && !small, large, singleClause }, request.photoStatistics);
     if (planned === 'already-satisfied') return one({ operation: null, scope: targetScope, support: 'already-satisfied' });
-    if (planned && planned.every(([kind]) => !findOperation(request.program, kind, targetScope))) {
+    if (planned && planned.every(([kind]) => !draftedOperation(request, kind, targetScope))) {
       const items: ParsedItem[] = [];
       for (const [kind, override] of planned) {
         const operation = operationOf(request.attempt.origin, kind, { ...NEUTRAL[kind], ...override });
@@ -2225,7 +2223,7 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
   // A leading amount governs bare comparative siblings. An explicit amount, new target, or "then" starts its own step.
   const qualified = text.replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
     phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));
-  const pieces = splitCreativeAssignmentSubmissionV1(qualified, hasDraftContext);
+  const pieces = splitCreativeAssignmentSubmissionV1(expandUndoList(qualified, UNDO_READER), hasDraftContext);
   // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first.
   return pieces.map((piece, index) => index > 0 && readPhotoComplaint(pieces[0]!) && !readPhotoComplaint(piece) && readPhotoComplaint(`it's ${piece}`)
     ? `it's ${piece}` : piece);
@@ -2257,13 +2255,7 @@ export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContex
   return meaningful.length > 0 ? meaningful : pieces;
 }
 
-const EXPLORATION_RE = /^(?:(?:try|show(?: me)?|give me|do) )?(?:something (?:else|different|new)|(?:another|a different|different) (?:take|direction|look|vibe|option|idea|style|version)|surprise me)$/u;
 const EXPLORATION_DIRECTIONS = ['look like winter', 'noir', 'golden hour', 'pastel', 'make it pop', 'vintage'] as const;
-
-export function isCreativeAssignmentExplorationRequestV1(wording: string): boolean {
-  const cleaned = stripClauseEdges(wording.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' '));
-  return EXPLORATION_RE.test(cleaned);
-}
 
 export function chooseCreativeAssignmentExplorationDirectionV1(
   graph: PlanSnapshot,
@@ -2286,13 +2278,6 @@ export function chooseCreativeAssignmentExplorationDirectionV1(
   return EXPLORATION_DIRECTIONS.find(dir => !tried.has(dir) && !sameFamily(dir))
     ?? EXPLORATION_DIRECTIONS.find(dir => !tried.has(dir))
     ?? EXPLORATION_DIRECTIONS[tried.size % EXPLORATION_DIRECTIONS.length]!;
-}
-
-const INSPECTION_RE = /^(?:what (?:did (?:you|that) (?:change|do|adjust|edit)|(?:have you|was) (?:changed|done|adjusted|applied)|changed|(?:is|'s) (?:changed|different|applied|on (?:the |this )?(?:photo|draft|image))|edits (?:are (?:on|applied)|did you make))|(?:tell|show) me what (?:you )?(?:changed|did)|summary of changes)(?: so far| here| to (?:it|this|the photo))?$/u;
-
-export function isCreativeAssignmentInspectionQuestionV1(wording: string): boolean {
-  const cleaned = stripClauseEdges(wording.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' '));
-  return INSPECTION_RE.test(cleaned);
 }
 
 // ── 9. Interpretation ────────────────────────────────────────────────────────
@@ -2482,6 +2467,10 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
       ...input, text: direction, program: baseProgram, brief: { ...brief, clauses: baseClauses }, scope: { kind: 'whole-photo' },
     }, 'local');
   }
+  const listAt = route === 'local' && attempt.origin === 'local'
+    ? words.findIndex((word, index) => index > 0 && undoes(words[index - 1]!) && undoes(word)) - 1 : -1;
+  if (listAt >= 0) return interpretUndoList(request, words, listAt, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, { undoes, interpret: item => interpretCreativeAssignmentV1(item, 'local'), stepsBack: (text, item) => contextualFollowUp(text, item)?.kind === 'undo',
+    moved: (before, after) => creativeAssignmentFieldChangesV1(before, after).length > 0 });
   // Wording that splits into nothing at all is not a request this grammar can read; it was never
   // a budget question, so it does not borrow a budget's answer either.
   if (words.length === 0) return refuse('invalid-input');
@@ -2626,13 +2615,25 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
       }
     }
   }
-  if (route === 'local' && submittedIds.size === 0 && parsed.some(item => item.remove && item.support === 'executable')) {
-    const resetId = `intent-${attempt.intentRevision}-${request.stepOffset ?? 0}`;
-    const vigPrev = clauses.findIndex(c => c.operation?.kind === 'vignette' && c.scope.kind === 'whole-photo');
+  // Beside a part Ask cannot do ("undo the warmth and remove the logo") the undo still needs its own clause, or the
+  // whole message reads as not done and the change stays on.
+  const takenOff = route === 'local' && !clauses.some(clause => submittedIds.has(clause.clauseId) && clause.support === 'executable')
+    ? parsed.find(item => item.remove && item.support === 'executable') : undefined;
+  if (takenOff) {
+    const resetId = `intent-${attempt.intentRevision}-${parsed.indexOf(takenOff) + (request.stepOffset ?? 0)}`;
+    // The clause stands for "taken off" as a zero vignette, which the check proves by the vignette's absence. While the
+    // draft holds a vignette that is false and Keep would never unlock, so there the treatment taken off stays at zero.
+    const held = operations.some(op => op.kind === 'vignette' && op.scope.kind === 'whole-photo')
+      ? parsed.flatMap(item => item.remove && item.support === 'executable' ? findOperation(program, item.operation!.kind, item.scope) ?? [] : [])[0] : undefined;
+    const zero = held && operationOf('local', held.kind, NEUTRAL[held.kind]);
+    const zeroed = held && zero && isNeutralOperationValue(zero) ? { ...zero, scope: { ...held.scope }, instanceId: held.instanceId } : null;
+    if (zeroed) operations.push(zeroed);
+    const vigPrev = zeroed ? -1 : clauses.findIndex(c => c.operation?.kind === 'vignette' && c.scope.kind === 'whole-photo');
     const id = vigPrev >= 0 ? clauses[vigPrev]!.clauseId : resetId;
     const resetClause: CreativeAssignmentClauseV1 = {
-      clauseId: id, wording: activeWords[0]!, required: true, acceptanceMethod: 'mechanical',
-      operation: { kind: 'vignette', vignettePermille: 0 }, scope: { kind: 'whole-photo' },
+      clauseId: id, wording: takenOff.wording, required: true, acceptanceMethod: 'mechanical',
+      operation: zeroed ? operationOf('local', zeroed.kind, NEUTRAL[zeroed.kind]) : { kind: 'vignette', vignettePermille: 0 },
+      scope: zeroed ? { ...zeroed.scope } : { kind: 'whole-photo' },
       support: 'executable', assessment: 'unattempted', dependsOn: [], conflictsWith: [],
     };
     if (vigPrev >= 0) clauses[vigPrev] = resetClause; else clauses.push(resetClause);
@@ -2684,7 +2685,7 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
       r => r.provenance !== 'local-match' || !preFoldRegionIds.has(r.regionId) || postFoldRegionIds.has(r.regionId),
     );
   }
-  const ordered = route === 'local' && (program.operationOrder === 'request' || request.stepOffset !== undefined
+  const ordered = route === 'local' && (program.operationOrder === 'request' || request.stepOffset !== undefined && !undoes(input.text)
     || (words.length > 1 && operations.length > 1));
   if (!ordered) sortOperations({ regions: nextRegions }, operations);
   const nextProgram = updateCreativeAssignmentProgramV1(program, operations, nextRegions, ordered ? 'request' : undefined);
@@ -2943,4 +2944,5 @@ export function scaleCreativeAssignmentChangeV1(
 }
 
 // A local spot repair hands the person's next click to Healing Brush.
+export { isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, namesCreativeAssignmentSelectedAreaV1, namesCreativeAssignmentWholePhotoV1 } from './wordingQuestions';
 export { isSpotHealRequest } from '@/lib/command/spotHealRequest';

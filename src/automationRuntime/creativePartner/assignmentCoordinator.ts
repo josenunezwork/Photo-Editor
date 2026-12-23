@@ -29,6 +29,7 @@ import { createTasteActivityV1, offerTasteQuestionV1, answerTasteQuestionV1, wid
 import { createTasteExperimentV1, eligibleTasteCoordinatesV1, refineTasteExperimentV1, tasteProbesInSlotOrderV1, widenTasteExperimentV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
 import { refineCreativeAssignmentTasteClauseV1 } from '@/lib/automation/agent/creativePartner/taste/tasteClauseRefinement';
 import { assignmentAttemptsMatchV1, assignmentSourcesMatchV1, createAssignmentInterruptionV1 } from './assignmentInterruption';
+import { onlyTakesBackV1 } from './draftUndoStep';
 import {
   assignmentInputContextsMatchV1, createAssignmentLifecycleV1, refreshAssignmentLifecycleV1, withdrawAssignmentPublicationReviewV1,
   type AssignmentLifecycleV1, type AssignmentWorkInputV1,
@@ -41,7 +42,7 @@ import type { CropOperationValueV1 } from '@/lib/automation/agent/creativePartne
 import { readComparativeSteeringV1, readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import {
   creativeAssignmentClauseBudgetOverflowV1, creativeAssignmentFieldChangesV1, creativeAssignmentStrengthChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1,
-  creativeAssignmentSubmittedClauseIdsV1, creativeAssignmentUndoWordsV1, interpretCreativeAssignmentLocallyV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, namesCreativeAssignmentChangeToUndoV1, scaleCreativeAssignmentChangeV1,
+  creativeAssignmentSubmittedClauseIdsV1, creativeAssignmentUndoWordsV1, interpretCreativeAssignmentLocallyV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, scaleCreativeAssignmentChangeV1,
   type CreativeAssignmentConversationV1, type CreativeAssignmentEarlierKeepV1, type CreativeAssignmentFieldChangeV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
@@ -308,13 +309,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   /** Where the newest change of look in the draft is, or -1. A later crop or straighten leaves that look, and its strength, in place. */
   const lookStepIndex = (): number => {
     for (let index = steps.length - 1; index >= keptDepth; index--) {
-      const step = steps[index]!, moved = creativeAssignmentStrengthChangesV1(step.before, step.reference);
-      if (moved.length === 0) continue;
-      // A change taken back by name is no look: at a lower strength it would put part of that change back. The same
-      // words can ask for an edit ("remove the grain" of a noisy photo), so every value must be back where the draft began.
-      const slot = (change: CreativeAssignmentFieldChangeV1) => JSON.stringify([change.scope, change.kind, change.field]);
-      const left = new Set(creativeAssignmentFieldChangesV1(steps[keptDepth]!.before, step.reference).map(slot));
-      return namesCreativeAssignmentChangeToUndoV1(step.text) && moved.every(change => !left.has(slot(change))) ? -1 : index;
+      const step = steps[index]!;
+      if (creativeAssignmentStrengthChangesV1(step.before, step.reference).length === 0) continue;
+      // A change taken back is no look: at a lower strength it would put part of that change back.
+      return step.takesBack ? -1 : index;
     }
     return -1;
   };
@@ -345,6 +343,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }) : null,
       lastStep: unkept ? snapshot(unkept) : null,
       firstStep: first ? snapshot(first) : null,
+      draftSteps: steps.slice(keptDepth).map(snapshot),
       baselineGraph: baselineGraph && state.graph ? withKeptLooks(baselineGraph, state.graph) : baselineGraph,
       triedDirections: Object.freeze([...triedDirections]),
       earlierKeep: last ? null : earlierKeep(),
@@ -901,6 +900,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
             reply = describeCreativeAssignmentDraftReplyV1({ text: priorText, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
           } else {
+            const back = onlyTakesBackV1(input.text, beforeGraph, settledGraph, steps.slice(keptDepth).flatMap(step => [step.before, step.after]).map(writeCreativeAssignmentGraphV1));
             if (creativeAssignmentFieldChangesV1(beforeGraph, settledGraph).length > 0) {
               const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
               // "A bit less" corrects the request before it; "less" after it still means less of that quality.
@@ -912,7 +912,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
               const followed = talk.lastChange !== null && (creativeAssignmentContextualFollowUpV1(input.text, request) !== null
                 || (talk.lastStep !== null && readComparativeSteeringV1(input.text) !== null && steersLastChange));
               const basis = followed ? talk.lastChange! : Object.freeze({ before: beforeGraph, after: settledGraph, wordings });
-              steps.push(mapDraftStep({ basis, before: beforeGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }, stepProgram));
+              steps.push(mapDraftStep({ basis, before: beforeGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text, ...(back ? { takesBack: true } : {}) }, stepProgram));
               if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
             }
             // MAGIC1 L2 item 2: a partly understood request names what it skipped.
@@ -928,7 +928,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
               }
             }
             reply = describeCreativeAssignmentDraftReplyV1({
-              text: input.text, before: beforeGraph, after: settledGraph, skipped, skippedProductEdits,
+              text: input.text, before: beforeGraph, after: settledGraph, takesBack: back, skipped, skippedProductEdits,
               ...(Object.keys(skippedReasons).length > 0 ? { skippedReasons } : {}),
               photoNeedsFlattening: options.photoNeedsFlattening?.(settledGraph) === true,
               ...(clauseBudgetOverflow ? { overflow: clauseBudgetOverflow } : {}),
@@ -952,7 +952,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             const named = { text: step.text, before: writeCreativeAssignmentGraphV1(step.before), after: newest ? settledGraph : writeCreativeAssignmentGraphV1(after) };
             // At 0 % that look is gone, so the draft is named by the newest change still in it.
             const left = mode.percent !== 0 ? undefined : steps.slice(keptDepth)
-              .map(item => ({ text: item.text, before: writeCreativeAssignmentGraphV1(item.before), after: writeCreativeAssignmentGraphV1(item.after) }))
+              .map(item => ({ text: item.text, takesBack: item.takesBack, before: writeCreativeAssignmentGraphV1(item.before), after: writeCreativeAssignmentGraphV1(item.after) }))
               .filter(item => creativeAssignmentFieldChangesV1(item.before, item.after).length > 0).pop();
             reply = describeCreativeAssignmentDraftReplyV1({ ...left ?? named, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
           }
@@ -962,7 +962,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           reply = describeCreativeAssignmentKeptUndoneReplyV1();
         }
         // MAGIC1 L2 item 3: a draft that makes the kept photo again says so; the actions map refuses Keep.
-        if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, withKeptLooks(baselineGraph, settledGraph)) && !scopedUndo) reply = describeCreativeAssignmentBackToPhotoReplyV1({ kept: keptBeneath() });
+        if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, withKeptLooks(baselineGraph, settledGraph)) && !scopedUndo) {
+          reply = describeCreativeAssignmentBackToPhotoReplyV1({ kept: keptBeneath(), ...(reply?.kind === 'draft' && reply.skipped?.length ? { skipped: reply.skipped } : {}) });
+        }
         return reply;
       };
       const candidates: RetainedCandidate[] = [];
