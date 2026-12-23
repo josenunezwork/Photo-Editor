@@ -84,6 +84,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   partialDraftDetail: 'Some of the original detail may look different in this draft.',
   partialDraftResidue: 'You may still see a faint outline or an uneven patch where I made the edit.',
   partialDraftEditEffect: (note: string) => note ? `Part of the change isn’t visible yet: ${note}` : 'Part of the change isn’t visible yet.',
+  removalLeftStanding: (noun: string | null) => `The ${noun?.trim().replace(/^(?:the|an?)\s+/iu, '') || 'thing to remove'} is still in the picture.`,
   partialDraftIntent: (note: string) => note ? `The draft doesn’t fully match the request yet: ${note}` : 'The draft doesn’t fully match the request yet.',
   partialDraftUnconfirmedArea: 'I couldn’t confirm where to make part of the edit.',
   partialDraftUnfinished: 'I couldn’t complete every part of the edit.',

@@ -1,0 +1,9 @@
+{
+  "lane": "eng-leftinplace",
+  "files": [
+    "src/lib/automation/generalImage/matteWriteScope.ts",
+    "src/lib/automation/generalImage/sceneModelBuilder.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The only behaviour change is in protectedMarkWriteScope: a found product no longer keeps a removed object's own pixels from its own local removal. That code runs only for parts of kind product or product-subpart that listPartMeta returns, and only for a target whose part meta carries objectFind. The atlases a saved Look, role method or recorded automation runs on (catalogueLayerRunner, methodLocalRunner, projectRoleBatch, recordedRoleAtlas) have no listPartMeta and no objectFind, so the scopes are the ones they had. sceneModelBuilder.ts only adds that objectFind field to a part's meta; its masks, parts and scopes are unchanged and nothing else reads the field."
+}

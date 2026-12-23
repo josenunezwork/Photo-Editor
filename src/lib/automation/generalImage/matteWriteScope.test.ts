@@ -21,6 +21,7 @@ interface SyntheticPart {
   readonly edgeProtected?: boolean;
   readonly reliable?: boolean;
   readonly missingMask?: boolean;
+  readonly objectFind?: true;
 }
 
 function rectMask(width: number, height: number, rect: PixelRect): Uint8Array {
@@ -66,6 +67,7 @@ function makeSyntheticAtlas(
       coverage: pixels / (working.width * working.height),
       dominantRgb: [120, 120, 120],
       reliable: part.reliable !== false,
+      ...(part.objectFind ? { objectFind: part.objectFind } : {}),
     });
   }
 
@@ -581,5 +583,64 @@ describe('walls of a combined target', () => {
   it('an authored rectangle stays a wall for its own side of a combination', () => {
     const at = setup({ cable: found(cable) })({ union: [{ part: 'cable' }, { rect: { left: 6250, top: 6250, right: 7500, bottom: 7500 } }] });
     expect([at(44, 44), at(52, 44), at(20, 12)]).toEqual([255, 0, 255]);
+  });
+});
+
+describe('layerWriteScope for an object that is also a found product', () => {
+  const working = { width: 100, height: 100 };
+  const roi: PixelRect = { x: 0, y: 0, width: 100, height: 100 };
+  const box = { x: 20, y: 20, width: 30, height: 30 };
+  const scopeOf = (parts: readonly SyntheticPart[], options?: { source?: Source; protect?: MatteExpr; where?: MatteExpr }) => {
+    const atlas = makeSyntheticAtlas(working, parts);
+    const layer: Extract<Layer, { kind: 'patch' }> = {
+      id: 'remove', kind: 'patch', where: options?.where ?? { part: 'box' }, source: options?.source ?? { inpaint: 'lama' }, detail: 'none',
+      ...(options?.protect ? { protect: options.protect } : {}),
+    };
+    const program = {
+      ...makeProgram(layer.source).program, pre: [layer], intent: [{ id: 'i1', layerId: 'remove', say: 'Remove the box.' }],
+    } satisfies LayerProgram;
+    return { program, layer, atlas, allowed: layerWriteScope(program, layer, {}, atlas, undefined, layer.where)!('working', roi) };
+  };
+  const target: SyntheticPart = { id: 'box', kind: 'custom', rect: box, objectFind: true };
+
+  it('takes the object out when the same thing was also found as the product, a pixel inside its outline', () => {
+    const { allowed } = scopeOf([target, { id: 'product', kind: 'product', rect: { x: 21, y: 21, width: 28, height: 28 } }]);
+    expect([pixelAt(allowed, roi, 20, 20), pixelAt(allowed, roi, 35, 35)]).toEqual([255, 255]);
+  });
+
+  it('takes out only the object where the found product also holds a neighbour', () => {
+    // The product part starts one row late, so it does not hold every target pixel, and runs on over a neighbour.
+    const { allowed } = scopeOf([target, { id: 'product', kind: 'product', rect: { x: 20, y: 21, width: 60, height: 29 } }]);
+    expect(pixelAt(allowed, roi, 35, 35)).toBe(255);
+    expect(pixelAt(allowed, roi, 60, 35)).toBe(0);
+  });
+
+  it('keeps a neighbour, a label, a person and a protected part out of the removal', () => {
+    const { allowed } = scopeOf([target,
+      { id: 'neighbour', kind: 'product', rect: { x: 40, y: 20, width: 40, height: 30 } },
+      { id: 'small', kind: 'product', rect: { x: 22, y: 40, width: 6, height: 6 } },
+      { id: 'badge', kind: 'label', rect: { x: 22, y: 22, width: 5, height: 5 }, edgeProtected: true },
+      { id: 'hand', kind: 'person', rect: { x: 30, y: 22, width: 5, height: 5 }, edgeProtected: true }]);
+    expect(pixelAt(allowed, roi, 25, 33)).toBe(255);
+    for (const [x, y] of [[45, 35], [24, 42], [24, 24], [32, 24]] as const) expect(pixelAt(allowed, roi, x, y)).toBe(0);
+    const kept = scopeOf([target, { id: 'product', kind: 'product', rect: { x: 21, y: 21, width: 28, height: 28 } }], { protect: { part: 'product' } });
+    expect(pixelAt(kept.allowed, roi, 35, 35)).toBe(0);
+  });
+
+  it('keeps a product the target only subtracts, and one under a part that is no found object', () => {
+    const product = { id: 'product', kind: 'product', rect: { x: 21, y: 21, width: 28, height: 28 } };
+    const other = { id: 'other', kind: 'custom', rect: { x: 0, y: 20, width: 60, height: 30 } };
+    expect(pixelAt(scopeOf([target, other, product], { where: { minus: [{ part: 'other' }, { part: 'box' }] } }).allowed, roi, 35, 35)).toBe(0);
+    expect(pixelAt(scopeOf([{ ...target, objectFind: undefined }, product]).allowed, roi, 35, 35)).toBe(0);
+  });
+
+  it('leaves the paid scope as it was', () => {
+    // The paid scope admits a quarter overlap on its own; a product under that stays out of it, found object or not.
+    const paid = (objectFind: true | undefined) => {
+      const { program, layer, atlas } = scopeOf([{ ...target, objectFind }, { id: 'neighbour', kind: 'product', rect: { x: 45, y: 20, width: 40, height: 30 } }]);
+      return paidMarkWriteScope(program, layer, atlas, [])('working', roi);
+    };
+    expect(paid(true)).toEqual(paid(undefined));
+    expect(pixelAt(paid(true), roi, 47, 35)).toBe(0);
   });
 });

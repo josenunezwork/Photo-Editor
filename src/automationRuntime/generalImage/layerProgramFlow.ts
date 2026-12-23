@@ -8,6 +8,7 @@ import {
 import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
 import { createSecondDraftBook, type SecondDraftHost } from './secondDraftRepeat';
+import { withStandingRemovalRefused } from './removalLeftStanding';
 import { ModelAdmissionError } from './generalImageModelTurns';
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
 import { describeSurgicalDefect } from '@/lib/automation/generalImage/paidPatchPrompt';
@@ -2984,6 +2985,11 @@ export function steeredPerspectiveScene(
  * 5. Monotonic layer-scoped host-first Repair (`nextRepair`), stopping ONLY on engine judgement (`clean`, `look`, `cannot-meet`) or safety limits.
  */
 export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgramFlowOutcome> {
+  return withStandingRemovalRefused(await runProgramFlow(input), { source: input.workingSource, atlas: input.atlas, goal: input.goal,
+    selections: [input.userPermissionMask, input.writePermissionMask] });
+}
+
+async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgramFlowOutcome> {
   const {
     programId,
     sourceSha256,

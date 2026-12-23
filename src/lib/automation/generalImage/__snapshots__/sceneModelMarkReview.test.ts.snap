@@ -400,7 +400,7 @@ exports[`retains the ordinary foreground fallback for barcode 1`] = `
     "pixels": 384,
     "sha256": "8fe979885196e5e4db4601f4e746a0971628a21867cbdb098fa532d2ea73ab12",
   },
-  "scene": "14c046c5b863de466f8b0ccf73bcf12831b1a5049df0845a28a8fecde794ee39",
+  "scene": "262d3c5f5f426c4922391110e6476bef7de6343286185e3eb27906d220c829bf",
   "status": "resolved",
 }
 `;

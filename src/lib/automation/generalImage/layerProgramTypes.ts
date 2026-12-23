@@ -318,6 +318,8 @@ export interface PartAtlasPartMeta {
   readonly dominantRgb: Rgb;
   readonly reliable: boolean;
   readonly nativeMarkGrounded?: true;
+  /** A `find` query looked for this part as an object, not as a mark or lettering. */
+  readonly objectFind?: true;
   readonly grid?: Readonly<{ gridId: string; row: number; col: number; rows: number; cols: number }>;
 }
 

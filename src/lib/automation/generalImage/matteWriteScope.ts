@@ -155,6 +155,8 @@ const HOST_SURFACE_MIN_OVERLAP_RATIO = 0.25;
 export interface ProtectedMarkWriteScopeOptions {
   /** Admits a product surface substantially overlapped by a straddling mark for grounded mark removal. */
   readonly admitHostSurface?: boolean;
+  /** Objects this removal takes out (`removedObjectRefs`): a found product never keeps their own pixels from it. */
+  readonly removedObjects?: readonly PartRef[];
   /** Defers reliable detail exclusion to the partial-footprint classifier, never to a renderer. */
   readonly excludeReliableEdgeProtected?: boolean;
 }
@@ -173,6 +175,36 @@ function isRemoveMarkLayer(layer: Layer): boolean {
 function targetsOverlayStrokes(program: LayerProgram, target: MatteExpr): boolean {
   return collectMatteRefs(target).some(ref => 'part' in ref
     && program.queries.some(entry => entry.id === ref.part && entry.query.kind === 'overlay-strokes'));
+}
+
+/** Least share of a removed object on a found product for that product to be the object, or what the object stands on. */
+const REMOVED_OBJECT_ON_PRODUCT = 0.5;
+/** Least share of such a product inside the object for the two to be one thing, its rim included. */
+const PRODUCT_IS_REMOVED_OBJECT = 0.9;
+
+/**
+ * The objects a removal target names (`objectFind`), without what it subtracts. The scene often holds the same object a
+ * second time as its `product`, and protecting that copy left the object in the picture.
+ */
+export function removedObjectRefs(where: MatteExpr, atlas: PartAtlas): readonly PartRef[] {
+  if ('union' in where) return where.union.flatMap(child => removedObjectRefs(child, atlas));
+  if ('minus' in where) return removedObjectRefs(where.minus[0], atlas);
+  return ('part' in where || 'pick' in where) && atlas.getPartMeta?.(where)?.objectFind ? [where] : [];
+}
+
+/** Whether a layer fills in what it removes on the device, so that its own target is what goes. */
+function isLocalFillLayer(layer: Layer): boolean {
+  return isRemoveMarkLayer(layer) || layer.kind === 'patch' && ('inpaint' in layer.source || 'fill' in layer.source);
+}
+
+function overlapShares(object: Uint8Array, product: Uint8Array): { ofObject: number; ofProduct: number } {
+  let objectPixels = 0, productPixels = 0, both = 0;
+  for (let i = 0; i < object.length; i++) {
+    if (object[i]) objectPixels++;
+    if (product[i]) productPixels++;
+    if (object[i] && product[i]) both++;
+  }
+  return { ofObject: both / Math.max(1, objectPixels), ofProduct: both / Math.max(1, productPixels) };
 }
 
 /** A product can be the mark's surface. An adjacent product or overlapping detail cannot. */
@@ -196,6 +228,10 @@ export function protectedMarkWriteScope(
       if (target.alpha[i]) targetPixels++;
     }
   }
+  const removed = (options?.removedObjects ?? []).flatMap(ref => {
+    const mask = atlas.isReliable(ref) ? atlas.getMask(ref, 'working') : null;
+    return mask?.length === size.width * size.height ? [{ ref, mask }] : [];
+  });
   const scopes: MatteWriteScope[] = [];
   for (const id of new Set([...protectedIds, ...products])) {
     if (targetIds.has(id)) continue;
@@ -223,7 +259,14 @@ export function protectedMarkWriteScope(
         const allowed = part.map(value => value ? 0 : 255);
         scopes.push((grid, roi, output) => projectWriteScope(allowed, size,
           output ?? (grid === 'working' ? size : atlas.nativeSize), roi));
-      } else scopes.push(exactMatteScope(ref, atlas, true));
+        continue;
+      }
+      const outside = exactMatteScope(ref, atlas, true);
+      const own = protectedIds.has(id) ? [] : removed.map(object => ({ ref: object.ref, ...overlapShares(object.mask, part) }))
+        .filter(object => object.ofObject >= REMOVED_OBJECT_ON_PRODUCT);
+      if (own.some(object => object.ofProduct >= PRODUCT_IS_REMOVED_OBJECT)) continue;
+      // A larger product (the object stands on it, or its mask took in a neighbour) gives up the object's own pixels only.
+      scopes.push(own.length ? combineScopes([outside, ...own.map(object => exactMatteScope(object.ref, atlas))], true) : outside);
     }
   }
   return scopes.length ? combineScopes(scopes) : undefined;
@@ -268,7 +311,7 @@ export function layerWriteScope(
   if (markTarget) {
     const target = groundedMarkWriteScope(markTarget, layer.protect, atlas, options?.includeMark ?? true);
     const protectedParts = protectedMarkWriteScope(
-      markTarget, atlas, false, admitHostSurface ? { admitHostSurface: true } : undefined,
+      markTarget, atlas, false, { admitHostSurface, removedObjects: removedObjectRefs(markTarget, atlas) },
     );
     if (target) scopes.push(target);
     if (protectedParts) scopes.push(protectedParts);
@@ -285,7 +328,8 @@ export function layerWriteScope(
     if (bounds) scopes.push(bounds);
     if (markTarget && (ancestor.kind !== 'patch' || !ancestor.over)) {
       const protectedParts = protectedMarkWriteScope(
-        ancestor.where, atlas, false, admitHostSurface && isRemoveMarkLayer(ancestor) ? { admitHostSurface: true } : undefined,
+        ancestor.where, atlas, false, { admitHostSurface: admitHostSurface && isRemoveMarkLayer(ancestor),
+          removedObjects: isLocalFillLayer(ancestor) ? removedObjectRefs(ancestor.where, atlas) : [] },
       );
       if (protectedParts) scopes.push(protectedParts);
     }

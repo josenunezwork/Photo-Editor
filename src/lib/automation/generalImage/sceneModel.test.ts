@@ -497,6 +497,15 @@ describe('SceneModel ordinary grounding and uncertain grids', () => {
     return { raster, native, scene };
   }
 
+  it('says which found parts were looked for as an object, not as a mark', async () => {
+    const { scene, native } = assemblyScene([[45, 115]]);
+    await scene.groundPartQuery('box', { kind: 'find', noun: 'blue box', count: 'one' });
+    await scene.groundPartQuery('decal', { kind: 'find', noun: 'sticker', count: 'one' });
+    const atlas = scene.toPartAtlas(native);
+    expect(['box', 'decal', 'product'].map(part => atlas.getPartMeta!({ part })?.objectFind)).toEqual([true, undefined, undefined]);
+    expect(atlas.getPartMeta!({ part: 'decal' })).toBeTruthy();
+  });
+
   it('joins touching detections of one named assembly and keeps preview and native writes inside the merged matte', async () => {
     const { scene, raster, native } = assemblyScene([[45, 80], [80, 115]]);
     const merge = vi.spyOn(sceneAnalysis, 'mergeWholeProductMasks');
