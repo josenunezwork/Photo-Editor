@@ -1,2 +1,2 @@
-src/lib/automation/recipe/commands.ts | key | Refuses commands that carry a key.
-src/lib/automation/recipe/reports.ts | key | Redacts keys from reports.
+src/lib/automation/recipe/commands.ts | key | sends-nothing | Refuses commands that carry a key.
+src/lib/automation/recipe/reports.ts | key | sends-nothing | Redacts keys from reports.

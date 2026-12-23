@@ -1,2 +1,3 @@
-src/lib/automation/agent/agentKit.ts | key | Help text naming the key variables; sends nothing.
-src/lib/automation/agent/mcp/mcpInboxClient.ts | fetch | Reads the local MCP companion's inbox.
+src/lib/automation/agent/agentHeadlessKit.ts | host:developers.openai.com | sends-nothing | Generated help text that links to a provider's documentation.
+src/lib/automation/agent/agentKit.ts | key | sends-nothing | Generated help text that names the key variables.
+src/lib/automation/agent/mcp/mcpInboxClient.ts | fetch | dev-only | Polls the development server's MCP inbox; compiled out unless that inbox is switched on.

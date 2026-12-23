@@ -1,2 +1,2 @@
-desktop/src/sections/engine.ts | package:http package:net | Loopback only: finds a free port and smoke-tests the bundled engine.
-desktop/src/sections/keys.ts | host:api.openai.com host:generativelanguage.googleapis.com key fetch | Tests a key the person typed, against that key's own provider.
+desktop/src/sections/engine.ts | package:http package:net | loopback | Asks whether 127.0.0.1:48732 answers; its smoke mode also listens there and probes it from the window.
+desktop/src/sections/keys.ts | host:api.openai.com host:generativelanguage.googleapis.com key fetch | own-key | Lists models at the provider whose key the person typed, when they test that key; sends the key and nothing else.

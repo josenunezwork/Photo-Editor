@@ -1,9 +1,9 @@
-scripts/engine-eval/imggenCoreFlowPilot.ts | host:generativelanguage.googleapis.com host:api.openai.com key fetch | Evaluation client for paid images, with its own ledger; production tools still import it.
-scripts/engine-eval/interleavedAbArms.ts | package:net fetch | Evaluation: asks two local engines for their status.
-scripts/engine-eval/judge.ts | host:generativelanguage.googleapis.com key fetch | Evaluation: sends results to a Gemini judge.
-scripts/engine-eval/paidCarrierCassette.ts | fetch | Replaces fetch with a refusal so a replay stays offline.
-scripts/engine-eval/paidNeighbourAttacks.ts | key | Offline: a fixture key and a fake fetcher.
-scripts/engine-eval/paidPipelineDryRun.ts | host:generativelanguage.googleapis.com key fetch | Offline: a dry-run key and a fake fetcher that answers for the provider.
-scripts/engine-eval/rehearseDamageRepair.ts | key | Evaluation: offline by default; its live arm reads the Gemini key.
-scripts/engine-eval/run.ts | package:http fetch key | Evaluation runner: talks to the local engine and passes the judge its key.
-scripts/engine-eval/runtimeGateChecks.ts | key | Offline: a mock key for the runtime gate.
+scripts/engine-eval/imggenCoreFlowPilot.ts | host:generativelanguage.googleapis.com host:api.openai.com key fetch | paid-command | Sends photo crops to Gemini or OpenAI under a required --spend-cap. The clean-plate and Gemini batch commands use it too, so it is not evaluation only.
+scripts/engine-eval/interleavedAbArms.ts | package:net fetch | live-check | Asks the two engines it started on 127.0.0.1 for their status; those engines may use a paid planner.
+scripts/engine-eval/judge.ts | host:generativelanguage.googleapis.com key fetch | live-check | Sends before and after pictures to a Gemini judge with a supplied key, inside the evaluation budget.
+scripts/engine-eval/paidCarrierCassette.ts | fetch | sends-nothing | Replaces fetch with a refusal while a saved reply is replayed.
+scripts/engine-eval/paidNeighbourAttacks.ts | key | sends-nothing | A fixture key and a fake provider in this process.
+scripts/engine-eval/paidPipelineDryRun.ts | host:generativelanguage.googleapis.com key fetch | sends-nothing | A dry-run key and a fake Gemini in this process; a call to the real host throws.
+scripts/engine-eval/rehearseDamageRepair.ts | key | live-check | Offline by default; its live mode sends pictures to Gemini with a supplied key, up to --max-spend-micros.
+scripts/engine-eval/run.ts | package:http fetch key | live-check | Drives engines on 127.0.0.1 that may send to a provider, and gives the judge the Gemini key.
+scripts/engine-eval/runtimeGateChecks.ts | key | sends-nothing | A mock key and fake providers in this process.

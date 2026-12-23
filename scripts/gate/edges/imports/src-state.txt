@@ -1,5 +1,6 @@
 type src/state/editorStore.ts -> src/lib/automation/recipe/recipeTypes.ts
 type src/state/history.ts -> src/lib/automation/recipe/historyRecipeMintWitness.ts
+value src/state/automationJobsStore.ts -> src/lib/automation/project/jobs/index.ts
 value src/state/editorStore.ts -> src/lib/automation/agent/recipe/agentRecipeDocumentBuilders.ts
 value src/state/editorStore.ts -> src/lib/automation/recipe/historyRecipeMintWitness.ts
 value src/state/removeRecentFile.ts -> src/lib/library/libraryDb.ts

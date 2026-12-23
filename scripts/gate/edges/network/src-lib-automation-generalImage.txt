@@ -1,4 +1,4 @@
-src/lib/automation/generalImage/client.ts | fetch | Gateway from the page to the paired local engine.
-src/lib/automation/generalImage/imageReceipt.ts | key | Redacts key headers from receipts.
-src/lib/automation/generalImage/statusRequest.ts | fetch | Asks the paired local engine for its status.
-src/lib/automation/generalImage/upscaleLiteRt.ts | fetch | Loads the on-device upscaler model.
+src/lib/automation/generalImage/client.ts | fetch | local-engine | The gateway to the paired engine on 127.0.0.1: photos and requests, which the engine may send on to a provider.
+src/lib/automation/generalImage/imageReceipt.ts | key | sends-nothing | Redacts key headers from receipts.
+src/lib/automation/generalImage/statusRequest.ts | fetch | local-engine | Asks the paired engine on 127.0.0.1 for its status; sends no photo.
+src/lib/automation/generalImage/upscaleLiteRt.ts | fetch host:github.com | model-download | Switched off: would download a pinned upscaler, but no address is set and the content policy allows none. The GitHub address only names its origin.

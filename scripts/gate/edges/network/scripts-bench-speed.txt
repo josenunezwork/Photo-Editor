@@ -1,2 +1,2 @@
-scripts/bench/speed/askSteps.ts | package:http | Benchmark: local servers on loopback.
-scripts/bench/speed/run.ts | package:http package:https | Benchmark: local servers on loopback.
+scripts/bench/speed/askSteps.ts | package:http | loopback | Starts a replay engine on 127.0.0.1 that answers from a fixture.
+scripts/bench/speed/run.ts | package:http package:https | deploy-check | Reads the build id at the --url it is given (a local preview by default), and fails if the page contacts any other host.

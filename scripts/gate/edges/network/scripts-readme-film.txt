@@ -1,1 +1,1 @@
-scripts/readme-film/models.ts | fetch | Loads model files from its own local server.
+scripts/readme-film/models.ts | fetch | loopback | Feeds model files already on this computer into the filming browser.

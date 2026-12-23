@@ -1,1 +1,1 @@
-src/ui/hosted/HostedAccessGateImpl.tsx | package:@supabase/supabase-js | The one place that creates the hosted client.
+src/ui/hosted/HostedAccessGateImpl.tsx | package:@supabase/supabase-js leave-page host:challenges.cloudflare.com | hosted | Creates the hosted client, signs the person in, loads Cloudflare's security check, and goes to the payment page they asked for.

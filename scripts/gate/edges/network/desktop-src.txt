@@ -1,2 +1,4 @@
-desktop/src/engineSetup.ts | key | Hands the provider keys the person allowed to the bundled engine.
-desktop/src/engineSupervisor.ts | key | Names the two provider keys the bundled engine may be started with.
+desktop/src/engineSetup.ts | key | key-custody | Hands a stored key to the bundled engine only when the person switched that provider on (off by default).
+desktop/src/engineSupervisor.ts | key | key-custody | Names the two key variables a bundled engine may be started with.
+desktop/src/main.ts | leave-page | person-follows | Opens an https link the person followed in their own browser; the window itself never leaves the app.
+desktop/src/windowPolicy.ts | leave-page | person-follows | Decides which followed links may go to the person's browser, and refuses every navigation inside the window.

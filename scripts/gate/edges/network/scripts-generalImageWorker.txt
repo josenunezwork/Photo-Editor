@@ -1,26 +1,27 @@
-scripts/generalImageWorker/capabilityAuthoringProvider.ts | fetch host:api.openai.com | Engine: OpenAI turns that write a capability.
-scripts/generalImageWorker/engineSettings.ts | key | Engine: checks which provider keys are present, never their values.
-scripts/generalImageWorker/engineSmoke.ts | fetch | Loopback only: smoke-tests a local engine.
-scripts/generalImageWorker/geminiBatchImageService.ts | host:generativelanguage.googleapis.com fetch key | Engine: paid Gemini batch images, with its own batch ledger.
-scripts/generalImageWorker/geminiImageService.ts | host:generativelanguage.googleapis.com key fetch | Engine: paid Gemini images, reserved in the spend ledger by service.ts.
-scripts/generalImageWorker/geminiProvider.ts | host:generativelanguage.googleapis.com key fetch | Engine: Gemini planner and critic turns.
-scripts/generalImageWorker/geminiProviderRouting.ts | host:generativelanguage.googleapis.com key | Engine: lists the Gemini models a key can use.
-scripts/generalImageWorker/imageEscalationReceipt.ts | host:api.openai.com host:generativelanguage.googleapis.com | Writes the recipient's address into the receipt; sends nothing.
-scripts/generalImageWorker/imageReservationLedger.ts | package:net | Local socket used as the spend ledger's lock.
-scripts/generalImageWorker/imageVariantSelectorProvider.ts | host:api.openai.com | Engine: OpenAI turns that choose between results.
-scripts/generalImageWorker/launcherBackend.ts | key | Engine start-up: reads provider keys and hands them to the adapters.
-scripts/generalImageWorker/launcherCredentials.ts | key | Engine start-up: reads provider keys and hands them to the adapters.
-scripts/generalImageWorker/liveTask.ts | key fetch | Live check run by hand: counts provider calls through a wrapped fetch.
-scripts/generalImageWorker/methodAuthoringCli.ts | key | Engine: hands the OpenAI key to the Look author.
-scripts/generalImageWorker/methodAuthoringProvider.ts | fetch host:api.openai.com | Engine: OpenAI turns that write a Look.
-scripts/generalImageWorker/methodAuthoringSelect.ts | key | Engine: hands the OpenAI key to the Look author.
-scripts/generalImageWorker/openAIImageService.ts | key fetch | Engine: paid OpenAI images, reserved in the spend ledger by service.ts.
-scripts/generalImageWorker/partialStreamFixture.ts | key host:api.openai.com | Offline: a fixture key and a fake provider.
-scripts/generalImageWorker/provider.ts | host:api.openai.com key fetch | Engine: OpenAI planner and critic turns.
-scripts/generalImageWorker/providerPreflight.ts | host:api.openai.com | Engine: OpenAI model list and token count before a turn.
-scripts/generalImageWorker/qualifyDocker.ts | package:net key | Offline qualification: a mock key, fake providers and a loopback port.
-scripts/generalImageWorker/qualifyTask.ts | host:api.openai.com fetch key | Offline qualification: a mock key, fake providers and a loopback port.
-scripts/generalImageWorker/replayService.ts | package:http | The local engine's loopback server.
-scripts/generalImageWorker/service.layerSource.process.harness.ts | package:net fetch | Test harness on loopback.
-scripts/generalImageWorker/service.ts | package:http | The local engine's loopback server.
-scripts/generalImageWorker/toolkitImageChoice.ts | host:huggingface.co | Tells the person where the fill model is downloaded from.
+scripts/generalImageWorker/capabilityAuthoringProvider.ts | fetch host:api.openai.com | engine-provider | Sends the capability request, and sample thumbnails only when shared, to OpenAI; the route holds each run's confirmed cap.
+scripts/generalImageWorker/engineSettings.ts | key | key-custody | Reports whether each provider key is present, never its value.
+scripts/generalImageWorker/engineSmoke.ts | fetch | loopback | Exercises a replay engine it started on 127.0.0.1.
+scripts/generalImageWorker/geminiBatchImageService.ts | host:generativelanguage.googleapis.com fetch key | paid-command | Uploads photo crops to Gemini's batch service for the catalogue removal command, with its own ledger rather than the engine's.
+scripts/generalImageWorker/geminiImageService.ts | host:generativelanguage.googleapis.com key fetch | engine-provider | Sends image edits to Gemini. It checks no limit itself: service.ts reserves the cost in the spend ledger first.
+scripts/generalImageWorker/geminiProvider.ts | host:generativelanguage.googleapis.com key fetch | engine-provider | Sends planner and critic turns, pictures included, to Gemini, within the cost the request allows.
+scripts/generalImageWorker/geminiProviderRouting.ts | host:generativelanguage.googleapis.com key | engine-provider | Lists the models a Gemini key can use; sends the key and no picture.
+scripts/generalImageWorker/imageEscalationReceipt.ts | host:api.openai.com host:generativelanguage.googleapis.com | sends-nothing | Holds the two paid image addresses the adapters send to, and writes the recipient into the receipt.
+scripts/generalImageWorker/imagePrices.ts | host:developers.openai.com host:aistudio.google.com | sends-nothing | Names the pages the prices were read from.
+scripts/generalImageWorker/imageReservationLedger.ts | package:net | loopback | Holds a 127.0.0.1 port as the spend ledger's lock.
+scripts/generalImageWorker/imageVariantSelectorProvider.ts | host:api.openai.com | engine-provider | Sends candidate pictures to OpenAI to choose between them, within the cost the request allows.
+scripts/generalImageWorker/launcherBackend.ts | key | key-custody | Gives each key only to the adapters the engine was configured to use.
+scripts/generalImageWorker/launcherCredentials.ts | key | key-custody | Reads the keys from the environment or the local key session.
+scripts/generalImageWorker/liveTask.ts | key fetch | live-check | Runs one real task by hand: wraps fetch to record it, and the planner and image service it selects are live.
+scripts/generalImageWorker/methodAuthoringCli.ts | key | paid-command | Sends the samples of a reviewed sharing file to OpenAI, only with --share-samples and a matching --cap-micros.
+scripts/generalImageWorker/methodAuthoringProvider.ts | fetch host:api.openai.com | engine-provider | Sends the samples the person shared to OpenAI to write a Look; the route holds each run's confirmed cap.
+scripts/generalImageWorker/methodAuthoringSelect.ts | key | key-custody | Hands the OpenAI key to the Look author when OpenAI is the engine's planner.
+scripts/generalImageWorker/openAIImageService.ts | key fetch | engine-provider | Sends image edits to OpenAI (address in imageEscalationReceipt.ts). It checks no limit itself: service.ts reserves the cost first.
+scripts/generalImageWorker/partialStreamFixture.ts | key host:api.openai.com | sends-nothing | A fixture key and a fake OpenAI in this process.
+scripts/generalImageWorker/provider.ts | host:api.openai.com key fetch | engine-provider | Sends planner and critic turns, pictures included, to OpenAI, within the cost the request allows.
+scripts/generalImageWorker/providerPreflight.ts | host:api.openai.com | engine-provider | Asks OpenAI for its model list and counts a turn's tokens. The count uploads the whole turn, pictures included.
+scripts/generalImageWorker/qualifyDocker.ts | package:net key | loopback | Holds a 127.0.0.1 port, and checks that the sandbox has no network and no key.
+scripts/generalImageWorker/qualifyTask.ts | host:api.openai.com fetch key | live-check | Dry run and mock send nothing; --mode live sends to a real provider, only with --allow-live and a cost and call cap.
+scripts/generalImageWorker/replayService.ts | package:http | loopback | A fixture engine that listens on 127.0.0.1.
+scripts/generalImageWorker/service.layerSource.process.harness.ts | package:net fetch | loopback | Test harness: an engine on a free 127.0.0.1 port.
+scripts/generalImageWorker/service.ts | package:http | loopback | The engine's paired server on 127.0.0.1. It starts paid calls through the adapters and reserves their cost first.
+scripts/generalImageWorker/toolkitImageChoice.ts | host:huggingface.co | sends-nothing | Tells the person where the fill model comes from.

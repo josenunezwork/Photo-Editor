@@ -1,2 +1,2 @@
-scripts/laneCheck/app.mjs | package:http | Serves a local build on loopback.
-scripts/laneCheck/photoWorker.mjs | fetch | Replaces fetch with a refusal.
+scripts/laneCheck/app.mjs | package:http | loopback | Serves a local build on 127.0.0.1.
+scripts/laneCheck/photoWorker.mjs | fetch computed-global | sends-nothing | Replaces fetch with a refusal; the computed name picks its own shader function in the page.

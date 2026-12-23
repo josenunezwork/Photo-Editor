@@ -1,1 +1,1 @@
-scripts/formats/score.ts | package:net | Finds a free loopback port.
+scripts/formats/score.ts | package:net | loopback | Finds a free port; its browser can reach only the dev server it started.

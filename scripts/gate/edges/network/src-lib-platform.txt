@@ -1,2 +1,2 @@
-src/lib/platform/retryableLazy.ts | fetch | Reloads this app's own files after a failed load.
-src/lib/platform/swPreload.ts | fetch | Reloads this app's own files after a failed load.
+src/lib/platform/retryableLazy.ts | fetch | own-files | After a failed load, asks this app's own server whether the file is gone.
+src/lib/platform/swPreload.ts | fetch importScripts | own-files | Fetches this app's own scripts before starting them; importScripts is only looked for, to tell a worker from a page.

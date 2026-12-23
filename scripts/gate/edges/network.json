@@ -1,8 +1,25 @@
 {
   "hosts": ["api.openai.com", "googleapis.com", "api.anthropic.com", "huggingface.co", "hf.co", "supabase.co", "openrouter.ai", "api.x.ai", "api.mistral.ai", "api.groq.com", "api.deepseek.com", "api.replicate.com", "fal.run", "api.stability.ai"],
-  "packages": ["http", "https", "http2", "net", "tls", "dgram", "undici", "ws", "openai", "@google/genai", "@google/generative-ai", "@anthropic-ai/sdk", "@supabase/supabase-js"],
+  "inertHosts": ["www.w3.org", "ns.adobe.com", "purl.org", "json-schema.org", "example.com"],
+  "packages": ["http", "https", "http2", "net", "tls", "dgram", "dns", "undici", "ws", "axios", "got", "node-fetch", "socket.io-client", "openai", "@google/genai", "@google/generative-ai", "@anthropic-ai/sdk", "@supabase/supabase-js"],
   "keyNames": ["[A-Z][A-Z0-9_]*_(?:API_KEY|ACCESS_TOKEN|SECRET_KEY|SERVICE_ROLE_KEY)", "x-goog-api-key", "x-api-key", "apiKey", "getProviderKey", "runProviderKeyStore"],
   "keyModules": ["src/lib/library/providerKeyStore"],
+  "gates": {
+    "own-files": "fetches only files of this app, from the place the page came from",
+    "model-download": "fetches a pinned public model file; the request carries nothing about a photo",
+    "local-engine": "the page or a tool talking to the paired engine on 127.0.0.1; absent from the default web build",
+    "own-key": "sends to a provider with the person's own key, after their consent for that turn; absent from the default web build",
+    "hosted": "only in the hosted build, after sign-in (or to sign in)",
+    "dev-only": "only on a development server that was started with the companion switched on",
+    "engine-provider": "the engine process sending to a provider for a task the person started, inside its spending limits",
+    "paid-command": "a command a person runs that sends to a provider, under a cap or an explicit flag",
+    "live-check": "evaluation or a hand-run check that can send to a provider with a supplied key",
+    "deploy-check": "contacts the site address named on the command line",
+    "loopback": "talks to this computer only",
+    "key-custody": "stores, reads, passes on or erases a key; sends nothing itself",
+    "sends-nothing": "names, redacts, blocks or fakes a door; opens none",
+    "person-follows": "a page that opens when the person follows it"
+  },
   "gateways": [
     "from the page to the local engine, src/lib/automation/generalImage/client.ts",
     "from the page to a provider, src/lib/automation/provider/agentBrowserProviderTurn.ts",

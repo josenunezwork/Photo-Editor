@@ -2,7 +2,7 @@ export type ImportKind = 'value' | 'dynamic' | 'type';
 export interface Problem { rule: 'imports' | 'network' | 'size'; line: number; message: string }
 export interface Records {
   imports: Map<string, Map<string, ImportKind>>;
-  network: Map<string, { uses: Set<string>; reason: string }>;
+  network: Map<string, { uses: Set<string>; gate: string; reason: string }>;
   size: Map<string, number>;
 }
 export interface Found { imports: Map<string, { kind: ImportKind; line: number }>; network: Map<string, number>; lines: number }

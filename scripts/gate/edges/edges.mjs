@@ -15,7 +15,8 @@
 //
 // Candidates come from a text search that over-matches; only files with a candidate are parsed, and the parse decides.
 // So a comment or a type never fails, and the whole tree takes seconds. A specifier or host put together at run time from
-// pieces is not seen. The eslint rule `edges/structure` runs the same `inspect` on each linted file, which is how a
+// pieces is not seen: this finds a door someone opens in the ordinary way, and the page's content policy
+// (src/lib/security/cspPolicy.ts) is what stops a request. The eslint rule `edges/structure` runs the same `inspect` on each linted file, which is how a
 // landing (lint on the changed files only) meets this check before merge.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -26,7 +27,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 /**
  * @typedef {'value' | 'dynamic' | 'type'} ImportKind
  * @typedef {{ rule: 'imports' | 'network' | 'size', line: number, message: string }} Problem
- * @typedef {{ imports: Map<string, Map<string, ImportKind>>, network: Map<string, { uses: Set<string>, reason: string }>, size: Map<string, number> }} Records
+ * @typedef {{ imports: Map<string, Map<string, ImportKind>>, network: Map<string, { uses: Set<string>, gate: string, reason: string }>, size: Map<string, number> }} Records
  */
 
 const require = createRequire(import.meta.url);
@@ -35,7 +36,7 @@ export const ROOT = resolve(HERE, '../../..');
 const DIR = 'scripts/gate/edges';
 /** @type {{ order: string[], scriptsMayUse: string, paths: Record<string, string[]> }} */
 export const LAYERS = JSON.parse(readFileSync(join(HERE, 'layers.json'), 'utf8'));
-/** @type {{ hosts: string[], packages: string[], keyNames: string[], keyModules: string[], gateways: string[] }} */
+/** @type {{ hosts: string[], inertHosts: string[], packages: string[], keyNames: string[], keyModules: string[], gates: Record<string, string>, gateways: string[] }} */
 const NETWORK = JSON.parse(readFileSync(join(HERE, 'network.json'), 'utf8'));
 
 export const SIZE_LIMIT = 2000;
@@ -57,12 +58,19 @@ const escaped = (/** @type {string} */ text) => text.replace(/[.*+?^${}()|[\]\\/
 const HOST = new RegExp(`(?:[\\w-]+\\.)*(?:${NETWORK.hosts.map(escaped).join('|')})(?![\\w-])`, 'g');
 const KEY = new RegExp(`(?<![\\w-])(?:${NETWORK.keyNames.join('|')})(?![\\w-])`);
 const PACKAGE = new RegExp(`^(?:node:)?(?:${NETWORK.packages.map(escaped).join('|')})(?:/|$)`);
-const SOCKETS = new Set(['XMLHttpRequest', 'WebSocket', 'WebSocketStream', 'EventSource', 'RTCPeerConnection', 'WebTransport', 'sendBeacon']);
+// Any other outside address: what an image, a script tag, a stylesheet, a form or a link would be pointed at.
+const ADDRESS = /(?:(?:https?|wss?):|^)\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)/gi;
+const INERT_HOST = new RegExp(`^(?:${NETWORK.inertHosts.map(escaped).join('|')}|[\\d.]+|.*\\.(?:invalid|localhost))$`, 'i');
+const SOCKETS = new Set(['XMLHttpRequest', 'WebSocket', 'WebSocketStream', 'EventSource', 'RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport', 'sendBeacon', 'importScripts']);
+const GLOBAL = /^(?:globalThis|window|self|navigator)$/;
+const LOCATION = /^(?:(?:window|globalThis|self|document|top|parent)\.)?location$/;
 const NETWORK_HINT = new RegExp([
-  '\\bfetch\\b', ...SOCKETS, `['"\`](?:node:)?(?:${NETWORK.packages.map(escaped).join('|')})[/'"\`]`,
+  '(?:https?|wss?)://', '[\'"`]//[\\w-]+\\.', '\\b(?:globalThis|window|self|navigator)\\s*\\[\\s*[\'"`[(]', '\\blocation(?:\\.href)?\\s*=[^=]',
+  '\\blocation\\.(?:assign|replace)\\b', '\\.open\\(', '\\bopenExternal\\b', '\\.rpc\\(', '\\.storage\\b', '[\'"`]electron[\'"`]', '\\bfetch\\b', ...SOCKETS, `['"\`](?:node:)?(?:${NETWORK.packages.map(escaped).join('|')})[/'"\`]`,
   // Their endings only: the leading repeats of HOST and KEY make a whole-tree search slow.
   ...NETWORK.hosts.map(escaped), ...NETWORK.keyNames.map(name => name.replace(/^\[A-Z\]\[[^\]]*\]\*/, '')), ...NETWORK.keyModules.map(path => posix.basename(path)),
 ].join('|'));
+const LOCAL = /^(?:@\/|\.{1,2}\/|\/src\/)/;
 const LOCAL_SPECIFIER = /['"`]((?:@\/|\.{1,2}\/|\/src\/)[^'"`\s]+)['"`]/g;
 
 // ---- layers -----------------------------------------------------------------------------------------------------------
@@ -128,15 +136,17 @@ export function inspect(file, text, root = ROOT) {
   const network = new Map();
   /** @type {Map<string, string>} */
   const upward = new Map();
+  let importsTestFile = false;
   for (const [, specifier] of text.matchAll(LOCAL_SPECIFIER)) {
     const base = localBase(file, specifier);
+    if (file.startsWith('src/') && TEST.test(`${base}.ts`)) importsTestFile = true;
     // Asked of the bare path first: nearly every import points down, and then no file has to be looked up.
     if (upward.has(specifier) || !(wrongWay(file, base) || wrongWay(file, `${base}/index`))) continue;
     const to = resolveLocal(base, root);
     if (to && CODE.test(to) && wrongWay(file, to)) upward.set(specifier, to);
   }
   const lines = text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
-  if (!upward.size && !NETWORK_HINT.test(text)) return { imports, network, lines };
+  if (!upward.size && !importsTestFile && !NETWORK_HINT.test(text)) return { imports, network, lines };
 
   /** @type {import('typescript')} */
   const ts = require('typescript');
@@ -147,6 +157,8 @@ export function inspect(file, text, root = ROOT) {
     if (!specifier || !ts.isStringLiteralLike(specifier)) return;
     if (kind !== 'type' && PACKAGE.test(specifier.text)) use(`package:${specifier.text.replace(/^node:/, '')}`, specifier);
     if (kind !== 'type' && NETWORK.keyModules.includes(localBase(file, specifier.text).replace(/\.ts$/, ''))) use('key', specifier);
+    // Test files are not read, so app code that runs one would carry an unread door.
+    if (kind !== 'type' && importsTestFile && LOCAL.test(specifier.text) && TEST.test(`${localBase(file, specifier.text)}.ts`)) use('test-file', specifier);
     const to = upward.get(specifier.text);
     const known = to && imports.get(to);
     if (to && (!known || STRENGTH[kind] > STRENGTH[known.kind])) imports.set(to, { kind, line: lineOf(specifier) });
@@ -158,6 +170,8 @@ export function inspect(file, text, root = ROOT) {
       const onlyTypes = clause && (clause.isTypeOnly
         || (!clause.name && named && ts.isNamedImports(named) && named.elements.length > 0 && named.elements.every(element => element.isTypeOnly)));
       link(node.moduleSpecifier, onlyTypes ? 'type' : 'value');
+      if (!onlyTypes && named && ts.isNamedImports(named) && ts.isStringLiteralLike(node.moduleSpecifier) && node.moduleSpecifier.text === 'electron'
+        && named.elements.some(element => (element.propertyName ?? element.name).text === 'net')) use('package:electron.net', node);
       return;
     }
     if (ts.isExportDeclaration(node)) {
@@ -174,7 +188,17 @@ export function inspect(file, text, root = ROOT) {
     if (ts.isCallExpression(node)) {
       if (node.expression.kind === ts.SyntaxKind.ImportKeyword) link(node.arguments[0], 'dynamic');
       else if (ts.isIdentifier(node.expression) && node.expression.text === 'require') link(node.arguments[0], 'value');
+      else if (ts.isPropertyAccessExpression(node.expression)) {
+        const owner = node.expression.expression.getText(tree), method = node.expression.name.text;
+        // The content policy does not limit where a page may navigate, and the address can carry data.
+        if ((method === 'open' && GLOBAL.test(owner)) || (/^(?:assign|replace)$/.test(method) && LOCATION.test(owner)) || method === 'openExternal') use('leave-page', node);
+        // The hosted client is handed around as a plain object, so its calls are the only sign of it.
+        if (file.startsWith('src/') && (method === 'rpc' || (method === 'from' && /\bstorage$/.test(owner)))) use('hosted-client', node);
+      }
     }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && LOCATION.test(node.left.getText(tree).replace(/\.href$/, ''))) use('leave-page', node);
+    if (ts.isElementAccessExpression(node) && GLOBAL.test(node.expression.getText(tree)) && !ts.isStringLiteralLike(node.argumentExpression)
+      && /['"`]/.test(node.argumentExpression.getText(tree))) use('computed-global', node);
     if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'URL' && node.arguments?.length === 2) {
       link(node.arguments[0], 'dynamic');
     }
@@ -188,13 +212,23 @@ export function inspect(file, text, root = ROOT) {
       || node.kind === ts.SyntaxKind.RegularExpressionLiteral) {
       const literal = /** @type {import('typescript').LiteralLikeNode} */ (node).text.replaceAll('\\.', '.');
       for (const [host] of literal.matchAll(HOST)) use(`host:${host}`, node);
+      for (const [, host] of literal.matchAll(ADDRESS)) if (!INERT_HOST.test(host)) use(`host:${host.toLowerCase()}`, node);
+      if (/^node:/.test(literal) && PACKAGE.test(literal)) use(`package:${literal.slice(5)}`, node);
       if (KEY.test(literal)) use('key', node);
-      if (ts.isElementAccessExpression(node.parent) && (literal === 'fetch' || SOCKETS.has(literal))) use(literal, node);
+      if ((literal === 'fetch' || SOCKETS.has(literal)) && namesMember(ts, node)) use(literal, node);
     }
     ts.forEachChild(node, visit);
   };
   visit(tree);
   return { imports, network, lines };
+}
+
+/** A string that picks a member: `window['fetch']`, `const { 'fetch': send } = window`, `Reflect.get(window, 'fetch')`.
+ * @param {import('typescript')} ts @param {import('typescript').Node} node */
+function namesMember(ts, node) {
+  const parent = ts.isComputedPropertyName(node.parent) ? node.parent.parent : node.parent;
+  return ts.isElementAccessExpression(parent) || ts.isBindingElement(parent)
+    || (ts.isCallExpression(parent) && ts.isPropertyAccessExpression(parent.expression) && parent.expression.expression.getText() === 'Reflect');
 }
 
 /** `fetch` read as a value: called, defaulted, passed on, or taken off any object (`scope.fetch`, Electron's `net.fetch`).
@@ -204,6 +238,8 @@ function readsFetch(ts, node) {
   const { parent } = node;
   if (ts.isPropertyAccessExpression(parent) || ts.isShorthandPropertyAssignment(parent)) return true;
   if (ts.isBindingElement(parent) && ts.isVariableDeclaration(parent.parent.parent)) return true;
+  // `({ fetch: send } = window)`
+  if (ts.isPropertyAssignment(parent) && ts.isBinaryExpression(parent.parent.parent) && parent.parent.parent.left === parent.parent) return true;
   const named = /** @type {{ name?: unknown, propertyName?: unknown }} */ (/** @type {unknown} */ (parent));
   return named.name !== node && named.propertyName !== node && !ts.isTypeNode(parent);
 }
@@ -228,9 +264,10 @@ export function readRecords(dir = HERE) {
       const targets = records.imports.get(row[2]) ?? new Map();
       records.imports.set(row[2], targets.set(row[3], row[1]));
     } else if (file.startsWith('network/')) {
-      const row = /^(\S+) \| (\S[^|]*) \| (\S.*)$/.exec(line);
+      const row = /^(\S+) \| (\S[^|]*) \| (\S+) \| (\S.*)$/.exec(line);
       if (!row) throw bad();
-      records.network.set(row[1], { uses: new Set(row[2].trim().split(/\s+/)), reason: row[3] });
+      if (!Object.hasOwn(NETWORK.gates, row[3])) throw new Error(`${DIR}/${file}: ${row[1]} has the gate "${row[3]}". Use one of ${Object.keys(NETWORK.gates).join(', ')} (${DIR}/network.json says what each means).`);
+      records.network.set(row[1], { uses: new Set(row[2].trim().split(/\s+/)), gate: row[3], reason: row[4] });
     } else {
       const row = /^(\d+) (\S+)$/.exec(line);
       if (!row) throw bad();
@@ -275,7 +312,7 @@ export function problemsOf(file, found, records) {
   for (const [name, line] of found.network) {
     if (!door?.uses.has(name)) {
       add('network', line, `New network use (${name}) outside the allowed files. Go through a gateway that already checks consent, limits and keys (${NETWORK.gateways.join('; ')}). `
-        + `If this really is a new door, it changes what can leave the device: get that reviewed first, then edit ${DIR}/network/${area}.txt: ${door ? `add ${name} to this file's line` : `add the line "${file} | ${name} | <why, in one sentence>"`}. The reason is required.`);
+        + `If this really is a new door, it changes what can leave the device: get that reviewed first, then edit ${DIR}/network/${area}.txt: ${door ? `add ${name} to this file's line` : `add the line "${file} | ${name} | <gate> | <what it can contact and what must be true first>"`}. The gate is one of the names in ${DIR}/network.json, and the reason is required.`);
     }
   }
   for (const name of door?.uses ?? []) {
@@ -308,16 +345,21 @@ function checkedFiles(root) {
   return [...new Set(listed.split('\0'))].filter(file => isChecked(file) && existsSync(join(root, file))).sort();
 }
 
-/** The commit this branch left main at, if main already held records there. @param {string} root */
+const NO_BASE = `cannot find the commit this branch left ${process.env.GATE_BASE || 'origin/main'} at, so nothing shows whether the records grew. Fetch it, or name a commit in GATE_BASE.`;
+
+/** The commit this branch left main at; null when main held no records there yet, undefined when it cannot be found.
+ * @param {string} root */
 function recordedBase(root) {
   const base = git(root, ['merge-base', 'HEAD', process.env.GATE_BASE || 'origin/main'])?.trim();
-  return base && git(root, ['ls-tree', base, `${DIR}/layers.json`]) ? base : null;
+  if (!base) return undefined;
+  return git(root, ['ls-tree', base, `${DIR}/layers.json`]) ? base : null;
 }
 
 /** Records that grew since the branch left main. A move may rewrite lines, so totals are compared, not lines.
  * @param {string} root @returns {string[]} */
 function grownRecords(root) {
   const base = recordedBase(root);
+  if (base === undefined) return [NO_BASE];
   if (!base) return [];
   const diff = git(root, ['diff', '--unified=0', '--no-renames', '--no-ext-diff', '--no-color', base, '--', `${DIR}/imports`, `${DIR}/size`]) ?? '';
   const untracked = (git(root, ['ls-files', '-z', '-o', '--exclude-standard', '--', `${DIR}/imports`, `${DIR}/size`]) ?? '').split('\0').filter(Boolean)
@@ -374,7 +416,7 @@ function rewrite(tree, records, all, first) {
     }
     const door = records.network.get(file);
     const uses = [...door?.uses ?? []].filter(name => found.network.has(name));
-    if (door && uses.length) network.push([file, `${file} | ${uses.join(' ')} | ${door.reason}`]);
+    if (door && uses.length) network.push([file, `${file} | ${uses.join(' ')} | ${door.gate} | ${door.reason}`]);
     const limit = records.size.get(file);
     if (found.lines > SIZE_LIMIT + (limit || first ? 0 : SIZE_ALLOWANCE) && (all || limit)) {
       size.push([file, `${!limit || first || found.lines < limit - (all ? 0 : SIZE_SLACK) ? found.lines : limit} ${file}`]);
@@ -418,10 +460,10 @@ export function main(argv) {
   if (argv.includes('--shrink') || argv.includes('--record')) {
     const all = argv.includes('--record');
     const before = snapshot();
-    rewrite(tree, records, all, all && !recordedBase(ROOT));
+    rewrite(tree, records, all, all && recordedBase(ROOT) === null);
     if (all && grownRecords(ROOT).length) {
       restore(before);
-      console.error('FAIL edges records: --record would allow more than main does, so nothing was written. Fix the problems below instead.');
+      console.error('FAIL edges records: --record would allow more than main does, or main could not be read, so nothing was written. Fix the problems below instead.');
     }
     records = readRecords();
   }

@@ -1,1 +1,1 @@
-scripts/catalogueTone/browser.ts | fetch | Moves photo bytes between the tool and its own local browser page.
+scripts/catalogueTone/browser.ts | fetch | loopback | Moves photo bytes between the tool and its own browser page on 127.0.0.1.

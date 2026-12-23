@@ -1,1 +1,1 @@
-scripts/cli/loopbackEgress.ts | package:net | Blocks everything but loopback for the batch browser.
+scripts/cli/loopbackEgress.ts | package:net | sends-nothing | A local proxy that drops every connection, so a batch browser reaches only its own page.

@@ -1,1 +1,1 @@
-scripts/bench/compat/run.ts | package:net | Benchmark: local servers on loopback.
+scripts/bench/compat/run.ts | package:net | loopback | Finds a free port; its browser can reach only the dev server it started.

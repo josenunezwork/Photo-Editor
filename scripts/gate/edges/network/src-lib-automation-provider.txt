@@ -1,18 +1,18 @@
-src/lib/automation/provider/agentBrowserProviderTurn.ts | fetch key | Gateway from the page to a provider with the person's own key; its callers check consent.
-src/lib/automation/provider/agentCompanion.ts | fetch | Talks to the development server's local companion.
-src/lib/automation/provider/aiTreatmentCompanion.ts | fetch | Talks to the development server's local companion.
-src/lib/automation/provider/anthropicNodeTransport.ts | host:api.anthropic.com key fetch | Node only: the Anthropic adapter.
-src/lib/automation/provider/creativeBrowserProviderTurn.ts | key fetch | Reads the person's saved key for a turn they approved.
-src/lib/automation/provider/creativePartnerBrowserTurn.ts | key fetch | Reads the person's saved key for a turn they approved.
-src/lib/automation/provider/geminiNodeTransport.ts | host:generativelanguage.googleapis.com key fetch | The Gemini adapter and its address.
-src/lib/automation/provider/hostedAgentTransport.ts | host:supabase.co fetch | Gateway from the hosted page to the metered hosted function.
-src/lib/automation/provider/hostedAgentTurnCore.ts | key | Hosted function core: receives the server's key.
-src/lib/automation/provider/openaiNodeTransport.ts | host:api.openai.com key fetch | The OpenAI adapter and its address.
-src/lib/automation/provider/procedureSkillCompanion.ts | fetch | Talks to the development server's local companion.
-src/lib/automation/provider/projectAnalysisCompanion.ts | fetch | Talks to the development server's local companion.
-src/lib/automation/provider/projectIntentCompanion.ts | fetch | Talks to the development server's local companion.
-src/lib/automation/provider/projectTargetCriteriaCompanion.ts | fetch | Talks to the development server's local companion.
-src/lib/automation/provider/providerCassette.ts | key | Redacts key headers from recorded answers.
-src/lib/automation/provider/providerResponderFactory.ts | key | Node only: picks the adapter for the key supplied.
-src/lib/automation/provider/recordedBrowserProviderTurn.ts | key | Reads the person's saved key for a turn they approved.
-src/lib/automation/provider/regionSuggestionCompanion.ts | fetch | Talks to the development server's local companion.
+src/lib/automation/provider/agentBrowserProviderTurn.ts | fetch key | own-key | The gateway to OpenAI and Gemini. It checks no consent when handed a key: each caller must have spent the person's grant.
+src/lib/automation/provider/agentCompanion.ts | fetch | dev-only | Talks to the page's own development server, which may send on; does nothing without that server's nonce.
+src/lib/automation/provider/aiTreatmentCompanion.ts | fetch | dev-only | Talks to the page's own development server, which may send on; does nothing without that server's nonce.
+src/lib/automation/provider/anthropicNodeTransport.ts | host:api.anthropic.com key fetch | live-check | The Anthropic adapter. Only providerResponderFactory.ts uses it, and no page or engine does.
+src/lib/automation/provider/creativeBrowserProviderTurn.ts | key fetch | own-key | Sends one admitted request with the person's saved key, after spending both the content and the provider grant.
+src/lib/automation/provider/creativePartnerBrowserTurn.ts | key fetch | own-key | Sends one Ask request with the person's saved key, after taking it from the allowance they approved.
+src/lib/automation/provider/geminiNodeTransport.ts | host:generativelanguage.googleapis.com key fetch | own-key | The Gemini adapter and its address, for the own-key page, the hosted function and hand-run commands. It checks no consent: its callers do.
+src/lib/automation/provider/hostedAgentTransport.ts | host:supabase.co fetch | hosted | Sends an agent turn to the hosted function as the signed-in person; the server meters it.
+src/lib/automation/provider/hostedAgentTurnCore.ts | key | hosted | Runs in the hosted function, not the page: sends the turn to Gemini with the server's key.
+src/lib/automation/provider/openaiNodeTransport.ts | host:api.openai.com key fetch | own-key | The OpenAI adapter and its address, for the own-key page and hand-run commands. It checks no consent: its callers do.
+src/lib/automation/provider/procedureSkillCompanion.ts | fetch | dev-only | Talks to the page's own development server, which may send on; does nothing without that server's nonce.
+src/lib/automation/provider/projectAnalysisCompanion.ts | fetch | dev-only | Talks to the page's own development server, which may send on; does nothing without that server's nonce.
+src/lib/automation/provider/projectIntentCompanion.ts | fetch | dev-only | Talks to the page's own development server, which may send on; does nothing without that server's nonce.
+src/lib/automation/provider/projectTargetCriteriaCompanion.ts | fetch | dev-only | Talks to the page's own development server, which may send on; does nothing without that server's nonce.
+src/lib/automation/provider/providerCassette.ts | key | sends-nothing | Replays recorded answers, and refuses a recording that holds a key.
+src/lib/automation/provider/providerResponderFactory.ts | key | key-custody | Gives the supplied key to the adapter of the chosen provider.
+src/lib/automation/provider/recordedBrowserProviderTurn.ts | key | own-key | Sends a recording's question with the person's saved key. It adds no consent: its caller spends a click's grant before each turn.
+src/lib/automation/provider/regionSuggestionCompanion.ts | fetch | dev-only | Talks to the page's own development server, which may send on; does nothing without that server's nonce.

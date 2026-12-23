@@ -1,4 +1,4 @@
-src/ui/automation/agentRun/creative/partner/host/CreativePartnerProviderControls.tsx | key | Screen where the person saves or removes their own key.
-src/ui/automation/agentRun/generalImage/runEngineHandshakeProbe.ts | fetch | Asks the local engine whether it is there.
-src/ui/automation/agentRun/provider/AgentBrowserProviderControl.tsx | key | Screen where the person saves or removes their own key.
-src/ui/automation/agentRun/provider/providerKeyControlCopy.ts | key | Screen where the person saves or removes their own key.
+src/ui/automation/agentRun/creative/partner/host/CreativePartnerProviderControls.tsx | key | key-custody | Screen where the person saves or forgets their own key.
+src/ui/automation/agentRun/generalImage/runEngineHandshakeProbe.ts | fetch | local-engine | Asks 127.0.0.1 whether the engine is there and pairs with it; sends no photo.
+src/ui/automation/agentRun/provider/AgentBrowserProviderControl.tsx | key | key-custody | Screen where the person saves or forgets their own key.
+src/ui/automation/agentRun/provider/providerKeyControlCopy.ts | key | key-custody | Words and length limits for the key screen; reads no key.

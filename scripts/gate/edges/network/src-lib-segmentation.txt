@@ -1,3 +1,3 @@
-src/lib/segmentation/modelStart.ts | fetch | Checks that this app's own model file is reachable.
-src/lib/segmentation/promptObjectModel.ts | host:huggingface.co | The pinned address of an on-device model file.
-src/lib/segmentation/salientObjectModel.ts | host:huggingface.co | The pinned address of an on-device model file.
+src/lib/segmentation/modelStart.ts | fetch | own-files | After a failed start, asks this app's own server whether the file is there.
+src/lib/segmentation/promptObjectModel.ts | host:huggingface.co | model-download | The pinned addresses of the Point and Brush model; promptSegmentationRuntime.ts downloads it after the person's yes.
+src/lib/segmentation/salientObjectModel.ts | host:huggingface.co | model-download | The pinned address of the cut-out model; the page downloads it after the person's yes, the batch tools without asking.

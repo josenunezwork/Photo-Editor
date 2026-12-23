@@ -1,6 +1,6 @@
 {
-  "order": ["kernel", "platform", "pixels", "editor-core", "project-data", "method", "ai-core", "image-engine", "ui-kit", "editor-ui", "projects-ui", "ask-ui", "app"],
-  "scriptsMayUse": "image-engine",
+  "order": ["kernel", "platform", "pixels", "editor-core", "project-data", "method", "ai-core", "image-engine", "runs", "ui-kit", "editor-ui", "projects-ui", "ask-ui", "app"],
+  "scriptsMayUse": "runs",
   "paths": {
     "kernel": ["src/lib/*", "src/lib/automation/*", "src/lib/automation/core/", "src/lib/color/", "src/lib/security/", "src/lib/shell/copyFormat"],
     "platform": ["src/lib/platform/", "src/lib/clipboard/", "src/lib/recent/"],
@@ -10,6 +10,7 @@
     "method": ["src/lib/marketplace/", "src/lib/automation/recorded/", "src/lib/automation/generalImage/method", "src/lib/automation/generalImage/capability"],
     "ai-core": ["src/lib/automation/agent/", "src/lib/automation/provider/", "src/lib/automation/recipe/", "src/lib/automation/studio/", "src/lib/automation/procedure/", "src/lib/automation/spatial/", "src/lib/referenceImages/"],
     "image-engine": ["src/lib/automation/generalImage/", "src/automationRuntime/"],
+    "runs": ["src/lib/automation/project/jobs/"],
     "ui-kit": ["src/ui/primitives/", "src/ui/icons/", "src/ui/hooks/"],
     "editor-ui": ["src/ui/canvas/", "src/ui/panels/", "src/ui/dialogs/", "src/ui/layout/"],
     "projects-ui": ["src/ui/projects/", "src/ui/hub/"],

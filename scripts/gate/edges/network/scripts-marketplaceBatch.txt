@@ -1,3 +1,4 @@
-scripts/marketplaceBatch/decode.ts | package:http fetch | Moves photo bytes between the batch tool and its own local browser page.
-scripts/marketplaceBatch/jpegDecodeRgba.ts | XMLHttpRequest | Vendored decoder: a URL loader the batch tool never calls.
-scripts/marketplaceBatch/localObjectModel.ts | fetch | Downloads the on-device object model once and checks its digest.
+scripts/marketplaceBatch/decode.ts | package:http fetch | loopback | Moves photo bytes between the batch tool and its own browser page on 127.0.0.1.
+scripts/marketplaceBatch/jpegDecodeRgba.ts | XMLHttpRequest | sends-nothing | Vendored decoder: its load-by-address method is never called.
+scripts/marketplaceBatch/liteRtNode.ts | importScripts | sends-nothing | Defines importScripts for the model runtime as a read of a local file.
+scripts/marketplaceBatch/localObjectModel.ts | fetch | model-download | Batch tools: downloads the pinned object model once without asking, checks its digest and keeps it.

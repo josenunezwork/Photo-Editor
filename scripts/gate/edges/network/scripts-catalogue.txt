@@ -1,2 +1,2 @@
-scripts/catalogue/editorRuntime.ts | fetch | Moves photo bytes between the batch tool and its own local browser page.
-scripts/catalogue/paidOutlineChild.ts | host:generativelanguage.googleapis.com key fetch | Paid outline: the one child process that holds the key, under the cap the person typed.
+scripts/catalogue/editorRuntime.ts | fetch | loopback | Runs in the batch tool's own browser page: reads the photo and posts the pixels back to 127.0.0.1.
+scripts/catalogue/paidOutlineChild.ts | host:generativelanguage.googleapis.com key fetch | paid-command | Sends a photo outline request to Gemini, only when started by the paid outline command, whose cap the person must type.
