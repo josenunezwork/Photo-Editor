@@ -82,7 +82,7 @@ export function decideAnswers({ project, run, store, rows, kind }: {
   const entries = rows.flatMap(row => {
     const photo = photos.get(row.documentRefId);
     if (!photo || photo.source.kind === 'placeholder' || !row.recordedHead || !eligible.has(row)) return [];
-    return [{ row, head: row.recordedHead, photo, fix: { jobId: run.jobId, ordinal: row.ordinal, kind, recordedHead: fixHead(row.recordedHead) } }];
+    return [{ row, head: row.recordedHead, photo, decided: true as const, fix: { jobId: run.jobId, ordinal: row.ordinal, kind, recordedHead: fixHead(row.recordedHead) } }];
   });
   if (entries.length < rows.length) return { ok: false, reason: 'stale' };
   const before = loadFixes(project);

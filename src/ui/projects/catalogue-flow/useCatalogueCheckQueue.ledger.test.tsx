@@ -77,8 +77,11 @@ function fixByHandBefore(ordinal: number, decidedAt = 5) {
   const recordedHead = { tileDocumentId: `t-${ordinal}`, revisionAtAdd: null, versionCount: 0 };
   expect(recordFix(project, { jobId: 'job', ordinal, kind: 'by-hand', recordedHead }, project.documents[ordinal]!, undefined, decidedAt)).toBe(true);
 }
-/** A ledger at its bound with records of another run only, oldest first. */
+/** A ledger at its bound with records of another run only, oldest first, each repeated by its delivery decision: those a write may drop. */
 function fillLedger() {
+  expect(createProjectMethodGroupDecisions(project).setGroupDecision(captureGroupDecision('older-job', 'unknown', 'original',
+    Array.from({ length: MAX_PROJECT_METHOD_FIXES }, (_, ordinal) => ({ ordinal, documentRefId: 'old',
+      recordedHead: { headTileDocumentId: 't-old', revisionAtAdd: null, versionCount: 0 } }))))).toEqual({ ok: true });
   const head = { tileDocumentId: 't-old', revisionAtAdd: null, versionCount: 0 };
   localStorage.setItem(ledgerKey, JSON.stringify({ v: 1, fixes: Array.from({ length: MAX_PROJECT_METHOD_FIXES }, (_, ordinal) => ({
     jobId: 'older-job', ordinal, documentRefId: 'old', kind: 'original', recordedHead: head, fixedHead: head, decidedAt: ordinal })) }));
@@ -242,8 +245,7 @@ describe('useCatalogueCheckQueue: Undo and rollback put back what the press repl
     expect(decisions()).toEqual([]);
     const after = fixes()!;
     expect(after.filter(fix => fix.jobId === 'job').map(fix => [fix.ordinal, fix.kind])).toEqual([[3, 'by-hand']]);
-    // The later write made its room by dropping one of the press's own, which its delivery decision repeats.
-    expect(after.filter(fix => fix.jobId === 'older-job').map(fix => fix.ordinal)[0]).toBe(3);
+    expect(after.filter(fix => fix.jobId === 'older-job').map(fix => fix.ordinal)[0]).toBe(4);
   });
 });
 

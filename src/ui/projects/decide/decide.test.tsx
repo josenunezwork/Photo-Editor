@@ -12,6 +12,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NEED_YOU_COPY } from '@/ui/projects/catalogue-flow/needYouCopy';
 import { currentPhotoAnswers, standingAnswerKinds } from '@/ui/projects/photoAnswers';
 import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';
+import { MAX_PROJECT_METHOD_FIXES } from '@/ui/projects/projectMethodFixes';
 import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { REMEMBER_COPY } from '@/ui/projects/remember/rememberCopy';
@@ -151,6 +152,44 @@ describe('Full Review’s one-photo menu', () => {
     expect(await screen.findByText(FIX_COPY.notSaved)).toBeTruthy();
     expect(answers()).toEqual([]);
     expect(await recorded()).toEqual([]);
+  });
+});
+
+describe('a press while the Fix ledger is full', () => {
+  const ledgerKey = () => `gimpshop.projectMethodFixes.v1:${project.id}:1`;
+  /** A Leave Out saved in the ledger alone: on a Ready card of an earlier run, or on a card of this run before it ended. */
+  const alone = (jobId: string, ordinal: number, on: LibraryDocumentRef) => {
+    const at = { tileDocumentId: on.id.replace('p', 't-'), revisionAtAdd: null, versionCount: 0 };
+    return { jobId, ordinal, documentRefId: on.id, kind: 'left-out', recordedHead: at, fixedHead: at, decidedAt: 1 };
+  };
+  /** Fills the ledger to its bound with such answers, `first` being the oldest. */
+  function fill(first: readonly ReturnType<typeof alone>[] = []) {
+    const earlier = Array.from({ length: MAX_PROJECT_METHOD_FIXES - first.length }, (_, n) => alone('earlier', n, photo(PHOTOS + n)));
+    localStorage.setItem(ledgerKey(), JSON.stringify({ v: 1, fixes: [...first, ...earlier] }));
+    return localStorage.getItem(ledgerKey());
+  }
+
+  it('keeps every answer the ledger alone holds when a group is answered in Full Review, and the group’s too', async () => {
+    const full = fill();
+    review();
+    await pressInReview('original');
+    await waitFor(() => expect(answers()).toEqual(all('original')));
+    expect(localStorage.getItem(ledgerKey())).toBe(full);
+    fireEvent.click(await screen.findByRole('button', { name: GROUP_COPY.undo }));
+    await waitFor(() => expect(answers()).toEqual([]));
+    expect(localStorage.getItem(ledgerKey())).toBe(full);
+  });
+
+  it('gives back the earlier answer of a photo whose new record did not fit, with Cmd+Z', async () => {
+    const full = fill([alone('job', 0, photo(0))]);
+    page();
+    await pressOnPage(NEED_YOU_COPY.originals(PHOTOS));
+    await waitFor(() => expect(newestProjectChange(project.id, 1)).not.toBeNull());
+    expect(answers()).toEqual(all('original'));
+    await act(async () => { await undoProjectGridChange(newestProjectChange(project.id, 1)!); });
+    expect(localStorage.getItem(ledgerKey())).toBe(full);
+    await act(async () => { await redoProjectGridChange(newestTakenBackChange(project.id, 1)!); });
+    expect(answers()).toEqual(all('original'));
   });
 });
 

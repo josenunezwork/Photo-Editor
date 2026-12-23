@@ -20,7 +20,7 @@ export type FixStorage = Pick<Storage, 'getItem' | 'setItem'>;
 export type LoadedFixes = { readonly ok: true; readonly fixes: readonly ProjectMethodFix[] } | { readonly ok: false };
 
 export const MAX_PROJECT_METHOD_FIXES = 1000;
-/** A saved envelope longer than this is refused unparsed; writes drop the oldest records to stay under it. */
+/** A saved envelope longer than this is refused unparsed; writes drop records to stay under it. */
 export const MAX_PROJECT_METHOD_FIXES_CHARS = 1_000_000;
 const MAX_ID_LENGTH = 256;
 const KEY_PREFIX = 'gimpshop.projectMethodFixes.v1:';
@@ -105,7 +105,7 @@ export function loadFixes(project: ProjectIdentity, storage?: FixStorage): Loade
   }
 }
 
-/** What one ledger write saved, and the oldest records it dropped to stay within both bounds. */
+/** What one ledger write saved, and the records it dropped to stay within both bounds. */
 export interface UpdatedFixes {
   readonly dropped: readonly ProjectMethodFix[];
   /** The envelope exactly as written; null when the update wrote nothing. */
@@ -124,6 +124,11 @@ export interface RecordProjectMethodFixEntry {
   readonly fix: RecordProjectMethodFix;
   /** The photo as it is now; its head is the fixed head. */
   readonly photo: LibraryDocumentRef;
+  /**
+   * The caller saves a delivery decision that says the same next, or puts the ledger back. At the bound the record is
+   * then dropped before any that the ledger alone holds.
+   */
+  readonly decided?: true;
 }
 
 /** What one ledger write did: the records it wrote, and the earlier records of the same results it took the place of. */
@@ -132,7 +137,8 @@ export interface RecordedProjectMethodFixes {
   /** Exactly as they were saved. An undo of this write hands each back through `clearFixes`' `restore`. */
   readonly replaced: readonly ProjectMethodFix[];
   /**
-   * Records of other results this write dropped because the ledger was at its bound; absent when it dropped none.
+   * Records this write took out because the ledger was at its bound: those it dropped, and those it replaced with a
+   * record that did not fit. Absent when there are none.
    * An undo hands it to `clearFixes`, which puts them back only while the ledger is still exactly what this write
    * saved: the ledger keeps no history, so after any later write a slot left empty could be one a person cleared
    * since, and putting an old decision back there would undo their clear.
@@ -140,7 +146,7 @@ export interface RecordedProjectMethodFixes {
   readonly evicted?: EvictedProjectMethodFixes;
 }
 
-/** The records one write dropped at the bound, oldest first, and the envelope that write saved (memory only). */
+/** The records one write took out at the bound, oldest first, and the envelope that write saved (memory only). */
 export interface EvictedProjectMethodFixes {
   readonly records: readonly ProjectMethodFix[];
   readonly savedAs: string;

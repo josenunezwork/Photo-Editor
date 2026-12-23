@@ -3,16 +3,19 @@ import { type ProjectMethodFix, projectMethodFixHead } from '@/lib/automation/pr
 import { loadGroupDecisions, recordKey } from './groupDecisionRecords';
 import { type ProjectIdentity, type ClearProjectMethodFixMatch, type FixStorage, type EvictedProjectMethodFixes, isId, isCount, isFix, type RecordProjectMethodFixEntry, type RecordProjectMethodFix, type RecordedProjectMethodFixes, storageKey, parseProjectMethodFixes, listeners, type UpdatedFixes, MAX_PROJECT_METHOD_FIXES_CHARS, MAX_PROJECT_METHOD_FIXES } from '@/ui/projects/projectMethodFixes';
 
+const slotOf = (fix: Pick<ProjectMethodFix, 'jobId' | 'ordinal'>) => JSON.stringify([fix.jobId, fix.ordinal]);
+
 /**
  * The order records are dropped in at the bound: oldest first, but before all others the ones a delivery decision
  * repeats. Readers take those answers from the decision, while a Ready card's answer and a hand or Ask fix are saved
- * nowhere else.
+ * nowhere else. `deciding` are records being written whose decision is saved next: without them one press of a large
+ * group would push out every answer the ledger alone holds.
  */
-function dropOrder(project: ProjectIdentity, fixes: readonly ProjectMethodFix[]): readonly ProjectMethodFix[] {
+function dropOrder(project: ProjectIdentity, fixes: readonly ProjectMethodFix[], deciding: ReadonlySet<ProjectMethodFix>): readonly ProjectMethodFix[] {
   const decided = new Map((loadGroupDecisions(project) ?? []).map(record => [recordKey(record), record]));
   const repeated = new Set(fixes.filter(fix => {
     const decision = decided.get(recordKey(fix));
-    return decision !== undefined && (decision.kind === 'omit' ? 'left-out' : 'original') === fix.kind
+    return deciding.has(fix) || decision !== undefined && (decision.kind === 'omit' ? 'left-out' : 'original') === fix.kind
       && decision.recordedHead.headTileDocumentId === fix.recordedHead.tileDocumentId
       && decision.recordedHead.revisionAtAdd === fix.recordedHead.revisionAtAdd && decision.recordedHead.versionCount === fix.recordedHead.versionCount;
   }));
@@ -24,7 +27,8 @@ function dropOrder(project: ProjectIdentity, fixes: readonly ProjectMethodFix[])
  * Null when the ledger could not be read or written.
  */
 export function updateFixes(project: ProjectIdentity, storage: FixStorage | undefined,
-  update: (fixes: ProjectMethodFix[], saved: string | null) => ProjectMethodFix[] | null): UpdatedFixes | null {
+  update: (fixes: ProjectMethodFix[], saved: string | null) => ProjectMethodFix[] | null,
+  deciding: ReadonlySet<ProjectMethodFix> = new Set()): UpdatedFixes | null {
   try {
     const store = storage ?? window.localStorage;
     const key = storageKey(project);
@@ -34,7 +38,7 @@ export function updateFixes(project: ProjectIdentity, storage: FixStorage | unde
     let dropped: readonly ProjectMethodFix[] = [];
     let saved = JSON.stringify({ v: 1, fixes: next });
     if (next.length > MAX_PROJECT_METHOD_FIXES || saved.length > MAX_PROJECT_METHOD_FIXES_CHARS) {
-      const all = next, order = dropOrder(project, all);
+      const all = next, order = dropOrder(project, all, deciding);
       let count = Math.max(0, all.length - MAX_PROJECT_METHOD_FIXES);
       do {
         dropped = order.slice(0, count++);
@@ -54,36 +58,39 @@ export function updateFixes(project: ProjectIdentity, storage: FixStorage | unde
 /**
  * Records that the person resolved several run results, in one read, one write and one listener round. All or
  * nothing: an entry whose photo has no saved head, or whose record would not be valid, writes nothing. A later fix
- * of the same result replaces the earlier one; past the bound, the oldest records are dropped. Returns what was
- * written and what it replaced (an empty list writes nothing), or null when nothing was written.
+ * of the same result replaces the earlier one; past the bound, records are dropped in `dropOrder`, the ones being
+ * written included. Returns what was written and what it replaced (an empty list writes nothing), or null when nothing
+ * was written.
  */
 export function recordFixesReplacing(project: ProjectIdentity, entries: readonly RecordProjectMethodFixEntry[],
   storage?: FixStorage, now: number = Date.now()): RecordedProjectMethodFixes | null {
   const decidedAt = Math.floor(now);
   const written = new Map<string, ProjectMethodFix>();
-  for (const { fix, photo } of entries) {
+  const deciding = new Set<ProjectMethodFix>();
+  for (const { fix, photo, decided } of entries) {
     const fixedHead = projectMethodFixHead(photo);
     const record = {
       jobId: fix.jobId, ordinal: fix.ordinal, documentRefId: photo.id, kind: fix.kind,
       recordedHead: fix.recordedHead, fixedHead, decidedAt
     };
     if (!fixedHead || !isFix(record)) return null;
-    const slot = JSON.stringify([record.jobId, record.ordinal]);
+    const slot = slotOf(record);
     written.delete(slot);
     written.set(slot, record);
+    if (decided) deciding.add(record);
   }
   if (written.size === 0) return { records: [], replaced: [] };
   const records = [...written.values()];
-  let replaced: ProjectMethodFix[] = [];
+  let before: readonly ProjectMethodFix[] = [];
   const updated = updateFixes(project, storage, fixes => {
     // Read in the same pass that overwrites them: a second read could miss a record another tab wrote in between.
-    replaced = fixes.filter(entry => written.has(JSON.stringify([entry.jobId, entry.ordinal])));
-    const kept = fixes.filter(entry => !replaced.includes(entry));
-    kept.push(...records);
-    return kept;
-  });
+    before = fixes;
+    return [...fixes.filter(entry => !written.has(slotOf(entry))), ...records];
+  }, deciding);
   if (!updated) return null;
-  const evicted = updated.dropped.filter(entry => !records.includes(entry));
+  const replaced = before.filter(entry => written.has(slotOf(entry)));
+  const dropped = new Set(updated.dropped);
+  const evicted = before.filter(entry => dropped.has(written.get(slotOf(entry)) ?? entry));
   return { records, replaced, ...(evicted.length > 0 && updated.saved !== null ? { evicted: { records: evicted, savedAs: updated.saved } } : {}) };
 }
 
@@ -96,7 +103,7 @@ export function recordFixes(project: ProjectIdentity, entries: readonly RecordPr
 /**
  * Records that the person resolved one run result. The fixed head is read from `photo` as it is now, so call this
  * after the person's edit is saved. Writes nothing but the ledger. A later fix of the same result replaces the
- * earlier one; past the bound, the oldest records are dropped.
+ * earlier one; past the bound, records are dropped in `dropOrder`.
  */
 export function recordFix(project: ProjectIdentity, fix: RecordProjectMethodFix, photo: LibraryDocumentRef,
   storage?: FixStorage, now: number = Date.now()): boolean {
