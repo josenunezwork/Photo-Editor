@@ -1647,6 +1647,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/DocumentNavigatorHost.tsx' },
   // Optional surfaces that open on first use, each behind its own `import()`: stored in the background, not at install.
   { chunk: 'menu-rare-annotations', match: 'exact', path: 'src/ui/canvas/overlay/AnnotationOverlay.tsx' },
+  { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/TwoUpPane.tsx' },
+  { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/twoUpCopy.ts' },
+  { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/twoUpView.ts' },
   { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/overlay/GradientLineOverlay.tsx' },
   { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/overlay/gradientLineCopy.ts' },
   { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/geometry/gradientLine.ts' },
