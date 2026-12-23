@@ -1,4 +1,4 @@
-# Draft ADR — Five batch commands answer photo by photo in one form, and keep every picture they replace
+# ADR 2045 — Draft ADR — Five batch commands answer photo by photo in one form, and keep every picture they replace
 
 Date: 2026-12-22
 
