@@ -246,14 +246,17 @@ identifies each folder and its look digest.
 
 Run the same command again to continue an interrupted run. A finished photo is kept only while its original, the
 settings and its output files are the ones on record; anything else is made again. The shared corner marks and captions
-are learned from the whole folder, so adding, removing or changing a photo usually makes every photo again.
+are learned from the whole folder, so adding, removing or changing a photo usually makes every photo again. The same
+happens when a `--witness-sources` photo changed, or when the last run had to learn them without a photo because its worker
+died. A photo is also made again when its file in `--mattes` was added, changed or removed.
 
 - If the look, an option or an on-device model setting changed, the command stops, names the change and leaves the
   folder as it was. Add `--resume` to make the photos again with the new settings.
 - `--fresh` makes every photo again.
 - A folder that no method run made, or a run of a different photo folder, is refused and left as it was.
 - An earlier file is replaced only when its new one is ready, and a different earlier file is kept in
-  `.replaced-outputs` inside `--out`. Delete that folder when you no longer need it.
+  `.replaced-outputs` inside `--out`, each version beside the last. The end of the run says how many files and how much
+  space that folder holds. Delete it when you no longer need it.
 - A second run on the same folder is refused while the first is active. A lock left by a killed run clears itself.
 
 When a photo's worker process crashes, runs out of memory or gives no answer for 15 minutes, the photo is tried once
