@@ -15,6 +15,7 @@ import {
   upsampleAlpha8Bilinear,
 } from '@/lib/selection/subjectMattePreparation';
 
+import { subjectBoundsFromAlphaMaskV1, subjectBoundsFromRgbaAlphaV1 } from '@/lib/automation/agent/creativePartner/cropOperationRect';
 import { withoutSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { askSetFrame, cutAskSetFrame } from './askSetFrame';
 import { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
@@ -264,9 +265,8 @@ function priorRemainderStacksOnGuided(prior: Uint8Array, guided: Uint8Array, wid
  * a plain backdrop, and the lean by the one-photo reading. A busy scene has no certain product, so its crop is centered.
  */
 async function measureTileGeometry(rgba: Uint8Array, width: number, height: number): Promise<NonNullable<AskSetTileAnalyzeOutput['geometry']>> {
-  const [{ plainBackgroundCutout }, { subjectBoundsFromAlphaMaskV1, subjectBoundsFromRgbaAlphaV1 }, { proposeStraighten }] = await Promise.all([
+  const [{ plainBackgroundCutout }, { proposeStraighten }] = await Promise.all([
     import('@/lib/marketplace/plainBackgroundCutout'),
-    import('@/lib/automation/agent/creativePartner/geometryAndNoise'),
     import('@/tools/autoStraighten'),
   ]);
   const sample = { width, height, data: rgba };
