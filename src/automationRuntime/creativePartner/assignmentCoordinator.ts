@@ -92,6 +92,8 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   readonly getOrigin?: (text: string, graph: CreativeAssignmentGraphV1) => CreativeAssignmentAttemptV1['origin'];
   readonly targetForSubjectBackgroundRegion?: (region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
   readonly isSubjectBackgroundFeatureless?: () => boolean;
+  /** True for a region the person marked themselves: only then may a reply speak of the object their words name. */
+  readonly isMarkedObjectRegion?: (region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1) => boolean;
   /** Whether centring or a floor shadow would have to wait for a flat photo, before anything is drafted on it. */
   readonly photoNeedsFlattening?: (graph: CreativeAssignmentGraphV1) => boolean;
   /** Why a clause of the latest request was left out of the draft, when a specific reason was recorded. */
@@ -321,7 +323,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     if (!step) return null;
     if (index === steps.length - 1) return Object.freeze({ percent: step.percent });
     const described = describeCreativeAssignmentDraftReplyV1({ text: step.text, before: writeCreativeAssignmentGraphV1(step.before),
-      after: writeCreativeAssignmentGraphV1(step.reference), targetForRegion: options.targetForSubjectBackgroundRegion });
+      after: writeCreativeAssignmentGraphV1(step.reference), targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
     return Object.freeze({ percent: step.percent, earlierLook: described?.text ?? step.text });
   };
   function conversation(): CreativeAssignmentConversationV1 {
@@ -869,11 +871,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           if (followKind === 'undo' && steps.length > keptDepth) {
             const undone = steps.pop()!;
             scopedUndo = preserveScopedUndoReplyV1(writeCreativeAssignmentGraphV1(undone.after), settledGraph, options.targetForSubjectBackgroundRegion);
-            reply = describeCreativeAssignmentDraftReplyV1({ text: undone.text, before: writeCreativeAssignmentGraphV1(undone.after), after: settledGraph, undone: true, targetForRegion: options.targetForSubjectBackgroundRegion });
+            reply = describeCreativeAssignmentDraftReplyV1({ text: undone.text, before: writeCreativeAssignmentGraphV1(undone.after), after: settledGraph, undone: true, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
           } else if (followKind === 'first' && steps.length > keptDepth) {
             const first = steps[keptDepth]!;
             steps.splice(keptDepth + 1);
-            reply = describeCreativeAssignmentDraftReplyV1({ text: first.text, before: writeCreativeAssignmentGraphV1(first.before), after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
+            reply = describeCreativeAssignmentDraftReplyV1({ text: first.text, before: writeCreativeAssignmentGraphV1(first.before), after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
           } else if (followKind === 'reset') {
             steps.splice(keptDepth);
             reply = describeCreativeAssignmentBackToPhotoReplyV1({ kept: keptBeneath() });
@@ -884,7 +886,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
             steps.push(mapDraftStep({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: beforeGraph, reference: settledGraph, after: settledGraph, percent: 100, text: dir }, stepProgram));
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
-            reply = describeCreativeAssignmentDraftReplyV1({ text: dir, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
+            reply = describeCreativeAssignmentDraftReplyV1({ text: dir, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
           } else if (attempt.origin === 'local' && readDraftScopeFollowUpV1(input.text, 'local') !== null) {
             const photo = withKeptLooks(baselineGraph ?? { ...startGraph, operations: [], regions: [], protection: null }, settledGraph);
             // Looks that stayed where they were are not part of what this follow-up moved.
@@ -897,7 +899,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             const wordings = Object.freeze([priorText]);
             steps.push(mapDraftStep({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: beforeGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }, stepProgram));
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
-            reply = describeCreativeAssignmentDraftReplyV1({ text: priorText, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
+            reply = describeCreativeAssignmentDraftReplyV1({ text: priorText, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
           } else {
             if (creativeAssignmentFieldChangesV1(beforeGraph, settledGraph).length > 0) {
               const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
@@ -930,7 +932,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
               ...(Object.keys(skippedReasons).length > 0 ? { skippedReasons } : {}),
               photoNeedsFlattening: options.photoNeedsFlattening?.(settledGraph) === true,
               ...(clauseBudgetOverflow ? { overflow: clauseBudgetOverflow } : {}),
-              requestedScope: request.scope, targetForRegion: options.targetForSubjectBackgroundRegion,
+              requestedScope: request.scope, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion,
               backgroundAlreadySoft: options.isSubjectBackgroundFeatureless?.() === true,
             });
           }
@@ -952,7 +954,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             const left = mode.percent !== 0 ? undefined : steps.slice(keptDepth)
               .map(item => ({ text: item.text, before: writeCreativeAssignmentGraphV1(item.before), after: writeCreativeAssignmentGraphV1(item.after) }))
               .filter(item => creativeAssignmentFieldChangesV1(item.before, item.after).length > 0).pop();
-            reply = describeCreativeAssignmentDraftReplyV1({ ...left ?? named, targetForRegion: options.targetForSubjectBackgroundRegion });
+            reply = describeCreativeAssignmentDraftReplyV1({ ...left ?? named, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
           }
         } else if (mode.kind === 'demonstration') { forgetSteps(); reply = null; }
         else if (mode.kind === 'restore') {

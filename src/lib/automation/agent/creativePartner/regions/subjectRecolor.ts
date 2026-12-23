@@ -60,7 +60,7 @@ function hslRgb([hue, saturation, lightness]: Hsl): Rgb {
 }
 
 /** Parts the on-device subject matte cannot separate from the rest of the product; recolouring one needs a marked area. */
-const PART_NOUN = /^(?:caps?|lids?|tops?|roofs?|domes?|handles?|doors?|drawers?|labels?|logos?|lettering|text|stickers?|straps?|soles?|laces?|bases?|pedestals?|stands?|legs?|feet|foot|frames?|trims?|edges?|knobs?|latch(?:es)?|locks?|hinges?|panels?|shelf|shelves|buttons?|zippers?|collars?|sleeves?|cuffs?|heels?|toes?|tongues?|buckles?|wheels?|screens?|cords?|cables?|plates?|numbers?|posts?|stripes?|pockets?|hoods?|seats?|arms?|backs?|cushions?|spouts?|nozzles?|rims?|bands?|faces?|dials?)$/u;
+export const PART_NOUN = /^(?:caps?|lids?|tops?|roofs?|domes?|handles?|doors?|drawers?|labels?|logos?|lettering|text|stickers?|straps?|soles?|laces?|bases?|pedestals?|stands?|legs?|feet|foot|frames?|trims?|edges?|knobs?|latch(?:es)?|locks?|hinges?|panels?|shelf|shelves|buttons?|zippers?|collars?|sleeves?|cuffs?|heels?|toes?|tongues?|buckles?|wheels?|screens?|cords?|cables?|plates?|numbers?|posts?|stripes?|pockets?|hoods?|seats?|arms?|backs?|cushions?|spouts?|nozzles?|rims?|bands?|faces?|dials?)$/u;
 
 const EXCLUSION = '(?:,? (?:but )?keep(?:ing)? (?:the )?(?<exclusion>.+))?';
 /** A recolour verb says the words are a colour change, so its surface may be any word the subject carries. */

@@ -4,6 +4,7 @@ import { isContactShadowV1, readContactShadowIntentV1 } from '@/lib/automation/a
 import { checkCreativePartnerProductDraftV1, documentIsFlatProductRasterV1, productOnAskedWhiteV1, shopEditsInGraphV1, whiteAskedLastV1, type InterpretedMessageV1 } from './creativePartnerProductDraft';
 import { createCreativePartnerProductStepsV1, type PhotoStepRequest } from './creativePartnerProductSteps';
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
+import { areaMaskAlpha8V1, checkNamedObjectV1, namedRecolorCheckV1, readNamedObjectStepV1, unsettledNamedObjectV1, withoutNamedQuestionV1, withPersonsWordsV1, type NamedObjectRequestV1 } from './creativePartnerNamedObject';
 import { ASK_REFUSAL_CAUSE_COPY, PRODUCT_DRAFT_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
 import { readCreativeAssignmentCompoundStepsV1, readPlacedStepsV1, type CreativeAssignmentCompoundStepsV1, type CreativeAssignmentPlacedStepV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
@@ -290,6 +291,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const backgroundRegionIds = new Set<string>();
   const paleBackgroundRegionIds = new Set<string>();
   const subjectRecolors = new Map<string, SubjectRecolorRequest>();
+  const markedObjectRegions = new Set<string>(); // Made from the person's own mark: a reply may call them what the words call them.
   const inferredBackdropAcceptanceIds = new Set<string>();
   let cropBounds: Readonly<{ key: string; bounds: CreativeAssignmentSubjectBoundsV1 | null }> | null = null;
   let cropAlternative: Readonly<{ key: string; frameInstanceId: string; crop: CropOperationValueV1 }> | null = null;
@@ -875,7 +877,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
 
   type LookExclusionStep = Readonly<{ baseline: CreativeAssignmentGraphV1; wording: string; clauseOffset: number }>;
   const stages: CreativeAssignmentStagePortsV1 & Readonly<{
-    interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep)
+    interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep, namedObject?: NamedObjectRequestV1 | null)
       : Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>>;
   }> = {
     async observe(request, signal) {
@@ -885,7 +887,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return source.sourceDigest === request.attempt.source.sourceDigest && source.revision === request.attempt.source.revision
         ? { code: 'observed', source } : refused('stale-source');
     },
-    async interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep)
+    async interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep, namedObject?: NamedObjectRequestV1 | null)
       : Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>> {
       // Statistics are read once, and only by the routes that use them (sky relocation, plain wording).
       let sampling: ReturnType<typeof photoStatistics.get> | null = null;
@@ -952,7 +954,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       // With an object marked, “make it green” or a bare “green” names it as plainly as “make this green”.
       const markedRecolor = hasMarkedAskArea && !correctedWording && !readSubjectBackgroundRequest(request.text, 'local')
         ? readMarkedSubjectRecolorWordingV1(request.text) : null;
-      const subjectRequest = correctedWording ? { ...request, text: correctedWording } : markedRecolor ? { ...request, text: markedRecolor } : request;
+      // One everyday object, named in one plain sentence: the marked object, or else the photo's main product.
+      const named = namedObject && !correctedWording && (hasMarkedAskArea || !activeAskArea?.hasArea) ? namedObject : null;
+      const unsettled = unsettledNamedObjectV1(named, hasMarkedAskArea ? activeAskArea.featheredMask : null);
+      const subjectRequest = named ? { ...request, text: named.wording } : correctedWording ? { ...request, text: correctedWording } : markedRecolor ? { ...request, text: markedRecolor } : request;
       let targets = readSubjectBackgroundRequest(subjectRequest.text, request.attempt.origin, request.attempt.source);
       const palette = !targets && request.attempt.origin === 'local' && stepOffset === undefined && request.currentDraft
         ? readSubjectRecolorFollowUp(request.text) : null;
@@ -979,7 +984,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
       }
       // A named subject can use the confirmed mask. “Them” can refer to the current marked-area draft.
-      const namesMaskedTarget = correctedWording !== null || targets?.some(target => target.recolor
+      const namesMaskedTarget = named !== null || correctedWording !== null || targets?.some(target => target.recolor
         || target.target === 'background' && target.operations.some(operation => operation.kind === 'color-fill')
         || target.target === 'subject' && target.operations.some(operation => operation.kind === 'exposure')
           && !/\bthem\b/iu.test(request.text));
@@ -990,15 +995,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (!activeArea?.hasArea || !activeArea.featheredMask || activeArea.featheredMask.length !== width * height) return null;
         // This request acts on the mark exactly as drawn; the canvas outline shows the stroke.
         noteAskAreaBrushUse(activeArea.featheredMask, 'stroke');
-        const out = new Uint8Array(width * height);
-        let hasEditable = false, hasProtected = false;
-        for (let i = 0; i < out.length; i += 1) {
-          const byte = Math.round(Math.max(0, Math.min(1, activeArea.featheredMask[i]!)) * 255);
-          out[i] = byte;
-          if (byte > 0) hasEditable = true;
-          else hasProtected = true;
-        }
-        return hasEditable && hasProtected ? out : null;
+        return areaMaskAlpha8V1(activeArea.featheredMask);
       };
       // A rough Brush mark points at an object: requests about the object read the object it points at
       // (askAreaBrushObject.ts has the rule). Null keeps the mark as brushed.
@@ -1009,15 +1006,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const object = await resolveAskAreaBrushObject(mark, signal);
         if (!object || object.length !== mark.length) return null;
         noteAskAreaBrushUse(mark, 'object');
-        const out = new Uint8Array(object.length);
-        let hasEditable = false, hasProtected = false;
-        for (let i = 0; i < out.length; i += 1) {
-          const value = Math.round(Math.max(0, Math.min(1, object[i]!)) * 255);
-          out[i] = value;
-          if (value > 0) hasEditable = true;
-          else hasProtected = true;
-        }
-        return hasEditable && hasProtected ? out : null;
+        return areaMaskAlpha8V1(object);
       };
       // Any marked area says where the mark is, an editor selection as much as a pointed or brushed one: “remove the
       // dust” with a selection repairs inside it rather than asking for each spot to be clicked.
@@ -1062,6 +1051,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ? { code: 'interpreted' as const, graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
           : refused(recordCreativeAssignmentRefusalV1('needs-area-brief', creativeAssignmentParseRefusalV1({ clauses: consolidated })));
       };
+      if (unsettled && targets) {
+        const check = await checkNamedObjectV1({ named: unsettled, preparation: await loadSubjectBackground(), sample: (await readSample())?.sample ?? null, source: request.attempt.source, signal });
+        if (signal.aborted) return refused('cancelled');
+        if (!native || !environmentCurrent()) return refused('stale-source');
+        if (check === 'ask') return needsAreaInterpretation();
+        if (check === 'ordinary') targets = null;
+      }
       type LayoutOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'frame-subject' | 'floor-shadow' | 'crop' }>;
       const interpretLayout = (value: LayoutOperation, replaceKind?: 'crop' | 'frame-subject') => {
         const operations = request.graph.operations.filter(op => op.kind !== value.kind && op.kind !== replaceKind);
@@ -1391,6 +1387,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const confirmedTargetAlpha = markedSubject
             ? (target.target === 'background' ? regionComplementMaskV1(markedSubject) : markedSubject)
             : null;
+          // The mark that settled the object was removed while this request ran.
+          if (named && !unsettled && !confirmedTargetAlpha) return refused('stale-region');
           if (correctedWording && target.target === 'background') {
             const awaitingCorrection = request.brief.clauses.some(clause =>
               clause.support === 'needs-target' && clause.wording === request.text);
@@ -1409,7 +1407,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (target.recolor.namesPart && !confirmedTargetAlpha) return needsAreaInterpretation();
             const subject = confirmedTargetAlpha ?? (await preparation.resolvePrepared('subject', signal, false))?.alpha8;
             if (signal.aborted) return refused('cancelled');
-            if (!subject) return preparation.subjectNeedsPick() ? needsAreaInterpretation() : refused('unsupported');
+            if (!subject) return unsettled || preparation.subjectNeedsPick() ? needsAreaInterpretation() : refused('unsupported');
             const env = bound;
             if (!env || native !== adapter || !environmentCurrent()) return refused('stale-source');
             const { width, height } = request.attempt.source;
@@ -1422,9 +1420,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (signal.aborted) return refused('cancelled');
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
             if (sample?.width !== width || sample.height !== height) return refused('proof-unavailable');
+            const shows = unsettled ? namedRecolorCheckV1((await readSample())?.sample ?? null, subject, request.attempt.source, target.recolor.destinationRgb) : null;
             const prepared = await askPreparationWorkerClient.prepareRecolor(target.recolor, sample, subject, signal, confirmedTargetAlpha !== null);
             if (signal.aborted) return refused('cancelled');
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
+            if (shows && !shows(prepared)) return needsAreaInterpretation();
             if (!prepared) return refused('unsupported');
             // Revisions keep the published scope of the draft even if a mark or detected matte has moved.
             if (recolorRevision && prepared.digest !== recolorRevision.region.maskDigest) return needsAreaInterpretation();
@@ -1439,6 +1439,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               region = admitted.region;
             }
             if (!recolorRevision) subjectRecolors.set(region.acceptanceId, target.recolor);
+            if (confirmedTargetAlpha) markedObjectRegions.add(region.acceptanceId); else markedObjectRegions.delete(region.acceptanceId);
             const recolorOperation = prepared.operation.kind === 'recolor' && recolorRevision?.amountPermille !== undefined
               ? { ...prepared.operation, amountPermille: recolorRevision.amountPermille } : prepared.operation;
             bindings.push({ target: 'subject', region, recolorOperation });
@@ -1473,7 +1474,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             ?? (customAlpha ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, customAlpha) : null);
           forgetUnadmittedRegion(target.target);
           let region = subjectBackgroundRegions.get(target.target);
-          if (customDigest && region?.maskDigest !== customDigest) region = undefined;
+          if (customDigest && region?.maskDigest !== customDigest || unsettled && region && markedObjectRegions.has(region.acceptanceId)) region = undefined;
           // Darkening and replacement can share working coverage but require different full-size mattes.
           if (replacementBg && region && !inferredBackdropAcceptanceIds.has(region.acceptanceId)) region = undefined;
           if (!region) {
@@ -1518,12 +1519,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (signal.aborted) return refused('cancelled');
             if (sample?.sample && analyseLightBackground(sample.sample)) paleBackgroundRegionIds.add(region.regionId);
           }
+          if (confirmedTargetAlpha) markedObjectRegions.add(region.acceptanceId);
           bindings.push({ target: target.target, region });
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
         interpreted = interpretSubjectBackgroundRequestV1({
           ...subjectRequest,
-          brief: correctedWording ? { ...request.brief, clauses: request.brief.clauses.filter(clause =>
+          brief: named ? withoutNamedQuestionV1(request.brief, named) : correctedWording ? { ...request.brief, clauses: request.brief.clauses.filter(clause =>
             clause.support !== 'needs-target'
             || (clause.wording !== request.text && clause.wording !== priorBackgroundWording),
           ) } : request.brief,
@@ -1534,6 +1536,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ...(recolorRevision ? { recolorRevision: recolorRevision.request } : {}),
           ...(supersededBackgroundRegionIds.size > 0 ? { supersededBackgroundRegionIds } : {}),
         }, bindings);
+        if (named) interpreted = withPersonsWordsV1(interpreted, request.text);
       } else if (!interpreted) {
         let markedAreaRegion: CreativeAssignmentRegionV1 | null = null;
         const adoptMarked = native?.adoptLocalMarkedRegion;
@@ -1814,7 +1817,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           || readSubjectBackgroundRequest(text, 'local', request.attempt.source))) {
         interpreted = await interpretCompoundPhoto(request, signal, briefWhite, productSteps.productEditsBeforeWhiteBackdrop(request, compound.steps), compound.steps);
       } else {
-        interpreted = await stages.interpretPhotoStep(request, signal, briefWhite);
+        interpreted = await stages.interpretPhotoStep(request, signal, briefWhite, undefined, undefined, readNamedObjectStepV1(request));
       }
       interpreted = productOnAskedWhiteV1(productSteps.leaveOutBlockedProductEdits(request, interpreted), whiteAskedLastV1(interpreted));
       if (interpreted.code !== 'interpreted') return interpreted;
@@ -1927,6 +1930,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     targetForSubjectBackgroundRegion: region => subjectRecolors.has(region.acceptanceId) ? 'subject' : [...subjectBackgroundRegions].find(([, binding]) =>
       binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,
     withKeptLooks: (graph, like) => graphBeforeKeptLooksV1(graph, like, native?.readKeptLooks?.() ?? []),
+    isMarkedObjectRegion: region => markedObjectRegions.has(region.acceptanceId),
     isSubjectBackgroundFeatureless: () => subjectBackground?.isBackgroundFeatureless() ?? false,
     photoNeedsFlattening: graph => productSteps.blockedByLayers || productSteps.photoBlocks(graph, { kind: 'frame-subject', marginPermille: 75, square: 0 }),
     reasonForSkippedClause: wording => productSteps.skippedReasons.get(wording) ?? null,
@@ -2617,7 +2621,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       notifyInvalidation(true); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null;
       if (previousBound && previousBound.document !== expectedDocument) subjectBackground?.invalidate();
       pendingSubjectCorrection = null;
-      subjectBackgroundRegions.clear(); backgroundRegionIds.clear(); paleBackgroundRegionIds.clear(); subjectRecolors.clear(); inferredBackdropAcceptanceIds.clear(); cropBounds = null; cropAlternative = null;
+      subjectBackgroundRegions.clear(); backgroundRegionIds.clear(); paleBackgroundRegionIds.clear(); subjectRecolors.clear(); markedObjectRegions.clear(); inferredBackdropAcceptanceIds.clear(); cropBounds = null; cropAlternative = null;
       markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear(); narrowedRegionIds.clear();
       native = next; bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       if (typeof next.audition === 'function') {
