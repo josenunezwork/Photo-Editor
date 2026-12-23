@@ -112,10 +112,25 @@ it('reads and changes worker caps only through the authenticated connection', as
   expect(initial.status).toBe(200);
   expect(await initial.json()).toEqual({ sessionMicros: 5_000_000, dailyMicros: 5_000_000 });
   expect((await call(first.base, token, { ...changed, sessionMicros: -1 })).status).toBe(400);
-  expect((await call(first.base, token, changed)).status).toBe(200);
+  const asked = await call(first.base, token, changed);
+  expect(asked.status).toBe(409);
+  const { confirmation, ...question } = await asked.json() as { confirmation: string };
+  const from = { sessionMicros: 5_000_000, dailyMicros: 5_000_000 };
+  expect(question).toEqual({ code: 'confirmation-required', from, to: changed });
+  expect(await (await call(first.base, token)).json()).toEqual(from);
+  expect((await call(first.base, token, { ...changed, confirmation: true })).status).toBe(400);
+  expect((await call(first.base, undefined, { ...changed, confirmation })).status).toBe(403);
+  const confirmed = await call(first.base, token, { ...changed, confirmation });
+  expect(confirmed.status).toBe(200);
+  expect(await confirmed.json()).toEqual(changed);
+  const reused = await call(first.base, token, { ...changed, confirmation });
+  expect(reused.status).toBe(409);
+  expect(await reused.json()).toEqual({ code: 'confirmation-refused' });
+  const lowered = { ...changed, sessionMicros: 1_000_000 };
+  expect((await call(first.base, token, lowered)).status).toBe(200);
   await first.service.close();
   const reopened = await fixture(policy, propose, ledgerPath);
-  expect(await (await call(reopened.base, token)).json()).toEqual(changed);
+  expect(await (await call(reopened.base, token)).json()).toEqual(lowered);
   expect(propose).not.toHaveBeenCalled();
 });
 

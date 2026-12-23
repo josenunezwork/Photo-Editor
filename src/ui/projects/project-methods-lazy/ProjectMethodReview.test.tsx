@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode, type ComponentProps } from 'react';
 import userEvent from '@testing-library/user-event';
@@ -395,6 +396,7 @@ it.each(['card', 'keep-all', 'filtered-card'] as const)('explains a full-size re
   expect(document.activeElement).toBe(card);
   expect(card.textContent).toContain(PROJECT_METHOD_MARK_REASONS.detachedInkIslands);
   expect(screen.queryByRole('region', { name: COPY.readySection(1) })).toBeNull();
+  await passSwapHold();
   fireEvent.click(footer.getByRole('button', { name: COPY.exportKept }));
   expect(onExportKept.mock.calls.map(([photoIds]) => photoIds)).toEqual([['a']]);
 });
@@ -1405,6 +1407,7 @@ it('passes only kept results to export even when a saved edit needs a retry', as
   const onExportKept = vi.fn();
   renderReview({ onExportKept, onRetryChangedPhoto: vi.fn() });
   await screen.findByRole('button', { name: COPY.applyAgain });
+  await passSwapHold();
   fireEvent.click(await screen.findByRole('button', { name: COPY.exportKept }));
   expect(onExportKept).toHaveBeenCalledWith(['a'], 'White Catalogue', false);
 });
@@ -1806,6 +1809,7 @@ it.each(['delayed', 'empty', 'failed', 'late targets'] as const)('does not erase
   await screen.findByRole('region', { name: REVIEW_COPY.withHeld(COPY.readySection(1), 1) });
   expectHeldA();
   expect(footer.queryByRole('button', { name: COPY.keepPassing(2) })).toBeNull();
+  await passSwapHold();
   await expectBulkPublishesOnlyB(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
 });
 

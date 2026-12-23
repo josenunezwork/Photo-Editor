@@ -52,6 +52,8 @@ import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImag
 import { generalImageResultLineInputFromView } from './generalImageResultLine';
 import { IMAGE_ENGINE_QUICK_PREVIEW_LABEL, imageEngineQuickVersionWords } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY, generalImageDeliveryGateNoteCopy } from '@/lib/automation/generalImage/deliveryGateCopy';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -471,6 +473,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const keptStep = state.view?.steps.at(-1);
   const keptUndone = keptUndo.undone || state.view?.phase === 'published' && !!keptStep && editorDocument?.id === keptStep.binding.documentId && !findLayerById(editorDocument.layers, keptCompletion?.keepAgain?.layerId() ?? keptStep.layerId);
   const keepAgain = keptUndone && keptCompletion?.keepAgain?.available() && keptCompletion.keepAgain.documentId === editorDocument?.id ? keptCompletion.keepAgain : null;
+  // Bring Back returns the result's bar where it was pressed: the second click must not keep or discard.
+  const barSeatHeld = useHeldAfterSwap(discardPending ? 'discarded' : 'result');
+  // Undo and Keep Again share a seat: the second click of a double click must not reverse the first.
+  const keptChoiceHeld = useHeldAfterSwap(keptUndo.available ? 'undo' : keepAgain ? 'keep-again' : null);
 
   const source = assets.find(asset => asset.role === 'source') ?? null;
   const currentReferenceIntake = useRef({ source, sourceCapture, assets, worker: state.worker, allowImageServices });
@@ -889,9 +895,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     // Strict Mode reattaches before this microtask; an actual unmount releases its capacity.
     queueMicrotask(() => { if (!mounted.current && collectionHandoff?.kind === 'revise-version') collectionHandoff.session.dispose(); });
   }, [collectionHandoff]);
+  // The engine door says a lost connection, with its fix, so the same loss is neither read out nor written a second time.
+  const doorSaysLoss = connection.needsReconnect === true && !state.controller && state.error === COPY.unavailable;
   useEffect(() => {
-    setLiveAnnouncement(keptUndone ? COPY.keptUndone : semanticUpdate(state.view, state.error));
-  }, [state.error, state.view, keptUndone]);
+    setLiveAnnouncement(keptUndone ? COPY.keptUndone : doorSaysLoss ? '' : semanticUpdate(state.view, state.error));
+  }, [doorSaysLoss, state.error, state.view, keptUndone]);
   useEffect(() => {
     if (liveTaskId === null || liveDeadlineAt === null
       || ['published', 'stopped', 'expired', 'failed'].includes(livePhase) || announcedMinuteTask.current === liveTaskId) return;
@@ -2422,6 +2430,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       {view?.ledgerState === 'unreadable' ? (
         <section data-general-image-ledger-unreadable="true" className="grid gap-2 rounded border border-danger bg-danger-surface p-2">
           <p className="text-[12px] leading-5 text-primary">{COPY.spendLedgerUnreadable}</p>
+          <p className="text-[12px] leading-5 text-primary">{COPY.newSpendingRecordLimits}</p>
           <button
             type="button"
             data-general-image-reset-spending-record="true"
@@ -2670,7 +2679,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               </button>
             </div>
           ) : null}
-          {taskError && !view?.taskId ? <p data-general-image-pre-start-problem="true" className={`${PRE_START_PROBLEM_SURFACE_CLASS} flex items-start gap-2 text-[12px] leading-5 text-primary`}><EngineStateMark kind="unknown" size={16} className="mt-0.5 text-secondary" />{state.error ?? (view?.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : view?.ledgerState === 'unreadable' ? COPY.spendLedgerUnreadable : RECOVERY_COPY.safeError)}</p> : null}
+          {taskError && !view?.taskId && !doorSaysLoss ? <p data-general-image-pre-start-problem="true" className={`${PRE_START_PROBLEM_SURFACE_CLASS} flex items-start gap-2 text-[12px] leading-5 text-primary`}><EngineStateMark kind="unknown" size={16} className="mt-0.5 text-secondary" />{state.error ?? (view?.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : view?.ledgerState === 'unreadable' ? COPY.spendLedgerUnreadable : RECOVERY_COPY.safeError)}</p> : null}
           {hasPreStartSpendDetails ? (
             <details data-general-image-details="true" open className="border-t border-border pt-1">
               <summary className="focus-ring flex min-h-7 cursor-pointer items-center rounded px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill [@media(pointer:coarse)]:min-h-11">{COPY.details}</summary>
@@ -2808,8 +2817,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 {keptScopeSentence && !(keptUndone) ? <p data-general-image-area-preserved={keptScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={keptScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{keptScopeSentence.text}</p> : null}
                 {scaledRasterResult && !(keptUndone) ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
                 <div className="flex flex-wrap gap-2">
-                  {keptUndo.available ? <button type="button" data-general-image-kept-undo="true" className={ASK_CONTROL_CLASS} disabled={view.transitionPending} onClick={undoKeep}>{COPY.undoKeep}</button> : null}
-                  {keepAgain ? <button type="button" data-general-image-keep-again="true" className={ASK_CONTROL_CLASS} disabled={keepingAgain.busy || view.transitionPending} onClick={keepResultAgain}>{COPY.keepAgain}</button> : null}
+                  {keptUndo.available ? <button type="button" data-general-image-kept-undo="true" className={ASK_CONTROL_CLASS} disabled={view.transitionPending} {...busyRefusal(keptChoiceHeld, undoKeep)}>{COPY.undoKeep}</button> : null}
+                  {keepAgain ? <button type="button" data-general-image-keep-again="true" className={ASK_CONTROL_CLASS} disabled={keepingAgain.busy || view.transitionPending} {...busyRefusal(keptChoiceHeld, keepResultAgain)}>{COPY.keepAgain}</button> : null}
                   {onRepeatInProject && projectId && !keptUndone ? <button type="button" data-general-image-repeat="true" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={view.transitionPending || !!view.imageVariantsPending} aria-disabled={starting || pairing || loadingAsset || undefined}
                     onClick={() => { if (!starting && !pairing && !loadingAsset) onRepeatInProject(projectId, view.goal); }}>{COPY.repeat}</button> : null}
                 </div>
@@ -3108,7 +3117,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         onTryAgain={reason => sendDirection(reason)}
         correctionHoldSummary={canvasCorrectionHoldSummary ?? imageHoldCopy}
         correctionBlockedReason={continuationDisabledReason}
-        onDiscard={discardResult} /> : null}
+        onDiscard={discardResult} seatHeld={barSeatHeld} /> : null}
       {keptPill > 0 && view?.phase === 'published' && keptUndo.available ? <GeneralImageCanvasSettled key={keptPill} kind="kept"
         onUndo={() => { undoKeep(); setKeptPill(0); }} onLeave={() => setKeptPill(0)} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}

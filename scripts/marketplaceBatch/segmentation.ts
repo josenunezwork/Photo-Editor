@@ -17,7 +17,7 @@ import type { MaskChoice } from './suppliedMask';
 
 export { downscaleForSam };
 
-export type SegmentationRoute = 'mask-dir' | 'alpha-input' | 'plain-background' | 'source-retained' | 'sam31-text' | 'sam31-box' | 'border-flood' | 'border-difference' | 'mask-cache';
+export type SegmentationRoute = 'mask-dir' | 'alpha-input' | 'plain-background' | 'edge-bounded-backdrop' | 'source-retained' | 'sam31-text' | 'sam31-box' | 'border-flood' | 'border-difference' | 'mask-cache';
 
 /** Bumped whenever candidate choice changes, so cached masks from an older rule are not reused. */
 export const SEGMENTATION_REVISION = 'mkt-segmentation-v4-preserve-unqualified';

@@ -1,5 +1,6 @@
-import { inflateSync, strFromU8, type Unzipped, type Zippable } from 'fflate';
+import { strFromU8, type Unzipped, type Zippable } from 'fflate';
 
+import { inflateWithin } from '@/lib/image/colorProfile';
 import { byteSizeAndLimit } from '@/lib/shell/byteFormat';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -225,13 +226,12 @@ export function resolveZipLocalDataStart(
 }
 
 /**
- * Inflates into a buffer one byte longer than the declared size. fflate's
- * fixed-output mode never grows that buffer, so a stream that inflates to far
- * more than it declares costs no extra memory; the spare byte is how an
- * over-long stream is told apart from an exact one.
+ * Inflates an entry to exactly the size it declares. A size its packed bytes could never reach is refused before a
+ * buffer is made for it, and a stream that runs past the size is dropped there.
  */
 export function inflateBounded(data: Uint8Array, size: number): Uint8Array {
-  const out = inflateSync(data, { out: new Uint8Array(size + 1) });
+  if (size > (data.byteLength + 64) * 1_032) throw new Error('The declared size is larger than the data can hold.');
+  const out = inflateWithin(data, size);
   if (out.byteLength !== size) throw new Error('Inflated length does not match the declared size.');
   return out;
 }

@@ -5,7 +5,7 @@
 import type { LibraryDocumentRef, LibraryProductDetails, LibraryProject } from '@/lib/library/types';
 import { freeFamilyId, type ProductPlacement } from './productEdits';
 import { compactCode, type ListedProduct } from './productListTable';
-import { newProductId, readProductSheet, type ProductRow } from './productSheet';
+import { newProductId, readProductSheet, type ProductRow } from '@/lib/library/productSheet';
 import { isShotWord } from './productShots';
 import { nameTokens, withoutImageExtension } from './productText';
 

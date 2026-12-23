@@ -624,7 +624,7 @@ export function computeReframeHash(
 }
 
 /** Adjust nodes whose radii `applyAdjustmentNodeToRaster` multiplies by the draft grid's scale (an inline test there, not exported). */
-const SCALE_READING_NODES: ReadonlySet<string> = new Set(['gaussian-blur', 'unsharp-mask', 'sharpen', 'clarity']);
+const SCALE_READING_NODES: ReadonlySet<string> = new Set(['gaussian-blur', 'unsharp-mask', 'sharpen', 'clarity', 'shadows-highlights']);
 
 /**
  * Bounded LRU implementation of the frozen `LayerRenderCache` contract keyed by `(parentDigest, layerHash)`.
@@ -2175,15 +2175,14 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, paidScope?.alpha ?? writeLimit, excludeDetailMask);
       const hash = computeLayerHash(layer, matteDigest, target, layer.kind === 'patch' ? runSource.cacheKey?.(layer.source) : undefined);
-      const revisionSensitive = layer.kind === 'adjust' ? layer.node.type === 'black-white'
-        : 'op' in layer.source && layer.source.op === 'cutout-background';
+      const revisionSensitive = layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'cutout-background';
       const revisionHash = input.catalogueRevision && revisionSensitive
         ? `${hash}:${input.catalogueRevision}` : hash;
       let layerHash = recolor ? `${revisionHash}|${JSON.stringify(recolor)}` : revisionHash;
       if (structuralConstraint) {
         layerHash += `|structural-lines:${structuralConstraint.strictMarginPx}`;
       }
-      // These four nodes scale their radii by the draft grid (applyAdjustmentNodeToRaster), so one layer over the same
+      // These nodes scale their radii by the draft grid (applyAdjustmentNodeToRaster), so one layer over the same
       // pixels at another scale is another render. Every other key keeps main's string.
       if (layer.kind === 'adjust' && sectionScale !== 1 && SCALE_READING_NODES.has(layer.node.type)) {
         layerHash += `|scale:${sectionScale}`;
@@ -2331,7 +2330,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         next = current;
         changedPixels = 0;
       } else if (layer.kind === 'adjust') {
-        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision, undefined, sectionScale);
+        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, undefined, sectionScale);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else if (referenceTone) {
         if (!('part' in layer.where) || layer.where.part !== 'whole-photo' || program.reframe) {
@@ -2357,7 +2356,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           tone.restrictMask?.(alpha, roi, next);
           if (!alpha.some(Boolean)) continue;
           const curveSampling = tone.node.type === 'curves' ? 'editor' : undefined;
-          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, input.catalogueRevision, curveSampling);
+          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, curveSampling);
           const mask = expandRoiMatteToFull({ ...effectiveMatte, alpha }, size);
           retainedAdjustments.push(Object.freeze({
             section, layerId: layer.id, id: `${layer.id}:reference:${index}`, name: tone.name, node: tone.node, roi, mask, maskSize: size,

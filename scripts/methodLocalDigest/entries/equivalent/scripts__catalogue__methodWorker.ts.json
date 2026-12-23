@@ -1,6 +1,0 @@
-{
-  "file": "scripts/catalogue/methodWorker.ts",
-  "qualified": "e6c997dfcb7d60637fbcfc23a7baa89150036c5041afa705810fa825c9e99a77",
-  "equivalent": "d9fa945bc24ce13224bb3623f73dcb8cdf37436bb605c27b40119ed2e67e8df5",
-  "reason": "The worker measures caption photos for the ordered reducer and its count follows the largest source; executing a photo is unchanged."
-}

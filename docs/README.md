@@ -27,6 +27,7 @@ for current work. The tables below identify each document's purpose and audience
 | [CAMPAIGN_LOCATIONS.md](CAMPAIGN_LOCATIONS.md) | Store-specific proofs and ZIPs from approved channel graphics | Designers and retail operators | When stores carry different offers or prices from one campaign |
 | [RETAIL_TICKETS.md](RETAIL_TICKETS.md) | Printable shelf tickets with literal prices and Code 128 internal SKUs | Retail operators | When reprinting prices or labelling inventory from an approved CSV |
 | [RETAIL_REPRINTS.md](RETAIL_REPRINTS.md) | Replacement cards and a separate list of old cards to pull | Store managers and print operators | When a price or assortment changes between two approved editions |
+| [run-contract.md](run-contract.md) | The files, verdicts, reason codes and exit codes that every batch tool shares (`run-v1`) | Programs that call the tools, and tool authors | Before reading a run from another program or adding an outcome to a tool |
 | [PHOTO_CROPS.md](PHOTO_CROPS.md) | Marked-content crops, exact framing corrections and reusable starting drafts | Designers and operators | When photos need several aspect ratios while preserving subjects or lettering |
 | [FEATURE_PROJECTS.md](FEATURE_PROJECTS.md) | Editable native working files for selected approved feature cards | Designers and local operators | When labels, details and markers need further native editing after batch creation |
 | [WEB_DELIVERY.md](WEB_DELIVERY.md) | Native-size photo JPEG trials, byte caps, offline review and selected delivery | Designers and operators | When approved photos need smaller web files or lossless artwork needs exact retention |
@@ -51,7 +52,7 @@ for current work. The tables below identify each document's purpose and audience
 
 | Directory | What it is | Who reads it | When to read it |
 | --- | --- | --- | --- |
-| [adr/](adr/) | Architecture decision records, one file each, with decision status; `node scripts/adr-drafts.mjs --index` prints the list | Contributors, reviewers, and owners of affected boundaries | Before changing behavior governed by a decision, especially automation authority or hosted privacy |
+| [adr/](adr/) | Indexed architecture decision records, including declined-number gaps and decision status | Contributors, reviewers, and owners of affected boundaries | Before changing behavior governed by a decision, especially automation authority or hosted privacy |
 | [agents/](agents/) | Shared, tool-neutral playbooks for recurring implementation and verification work | Coding agents, contributors, and reviewers | When a task touches headless batch proof or the optional image runtime and its tools |
 | [bench/](bench/) | Committed numeric receipts of wall-clock benchmarks (`bench/speed/` for `npm run bench:speed`), no images or file names | Contributors claiming a speed change, and reviewers checking it | Before and after a change that claims to make a step a person waits through faster; method in [speed benchmark](agents/speed-benchmark.md) |
 | [benchmarks/](benchmarks/) | Deterministic benchmark definitions, schemas, and supporting benchmark documentation | Benchmark authors, automation evaluators, and reviewers | When running, extending, or interpreting task-success measurement |
