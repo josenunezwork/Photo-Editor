@@ -23,7 +23,7 @@ import { askProjectConversationKey, askProjectThreadForDisplay, useAskProjectCon
 import { AskProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/AskProjectPinnedRow';
 import { askProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/askProjectPinnedRowModel';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
-import { askEngineOpenRoute, askEngineOpenTarget, type AskEngineOpenRoute, type AskEngineOpenTarget } from '@/ui/automation/agentRun/creative/partner/askEngineOpenRoute';
+import { askEngineOpenRoute, askEngineOpenTarget, allowsPaidImages, type AskEngineOpenRoute, type AskEngineOpenTarget } from '@/ui/automation/agentRun/creative/partner/askEngineOpenRoute';
 import { askProjectLookPort, askProjectLookRevision } from './askProjectLookPort';
 import { ASK_PROJECT_STORAGE_CLEAR, askProjectStorageFailed, recordAskProjectStorage, type AskProjectStorageFlag } from './askProjectStorageFlag';
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
@@ -2800,7 +2800,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   /** Where Ask's engine button press lands (a person's press, as `handOffToEngine` orders it): it names the button. */
   const askEngineOpenTargetFor = (text: string): AskEngineOpenTarget => {
     const handOff = engineHandOffFor(askEngineGoal(text));
-    return askEngineOpenTarget(handOff.sink, () => projectScopeId ? hubAskPhotoTakesEngine(projectScopeId, handOff.goal) : false);
+    return askEngineOpenTarget(handOff.sink, () => projectScopeId ? hubAskPhotoTakesEngine(projectScopeId, handOff.goal) : false, allowsPaidImages(generalImageSessionSetup.get()));
   };
   /**
    * A removal the device declined, handed to the engine's review with the person's words. Only a paired or offered

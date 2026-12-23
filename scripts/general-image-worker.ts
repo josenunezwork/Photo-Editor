@@ -12,6 +12,8 @@ import { generalImageLauncherCredentials, resolveGeneralImageLauncherCredentialS
 import { geminiPlannerPriceReviewNotice } from './generalImageWorker/geminiProviderRouting';
 import { logImageWorkerPhases } from './generalImageWorker/phaseTiming';
 import { createGeneralImageWorkerService } from './generalImageWorker/service';
+import { isSpendRecordDiskError } from './generalImageWorker/imageReservationLedger';
+import { SPEND_RECORD_BLOCKED } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { Sam31Runner } from './generalImageWorker/sam31Runner';
 import { LamaNativeRunner, lamaNativeConfiguration } from './generalImageWorker/lamaNativeRunner';
 import { waitForSam31Startup } from './generalImageWorker/sam31StartupWait';
@@ -129,9 +131,10 @@ async function closeWorkerResources(): Promise<void> {
   if ([...serviceResults, ...journalResults].some(result => result.status === 'rejected')) throw new Error('Worker cleanup is uncertain.');
 }
 try { await service.listen(); }
-catch {
+catch (error) {
   try { await closeWorkerResources(); }
   catch { throw new Error('Worker startup cleanup is uncertain; restart to reconcile containers and journals.'); }
+  if (isSpendRecordDiskError(error)) { process.stderr.write(SPEND_RECORD_BLOCKED.disk + '\n'); process.exit(1); }
   throw new Error('Worker startup failed.');
 }
 workerStartup.dockerReadiness = runner.available();
