@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8466b39dbf2c6634bd35574cb19622730df7cdf1",
-  "editorRevision": "8466b39dbf2c6634bd35574cb19622730df7cdf1",
+  "qualifiedBase": "f0f5c562bc28878d931397c4146690fa98e9c792",
+  "editorRevision": "f0f5c562bc28878d931397c4146690fa98e9c792",
   "files": [
     {
       "path": "index.html",
@@ -1666,8 +1666,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "32f2732ae9ea82c0ab8ce958dbb41ba29061fe3f19dd092075edfbcc69ac86bb",
-      "bytes": 310377
+      "sha256": "2c27de9959cf15f1848f9f574ead5d545a8dc0252fe3beeca4b28f0659a60692",
+      "bytes": 281058
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -6833,6 +6833,16 @@
       "path": "src/lib/automation/generalImage/throughInkHardware.ts",
       "sha256": "1db8e92ee4d0d46c854943708041e9b8ebb8f55533e9c67f32e91ae3d2fd5044",
       "bytes": 116834
+    },
+    {
+      "path": "src/lib/automation/generalImage/turnBrief/index.ts",
+      "sha256": "49692e017166ba739bd4b351adf420012475f3abf3b883be2c06630762dffba5",
+      "bytes": 31156
+    },
+    {
+      "path": "src/lib/automation/generalImage/turnBrief/sends.ts",
+      "sha256": "8fe64310fd7c0ea133452f7885a07f2cf3246497cfd8f9b1ee95d00310ce193e",
+      "bytes": 4821
     },
     {
       "path": "src/lib/automation/generalImage/types.ts",
