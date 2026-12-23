@@ -1,6 +1,13 @@
 {
   "links": [
     {
+      "test": "scripts/generalImageWorker/sendCardOutbound.test.ts",
+      "reason": "Reads every worker source so a new place that builds a provider request cannot ship before the Send card names what it sends.",
+      "include": ["^scripts/generalImageWorker/[^/]+\\.ts$", "^scripts/generalImageWorker/__fixtures__/send-card-outbound/[^/]+\\.json$"],
+      "exclude": ["\\.test\\.ts$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "scripts/drive/page/storedRuns.test.ts",
       "reason": "Scans src/ so the app never imports the drive's stored-run seed.",
       "include": ["^src/.*\\.tsx?$"],
