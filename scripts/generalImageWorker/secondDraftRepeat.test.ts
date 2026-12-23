@@ -108,20 +108,19 @@ describe('the engine refuses an automatic second try whose final body it has jus
       : createGeminiFullFrameImageService({ model: name, apiKey: 'fixture-key', maxCostMicrosPerCall: 1_500_000, fetcher });
     const signal = new AbortController().signal;
     const imageService = (await service.status(signal))!;
-    const task: PostedImageRequests = new Map();
-    const send = (made: ReturnType<typeof removal>, secondTry: boolean, posted = task, edit = 'removal') => withPostedImageRequests(posted, edit, secondTry, () =>
+    const task: PostedImageRequests = new Set();
+    const send = (made: ReturnType<typeof removal>, secondTry: boolean, posted = task) => withPostedImageRequests(posted, secondTry, () =>
       service.imageEdit({ ...made.request, source: { ...made.request.source, ...cutOut }, imageService } as unknown as GeneralImageServiceRequest, signal)).catch((error: unknown) => error);
 
     expect(await send(first, false)).toMatchObject({ dispatch: 'sent' });
     expect(await send(second, true)).toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
     expect(posts).toBe(1);
     // Only a hash is kept.
-    expect([...task.values()]).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/u)]);
-    // A person's own Try Again, a really different mask, another edit and another task still go out.
+    expect([...task]).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/u)]);
+    // A person's own Try Again, a really different mask and another task still go out.
     expect(await send(second, false)).toMatchObject({ dispatch: 'sent' });
     expect(await send(removal(ell(16), 32), true)).toMatchObject({ dispatch: 'sent' });
-    expect(await send(first, true, task, 'another edit')).toMatchObject({ dispatch: 'sent' });
-    expect(await send(first, true, new Map())).toMatchObject({ dispatch: 'sent' });
-    expect(posts).toBe(5);
+    expect(await send(first, true, new Set())).toMatchObject({ dispatch: 'sent' });
+    expect(posts).toBe(4);
   });
 });

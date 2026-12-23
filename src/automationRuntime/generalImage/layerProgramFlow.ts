@@ -3046,6 +3046,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const target = zone && !userPermissionMask && zone.core.length === alpha.length ? zone.core : undefined;
           const request: PaidRemovalRequestMade = { prompt: source.generative.prompt, roi: { ...crop.roi }, mask: (paidRequestMask(source) ?? alpha).slice(), ...(target ? { target } : {}) };
           const followed = secondDraftFollows.get(source), first = followed && paidRequestsMade.get(followed);
+          // Every automatic second draft passes here, whichever slot of the turn is free: the port then checks the spend and
+          // asks the engine to refuse a repeat.
+          if (followed) markNearMissSecondPaidSource(source);
           if (first && repeatsPaidRemovalRequest(first, request, input.paidRemovalMaskStyle ?? 'zone')) {
             throw new SourceUnavailableError('source:generative', 'A second try would send the same request again.');
           }
@@ -4873,7 +4876,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   /**
    * One more paid draft for a removal whose first was refused on device or lost to the local draft, when the host admits
    * another paid call: an ordinary free slot, or else the removal's one second try shown for the turn (the slot the
-   * near-miss call would take after a win, `mayRefineNearMiss`), for which its Source is marked. `failed` is the pending
+   * near-miss call would take after a win, `mayRefineNearMiss`). Its Source is marked as a second try either way, and the
+   * spend ledger picks the slot. `failed` is the pending
    * repair as it stood before `restored` put the local program back. Returns true when the second draft is now pending;
    * the caller then runs it like the first.
    */
@@ -4882,6 +4886,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (failed.memberLayerIds || failed.regionalRoute === undefined || failed.instruction === undefined
       || secondDraftSent.has(layerId)) return false;
     const ordinarySlot = input.maySendAnotherPaidCall?.() === true;
+    // A first call that was sent and brought back no picture is not paid for again, whichever slot is free.
+    if (paidSourcesSent.has(failed.source) && !paidPictureBack.has(failed.source)) return false;
     // The second try answers a picture that came back for this removal; another layer's call does not open it.
     if (!ordinarySlot && (nearMissSetting === 'off' || !paidPictureBack.has(failed.source) || input.mayRefineNearMiss?.() !== true)) return false;
     secondDraftSent.add(layerId);
@@ -4893,10 +4899,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         failed.localExecution.raster === workingSource ? undefined : failed.localExecution)
         : !await dispatchRegionalRepair(failed.regionalRoute, restored, layerId, failed.instruction, failed.localExecution, failed.pass1Read)) return false;
       // `restored` cleared the first Source, so this is the one just admitted.
-      if (admittedPaidSource) {
-        secondDraftFollows.set(admittedPaidSource, failed.source);
-        if (!ordinarySlot) markNearMissSecondPaidSource(admittedPaidSource);
-      }
+      if (admittedPaidSource) secondDraftFollows.set(admittedPaidSource, failed.source);
     } finally {
       secondDraftLayer = null;
     }

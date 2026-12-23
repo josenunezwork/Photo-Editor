@@ -222,7 +222,7 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       return { pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 }, summary: 'Edited', measurements: {}, chargedMicros: 40_000, costStatus: 'actual', reservedMicros: 1_500_000,
         usage: { textInputTokens: 120, imageInputTokens: 258, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 } };
     });
-    const secondTry = 'application/x-ndjson; repeats=refused, application/json';
+    const secondTry = 'application/json; repeats=refused';
     expect((await f.call('image-edit', makeEdit('task-stop'))).status).toBe(200);
     const refused = await f.call('image-edit', makeEdit('task-stop'), undefined, secondTry);
     expect(refused.status).toBe(422);

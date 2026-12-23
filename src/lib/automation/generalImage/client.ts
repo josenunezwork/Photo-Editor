@@ -424,9 +424,11 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     }
   }
   async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener, refuseRepeat = false): Promise<unknown> {
-    if (!onPartial && !onDispatch && !refuseRepeat) return request(path, body, signal);
-    // The media parameters ask for the dispatch fact and for a repeated body to be refused; an older worker matches the bare type and does neither.
-    const ndjsonType = `application/x-ndjson${onDispatch ? '; events=dispatched' : ''}${refuseRepeat ? '; repeats=refused' : ''}`;
+    // The media parameters ask for the dispatch fact and for a repeated body to be refused; an older worker matches the bare types and does neither.
+    // The refusal rides on the plain JSON type, so it never asks for a stream the caller did not want.
+    const jsonType = refuseRepeat ? 'application/json; repeats=refused' : 'application/json';
+    if (!onPartial && !onDispatch) return request(path, body, signal, undefined, undefined, refuseRepeat ? jsonType : undefined);
+    const ndjsonType = onDispatch ? 'application/x-ndjson; events=dispatched' : 'application/x-ndjson';
     const packetInput = binaryTransport ? clonePacketInput(body) : body;
     let packet = await prepareOutgoingPacket(packetInput, currentKnownRasters());
     let payload = packet ? new Blob([packet.bytes as Uint8Array<ArrayBuffer>]) : JSON.stringify(body);
@@ -436,7 +438,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       Authorization: `Bearer ${pairing!.token}`,
       ...correlationHeaders(body),
       'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json',
-      Accept: packet ? `${IMAGE_PACKET_TYPE}, ${ndjsonType}, application/json` : `${ndjsonType}, application/json`,
+      Accept: packet ? `${IMAGE_PACKET_TYPE}, ${ndjsonType}, ${jsonType}` : `${ndjsonType}, ${jsonType}`,
     };
     const maxStreamBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 1);
     for (let attempt = 0; ; attempt += 1) {

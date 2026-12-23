@@ -3077,8 +3077,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       else controller.signal.addEventListener('abort', releaseOnEditAbort, { once: true });
       let callOutcome: import('./paidImageCall').PaidImageCallOutcome;
       // The page asks for this on a removal's automatic second try only, so a person's own Try Again may repeat a request.
-      const refuseRepeat = /application\/x-ndjson;[^,]*\brepeats=refused\b/.test(String(request.headers.accept));
-      const postedEdit = JSON.stringify([parsed.intentEpoch, parsed.targetRegionId ?? null, parsed.patchKind ?? null]);
+      const refuseRepeat = /application\/json;\s*repeats=refused\b/.test(String(request.headers.accept));
       const assignmentWatch = sharedImageCallId ? reservationLedger.watchAssignmentDispatch(grant.assignmentId, controller.signal) : null;
       try {
         callOutcome = await paidCallRunner.dispatchReserved({
@@ -3092,7 +3091,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             if (dispatchSignal.aborted || child && !child.current()) throw new ImageServiceFailure('billing', 'notSent');
             const current = () => !dispatchSignal.aborted && beforeDeadline(grant) && liveGrant(parsed.taskId) === grant
               && grant.intentEpoch === parsed.intentEpoch && (!child || child.current());
-            return withPostedImageRequests(grant.postedImageRequests ??= new Map(), postedEdit, refuseRepeat, () => withImageDispatchSize({ onSize: size => { sentSize = size; }, onUploadStarting: emitDispatched }, () => withImageEscalationAudit(imageService, async (body, signal) => {
+            return withPostedImageRequests(grant.postedImageRequests ??= new Set(), refuseRepeat, () => withImageDispatchSize({ onSize: size => { sentSize = size; }, onUploadStarting: emitDispatched }, () => withImageEscalationAudit(imageService, async (body, signal) => {
               const recorded = current() && await reservationLedger.recordImageEscalation({
                 ...body,
                 reservationId,

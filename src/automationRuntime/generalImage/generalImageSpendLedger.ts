@@ -603,6 +603,17 @@ export function createGeneralImageSpendLedger(
     if (settlement) ports.journal(generalImageStopSettlementCopy(settlement));
   };
 
+  /**
+   * The slot a removal's marked second try takes: the near-miss slot when the turn was planned with one, and no other. In a
+   * turn without one (the allowance dropped it, or it is switched off) a second draft may take an ordinary slot, but as an
+   * extra call only after a picture came back.
+   */
+  function secondTrySlot(holdMicros: number): 'first' | 'near-miss' | number | null {
+    if (nearMissSlotFits(turnSlots(), holdMicros)) return 'near-miss';
+    if (turnNearMissPlanned || !state.turnFirstFree && !state.turnLastReplyArrived) return null;
+    return paidTurnSlotFor(turnSlots(), holdMicros);
+  }
+
   async function dispatchImageEdit<Result, RequestToken>(
     request: Parameters<GeneralImageWorkerPort['imageEdit']>[0],
     run: {
@@ -611,7 +622,7 @@ export function createGeneralImageSpendLedger(
       readonly begin: (reservedMicros: number) => RequestToken;
       readonly end: (token: RequestToken) => void;
       readonly onDelivered: (result: Awaited<ReturnType<GeneralImageWorkerPort['imageEdit']>>) => Result;
-      /** A removal's marked second try (second draft or near-miss call): it may take the turn's near-miss slot and no other. */
+      /** A removal's marked second try (second draft or near-miss call); `secondTrySlot` says which slot it may take. */
       readonly nearMiss?: boolean;
     },
   ): Promise<Result> {
@@ -622,9 +633,9 @@ export function createGeneralImageSpendLedger(
     if (!run.live() || signal.aborted) throw new Error('Generative source stopped before dispatch.');
     // The reservation point: a call that fits no free slot of the turn is refused here, unsent and unreserved,
     // even if a route did not ask first. The first call must fit the hold shown for it; a later call an extra slot's hold.
-    // A removal's marked second try takes the near-miss slot only; every other call never sees that slot.
+    // A removal's marked second try has its own rule (`secondTrySlot`); every other call never sees the near-miss slot.
     const freeSlot = state.turnPaidImageCalls >= state.turnPaidImageCallLimit ? null
-      : run.nearMiss === true ? nearMissSlotFits(turnSlots(), reserved) ? 'near-miss' as const : null
+      : run.nearMiss === true ? secondTrySlot(reserved)
         : paidTurnSlotFor(turnSlots(), reserved);
     if (freeSlot === null) {
       throw new SourceUnavailableError('source:generative', 'Generative image service is not allowed within the current consent or spending limit.');

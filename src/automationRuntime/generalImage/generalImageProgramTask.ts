@@ -1515,7 +1515,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       stageRaster: import('@/lib/automation/generalImage/layerProgramTypes').Raster | null = null,
     ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
       const { prompt, rgbCrop: crop, alpha: matte, cropOnly, patchKind } = req;
-      // The near-miss second call: crop-only, and it may only take the turn's near-miss slot (generalImageSpendLedger).
+      // An automatic second try (second draft or near-miss call): crop-only, and the spend ledger picks its slot (`secondTrySlot`).
       const nearMiss = req.nearMiss === true;
       if (nearMiss && !cropOnly) throw new SourceUnavailableError('source:generative', 'The near-miss second call must run crop-only.');
       // The first call's real bill can arrive after its reply, so the worker's ledger is read before a second try. A first
@@ -1561,7 +1561,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       if (!activeImageService || serviceCeiling <= 0
         || readsLedger && (ports.spend.state.ledgerState !== 'ready' || !ledgerAdmitsSecondTry(ledger, ports.view().taskId, serviceCeiling))
-        || (nearMiss ? ports.nearMissCapacity?.() !== true : !ports.imageServiceCapacity(cropOnly))) {
+        || !(nearMiss && ports.nearMissCapacity?.() === true) && !ports.imageServiceCapacity(cropOnly)) {
         throw new SourceUnavailableError(
           'source:generative',
           'Generative image service is not allowed within the current consent or spending limit.',
