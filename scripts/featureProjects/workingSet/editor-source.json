@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0051d82ff1b09c6430cb50b789fda4e1748fbd03",
-  "editorRevision": "0051d82ff1b09c6430cb50b789fda4e1748fbd03",
+  "qualifiedBase": "5b9311ea9bbcc45b3869323ee9b0993c287f7719",
+  "editorRevision": "5b9311ea9bbcc45b3869323ee9b0993c287f7719",
   "files": [
     {
       "path": "index.html",
@@ -1596,8 +1596,8 @@
     },
     {
       "path": "scripts/generalImageWorker/liveTask.ts",
-      "sha256": "2610f3b62668cf0c0816dec3803df8273a460e2baa9f393144273661613d63c2",
-      "bytes": 54391
+      "sha256": "49efa07ec6a0cc137f0804426547d77f5786d7ca8b5a2425a17ee8e63f999e8a",
+      "bytes": 54599
     },
     {
       "path": "scripts/generalImageWorker/localDetailGuard.ts",
@@ -1841,8 +1841,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "14d9444bd6e77ee4d9973156caafb3d156370bf49fd85950cd92f162960820d0",
-      "bytes": 265623
+      "sha256": "6cf5d7eff3d498fe925e1bd66c2321edfa0716921630a4b7a8ad45afe2b0ff7f",
+      "bytes": 266342
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
