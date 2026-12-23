@@ -269,7 +269,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let pending: Promise<void> | null = null;
   let controller: AbortController | null = null;
   let mask: Uint8Array | null = null;
-  let working: { width: number; height: number; alpha: Uint8Array; guidedByRegion?: boolean; sourceAlphaCutout?: boolean } | null = null;
+  let working: { width: number; height: number; alpha: Uint8Array; guidedByRegion?: boolean; byContrast?: boolean; sourceAlphaCutout?: boolean } | null = null;
   let seed: Uint8Array | null = null;
   let seedGrid: SubjectCutoutGrid | null = null;
   let details: CutoutDetailMask | null = null;
