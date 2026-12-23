@@ -188,7 +188,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
         remainingImageCostMicros: 1_952_877,
         imageRouteAvailable: true,
       }),
-      preview: () => null,
+      capture: () => null,
       pixels: () => null,
       send: vi.fn(async () => {}),
       select: vi.fn(),
