@@ -16,6 +16,7 @@ import type {
   GeneralImageTaskView,
   GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
+import { WholePhotoConsentRequiredError } from './wholePhotoStop';
 
 interface SpendLedgerPorts {
   readonly view: () => GeneralImageTaskView;
@@ -24,6 +25,8 @@ interface SpendLedgerPorts {
   readonly now: () => number;
   readonly set: (next: Partial<GeneralImageTaskView>) => void;
   readonly journal: (text: string, stage?: 'plan' | 'failure') => void;
+  /** Whether this request may not leave before the person agrees to send the whole photo (`wholePhotoStop.ts`). */
+  readonly needsWholePhotoClick?: (request: Parameters<GeneralImageWorkerPort['imageEdit']>[0]) => boolean;
 }
 
 /** The provider's own charge, not the most the call could have cost. */
@@ -631,6 +634,8 @@ export function createGeneralImageSpendLedger(
     const approvedReferenceDigests = request.approvedReferenceDigests ?? [];
     // Stopped while this call was being prepared: nothing is reserved, and the stopped view keeps its settlement.
     if (!run.live() || signal.aborted) throw new Error('Generative source stopped before dispatch.');
+    // The last look at what leaves. The route asks the same question earlier; one that did not is stopped here, unreserved.
+    if (ports.needsWholePhotoClick?.(request)) throw new WholePhotoConsentRequiredError();
     // The reservation point: a call that fits no free slot of the turn is refused here, unsent and unreserved,
     // even if a route did not ask first. The first call must fit the hold shown for it; a later call an extra slot's hold.
     // A removal's marked second try has its own rule (`secondTrySlot`); every other call never sees the near-miss slot.

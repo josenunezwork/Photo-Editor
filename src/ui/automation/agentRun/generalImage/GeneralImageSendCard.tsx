@@ -686,7 +686,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
           <div className="grid gap-2 pb-2 pt-1 text-[11px] leading-4 text-secondary">
             {worker ? <p className="break-words">{generalImageWorkerSummary(worker)}</p> : null}
             {service && rawServiceName ? <p data-general-image-shared-service="true" className="break-words">{
-              cropFirst && wholePhoto === 'asks-first' && effectiveRequiredHoldMicros > 0 && effectiveRequiredHoldMicros < minSingleImageHoldMicros
+              cropFirst && wholePhoto === 'asks-first' && effectiveRequiredHoldMicros > 0 && effectiveRequiredHoldMicros <= minSingleImageHoldMicros
                 ? COPY.sharedImageServiceRegionalDetail(rawServiceName, generalImageMoney(effectiveRequiredHoldMicros), generalImageMoney(minSingleImageHoldMicros))
                 : COPY.sharedImageServiceDetail(rawServiceName, generalImageMoney(service.maxCostMicrosPerCall))
             }</p> : null}

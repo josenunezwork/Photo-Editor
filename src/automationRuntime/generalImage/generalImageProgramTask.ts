@@ -140,7 +140,8 @@ import {
 import {
   generalImageDeliveryStaticIneligibility,
 } from './generalImageBestEffortDelivery';
-import { isGemini2KRevision, isGeminiAutoSizeRevision, REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros, removalMaskStyle, wholePhotoCallFitsServiceCeiling, wholePhotoNeedsOwnClick } from './imageRouteAvailability';
+import { isGemini2KRevision, isGeminiAutoSizeRevision, REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros, removalMaskStyle, wholePhotoCallFitsServiceCeiling } from './imageRouteAvailability';
+import { WholePhotoConsentRequiredError, type createWholePhotoConsent } from './wholePhotoStop';
 import {
   decodeGeneralImagePixels,
   encodeGeneralImagePixels,
@@ -323,6 +324,7 @@ interface ProgramTaskPorts<RequestToken> {
   readonly fail: (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: 'failed' | 'partial' | 'unsupported', cause?: GeneralImageModelRefusalCause | null) => void;
   /** Hands the controller the way to end a turn paused at the whole-photo stop without sending. */
   readonly setWholePhotoHoldStop: (end: () => Promise<void>) => void;
+  readonly needsWholePhotoClick: ReturnType<typeof createWholePhotoConsent>['needsClick'];
   readonly imageServiceCapacity: (regional?: boolean) => boolean;
   /** Whether the near-miss second call may be sent now, on the turn's own near-miss slot; absent means never. */
   readonly nearMissCapacity?: () => boolean;
@@ -1488,12 +1490,6 @@ export function createGeneralImageProgramTask<RequestToken>(
         super(PIXEL_LOCK_COPY.showAreaHeadline);
       }
     }
-    /** A whole-photo call would hold more than the marked-area turn showed: stop and ask under the true amount. */
-    class WholePhotoHoldConsentRequiredError extends Error {
-      constructor() {
-        super(PIXEL_LOCK_COPY.wholePhotoHoldHeadline);
-      }
-    }
     let lastGenerativePixelLock: import('@/lib/automation/generalImage/pixelLock').GeneralImagePixelLockSummary | null = null;
     let lastGenerativeApprovedDigests: readonly string[] = [];
     const dispatchGenerativeSource = async (
@@ -1552,10 +1548,24 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (!cropOnly && activeImageService && !wholePhotoCallFitsServiceCeiling(activeImageService)) {
         throw new SourceUnavailableError('source:generative', 'The whole photo cannot be sent within the engine’s per-image limit.');
       }
-      const shownFirstHold = ports.spend.turnSlots();
-      if (!cropOnly && activeImageService && shownFirstHold.firstFree && shownFirstHold.firstHoldMicros !== null
-        && wholePhotoNeedsOwnClick(activeImageService, shownFirstHold.firstHoldMicros) && ports.imageServiceCapacity(true)) {
-        throw new WholePhotoHoldConsentRequiredError();
+      const stageSize = frame?.transform.output ?? source;
+      const stageAlpha = new Uint8Array(stageSize.width * stageSize.height);
+      for (let ry = 0; ry < crop.height; ry += 1) {
+        const dstRow = (crop.roi.y + ry) * stageSize.width;
+        const srcRow = ry * crop.width;
+        stageAlpha.set(matte.subarray(srcRow, srcRow + crop.width), dstRow + crop.roi.x);
+      }
+      const effectiveAreaOrigin: GeneralImageAreaOrigin = userMask ? resolveGeneralImageAreaOrigin(captured.areaOrigin) : 'engine';
+      const originalAlpha = frame ? unwarpRetainedFrameMask(stageAlpha, frame) : stageAlpha;
+      const wholePhotoRequested = effectiveAreaOrigin !== 'person' && (
+        generativeRegionRequiresGrant(originalAlpha)
+        || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(stageAlpha, stageAlpha.length))
+      );
+      // A first call asks before the allowance is known to cover it; a later one only when a free slot of the turn could
+      // take it. A turn that must ask for whole-photo scope below asks only that: its yes agrees to this as well.
+      const scopeMissing = wholePhotoRequested && ports.clickScope.currentWholePhotoScope() === null;
+      if (ports.needsWholePhotoClick({ cropOnly }) && !scopeMissing && ports.imageServiceCapacity(ports.spend.turnSlots().firstFree)) {
+        throw new WholePhotoConsentRequiredError();
       }
       if (!activeImageService || serviceCeiling <= 0
         || readsLedger && (ports.spend.state.ledgerState !== 'ready' || !ledgerAdmitsSecondTry(ledger, ports.view().taskId, serviceCeiling))
@@ -1565,26 +1575,13 @@ export function createGeneralImageProgramTask<RequestToken>(
           'Generative image service is not allowed within the current consent or spending limit.',
         );
       }
-      const stageSize = frame?.transform.output ?? source;
-      const stageAlpha = new Uint8Array(stageSize.width * stageSize.height);
-      for (let ry = 0; ry < crop.height; ry += 1) {
-        const dstRow = (crop.roi.y + ry) * stageSize.width;
-        const srcRow = ry * crop.width;
-        stageAlpha.set(matte.subarray(srcRow, srcRow + crop.width), dstRow + crop.roi.x);
-      }
       if (!stageAlpha.some(Boolean)) {
         throw new SourceUnavailableError('source:generative', 'The layer has no permitted pixels.');
       }
-      const effectiveAreaOrigin: GeneralImageAreaOrigin = userMask ? resolveGeneralImageAreaOrigin(captured.areaOrigin) : 'engine';
-      const originalAlpha = frame ? unwarpRetainedFrameMask(stageAlpha, frame) : stageAlpha;
-      const wholePhotoRequested = effectiveAreaOrigin !== 'person' && (
-        generativeRegionRequiresGrant(originalAlpha)
-        || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(stageAlpha, stageAlpha.length))
-      );
       if (wholePhotoRequested && cropOnly) {
         throw new SourceUnavailableError('source:generative', 'The paid patch needs a smaller, checked region.');
       }
-      if (wholePhotoRequested && ports.clickScope.currentWholePhotoScope() === null) throw new WholePhotoScopeRequiredError();
+      if (scopeMissing) throw new WholePhotoScopeRequiredError();
       const scopeTransform = frame?.transform ?? (userMask ? {
         source: { width: source.width, height: source.height },
         output: { width: source.width, height: source.height },
@@ -3164,7 +3161,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       const reason = error instanceof ModelAdmissionError ? error.reason
         // A malformed, unparseable or truncated reply is the model's answer, not an outage: say so.
         : error instanceof GeneralImageModelTurnError && MALFORMED_REPLY_REASONS.has(error.reason) ? 'invalid-proposal' : 'provider-unavailable';
-      if (error instanceof WholePhotoHoldConsentRequiredError) {
+      if (error instanceof WholePhotoConsentRequiredError) {
         // Any draft this task still holds (from this run or an earlier run of the turn) stays keepable at the stop.
         const draftAtStop = orderLayerProgramDrafts(activeSession, ports.view().candidates, revision).find(candidate => drafts.has(candidate.pixels)) ?? null;
         const stopChoice = wholePhotoHoldStopChoice(draftAtStop?.id ?? null, {

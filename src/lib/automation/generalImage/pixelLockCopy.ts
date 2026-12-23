@@ -4,9 +4,9 @@ export const PIXEL_LOCK_COPY = /*#__PURE__*/ Object.freeze({
   markedAreaAnswer: 'Use the area I marked.',
   markedAreaUnavailable: 'The marked area could not be used for this request.',
   showAreaHeadline: 'Show me the area to edit',
-  /** A marked-area turn whose edit must send the whole photo, which holds more than the marked-area line showed. */
+  /** A marked-area turn whose edit must send the whole photo: always asked first, whatever that call holds. */
   wholePhotoHoldHeadline: 'This edit needs the whole photo',
-  wholePhotoHoldBody: 'The image service needs the whole photo to make this change in your marked area. Changes stay inside the area. More is held than for a marked-area edit.',
+  wholePhotoHoldBody: 'The image service needs the whole photo to make this change in your marked area. Changes stay inside the area. More may be held than for a marked-area edit.',
   wholePhotoHoldOption: 'Send the whole photo',
   /** The other choice at that stop, when the turn already made a draft from the marked area alone, and when it did not. */
   wholePhotoHoldKeepOption: 'Keep the marked-area result',

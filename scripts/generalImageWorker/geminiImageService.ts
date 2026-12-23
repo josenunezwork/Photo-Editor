@@ -1277,9 +1277,11 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           // The hard mask keeps the envelope's crop (its anchors and avoid-bisect placement), grown to 512 px a side with
           // real photo and sent at its own size; a crop it cannot take keeps the envelope unchanged.
           const graphicReferenceTokens = graphicPrint ? geminiGraphicReferenceTokens(request.approvedReference!.asset.width, request.approvedReference!.asset.height) : 0;
-          const hardCandidate = cropOnly && envelopePlan?.focus && resolvedPatchKind !== undefined && (graphicPrint || hardMaskKinds.has(resolvedPatchKind))
+          const grownCrop = cropOnly && envelopePlan?.focus && resolvedPatchKind !== undefined && (graphicPrint || hardMaskKinds.has(resolvedPatchKind))
             && request.samePhotoReference === undefined
             ? planGeminiHardMaskWindow(envelopePlan.focus, source) : null;
+          // Growing to 512 px a side can reach every edge of a small photo. That is the whole photo, not a crop of it.
+          const hardCandidate = grownCrop && (grownCrop.width < width || grownCrop.height < height) ? grownCrop : null;
           // A native crop past one megapixel prices as the 2K image; when that bound exceeds this call's reservation (a 1K
           // regional hold) the envelope, which resamples to the 1K canvas, keeps the call instead of refusing it.
           const hardWindow = hardCandidate && (() => {

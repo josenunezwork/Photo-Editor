@@ -625,6 +625,8 @@ export interface GeneralImageTaskInput {
   /** Local recipe scope chosen when the task starts. It is never sent in a model request. */
   readonly programMemoryProjectId?: string;
   readonly skipProgramMemory?: boolean;
+  /** The person marked an area for this request, and a later turn dropped it because it covers the whole photo. Browser-local. */
+  readonly startedFromMarkedArea?: true;
   /**
    * Parts of the request an earlier turn left out of the result this task builds on, shown until a plan does them.
    * `keptDirections`: the source is a kept photo, so the goal and that many directions are already in it and only later

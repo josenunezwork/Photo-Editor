@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { chooseWholePhotoIfAsked } from '@/test/generalImageWholePhotoHoldTestHelper';
 import type { Layer } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -381,6 +382,7 @@ describe('worker HTTP LayerProgram contract', () => {
         binding: { documentId: 'doc', revision: 1, generation: 1 }, areaOrigin: 'person',
         sourceKey: 'source-key', sharePreviews: true, maxImageCostMicros: 1_000_000, maxModelCostMicros: 400_000,
       });
+      await chooseWholePhotoIfAsked(controller);
       expect(imageEdit).toHaveBeenCalledTimes(1);
       expect(propose.mock.calls.map(([turn]) => turn.layerProgram?.mode)).toContain('repair');
       const { phase, imageCostMicros, error, summary } = controller.getSnapshot();

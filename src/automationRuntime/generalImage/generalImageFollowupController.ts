@@ -18,6 +18,7 @@ import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneral
 import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
 import { requestsRemovalRepair } from './generalImageProgramDrafts';
+import { startedForMarkedArea } from './wholePhotoStop';
 
 /** Closed cause of the latest failed follow-up pass (host state only, never model text). */
 export type GeneralImageFollowupFailureCause = import('@/lib/automation/generalImage/types').GeneralImageImageRouteBlocker
@@ -414,7 +415,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         const nextAssets = keepArea && candidateMask ? [...baseAssets, candidateMask] : baseAssets;
         const nextAreaEdit = capture.areaEdit ? true : original.areaEdit;
         original = {
-          ...restOriginal,
+          ...restOriginal, ...(startedForMarkedArea(original) ? { startedFromMarkedArea: true as const } : {}),
           binding: capture.binding,
           sourceKey: capture.sourceKey,
           // Omit nativeSourceSize only when an area crop keeps its canonicalRegion (which holds the photo's size);
@@ -463,7 +464,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         : passBase.nativeSourceSize ?? (rawRegion ? { width: rawRegion.width, height: rawRegion.height } : undefined);
       const effectiveAssignmentAllowance = view.spendSnapshot?.allowanceMicros ?? original.maxImageCostMicros;
       await pass.start({
-        ...passBase,
+        ...passBase, ...(startedForMarkedArea(original) ? { startedFromMarkedArea: true as const } : {}),
         ...(passNativeSourceSize !== undefined ? { nativeSourceSize: passNativeSourceSize } : {}),
         ...(abandonedReplay ? { skipProgramMemory: true } : {}),
         ...(leftOut ? { earlierRequest: { declined: carryNotAddressed(leftOut.declined, words, []), notAddressed: carryNotAddressed(leftOut.notAddressed, words, []) } } : {}),

@@ -20,6 +20,7 @@ import { initialGeneralImageTaskView } from './generalImageTaskView';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { describePendingPaidAction } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHoldTestHelper';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const WHOLE = 1_500_000, REGIONAL = 200_000, CHARGE = 47_000;
@@ -275,7 +276,8 @@ function makeContinuationFixture(
     })),
     publish: vi.fn(),
   };
-  const controller = createGeneralImageTaskController(worker, canvas, {
+  // The marked area's whole-photo call always asks first; the person says yes here.
+  const controller = withSimulatedWholePhotoHoldYes(createGeneralImageTaskController(worker, canvas, {
     createTaskId: () => `task-${String(++taskNum)}`,
     createPreview: async (pixels, assetId, role) => ({
       assetId,
@@ -286,7 +288,7 @@ function makeContinuationFixture(
     }),
     nearMissSecondPaid: 'auto',
     paidGraphicPrint: false,
-  });
+  }));
   const startFirstTask = () => controller.start({
       goal: 'Use the image model to clean the backdrop.',
       assets: [sourceAsset, maskAsset],
