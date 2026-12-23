@@ -188,7 +188,7 @@ export function graphWithKeptLooksV1(graph: CreativeAssignmentGraphV1, looks: re
   // Each operation gets a scope of its own: a graph that shares one object is refused.
   const scope = () => marked ? { kind: 'region' as const, regionId: marked.regionId } : { kind: 'whole-photo' as const };
   const inScope = (operation: CreativeAssignmentOperationV1) => operation.scope.kind === 'region' ? operation.scope.regionId === marked?.regionId : !marked;
-  const taken = new Set<string>([...leaveOut, ...graph.operations.filter(inScope).map(operation => operation.kind)]);
+  const taken = new Set<string>(graph.operations.filter(inScope).map(operation => operation.kind));
   const held = new Set(graph.operations.map(operation => operation.instanceId));
   const shown: CreativeAssignmentOperationV1[] = [];
   // Newest first: of two kept looks of one kind, the one on top is the one a person means.
@@ -196,7 +196,7 @@ export function graphWithKeptLooksV1(graph: CreativeAssignmentGraphV1, looks: re
     // One slot stays free for what is being asked.
     if (graph.operations.length + shown.length >= 7) break;
     const meant = marked ? look.area?.maskDigests.includes(marked.maskDigest) : !look.area || look.area.product;
-    if (!meant || taken.has(look.operation.kind) || taken.has(CLASHES[look.operation.kind] ?? '') || held.has(look.operation.instanceId)) continue;
+    if (!meant || leaveOut.includes(look.operation.kind) || taken.has(look.operation.kind) || taken.has(CLASHES[look.operation.kind] ?? '') || held.has(look.operation.instanceId)) continue;
     taken.add(look.operation.kind);
     shown.unshift({ ...look.operation, scope: scope() });
   }

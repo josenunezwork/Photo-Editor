@@ -1892,8 +1892,10 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     { words: 'sharpen it', type: 'sharpen', field: 'scale', more: 0.6, less: 'less sharp', off: [0.3, 0.3] },
   ] as const;
   type Place = typeof PLACES[number];
-  const SCOPES: Readonly<Record<string, (place: Place) => boolean>> = {
-    'including the background': () => true, 'the whole photo instead': () => true, 'only the top': place => place.top, 'only the bottom': place => !place.top,
+  const SCOPES: Readonly<Record<string, (place: Place, all: boolean) => boolean>> = {
+    'including the background': () => true, 'the whole photo instead': () => true,
+    // Half of a product photo is half of the product, until the backdrop is asked for too.
+    'only the top': (place, all) => place.top && (all || place.product), 'only the bottom': (place, all) => !place.top && (all || place.product),
     'only the product': place => place.product, 'only the background': place => !place.product,
   };
   const MOVES = [...Object.keys(SCOPES), 'undo that'];
@@ -1904,17 +1906,18 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       const first = await conversing(photo === 'product' ? productPhoto(400, 300).pixels : horizon());
       await keepsSaying(first, words);
       const ask = await reopened(first.h, undefined, reload), before = structuredClone(layersNow()), kept = totals(before, ask.h.maskStore, type, field);
-      let amount = 0, where: (place: Place) => boolean = photo === 'product' ? place => place.product : () => true, took = 0;
+      let amount = 0, all = photo === 'scene', where: (place: Place) => boolean = photo === 'scene' ? () => true : place => place.product, took = 0;
       const past: [number, typeof where][] = [];
       for (const text of [words, ...follows]) {
         ask.h.session.client.dispatch({ type: 'submit', text, context: ask.view().inputContext });
         await waitForState(() => { expect(ask.view().execution).toBe('idle'); expect(ask.view().currentDraft ?? ask.view().refusal).not.toBeNull(); });
+        if (process.env.DBG) console.log('DBG', text, JSON.stringify([ask.view().refusal, ask.view().currentDraft?.graph.operations, ask.view().currentDraft?.graph.regions.map(x => x.regionId)]));
         // A part Ask cannot find is refused, and leaves the draft as it was.
         if (ask.view().refusal) { expect(SCOPES[text], `refused "${text}"`).toBeDefined(); continue; }
         if (text === 'undo that') [amount, where] = past.pop()!;
         else {
           past.push([amount, where]);
-          if (SCOPES[text]) where = SCOPES[text];
+          if (SCOPES[text]) { all ||= text === 'including the background' || text === 'the whole photo instead'; const wide = all, scope = SCOPES[text]; where = place => scope(place, wide); }
           else amount += text === less ? -off[took++]! : more;
         }
       }
