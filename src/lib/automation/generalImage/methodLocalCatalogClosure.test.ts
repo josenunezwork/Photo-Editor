@@ -92,6 +92,7 @@ const OFF_ROUTE: Readonly<Record<string, string>> = {
   [gi('operationPlanRunner')]: 'retained operation frames only; the Method passes no retainedReframe',
   [gi('referenceLookMatch')]: 'match-reference-look op only',
   [gi('measuredVerification')]: 'preview-target grouped mark checks; the Method renders native-keep',
+  [gi('removalProductCover')]: 'plainFillMayReplace only, which matteWriteScope.ts calls only for a target a find query named as an object (objectFind); no saved-Look atlas has one',
 };
 
 // The catalogue saved-Look runner (npm run method). Recurse through its own modules; catalogueLayerRunner's closure is
@@ -140,6 +141,7 @@ const sceneTier1 = 'Tier-1 grounding or scene summary; buildTier0SceneModel and 
 const paidOnly = 'paid path; it needs ctx.runGenerative, which the catalogue source context never sets';
 // Reached from catalogueLayerRunner but not deciding pixels, mattes or holds on a saved Look's route (ADR 0201). Each names why.
 const RUNNER_OFF_ROUTE: Readonly<Record<string, string>> = {
+  [gi('removalProductCover')]: 'plainFillMayReplace only, which matteWriteScope.ts calls only for a target a find query named as an object (objectFind); no saved-Look atlas has one',
   [gi('types')]: 'engine hub; GENERAL_IMAGE_LIMITS lives in the listed generalImageLimits.ts and GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE sizes the critic overview only',
   [gi('measuredVerification')]: 'deriveChecks result is discarded; sampleResolvedMatteBuffer and normRectToPixelRect are re-exports of listed modules; the catalogue atlas has no grounded mark targets (all asserted below)',
   [gi('logoPlacementCopy')]: 'copy',

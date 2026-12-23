@@ -2,7 +2,7 @@ import { planCatalogueFramePlacement } from './catalogueFramePlacement';
 import { evaluatePaidEligibleMarks, type PaidMarkEligibilityInput } from '@/lib/automation/generalImage/markGroundingConfirmation';
 import { extractOverlayStrokes } from '@/lib/automation/generalImage/overlayStrokeMatte';
 import {
-  intentRemovesLettering, intentRemovesLogo, intentRemovesMark, isLocalProductRemovalRefusal, isProductCoverCheckedSource, localProductRemovalRefusal, localRemovalWriteScope,
+  intentRemovesLettering, intentRemovesLogo, intentRemovesMark, isLocalProductRemovalRefusal, isProductCoverCheckedSource, localProductRemovalRefusal, plainFillMayReplace,
   LOCAL_REMOVAL_MAX_SOLID_PRODUCT_SHARE, measureRemovalProductCover, requestRemovesLogo, type CheckedRemovalWrite,
 } from '@/lib/automation/generalImage/removalProductCover';
 import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
@@ -176,7 +176,7 @@ import {
   backdropComplementProductRef,
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
-import { admitsSoftWithin, conservativeWritePermission, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, paidZoneWriteScope, reliableEdgeProtectedMask, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import { admitsSoftWithin, conservativeWritePermission, exactMatteScope, layerWriteScope, limitWriteAlpha, localRemovalWriteScope, paidMarkWriteScope, paidZoneWriteScope, reliableEdgeProtectedMask, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import { ablateLayerBlame, blameAblationEligible, describeLayerBlame } from './layerBlameAblation';
 import { measureRecolorResidueMatte } from '@/lib/automation/generalImage/residueMatte';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
@@ -1874,8 +1874,9 @@ function checkedRemovalWrite(
   // protected parts and the selection, then the continuous-surface exclusion.
   const markTarget = localRemovalTarget(program, layer, atlas, options.goal);
   const scope = markTarget && options.workingSource
-    ? localRemovalWriteScope(program, layer, matte, matte, atlas, { size: options.workingSource, grid: 'working' }, options.writePermissionMask, markTarget,
-      kept => limitLocalRemovalWrites(layer, matte, options.workingSource!, kept, options.userPermissionMask).limit)
+    ? localRemovalWriteScope(program, layer, matte, matte, atlas, 'working', options.writePermissionMask, markTarget,
+      kept => limitLocalRemovalWrites(layer, matte, options.workingSource!, kept, options.userPermissionMask).limit,
+      () => plainFillMayReplace(program, layer, atlas, { size: options.workingSource!, grid: 'working' }, matte))
     : layerWriteScope(program, layer, matte, atlas, options.writePermissionMask, markTarget);
   const scoped = scope?.('working', matte.roi, undefined, admitsSoftWithin(layer.source));
   const limit = markTarget && options.workingSource
@@ -5733,8 +5734,9 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
                     if (!target) return undefined;
                     const permitted = clampMatteToUserMask(rawMatte, runningBase, sectionPermissionMask);
                     const scope = localRemovalWriteScope(activeProgram, candidate, rawMatte, permitted, scopeAtlas,
-                      { size: runningBase, grid: stage.grid }, writePermissionMask, target,
-                      kept => limitLocalRemovalWrites(candidate, permitted, runningBase, kept, sectionPermissionMask).limit);
+                      stage.grid, writePermissionMask, target,
+                      kept => limitLocalRemovalWrites(candidate, permitted, runningBase, kept, sectionPermissionMask).limit,
+                      () => plainFillMayReplace(activeProgram, candidate, scopeAtlas, { size: runningBase, grid: stage.grid }, permitted));
                     const scoped = scope?.(stage.grid, permitted.roi, undefined, admitsSoftWithin(source));
                     const { limit: removalLimit } = limitLocalRemovalWrites(candidate, permitted, runningBase, scoped, sectionPermissionMask);
                     const base = productLimit && removalLimit ? limitWriteAlpha(removalLimit, productLimit) : productLimit ?? removalLimit;

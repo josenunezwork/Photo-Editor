@@ -1,5 +1,5 @@
 import type { Size } from '@/lib/marketplace/types';
-import type { Layer, LayerProgram, MatteExpr, MatteWriteScope, PartAtlas, PartRef, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
+import type { Layer, LayerProgram, MatteExpr, MatteGrid, MatteWriteScope, PartAtlas, PartRef, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
 import { backdropBridgeWriteScope, evaluateExpr, isProtectedCornerMarkRef, protectedPartMask, collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
 
 export interface BevelRimExclusion {
@@ -360,6 +360,24 @@ export function layerWriteScope(
     }
     return allowed ?? new Uint8Array(roi.width * roi.height);
   };
+}
+
+/**
+ * What a local removal may write. A found product gives up the object it takes out, unless that product then leaves the
+ * inpaint nothing to write and a plain fill may replace it: the inpaint is refused, and the fill that follows takes the
+ * object out with no smear of the product beside it. `limitWrites` is the runner's own cut of a scope.
+ */
+export function localRemovalWriteScope(
+  program: LayerProgram, layer: Layer, matte: Pick<ResolvedMatte, 'writeScope'>, permitted: ResolvedMatte, atlas: PartAtlas,
+  grid: MatteGrid, permission: Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined, markTarget: MatteExpr,
+  limitWrites: (scoped: Uint8Array | undefined) => Uint8Array | undefined, plainFillMayReplace: () => boolean,
+): MatteWriteScope | undefined {
+  if (layer.kind === 'patch' && 'inpaint' in layer.source && removedObjectRefs(markTarget, atlas).length) {
+    const kept = layerWriteScope(program, layer, matte, atlas, permission, markTarget, { keepProducts: true });
+    const limit = limitWrites(kept?.(grid, permitted.roi));
+    if (limit && !limitWriteAlpha(permitted.alpha, limit).some(Boolean) && plainFillMayReplace()) return kept;
+  }
+  return layerWriteScope(program, layer, matte, atlas, permission, markTarget);
 }
 
 /** The measured paid matte can extend the positive mark, while every independent exclusion still applies. */

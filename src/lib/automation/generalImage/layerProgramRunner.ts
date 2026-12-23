@@ -42,11 +42,11 @@ import { applyAdjustmentNodeToRaster, carryLinearSteps, hasLinearSteps, lostLine
 import { encodeGeneralImagePixels } from './pixels';
 import { describeSourceKind, SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay, decontaminateMatteRim } from './matteEdge';
-import { localRemovalWriteScope } from './removalProductCover';
+import { plainFillMayReplace } from './removalProductCover';
 import { physicalRecolorSettings, physicalRecolorWriteScope, resolveProgramRecolorTargets } from './recolorLayer';
 import type { RecolorTarget } from './targetColorResolver';
 import { collectMatteRefs, computeRing, DEFAULT_MATTE_BAND_PX, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
-import { admitsDonorBevelRim, excludeBevelPerson, type BevelRimExclusion, admitBevelRim, projectBevelRimToNative, admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, paidZoneWriteScope } from './matteWriteScope';
+import { admitsDonorBevelRim, excludeBevelPerson, type BevelRimExclusion, admitBevelRim, projectBevelRimToNative, admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, localRemovalWriteScope, paidMarkWriteScope, paidZoneWriteScope } from './matteWriteScope';
 import { canSnapRetainedMask } from './nativeMaskReplay';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
@@ -1976,8 +1976,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const scope = paidZone ? paidZoneWriteScope(layer, sectionAtlas, [writePermission, permission], paidZone.box ? 'box' : 'paste-back')
         : paidScope ? paidMarkWriteScope(program, layer, sectionAtlas, [writePermission, permission])
         : extension ? undefined : markTarget && layer.kind === 'patch'
-          ? localRemovalWriteScope(program, layer, matte, permittedMatte, sectionAtlas, { size: current, grid: matteGrid }, writePermission, markTarget,
-            kept => limitLocalRemovalWrites(layer, permittedMatte, current, kept, permission).limit)
+          ? localRemovalWriteScope(program, layer, matte, permittedMatte, sectionAtlas, matteGrid, writePermission, markTarget,
+            kept => limitLocalRemovalWrites(layer, permittedMatte, current, kept, permission).limit,
+            () => plainFillMayReplace(program, layer, sectionAtlas, { size: current, grid: matteGrid }, permittedMatte))
         : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const collarUserScope = measuredCollar && permission;

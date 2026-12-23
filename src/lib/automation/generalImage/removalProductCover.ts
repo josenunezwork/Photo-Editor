@@ -1,9 +1,8 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { isMarkOrOverlayNoun, isOverlayNoun } from './markSegmentGrounding';
 import { isRemovalRequest } from './removalRequest';
-import { layerWriteScope, limitWriteAlpha, removedObjectRefs } from './matteWriteScope';
 import { isStructuralRemovalFill } from './structuralRemovalFill';
-import type { Layer, LayerProgram, MatteExpr, MatteGrid, MatteWriteScope, PartAtlas, PartAtlasPartMeta, PartRef, PixelRect, ResolvedMatte, Source } from './layerProgramTypes';
+import type { Layer, LayerProgram, MatteExpr, MatteGrid, PartAtlas, PartAtlasPartMeta, PartRef, PixelRect, ResolvedMatte, Source } from './layerProgramTypes';
 import type { Size } from '@/lib/marketplace/types';
 
 /**
@@ -252,25 +251,11 @@ export function localRemovalProductCover(
   return measureRemovalProductCover(atlas, grid, size, [{ roi: matte.roi, alpha: matte.alpha, limit, where, intent }], objectPart);
 }
 
-/**
- * What a local removal may write. A found product gives up the object it takes out, unless that product then leaves the
- * inpaint nothing to write and the object is a small enough part of it for a plain fill: the inpaint is refused, and the
- * fill that follows takes the object out with no smear of the product beside it. `limitWrites` is the runner's own cut
- * of a scope (`limitLocalRemovalWrites`).
- */
-export function localRemovalWriteScope(
-  program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, matte: Pick<ResolvedMatte, 'writeScope'>,
-  permitted: ResolvedMatte, atlas: PartAtlas, on: Readonly<{ size: Size; grid: MatteGrid }>,
-  permission: Parameters<typeof layerWriteScope>[4], markTarget: MatteExpr,
-  limitWrites: (scoped: Uint8Array | undefined) => Uint8Array | undefined,
-): MatteWriteScope | undefined {
-  if ('inpaint' in layer.source && removedObjectRefs(markTarget, atlas).length) {
-    const kept = layerWriteScope(program, layer, matte, atlas, permission, markTarget, { keepProducts: true });
-    const limit = limitWrites(kept?.(on.grid, permitted.roi)), intent = program.intent.find(entry => entry.layerId === layer.id)?.say;
-    if (limit && !limitWriteAlpha(permitted.alpha, limit).some(Boolean)
-      && !localRemovalProductCover(atlas, on.grid, on.size, permitted, layer.where, intent)) return kept;
-  }
-  return layerWriteScope(program, layer, matte, atlas, permission, markTarget);
+/** Whether a plain fill of a layer's whole target would be let through: it covers no product past the solid limit. */
+export function plainFillMayReplace(
+  program: LayerProgram, layer: Layer, atlas: PartAtlas, on: Readonly<{ size: Size; grid: MatteGrid }>, matte: ResolvedMatte,
+): boolean {
+  return !localRemovalProductCover(atlas, on.grid, on.size, matte, layer.where, program.intent.find(entry => entry.layerId === layer.id)?.say);
 }
 
 /** Refusal text: the fixed copy (which `failureBrief.ts` classifies by prefix) followed by the measured share. */
