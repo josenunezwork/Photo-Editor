@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
-import { ENGINE_OFFER_STORAGE_KEY, consumeEngineOfferFromLocation, takeEngineLinkArrival } from './engineOffer';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ENGINE_OFFER_STORAGE_KEY, consumeEngineOfferFromLocation, setEngineLinkTaker, takeEngineLinkArrival, watchEngineLinks } from './engineOffer';
 
 const token = '0a'.repeat(32);
 afterEach(() => { takeEngineLinkArrival(); sessionStorage.clear(); window.history.replaceState(null, '', '/'); });
@@ -39,5 +39,29 @@ describe('consumeEngineOfferFromLocation (ADR 0097)', () => {
     window.history.replaceState(null, '', '/#project-hub');
     consumeEngineOfferFromLocation();
     expect(takeEngineLinkArrival()).toBe(false);
+  });
+});
+
+describe('watchEngineLinks (ADR 0097, a link opened in a running tab)', () => {
+  it('takes the link out of the address bar and gives it to the connection, or keeps it for the tab until that has loaded', () => {
+    const arrived = vi.fn(), taker = vi.fn();
+    const stop = watchEngineLinks(arrived);
+    const openLink = (hash: string) => { window.history.replaceState(null, '', '/?x=1' + hash); window.dispatchEvent(new HashChangeEvent('hashchange')); };
+    openLink('#engine=' + token);
+    expect(window.location.href.endsWith('/?x=1')).toBe(true);
+    expect(sessionStorage.getItem(ENGINE_OFFER_STORAGE_KEY)).toBe(token);
+    sessionStorage.clear();
+    setEngineLinkTaker(taker);
+    openLink('#engine=' + token);
+    expect(taker).toHaveBeenCalledExactlyOnceWith(token);
+    expect(window.location.hash).toBe('');
+    // What becomes of it is the connection's decision, so nothing is stored here.
+    expect(sessionStorage.length + localStorage.length).toBe(0);
+    expect(arrived).toHaveBeenCalledTimes(2);
+    openLink('#project-hub');
+    expect(window.location.hash).toBe('#project-hub');
+    expect(taker).toHaveBeenCalledOnce();
+    expect(arrived).toHaveBeenCalledTimes(2);
+    stop(); setEngineLinkTaker(null);
   });
 });

@@ -5,7 +5,7 @@ import { localMethodPlanPayload, runLocalMethod, type LocalMethodSource } from '
 import { AUTOMATION_JOB_ITEMS_STORE } from '@/lib/automation/project/jobs/database';
 import { createMethodCandidateRecord, deriveReviewedMethodDefinition } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
-import { readProjectMethodCoverage, readProjectPhotoLookStates } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { readProjectMethodCoverage, readProjectPhotoLooks } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
@@ -537,7 +537,7 @@ describe('resolveNeedCheckGroupInReview', () => {
 
     const waiting = projectMethodWaiting(job, (await s.database.listItems('method-job')).items, undefined, s.project);
     expect(waiting?.label).not.toBe(`${rows.length} ready to keep`);
-    const states = await readProjectPhotoLookStates(s.project, s.database);
+    const states = (await readProjectPhotoLooks(s.project, s.database)).states;
     expect(states.get('small-derived-stale')).toBeUndefined();
     const coverage = await readProjectMethodCoverage(s.project, [s.version.methodId], s.database);
     expect(coverage.get(s.version.methodId)?.newPhotoIds).toContain('small-derived-stale');

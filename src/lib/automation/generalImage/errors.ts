@@ -8,7 +8,7 @@ import { formatGeneralImageMoney } from './money';
 import type { GeneralImageImageReceipt, GeneralImageModelReceipt, GeneralImageSpendCallEntry, GeneralImageSpendLedgerSnapshot } from './types';
 import type { GeneralImageRegionRefusalReason } from './regionTypes';
 import type { GeneralImageWorkerSpendCapsRaise } from './spendLedgerProtocol';
-export type GeneralImageModelTurnFailureReason = 'output-incomplete' | 'invalid-json' | 'invalid-proposal' | 'wrong-role' | 'provider-refused' | 'model-budget-exhausted' | 'model-repair-limit-reached' | 'routing-policy-changed' | 'model-provider-unavailable' | 'invalid-model-receipt';
+export type GeneralImageModelTurnFailureReason = 'output-incomplete' | 'invalid-json' | 'invalid-proposal' | 'wrong-role' | 'provider-refused' | 'model-budget-exhausted' | 'model-allowance-unconfirmed' | 'model-repair-limit-reached' | 'routing-policy-changed' | 'model-provider-unavailable' | 'invalid-model-receipt';
 export type GeneralImageModelTurnErrorReason = GeneralImageModelTurnFailureReason;
 
 export const GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE = 'GIMPshop Web built a request the image worker would not accept, so nothing was sent.';

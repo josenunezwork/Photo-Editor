@@ -275,7 +275,7 @@ interface ReviewResolveContext {
   readonly project: LibraryProject;
   readonly database: Pick<
     AutomationJobsDatabase,
-    'load' | 'listItems' | 'readProjectMethodMarkSetJson' | 'stageReviewedMethodCandidate' | 'updateReviewedMethodFailure'
+    'load' | 'listItems' | 'readProjectMethodMarkSetJson' | 'stageReviewedMethodCandidate' | 'updateReviewedMethodFailure' | 'storeHeldMethodDraft'
   >;
   readonly readSource: ProjectMethodSourceReader;
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
@@ -648,7 +648,7 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
           if (isMarginText && !result.receipt.failures.includes('margin-text')) {
             const nextFailureJson = methodJobJson(result.receipt);
             if (nextFailureJson !== item.methodFailureJson) {
-              await database.updateReviewedMethodFailure(
+              const updated = await database.updateReviewedMethodFailure(
                 jobId,
                 ordinal,
                 reviewOverride,
@@ -656,6 +656,9 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
                 nextFailureJson,
                 PROJECT_METHOD_COPY.failedChecks,
               ).catch(() => undefined);
+              if (updated?.status === 'updated' && result.draft) {
+                await database.storeHeldMethodDraft(jobId, ordinal, nextFailureJson, result.draft.preview).catch(() => false);
+              }
             }
           }
           stillNeedsCheck++;

@@ -591,6 +591,7 @@ async function processRow(
         }
         try {
           for (const reason of renderedSize.renderHolds ?? []) exception(row, 'qc', 'render:' + reason, { size: renderedSize.name }, true);
+          for (const note of renderedSize.renderNotes ?? []) exception(row, 'qc', 'render:' + note, { size: renderedSize.name }, false);
           if (cropAnchor) {
             for (const rule of renderedSize.marketplaceOutput.verdict.rules) {
               if (rule.verdict === 'pass') continue;
@@ -1590,7 +1591,8 @@ export async function runCatalogue(
         tierVerdicts,
         feasibilityStatus,
         variants: triageVariants(root, row),
-        status: row.status === 'error' ? 'failed' : needsCleanSource ? 'needs-clean-source' : row.approvedForRelease ? 'completed' : 'review',
+        status: row.status === 'error' ? 'failed' : needsCleanSource ? 'needs-clean-source'
+          : row.approvedForRelease && !row.exceptions.some(entry => entry.reason.startsWith('render:')) ? 'completed' : 'review',
         stage: row.exceptions[0]?.stage ?? 'prepare',
         ...(row.holdReason ? { holdReason: row.holdReason } : {}),
         action: row.holdReason ? LIFESTYLE_SOURCE_ACTION

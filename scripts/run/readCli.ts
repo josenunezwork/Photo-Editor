@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { PHOTOS_FILE, readRun, RUN_EXIT, RUN_FILE, RUN_FOLDER, type ReadRun, type RunPhoto } from '@/lib/run/contract';
 import { batchRead } from '../catalogue/batchJournal';
+import { placeAndNext } from './photoLine';
 
 const USAGE = `Usage: npm run run:read -- <out>
 <out> is the output folder of a batch command. Shows what its last run did, from <out>/${RUN_FOLDER}/ (docs/run-contract.md),
@@ -16,6 +17,7 @@ const plain = (text: string) => text.replace(/\p{Cc}/gu, '?');
 function photoText(photo: RunPhoto): string[] {
   const files = photo.outputs.map(output => output.path);
   return [`  ${photo.key}: ${photo.reason ?? ''} [${photo.code ?? ''}]`,
+    ...placeAndNext(photo),
     ...(photo.notes ?? []).map(note => `      also: ${note.reason}`),
     ...(files.length ? [`      ${photo.verdict === 'look' ? 'file' : 'for inspection only'}: ${files.join(', ')}`] : []),
     ...(photo.replaced?.length ? [`      earlier files kept: ${photo.replaced.map(file => file.path).join(', ')}`] : [])];

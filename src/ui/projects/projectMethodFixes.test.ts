@@ -114,7 +114,7 @@ describe('project method fix ledger', () => {
     storage.values.set(key, full);
     const write = () => recordFixesReplacing(project, [{ fix: { jobId: 'job', ordinal: 0, kind: 'ask', recordedHead: runHead }, photo: photo('a', 'kept-head') }], storage, 7)!;
     const written = write();
-    expect(written.evicted).toEqual({ records: [old(0)], savedAs: storage.values.get(key) });
+    expect(written.evicted).toEqual({ records: [old(0)], order: expect.any(Array), savedAs: storage.values.get(key) });
     expect(clearFixes(project, 'job', [{ ordinal: 0, kind: 'ask', decidedAt: 7 }], storage, written.evicted)).toBe(true);
     expect(storage.values.get(key)).toBe(full);
     // A write since (here a clear and a new record elsewhere) means an empty slot may be a person's clear: nothing returns.

@@ -77,6 +77,8 @@ export const RUN_REASONS = {
   'spending-limit': reason(UNFIT, 'The spending limit or photo limit was reached before this photo.'),
   'service-refused': reason(UNFIT, 'The outside service gave no answer that could be used.'),
   'service-failed': reason(FAILED, 'The outside service could not be reached or failed.'),
+  'needs-an-answer': reason(UNFIT, 'There is a question about this photo that a person has to answer first.'),
+  'engine-paused': reason(UNFIT, 'The image engine paused on this photo and waits for a person.'),
   // When nothing finer is known
   'check-not-passed': reason(UNFIT, 'The result did not pass a check.'),
   'needs-a-look': reason(UNFIT, 'A person should look at this photo.'),
