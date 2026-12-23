@@ -1,0 +1,26 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "failure-ask-undo-late-keep",
+  "description": "Undo on the Kept pill brings the draft bar back under the pointer; one late click there does not keep it again.",
+  "steps": [
+    { "step": "seed", "seed": "openImage", "file": "samples/scene.png" },
+    { "step": "goto", "screen": "editor", "ask": "open" },
+    { "step": "wait", "anchor": "ask-composer" },
+    { "step": "idle", "timeoutMs": 120000 },
+    { "step": "clearToasts" },
+    { "step": "click", "anchor": "ask-composer" },
+    { "step": "type", "text": "Make it warmer" },
+    { "step": "click", "anchor": "ask-send" },
+    { "step": "clickAgain" },
+    { "step": "wait", "anchor": "ask-keep-bar", "timeoutMs": 90000 },
+    { "step": "pause", "ms": 1500 },
+    { "step": "click", "anchor": "ask-keep-bar" },
+    { "step": "pause", "ms": 1000 },
+    { "step": "click", "role": "button", "name": "Undo", "exact": true },
+    { "step": "wait", "anchor": "ask-keep-bar" },
+    { "step": "clickAgain" },
+    { "step": "shot", "name": "1-late-on-keep" },
+    { "step": "pause", "ms": 1500 },
+    { "step": "shot", "name": "2-still-draft" }
+  ]
+}

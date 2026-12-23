@@ -1,7 +1,7 @@
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { downscaleRgba, type RgbaPixels } from './RgbaView';
 
-const ROLE_THUMBNAIL_MAX_EDGE = 160;
+const ROLE_THUMBNAIL_MAX_EDGE = 320;
 const ROLE_THUMBNAIL_WEBP_QUALITY = 0.85;
 
 export const ROLE_LIST_WINDOW_THRESHOLD = 48;
@@ -31,7 +31,7 @@ export function canEncodeRoleThumbnailOffscreen(): boolean {
     && typeof URL.createObjectURL === 'function';
 }
 
-/** Downscales once to <=160 px so the caller can release full-resolution batch pixels immediately. */
+/** Downscales once to <=320 px so the caller can release full-resolution batch pixels immediately. */
 export function downscaleRoleThumbnail(pixels: RoleThumbnailPixels | null | undefined): RgbaPixels | null {
   const normalized = toRgbaPixels(pixels);
   if (!normalized) return null;
@@ -45,7 +45,7 @@ export function encodeRoleThumbnailSyncFallback(pixels: RoleThumbnailPixels | nu
 }
 
 /**
- * Encodes an already-downscaled <=160 px raster via `OffscreenCanvas.convertToBlob({ type: 'image/webp' })`
+ * Encodes an already-downscaled <=320 px raster via `OffscreenCanvas.convertToBlob({ type: 'image/webp' })`
  * and `URL.createObjectURL`, keeping PNG deflate and base64 off the main thread. Falls back to
  * `rgbaPreviewDataUrl` whenever `OffscreenCanvas` or WebP blob encoding is unavailable.
  */

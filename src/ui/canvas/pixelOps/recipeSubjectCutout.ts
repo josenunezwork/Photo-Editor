@@ -118,7 +118,7 @@ export async function isolateRecipeSubject(
       return needsCheck(preparation.getRefusalReason?.() === 'more-than-one-product' ? COPY.moreThanOneProduct
         : preparation.needsConnection() ? MODEL_START_COPY.message : COPY.needsCheck);
     }
-    if (preparation.isSubjectLowConfidence()) return needsCheck(COPY.needsCheck);
+    if (preparation.isSubjectLowConfidence()) return needsCheck(COPY.unclearEdge);
     // A catalogue recipe cannot infer whether the person or a carried/displayed product is the intended subject.
     if (!working.guidedByRegion && preparation.hasFace()) return needsCheck(COPY.person);
     const alpha = await preparation.getRefined('subject', signal);

@@ -1,0 +1,32 @@
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { expect, it } from 'vitest';
+
+async function cli(args: string[]) {
+  return promisify(execFile)(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/releaseCli.ts', ...args], { timeout: 90_000 })
+    .then(result => ({ ...result, code: 0 }), (error: { code: number; stdout: string; stderr: string }) => error);
+}
+// A null exit code means the child was killed (the 90 s timeout, or a signal), not that it chose an exit code; say which.
+const why = (run: { code: number | null; stderr: string; signal?: string | null; killed?: boolean }) =>
+  `signal=${run.signal ?? 'none'} killed=${run.killed ?? false}\n${run.stderr}`;
+
+it.concurrent('completes an unreadable-photo batch with exit two, a held reason and identical resumed report', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = resolve(await mkdtemp('.tmp/release-cli-'));
+  try {
+    const input = join(root, 'input'), out = join(root, 'out');
+    await mkdir(input); await writeFile(join(input, 'broken.jpg'), 'not a jpeg');
+    const args = ['--in', input, '--out', out];
+    const first = await cli(args);
+    expect(first.code, why(first)).toBe(2);
+    const report = JSON.parse(first.stdout);
+    expect(report).toMatchObject({ complete: true, count: 1, released: 0, held: 1, exitCode: 2, providerRequests: 0 });
+    expect(report.rows[0].reasons.length).toBeGreaterThan(0);
+    expect(JSON.parse(await readFile(join(out, 'report.json'), 'utf8'))).toEqual(report);
+    const second = await cli(args);
+    expect(second.code, why(second)).toBe(2);
+    expect(JSON.parse(second.stdout)).toEqual(report);
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 240_000);

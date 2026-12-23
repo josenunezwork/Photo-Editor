@@ -2,10 +2,14 @@ import { countNoun, countText } from '@/lib/shell/copyFormat';
 import type { PhotoMeasurements } from './photoMeasurements';
 import { hashDistance } from './photoHashDistance';
 
-export type PhotoTriageRequest = { kind: 'best'; count: number; portraits: boolean } | { kind: 'issues' | 'blur-exposure' | 'blur' | 'exposure' | 'duplicates' | 'eyes' };
+export type PhotoTriageRequest = { kind: 'best'; count: number; portraits: boolean } | { kind: 'issues' | 'blur-exposure' | 'blur' | 'exposure' | 'dark' | 'bright' | 'duplicates' | 'eyes' };
 export interface MeasuredProjectPhoto { id: string; title: string; evidence: PhotoMeasurements | null; sourceKey?: string; fileKey?: string; unavailable?: string }
 export interface PhotoTriagePick { id: string; reason: string; score: number; duplicateOf?: string }
 export interface PhotoTriageResult { request: PhotoTriageRequest; photos: readonly PhotoTriagePick[]; summary: string; flag: 'pick' | 'reject'; measured: number; unavailable: number }
+
+const ANSWER_WORDS: Partial<Record<PhotoTriageRequest['kind'], string>> = { dark: 'too dark', bright: 'too bright', blur: 'soft', exposure: 'badly exposed' };
+const ANSWER_NAMES = 6;
+const listInWords = (names: readonly string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
 
 export const PHOTO_TRIAGE_COPY = {
   title: 'Ask · Photo review', flag: 'Flag these', again: 'Review again', select: 'Select these', clear: 'Clear', undo: 'Undo flags',
@@ -24,6 +28,7 @@ export const PHOTO_TRIAGE_COPY = {
   faceUnavailable: (count: number) => `Face detection was unavailable for ${countNoun(count, 'photo')}; ${Math.floor(count) === 1 ? 'it was' : 'they were'} excluded from portrait ranking`,
   portraitLimit: 'Portrait detection is unavailable, so this ranks all included photos.',
   unavailable: (count: number) => `${countNoun(count, 'photo')} could not be measured and ${Math.floor(count) === 1 ? 'was' : 'were'} excluded.`,
+  dark: 'Darker than the rest', veryDark: 'Very dark', bright: 'Brighter than the rest',
   soft: 'Possible soft focus', noise: 'Possible noise', cast: 'Possible color cast',
   exposureReason: (e: PhotoMeasurements['exposure']) => `${(e.highlightsClipped * 100).toFixed(1)}% highlights clipped · ${(e.shadowsClipped * 100).toFixed(1)}% shadows clipped`,
   duplicate: (title: string) => `Near-duplicate of ${title}`,
@@ -31,6 +36,16 @@ export const PHOTO_TRIAGE_COPY = {
   measured: (count: number, total: number) => `Checked ${countNoun(total, 'photo')}; ${count} may need a closer look.`,
   best: (count: number, total: number) => `Picked ${countText(count)} of ${countNoun(total, 'measured photo')}.`,
   empty: 'No photos matched this check.',
+  /** Ask's answer in the thread, beside the photos the page then shows. Null for the checks the page alone answers. */
+  answer: (kind: PhotoTriageRequest['kind'], names: readonly string[], measured: number, unavailable = 0): string | null => {
+    const look = ANSWER_WORDS[kind];
+    if (!look) return null;
+    if (measured === 0) return 'None of these photos could be measured.';
+    const count = names.length, missed = unavailable > 0 ? ` ${PHOTO_TRIAGE_COPY.unavailable(unavailable)}` : '';
+    if (count === 0) return `${measured === 1 ? `This photo doesn’t look ${look}.` : `None of these ${countNoun(measured, 'photo')} look ${look}.`}${missed}`;
+    const who = count > ANSWER_NAMES ? '' : `: ${listInWords(names)}`;
+    return `${count} of ${measured} ${count === 1 ? 'looks' : 'look'} ${look}${who}.${missed}`;
+  },
 } as const;
 
 function sameScene(a: PhotoMeasurements, b: PhotoMeasurements): boolean {
@@ -47,10 +62,35 @@ function exposureEvidence(evidence: PhotoMeasurements) {
   return { exposure, highlights, shadows };
 }
 
+/** How far from the set's middle a photo must be to stand out, and the limits past which it is never "too dark" or "too bright" (0 to 1). */
+const STANDS_OUT = 0.12, NEVER_DARK_ABOVE = 0.5, VERY_DARK = 0.22, NEVER_BRIGHT_BELOW = 0.7;
+
+/**
+ * The photos that read as too dark or too bright beside the others, the furthest out first. Read from the whole frame,
+ * backdrop included, never from the product alone: a navy mug on a well-lit sweep is not a dark photo. Mean and median
+ * must agree, so neither a large dark product nor a bright spot decides it.
+ */
+function brightnessOutliers(photos: readonly (MeasuredProjectPhoto & { evidence: PhotoMeasurements })[], kind: 'dark' | 'bright'): PhotoTriagePick[] {
+  const read = photos.map(photo => ({ id: photo.id, value: (kind === 'dark' ? Math.max : Math.min)(photo.evidence.exposure.mean, photo.evidence.exposure.median) }));
+  const middle = read.map(photo => photo.value).sort((a, b) => a - b)[Math.floor(read.length / 2)] ?? 0;
+  return read.flatMap(({ id, value }): PhotoTriagePick[] => {
+    if (kind === 'dark') {
+      if (value < VERY_DARK) return [{ id, reason: PHOTO_TRIAGE_COPY.veryDark, score: 1 - value }];
+      return value < NEVER_DARK_ABOVE && middle - value >= STANDS_OUT ? [{ id, reason: PHOTO_TRIAGE_COPY.dark, score: middle - value }] : [];
+    }
+    return value > NEVER_BRIGHT_BELOW && value - middle >= STANDS_OUT ? [{ id, reason: PHOTO_TRIAGE_COPY.bright, score: value - middle }] : [];
+  }).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+}
+
 export function triageProjectPhotos(photos: readonly MeasuredProjectPhoto[], request: PhotoTriageRequest): PhotoTriageResult {
   const measured = photos.filter((photo): photo is MeasuredProjectPhoto & { evidence: PhotoMeasurements } => photo.evidence !== null);
   const base = { request, flag: request.kind === 'best' ? 'pick' as const : 'reject' as const, measured: measured.length, unavailable: photos.length - measured.length };
   if (request.kind === 'eyes') return { ...base, photos: [], summary: PHOTO_TRIAGE_COPY.eyes };
+  if (request.kind === 'dark' || request.kind === 'bright') {
+    const outliers = brightnessOutliers(measured, request.kind);
+    const missed = base.unavailable ? ` ${PHOTO_TRIAGE_COPY.unavailable(base.unavailable)}` : '';
+    return { ...base, photos: outliers, summary: `${PHOTO_TRIAGE_COPY.measured(outliers.length, measured.length)}${missed}` };
+  }
   const restrictPortraits = request.kind === 'best' && request.portraits && measured.some(photo => typeof photo.evidence.faceDetected === 'boolean');
   const candidates = measured.filter(photo => !restrictPortraits || photo.evidence.faceDetected === true);
   const maxSharpness = Math.max(1, ...candidates.map(photo => photo.evidence.sharpness));

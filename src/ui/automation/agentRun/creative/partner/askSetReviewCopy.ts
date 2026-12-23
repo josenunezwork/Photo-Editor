@@ -31,6 +31,16 @@ function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly str
   ].join(' · ');
 }
 
+/** Photo numbers as a person would write them: "#2, #4–#9", so a change to 60 photos never lists 60 numbers. */
+export function photoNumbers(ordinals: readonly number[]): string {
+  const runs: [number, number][] = [];
+  for (const n of ordinals) {
+    const last = runs.at(-1);
+    if (last && n === last[1] + 1) last[1] = n; else runs.push([n, n]);
+  }
+  return runs.map(([from, to]) => to - from >= 3 ? `#${from}–#${to}` : Array.from({ length: to - from + 1 }, (_, i) => `#${from + i}`).join(', ')).join(', ');
+}
+
 export const ASK_SET_REVIEW_COPY = {
   ...ASK_SET_REVIEW_THREAD_COPY,
   title: 'Review',
@@ -115,6 +125,10 @@ export const ASK_SET_REVIEW_COPY = {
   closeGuardCancel: 'Cancel',
   /** The guard's second button: closing here discards the unkept results, so it says so. The X keeps Close Review. */
   closeGuardConfirm: 'Discard and Close',
+  /** Image engine words typed over live drafts: the same question, before they start a new set. */
+  replaceGuardTitle: 'Discard Drafts?',
+  replaceGuardBody: (drafts: number, kept: number) => `These words need the image engine, so they start a new set. Starting it discards ${countNoun(drafts, 'unkept draft')}.${kept > 0 ? ` ${countNoun(kept, 'already-kept photo')} ${kept === 1 ? 'stays' : 'stay'} saved.` : ''}`,
+  replaceGuardConfirm: 'Discard and Continue',
   closeGuardBody: ({ sending, unkeptCount, draftCount = 0, keptCount }: { readonly sending: boolean; readonly unkeptCount: number; /** Every unkept draft, this device's included. */ readonly draftCount?: number; readonly keptCount: number }) => {
     const parts: string[] = [];
     if (sending && unkeptCount > 0) {
@@ -152,6 +166,9 @@ export const ASK_SET_REVIEW_COPY = {
   referenceBadge: 'Reference',
   includeCheckboxLabel: (ordinal: number, name: string) => `Include #${ordinal} ${name}`,
   notePreparing: 'Measuring photo…',
+  replyMeasuredInstructed: (line: string) => `This project’s Instructions for Ask say “${line}”, so this fix was not started. Change that instruction to use it.`,
+  noteMeasuredChanged: 'This photo changed after the check, so it was left as it is. Save any open changes, then check again.',
+  noteMeasuredHeldBack: 'Corrected as far as its lightest and darkest parts allow',
   noteStoppedDraft: 'Stopped before this draft was finished. Try again to finish it.',
   noteStoppedNoRetry: 'Stopped before this photo was prepared.',
   noteBackgroundReplaced: (label: string) => `${label} background replaced`,
@@ -200,7 +217,7 @@ export const ASK_SET_REVIEW_COPY = {
   storageBeforeKeep: (fits: number, total: number) => `Storage can safely fit an estimated ${fits} of ${countNoun(total, 'selected photo')}. Nothing was kept. Untick photos or free space in Projects, then try Keep again. Existing versions stay available.`,
   engineNotice: (words: string) => `“${words}” needs the image engine.`,
   engineSharing: 'Nothing leaves this device unless you send it.',
-  engineUnavailableInBuild: 'These changes need the image engine, which this build doesn’t include. Try a change the editor can make on this device (brighter, warmer, crop, white background…)',
+  engineUnavailableInBuild: 'These changes need the image engine, which this build doesn’t include. Try a change the editor can make on this device (brighter, warmer, sharper, white background…)',
   engineCost: (totalPhotos: number, totalFormattedCost: string) =>
     `About ${totalFormattedCost} for ${countNoun(totalPhotos, 'photo')}.`,
   engineEstimateUnavailable: 'A cost estimate is unavailable. Review your spending limit before sending.',
@@ -253,6 +270,16 @@ export const ASK_SET_REVIEW_COPY = {
   enginePreparingDrafts: 'Preparing drafts with the image engine…',
   noDraft: 'No draft was made.',
   noReusableEdit: ASK_DOCUMENT_COPY.noEditToRepeat,
+  replyNoSetCrop: 'Ask can’t turn or crop several photos that way yet. Open one photo to do that. These photos are unchanged.',
+  /** A crop or straighten asked for along with a background, a match or an image engine change. */
+  replySetCropAlone: 'Ask crops or straightens several photos as a request of its own. Ask for that first, then for the rest. These photos are unchanged.',
+  /** A photo a crop or straighten leaves as it is. */
+  noteAlreadyShape: 'Already this shape; there is no change to apply.',
+  noteNoLine: 'No clear line to straighten by. Open the photo to straighten it by hand.',
+  /** A crop's place, after the draft's note. */
+  noteCropPlacement: { product: 'Centered on the product', 'product-cut': 'The product is larger than this shape, so part of it is cut off', center: 'Centered; no product found for certain' },
+  /** A photo whose crop cannot be kept: thrown by Keep and shown on its tile. */
+  noteCropRefused: 'A set can’t crop this photo exactly as its draft shows. Open the photo to crop it.',
   replySetTooLarge: (total: number, limit: number, canUseProjectLook: boolean) => canUseProjectLook
     ? `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and this set has ${total}. Select up to ${limit}, or use a project look for all ${total}.`
     : `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and ${total} are open. Close photos until ${limit} or fewer are open.`,
@@ -289,13 +316,13 @@ export const ASK_SET_REVIEW_COPY = {
   replyRepeatNotStarted: 'The other photos didn’t open. Try the offer again.',
   replyRepeatUnreadable: 'Those words can’t be tried on other photos. Open one and ask there.',
   replyNotUpdated: (ordinals: readonly number[]) =>
-    `${ordinals.map(n => `#${n}`).join(', ')} couldn’t be updated. Use Try Again on ${ordinals.length === 1 ? 'that photo' : 'those photos'} to try again.`,
+    `${photoNumbers(ordinals)} couldn’t be updated. Use Try Again on ${ordinals.length === 1 ? 'that photo' : 'those photos'} to try again.`,
   replyAdjustedTiles: (ordinals: readonly number[], words: string) =>
-    `Updated ${ordinals.map(n => `#${n}`).join(', ')} (${words}).`,
+    `Updated ${photoNumbers(ordinals)} (${words}).`,
   replyKeptUnchanged: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} stay${ordinals.length === 1 ? 's' : ''} as kept. Undo first to change ${ordinals.length === 1 ? 'it' : 'them'}.`,
   replySkippedTiles: (ordinals: readonly number[]) =>
-    `Skipped ${ordinals.map(n => `#${n}`).join(', ')}.`,
+    `Skipped ${photoNumbers(ordinals)}.`,
   replyIncludedTiles: (ordinals: readonly number[]) =>
     `Selected ${ordinals.map(n => `#${n}`).join(', ')} to keep.`,
   replyNothingToUndo: 'There was nothing to undo.',
@@ -314,8 +341,7 @@ export const ASK_SET_REVIEW_COPY = {
   replyNoneBlurry: (total: number) =>
     `None of the ${countNoun(total, 'photo')} look blurry on this device. Name a photo number (#1–#${total}) to skip one.`,
   replyNoneUncertain: 'Every cutout matte in this set passed edge checks.',
-  replyNoPriorFocus: (total: number) =>
-    `Name which photo number to undo (#1–#${total}), for example “undo #3”.`,
+  replyNoPriorFocus: ASK_SET_GRID_COPY.undoByNumber,
   replyOutOfRange: (requested: number, total: number) =>
     `Photo #${requested} is not in this review (#1–#${total}).`,
   /**
@@ -340,9 +366,11 @@ export const ASK_SET_REVIEW_COPY = {
  * by one, the whole request. Null when nothing is waiting for the engine and the request has no engine step.
  */
 export function askSetEngineWords(
-  intent: { readonly engineStepWords: string | null; readonly originalText: string },
+  intent: { readonly engineStepWords: string | null; readonly originalText: string; readonly photoOperations?: object },
   tiles: readonly { readonly status: string; readonly skipped: boolean; readonly engineTaskOpen?: boolean }[],
 ): string | null {
+  // Corrections measured here have no words for an engine: null keeps every Run, Retry and Send of such a set from starting.
+  if (intent.photoOperations) return null;
   if (intent.engineStepWords) return intent.engineStepWords;
   // A photo whose task an earlier run left open is not waiting for a new run.
   return tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && !tile.engineTaskOpen) ? intent.originalText.trim() || null : null;
