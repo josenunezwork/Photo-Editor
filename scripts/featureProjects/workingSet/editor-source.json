@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "aeaab26738f0e77298cbdcf817327680bbe2be26",
-  "editorRevision": "aeaab26738f0e77298cbdcf817327680bbe2be26",
+  "qualifiedBase": "823b8f93c771060b7ac75fd67caad1e23e46c372",
+  "editorRevision": "823b8f93c771060b7ac75fd67caad1e23e46c372",
   "files": [
     {
       "path": "index.html",
@@ -18781,7 +18781,7 @@
     },
     {
       "path": "src/ui/layout/ScheduledRunsSeat.tsx",
-      "sha256": "067d7a6d782b54de658db024ab2e3412714a0cdef172bc33fd4d025b69887763",
+      "sha256": "649a65ddf01eaa9a3bdded54292814aef22bca7ed337d2c1db5a0c3000e76058",
       "bytes": 1888
     },
     {
@@ -21051,8 +21051,8 @@
     },
     {
       "path": "src/ui/projects/ScheduleRunDialog.tsx",
-      "sha256": "8945b50c4e919875243df5c94a8969aa5b443948c85232b3da5d46c6161e6b3b",
-      "bytes": 36761
+      "sha256": "822864af6360ad04a6b75e737d8238a634132e7f3a0a7ef06b888f43a8365a81",
+      "bytes": 26600
     },
     {
       "path": "src/ui/projects/SettleIn.tsx",
@@ -23408,6 +23408,11 @@
       "path": "src/ui/projects/scheduleRunCopy.ts",
       "sha256": "f6b1f0aa92665d49bf5d7683c8f9082fa02a2c9ce101adf6a801a9251ec6a31e",
       "bytes": 2911
+    },
+    {
+      "path": "src/ui/projects/scheduledRunStart.ts",
+      "sha256": "358971232fbf76873d9c557be8ad53e462849a208259bd74e12bd9a83eef6220",
+      "bytes": 10835
     },
     {
       "path": "src/ui/projects/snapshot-open-lazy/ProjectSnapshotOpenDialog.tsx",
