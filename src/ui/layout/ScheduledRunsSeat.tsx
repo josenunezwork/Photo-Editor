@@ -25,7 +25,7 @@ export function ScheduledRunsSeat() {
     if (!ready || !getPlatformHost().background || !hasSchedule()) return;
     const start = () => {
       // A chunk that fails to load leaves every run waiting; the next start of the app tries again.
-      void import('@/ui/projects/ScheduleRunDialog').then(module => { module.realScheduler(); }, () => undefined);
+      void import('@/ui/projects/scheduledRunStart').then(module => { module.realScheduler(); }, () => undefined);
     };
     if (typeof requestIdleCallback !== 'function') {
       const timer = setTimeout(start, 1000);

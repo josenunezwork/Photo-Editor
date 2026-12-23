@@ -31,7 +31,7 @@ it('judges a due run with no project page open, and not before the runner and th
     { id: 'a', projectId: 'p1', methodId: 'm1', at: Date.now() - 1000, runIfMissed: false, state: 'waiting' }]));
   useLibraryStore.setState({ hydrationStatus: 'loading', projects: [], closedProjects: [] });
   // Loaded already, so a start that comes too early shows within the wait below.
-  await import('@/ui/projects/ScheduleRunDialog');
+  await import('@/ui/projects/scheduledRunStart');
   render(<ScheduledRunsSeat />);
   act(() => publishAutomationJobCoordinator({ submitProjectMethod: vi.fn() } as never));
   await idle();

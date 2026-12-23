@@ -13,7 +13,8 @@ import { scheduleIdentity } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
 import type { ProjectMenuOpener } from './projectMenuOpener';
-import { computeSchedulePreset, ScheduleRunDialog, startScheduledRun } from './ScheduleRunDialog';
+import { computeSchedulePreset, ScheduleRunDialog } from './ScheduleRunDialog';
+import { startScheduledRun } from './scheduledRunStart';
 
 const fake = vi.hoisted(() => ({
   scheduler: { schedule: vi.fn((_input: ScheduleInput) => ({ id: 'new-1' })), cancel: vi.fn() },

@@ -296,7 +296,7 @@ describe('local time', () => {
 });
 
 describe('who can schedule a run', () => {
-  it('only the project page dialog imports the schedule module (no automation, Ask or MCP path)', () => {
+  it('only the schedule dialog and its start module import the schedule module (no automation, Ask or MCP path)', () => {
     const root = join(process.cwd(), 'src');
     const importers: string[] = [];
     const walk = (dir: string) => {
@@ -310,7 +310,7 @@ describe('who can schedule a run', () => {
       }
     };
     walk(root);
-    expect(importers.sort()).toEqual(['ui/projects/ScheduleRunDialog.tsx']);
+    expect(importers.sort()).toEqual(['ui/projects/ScheduleRunDialog.tsx', 'ui/projects/scheduledRunStart.ts']);
   });
 
   it('the dialog renders nothing without the shell\'s background section (every browser)', async () => {
