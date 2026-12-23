@@ -117,6 +117,7 @@
     "bench:speed": "vite-node scripts/bench/speed/run.ts",
     "bench:compat": "vite-node scripts/bench/compat/run.ts",
     "marketplace:batch": "vite-node scripts/marketplace-batch.ts",
+    "run:read": "vite-node scripts/run-read.ts",
     "graphics:pack": "vite-node scripts/graphics-pack.ts",
     "automation:agent-companion": "GIMPSHOP_LOCAL_AI=1 GIMPSHOP_AGENT_RUNS=1 node node_modules/vite/bin/vite.js --host 127.0.0.1",
     "automation:agent-companion:win": "set GIMPSHOP_LOCAL_AI=1&& set GIMPSHOP_AGENT_RUNS=1&& node node_modules/vite/bin/vite.js --host 127.0.0.1",
