@@ -26,15 +26,20 @@ may already be paid for.
   applies this before the code's own step, so nothing that reads it can offer to run or send that photo again.
 - Two codes are new, for a command that sends photos with nobody at the screen: `needs-an-answer` and `engine-paused`. In the
   app both are a turn that is still open and have no verdict.
-
 - The reason that decided comes first, everywhere: in the record, `manifest.json`, `triage.json` and the contact sheet. What
   only says that light or color was left alone never decides (the rule `catalogue:fix` already had for its exit code), so it
   comes last, is no note, and stays readable in `detail`. On 32 drawn photos 6 of 9 `look` lines had named it first.
 - A logo that sits on the product or on a busy backdrop is `logo-not-removed`. It was called `backdrop-not-plain`, whose
   sentence and next step are about another problem. No code changed its meaning; one tool word moved to the code that fits.
 - `npm run run:read` shows the place and the next step under each photo.
+- `run-v1/request.json` keeps the command, with full paths and copies of the small files it read. It is not a field of
+  `run.json`, because the record can be passed on and full paths cannot. Environment variables are never written. A command
+  that holds something like a key is not saved; the run goes on.
+- Before a run replaces a record, the old text goes to `run-v1/earlier/<runId>/`, five at most, so that two runs can be compared.
+  Failing to keep it is said on standard error and does not stop the run: the photos matter more than the history.
 
 ## Consequences
 
 - `decision`, `continues` and the other reserved names stay reserved.
+- A run in the same folder that gives the same answers replaces the last kept record, so it can no longer be told how often it ran.
 - `leftOut`, `answers`, `from` and `question` are in the format and no command fills them yet.

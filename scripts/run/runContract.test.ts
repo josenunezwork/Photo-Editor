@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CatalogueOutlierReason } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { GeneralImageMethodRecipeCheck } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -33,9 +34,10 @@ import type { ImageRow } from '../catalogue/report';
 import type { SheetVerdict } from '../marketplaceBatch/contactSheet';
 import type { Photo, Row } from '../photoCrops/contract';
 import { fixAnswer, marketplaceAnswer, methodAnswer, oneShapeAnswer } from './answers';
-import { sharedExitCode } from './exitCodes';
+import { exitCodes, sharedExitCode } from './exitCodes';
 import { readRunIn, runText } from './readCli';
 import { withRunRecord, type ToolPhoto } from './record';
+import type { RunRequest } from './request';
 import { replacedFiles, replaceOutput, setAside } from './replaced';
 import { openRunFolder } from './runFolder';
 
@@ -161,6 +163,82 @@ describe('writing a run', () => {
     await expect(run.record(photo('b.jpg'))).rejects.toThrow('disk');
     await run.stop('The disk is full.');
     expect(await real.read('photos.ndjson')).toBe('');
+  });
+
+  it('keeps the last five records that a new run replaces, and one copy of the same answers', async () => {
+    const root = await out(), at = join(root, 'run-v1/earlier'), ended = (minute: number) => () => new Date(Date.UTC(2026, 0, 1, 0, minute));
+    const once = async (runId: string, minute: number, ms: number, settings = SETTINGS) => {
+      const run = await RunWriter.open(await openRunFolder(root), start(['a.jpg'], { runId, settings }), ended(minute));
+      await run.record({ ...photo('a.jpg'), ms, settings });
+      return run;
+    };
+    const kept = async () => (await readdir(at)).sort();
+    for (let run = 1; run <= 7; run++) await (await once(`run-${run}`, run, run)).finish();
+    expect(await kept()).toEqual(['run-2', 'run-3', 'run-4', 'run-5', 'run-6']);
+    // The same command again: its answers are the ones of run-7, and stay one copy.
+    for (let run = 8; run <= 12; run++) await (await once(`run-${run}`, run, 7)).finish();
+    expect(await kept()).toEqual(['run-11', 'run-3', 'run-4', 'run-5', 'run-6']);
+    // A name that would lead out of the folder, on a run that was stopped and then started with other settings.
+    await (await once('../../out', 13, 8)).stop('The disk is full.');
+    await (await once('last', 14, 9, B)).finish();
+    expect(await readdir(root)).toEqual(['run-v1']);
+    const outside = createHash('sha256').update('../../out').digest('hex'), copy = (name: string) => readFile(join(at, outside, name), 'utf8');
+    expect(readRun({ run: await copy('run.json'), photos: await copy('photos.ndjson') })).toMatchObject({ ok: true, value: { finished: false, run: { runId: '../../out' }, photos: [{ ms: 8 }] } });
+    expect(await kept()).toHaveLength(5);
+  });
+
+  it('goes on when the earlier record cannot be kept', async () => {
+    const root = await out(), said = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const first = await RunWriter.open(await openRunFolder(root), start(['a.jpg']));
+    await first.record(photo('a.jpg'));
+    await first.finish();
+    await writeFile(join(root, 'run-v1/earlier'), 'mine');
+    const next = await RunWriter.open(await openRunFolder(root), start(['a.jpg'], { runId: 'two' }));
+    expect([next.runId, await readFile(join(root, 'run-v1/earlier'), 'utf8'), said.mock.calls.length]).toEqual(['two', 'mine', 1]);
+    said.mockRestore();
+  });
+
+  it('saves the command with full paths and copies of the files it read, and never a key', async () => {
+    const root = await realpath(await out()), said = vi.spyOn(process.stderr, 'write').mockReturnValue(true), key = 'AIza' + 'b'.repeat(35);
+    vi.stubEnv('GEMINI_API_KEY', key);
+    const run = (folder: string) => withRunRecord(folder, { tool: 'method run', version: '1', kind: 'check', settings: {}, details: [], photos: [{ key: 'a.jpg', sha256: A }] },
+      recorder => recorder.photo({ key: 'a.jpg', sha256: A, outputs: [], answer: { verdict: 'pass', code: null, reason: null } }));
+    const request = () => readFile(join(root, 'out/run-v1/request.json'), 'utf8').catch(() => null);
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(root);
+    try {
+      for (const name of ['out', 'other']) await mkdir(join(root, name));
+      await writeFile(join(root, 'white look.json'), '{"look":1}');
+      await writeFile(join(root, 'list.json'), '["a.jpg"]');
+      exitCodes(['run', '--method', 'white look.json', '--in', 'photos', '--out=out', '--sources', '@list.json', '--brand-marks', 'off', '--jobs', '2']);
+      await run(join(root, 'out'));
+      const saved = JSON.parse((await request())!) as RunRequest, { runId } = JSON.parse(await readFile(join(root, 'out/run-v1/run.json'), 'utf8')) as RunRecord;
+      expect(saved).toMatchObject({ runId, tool: 'method run', script: 'method', cwd: root, input: join(root, 'photos'), out: join(root, 'out'),
+        args: ['run', '--method', join(root, 'white look.json'), '--in', join(root, 'photos'), `--out=${join(root, 'out')}`, '--sources', '@' + join(root, 'list.json'), '--brand-marks', 'off', '--jobs', '2'],
+        files: [{ option: '--method', path: join(root, 'white look.json') }, { option: '--sources', path: join(root, 'list.json') }] });
+      for (const { path, sha256, copy } of saved.files) {
+        const bytes = await readFile(join(root, 'out/run-v1', copy!));
+        expect([bytes.equals(await readFile(path)), createHash('sha256').update(bytes).digest('hex')]).toEqual([true, sha256]);
+      }
+      expect(await request()).not.toContain(key);
+      // The Look changes twice. The first run's request keeps the copy it names; one that no request names goes.
+      const copies = async () => (await readdir(join(root, 'out/run-v1/request'))).length;
+      expect(await copies()).toBe(2);
+      await writeFile(join(root, 'white look.json'), '{"look":2}');
+      await run(join(root, 'out'));
+      expect(await copies()).toBe(3);
+      // The next run in the folder is not this command's: the request goes with the record it belongs to.
+      exitCodes(['run', '--in', 'photos', '--out', 'other']);
+      await run(join(root, 'out'));
+      expect([await request(), (await readdir(join(root, 'out/run-v1/earlier'))).length]).toEqual([null, 1]);
+      await writeFile(join(root, 'out/run-v1/request', '0'.repeat(16) + '-gone.json'), '{}');
+      exitCodes(['run', '--method', 'white look.json', '--in', 'photos', '--out', 'out']);
+      await run(join(root, 'out'));
+      expect((await readdir(join(root, 'out/run-v1/request'))).filter(name => name.includes('gone'))).toEqual([]);
+      expect(said).not.toHaveBeenCalled();
+      exitCodes(['run', '--in', 'photos', '--out', 'out', '--parameters', `{"note":"${key}"}`]);
+      await run(join(root, 'out'));
+      expect([await request(), String(said.mock.calls[0]![0]).includes(key)]).toEqual([null, false]);
+    } finally { cwd.mockRestore(); said.mockRestore(); vi.unstubAllEnvs(); }
   });
 
   it('leaves a folder that is not a run alone', async () => {

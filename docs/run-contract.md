@@ -116,6 +116,17 @@ Run the same command with the same output folder. A photo is done again only whe
 it `failed`. While a run is going, a photo can have several lines; a finished run has one line for each photo of that run
 and none for photos that are no longer in the folder.
 
+Two more things are in `<out>/run-v1/`. Neither is part of the contract's promise, and a run is complete without them:
+
+- `earlier/<runId>/` has the text of the last five records that a new run in the same folder replaced: `run.json`,
+  `photos.ndjson` and `request.json`. Running a command again that gives the same answers keeps one copy, not two. Pictures are not
+  copied; those that a newer one replaced are in `.replaced-outputs/`.
+- `request.json` is the command as it was given: the npm script, its arguments, the input folder, and the small files it read
+  (the Look, a report, a list), each with its digest and a copy in `request/`. It belongs to the run with the same `runId` only.
+
+**`request.json` holds full paths of this computer. Leave it out when you send a record to someone.** It holds no key: the
+environment is never written, and a command with something that looks like a key or a password is not saved at all.
+
 ## What can change
 
 - Fields may be added. Ignore the ones you do not know.
@@ -245,4 +256,4 @@ aside) have no verdict. The grid shows a photo that a person set aside as `held`
 The types, checks, reader and writer are in [`src/lib/run/contract/`](../src/lib/run/contract/index.ts), with a
 [sample run](../src/lib/run/contract/samples/run.json) and its [lines](../src/lib/run/contract/samples/photos.ndjson).
 `RunWriter` puts `finished` in `run.json` only after every photo has its line on disk. `scripts/run/runFolder.ts` keeps the
-files. They have a folder of their own because `method run` already keeps a different `run.json` in its output folder.
+files, and `scripts/run/request.ts` the command. They have a folder of their own because `method run` already keeps a different `run.json` in its output folder.

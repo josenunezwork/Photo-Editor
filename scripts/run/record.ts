@@ -7,6 +7,7 @@ import { batchDigest, batchRead } from '../catalogue/batchJournal';
 import type { PhotoAnswer } from './answers';
 import { noteRun } from './exitCodes';
 import { replacedFiles } from './replaced';
+import { saveRequest } from './request';
 import { openRunFolder } from './runFolder';
 
 export interface ToolRun {
@@ -20,6 +21,8 @@ export interface ToolRun {
   readonly photos: readonly { readonly key: string; readonly sha256: string | null }[];
   /** The tool's own reports. */
   readonly details: readonly string[];
+  /** The full path of the folder of originals, for a command that is not given it. Only request.json holds it. */
+  readonly input?: string;
   readonly leftOut?: RunRecord['leftOut'];
   readonly answers?: RunRecord['answers'];
   /** Money that no single photo carries, asked for when the run ends. */
@@ -105,6 +108,10 @@ export async function openRunRecord(out: string, run: ToolRun): Promise<OpenRunR
     writer = await RunWriter.open(await openRunFolder(out), {
       runId: randomUUID(), tool: run.tool, toolVersion: run.version, kind: run.kind, settings: batchDigest({ tool: run.tool, version: run.version, settings: run.settings }),
       inputSha256: createHash('sha256').update(runInputText(photos)).digest('hex'), photos: photos.map(photo => photo.key), details: run.details, leftOut: run.leftOut, answers: run.answers,
+    });
+    // The record is good without it, so a command that cannot be saved does not end the record.
+    await saveRequest(out, { runId: writer.runId, tool: run.tool, input: run.input, answers: run.answers }).catch((error: unknown) => {
+      process.stderr.write('The command could not be saved beside the run-v1 record: ' + sentence(error) + '\n');
     });
   });
   return {

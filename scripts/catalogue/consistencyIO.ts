@@ -415,7 +415,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
   };
   return withContinuedBatch<WorkResult, { images: number; sets: number; flags: number; errors: number; unverifiedViews: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number } }>(
     out, { stage: 'consistency-measure-v1', input }, settings, { ...continuing, resume }, async (journal, run) => withRunRecord(out, {
-      tool: 'catalogue:consistency', version: CONSISTENCY_PHOTO_RULES, kind: 'check', settings, details: ['report.json', 'triage.html'],
+      tool: 'catalogue:consistency', version: CONSISTENCY_PHOTO_RULES, kind: 'check', settings, input, details: ['report.json', 'triage.html'],
       photos: await photoDigests(files.map(({ path }) => ({ key: path, path: join(input, path) }))),
     }, async recorder => {
     const losses = new WorkerLosses();
@@ -690,7 +690,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   };
   return withContinuedBatch<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; toneKept: number; needsReview: number; needsCleanSource: number; unverifiedFolders: number; verdicts: Record<PhotoVerdict, number>; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
     out, { stage: 'consistency-fix-v1', input }, settings, { ...continuing, resume }, async (journal, run) => withRunRecord(out, {
-      tool: 'catalogue:fix', version: [CONSISTENCY_PHOTO_RULES, DAMAGE_CHECK_REVISION].join(' '), kind: 'make', settings, details: ['manifest.json', 'triage.html'],
+      tool: 'catalogue:fix', version: [CONSISTENCY_PHOTO_RULES, DAMAGE_CHECK_REVISION].join(' '), kind: 'make', settings, input, details: ['manifest.json', 'triage.html'],
       photos: report.rows.map(row => ({ key: row.path, sha256: row.sha256 || null })),
     }, async recorder => {
     const markLearning = await learnConsistencyMarks(report.rows.filter(row => !stale.has(row.path)), input);
