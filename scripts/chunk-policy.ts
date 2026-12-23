@@ -775,6 +775,7 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/generalImage/layerProgramOverlay.ts',
   'src/lib/automation/generalImage/layerProgramRepair.ts',
   'src/lib/automation/generalImage/layerSourceTiling.ts',
+  'src/lib/automation/generalImage/localRemovalShadow.ts',
   'src/lib/automation/generalImage/markGroundingConfirmation.ts',
   'src/lib/automation/generalImage/markResidue.ts',
   'src/lib/automation/generalImage/markSegmentGrounding.ts',

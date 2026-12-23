@@ -13,7 +13,7 @@ import { comparableProductFacts } from '@/lib/automation/generalImage/productRev
 import { layerSourceVerificationMatte, renderLayerSource, type CompositedLayerSource } from './layerSourceComposite';
 import { detectOpenBevelRim } from './bevelRimCleanup';
 import { computeRing, DEFAULT_MATTE_BAND_PX, projectWriteScope, resolveMatte } from '@/lib/automation/generalImage/matteExpr';
-import { admitsDonorBevelRim, type BevelRimExclusion, admitBevelRim, constrainMatteWrites, groundedMarkWriteScope, protectedMarkWriteScope, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import { admitsDonorBevelRim, type BevelRimExclusion, admitBevelRim, constrainMatteWrites, groundedMarkWriteScope, protectedMarkWriteScope, limitWriteAlpha, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import type { Size } from '@/lib/marketplace/types';
 import { arrowText } from '@/lib/shell/copyFormat';
 import type {
@@ -630,6 +630,8 @@ export interface RunLayerCompetitionInput {
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
   readonly writeLimit?: (source: Source) => Uint8Array | undefined;
   readonly localRemovalScope?: (source: Source) => CandidateWriteScope | undefined;
+  /** When set, only pixels inside this matte count toward `coversUnnamedProduct` (excludes on-device extra rim/shadow). */
+  readonly productCoverCounted?: ResolvedMatte;
   readonly renderNative?: (proposal: ProposedLayerCandidate, matte: ResolvedMatte,
     runSource: RunSourceFn, limit?: Uint8Array) => Promise<CompositedLayerSource | null>;
   /** Development replay opts in and supplies the retained patch's scoped native source check. */
@@ -688,9 +690,11 @@ function coversUnnamedProduct(
   input: RunLayerCompetitionInput, source: Source, matte: ResolvedMatte, limit?: Uint8Array,
 ): ProductRemovalCover | null {
   const { stage } = input;
-  return stage && isProductCoverCheckedSource(source, input.intent)
-    ? localRemovalProductCover(stage.atlas, stage.grid, input.baseRaster, matte, input.layer.where, input.intent, limit)
-    : null;
+  if (!stage || !isProductCoverCheckedSource(source, input.intent)) return null;
+  const own = input.productCoverCounted && resolvedMatteWriteAlpha(input.productCoverCounted, input.baseRaster, matte.roi);
+  const measured = own?.length === matte.alpha.length
+    ? { roi: matte.roi, alpha: matte.alpha.map((value, i) => own[i] ? value : 0) } : matte;
+  return localRemovalProductCover(stage.atlas, stage.grid, input.baseRaster, measured, input.layer.where, input.intent, limit);
 }
 
 async function renderCompetingSources(

@@ -1393,6 +1393,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/localCriticTypes.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/localFrameRequest.ts': ['agent-leaf', 'agent-image-core'],
   'src/lib/automation/generalImage/localFrameSubject.ts': ['project-method-contracts', 'agent-image-core'],
+  'src/lib/automation/generalImage/localRemovalShadow.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/localRepairInputProtocol.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/localRepairInputTypes.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/logoPlacement.ts': ['agent-image-kernels', 'agent-image-core'],
