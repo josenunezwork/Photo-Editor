@@ -6,9 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
  * out what is in it. An index that silently stops being complete is worse than
  * no index, so each one is gated on naming every required entry in its
  * directory. The check is presence of the bare entry name inside backticks or
- * a link target — the format of the row is the author's. docs/adr/ is not here:
- * every lane adds a record, so rows would conflict; its index is printed
- * (`node scripts/adr-drafts.mjs --index`).
+ * a link target — the format of the row is the author's.
  */
 export interface DocumentationIndex {
   /** Repository-relative index file. */
@@ -28,6 +26,12 @@ export const DOCUMENTATION_INDEXES: readonly DocumentationIndex[] = [
     index: '.codex/README.md',
     directory: '.codex',
     include: (name) => name.endsWith('.md') && name !== 'README.md',
+  },
+  {
+    index: 'docs/adr/README.md',
+    directory: 'docs/adr',
+    // `draft-<lane>.md` is unnumbered until the lander numbers it and adds its row (scripts/adr-drafts.mjs).
+    include: (name) => name.endsWith('.md') && name !== 'README.md' && !name.startsWith('draft-'),
   },
   {
     index: 'scripts/README.md',
