@@ -4,7 +4,7 @@ import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
 /**
  * Why a photo was held, as nine drawn families: several reasons share one drawing when they look alike on the photo.
- * Review chips, the check strip and the run tally reuse this list rather than drawing their own.
+ * Review chips, the page's need-you lines and the run tally reuse this list rather than drawing their own.
  */
 export const HOLD_GLYPH_FAMILIES = ['size', 'edge', 'several', 'person', 'text', 'logo', 'outline', 'light', 'changed'] as const;
 export type ProjectHoldGlyphFamily = typeof HOLD_GLYPH_FAMILIES[number];
