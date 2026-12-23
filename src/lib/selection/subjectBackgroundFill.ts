@@ -1678,8 +1678,8 @@ interface BackdropPatches {
   /** Colour distance from the backdrop; 255 outside the matte. */
   readonly diff: Uint8Array;
   readonly label: Int32Array; readonly dist: Uint8Array;
-  /** Every labelled pixel, `tail` of them. */
-  readonly queue: Int32Array; readonly tail: number;
+  /** Every labelled pixel, `tail` of them, and each patch's first one in reading order. */
+  readonly queue: Int32Array; readonly tail: number; readonly seeds: readonly number[];
   readonly ring: Uint32Array; readonly open: Uint32Array; readonly product: Uint32Array; readonly size: Uint32Array;
 }
 
@@ -1689,9 +1689,9 @@ interface BackdropPatches {
  * unsure. Everything else is a gap, dust in it included, except the small ones of a product as pale as the backdrop.
  */
 function judgeBackdropPatches(p: BackdropPatches): Uint8Array {
-  const { w, h, threshold, productArea, reach, diff, label, dist, queue, tail, ring, open, product, size } = p;
+  const { w, h, threshold, productArea, reach, diff, label, dist, queue, tail, seeds, ring, open, product, size } = p;
   const count = size.length, verdict = new Uint8Array(count), ringed = new Uint8Array(count);
-  const beside = new Uint32Array(count), pale = new Uint32Array(count);
+  const beside = new Uint32Array(count), pale = new Uint32Array(count), filled = new Uint8Array(count);
   const tone = new Float64Array(count), cards = new Uint8Array(count), inCard = new Uint8Array(w * h);
   const x0 = new Int32Array(count).fill(w), x1 = new Int32Array(count), y0 = new Int32Array(count).fill(h), y1 = new Int32Array(count);
   for (let k = 0; k < tail; k += 1) {
@@ -1706,20 +1706,23 @@ function judgeBackdropPatches(p: BackdropPatches): Uint8Array {
     if (!ring[l] || open[l]! > ring[l]! * ENCLOSED_BACKDROP_OPEN) continue;
     ringed[l] = product[l]! >= ring[l]! * ENCLOSED_BACKDROP_CONTRAST ? 2 : tone[l]! >= threshold + 12 ? 1 : 0;
   }
+  let flecks = 0, doubt = false;
   for (let l = 1; l < count; l += 1) {
     if (!ringed[l] || cards[l] === CARD_PRINTED) continue;
     const box = { x0: x0[l]!, x1: x1[l]!, y0: y0[l]!, y1: y1[l]! };
     const thickness = Math.min(box.x1 - box.x0, box.y1 - box.y0) + 1, small = size[l]! < productArea * PLATE_MAX_SHARE;
     if (ringed[l] === 1 && (!small || thickness < PLATE_MIN_THICKNESS)) continue;
-    if (small && !cards[l] && readCard(p, l, y0[l]! * w + x0[l]!, y1[l]! * w + x1[l]!, tone[l]!, cards, inCard)) continue;
+    // An earlier patch took this one whole, with what it lies in: maybe the hole of a letter too small to count as lettering. Then no
+    // patch that took something in is surely a gap. One already read goes on: its size is among the flecks, which decide other gaps.
+    if (small && !cards[l] && label[seeds[l]!] !== l) { doubt = true; continue; }
+    if (small && !cards[l] && readCard(p, l, tone[l]!, cards, inCard)) continue;
     const { pixels, largest } = islandsWithin(w, box, i => label[i] === l && dist[i] === 0);
     if (largest >= Math.max(PRINT_MIN_PIECE_PX, thickness * PRINT_MIN_PIECE) && pixels.length >= (size[l]! + pixels.length) * PRINT_MIN_AREA) continue;
-    for (const i of pixels) { label[i] = l; dist[i] = 0; }
+    for (const i of pixels) { label[i] = l; dist[i] = 0; filled[l] = 1; }
     verdict[l] = small && thickness >= PLATE_MIN_THICKNESS && loneRectangle(p, l, box, thickness) ? PATCH_UNSURE
       : ringed[l] === 2 ? (small ? PATCH_SMALL_GAP : PATCH_GAP) : PATCH_PRODUCT;
   }
-  for (let l = 1; l < count; l += 1) if (cards[l] === CARD_PRINTED) verdict[l] = PATCH_PRODUCT;
-  let flecks = 0;
+  for (let l = 1; l < count; l += 1) if (cards[l] === CARD_PRINTED) verdict[l] = PATCH_PRODUCT; else if (doubt && filled[l]) verdict[l] = PATCH_UNSURE;
   for (let l = 1; l < count; l += 1) if (verdict[l] === PATCH_SMALL_GAP && pale[l]! >= beside[l]! * PALE_FLECK_BESIDE) flecks += size[l]!;
   if (flecks > productArea * PALE_FLECK_MAX_SHARE) for (let l = 1; l < count; l += 1) if (verdict[l] === PATCH_SMALL_GAP) verdict[l] = PATCH_PRODUCT;
   return verdict;
@@ -1727,15 +1730,13 @@ function judgeBackdropPatches(p: BackdropPatches): Uint8Array {
 
 /**
  * Reads a patch together with everything paler than halfway to the product around it: JPEG noise breaks a small card
- * into fragments, and this joins them again. True, and its patches marked, when ink darker than the product lies inside;
- * true also when a patch around this one took all its pixels, so none is left from `start` to `last`, its box's corners.
- * (An emptied patch already marked as read is still judged: its size counts among the flecks, which decides other gaps.)
- * Every patch it reaches is marked as read, so a noisy surface is read once. `inCard` is an all-zero plane, handed back so.
+ * into fragments, and this joins them again. True, and its patches marked, when ink darker than the product lies inside.
+ * Every patch it reaches is marked as read, so a noisy surface of thousands of fragments is read once. `inCard` is an
+ * all-zero plane lent for the walk and handed back so.
  */
-function readCard({ w, h, productArea, diff, label, dist }: BackdropPatches, l: number, start: number, last: number, tone: number, cards: Uint8Array, inCard: Uint8Array): boolean {
-  for (; label[start] !== l || dist[start]; start += 1) if (start >= last) return true;
-  const limit = productArea * PLATE_MAX_SHARE, card = [start], box = { x0: w, x1: 0, y0: h, y1: 0 };
-  inCard[start] = 1;
+function readCard({ w, h, productArea, diff, label, dist, seeds }: BackdropPatches, l: number, tone: number, cards: Uint8Array, inCard: Uint8Array): boolean {
+  const limit = productArea * PLATE_MAX_SHARE, card = [seeds[l]!], box = { x0: w, x1: 0, y0: h, y1: 0 };
+  inCard[seeds[l]!] = 1;
   const mark = (verdict: number) => {
     for (const i of card) { inCard[i] = 0; if (label[i] && dist[i] === 0) cards[label[i]!] = Math.max(cards[label[i]!]!, verdict); }
     return verdict === CARD_PRINTED;
@@ -1889,13 +1890,12 @@ function searchEnclosedBackdrop(input: {
   // Label each close-matching patch, then walk outward `reach` pixels carrying the label, past the soft edge.
   // One Int32 plane holds both the visit queue (from the front) and the flood's stack (from the back): a pixel is on
   // at most one of them, so they never meet. Neighbours go left, right, up, down, the order labels and steps rely on.
-  const queue = new Int32Array(wn);
+  const queue = new Int32Array(wn), seeds = [0];
   let tail = 0, top = wn, labels = 0;
   for (let y = box.y0; y <= box.y1; y += 1) {
     for (let seed = (y - wy0) * ww + box.x0 - wx0, end = seed + box.x1 - box.x0; seed <= end; seed += 1) {
       if (label[seed] || diff[seed]! > threshold) continue;
-      labels += 1;
-      label[seed] = labels;
+      labels = label[seed] = seeds.push(seed) - 1;
       queue[--top] = seed;
       while (top < wn) {
         const i = queue[top++]!;
@@ -1926,7 +1926,7 @@ function searchEnclosedBackdrop(input: {
     if (i >= ww && dist[i - ww] === 255) { dist[i - ww] = next; label[i - ww] = l; queue[tail++] = i - ww; }
     if (i + ww < wn && dist[i + ww] === 255) { dist[i + ww] = next; label[i + ww] = l; queue[tail++] = i + ww; }
   }
-  const verdict = judgeBackdropPatches({ w: ww, h: wn / ww, threshold, productArea, reach, diff, label, dist, queue, tail, ring, open, product, size });
+  const verdict = judgeBackdropPatches({ w: ww, h: wn / ww, threshold, productArea, reach, diff, label, dist, queue, tail, seeds, ring, open, product, size });
   let enclosed = null as Uint8Array | null;
   for (let i = 0; i < wn; i += 1) {
     const l = label[i]!;
