@@ -3,7 +3,7 @@ import { generalImageResultPlacement } from './generalImageResultPlacement';
 import { generalImageResultPresentation, type GeneralImageResultLineInput } from './generalImageResultLine';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type CSSProperties, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react';
-import { nativeLayerKey, ResultScreenCanvas, useResultScreenLayers } from './resultScreenCanvas';
+import { nativeLayerKey, resultImageElementPixels, ResultScreenCanvas, useResultScreenLayers } from './resultScreenCanvas';
 import { createPortal } from 'react-dom';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -146,6 +146,8 @@ export interface GeneralImageCanvasResultProps {
   readonly loupeEnhancedPixels?: GeneralImagePixels | null;
   /** Notifies the host while the person hovers or focuses Keep so background upgrades stay non-disruptive. */
   readonly onKeepInteractionChange?: (interacting: boolean) => void;
+  /** The bar has just come back where the Discarded pill was: Keep and Discard wait a moment. */
+  readonly seatHeld?: 'held' | false;
   /** Holds the left-to-right arrival wipe while the person is away so returning plays the reveal. */
   readonly holdReveal?: boolean;
   readonly onKeep: () => void;
@@ -669,7 +671,7 @@ function CanvasResultPicture({ picture, shown, muted, before, split, viewport, b
   const area = useGeneralImageAreaPreview(capture, pixels);
   const downscaled = capture?.scaledPhoto?.downscaled;
   const scaled = useGeneralImageScaledPreview(capture, area.areaEdit ? null : pixels);
-  const fullUrl = useResultUrl(area.areaEdit || downscaled ? null : pixels);
+  const fullUrl = useResultUrl(area.areaEdit || downscaled ? null : picture.framed ? pixels : resultImageElementPixels(pixels));
   const url = area.areaEdit ? area.patchUrl : downscaled ? scaled.previewUrl : fullUrl;
   const native = useGeneralImageNativePreview(capture, shown ? pixels : null, viewport, bounds);
   // The shown result is drawn as the canvas draws the kept photo; the image element stays for its name, for the first
@@ -1025,7 +1027,7 @@ function GeneralImageCanvasLoupe({
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, readyCue = true, busy, keeping = false, advice, criticWarning = null, repair = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null, resultName = null, resultLineInput = null, onStop, versions = null, enterKeeps = false, onNewTry }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, readyCue = true, busy, keeping = false, seatHeld = false, advice, criticWarning = null, repair = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null, resultName = null, resultLineInput = null, onStop, versions = null, enterKeeps = false, onNewTry }: GeneralImageCanvasResultProps) {
   // Read once: a seed is for the draft this layer mounts with, never a later one.
   const [seed] = useState(() => initialView && initialView.candidateId === candidateId ? initialView : null);
   const seededFor = useRef(seed?.candidateId ?? null);
@@ -1360,7 +1362,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
     {showControls ? <AskResultBar label={COPY.bar} name={resultName?.trim() || COPY.resultName} status={status}
       before={{ showing: before, available: true, onChange: showBefore, inspect: loupeGlyph }}
       discard={{ onDiscard, disabled: busy }}
-      keep={{ onKeep, canKeep: keepable && !busy && !swapPending, pending: keeping, checking: keepCheckPending, hidden: keepLabel === null, beat: keepBeat,
+      keep={{ onKeep, canKeep: keepable && !busy && !swapPending, pending: keeping, checking: keepCheckPending, hidden: keepLabel === null, beat: keepBeat, seatHeld,
         ...(onKeepInteractionChange ? { onInteractionChange: onKeepInteractionChange } : {}) }}
       above={<>{strip}{refine}</>}
       checkLine={checkLine}

@@ -128,10 +128,14 @@ export function automationJobSelectedTargetCount(
   ).size;
 }
 
-/** Hides legacy short plan markers from Mission-scoped job names. */
+/**
+ * The name a run is shown by. The stored name stays as it was written: an Ask run is only renamed here, and short plan
+ * markers are only hidden here.
+ */
 export function automationJobDisplayName(
   job: Pick<AutomationJobRecord, 'plan'>,
 ): string {
+  if (job.plan.kind === 'interactive-agent-run-v1') return 'Ask run';
   const name = job.plan.recipeSnapshot.name;
   if (
     job.plan.projectMissionScope === undefined ||

@@ -21,7 +21,8 @@ export interface ScreenPicturePlacement {
 export interface ScreenPictureSource {
   readonly width: number;
   readonly height: number;
-  readonly rgba: Uint8Array;
+  /** The bytes, or a way to make them: called once, for the upload, so no copy is held beside the texture. */
+  readonly rgba: Uint8Array | (() => Uint8Array | null);
 }
 
 export interface ScreenPictureLayer {
@@ -104,9 +105,10 @@ export class ScreenPresenter {
   private texture(source: ScreenPictureSource, maxSize: number): Texture | ScreenDrawFailure {
     const known = this.textures.get(source);
     if (known) return known;
-    if (!Number.isSafeInteger(source.width) || !Number.isSafeInteger(source.height) || source.width < 1 || source.height < 1
-      || source.rgba.length !== source.width * source.height * 4) return 'bad-source';
+    if (!Number.isSafeInteger(source.width) || !Number.isSafeInteger(source.height) || source.width < 1 || source.height < 1) return 'bad-source';
     if (source.width > maxSize || source.height > maxSize) return 'too-large';
+    const rgba = typeof source.rgba === 'function' ? source.rgba() : source.rgba;
+    if (rgba?.length !== source.width * source.height * 4) return 'bad-source';
     const gl = this.gl;
     const texture = new Texture(gl, { width: source.width, height: source.height, internalFormat: gl.SRGB8_ALPHA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, filter: gl.LINEAR });
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -114,7 +116,7 @@ export class ScreenPresenter {
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     try {
-      texture.uploadPixels(source.rgba);
+      texture.uploadPixels(rgba);
     } finally {
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     }

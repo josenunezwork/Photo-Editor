@@ -27,6 +27,19 @@ export function isContactShadowV1(operation: CreativeAssignmentOperationValueV1 
   return operation?.kind === 'floor-shadow' && operation.softnessPermille !== undefined;
 }
 
+const DRAFT_SHADOW = '(?:(?:the|this|that|my|your|any) )?(?:(?:soft|new|added|fake) )?(?:(?:contact|floor|ground|drop) )?shadow';
+const REMOVE_SHADOW = new RegExp([
+  `^(?:remove|undo|delete|erase|clear|lose|drop|ditch|kill|cancel|take (?:off|out|away)|get rid of) ${DRAFT_SHADOW}(?: (?:again|${LOCATION}))?$`,
+  `^take ${DRAFT_SHADOW} (?:off|out|away|back)$`,
+  `^(?:no(?: more)?|without) ${DRAFT_SHADOW}$`,
+  `^(?:i )?(?:do not|don't) (?:want|need|like) ${DRAFT_SHADOW}$`,
+].join('|'), 'u');
+
+/** “Remove the shadow”: one shadow, not “the shadows”, which name the photo's dark tones. */
+export function asksToRemoveShadowV1(wording: string): boolean {
+  return REMOVE_SHADOW.test(stripConversationalEdgesV1(wording));
+}
+
 const SHADOW_STEP = /^(?:(?<small>a (?:bit|little|touch)) )?(?<direction>stronger|darker|deeper|more|softer|sharper|lighter|subtler|gentler|less)(?: (?:(?:contact|floor|ground|drop) )?(?<named>shadow))?$/u;
 const MAKE_SHADOW_STEP = /^make (?<named>(?:the |this |that )?(?:(?:contact|floor|ground|drop) )?shadow) (?:(?<small>a (?:bit|little|touch)|slightly) )?(?<direction>softer|sharper)$/u;
 const SOFTEN_SHADOW = /^(?<direction>soften|sharpen) (?<named>(?:the |this |that )?(?:(?:contact|floor|ground|drop) )?shadow)(?: (?<small>a (?:bit|little|touch)|slightly))?$/u;

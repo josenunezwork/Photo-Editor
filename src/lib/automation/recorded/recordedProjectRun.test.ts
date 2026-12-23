@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { defaultLevelsMap } from '@/engine/ops/registry';
+
 import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
@@ -9,6 +11,8 @@ import { buildRecordedStepContextV1 } from './recordedStepContext';
 import { recordedReplayDraftPhotoV1, recordedTryOnRenderV1, type RecordedPeopleCheckV1 } from './useRecordedReplayDraft';
 import { recordedFontMissingSentenceV1, RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
 import { boxPainter } from './recordedDocumentRender.test';
+import { placeAnchoredV1 } from './recordedGeneralize';
+import { recordedOnWholePhotoV1, recordedTextOnPartStepIdsV1 } from './recordedWholePhoto';
 import { reproduceRecordedProjectOutputV1, runRecordedProjectBatchV1, type RecordedProjectRunRowV1, type RecordedProjectPhotoReaderV1 } from './recordedProjectRun';
 import type { RecordedConstraintV1 } from './recordedAutomationTypes';
 import type { RecordedTextPainterV1 } from './recordedDocumentRender';
@@ -79,6 +83,27 @@ describe('runRecordedProjectBatchV1 (rec-batchrun2)', () => {
     expect(visits[0]!.row.holds).toContainEqual({ stepId: 't', reason: 'needs-the-app' });
   });
 
+  it.each([
+    ['tritone', { shadowColor: '#102040', midtoneColor: '#a06030', highlightColor: '#fff0d0' }],
+    ['glow', { amount: 0.8, radius: 6, threshold: 0.2 }],
+    ['levels', { levels: { ...defaultLevelsMap(), alpha: { ...defaultLevelsMap().alpha, highOutput: 0.5 } } }],
+  ] as const)('holds the photo for a recorded %s, which the batch path cannot draw, instead of reporting it done without it', async (type, params) => {
+    const effect: RecordedStepV1 = {
+      id: 'fx', say: 'Effect on the whole photo', from: { historyIndex: 2, producer: 'operator-add-effect' }, kind: 'role-layer',
+      literal: { id: 'fx', kind: 'adjust', intent: 'Recorded effect', where: { role: 'full-frame' }, node: { type, params } },
+      binding: { kind: 'role', where: { role: 'full-frame' } }, status: 'decided',
+    };
+    for (const steps of [[effect], [brighten, effect]]) {
+      const visits: { row: RecordedProjectRunRowV1; raster: unknown }[] = [];
+      await runRecordedProjectBatchV1(automation(steps), ['p1'], read, (row, raster) => { visits.push({ row, raster }); });
+      expect(visits[0]!.row).toEqual({ photoId: 'p1', holds: [{ stepId: 'fx', reason: 'cannot-repeat' }], output: null });
+      expect(visits[0]!.raster).toBeNull();
+      const tryOn = await recordedReplayDraftPhotoV1(automation(steps), { photoId: 'p1', name: 'p1', pixels: photos.p1! });
+      expect(tryOn.after).toBeNull();
+      expect(tryOn.steps.at(-1)).toMatchObject({ stepId: 'fx', ok: false });
+    }
+  });
+
   it('stops after photo 1 when aborted and delivers nothing further', async () => {
     const controller = new AbortController();
     const seen: string[] = [];
@@ -128,6 +153,53 @@ describe('runRecordedProjectBatchV1 (rec-batchrun2)', () => {
     await runRecordedProjectBatchV1(automation([brighten]), ['p1', 'p2', 'p3'], reader, (row) => { rows.push(row); });
     expect(rows.map((r) => r.photoId)).toEqual(['p1', 'p2', 'p3']);
     expect(rows[1]).toEqual({ photoId: 'p2', holds: [{ stepId: '*', reason: 'unreadable' }], output: null });
+  });
+});
+
+describe('text on the whole photo, one run\'s choice', () => {
+  const noProduct = shot(160, 0, true);
+  const wide = { width: 200, height: 120, data: noProduct.data.slice(0, 200 * 120 * 4) };
+  const readPlain = async (photoId: string) => photoId === 'wide' ? wide : photoId === 'plain' ? noProduct : shot(160, 0);
+  const text = (over: Partial<Extract<RecordedStepV1['binding'], { kind: 'anchor' }>> = {}): RecordedStepV1 =>
+    ({ ...caption, binding: { ...caption.binding, ...over } as RecordedStepV1['binding'] });
+
+  it('holds text on a product it cannot find, and runs it on the photo when the run says so', async () => {
+    const auto = automation([text({ size: 0.3 })]);
+    const before = JSON.stringify(auto);
+    const run = async (wholePhoto: boolean) => {
+      const rows: RecordedProjectRunRowV1[] = [];
+      await runRecordedProjectBatchV1(auto, ['plain', 'wide'], readPlain, (row) => { rows.push(row); }, undefined, { wholePhoto, textPainter: boxPainter({ paint: 0 }) });
+      return rows;
+    };
+    expect((await run(false)).map((row) => row.holds.map((hold) => hold.reason))).toEqual([['part-missing'], ['part-missing']]);
+    const rows = await run(true);
+    expect(rows.map((row) => row.holds)).toEqual([[], []]);
+    const options = { wholePhoto: true, textPainter: boxPainter({ paint: 0 }) };
+    expect(await reproduceRecordedProjectOutputV1(auto, rows[0]!, readPlain, options)).not.toBeNull();
+    // The choice belongs to the run, not to the saved automation.
+    expect(JSON.stringify(auto)).toBe(before);
+  });
+
+  it.each(['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'] as const)('keeps %s text inside the photo', (anchor) => {
+    for (const photo of [{ width: 1600, height: 900 }, { width: 900, height: 1600 }, { width: 1000, height: 1000 }]) {
+      const plan = recordedOnWholePhotoV1(compileRecordedForReplayV1(automation([text({ anchor, offsetX: anchor.includes('left') ? -0.1 : 0.1, offsetY: anchor.includes('top') ? -0.2 : 0.06 })])), photo);
+      const binding = plan.documentSteps[0]!.binding;
+      if (binding.kind !== 'anchor') throw new Error('anchor');
+      expect(binding.of).toBe('canvas');
+      const placed = placeAnchoredV1(binding, { x: 0, y: 0, ...photo });
+      const height = ((binding.size * photo.width) / (4 * 0.6)) * 1.25;
+      expect(placed.x).toBeGreaterThan(0);
+      expect(placed.y).toBeGreaterThan(0);
+      expect(placed.x + placed.width).toBeLessThan(photo.width);
+      expect(placed.y + height).toBeLessThan(photo.height);
+    }
+  });
+
+  it('leaves text already on the photo, and every other step, as recorded', () => {
+    const plan = compileRecordedForReplayV1(automation([brighten, text({ of: 'canvas', offsetY: -0.2 })]));
+    expect(recordedTextOnPartStepIdsV1(plan)).toEqual([]);
+    expect(recordedOnWholePhotoV1(plan, { width: 100, height: 100 })).toBe(plan);
+    expect(recordedTextOnPartStepIdsV1(compileRecordedForReplayV1(automation([brighten, caption])))).toEqual(['t']);
   });
 });
 

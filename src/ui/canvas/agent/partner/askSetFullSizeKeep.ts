@@ -14,6 +14,9 @@ import {
   tightenSubjectEdgeSpill,
   upsampleAlpha8Bilinear,
 } from '@/lib/selection/subjectMattePreparation';
+import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
+import { hasSetGeometry, withoutSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
+import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type DocumentMutationOptions } from '@/state/editorStore';
@@ -25,6 +28,8 @@ import {
   renderAskToneRegions,
   renderSetTilePreviewInWorker,
 } from './askSetWorkerOps';
+import { FRAME_FREE_EFFECTS } from './frameFreeEffects';
+import { askSetFrame } from './askSetFrame';
 import { renderLocalBackground } from '@/lib/automation/generalImage/methodLocalPixels';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 
@@ -51,6 +56,31 @@ export interface AskSetFullSizeApplyRequest {
   readonly backgroundFill?: AskSetBackgroundFillIntent | null;
   readonly toneAdjustment?: ImageToneAdjustment | null;
   readonly cutout?: AskSetWorkingCutoutSeed | null;
+  /** The size the crop and straighten in `operations` were written in; the document's own when left out. */
+  readonly geometrySize?: { readonly width: number; readonly height: number };
+}
+
+/**
+ * The document a set draft's crop and straighten leave, or null when they leave it whole. A crop here only moves the
+ * photo's layers under a smaller frame; no pixel is rewritten. A mask would have to be redrawn, with its own History
+ * bytes, so such a photo is refused rather than kept with its mask out of place. The draft is cut from the photo as it
+ * looks now, so a photo is refused too when the smaller frame would lay a vignette, grain or speckle already on it out
+ * again, or when it is not the shape the draft was read in (a file whose orientation only opening it applies).
+ */
+function frameAskSetDocument(renderer: Compositor, document: Document, request: Pick<AskSetFullSizeApplyRequest, 'operations' | 'geometrySize'>): Document | null {
+  const reviewed = request.geometrySize ?? document;
+  // A smaller version rounds each side by itself, up to half a pixel.
+  if (hasSetGeometry(request.operations)
+    && Math.abs(document.width * reviewed.height - document.height * reviewed.width) > (reviewed.width + reviewed.height) / 2) throw new Error(ASK_SET_REVIEW_COPY.noteCropRefused);
+  const frame = askSetFrame(document, request.operations, request.geometrySize);
+  if (!frame) return null;
+  const plan = planDocumentGeometry(document, frame);
+  if (plan.kind === 'no-op') return null;
+  const laidOutAgain = document.layers.some(layer => layer.visible && (layer.blendMode === 'dissolve' || layer.blendMode === 'legacy-dissolve'
+    || layer.type !== 'raster' && layer.effects.some(effect => effect.enabled && !FRAME_FREE_EFFECTS.has(effect.type))));
+  if (plan.kind === 'refused' || laidOutAgain || planDocumentGeometryResources(plan).beforePlan.length > 0
+    || Math.max(plan.outputSize.w, plan.outputSize.h) > (renderer.caps?.maxTextureSize ?? Infinity)) throw new Error(ASK_SET_REVIEW_COPY.noteCropRefused);
+  return plan.after;
 }
 
 export function sampleAskSetDocumentPixels(
@@ -269,6 +299,14 @@ export async function applyAskSetFullSizeToActiveDocument(
     throw new Error(SET_FRAMING_COPY.incompleteSubject);
   }
   const label = request.label.trim() || 'Set edit';
+  if (hasSetGeometry(request.operations)) {
+    if (request.backgroundFill || request.toneAdjustment?.regional) throw new Error('Unsupported adjustment in set draft.');
+    const framed = frameAskSetDocument(renderer, before, request) ?? before;
+    const adjustmentLayer = buildAdjustmentLayerForDocument(framed, label, withoutSetGeometry(request.operations));
+    if (framed === before && !adjustmentLayer) return before;
+    const after = adjustmentLayer ? { ...framed, activeLayerId: adjustmentLayer.id, layers: [...framed.layers, adjustmentLayer] } : framed;
+    return commitAskSetResources(renderer, label, before, after, () => undefined, () => undefined, 0, request.mutation);
+  }
   if (!request.backgroundFill || !request.cutout) {
     const adjustment = request.toneAdjustment;
     if (adjustment?.regional && (!adjustment.identity || (adjustment.backdrop && !adjustment.backdrop.identity))) {
@@ -405,12 +443,22 @@ export async function renderAskSetInspectionPair(
       hasFace: request.cutout?.hasFace, faceUnchecked: request.cutout?.faceUnchecked, matteConfidence: request.cutout?.matteConfidence ?? 'none',
       sourceBorderContact: request.cutout?.sourceBorderContact ?? 0,
       backgroundFill: request.backgroundFill, toneAdjustment: request.toneAdjustment,
-      operations: request.operations, previewMaxEdge: maxEdge,
+      operations: request.operations, geometrySize: request.geometrySize ?? document, previewMaxEdge: maxEdge,
     });
     return { width: rendered.previewWidth, height: rendered.previewHeight, beforeWidth, beforeHeight,
       beforePng: await encodeRgbaPngFast(beforeWidth, beforeHeight, beforeRgba), afterPng: rendered.afterPng };
   }
 
+  const framed = frameAskSetDocument(renderer, document, request);
+  if (framed) {
+    // The very document Keep commits, read back at full size, with the draft's adjustments over it.
+    const cut = renderer.readCompositePixelsSrgb(framed);
+    const [beforePng, afterPng] = await Promise.all([
+      encodeRgbaPngFast(beforeWidth, beforeHeight, beforeRgba),
+      encodeRgbaPngFast(cut.width, cut.height, applySetPreviewOperationsRgba(cut.data.slice(), cut.width, cut.height, withoutSetGeometry(request.operations))),
+    ]);
+    return { width: cut.width, height: cut.height, beforeWidth, beforeHeight, beforePng, afterPng };
+  }
   const unframed = request.backgroundFill?.frameToShorterSide && request.cutout?.matteConfidence !== 'high';
   const filled = request.backgroundFill && request.cutout && !unframed
     ? await computeFullSizeBackgroundFillRgba(renderer, document, request.backgroundFill, request.cutout, request.toneAdjustment ?? null)

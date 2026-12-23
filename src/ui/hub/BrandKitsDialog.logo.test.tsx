@@ -121,7 +121,7 @@ it('deletes the logo with its kit, and the question says so', async () => {
   show();
   fireEvent.click(screen.getByRole('button', { name: 'Delete Shop' }));
   const question = await screen.findByRole('alertdialog');
-  expect(question.textContent).toContain(COPY.deleteBodyWithLogo('Shop'));
+  expect(question.textContent).toContain(COPY.deleteBodyWithLogo('Shop', true));
   expect(await logos.read(logo)).not.toBeNull();
   fireEvent.click(within(question).getByRole('button', { name: COPY.deleteConfirm }));
   await waitFor(async () => expect(await logos.read(logo)).toBeNull());

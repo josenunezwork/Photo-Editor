@@ -66,12 +66,17 @@ export class Pointer {
     await this.to(x, y, o.ms ?? 600);
     await this.clock.sleep(120);
     for (let count = 0; count < (o.double ? 2 : 1); count += 1) {
-      await this.mouse.down();
-      await this.clock.sleep(60);
-      await this.mouse.up();
+      await this.press();
       if (o.double && count === 0) await this.clock.sleep(60);
     }
     await this.clock.sleep(200);
+  }
+
+  /** One press where the pointer already is, at once: what a person's late click lands on. */
+  async press(): Promise<void> {
+    await this.mouse.down();
+    await this.clock.sleep(60);
+    await this.mouse.up();
   }
 
   /** Presses at the first point, moves through the rest over `ms` in all, releases at the last. */

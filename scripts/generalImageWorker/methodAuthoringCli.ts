@@ -3,11 +3,13 @@ import { resolve, join } from 'node:path';
 import { createMethodAuthoringRun, installedMethodAuthoringCatalog, type MethodAuthoringAdmission, type MethodAuthorLedger, type MethodAuthorTransport } from './methodAuthoring';
 import { createOpenAIMethodAuthor } from './methodAuthoringProvider';
 import { isEntryModule } from '../lib/isEntryModule';
+import { authorRunId, machineSpendLogPath } from '../spendTotal/read';
+import { recordAuthoringCall } from '../spendTotal/record';
 
 /** Run with vite-node --script; --admission, --out, --share-samples and --cap-micros name the reviewed grant.
  * CLI callers present the exact sample-only sharing file; whole-set folders and original paths are never accepted.
  * The default transport is OpenAI. Another recipient needs an injected transport for exactly that recipient. */
-export async function runMethodAuthoringCli(args: readonly string[], environment: { OPENAI_API_KEY?: string }, author?: MethodAuthorTransport): Promise<void> {
+export async function runMethodAuthoringCli(args: readonly string[], environment: { OPENAI_API_KEY?: string }, author?: MethodAuthorTransport, spendLog: string | null = machineSpendLogPath()): Promise<void> {
   const value = (flag: string) => { const at = args.indexOf(flag); if (at < 0 || !args[at + 1]) throw new Error(`Required: ${flag}`); return args[at + 1]!; };
   const allowed = new Set(['--admission', '--out', '--cap-micros', '--share-samples', '--resume']);
   for (let i = 0; i < args.length; i++) {
@@ -35,12 +37,14 @@ export async function runMethodAuthoringCli(args: readonly string[], environment
     let ledger: MethodAuthorLedger | undefined;
     if (args.includes('--resume')) ledger = JSON.parse(await readFile(join(output, 'author-ledger.json'), 'utf8')) as MethodAuthorLedger;
     const persist = async (receipt: MethodAuthorLedger) => {
-      const pending = join(output, 'author-ledger.pending');
-      const file = await open(pending, 'w', 0o600);
-      try { await file.writeFile(JSON.stringify(receipt, null, 2) + '\n'); await file.sync(); } finally { await file.close(); }
-      await rename(pending, join(output, 'author-ledger.json'));
-      const directory = await open(output, 'r');
-      try { await directory.sync(); } finally { await directory.close(); }
+      try {
+        const pending = join(output, 'author-ledger.pending');
+        const file = await open(pending, 'w', 0o600);
+        try { await file.writeFile(JSON.stringify(receipt, null, 2) + '\n'); await file.sync(); } finally { await file.close(); }
+        await rename(pending, join(output, 'author-ledger.json'));
+        const directory = await open(output, 'r');
+        try { await directory.sync(); } finally { await directory.close(); }
+      } finally { await recordAuthoringCall(spendLog, 'method-authoring', authorRunId(output), receipt.calls.at(-1), receipt.calls.length); }
     };
     const run = createMethodAuthoringRun(admission, { persist, ledger, observeProposal: async (proposal, ordinal) => {
       await writeFile(join(output, `proposal-${ordinal}.json`), JSON.stringify(proposal, null, 2) + '\n', { flag: 'wx', mode: 0o600 });

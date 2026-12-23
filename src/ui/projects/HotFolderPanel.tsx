@@ -2,6 +2,8 @@ import { WaitRows } from '@/ui/primitives/Waiting';
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { FolderOpen, Pause, Play, TriangleAlert, X } from 'lucide-react';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useStartHeldAfterStop } from '@/ui/primitives/startHeldAfterStop';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
   runningHotFolder,
@@ -486,6 +488,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
     && (status.reason === 'gone' || status.reason === 'failed' || status.reason === 'ledger-damaged');
 
   const switchable = status.kind === 'watching' || (status.kind === 'paused' && hotFolderResumable(status.reason));
+  // A folder that pauses itself turns this into Resume under a press meant for Pause, which would start it again.
+  const switchHeld = useStartHeldAfterStop(status.kind === 'watching');
   const switchLabel = status.kind === 'watching' ? COPY.pauseWatching : COPY.resumeWatching;
 
   return (
@@ -499,7 +503,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
       {/* One button for both, so focus stays on it. A folder that stopped on a problem needs the panel, not a switch. */}
       {switchable ? <Tooltip content={switchLabel} side="bottom">
         <IconButton label={switchLabel} size="sm"
-          onClick={() => { const folder = runningHotFolder(project.id); void (status.kind === 'watching' ? folder?.pause() : folder?.start()); }}>
+          {...busyRefusal(switchHeld, () => { const folder = runningHotFolder(project.id); void (status.kind === 'watching' ? folder?.pause() : folder?.start()); })}>
           {status.kind === 'watching' ? <Pause aria-hidden="true" className="h-3.5 w-3.5" /> : <Play aria-hidden="true" className="h-3.5 w-3.5" />}
         </IconButton>
       </Tooltip> : null}
