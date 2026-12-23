@@ -1,28 +1,15 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
-import { execFile } from 'node:child_process';
-import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { createServer } from 'node:net';
-import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import type { GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
-import { CANDIDATE_CONTACT_SHEET_ID } from '@/lib/automation/generalImage/reviewContract';
 import { createProgramMemoryStore } from '@/lib/automation/generalImage/roleProgramMemory';
-import type {
-  GeneralImageAsset,
-  GeneralImageCanvasPort,
-  GeneralImageDeliveryGateResult,
-  GeneralImageExperimentOutcome,
-  GeneralImageExperimentRequest,
-  GeneralImageModelRequest,
-  GeneralImageProposal,
-} from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageDeliveryGateResult, GeneralImageModelRequest, GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import {
   SAM31_CHECKPOINT_SHA256,
@@ -34,8 +21,6 @@ import {
 } from '@/lib/segmentation/sam31Protocol';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
-import { GeneralImageRuntimeUnavailableError } from './dockerRunner';
-import { prepareGeneralImageProgram } from './pythonPreludes';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend } from './service';
 import { WorkerComputePool } from './computePool';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
@@ -57,44 +42,8 @@ vi.mock('@/lib/automation/generalImage/sources/removalDraftSignals', async impor
     },
   };
 });
-
-const execFileAsync = promisify(execFile);
 const TEST_ORIGIN = 'http://127.0.0.1:6311';
 const TEST_TOKEN = 'f'.repeat(64);
-const WORKER_IMAGE_ID = `sha256:${'b'.repeat(64)}`;
-
-const PYTHON_BOOTSTRAP = `
-import base64, json, sys
-import numpy as np
-
-payload = json.loads(sys.stdin.read())
-images = {}
-source_id = None
-for asset in payload["assets"]:
-    raw = base64.b64decode(asset["rgbaBase64"])
-    arr = np.frombuffer(raw, dtype=np.uint8).reshape((asset["height"], asset["width"], 4)).copy()
-    images[asset["id"]] = arr
-    if asset["role"] == "source" and source_id is None:
-        source_id = asset["id"]
-
-ns = {}
-exec(compile(payload["program"], "<worker-layer-source>", "exec"), ns)
-res = ns["edit"](images, {"sourceAssetId": source_id})
-pixels = np.asarray(res["pixels"], dtype=np.uint8)
-out = {
-    "kind": "candidate",
-    "pixels": {
-        "width": int(pixels.shape[1]),
-        "height": int(pixels.shape[0]),
-        "rgbaBase64": base64.b64encode(pixels.tobytes()).decode("ascii"),
-    },
-    "report": {
-        "summary": str(res.get("summary", "ok")),
-        "measurements": {str(k): float(v) for k, v in dict(res.get("measurements", {})).items() if isinstance(v, (int, float))},
-    },
-}
-sys.stdout.write(json.dumps(out))
-`;
 
 const activeClosers: Array<() => Promise<void>> = [];
 const originalFetch = globalThis.fetch;
@@ -245,34 +194,6 @@ function makeCanvas(source: GeneralImageAsset): GeneralImageCanvasPort {
         sourceKey: `src-${rev}`,
       };
     },
-  };
-}
-
-function createRealPythonRunner(): GeneralImageComputeRunner {
-  const tools = qualifiedGeneralImagePythonTools({
-    imageId: WORKER_IMAGE_ID,
-    revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
-  });
-  return {
-    available: async () => true,
-    qualifiedPythonTools: () => tools,
-    async experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome> {
-      if (!parseGeneralImageExperimentRequest(request)) {
-        throw new GeneralImageRuntimeUnavailableError();
-      }
-      const prepared = prepareGeneralImageProgram(request.program);
-      if (!prepared) {
-        return { kind: 'refused', diagnostic: { stage: 'compile', code: 'resource-limit', exceptionClass: null, programLine: null } };
-      }
-      const child = execFileAsync(resolveIsolatedPython(), ['-I', '-c', PYTHON_BOOTSTRAP], {
-        maxBuffer: 32 * 1024 * 1024,
-        signal,
-      });
-      child.child.stdin?.end(JSON.stringify({ program: prepared.program, assets: request.assets }));
-      const { stdout } = await child;
-      return JSON.parse(stdout) as GeneralImageExperimentOutcome;
-    },
-    cancel: async () => {},
   };
 }
 
@@ -790,131 +711,6 @@ describe('real loopback worker path: program memory safety, slider steering safe
     ]));
     expect(blocked.candidates.at(-1)?.id).toBe(neutral.candidates.at(-1)?.id);
     expect(requests.filter(req => req.layerProgram?.mode === 'review')).toHaveLength(1);
-    controller.dispose();
-  });
-
-  it.each(['clean', 'skipped', 'unboxed', 'control flaw', 'protected crossover'] as const)('checks rank admission and box localization with %s', async review => {
-    const rankRequests: GeneralImageModelRequest[] = [];
-    const reviewRequests: GeneralImageModelRequest[] = [];
-    const planRequests: GeneralImageModelRequest[] = [];
-    const crossesProtectedPanel = review === 'protected crossover';
-    removalCompare.cleanAsTie = true;
-
-    const { client, layerSourceRequests } = await startLoopbackWorker(req => {
-      if (req.layerProgram?.mode === 'review' && req.layerProgram.review?.candidateLabels) {
-        rankRequests.push(req);
-        return {
-          kind: 'layer-program-rank',
-          decision: {
-            winner: 'A',
-            ranking: ['A', 'B'],
-            reason: 'The left draft has only a tiny edge seam.',
-            defectBox: { left: 4000, top: 4000, right: 6000, bottom: 6000 },
-          },
-        };
-      }
-      if (req.layerProgram?.mode === 'review') {
-        reviewRequests.push(req);
-        return {
-          kind: 'layer-program-review',
-          findings: review === 'unboxed' || review === 'control flaw' ? [{
-            layerId: 'l-mark', primitive: 'seam', about: 'what', result: review === 'unboxed' ? 'unclear' : 'fail', box: null,
-            preExisting: review === 'control flaw', matchesControl: review === 'control flaw',
-            note: 'A faint seam remains.',
-          }] : [],
-          summary: 'Reviewed.',
-        };
-      }
-      if (req.layerProgram?.mode === 'repair') {
-        return {
-          kind: 'layer-program-cannot-meet',
-          layerId: req.layerProgram.repair?.targetLayerId ?? null,
-          reason: 'Keep ranked draft for inspection.',
-          deliverBestDraft: true,
-          summary: 'Inspect ranked draft.',
-        };
-      }
-      planRequests.push(req);
-      const plan: GeneralImageLayerProgramPlanReply = {
-        kind: 'layer-program-plan',
-        intent: [{ id: 'i-rm', layerId: 'l-mark', say: 'Remove the red mark from the striped surface.' }],
-        queries: [{ id: 'q-mark', query: { kind: 'mark-stroke', near: crossesProtectedPanel
-          ? { left: 1000, top: 4000, right: 9000, bottom: 6000 }
-          : { left: 2450, top: 4500, right: 7550, bottom: 5200 } } }],
-        pre: [{ id: 'l-mark', kind: 'patch', where: { part: 'q-mark' }, source: { fill: 'match-ring' }, detail: 'none' }],
-        reframe: null,
-        post: [],
-        summary: 'Remove mark.',
-      };
-      return plan;
-    }, createRealPythonRunner());
-
-    // Keep the wide, thin mark within the striped panel so the donor can compete without touching protected product.
-    // Four native-grid tiles exceed the default 1024 px preview width. Subtle surface grain keeps donor texture above
-    // flat match-ring's zero speckle so real /v1/layer-source finalists reach pairwise review without stubbing runSource.
-    const largeStripedPhoto = makePhotoAsset({
-      width: crossesProtectedPanel ? 460 : 680,
-      height: 460,
-      backdropRgb: [240, 240, 240],
-      productRgb: [120, 125, 130],
-      periodicSubject: true,
-      grainAmplitude: crossesProtectedPanel ? 0 : 4,
-      markBox: crossesProtectedPanel ? { x0: 60, y0: 210, x1: 400, y1: 234 } : { x0: 170, y0: 210, x1: 510, y1: 234 },
-    });
-
-    const controller = createGeneralImageTaskController(client, makeCanvas(largeStripedPhoto), {
-      ...(review === 'skipped' ? { layerProgramHooks: { deriveChecks: () => [] } } : {}),
-    });
-    await controller.start({
-      goal: 'Remove the red mark from the striped surface.',
-      assets: [largeStripedPhoto],
-      binding: { documentId: 'doc-compete', revision: 1, generation: 1 },
-      nativeSourceSize: { width: largeStripedPhoto.width, height: largeStripedPhoto.height },
-      sharePreviews: true,
-      sourceKey: 'src-1',
-      maxImageCostMicros: 0,
-      maxModelCostMicros: 1_000_000,
-    });
-
-    // 1. Both ranking and review ran over real HTTP /v1/turn billed as role: 'critic', route: 'critic' (never 'planner'/'routine').
-    expect(planRequests.length).toBe(1);
-    expect(planRequests[0]?.role).toBe('planner');
-    if (crossesProtectedPanel) {
-      // The donor has no writable mark pixels after the product and clean-surface limits, so it never reaches the
-      // finals. The measured mark removal (which now synthesises the covered surface instead of refusing, englama)
-      // may meet the flat baseline in one pairwise review.
-      expect(rankRequests.length).toBeLessThanOrEqual(1);
-      for (const request of rankRequests) expect(request.layerProgram?.review?.instructions).not.toContain('inpaint:donor');
-      controller.dispose();
-      return;
-    }
-    expect(layerSourceRequests.length).toBeGreaterThan(0);
-    // The real $0 comparison ran and judged the pair clean; only that verdict was turned into a tie above.
-    expect(removalCompare.decisions).toContain('clean');
-    expect(rankRequests.length).toBe(1);
-    expect(rankRequests[0]?.role).toBe('critic');
-    expect(rankRequests[0]?.routing).toEqual({ route: 'critic', reason: 'critic' });
-    expect(reviewRequests).toHaveLength(review === 'skipped' ? 0 : 1);
-    if (review !== 'skipped') {
-      expect(reviewRequests[0]?.role).toBe('critic');
-      expect(reviewRequests[0]?.routing).toEqual({ route: 'critic', reason: 'critic' });
-    }
-
-    // 2. Contact sheet arrived at native 1:1 resolution (> 1024 px wide, NEVER downscaled to 1024 px)!
-    const sheetPreview = rankRequests[0]!.previews.find(p => p.assetId === CANDIDATE_CONTACT_SHEET_ID);
-    expect(sheetPreview).toBeDefined();
-    expect(sheetPreview!.width).toBeGreaterThan(1024);
-
-    const snap = controller.getSnapshot();
-    if (review === 'unboxed') {
-      expect(snap.layerProgramVerdict?.doubts).toEqual([expect.objectContaining({
-        layerId: 'l-mark', primitive: 'seam', note: 'A faint seam remains.',
-        box: { left: 4000, top: 4000, right: 6000, bottom: 6000 },
-      })]);
-    } else {
-      expect(snap.phase).toBe('ready');
-      expect(snap.layerProgramVerdict).toEqual({ state: 'clean', doubts: [] });
-    }
     controller.dispose();
   });
 

@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { startModuleBrowser } from '@/test/moduleBrowser';
-
-type Route = 'whole' | 'window';
 interface Frames { readonly draft: number[]; readonly normal: number[]; readonly area: number; readonly cropped: boolean; readonly scale: number }
 
 /**
@@ -103,28 +101,6 @@ describe('Ask draft shrink', () => {
   }
 
   const meanDifference = (a: readonly number[], b: readonly number[]) => a.reduce((sum, value, i) => sum + Math.abs(value - b[i]!), 0) / a.length;
-  const spread = (values: readonly number[]) => {
-    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-    return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
-  };
-
-  it.each<[Route, number, number, number]>([
-    ['whole', 1600, 1200, 0.25],
-    // 1693 x 1123 at 0.69 is 1168.17 x 774.87: the draft rounds to whole pixels and the photo layer must follow.
-    ['whole', 1693, 1123, 0.69],
-    // Large enough that the draft draws only the visible region; 0.4 so samples do not fall on texel corners.
-    ['window', 4800, 3200, 0.4],
-  ])('keeps fine detail as the canvas shows it on the %s route', async (route, width, height, zoom) => {
-    const noise = await frames({ pattern: 'noise', width, height, zoom });
-    expect(noise.cropped).toBe(route === 'window');
-    expect(noise.scale).toBeCloseTo(zoom, 6);
-    // One sample per pixel left random dots twice as contrasty as the canvas's average of the same area.
-    expect(spread(noise.draft) / spread(noise.normal)).toBeLessThan(1.1);
-    expect(meanDifference(noise.draft, noise.normal)).toBeLessThan(2);
-    const lines = await frames({ pattern: 'lines', width, height, zoom });
-    expect(meanDifference(lines.draft, lines.normal)).toBeLessThan(2);
-    expect(lines.area).toBeGreaterThan(0);
-  }, 120_000);
 
   it('adds no dark rim where a cut-out turns clear', async () => {
     // At a quarter size draft column 200 covers photo columns 800-803; the canvas shows it white over white.
@@ -143,93 +119,5 @@ describe('Ask draft shrink', () => {
     const full = await frames({ pattern: 'noise', width: 1600, height: 1200, zoom: 1 });
     expect(full.area).toBe(0);
     expect(full.draft).toEqual(full.normal);
-  }, 120_000);
-
-  /**
-   * Runs `steps` in one compositor (so the draft cache carries over between them) and the last step again in a
-   * fresh one. Each step renders line art at its zoom with the layer at its offset; frames are the whole canvas.
-   */
-  async function sequence(input: {
-    width: number; height: number; source: { w: number; h: number };
-    steps: readonly { zoom: number; offsetX: number }[];
-  }): Promise<{ cached: number[]; fresh: number[]; normal: number[] }> {
-    const page = await host.browser.newPage();
-    try {
-      await page.goto(host.url);
-      return await page.evaluate(async ({ width, height, source, steps }) => {
-        const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('./Compositor');
-        const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
-        const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
-        const CANVAS_W = 840, CANVAS_H = 640;
-        const image = document.createElement('canvas'); image.width = source.w; image.height = source.h;
-        const context = image.getContext('2d')!;
-        const pixels = context.createImageData(source.w, source.h);
-        for (let y = 0; y < source.h; y += 1) {
-          for (let x = 0; x < source.w; x += 1) {
-            const value = x % 7 === 0 || (x + y) % 11 === 0 ? 0 : 255;
-            const i = (y * source.w + x) * 4;
-            pixels.data[i] = value; pixels.data[i + 1] = value; pixels.data[i + 2] = value; pixels.data[i + 3] = 255;
-          }
-        }
-        context.putImageData(pixels, 0, 0);
-        const size = { width: CANVAS_W, height: CANVAS_H, dpr: 1 };
-        const open = () => {
-          const canvas = document.createElement('canvas'); canvas.width = CANVAS_W; canvas.height = CANVAS_H;
-          const renderer = new engine.Compositor(canvas);
-          renderer.uploadImageToLayer('art', image);
-          return { renderer, gl: canvas.getContext('webgl2')! };
-        };
-        // One document id throughout: a new id releases the draft, which would hide a stale cache.
-        const base = docs.createDocument({ name: 'line art', width, height, layers: [] });
-        const model = (step: { offsetX: number }, revision: number) => {
-          const art = layers.createRasterLayer({ id: 'art', name: 'art', width, height, sourceSize: source, offset: { x: step.offsetX, y: 0 } });
-          return { ...base, layers: [art], revision };
-        };
-        const read = (gl: WebGL2RenderingContext) => {
-          const out = new Uint8Array(CANVAS_W * CANVAS_H * 4);
-          gl.readPixels(0, 0, CANVAS_W, CANVAS_H, gl.RGBA, gl.UNSIGNED_BYTE, out);
-          return Array.from(out.filter((_, i) => i % 4 === 0));
-        };
-        const kept = open(), fresh = open();
-        try {
-          // Draft frames follow one another as while dragging; a canvas render in between would retire the draft.
-          steps.forEach((step, index) => kept.renderer.renderDraftPreview(model(step, index + 2), { zoom: step.zoom, panX: 0, panY: 0 }, size));
-          const cached = read(kept.gl);
-          const last = steps[steps.length - 1]!;
-          kept.renderer.render(model(last, steps.length + 2), { zoom: last.zoom, panX: 0, panY: 0 }, size);
-          const normal = read(kept.gl);
-          fresh.renderer.renderDraftPreview(model(last, 2), { zoom: last.zoom, panX: 0, panY: 0 }, size);
-          return { cached, fresh: read(fresh.gl), normal };
-        } finally {
-          kept.renderer.dispose();
-          fresh.renderer.dispose();
-        }
-      }, input);
-    } finally {
-      await page.close();
-    }
-  }
-
-  it('places a low-resolution layer stretched over the photo where the canvas shows it', async () => {
-    // 802 x 601 texels over a 1603 x 1201 photo at 50%: the draft rounds to 802 px for 801.5, so the texels must be
-    // read at the photo's scale, not one per draft pixel, or the far edge lands half a pixel off.
-    // The photo is 801.5 px wide on screen, so the centred canvas sits a quarter pixel off the draft everywhere (sub-pixel
-    // pan, the same on main); what this checks is that the draft does not drift further off towards the far edge.
-    const art = await sequence({ width: 1603, height: 1201, source: { w: 802, h: 601 }, steps: [{ zoom: 0.5, offsetX: 0 }] });
-    const columns = (frame: readonly number[], from: number, to: number) => frame.filter((_, i) => i % 840 >= from && i % 840 < to);
-    const near = meanDifference(columns(art.fresh, 30, 230), columns(art.normal, 30, 230));
-    const far = meanDifference(columns(art.fresh, 610, 810), columns(art.normal, 610, 810));
-    expect(far).toBeLessThan(near * 1.25 + 1);
-    expect(meanDifference(art.fresh, art.normal)).toBeLessThan(8);
-  }, 120_000);
-
-  it.each([
-    // 799.5 and 800.3 px both round to an 800 x 600 draft.
-    ['a zoom step that keeps the draft size', [{ zoom: 0.4997, offsetX: 0 }, { zoom: 0.5002, offsetX: 0 }]],
-    ['a covering layer moved by a pixel', [{ zoom: 0.4997, offsetX: 0 }, { zoom: 0.4997, offsetX: 1 }]],
-    ['a moved layer put back', [{ zoom: 0.4997, offsetX: 1 }, { zoom: 0.4997, offsetX: 0 }]],
-  ] as const)('rebuilds a cached draft after %s', async (_, steps) => {
-    const art = await sequence({ width: 1600, height: 1200, source: { w: 1600, h: 1200 }, steps });
-    expect(meanDifference(art.cached, art.fresh)).toBe(0);
   }, 120_000);
 });

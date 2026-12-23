@@ -282,6 +282,12 @@
       "scopes": ["gate"]
     },
     {
+      "test": "scripts/engine-eval/runtimeGate.heavy.test.ts",
+      "reason": "Verifies scripts/engine-eval/fixtures/paidCarrierCassettes contains only its synthetic manifest.",
+      "include": ["^scripts/engine-eval/fixtures/paidCarrierCassettes/"],
+      "scopes": ["gate"]
+    },
+    {
       "test": "scripts/ci-workflow.test.ts",
       "reason": "Lists the workflow folder so a new workflow file must be added to the checked set.",
       "include": ["^\\.github/workflows/", "^\\.github/actions/"],
@@ -314,6 +320,10 @@
       "reason": "Reads temporary CLI output directories created inside each test."
     },
     {
+      "test": "scripts/ai-treatment-run.heavy.test.ts",
+      "reason": "Reads temporary CLI output directories created inside each test."
+    },
+    {
       "test": "scripts/automation/recordedRun.test.ts",
       "reason": "Reads temporary output directories created inside each test."
     },
@@ -334,7 +344,15 @@
       "reason": "Reads temporary campaign-edition workflow directories created inside each test."
     },
     {
+      "test": "scripts/campaignEditions/core/workflow.heavy.test.ts",
+      "reason": "Reads temporary campaign-edition workflow directories created inside each test."
+    },
+    {
       "test": "scripts/campaignLocations/workflow.test.ts",
+      "reason": "Reads temporary campaign-location workflow directories created inside each test."
+    },
+    {
+      "test": "scripts/campaignLocations/workflow.heavy.test.ts",
       "reason": "Reads temporary campaign-location workflow directories created inside each test."
     },
     {
@@ -350,11 +368,19 @@
       "reason": "Reads only the temporary output folders it makes."
     },
     {
+      "test": "scripts/catalogue/batchContinue.heavy.test.ts",
+      "reason": "Reads only the temporary output folders it makes."
+    },
+    {
       "test": "scripts/catalogue/batchJournal.process.test.ts",
       "reason": "Reads temporary batch-journal directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/consistency.process.workers.test.ts",
+      "test": "scripts/catalogue/batchJournal.process.heavy.test.ts",
+      "reason": "Reads temporary batch-journal directories created inside each test."
+    },
+    {
+      "test": "scripts/catalogue/consistency.process.workers.heavy.test.ts",
       "reason": "Reads temporary consistency worker output directories created inside each test."
     },
     {
@@ -362,11 +388,19 @@
       "reason": "Reads temporary direct-mark output directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/legacyToneCli.process.test.ts",
+      "test": "scripts/catalogue/legacyToneCli.process.heavy.test.ts",
       "reason": "Reads temporary legacy-tone CLI output directories created inside each test."
     },
     {
       "test": "scripts/catalogue/methodCreate.test.ts",
+      "reason": "Reads temporary method-create output directories created inside each test."
+    },
+    {
+      "test": "scripts/catalogue/release.enlargement.test.ts",
+      "reason": "Lists the temporary release output folder its own recursive run writes."
+    },
+    {
+      "test": "scripts/catalogue/methodCreate.heavy.test.ts",
       "reason": "Reads temporary method-create output directories created inside each test."
     },
     {
@@ -378,7 +412,15 @@
       "reason": "Reads temporary method-package output directories created inside each test."
     },
     {
+      "test": "scripts/catalogue/methodPackage.heavy.test.ts",
+      "reason": "Reads temporary method-package output directories created inside each test."
+    },
+    {
       "test": "scripts/catalogue/methodRun.test.ts",
+      "reason": "Reads temporary method-run output directories created inside each test."
+    },
+    {
+      "test": "scripts/catalogue/methodRun.heavy.test.ts",
       "reason": "Reads temporary method-run output directories created inside each test."
     },
     {
@@ -394,15 +436,15 @@
       "reason": "Reads temporary release output directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/release.enlargement.test.ts",
-      "reason": "Lists the temporary release output folder its own recursive run writes."
-    },
-    {
-      "test": "scripts/catalogue/run.cleanup.process.test.ts",
+      "test": "scripts/catalogue/run.cleanup.process.heavy.test.ts",
       "reason": "Reads temporary catalogue run cleanup directories created inside each test."
     },
     {
       "test": "scripts/catalogue/run.test.ts",
+      "reason": "Reads temporary catalogue checkpoint directories created inside each test."
+    },
+    {
+      "test": "scripts/catalogue/run.heavy.test.ts",
       "reason": "Reads temporary catalogue checkpoint directories created inside each test."
     },
     {
@@ -434,7 +476,7 @@
       "reason": "Reads temporary worker settlement directories created inside each test."
     },
     {
-      "test": "scripts/graphicsIntake/main.test.ts",
+      "test": "scripts/graphicsIntake/main.heavy.test.ts",
       "reason": "Reads temporary graphics-intake output directories created inside each test."
     },
     {
@@ -454,6 +496,10 @@
       "reason": "Reads temporary studio-assets output directories created inside each test."
     },
     {
+      "test": "scripts/studioAssets/main.heavy.test.ts",
+      "reason": "Reads temporary studio-assets output directories created inside each test."
+    },
+    {
       "test": "scripts/studioProof/pipeline.test.ts",
       "reason": "Reads temporary studio-proof pipeline directories created inside each test."
     },
@@ -462,7 +508,11 @@
       "reason": "Reads temporary web-delivery workflow directories created inside each test."
     },
     {
-      "test": "src/lib/automation/generalImage/methodOutputs.layerEncode.test.ts",
+      "test": "scripts/webDelivery/workflow.process.heavy.test.ts",
+      "reason": "Reads temporary web-delivery workflow directories created inside each test."
+    },
+    {
+      "test": "src/lib/automation/generalImage/methodOutputs.layerEncode.heavy.test.ts",
       "reason": "Cleans temporary crash-test output files written under .tmp/bench/methodOutputs."
     },
     {
@@ -470,11 +520,11 @@
       "reason": "Reads temporary campaign-edition directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/catalogue.process.test.ts",
+      "test": "scripts/catalogue/catalogue.process.heavy.test.ts",
       "reason": "Reads temporary survey output directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/consistency.process.test.ts",
+      "test": "scripts/catalogue/consistency.process.heavy.test.ts",
       "reason": "Reads temporary consistency sidecar output directories created inside each test."
     },
     {
