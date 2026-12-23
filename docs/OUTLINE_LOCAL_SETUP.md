@@ -4,9 +4,7 @@ Optional, for the command line only. When a batch run cannot outline a product a
 a second model on your computer can draw the outline. The picture it leads to is something to look at, never
 a finished one: the photo stays held until you accept its picture on the review sheet.
 
-The object model Method already uses (IS-Net) gets such a second try without any setup, but only where a busy
-scene or something that looks like a person kept it from being used. The model below is asked first when you
-set it up, and about more photos. The browser editor does neither.
+Without this setup nothing changes. The browser editor does not use it.
 
 ## What you need
 
@@ -59,6 +57,5 @@ had holes in the product, and every automatic check had passed it.
 
 ## Turn it off
 
-Remove both settings. The next run shows the drafts it showed before.
-`GIMPSHOP_LOCAL_OBJECT_MODEL=off` turns IS-Net off everywhere, also for this. You can delete the model file and
+Remove both settings. The next run shows the drafts it showed before. You can delete the model file and
 the `second-outline` folders.
