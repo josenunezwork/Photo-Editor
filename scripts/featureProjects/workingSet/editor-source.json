@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d180d648bf0b23fefe87d016af9c8718815233a5",
-  "editorRevision": "d180d648bf0b23fefe87d016af9c8718815233a5",
+  "qualifiedBase": "df2ebed80994f51bbb075621cccf639731f2d9c4",
+  "editorRevision": "df2ebed80994f51bbb075621cccf639731f2d9c4",
   "files": [
     {
       "path": "index.html",
@@ -3311,8 +3311,8 @@
     },
     {
       "path": "src/engine/ops/curveMath.ts",
-      "sha256": "fdad989a0092973afe12c3813454a81e14532bf8739b63b1f46b9011ef78d453",
-      "bytes": 8272
+      "sha256": "b723eba6d31453a02b019894a2853db4d27046945b7879d7a2032f534df4a459",
+      "bytes": 8288
     },
     {
       "path": "src/engine/ops/edgeSafeDetail.ts",
@@ -4815,6 +4815,11 @@
       "bytes": 1557
     },
     {
+      "path": "src/lib/automation/generalImage/adjustmentParity.goldens.json",
+      "sha256": "52414970db4f1fbe9b2c03d12a359752518450f4dd545cafab47266cca66f3b2",
+      "bytes": 402954
+    },
+    {
       "path": "src/lib/automation/generalImage/approvedReferences.ts",
       "sha256": "db8e0a6f1514c2adecf0809c49aed2289eccdb5532bdcbf0253b3d6cf5b4c41b",
       "bytes": 14762
@@ -5356,8 +5361,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/cpuAdjustmentOps.ts",
-      "sha256": "ac002e4a7733005730ac92c939e023a88120ad5fa0f9723aa5a1367b0170b90f",
-      "bytes": 3901
+      "sha256": "9b59c069b1c88c322be77dbe1d310a272f3484879d9eaac2be9f027a731fda96",
+      "bytes": 4332
     },
     {
       "path": "src/lib/automation/generalImage/criteriaRevisionTypes.ts",
@@ -5631,8 +5636,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
-      "sha256": "81545d25efa750b19e73016701340f689cbe75f56fe7af0d1e09a05fa2eb07c2",
-      "bytes": 52293
+      "sha256": "1abc662bd0fdd528d2722966fd60fccd54b0d12a0740564a52f8a135941bf9af",
+      "bytes": 61913
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAutomation.ts",
@@ -5671,8 +5676,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "b86e81d3297ebc66c0e8230eec6e5c434480673da0ef71ecfe8337ece975aca9",
-      "bytes": 146805
+      "sha256": "2919134df8693fd97042cb24cd9f2f8f6ecda1f7159c864a28e20cc257800516",
+      "bytes": 146822
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
