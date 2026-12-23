@@ -1,6 +1,7 @@
 import { startModuleBrowser } from '@/test/moduleBrowser';
 import { type Browser, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { keptLookKeyV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 
 type Scenario = Readonly<{
   fallback: boolean;
@@ -339,6 +340,9 @@ async function runFixture(page: Page, scenario: Scenario) {
   }, scenario);
 }
 
+/** Ids as they last from one Keep to the next: in those of Ask's own looks the fingerprint of the layer changes with it. */
+const lasting = (layers: readonly (readonly string[])[] | undefined) => layers!.map(ids => ids.map(keptLookKeyV1));
+
 describe('CP11 existing native source graph qualification', () => {
   let host: Awaited<ReturnType<typeof startModuleBrowser>>;
   let browser: Browser;
@@ -369,7 +373,7 @@ describe('CP11 existing native source graph qualification', () => {
         expect(result.sourceUnchanged).toBe(true); expect(result.preserved).toBe(true);
         expect(result.baselineResourcesRetained).toBe(true); expect(result.afterHistoryResourcesRetained).toBe(true);
         expect(result.firstIds).toEqual(result.secondIds);
-        expect(result.firstEffects!.map(effects => effects.slice(0, -1))).toEqual(result.secondEffects!.map(effects => effects.slice(0, -1)));
+        expect(lasting(result.firstEffects).map(effects => effects.slice(0, -1))).toEqual(lasting(result.secondEffects).map(effects => effects.slice(0, -1)));
         expect(result.firstEffects!.map(effects => effects.length)).toEqual(tier === 'S0' ? [6] : tier === 'S2' ? [14] : [4, 4, 6]);
         expect(result.types).toEqual(tier === 'S3' ? ['raster', 'raster', 'adjustment'] : ['raster']);
         expect(result.firstEvidenceProven).toBe(true); expect(result.secondEvidenceProven).toBe(true);
@@ -400,7 +404,7 @@ describe('CP11 existing native source graph qualification', () => {
           expect(result.sourceTier).toBe(cell.tier); expect(result.float).toBe(!fallback); expect(result.count).toBe(2); expect(result.previewHistoryCount).toBe(0);
           expect(result.sourceUnchanged).toBe(true); expect(result.preserved).toBe(true);
           expect(result.baselineResourcesRetained).toBe(true); expect(result.afterHistoryResourcesRetained).toBe(true);
-          expect(result.firstIds).toEqual(result.secondIds); expect(result.firstEffects).toEqual(result.secondEffects);
+          expect(result.firstIds).toEqual(result.secondIds); expect(lasting(result.firstEffects)).toEqual(lasting(result.secondEffects));
           const ownedCount = recipe === 'basic' ? 2 : 6;
           expect(result.firstEffects!.map(effects => effects.length)).toEqual(cell.tier === 'S2' ? [8 + ownedCount] : [4, 4, ownedCount]);
           expect(result.types).toEqual(cell.tier === 'S2' ? ['raster'] : ['raster', 'raster', 'adjustment']);
