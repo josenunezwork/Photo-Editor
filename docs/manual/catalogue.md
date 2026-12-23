@@ -118,8 +118,9 @@ SAM it keeps the hold. The row carries `personCheck: { verdict, personShare, sam
 mask. A photo the check cannot read is held as `person-check-unavailable`. Its stage outputs stay on disk but are
 not listed as released.
 
-When a photo is held because its product could not be outlined, a [second model](../OUTLINE_LOCAL_SETUP.md) on this
-device can try again, if you set one up. Its picture is only a draft: the photo stays held with
+When a photo is held because its product could not be outlined, another model on this device may try again: the object
+model, where a busy scene or something like a person kept it out before, and a [second model](../OUTLINE_LOCAL_SETUP.md)
+if you set one up. Its picture is only a draft: the photo stays held with
 its reasons, and `secondOutline` on the row says that nothing has checked that the whole product is there. The package
 leaves it out until you accept it on the review sheet.
 

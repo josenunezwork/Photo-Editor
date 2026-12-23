@@ -272,8 +272,8 @@ identifies each folder and its look digest.
 
 ## A second try at photos without an outline
 
-If you set up a [second outline model](../OUTLINE_LOCAL_SETUP.md), a run also tries it on photos it held only because it
-could not outline the product. The pictures are in the `second-outline` folder and listed in `second-outline.json`. In
+When a photo is held only because its product could not be outlined, a run may try again with the object model, and with a
+[second outline model](../OUTLINE_LOCAL_SETUP.md) if you set one up. The pictures are in the `second-outline` folder and listed in `second-outline.json`. In
 `receipt.json` those photos stay held, and nothing packages them. Compare each picture with its original.
 A run with `--mattes` skips this.
 

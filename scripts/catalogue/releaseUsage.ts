@@ -22,8 +22,8 @@ The fallback Look enlarges a product by at most 1.5x to fill the frame. One that
   enlarged past the limit, or shown well under the usual size, is marked for review.
 A photo with a person or a hand in it is held as a lifestyle photo (room-scene:lifestyle-source), whichever stage
   made it; a person-model mask on the product is set aside only when SAM 3.1 confidently sees no person or animal.
-A photo held because its product could not be outlined can get a second try from another model on this device, if you
-  set one up (docs/OUTLINE_LOCAL_SETUP.md). Its picture is a draft to look at: the photo stays held until you accept it.
+A photo held because its product could not be outlined can get a second try from another model on this device
+  (docs/OUTLINE_LOCAL_SETUP.md says which). Its picture is a draft to look at: the photo stays held until you accept it.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.
 Method learns shared marks and captions from every original in the folder; release sets that itself.
 --brand-marks FILE  Reuse a saved brand-mark file (created with --save-brand-marks) instead of learning marks

@@ -19,7 +19,10 @@ outline's edge, size and pieces, not whether the whole product is there.
   nothing has checked that the product is whole. No code path releases it. A person's accept does, as for
   any other draft.
 - A draft a person has accepted is not replaced.
-- The model is set up by hand with two settings, checked by size and SHA-256, and never shipped or
+- IS-Net, which Method already uses, gets the same seat for photos where a busy reading or a person mask stopped it.
+  Those two bars stay as they are for finished pictures: lifting them admits outlines that lose part of the
+  product, and a person mask cannot tell a figure from a person. Every other check of its outline still applies.
+- BiRefNet V2 lite is set up by hand with two settings, checked by size and SHA-256, and never shipped or
   downloaded by this project. The browser does not get it: it needs about 5 GB of memory there.
 - A model that is set up but cannot run never fails a run.
 

@@ -1,11 +1,15 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
+import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import { isRecord } from '@/lib/guards';
+import { resolveLocalObjectSubject } from '@/lib/segmentation/localObjectSubject';
+import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/engineSettings';
 import { openNativeOutline, OUTLINE_NATIVE_MODEL_ID, OUTLINE_NATIVE_SIZE, OUTLINE_NATIVE_VERSION, OUTLINE_NATIVE_WEIGHTS_SHA256,
   outlineModelInput, outlineNativeConfiguration, resizeTent } from '../generalImageWorker/outlineNativeRunner';
 import { decodeSourceSrgb } from '../marketplaceBatch/decode';
+import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
 import { canonical, hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import { atomic, directory, message } from './storage';
@@ -72,11 +76,33 @@ function nativeModel(settings: Awaited<ReturnType<typeof readEngineSettings>>): 
   }];
 }
 
-/** The models this machine has for a second try, best first; none unless a person set one up. */
+/**
+ * IS-Net, which Method has already, on the photos where two of its bars stop it: a scene that reads as busy, and a person
+ * mask on the product (a figure or a printed face reads as one). Both bars are right for a finished picture, and stay. For a
+ * picture to look at, only they are set aside; every other check of the model's own outline still applies.
+ */
+function objectModel(): SecondOutlineModel {
+  return {
+    name: 'is-net', identity: `is-net:${SALIENT_OBJECT_MODEL.sha256}:1`,
+    asks: row => outlineFailed(row) && (routeOf(row) === 'busy-scene' || failuresOf(row).includes('person-or-animal')),
+    async open() {
+      const model = openLocalObjectModel();
+      return { runtime: 'litert', close: async () => { model.close(); }, async outline(photo) {
+        const classical = deriveClassicalSubject(photo, false, null, undefined, undefined, true);
+        const found = await resolveLocalObjectSubject(photo, classical, { segmentObject: model.segmentObject, segmentPeople: async () => null }, undefined, { studioLeak: true });
+        if (found?.status === 'admitted') return { alpha: found.alpha };
+        if (found?.reason === 'local-object-model-unavailable') throw new Error('the object model could not run');
+        return { refused: found?.reason ?? 'no-subject' };
+      } };
+    },
+  };
+}
+
+/** The models this machine has for a second try, best first. */
 export async function secondOutlineModels(env: NodeJS.ProcessEnv = process.env): Promise<readonly SecondOutlineModel[]> {
   // Method reads the same file and says what is wrong with it.
   const settings = await readEngineSettings(engineSettingsPath(env)).catch(() => null);
-  return settings ? nativeModel(settings) : [];
+  return [...settings ? nativeModel(settings) : [], ...env.GIMPSHOP_LOCAL_OBJECT_MODEL === 'off' ? [] : [objectModel()]];
 }
 
 export interface SecondOutlinePhoto {

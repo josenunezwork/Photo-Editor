@@ -168,6 +168,13 @@ describe('second outline runs', () => {
     const [model] = await secondOutlineModels(env);
     await expect(model!.open()).rejects.toThrow('set together');
   });
+  it('asks IS-Net only where a busy reading or a person mask closed it, and never when the object model is off', async () => {
+    const env = { GIMPSHOP_ENGINE_SETTINGS: join((await shop()).root, 'none.json') }, [model, ...rest] = await secondOutlineModels(env);
+    expect([model!.name, rest]).toEqual(['is-net', []]);
+    expect([row('a', ['not-separated'], 'busy-scene'), row('a', ['person-or-animal'], 'local-object-model'), row('a', ['not-separated'], 'smooth-backdrop'),
+      row('a', ['cropped-at-source-frame'], 'busy-scene'), row('a', ['person-or-animal'], 'busy-scene', { outputs: [{ path: 'x.png', sha256: 'b', verified: true }] })]
+      .map(item => model!.asks(item))).toEqual([true, true, false, false, false]);
+  });
   it('a saved-Look run lists its pictures beside the receipt, and does nothing when outlines were supplied', async () => {
     const { input, out, method, sha } = await shop(), { model } = maker(); quiet(); await mkdir(out);
     const rows = [row('b.png', ['not-separated'], 'contrast', { sourceSha256: sha.get('b.png')! })];
