@@ -681,6 +681,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/compositeGenerativeGrounding.ts',
     // logoPlacement's cylinder wrap; unpinned it lands in agent-image-task and the kernels import the task back.
     'src/lib/automation/generalImage/cylinderSurface.ts',
+    // The kernels' operation list, also read by the recorded compiler; unpinned it lands in agent-image-task and forms a cycle.
+    'src/lib/automation/generalImage/cpuAdjustmentOps.ts',
     'src/lib/automation/generalImage/damageDetectors.ts',
     'src/lib/automation/generalImage/detailTransfer.ts',
     'src/lib/automation/generalImage/framingRaster.ts',
@@ -1294,6 +1296,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/project/projectArchiveDetails.ts' },
   { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/project/projectArchiveRecord.ts' },
   { chunk: 'project-families', match: 'prefix', path: 'src/ui/projects/families-lazy/' },
+  // Products and By Product both read it, and Products already loads By Product's chunk; in Products' own chunk it made a cycle.
+  { chunk: 'project-families', match: 'exact', path: 'src/lib/library/productSheet.ts' },
   { chunk: 'project-overview', match: 'prefix', path: 'src/ui/projects/overview-lazy/' },
   { chunk: 'project-products', match: 'prefix', path: 'src/ui/projects/products-lazy/' },
   { chunk: 'project-products', match: 'prefix', path: 'src/lib/library/products-lazy/' },

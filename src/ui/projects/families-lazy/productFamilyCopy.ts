@@ -2,9 +2,11 @@ import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 export const PRODUCT_FAMILY_COPY = {
   regionLabel: 'Photos grouped by product',
-  /** `filtered` says a filter hides photos, so products this cannot see may exist. */
-  summary: (familyCount: number, photoCount: number, looseCount: number, filtered = false) => (
-    familyCount === 0
+  /** `filtered` says a filter hides photos, so products this cannot see may exist; `empty` counts listed products no photo is in yet: they are products, with nothing here to show. */
+  summary: (familyCount: number, photoCount: number, looseCount: number, filtered = false, empty = 0) => (
+    empty > 0
+      ? [`${countNoun(familyCount + empty, 'product')} (${countNoun(photoCount, 'photo')})`, `${countText(empty)} with no photos yet`, looseCount > 0 ? `${countNoun(looseCount, 'photo')} not grouped` : null].filter(Boolean).join(' · ')
+    : familyCount === 0
       ? filtered ? `${countNoun(looseCount, 'photo')} not grouped` : `${countNoun(looseCount, 'photo')} not grouped · No shared products found yet`
       : looseCount === 0
         ? `${countNoun(familyCount, 'product')} (${countNoun(photoCount, 'photo')})`
