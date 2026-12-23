@@ -275,7 +275,7 @@ describe('a recording keeps where each look applied', () => {
 
   it('checks every Layer field in the allow-list on the look and its ancestor group', () => {
     openPhoto();
-    store().addGroup('Pass-through');
+    store().addGroup({ name: 'Pass-through' });
     const groupId = store().document!.activeLayerId!;
     const lookId = addLook();
     const baseDoc = store().document!;
