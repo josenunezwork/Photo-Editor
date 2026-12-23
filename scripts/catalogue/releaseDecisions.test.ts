@@ -213,10 +213,11 @@ describe("a person's answers about a release", () => {
     if (results[1]!.status === 'rejected') await second();
     expect((await answered()).decisions.map(item => item.source).sort()).toEqual(['held.png', 'soft.png']);
 
-    // A newly recorded file wins regardless of whether its clock is behind (2026-01-01) or ahead (2026-12-22T12:10).
+    // A page download given over the present answers wins regardless of whether its clock is behind (2026-01-01) or ahead (2026-12-22T12:10).
     const olderFile = join(root, 'older-clock-skew.json');
     await writeFile(olderFile, JSON.stringify({ schema: RELEASE_DECISIONS_SCHEMA, savedBy: REVIEW_PAGE, decisions: [
-      answer('held.png', 'reject', '2026-01-01T00:00:00.000Z'), answer('soft.png', 'reject', '2026-12-22T12:10:00.000Z')] }));
+      answer('held.png', 'reject', '2026-01-01T00:00:00.000Z'), answer('soft.png', 'reject', '2026-12-22T12:10:00.000Z')]
+      .map(item => ({ ...item, over: ['accept 2026-01-02T00:00:00.000Z'] })) }));
     const t1 = new Date('2026-12-22T12:00:00.000Z');
     const t2 = new Date('2026-12-22T12:01:00.000Z');
     const t3 = new Date('2026-12-22T12:02:00.000Z');
@@ -293,10 +294,20 @@ describe("a person's answers about a release", () => {
     expect((await pack()).names).toEqual(['plain.png']);
   });
 
+  it('leaves a rejection the page had not shown, names the photo, and applies the rest of the download', async () => {
+    const { root, out, pack } = await released();
+    const argv = await acceptOnReviewPage(join(out, 'review.html'), root);
+    await answerRelease(out, { reject: ['plain.png'] }, new Date('2020-01-01T00:00:00.000Z'));
+    const outcome = await answerRelease(out, { file: argv.at(-1)! });
+    expect(outcome).toMatchObject({ recorded: ['drawn.png', 'held.png', 'soft.png'], refused: [{ source: 'plain.png', why: expect.stringContaining('--accept') }] });
+    expect(await reviewCliMain(argv)).toBe(2);
+    expect((await pack()).names).toEqual(['drawn.png', 'held.png', 'soft.png']);
+  });
+
   it('agrees with a plain model over generated sequences of record, replay, carry over, refuse and retry', async () => {
-    type Origin = 'new' | 'carried';
+    type Origin = 'named' | 'page' | 'carried';
     interface File { origin: Origin; answers: ReleaseDecision[] }
-    const seen = { recorded: 0, replayed: 0, conflict: 0, unclear: 0, refused: 0, retried: 0 };
+    const seen = { recorded: 0, replayed: 0, conflict: 0, replacedInView: 0, unclear: 0, refused: 0, retried: 0 };
     let state = 20261222;
     const pick = (n: number) => { state = Math.imul(state ^ state >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((state ^ state >>> 13) >>> 0) % n; };
     const root = resolve(await mkdtemp(join(tmpdir(), 'release-model-'))); roots.push(root);
@@ -328,10 +339,14 @@ describe("a person's answers about a release", () => {
           seen.retried++;
         }
         if (move > 3 || !file) {
-          const origin: Origin = pick(2) ? 'new' : 'carried', ordered = origin === 'carried' && pick(3) > 0;
+          const origin = (['named', 'page', 'page', 'carried'] as const)[pick(4)]!, ordered = origin === 'carried' && pick(3) > 0;
           file = { origin, answers: Array.from({ length: 1 + pick(4) }, (_, order): ReleaseDecision => {
             const i = pick(2);
-            return { source: photos[i]!, decision: pick(2) ? 'accept' : 'reject', sourceSha256: null, pictures: [shas[i]![pick(4) ? shown[i]! : 1 - shown[i]!]!],
+            const sha = shas[i]![pick(4) ? shown[i]! : 1 - shown[i]!]!, past = model.get(sha) ?? [];
+            // A page made now, or one still open from before the last answer.
+            const inView = past.at(pick(3) ? -1 : -2);
+            return { source: photos[i]!, decision: pick(2) ? 'accept' : 'reject', sourceSha256: null, pictures: [sha],
+              ...(origin === 'page' ? { over: [inView ? `${inView.decision} ${inView.decidedAt}` : ''] } : {}),
               decidedAt: new Date(pick(2 ** 31)).toISOString(), ...(ordered ? { recordedOrder: order + 1 } : {}) };
           }) };
           files.push(file);
@@ -346,15 +361,17 @@ describe("a person's answers about a release", () => {
           const past = model.get(sha) ?? [], standing = past.at(-1);
           const again = past.includes(answer);
           if (again) seen.replayed++;
-          if (standing && (again || file.origin === 'carried')) {
+          const unseen = !!standing && file.origin !== 'named' && !answer.over?.includes(`${standing.decision} ${standing.decidedAt}`);
+          if (standing && (again || unseen)) {
             if (standing.decision !== answer.decision) { refused.push(answer.source); seen.conflict++; }
             continue;
           }
+          if (standing && file.origin === 'page') seen.replacedInView++;
           model.set(sha, [...past, answer]);
           recorded.push(answer.source);
           seen.recorded++;
         }
-        const outcome = await recordReleaseDecisions(out, file.answers, file.origin);
+        const outcome = await recordReleaseDecisions(out, file.answers, file.origin === 'named' ? 'named' : 'file');
         expect({ recorded: [...outcome.recorded].sort(), refused: outcome.refused.map(item => item.source).sort() }, `round ${round} step ${step}`)
           .toEqual({ recorded: recorded.sort(), refused: refused.sort() });
         const saved = await readReleaseDecisions(out);

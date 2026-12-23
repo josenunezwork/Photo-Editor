@@ -11,7 +11,7 @@ import { inside, message } from './storage';
  */
 export const RELEASE_DECISIONS = 'review-decisions.json';
 export const RELEASE_DECISIONS_SCHEMA = 'catalogue-release-decisions-v1';
-/** `savedBy` in a file the review page saved. A release's own answers file never has it, so the two are told apart. */
+/** `savedBy` in a file the review page saved. Only such a file can say which answers it was given over. */
 export const REVIEW_PAGE = 'review-page';
 const MAX_DECISIONS_BYTES = 64 * 1024 ** 2;
 const SHA256_HEX = /^[a-f0-9]{64}$/u;
@@ -25,6 +25,8 @@ export interface ReleaseDecision {
   readonly decidedAt: string;
   /** Monotonic order in which this machine recorded the answer; absent in browser downloads and older files. */
   readonly recordedOrder?: number;
+  /** In a review-page download only: the `answerId` of every answer this one was given over, '' for none. Never saved. */
+  readonly over?: readonly string[];
 }
 
 interface ReleaseFile { readonly path: string; readonly sha256: string }
@@ -77,6 +79,9 @@ const samePictures = (a: readonly string[], b: readonly string[]) => a.length ==
 const sameAnswer = (a: ReleaseDecision, b: ReleaseDecision) => a.source === b.source && a.decision === b.decision
   && a.sourceSha256 === b.sourceSha256 && a.decidedAt === b.decidedAt && samePictures(a.pictures, b.pictures);
 
+/** How `over` names an answer about the same pictures. The review page's script builds the same text. */
+const answerId = (answer: ReleaseDecision) => answer.decision + ' ' + answer.decidedAt;
+
 /**
  * The answer that stands for the row's present pictures. `changed`: the person answered about other pictures of this
  * photo, so they must be asked again. Recording order wins (never the clock from the file).
@@ -100,37 +105,38 @@ export function standingDecision(row: DecidableRow, decisions: readonly ReleaseD
   return standing ?? (seen ? 'changed' : null);
 }
 
-/** `fromPage`: the review page saved this file, so its answers are new decisions and not another release's records. */
-export function parseReleaseDecisions(bytes: Uint8Array, label: string): { decisions: ReleaseDecision[]; fromPage: boolean } {
+export function parseReleaseDecisions(bytes: Uint8Array, label: string): ReleaseDecision[] {
   let value: unknown;
   try { value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { value = null; }
   if (!isRecord(value) || value.schema !== RELEASE_DECISIONS_SCHEMA || !Array.isArray(value.decisions)) {
     throw new Error(`${label} is not a readable answers file from the review sheet. It was not changed.`);
   }
-  const decisions = value.decisions.map((item: unknown, index): ReleaseDecision => {
+  const fromPage = value.savedBy === REVIEW_PAGE;
+  return value.decisions.map((item: unknown, index): ReleaseDecision => {
     if (!isRecord(item) || typeof item.source !== 'string' || !item.source
       || (item.decision !== 'accept' && item.decision !== 'reject')
       || !(item.sourceSha256 === null || typeof item.sourceSha256 === 'string' && SHA256_HEX.test(item.sourceSha256))
       || !Array.isArray(item.pictures) || !item.pictures.length
       || !item.pictures.every((sha): sha is string => typeof sha === 'string' && SHA256_HEX.test(sha))
       || typeof item.decidedAt !== 'string' || !Number.isFinite(Date.parse(item.decidedAt))
-      || item.recordedOrder !== undefined && (typeof item.recordedOrder !== 'number' || !Number.isSafeInteger(item.recordedOrder) || item.recordedOrder < 1)) {
+      || item.recordedOrder !== undefined && (typeof item.recordedOrder !== 'number' || !Number.isSafeInteger(item.recordedOrder) || item.recordedOrder < 1)
+      || item.over !== undefined && (!Array.isArray(item.over) || !item.over.every((id): id is string => typeof id === 'string'))) {
       throw new Error(`${label} has an unreadable answer (number ${index + 1}). It was not changed.`);
     }
     return {
       source: item.source, decision: item.decision, sourceSha256: item.sourceSha256,
       pictures: item.pictures, decidedAt: item.decidedAt,
       ...(item.recordedOrder !== undefined ? { recordedOrder: item.recordedOrder } : {}),
+      ...(fromPage && item.over !== undefined ? { over: item.over } : {}),
     };
   });
-  return { decisions, fromPage: value.savedBy === REVIEW_PAGE && decisions.every(item => item.recordedOrder === undefined) };
 }
 
 /** The answers saved in one release folder. A damaged file is an error, never "no answers". */
 export async function readReleaseDecisions(folder: string): Promise<ReleaseDecision[]> {
   const path = join(folder, RELEASE_DECISIONS);
   const bytes = await batchRead(path, MAX_DECISIONS_BYTES).catch(error => { if (missing(error)) return null; throw error; });
-  return bytes ? parseReleaseDecisions(bytes, path).decisions : [];
+  return bytes ? parseReleaseDecisions(bytes, path) : [];
 }
 
 export interface DecisionOutcome {
@@ -163,14 +169,15 @@ function onePerPicture(answers: readonly ReleaseDecision[]): { answer: ReleaseDe
  * removed: the whole file is replaced in one step, under the lock a running release holds, so neither a crash nor a
  * second writer can lose one.
  *
- * `new` answers replace an earlier one, unless that same answer is already saved here. `carried` answers come from
- * another release, or from a file that does not say where it is from: nothing shows whether they are newer, so they
- * only fill photos without an answer. `decidedAt` identifies an answer and never orders two: it is a file's clock.
+ * `named` answers, about photos the person names in a command, replace an earlier one. An answer from a `file` fills a
+ * photo without one, and replaces only an answer listed in its `over`: without that, nothing shows the person had seen
+ * the present answer, and a rejected photo could be packaged. An answer already saved here is never applied again.
+ * `decidedAt` identifies an answer and never orders two: it is a file's clock.
  */
 export async function recordReleaseDecisions(
   folder: string,
   answers: readonly ReleaseDecision[],
-  origin: 'new' | 'carried' = 'new',
+  origin: 'named' | 'file' = 'named',
 ): Promise<DecisionOutcome> {
   const requested = refuseHeldOutPath(resolve(folder));
   const info = await lstat(requested).catch(error => {
@@ -216,9 +223,9 @@ export async function recordReleaseDecisions(
       const current = standingDecision(row, saved);
       const standing = current === 'changed' ? null : current;
       const known = saved.some(item => sameAnswer(item, answer));
-      if (standing && (known || origin === 'carried')) {
+      if (standing && (known || origin === 'file' && !answer.over?.includes(answerId(standing)))) {
         if (standing.decision !== answer.decision) {
-          refuse(`${known ? `this ${answer.decision} was already recorded, and you changed it since` : `this release already has your ${standing.decision}, and nothing shows that this ${answer.decision} is newer`}; not applied. To change it, use --${answer.decision}`);
+          refuse(`${known ? `this ${answer.decision} was already recorded, and you changed it since` : `your ${standing.decision} is kept, because this ${answer.decision} does not show it was given after seeing it`}; not applied. To change it, look at the picture and pass --${answer.decision} with this name`);
         }
         continue;
       }

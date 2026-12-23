@@ -414,11 +414,16 @@ const answers = new Map();
 // An unsaved answer lists the answers it was given over. When the recorded one is not among them, the photo was answered
 // another way since, or this answer was recorded, and it is dropped. Comparing times would trust another computer's clock.
 const answerId = answer => answer ? answer.decision + ' ' + answer.decidedAt : '';
+// Every answer the person has had in view here for a photo, also one taken back: an earlier download may still record it.
+const inView = new Map();
 let answersKept = true;
 try {
   for (const kept of JSON.parse(localStorage.getItem(answerKey) || '[]')) {
     const card = answerCards.find(({ about }) => about.source === kept.source && about.sourceSha256 === kept.sourceSha256 && about.pictures.join() === kept.pictures.join());
-    if (card && kept.over && kept.over.includes(answerId(card.about.saved))) answers.set(kept.source, kept);
+    if (card && kept.over && kept.over.includes(answerId(card.about.saved))) {
+      answers.set(kept.source, kept);
+      inView.set(kept.source, [...kept.over, answerId(kept)]);
+    }
   }
 } catch { answersKept = false; }
 function showAnswers() {
@@ -434,7 +439,12 @@ function showAnswers() {
 answerCards.forEach(({ element, about }) => element.querySelectorAll('button').forEach(button => button.addEventListener('click', () => {
   const { decision } = button.dataset, fresh = answers.get(about.source);
   if (fresh && fresh.decision === decision) answers.delete(about.source);
-  else answers.set(about.source, { source: about.source, decision, sourceSha256: about.sourceSha256, pictures: about.pictures, decidedAt: new Date().toISOString(), over: [...(fresh ? fresh.over : []), answerId(fresh || about.saved)] });
+  else {
+    const over = inView.get(about.source) || [answerId(about.saved)];
+    const answer = { source: about.source, decision, sourceSha256: about.sourceSha256, pictures: about.pictures, decidedAt: new Date().toISOString(), over };
+    answers.set(about.source, answer);
+    inView.set(about.source, [...over, answerId(answer)]);
+  }
   document.querySelector('#answers-next').hidden = true;
   try { localStorage.setItem(answerKey, JSON.stringify([...answers.values()])); answersKept = true; } catch { answersKept = false; }
   showAnswers();
@@ -444,7 +454,7 @@ document.querySelector('#save-answers').addEventListener('click', () => {
   // A name of its own each time, so an older file is never recorded by mistake.
   const name = 'release-answers-' + new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 17) + '.json';
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([JSON.stringify({ schema: '${RELEASE_DECISIONS_SCHEMA}', savedBy: '${REVIEW_PAGE}', decisions: [...answers.values()].map(({ over, ...answer }) => answer) }, null, 2)], { type: 'application/json' }));
+  link.href = URL.createObjectURL(new Blob([JSON.stringify({ schema: '${RELEASE_DECISIONS_SCHEMA}', savedBy: '${REVIEW_PAGE}', decisions: [...answers.values()] }, null, 2)], { type: 'application/json' }));
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);

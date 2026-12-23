@@ -355,8 +355,10 @@ is about the exact picture and original you saw. If either changes, the answer n
 Answers that cannot be tied to a present picture are listed and not recorded (exit **2**); the others are saved. Run the
 same file again once the picture is back: answers already recorded are skipped, and the missing ones are tried again.
 
-- A file saved by the review page, `--accept` and `--reject` are new decisions: they replace your earlier answer. An
-  answer that was already recorded and that you changed since is listed and not applied.
+- `--accept` and `--reject` replace your earlier answer.
+- A file saved by the review page replaces only an answer the page had shown you when you clicked. If you have answered
+  that photo another way since, your present answer stays, and the photo is listed and not applied (exit **2**). To
+  change it, use `--accept` or `--reject`, or make a new review page and answer there.
 - To carry answers to a fresh `--out`, pass the old `review-decisions.json` to `--answers`. Only identical pictures take
   them, and only photos you have not answered in the new release. A different answer is listed and not applied (exit
   **2**); use `--accept` or `--reject` to change it. Any file that the review page did not save is treated this way.
