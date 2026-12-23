@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { relatedHeavyTests } from '../test-heavy.mjs';
 import { pythonImports, referencedFiles, relatedScriptTests } from './relatedTests.mjs';
 
 const roots: string[] = [];
@@ -51,6 +52,21 @@ describe('type-only edges', () => {
     expect(result.selected).toEqual(['scripts/catalogue/valueUser.test.ts']);
     expect(result.reasons.get('scripts/catalogue/valueUser.test.ts')).toBe('references scripts/catalogue/deep.ts');
   });
+});
+
+it('runs a heavy test for the files it names and what those import, and no further', () => {
+  const root = fixtureGraph({
+    'scripts/catalogue/run.heavy.test.ts': "import { run } from './run';\nconst helper = 'scripts/catalogue/mask.py';",
+    'scripts/catalogue/run.ts': "import './step';",
+    'scripts/catalogue/step.ts': "import './deep';",
+    'scripts/catalogue/deep.ts': 'export {};',
+    'scripts/catalogue/mask.py': 'import cohort',
+    'scripts/catalogue/cohort.py': '',
+  });
+  const test = 'scripts/catalogue/run.heavy.test.ts';
+  const picks = (file: string) => relatedHeavyTests({ tests: [test], changed: [file], root }).length === 1;
+  for (const file of [test, 'scripts/catalogue/run.ts', 'scripts/catalogue/step.ts', 'scripts/catalogue/mask.py', 'scripts/catalogue/cohort.py']) expect(picks(file), file).toBe(true);
+  for (const file of ['scripts/catalogue/deep.ts', 'docs/example.md']) expect(picks(file), file).toBe(false);
 });
 
 describe('Python imports', () => {

@@ -169,6 +169,8 @@ export function excludedUnitTests(selected, files) {
     && (!selected.includes(classifyUnitTest(file)) || (exact !== null && !exact.has(file))));
 }
 
+/** The heavy tier: left out of every unit step; `npm run test:heavy` runs it (see heavySteps). */
+const HEAVY_TEST_FILE = /\.heavy\.test\.tsx?$/;
 const INFRASTRUCTURE_TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const GLOBAL_TEST_SETUP_FILES = new Set([
   'src/test/setup.ts',
@@ -473,7 +475,7 @@ export function selectUnitFiles(related, all, changed = []) {
  */
 export function scriptGroupSelection(selectedGroups, files, changed, wholeGroups, root = ROOT) {
   const groups = TEST_GROUPS.filter(group => !group.always && selectedGroups.includes(group.id));
-  const isUnit = (/** @type {string} */ file) => /\.test\.tsx?$/.test(file);
+  const isUnit = (/** @type {string} */ file) => /\.test\.tsx?$/.test(file) && !HEAVY_TEST_FILE.test(file);
   const candidates = files.filter(file => isUnit(file) && groups.some(group => classifyUnitTest(file) === group.id));
   if (wholeGroups || changed === null) {
     return { selected: new Set(candidates), lines: groups.map(group => `PLAN_UNITS ${group.id}: all ${candidates.filter(file => classifyUnitTest(file) === group.id).length} tests (${wholeGroups ?? 'no comparison base'})`) };
@@ -696,6 +698,15 @@ export function agenticSteps(options, changed, root = ROOT) {
     { name: 'agentic:build', command: process.execPath, args: [viteBin(root, 'vite') ?? 'node_modules/vite/bin/vite.js', 'build'], env, needsBuild: true, after: ['build'], serialGroup: 'agentic' },
     { name: 'agentic:chunk-cycles', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', AGENTIC_DIST], env, needsBuild: true, after: ['agentic:build'], serialGroup: 'agentic', deterministic: true },
   ] };
+}
+
+/** The heavy tier's own step, for `--full` only: a scoped landing leaves it to `npm run test:heavy -- --changed <base>`.
+ * It joins no overlap group, so it starts after every other step and its long tests have the machine to themselves.
+ * @param {{ full?: boolean, only?: string }} options
+ * @returns {import('./gate.mjs').GateStep[]}
+ */
+export function heavySteps(options) {
+  return options.full && !options.only ? [{ name: 'heavy', command: NPM, args: ['run', 'test:heavy'], env: {} }] : [];
 }
 
 /** A deterministic check reruns only when it crashed (signal, out of memory) rather than reporting a verdict.
@@ -1114,7 +1125,7 @@ export async function main(argv = process.argv.slice(2)) {
   /** @param {boolean} parallelUnits @param {string[]} buildNames */
   const planUnitSteps = async (parallelUnits, buildNames) => {
     let allUnits = [...files, ...listFiles(ROOT, 'src'), ...listFiles(ROOT, 'tests/unit')]
-      .filter(file => /\.test\.tsx?$/.test(file) && unitGroupsSelected.includes(classifyUnitTest(file)));
+      .filter(file => /\.test\.tsx?$/.test(file) && !HEAVY_TEST_FILE.test(file) && unitGroupsSelected.includes(classifyUnitTest(file)));
     let related = !fallback && unitGroupsSelected.includes('editor-unit');
     let selectedUnits = allUnits;
     /** @type {{file: string, projectName?: string}[]} */
@@ -1191,7 +1202,7 @@ export async function main(argv = process.argv.slice(2)) {
       steps: stopsEarly && discoveryFailures.length ? [] : unitSteps.map(step => ({ ...step, overlapGroup: 'landing' })),
       ...(stopsEarly && discoveryFailures.length ? { stop: 'unit-discovery' } : {}),
     }));
-    rest = await runSteps(initial, options.failFast, executeStep, narrowRetry, { stopOnRed, extend: { group: 'landing', steps: pendingUnits } });
+    rest = await runSteps([...initial, ...heavySteps(options)], options.failFast, executeStep, narrowRetry, { stopOnRed, extend: { group: 'landing', steps: pendingUnits } });
   } else {
     const parallelUnits = await planUnitSteps(false, []);
     const artifacts = buildChecks(parallelUnits, unitSteps.map(step => step.name));
@@ -1204,6 +1215,7 @@ export async function main(argv = process.argv.slice(2)) {
       ...agentic.steps,
       ...unitSteps.filter(step => step.browser),
     ].map(step => ({ ...step, overlapGroup: 'landing' }));
+    steps.push(...heavySteps(options));
     rest = stopsEarly && discoveryFailures.length ? { results: [], skipped: [] }
       : await runSteps(steps, options.failFast, executeStep, narrowRetry, { stopOnRed });
   }

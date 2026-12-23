@@ -6,6 +6,8 @@ import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLoca
 type Handler = (event: MessageEvent) => void;
 
 let loading: Promise<Handler> | null = null;
+/** The newest worker's queue: the module's load and every message handed to it. */
+let handled: Promise<unknown> = Promise.resolve();
 /** The worker's module, loaded once per test file; its message handler is taken off this page's scope. */
 const loadWorker = () => loading ??= (async () => {
   await import('@/ui/canvas/segmentation-lazy/objectSegmentation.worker');
@@ -44,8 +46,9 @@ export function objectModelDevice({ cached = false }: { readonly cached?: boolea
         handle({ data: { kind: 'dispose' } } as MessageEvent);
         handle({ data: { kind: 'download-choice', allowed: false } } as MessageEvent);
       });
+      handled = this.queue;
     }
-    postMessage(data: unknown) { this.queue = this.queue.then(loadWorker).then(handle => handle({ data } as MessageEvent)); }
+    postMessage(data: unknown) { handled = this.queue = this.queue.then(loadWorker).then(handle => handle({ data } as MessageEvent)); }
     terminate() { running.splice(running.indexOf(this), 1); }
   }
   vi.stubGlobal('Worker', ModelWorker);
@@ -58,11 +61,12 @@ export function objectModelDevice({ cached = false }: { readonly cached?: boolea
 
 /** Ends the page's model worker, so the next test starts its own. */
 export async function closeObjectModelDevice(): Promise<void> {
-  // A test may end while the worker's module still loads; it writes to `self`, so it must be in before the page goes.
-  await loading;
   const { pageObjectSegmentation } = await import('@/ui/canvas/segmentation-lazy/objectSegmentationClient');
   pageObjectSegmentation().close();
   window.dispatchEvent(new Event('pagehide'));
+  // The worker's module writes to `self`, so nothing may still load or answer once the page is gone. This comes last:
+  // asking for the page's client above starts a worker when the test had none.
+  await Promise.allSettled([loading, handled]);
 }
 
 /** A near-black product on dark checked cloth: no plain-background route can answer it, so it asks for the model. */
