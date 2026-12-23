@@ -59,7 +59,7 @@ export function ShotListDialog({ shots, documents, onClose, onSave }: {
 }
 
 const RENAME = {
-  title: 'Rename Photos', pattern: 'Name pattern', add: 'Add:', parts: { code: 'Code', name: 'Name', variant: 'Colour', shot: 'Shot', n: 'Number' }, cancel: 'Cancel',
+  title: 'Rename Photos', pattern: 'Name pattern', add: 'Add:', parts: { code: 'Code', name: 'Name', variant: 'Color', shot: 'Shot', n: 'Number' }, cancel: 'Cancel',
   save: (count: number) => (count === 0 ? 'Rename' : `Rename ${countNoun(count, 'Photo')}`),
   scope: (photos: number, products: number) => `${countNoun(photos, 'photo')} in ${countNoun(products, 'product')}. Files on disk keep their names.`,
   before: 'Now', after: 'New name', clash: (count: number) => `${countNoun(count, 'new name')} would be used twice.`, number: 'Add a Number',

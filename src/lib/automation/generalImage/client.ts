@@ -239,7 +239,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       if (refusal.receipt !== undefined && refusal.receipt !== null && receipt === null) throw new GeneralImageModelTurnError('invalid-model-receipt');
       throw new GeneralImageModelTurnError(refusal.reason as GeneralImageModelTurnFailureReason, receipt, null, isGeneralImageModelRefusalCause(refusal.cause) ? refusal.cause : null, diagnostic, parseGeneralImageEngineProblemHeader(problemHeader) ?? null);
     }
-    if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code);
+    if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code, null, null, null, undefined, value.code === 'model-provider-unavailable' ? parseGeneralImageEngineProblemHeader(problemHeader) ?? null : null);
     const failure = parseGeneralImageImageServiceFailure(value);
     if (failure) throw new GeneralImageImageServiceError(failure.kind, failure.dispatch, failure.diagnostic, failure.reason, failure.receipt, failure.imageProviderRefusal, failure.detail);
     if (isExactDataRecord(value) && value.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
