@@ -18,14 +18,19 @@ exported file, with nothing in History to show why.
   `stampAdjustmentArea`) that every add path and every preview uses. Select All means no area. Changing settings never
   changes the area; Use Current Selection and Cover Whole Layer do, as one Undo step each.
 - A record is 8-bit coverage, cropped to its bounds, in the stored-selection format, and never changes. Adjustments made
-  under one selection share it. A document may hold 64 MB of them; past that an add is refused with a message.
+  under one selection share it. No area is too large by itself: an area takes at most a quarter of the memory of the
+  selection it comes from. All areas of one document together may take 256 MB, one soft area over a 16,384 pixel square;
+  past that an add is refused with a message. Opening a file is never refused for this, and never switches one off.
 - Records live in a registry beside the document (`adjustmentAreaRecords.ts`), not in a document field: Ask clones documents and
   writes them as JSON on hot paths, and coverage bytes must not travel along. A record lives while a document, an Undo
   step or an open tab still uses it, and only used records are saved. History and open tabs bill them.
 - The map covers the unit square, so Image Size and reduced previews need no change. Operations that move pixels inside a
   layer (flips, turns, layer crop, text boxes, Ask's frames) rewrite it through `remapAdjustmentAreas` or
   `rebaseAdjustmentAreas`. `adjustmentAreas.table.test.ts` names each one.
-- An adjustment whose record is missing or damaged stays, switched off, and the app says so. It is never widened.
+- An adjustment layer or a group moved, sized, turned or flipped together with a photo, as a group or as several selected
+  layers, takes its areas along. An adjustment layer moved by itself does not: its area stays on the picture below it,
+  because that is what it was made over. Only its linked mask moves.
+- An adjustment whose record is missing or damaged stays, switched off, and every way of opening the file says so. It is never widened.
 
 ## Files
 

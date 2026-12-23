@@ -12,6 +12,7 @@ import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdm
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
+import { missingAreaMessage } from '@/model/AdjustmentArea';
 import { remapImportedDocumentIds, type Document } from '@/model/Document';
 import type { SavedSelection } from '@/model/SavedSelection';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -213,6 +214,8 @@ export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
       }
       compositor.invalidate();
       showDocumentEditSuccess(showToast, REVERT_COPY.done, result.witness);
+      const missingAreas = missingAreaMessage(reloaded.document);
+      if (missingAreas) showToast(missingAreas, 'error');
     } catch (error) {
       // Once the step is in History the reloaded layers are the photo; only its command may free them.
       if (landed) {

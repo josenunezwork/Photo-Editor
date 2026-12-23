@@ -1,6 +1,7 @@
 import { MAX_EMBEDDED_ICC_PROFILE_BYTES } from '@/lib/image/documentColorSettings';
 import { EMBEDDED_SOURCE_MAX_BYTES } from '@/model/EmbeddedSource';
 import { DOCUMENT_LUT_MAX_SIZE } from '@/model/LutAsset';
+import { MAX_ARCHIVE_ENTRY_EXPANDED_BYTES } from '@/lib/platform/archiveLimits';
 import { MAX_SAVED_SELECTION_BYTES } from '@/model/SavedSelection';
 import { EMBEDDED_SOURCE_PREFIX } from './embeddedSourceArchive';
 
@@ -21,11 +22,13 @@ export function projectEntryLimit(profileAsset: string | null, sourceSizes: Read
     ? MAX_PROJECT_MANIFEST_BYTES
     : entryName === profileAsset
       ? MAX_EMBEDDED_ICC_PROFILE_BYTES
-      // A stored selection, or an adjustment's area, is bounds-cropped 8-bit by construction, so its
+      // A stored selection is bounds-cropped 8-bit by construction, so its
       // entry gets the codec's own ceiling rather than the generic 512 MB
-      // archive-entry limit.
-      : entryName.startsWith(SAVED_SELECTION_ASSET_PREFIX) || entryName.startsWith(ADJUSTMENT_AREA_ASSET_PREFIX)
+      // archive-entry limit. An adjustment's area may cover the largest picture that opens, so it has no smaller one.
+      : entryName.startsWith(SAVED_SELECTION_ASSET_PREFIX)
         ? MAX_SAVED_SELECTION_BYTES
+        : entryName.startsWith(ADJUSTMENT_AREA_ASSET_PREFIX)
+          ? MAX_ARCHIVE_ENTRY_EXPANDED_BYTES
         : entryName.startsWith(EMBEDDED_SOURCE_PREFIX)
           ? sourceSizes.get(entryName) ?? EMBEDDED_SOURCE_MAX_BYTES
           : entryName.startsWith(LUT_ASSET_PREFIX)

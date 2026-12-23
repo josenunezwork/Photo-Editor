@@ -85,13 +85,25 @@ describe('adjustments made in a selection on WebGL', () => {
               }
               rows.push({ owner, changed, unexpectedPixels, wholeLayer });
             }
-            return { rows, deep: renderer.deepColorReadbackSupported(), glError: gl.getError() };
+            // A photo alone with no adjustment is drawn straight from its pixels; that frame frees the area too.
+            const held = () => (renderer as unknown as { ops: { areaTextures: { textures: ReadonlyMap<string, unknown> } } }).ops.areaTextures.textures.size;
+            const lone = layers.createRasterLayer({ id: 'raster-base', name: 'Source', width, height });
+            const bare = { ...docs.createDocument({ id: 'lone', name: 'Lone', width, height, layers: [lone] }),
+              selection: selections.rasterizeRectangle({ x: 1, y: 1, w: 3, h: 2 }, { width, height, antialias: false }) };
+            const adjusted = areas.addAdjustments(bare, lone.id, [invert('lone-in-area')]);
+            if (!adjusted.ok) throw new Error(adjusted.message);
+            const areaTextures = [adjusted.document, { ...bare, revision: bare.revision + 2 }].map((each) => {
+              renderer.render(each, { zoom: 1, panX: 0, panY: 0 }, { width, height, dpr: 1 });
+              return held();
+            });
+            return { rows, areaTextures, deep: renderer.deepColorReadbackSupported(), glError: gl.getError() };
           } finally {
             renderer.dispose();
           }
         }, fallback);
         expect(result.deep).toBe(!fallback);
         expect(result.glError).toBe(0);
+        expect(result.areaTextures).toEqual([1, 0]);
         const selected = [[1, 1], [2, 1], [3, 1], [1, 2], [2, 2], [3, 2]];
         expect(result.rows).toEqual(['raster', 'adjustment', 'group'].map(owner => ({
           owner, changed: selected, unexpectedPixels: 0, wholeLayer: true,

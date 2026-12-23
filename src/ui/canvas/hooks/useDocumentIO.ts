@@ -929,8 +929,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           }
         }
 
+        const opened = documentWithProjectSelection(runtimeProject.document, project.manifest, selection);
         setLoadedDocument(
-          documentWithProjectSelection(runtimeProject.document, project.manifest, selection),
+          opened,
           {
             dirty: runtimeOptions.dirty ?? false,
             savedProjectName: runtimeOptions.savedProjectName === undefined
@@ -952,7 +953,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (runtimeOptions.announce !== false) noteOpened('Opened ' + file.name);
           if (project.document.bitDepth === 16 && !compositor.caps.colorBufferFloat) showToast(DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit, 'info');
           else if (unusableDepthLayers > 0) showToast(DOCUMENT_DEPTH_COPY.depthUnusable(unusableDepthLayers), 'info');
-          const missingAreas = missingAreaMessage(runtimeProject.document);
+          const missingAreas = missingAreaMessage(opened);
           if (missingAreas) showToast(missingAreas, 'error');
         });
       } catch (error) {

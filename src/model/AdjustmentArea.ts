@@ -15,15 +15,16 @@ import type { Layer } from '@/model/Layer';
 import {
   createSavedSelection,
   decodeSavedSelectionCoverage,
-  MAX_SAVED_SELECTION_DOCUMENT_BYTES,
   validateSavedSelection,
   type SavedSelection,
 } from '@/model/SavedSelection';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 
 export const MISSING_AREA_REASON = 'missing-area';
+/** Coverage all areas of one document may hold together: as much as one soft area over a 16,384 x 16,384 picture. */
+export const MAX_ADJUSTMENT_AREA_DOCUMENT_BYTES = 256 * 1024 * 1024;
 export const ADJUSTMENT_AREA_LIMIT_MESSAGE =
-  'This document already holds as many adjustment areas as it can. Choose Cover Whole Layer on an adjustment, or press Cmd+D, then try again.';
+  'The areas of this document’s adjustments would need more than 256 MB of memory. Choose Cover Whole Layer on an adjustment that has an area, or press Cmd+D, then try again.';
 
 const RECORD_NAME = 'Area';
 
@@ -53,19 +54,20 @@ function coversEverything(record: AdjustmentAreaRecord): boolean {
 
 export type CapturedAdjustmentArea =
   | { readonly kind: 'whole' }
-  | { readonly kind: 'area'; readonly record: AdjustmentAreaRecord }
-  | { readonly kind: 'refused'; readonly message: string };
+  | { readonly kind: 'area'; readonly record: AdjustmentAreaRecord };
 
 const WHOLE: CapturedAdjustmentArea = Object.freeze({ kind: 'whole' });
 
-/** The area a new adjustment takes from the selection. Nothing selected and Select All both mean the whole layer. */
+/**
+ * The area a new adjustment takes from the selection. Nothing selected and Select All both mean the whole layer. No
+ * selection is too large: its area is at most a quarter of the memory the selection itself already takes.
+ */
 export function captureSelectionArea(selection: Selection | null | undefined): CapturedAdjustmentArea {
   if (!selection?.bounds) return WHOLE;
   let entry = captured.get(selection);
   if (!entry || entry.data !== selection.data) {
-    const record = createSavedSelection({ id: newAreaId(), name: RECORD_NAME, selection });
-    if (!record) return { kind: 'refused', message: ADJUSTMENT_AREA_LIMIT_MESSAGE };
-    entry = { data: selection.data, record: coversEverything(record) ? null : rememberAdjustmentArea(record) };
+    const record = createSavedSelection({ id: newAreaId(), name: RECORD_NAME, selection, maxBytes: Infinity });
+    entry = { data: selection.data, record: !record || coversEverything(record) ? null : rememberAdjustmentArea(record) };
     captured.set(selection, entry);
   }
   return entry.record ? { kind: 'area', record: entry.record } : WHOLE;
@@ -170,12 +172,12 @@ export function stampAdjustmentArea(
   node: AdjustmentNode,
 ): AreaStampedNode {
   const area = captureSelectionArea(document.selection);
-  if (area.kind === 'refused') return { ok: false, message: area.message };
   if (area.kind === 'whole') return { ok: true, node: withoutAdjustmentArea(node) };
   const records = documentAdjustmentAreaRecords(document);
-  if (!records.includes(area.record)) {
+  // The first area always fits, however large the picture.
+  if (records.length > 0 && !records.includes(area.record)) {
     const total = records.reduce((sum, record) => sum + record.data.byteLength, area.record.data.byteLength);
-    if (total > MAX_SAVED_SELECTION_DOCUMENT_BYTES) return { ok: false, message: ADJUSTMENT_AREA_LIMIT_MESSAGE };
+    if (total > MAX_ADJUSTMENT_AREA_DOCUMENT_BYTES) return { ok: false, message: ADJUSTMENT_AREA_LIMIT_MESSAGE };
   }
   const { selection: _selection, ...rest } = node;
   return {
@@ -234,7 +236,9 @@ export function moveAdjustmentArea(
     delete rest.disabledReason;
     rest.enabled = true;
   }
-  const moved = to === 'whole' ? { ok: true as const, node: rest } : stampAdjustmentArea(document, layer, rest);
+  // Without its old area, which this one replaces and so must not count against the limit.
+  const others = updateLayer(document, layerId, (current) => ({ ...current, effects: current.effects.filter(({ id }) => id !== nodeId) }));
+  const moved = to === 'whole' ? { ok: true as const, node: rest } : stampAdjustmentArea(others, layer, rest);
   if (!moved.ok) return moved;
   if (adjustmentAreaKey(moved.node.area) === adjustmentAreaKey(node.area) && moved.node.enabled === node.enabled) return { ok: true, document };
   return {
@@ -254,8 +258,11 @@ function areaOff(node: AdjustmentNode): AdjustmentNode {
 /**
  * An older file kept no area with an adjustment: whatever was selected when it was saved clipped every unmarked one.
  * Giving those nodes that selection as their area opens the file looking as it did, and keeps it so after Deselect.
+ * `lost` stands for a selection that could not be read.
  */
-export function adoptLegacySelectionAreas<T extends Document>(document: T, area = captureSelectionArea(document.selection)): T {
+export function adoptLegacySelectionAreas<T extends Document>(
+  document: T, area: CapturedAdjustmentArea | { readonly kind: 'lost' } = captureSelectionArea(document.selection),
+): T {
   if (area.kind === 'whole') return document;
   let changed = false;
   const layers = document.layers.map((layer) => {
@@ -266,7 +273,7 @@ export function adoptLegacySelectionAreas<T extends Document>(document: T, area 
       ...layer,
       effects: layer.effects.map((node) => {
         if (node.area || node.selection === 'ignore') return node;
-        return area.kind === 'refused'
+        return area.kind === 'lost'
           ? areaOff(node)
           : { ...node, area: adjustmentAreaFor(area.record, layerUnitMap(layer, document.width, document.height)) };
       }),
@@ -283,7 +290,7 @@ export function hasWholeLayerNodesUnderSelection(document: Pick<Document, 'layer
 
 /** For an older file whose selection could not be read: what it clipped is switched off, not spread over the layer. */
 export function switchOffLegacySelectionNodes<T extends Document>(document: T): T {
-  return adoptLegacySelectionAreas(document, { kind: 'refused', message: '' });
+  return adoptLegacySelectionAreas(document, { kind: 'lost' });
 }
 
 function sameRecord(left: AdjustmentAreaRecord, right: AdjustmentAreaRecord): boolean {
@@ -312,7 +319,7 @@ export interface StoredAdjustmentArea {
 export function readStoredAdjustmentArea(stored: StoredAdjustmentArea): AdjustmentAreaRecord | null {
   const bounds = stored.bounds as SavedSelection['bounds'] | null;
   if (!(stored.data instanceof Uint8Array) || !bounds || typeof bounds !== 'object') return null;
-  return validateSavedSelection({ ...stored, bounds, data: stored.data, feather: 0, name: RECORD_NAME });
+  return validateSavedSelection({ ...stored, bounds, data: stored.data, feather: 0, name: RECORD_NAME }, Infinity);
 }
 
 /**

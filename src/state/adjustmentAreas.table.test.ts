@@ -6,7 +6,7 @@ import { buildPortableLookDocumentV1, buildDocumentGeometryDocumentV1, buildResi
 import { executeMintedRecipeStep } from '@/lib/automation/recipe/mintedSteps';
 import { planDocumentGeometry, type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { buildLutEffect } from '@/lib/layer/lutEffect';
-import { mappedLayer, mirrorMap, translationMap } from '@/lib/layer/layerSetTransform';
+import { frameSizeMap, layerSetFrame, layerSetTarget, mappedLayer, mappedLayerSet, mirrorMap, rotationMap, translationMap, type LayerSetMap } from '@/lib/layer/layerSetTransform';
 import { menuEffectPreviewBinding } from '@/lib/shell/menuEffectPreview';
 import { createLookPresetPreview, documentForLookPresetPreview } from '@/lib/shell/lookPresetPreview';
 import { repeatLastFilter, subscribeLastAppliedFilter } from '@/lib/shell/repeatLastFilter';
@@ -25,8 +25,10 @@ import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativeP
 import { createCreativePartnerSelectionNeutralCompilerV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
 import { areasInSubjectFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
 import { keptLooksAfterV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
+import { moveTargetOffsets, updateMovedLayerOffsets } from '@/ui/canvas/hooks/gestureGeometry';
 import { duplicateEffectNode } from './effectStateHelpers';
 import { cloneLayerForest } from './layerStateHelpers';
+import { commitLayerSetMap } from './layerSetTransform';
 import { planUniformTextScale } from './textUniformScale';
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
 
@@ -207,6 +209,61 @@ describe('every operation that rewrites one layer', () => {
     store().cropLayerToBounds('photo');
     expect(store().document!.layers[0]!.size.w).toBe(16);
     expect(shown(store().document!)).toEqual({ photo: AREA });
+  });
+});
+
+/** A photo filling the canvas and an adjustment layer, in one group or side by side, each adjusted in the same marquee. */
+function pictureSet(grouped: boolean): Document {
+  const made = picture({ size: { w: 16, h: 12 }, sourceSize: { w: 16, h: 12 }, offset: { x: 0, y: 0 } });
+  return { ...made, activeLayerId: grouped ? 'group' : 'photo',
+    layers: made.layers.filter(({ id }) => grouped || id !== 'group').map((layer) => ({ ...layer, parentId: grouped && layer.id !== 'group' ? 'group' : null })) };
+}
+const middle = { x: 8, y: 6 };
+const SET_MAPS: Record<string, [() => LayerSetMap, Box, 'horizontal' | 'vertical' | undefined]> = {
+  move: [() => translationMap(5, 4), { x: 8, y: 5, w: 4, h: 2 }, undefined],
+  size: [() => frameSizeMap([{ x: 0, y: 0 }, { x: 16, y: 0 }, { x: 16, y: 12 }, { x: 0, y: 12 }], 32, 12)!, { x: 6, y: 1, w: 8, h: 2 }, undefined],
+  turn: [() => rotationMap(middle, Math.PI), { x: 9, y: 9, w: 4, h: 2 }, undefined],
+  'flip horizontal': [() => mirrorMap(middle, 'horizontal'), { x: 9, y: 1, w: 4, h: 2 }, 'horizontal'],
+  'flip vertical': [() => mirrorMap(middle, 'vertical'), { x: 3, y: 9, w: 4, h: 2 }, 'vertical'],
+};
+
+describe('an adjustment layer transformed together with its photo', () => {
+  const cases = Object.entries(SET_MAPS).flatMap(([name, value]) => ([['a group', true], ['several layers', false]] as const).map(([kind, grouped]) => [name, kind, grouped, ...value] as const));
+  it.each(cases)('%s of %s: every area stays on the picture, in one Undo step', (_name, _kind, grouped, map, expected, mirror) => {
+    const before = pictureSet(grouped);
+    store().setDocument(before);
+    useEditorStore.setState({ selectedLayerIds: grouped ? ['group'] : ['photo', 'look'] });
+    const steps = store().history.undoStack.length;
+    expect(commitLayerSetMap('Free transform', map(), mirror)).toBe(true);
+    const after = store().document!;
+    const ids = before.layers.map(({ id }) => id);
+    expect(shown(after)).toEqual(Object.fromEntries(ids.map((id) => [id, expected])));
+    expect(store().history.undoStack).toHaveLength(steps + 1);
+    store().undo();
+    expect(shown(store().document!)).toEqual(Object.fromEntries(ids.map((id) => [id, AREA])));
+  });
+
+  it('previews what it commits when the frame is turned and stretched at once', () => {
+    const before = pictureSet(true);
+    const target = layerSetTarget(before, 'group')!;
+    expect(layerSetFrame(target)).not.toBeNull();
+    const { a, b, c, d, e, f } = rotationMap(middle, 0.5);
+    const map = { a: a * 1.5, b, c: c * 1.5, d, e, f };
+    const moved = mappedLayerSet(target, map)!;
+    // The photo becomes a slanted shape here, and each area still lies on the same pixels as the photo's own.
+    const landed = shown({ ...before, layers: before.layers.map((layer) => moved.get(layer.id) ?? layer) });
+    expect(moved.get('photo')!.quad).toBeDefined();
+    for (const id of ['look', 'group']) for (const side of ['x', 'y', 'w', 'h'] as const) expect(Math.abs((landed[id] as Box)[side] - (landed.photo as Box)[side])).toBeLessThanOrEqual(1);
+  });
+
+  it('goes along with the Move tool and the arrow keys, but stays on the picture below when moved by itself', () => {
+    const before = pictureSet(true);
+    const move = (id: string, selected?: string[]) => updateMovedLayerOffsets(before,
+      moveTargetOffsets(before, before.layers.find((layer) => layer.id === id)!, undefined, selected), 5, 4);
+    const landed = { x: 8, y: 5, w: 4, h: 2 };
+    expect(shown(move('group'))).toEqual({ photo: landed, look: landed, group: landed });
+    expect(shown(move('photo', ['photo', 'look']))).toEqual({ photo: landed, look: landed, group: AREA });
+    expect(shown(move('look'))).toEqual({ photo: AREA, look: AREA, group: AREA });
   });
 });
 

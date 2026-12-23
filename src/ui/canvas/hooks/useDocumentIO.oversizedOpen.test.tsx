@@ -9,8 +9,11 @@ import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import type { OversizedBudget } from '@/lib/project/oversizedDocument';
+import { createNewAdjustmentNode } from '@/engine/ops/registry';
+import { addAdjustments } from '@/model/AdjustmentArea';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { rasterizeRectangle } from '@/model/Selection';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
@@ -135,6 +138,23 @@ describe('opening a project file over the size limit', () => {
 
     (showToast.mock.calls[0]![2] as { run: () => void }).run();
     expect(review()).toMatchObject({ mode: 'details' });
+  });
+
+  it('says so when an adjustment opens switched off for want of its area', async () => {
+    const layers = [createRasterLayer({ id: 'a', name: 'Layer a', width: SIDE, height: SIDE })];
+    const document = { ...createDocument({ id: 'doc', name: 'Poster', width: SIDE, height: SIDE, layers, activeLayerId: 'a' }),
+      selection: rasterizeRectangle({ x: 1, y: 1, w: 4, h: 4 }, { width: SIDE, height: SIDE, antialias: false }) };
+    const added = addAdjustments(document, 'a', [createNewAdjustmentNode('exposure')]);
+    if (!added.ok) throw new Error(added.message);
+    const files = unzipSync(await createGimpshopArchive({ document: { ...added.document, selection: null }, viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => noise(SIDE, SIDE), readMaskPixels: () => null }));
+    for (const name of Object.keys(files)) if (name.startsWith('areas/')) files[name] = files[name]!.slice(1);
+    const { result, showToast } = lifecycle(engine().compositor);
+    const opening = result.current.openProjectInDocumentTab(new NodeFile([zipSync(files) as Uint8Array<ArrayBuffer>], 'poster.gimpshop') as unknown as File);
+    await answer(true);
+    await opening;
+    expect(useEditorStore.getState().document!.layers[0]!.effects[0]).toMatchObject({ enabled: false, disabledReason: 'missing-area' });
+    expect(showToast.mock.calls.filter(([, tone]) => tone === 'error')).toHaveLength(1);
   });
 
   it('changes nothing when the person cancels', async () => {

@@ -1,13 +1,14 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createNewAdjustmentNode } from '@/engine/ops/registry';
-import { addAdjustments, adjustmentAreaSelection, adoptLegacySelectionAreas, missingAreaMessage, moveAdjustmentArea, restoreStoredAdjustmentAreas, stampAdjustmentArea, storedAdjustmentAreas, ADJUSTMENT_AREA_LIMIT_MESSAGE } from './AdjustmentArea';
-import { documentAdjustmentAreaRecords, resolveAdjustmentArea } from './adjustmentAreaRecords';
+import { addAdjustments, adjustmentAreaSelection, adoptLegacySelectionAreas, missingAreaMessage, moveAdjustmentArea, restoreStoredAdjustmentAreas, stampAdjustmentArea, storedAdjustmentAreas, adoptStoredAdjustmentAreas, ADJUSTMENT_AREA_LIMIT_MESSAGE, MAX_ADJUSTMENT_AREA_DOCUMENT_BYTES } from './AdjustmentArea';
+import { documentAdjustmentAreaRecords, knownAdjustmentArea, resolveAdjustmentArea } from './adjustmentAreaRecords';
 import type { Document } from './Document';
 import { createDocument } from './Document';
 import { createAdjustmentLayer, createRasterLayer } from './Layer';
 import { createFullSelection, createSelectionFromMask, rasterizeRectangle, type Selection } from './Selection';
-import { MAX_SAVED_SELECTION_DOCUMENT_BYTES } from './SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 
 const SIZE = { width: 12, height: 10 };
@@ -51,12 +52,45 @@ describe('the area of an adjustment', () => {
   it('refuses the add once the areas of one document would pass their limit', () => {
     const document = add(blank(box(1, 1, 3, 3)));
     const record = recordOf(document)!;
-    Object.defineProperty(record.data, 'byteLength', { value: MAX_SAVED_SELECTION_DOCUMENT_BYTES });
+    Object.defineProperty(record.data, 'byteLength', { value: MAX_ADJUSTMENT_AREA_DOCUMENT_BYTES });
     const next = { ...document, selection: box(5, 5, 2, 2) };
     expect(stampAdjustmentArea(next, next.layers[0]!, node())).toEqual({ ok: false, message: ADJUSTMENT_AREA_LIMIT_MESSAGE });
     expect(addAdjustments(next, 'photo', [node()])).toMatchObject({ ok: false });
     // The adjustments already there are still shown, and one more under the same marquee costs nothing.
     expect(addAdjustments({ ...next, selection: null }, 'photo', [node()])).toMatchObject({ ok: true });
+    // Moving the one large area somewhere else gives its memory back, so that is not refused.
+    expect(moveAdjustmentArea(next, 'photo', effects(next)[0]!.id, 'selection')).toMatchObject({ ok: true });
+  });
+
+  it('outlives garbage collection while only an Undo or a Redo step uses it', async () => {
+    setFlagsFromString('--expose_gc');
+    const collect = runInNewContext('gc') as () => void;
+    const collectAll = async () => { for (let round = 0; round < 5; round += 1) { await new Promise((resolve) => { setTimeout(resolve, 10); }); collect(); } };
+    const store = () => useEditorStore.getState();
+    store().setDocument(blank());
+    store().setSelectionDirect(box(1, 1, 3, 3));
+    store().addEffectToActiveLayer('exposure');
+    const [{ id, area }] = effects(store().document!) as [ReturnType<typeof node>];
+    const recordId = area!.id;
+    const bounds = () => resolveAdjustmentArea(effects(store().document!)[0]!.area!)?.bounds;
+    store().setAdjustmentArea('photo', id, 'whole');
+    store().setSelectionDirect(null);
+    await collectAll();
+    expect(knownAdjustmentArea(recordId)).not.toBeNull();
+    store().undo(); store().undo();
+    expect(bounds()).toEqual({ x: 1, y: 1, w: 3, h: 3 });
+    store().undo();
+    await collectAll();
+    store().redo();
+    expect(bounds()).toEqual({ x: 1, y: 1, w: 3, h: 3 });
+    store().setDocument(null);
+  });
+
+  it('keeps its own coverage when two stored documents use one id for different areas', () => {
+    const record = (value: number) => ({ id: 'area-x', name: 'Area', width: 12, height: 10, feather: 0, bounds: { x: 0, y: 0, w: 2, h: 1 }, encoding: 'raw8' as const, data: new Uint8Array([value, value]) });
+    const document = () => ({ layers: [{ ...blank().layers[0]!, effects: [{ ...node(), area: { id: 'area-x', map: [12, 0, 0, 0, 10, 0, 0, 0, 1] as const } }] }] });
+    const opened = [100, 200].map((value) => adoptStoredAdjustmentAreas(document(), [record(value)]));
+    expect(opened.map((each) => resolveAdjustmentArea(structuredClone(each).layers[0]!.effects[0]!.area!)!.data[0])).toEqual([100, 200]);
   });
 });
 

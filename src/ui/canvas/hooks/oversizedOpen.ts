@@ -8,6 +8,7 @@ import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textu
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { planOversizedDocument, type OversizedBudget, type OversizedDocumentPlan, type OversizedKind, type OversizedPicture } from '@/lib/project/oversizedDocument';
 import { decodeReducedPng } from '@/lib/project/oversizedPng';
+import { missingAreaMessage } from '@/model/AdjustmentArea';
 import { remapImportedDocumentIds, type Document } from '@/model/Document';
 import type { SavedViewport } from '@/model/EditorValueTypes';
 import type { Layer } from '@/model/Layer';
@@ -56,14 +57,16 @@ export async function openOversizedCopy(
   const review = oversizedFileReview(plan, refusal);
   if (!await askToOpenOversizedCopy(review)) return false;
 
+  let missingAreas: string | null = null;
   const opened = await ports.runAsNewDocumentTab(plan.document.name, async (transitionToken) => {
-    await loadCopy(file.name, plan, ports, transitionToken);
+    missingAreas = await loadCopy(file.name, plan, ports, transitionToken);
   }, { origin: { kind: 'opened-file', name: file.name }, allowSessionByteCeiling: true });
   if (opened) {
     ports.showToast(OVERSIZED_FILE_COPY.opened(plan), 'info', {
       label: OVERSIZED_FILE_COPY.showDetails,
       run: () => { showOversizedCopyDetails(review); },
     });
+    if (missingAreas) ports.showToast(missingAreas, 'error');
   }
   return opened;
 }
@@ -82,8 +85,11 @@ async function planFor(file: File, kind: OversizedKind, budget?: OversizedBudget
   return plan;
 }
 
-/** Reads, decodes and uploads one picture at a time: at the sizes this file has, two together may not fit in memory. */
-async function loadCopy(fileName: string, plan: OversizedDocumentPlan, ports: OversizedOpenPorts, transitionToken: DocumentTransitionToken): Promise<void> {
+/**
+ * Reads, decodes and uploads one picture at a time: at the sizes this file has, two together may not fit in memory.
+ * Answers what to say about adjustments that opened switched off.
+ */
+async function loadCopy(fileName: string, plan: OversizedDocumentPlan, ports: OversizedOpenPorts, transitionToken: DocumentTransitionToken): Promise<string | null> {
   const compositor = ports.compositorRef.current;
   if (!compositor) throw new Error('The canvas is not ready.');
   const { document, sourceLayerIdByRuntimeId } = remapImportedDocumentIds(plan.document);
@@ -104,14 +110,16 @@ async function loadCopy(fileName: string, plan: OversizedDocumentPlan, ports: Ov
     }
     const selection = await readSelection(plan, compositor);
     const { documentWithProjectSelection } = await import('@/lib/project/gimpshop');
-    ports.setLoadedDocument(plan.projectVersion === null ? { ...document, selection }
-      : documentWithProjectSelection(document, { version: plan.projectVersion }, selection, plan.selectionLeftOut), {
+    const copy = plan.projectVersion === null ? { ...document, selection }
+      : documentWithProjectSelection(document, { version: plan.projectVersion }, selection, plan.selectionLeftOut);
+    ports.setLoadedDocument(copy, {
       dirty: true,
       savedProjectName: null,
       transitionToken,
       initialSavedSelections: plan.savedSelections,
     });
     if (plan.viewport) ports.setViewport(plan.viewport);
+    return missingAreaMessage(copy);
   } catch (error) {
     for (const id of created) compositor.disposeLayerResource(id);
     throw error;

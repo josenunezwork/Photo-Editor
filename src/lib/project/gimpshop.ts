@@ -126,7 +126,7 @@ const DEEP_RASTER_PROJECT_VERSION = 8;
  * the file's selection instead, and an older file means exactly that ({@link documentWithProjectSelection}). So it is
  * claimed by a file with an area, and by one saved with a selection beside a whole-layer adjustment.
  */
-const ADJUSTMENT_AREA_PROJECT_VERSION = 9;
+export const ADJUSTMENT_AREA_PROJECT_VERSION = 9;
 const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
   LEGACY_PROJECT_VERSION, PROJECT_VERSION, RICH_TEXT_PROJECT_VERSION, PARAGRAPH_TEXT_PROJECT_VERSION,
   BLEND_IF_PROJECT_VERSION, ADJUSTMENT_SELECTION_PROJECT_VERSION, EMBEDDED_SOURCE_PROJECT_VERSION, DEEP_RASTER_PROJECT_VERSION,

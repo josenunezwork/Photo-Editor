@@ -1172,6 +1172,7 @@ export class Compositor {
       ? documentForMaskOverlay(document, this.maskView?.layerId ?? null) : document;
     const direct = this.directSingleLayerSampleTexture(compositeDocument);
     if (direct) {
+      this.ops.keepAdjustmentAreas?.(compositeDocument);
       this.presentTexture(direct, viewport, canvasSize, document);
     } else {
       const accumulator = this.composite(compositeDocument);
