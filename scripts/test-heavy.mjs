@@ -4,7 +4,7 @@
 //   npm run test:heavy                      every heavy test (nightly, `gate:full`)
 //   npm run test:heavy -- --changed [base]  only heavy tests a change since [base] (default origin/main) can affect
 //   npm run test:heavy -- --list [...]      print the files and run nothing
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -47,7 +47,19 @@ export function relatedHeavyTests({ tests, changed, root = process.cwd() }) {
   return tests.filter(test => wanted.has(test) || linked.has(test) || [...named(test)].some(covers));
 }
 
-function main() {
+/**
+ * Whether a red run failed only on Vitest's fixed 60 s report timeout: a long synchronous test holds its worker past it,
+ * and the run exits 1 with every test passed.
+ * @param {string} output
+ */
+export function onlyReportTimeouts(output) {
+  const caught = Number(/Vitest caught (\d+) unhandled errors?/.exec(output)?.[1] ?? 0);
+  const timeouts = output.match(/^Error: \[vitest-worker\]: Timeout calling "onTaskUpdate"/gm)?.length ?? 0;
+  const files = /^ *Test Files +(.*)$/m.exec(output)?.[1] ?? 'failed';
+  return caught > 0 && timeouts === caught && files.includes('passed') && !files.includes('failed');
+}
+
+async function main() {
   const args = process.argv.slice(2);
   const list = args.includes('--list');
   const rest = args.filter(arg => arg !== '--list');
@@ -62,8 +74,13 @@ function main() {
   if (!files.length) { console.log('No heavy test applies to this change.'); return; }
   console.log(`Heavy tests: ${files.length}\n${files.join('\n')}`);
   if (list) return;
-  const run = spawnSync('npx', ['vitest', 'run', ...files, '--maxWorkers=2'], { stdio: 'inherit', env: { ...process.env, HEAVY_TESTS: '1' } });
-  process.exitCode = run.status ?? 1;
+  const run = spawn('npx', ['vitest', 'run', ...files, '--maxWorkers=2'], { stdio: ['inherit', 'pipe', 'pipe'], env: { ...process.env, HEAVY_TESTS: '1', NO_COLOR: '1' } });
+  let output = '';
+  run.stdout.on('data', chunk => { output += chunk; process.stdout.write(chunk); });
+  run.stderr.on('data', chunk => { output += chunk; process.stderr.write(chunk); });
+  const code = await new Promise(done => run.on('close', status => done(status ?? 1)));
+  if (code !== 0 && onlyReportTimeouts(output)) console.log('Heavy tests: every test passed; only Vitest\'s own report timeout fired.');
+  else process.exitCode = code;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main();

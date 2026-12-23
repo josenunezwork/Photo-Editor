@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { relatedHeavyTests } from '../test-heavy.mjs';
+import { onlyReportTimeouts, relatedHeavyTests } from '../test-heavy.mjs';
 import { pythonImports, referencedFiles, relatedScriptTests } from './relatedTests.mjs';
 
 const roots: string[] = [];
@@ -67,6 +67,16 @@ it('runs a heavy test for the files it names and what those import, and no furth
   const picks = (file: string) => relatedHeavyTests({ tests: [test], changed: [file], root }).length === 1;
   for (const file of [test, 'scripts/catalogue/run.ts', 'scripts/catalogue/step.ts', 'scripts/catalogue/mask.py', 'scripts/catalogue/cohort.py']) expect(picks(file), file).toBe(true);
   for (const file of ['scripts/catalogue/deep.ts', 'docs/example.md']) expect(picks(file), file).toBe(false);
+});
+
+it('forgives a heavy run only when nothing but the report timeout went wrong', () => {
+  const run = (files: string, ...errors: string[]) => [`Vitest caught ${errors.length} unhandled errors during the test run.`,
+    ...errors.map(error => `Error: ${error}`), ` Test Files  ${files}`].join('\n');
+  const timeout = '[vitest-worker]: Timeout calling "onTaskUpdate"';
+  expect(onlyReportTimeouts(run('3 passed (3)', timeout, timeout))).toBe(true);
+  expect(onlyReportTimeouts(run('3 passed (3)', timeout, 'self is not defined'))).toBe(false);
+  expect(onlyReportTimeouts(run('1 failed | 2 passed (3)', timeout))).toBe(false);
+  expect(onlyReportTimeouts('killed')).toBe(false);
 });
 
 describe('Python imports', () => {
