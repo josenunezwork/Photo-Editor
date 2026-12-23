@@ -7,7 +7,7 @@ import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation 
 import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION, type GeneralImageMethodRegionPreparationResult } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_REGION_CHAIN_FEATURE, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MARKED_PHOTO_FEATURE, GENERAL_IMAGE_MARKED_PHOTO_HEADER, GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_REGION_CHAIN_FEATURE, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 import { SAM_SELECTION_VERSION } from '@/lib/segmentation/samSelectionProtocol';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend, type GeneralImageWorkerService, type Sam31WorkerRunner } from './service';
@@ -225,7 +225,7 @@ async function startFixture(options?: {
   };
   const turnPath = options?.chainFeature ? `turn?features=${GENERAL_IMAGE_REGION_CHAIN_FEATURE}` : 'turn';
   expect((await call(turnPath, baseTurn)).status).toBe(200);
-  return { call, sam31, backend, runner, setPersonQueryThrows: (value: boolean) => { personQueryShouldThrow = value; } };
+  return { call, statusUrl: `http://127.0.0.1:${port}/v1/status`, sam31, backend, runner, setPersonQueryThrows: (value: boolean) => { personQueryShouldThrow = value; } };
 }
 
 describe('people in auto-derived vs person-class vs user-pointed/drawn regions', () => {
@@ -364,6 +364,21 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
     });
     expect(editRes.status).toBe(200);
     expect(backend.imageEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the image service the photo behind the marked share its page sent, and says that it can', async () => {
+    const rgba = new Uint8Array(W * H * 4);
+    cornerMask.forEach((alpha, index) => { rgba[index * 4 + 3] = alpha; });
+    const mask = { id: 'mask', name: 'Drawn', role: 'mask' as const, ...encodeGeneralImagePixels(W, H, rgba)! };
+    const { call, backend, statusUrl } = await startFixture({ extraAssets: [{ id: mask.id, name: mask.name, role: 'mask', width: W, height: H }] });
+    expect((await fetch(statusUrl, { headers: { Origin: origin, Authorization: `Bearer ${token}` } })).headers.get(GENERAL_IMAGE_MARKED_PHOTO_HEADER)).toBe(GENERAL_IMAGE_MARKED_PHOTO_FEATURE);
+    const result = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-people-policy', intentEpoch: 0, prompt: 'Edit the corner.', source, mask, maskOrigin: 'person', imageService, maxCostMicros: 100, markedPhotoShare: 0.5,
+    });
+    expect(result.status, await result.clone().text()).toBe(200);
+    const outbound = vi.mocked(backend.imageEdit).mock.calls[0]![0];
+    expect(outbound.markedPhoto).toMatchObject({ share: 0.5, transform: null, photo: { rgbaBase64: source.rgbaBase64 } });
+    expect(outbound).not.toHaveProperty('markedPhotoShare');
   });
 
   it.each(['detected', 'missing', 'covers mark'] as const)('keeps a protected locker foot off the paid mark even when the locker mask is %s', async quality => {

@@ -8,11 +8,14 @@ import { GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS, OPENAI_REFERENCE_IMAGE_EXECUTI
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
+import { imageEditGeometry, planOpenAIFocusWindow, type ImageEditGeometry } from '@/lib/automation/generalImage/paidImagePlan';
+export { planOpenAIFocusWindow } from '@/lib/automation/generalImage/paidImagePlan';
+import { markedPhotoCrop } from '@/lib/automation/generalImage/sentPhotoShare';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, generalImageByteLength } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageImageReceipt, GeneralImagePartialPreviewListener, GeneralImageServiceRequest, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { runWorkerRaster } from './computePool';
-import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, planGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiFocusWindow } from './geminiFrameMapping';
+import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiFocusWindow } from './geminiFrameMapping';
 import { pasteZoneFacts, sentPasteZone } from './pasteZonePlanes';
 import { capPaidCarrierMeasurements, composePaidCarrierResult, pasteBackArea, softZonePastePlane } from './composePaidCarrierResult';
 import { detectPaidPatchKind, isPaidPatchKind, openAIPaidPatchPrompt, paidPatchPrompt, PaidPatchSubjectError } from './paidPatchPrompt';
@@ -33,8 +36,6 @@ const OPENAI_PARTIAL_IMAGE_COUNT = 2;
 const OPENAI_MASK_MAX_BYTES = 4_000_000;
 const OPENAI_PARTIAL_STREAM_MIN_CEILING_MICROS = 220_000;
 const PNG_SIGNATURE = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
-const OPENAI_IMAGE_MAX_WIDTH = 3840;
-const OPENAI_IMAGE_MAX_HEIGHT = 2160;
 const OPENAI_MODERATION_CODES = new Set(['moderation_blocked', 'content_policy_violation', 'safety_violations']);
 const OPENAI_BILLING_CODES = new Set(['credit_balance_exhausted', 'organization_spend_limit_exceeded', 'project_spend_limit_exceeded']);
 
@@ -101,18 +102,6 @@ function isModerationError(error: unknown): boolean {
   return isRecord(error) && typeof error.code === 'string' && OPENAI_MODERATION_CODES.has(error.code);
 }
 
-interface ImageEditGeometry { readonly height: number; readonly width: number; readonly x: number; readonly y: number }
-
-/** Small sources use a documented standard canvas and retain their original pixel scale. */
-function imageEditGeometry(width: number, height: number): ImageEditGeometry | null {
-  let paddedWidth = Math.max(1024, Math.ceil(width / 16) * 16);
-  let paddedHeight = Math.max(1024, Math.ceil(height / 16) * 16);
-  if (paddedWidth / paddedHeight < 1 / 3) paddedWidth = Math.ceil(paddedHeight / 3 / 16) * 16;
-  if (paddedWidth / paddedHeight > 3) paddedHeight = Math.ceil(paddedWidth / 3 / 16) * 16;
-  if (paddedWidth > OPENAI_IMAGE_MAX_WIDTH || paddedHeight > OPENAI_IMAGE_MAX_HEIGHT || generalImageByteLength(paddedWidth, paddedHeight) === null) return null;
-  return { width: paddedWidth, height: paddedHeight, x: Math.floor((paddedWidth - width) / 2), y: Math.floor((paddedHeight - height) / 2) };
-}
-
 function paddedPixels(pixels: Uint8Array, sourceWidth: number, sourceHeight: number, geometry: ImageEditGeometry): Uint8Array {
   if (geometry.width === sourceWidth && geometry.height === sourceHeight && geometry.x === 0 && geometry.y === 0) {
     return pixels;
@@ -127,34 +116,6 @@ function paddedPixels(pixels: Uint8Array, sourceWidth: number, sourceHeight: num
     for (let x = geometry.x + sourceWidth; x < geometry.width; x++) for (let channel = 0; channel < 4; channel++) padded[target + x * 4 + channel] = pixels[start + (sourceWidth - 1) * 4 + channel]!;
   }
   return padded;
-}
-
-const OPENAI_FOCUS_CARRIERS: readonly Readonly<{ width: number; height: number }>[] = Object.freeze([
-  { width: 1024, height: 1024 },
-  { width: 1536, height: 1024 },
-  { width: 1024, height: 1536 },
-]);
-
-/** Uses the smallest native-resolution carrier for a crop-only request. */
-export function planOpenAIFocusWindow(
-  localMask: Uint8Array | null,
-  sourceWidth: number,
-  sourceHeight: number,
-  fullGeometry: Readonly<{ width: number; height: number }>,
-  cropOnly = false,
-): GeminiFocusWindow | null {
-  if (!localMask) return null;
-  let best: { focus: GeminiFocusWindow; scale: number } | null = null;
-  for (const carrier of OPENAI_FOCUS_CARRIERS) {
-    const focus = planGeminiFocusWindow(localMask, sourceWidth, sourceHeight, carrier.width, carrier.height, fullGeometry, cropOnly);
-    if (!focus) continue;
-    if (cropOnly) return focus;
-    const scale = Math.min(focus.mapping.scaleX, focus.mapping.scaleY);
-    if (!best || scale > best.scale + 1e-6 || (Math.abs(scale - best.scale) <= 1e-6 && carrier.width * carrier.height < best.focus.mapping.carrierWidth * best.focus.mapping.carrierHeight)) {
-      best = { focus, scale };
-    }
-  }
-  return best ? best.focus : null;
 }
 
 /** Nearest-neighbor advisory mask for an OpenAI focus crop (alpha 0 = editable, alpha 255 = protected). */
@@ -244,7 +205,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const sourcePixels = decodeGeneralImagePixels(request.source);
         const localMask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
         if (geometry === null || sourcePixels === null || (request.mask !== null && localMask === null)) throw new ImageServiceFailure('input', 'notSent', 'The image service cannot admit these source dimensions.', undefined, 'invalid-input');
-        const focus = localMask !== null ? planOpenAIFocusWindow(localMask, request.source.width, request.source.height, geometry, request.cropOnly) : null;
+        const focus = localMask !== null ? planOpenAIFocusWindow(localMask, request.source.width, request.source.height, geometry, request.cropOnly, markedPhotoCrop(request)) : null;
         if (request.cropOnly && !focus) {
           throw new ImageServiceFailure('input', 'notSent', 'The edit cannot fit a crop at the provider’s resolution.', undefined, 'local-mask-required');
         }

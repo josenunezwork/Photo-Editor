@@ -30,9 +30,10 @@ import { availableWorkerLayerSources, executeWorkerLayerSource } from './layerSo
 import type { NativeLamaInpainter } from './lamaNativeRunner';
 import type { SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModelTypes';
 import { createWorkerSceneModelTools, rememberedSceneSamAnswer, SceneSamMemo, SceneSamSourceStore, type SceneSamQuestion } from './sceneModelWorkerAdapter';
-import { framedMaskCoversOriginal, prepareFramedImageEdit } from './framedImageEdit';
+import { IMAGE_REQUEST_FEATURE_HEADERS, showsMoreThanAsked } from './markedPhotoRequest';
+import { framedMaskCoversOriginal, prepareFramedImageEdit } from '@/lib/automation/generalImage/framedImageEdit';
 import { isIdentityGeneralImageFrameTransform, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
-import { GENERAL_IMAGE_PASTE_ZONE_FEATURE, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MARKED_PHOTO_HEADER, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
 import { formatGeneralImageProviderStateHeader, GENERAL_IMAGE_NEWER_MODELS_HEADER, GENERAL_IMAGE_PROVIDER_STATE_HEADER, parseGeneralImageNewerModelsHeader } from '@/lib/automation/generalImage/providerState';
 import { formatGeneralImageEngineProblemHeader, GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, generalImageEngineProblemForRefusal, generalImageEngineProblemForStatus, type GeneralImageEngineProblem, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
@@ -245,7 +246,7 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
   if (response.destroyed || response.writableEnded) return;
   if (response.headersSent) { response.end(); return; }
   const exposed = [IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, ...[
-    GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PASTE_ZONE_HEADER,
+    GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_MARKED_PHOTO_HEADER,
     GENERAL_IMAGE_LAYER_PROGRAM_HEADER,
     GENERAL_IMAGE_LAYER_RANK_HEADER,
     GENERAL_IMAGE_REPAIR_FINDINGS_HEADER,
@@ -1770,8 +1771,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           if (engineProblem) setEngineProblem(response, engineProblem);
           const newerModels = parseGeneralImageNewerModelsHeader(backendNewerModels?.join(',') ?? null);
           if (newerModels) response.setHeader(GENERAL_IMAGE_NEWER_MODELS_HEADER, newerModels.join(','));
-          response.setHeader(GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_PASTE_ZONE_FEATURE);
-          response.setHeader(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE);
+          for (const [header, feature] of IMAGE_REQUEST_FEATURE_HEADERS) response.setHeader(header, feature);
           response.setHeader(GENERAL_IMAGE_LAYER_PROGRAM_HEADER, GENERAL_IMAGE_LAYER_PROGRAM_FEATURE);
           response.setHeader(GENERAL_IMAGE_LAYER_RANK_HEADER, GENERAL_IMAGE_LAYER_RANK_FEATURE);
           response.setHeader(GENERAL_IMAGE_REPAIR_FINDINGS_HEADER, GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE);
@@ -3015,12 +3015,13 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           return;
         }
       }
-      const { method, framedInput: _framedInput, surgicalCheckpoint: _surgicalCheckpoint, workingInput: _workingInput, repairInput:_repairInput, editScope:_editScope, maskOrigin:_maskOrigin, ...imageRequest } = parsed;
+      const { method, framedInput: _framedInput, surgicalCheckpoint: _surgicalCheckpoint, workingInput: _workingInput, repairInput:_repairInput, editScope:_editScope, maskOrigin:_maskOrigin, markedPhotoShare, ...imageRequest } = parsed;
       const activePersonMasks = repairPersonMasks ?? (postDispatchOrigin !== 'person' ? (grant.personMasksBySource?.get(sourceDigest(registry.sourceAsset()) ?? '') ?? null) : null);
       const safeTargetRects = imageRequest.targetRects && activePersonMasks && activePersonMasks.length > 0 && postDispatchOrigin !== 'person'
         ? trimRectsOutsidePersonMasks(imageRequest.targetRects, activePersonMasks, parsed.source.width, parsed.source.height, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX)
         : imageRequest.targetRects;
-      const outbound:GeneralImageServiceRequest={...imageRequest,...(safeTargetRects !== undefined ? (safeTargetRects.length > 0 ? { targetRects: safeTargetRects } : { targetRects: undefined }) : {}),...(framed ? { source: editSource } : parsed.surgicalCheckpoint ? { source: { ...parsed.source, ...parsed.surgicalCheckpoint } } : currentPixels ? { source: { ...parsed.source, ...currentPixels } } : {}),mask:writeMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...writeMask}:null};
+      const outbound:GeneralImageServiceRequest={...imageRequest,...(safeTargetRects !== undefined ? (safeTargetRects.length > 0 ? { targetRects: safeTargetRects } : { targetRects: undefined }) : {}),...(framed ? { source: editSource } : parsed.surgicalCheckpoint ? { source: { ...parsed.source, ...parsed.surgicalCheckpoint } } : currentPixels ? { source: { ...parsed.source, ...currentPixels } } : {}),mask:writeMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...writeMask}:null,...(markedPhotoShare===undefined?{}:{markedPhoto:{share:markedPhotoShare,photo:registry.sourceAsset(),transform:parsed.framedInput?.transform??null}})};
+      if (showsMoreThanAsked(parsed, outbound, regionalMask)) { child?.finish(); send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin); return; }
       let referenceHost:OriginalReferenceHost|null=null,referenceCall:OriginalReferenceCall|null=null;
       if(parsed.reference){
         const capability=originalReferenceCapability(status),coverage=grant.originalReferenceAdmission,execution=consumedInput&&inputRegistry?inputRegistry.referenceImageExecution(consumedInput.token):null;

@@ -8,7 +8,7 @@
  * no update to shadows outside the mask, so the device still composites the reply under its own pixel lock.
  */
 import { dilateSquare } from '@/lib/automation/generalImage/criticCoverageKernel';
-import { createGeminiFrameMapping, type GeminiFocusWindow } from './geminiFrameMapping';
+export { GEMINI_HARD_MASK_LIMITS, GEMINI_HARD_MASK_PATCH_KINDS, GEMINI_HARD_MASK_REVISION_SUFFIX, planGeminiHardMaskWindow } from '@/lib/automation/generalImage/paidImagePlan';
 import { attachedCastShadow, growThinRemovalMatte } from './layerSourceExecutor';
 import type { PaidPatchKind } from './paidPatchPrompt';
 import type { GenerativeSoftZone } from './composePaidCarrierResult';
@@ -17,36 +17,6 @@ import type { GeminiThinkingLevel } from './imagePrices';
 
 /** 'envelope' = the untagged mask picture and its sentence on an aspect canvas; 'hard-mask' = tagged base and mask at native size. */
 export type GeminiRegionalMaskMode = 'envelope' | 'hard-mask' | 'auto';
-/** 2048x2048 is the 2K patch budget the guide names (about 4.2 MP); 4K and 8K with a mask return 400. */
-export const GEMINI_HARD_MASK_LIMITS = Object.freeze({ minEdge: 512, maxPixels: 2048 * 2048, maxAspect: 8 });
-/** Regional kinds whose whole job is inside the mask; additions, relighting and outpainting keep the envelope. */
-export const GEMINI_HARD_MASK_PATCH_KINDS: ReadonlySet<PaidPatchKind> = new Set(['remove', 'clean-plate', 'surgical-repair']);
-/** Request bodies in hard-mask mode differ (tagged parts, PNG reply, no aspect canvas), so they carry their own suffix. */
-export const GEMINI_HARD_MASK_REVISION_SUFFIX = '-mask-v1';
-
-/**
- * The native-size window the hard mask sends: the envelope plan's crop, grown with real surrounding photo to at least
- * 512 px a side (never padded or upscaled). Null when the photo itself is under 512 px a side, the window exceeds the
- * patch budget or 8:1, or any pixel in it is not fully opaque (the base must be opaque); the caller then keeps the envelope.
- */
-export function planGeminiHardMaskWindow(focus: GeminiFocusWindow, source: Uint8Array): GeminiFocusWindow | null {
-  const { sourceWidth, sourceHeight } = focus;
-  const { minEdge, maxPixels, maxAspect } = GEMINI_HARD_MASK_LIMITS;
-  if (sourceWidth < minEdge || sourceHeight < minEdge || source.length !== sourceWidth * sourceHeight * 4) return null;
-  const grow = (start: number, length: number, limit: number): readonly [number, number] => {
-    if (length >= minEdge) return [start, length];
-    const begin = Math.max(0, Math.min(limit - minEdge, start - Math.floor((minEdge - length) / 2)));
-    return [begin, minEdge];
-  };
-  const [x, width] = grow(focus.x, focus.width, sourceWidth);
-  const [y, height] = grow(focus.y, focus.height, sourceHeight);
-  if (width * height > maxPixels || Math.max(width / height, height / width) > maxAspect) return null;
-  for (let row = y; row < y + height; row++) {
-    for (let column = x; column < x + width; column++) if (source[(row * sourceWidth + column) * 4 + 3] !== 255) return null;
-  }
-  const mapping = createGeminiFrameMapping(width, height, width, height);
-  return mapping ? Object.freeze({ sourceWidth, sourceHeight, x, y, width, height, mapping }) : null;
-}
 
 /**
  * The Interactions body of one tagged hard-mask call, shared by the engine's image service and the catalogue clean

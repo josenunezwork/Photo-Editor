@@ -16,7 +16,7 @@ import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER } from './engineProblem';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
 import { GeneralImageLayerSourceTransportError } from './layerSourceProtocol';
-import { GENERAL_IMAGE_PASTE_ZONE_FEATURE, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceRequest } from './types';
+import { GENERAL_IMAGE_MARKED_PHOTO_FEATURE, GENERAL_IMAGE_MARKED_PHOTO_HEADER, GENERAL_IMAGE_PASTE_ZONE_FEATURE, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceRequest } from './types';
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'gemini' as const, plannerAdapterRevision: 'gemini-generate-content-v1' as const, routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const token = 'a'.repeat(64);
 const uri = `http://127.0.0.1:48732#${token}`;
@@ -225,6 +225,19 @@ describe('paired image worker transport', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(status), { headers })));
     expect((await createGeneralImageWorkerClient(uri).status(new AbortController().signal)).pasteZone)
       .toBe(revision === GENERAL_IMAGE_PASTE_ZONE_FEATURE ? true : undefined);
+  });
+  it.each([GENERAL_IMAGE_MARKED_PHOTO_FEATURE, 'unknown-revision', null])('negotiates the marked photo share only for the supported status header %s', async revision => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const status = {
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'gemini',
+      model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null,
+      localCritic: { version: GENERAL_IMAGE_LOCAL_CRITIC_FEATURE, ready: true },
+      modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true },
+    };
+    const headers = revision === null ? undefined : { [GENERAL_IMAGE_MARKED_PHOTO_HEADER]: revision };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(status), { headers })));
+    expect((await createGeneralImageWorkerClient(uri).status(new AbortController().signal)).markedPhoto)
+      .toBe(revision === GENERAL_IMAGE_MARKED_PHOTO_FEATURE ? true : undefined);
   });
   it.each([GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE, 'unknown-revision', null])(
     'negotiates repair feasibility only for the supported worker header %s', async revision => {

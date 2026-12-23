@@ -3,6 +3,28 @@ import { type LightBackgroundSample, type LightBackgroundReference, type LightBa
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 
+/** A mask that `whole` accepts still leaves out at most this share of the product. */
+const PRODUCT_LEFT_OUT_LIMIT = 0.15;
+
+/**
+ * Whether a look said with a crop or turn may keep to this mask. A mask that leaves out part of the product would draw
+ * a hard seam inside it, which is worse than a tint on the white, so in doubt the look lies on the whole photo.
+ */
+export function lightBackgroundMaskHoldsProductV1(decision: Pick<LightBackgroundProductDecisionV1, 'leftOut' | 'whole'>): boolean {
+  return decision.whole && decision.leftOut <= PRODUCT_LEFT_OUT_LIMIT;
+}
+
+/** A pixel left out may be product when its blurred colour differs from the backdrop by more than this on any channel. */
+const LEFT_OUT_TONE = 3;
+/** Edge pixels this near the mask are the edge of what it holds. */
+const LEFT_OUT_EDGE_REACH = 4;
+/** A real edge makes at least this share of the change across it in one pixel; a shadow blurred by a pixel makes 0.38. */
+const LEFT_OUT_SHARP = 0.45;
+/** Standard errors by which an edge must clear that share, so that grain alone does not. */
+const LEFT_OUT_SURE = 2;
+/** What `shareLeftOut` knows of a pixel. */
+const READ = 1, WHITE = 2, UNLIKE = 3, SEEN = 4;
+
 /** An outline gap narrower than twice this share of the short side is closed; wider openings are backdrop. */
 const PRODUCT_GAP_DIVISOR = 150;
 /** The least share of the change across eight pixels that an edge makes between two of them. */
@@ -223,6 +245,181 @@ function walledBackdropPatch(backdrop: Uint8Array, free: Uint8Array, tone: Uint8
 }
 
 /**
+ * Marks the white around the product in `left`: smooth backdrop the photo's edge reaches, not a speck of white in the
+ * grain of a face. Joined row by row in runs, which is several times faster than a flood pixel by pixel.
+ */
+function markWhite(mask: Uint8Array, left: Uint8Array, backdrop: Uint8Array, free: Uint8Array, w: number, h: number): void {
+  const most = (w * h + h) >> 1;
+  const starts = new Int32Array(most), ends = new Int32Array(most), parent = new Int32Array(most), reached = new Uint8Array(most);
+  let runs = 0;
+  const root = (run: number) => { while (parent[run] !== run) { parent[run] = parent[parent[run]!]!; run = parent[run]!; } return run; };
+  let above = 0;
+  for (let y = 0; y < h; y++) {
+    const row = y * w, end = row + w, first = runs;
+    for (let p = row; p < end; p++) {
+      if (!backdrop[p] || !free[p] || left[p]! >= UNLIKE || mask[p]! >= 128) continue;
+      const start = p;
+      while (p < end && backdrop[p] && free[p] && left[p]! < UNLIKE && mask[p]! < 128) p++;
+      const run = runs++;
+      starts[run] = start; ends[run] = p; parent[run] = run;
+      reached[run] = y === 0 || y === h - 1 || start === row || p === end ? 1 : 0;
+      while (above < first && ends[above]! <= start - w) above++;
+      for (let k = above; k < first && starts[k]! < p - w; k++) {
+        const a = root(k), b = root(run);
+        if (a !== b) { parent[b] = a; reached[a]! |= reached[b]!; }
+      }
+    }
+    above = first;
+  }
+  for (let run = 0; run < runs; run++) if (reached[root(run)]) left.fill(WHITE, starts[run], ends[run]);
+}
+
+/**
+ * `LightBackgroundProductDecisionV1.leftOut` for `mask`. A pixel outside `mask` is unlike the backdrop when its 3x3
+ * blurred colour (averaged over outside pixels alone) differs from the backdrop by more than `LEFT_OUT_TONE`, or the
+ * backdrop's own spread, on any channel. A patch of them is product only when edges clear of the mask part it from the
+ * white along more of its rim than fades into it, and are sharp. A soft shadow, a vignette or a tint thrown by the
+ * product fades, though grain can make its slope pass for an edge, so sharpness is measured again here and colour alone
+ * does not count. `backdrop` is what the photo's edge reaches without crossing an edge, and `free` the pixels that are
+ * no edge.
+ */
+function shareLeftOut(mask: Uint8Array, data: LightBackgroundSample['data'], tone: Uint8Array, refR: number, refG: number, refB: number, w: number, h: number, backdrop: Uint8Array, free: Uint8Array, sameTone: number): number {
+  const n = w * h, unlike = Math.max(LEFT_OUT_TONE, sameTone + 1);
+  // UNLIKE and SEEN are unlike the backdrop; READ, WHITE and 0, which is not read, are not. A blurred colour is unlike the backdrop only
+  // beside a pixel that is, so nothing else is read.
+  const left = new Uint8Array(n);
+  let area = 0, count = 0;
+  for (let y = 0, p = 0; y < h; y++) {
+    const top = Math.max(0, y - 1), bottom = Math.min(h - 1, y + 1);
+    // The first column not marked yet: beside a pixel just handled only the next one is new.
+    let next = 0;
+    for (let x = 0; x < w; x++, p++) {
+      const value = mask[p]!;
+      area += value >> 7;
+      if (tone[p]! < unlike || value >= 128) continue;
+      for (let xx = Math.max(next, x - 1); xx <= x + 1 && xx < w; xx++) for (let q = top * w + xx; q <= bottom * w + xx; q += w) if (mask[q]! < 128) left[q] = READ;
+      next = x + 2;
+    }
+  }
+  if (area === 0) return Infinity;
+  for (let start = left.indexOf(READ), end = 0; start >= 0; start = left.indexOf(READ, end)) {
+    // A run of marked pixels in one row: `q` leads by one column, and the sums of three columns slide along with it.
+    const row = start - start % w, up = start >= w, down = start + w < n;
+    let r0 = 0, g0 = 0, b0 = 0, c0 = 0, r1 = 0, g1 = 0, b1 = 0, c1 = 0;
+    for (let q = start - 1; ; q++) {
+      let r2 = 0, g2 = 0, b2 = 0, c2 = 0;
+      if (q >= row && q < row + w) {
+        if (mask[q]! < 128) { const i = q * 4; r2 = data[i]!; g2 = data[i + 1]!; b2 = data[i + 2]!; c2 = 1; }
+        if (up && mask[q - w]! < 128) { const i = (q - w) * 4; r2 += data[i]!; g2 += data[i + 1]!; b2 += data[i + 2]!; c2++; }
+        if (down && mask[q + w]! < 128) { const i = (q + w) * 4; r2 += data[i]!; g2 += data[i + 1]!; b2 += data[i + 2]!; c2++; }
+      }
+      const p = q - 1;
+      if (p >= start) {
+        const c = c0 + c1 + c2;
+        if (Math.max(Math.abs((r0 + r1 + r2) / c - refR), Math.abs((g0 + g1 + g2) / c - refG), Math.abs((b0 + b1 + b2) / c - refB)) > unlike) { left[p] = UNLIKE; count++; }
+        end = p + 1;
+        if (end >= row + w || left[end] !== READ) break;
+      }
+      r0 = r1; g0 = g1; b0 = b1; c0 = c1; r1 = r2; g1 = g2; b1 = b2; c1 = c2;
+    }
+  }
+  if (count === 0) return 0;
+  /** Whether `map` holds `least` to `most` within `LEFT_OUT_EDGE_REACH` pixels of `p`. */
+  const nearby = (p: number, map: Uint8Array, least: number, most: number) => {
+    const x = p % w, y = (p - x) / w;
+    for (let yy = Math.max(0, y - LEFT_OUT_EDGE_REACH); yy <= Math.min(h - 1, y + LEFT_OUT_EDGE_REACH); yy++) {
+      for (let xx = Math.max(0, x - LEFT_OUT_EDGE_REACH); xx <= Math.min(w - 1, x + LEFT_OUT_EDGE_REACH); xx++) {
+        const value = map[yy * w + xx]!;
+        if (value >= least && value <= most) return true;
+      }
+    }
+    return false;
+  };
+  // Found only once a patch has an edge clear of the mask, which most photos never need.
+  let whiteMarked = false;
+  // By how much the sharpest pixel step across a patch's edge passes its share of the whole change, summed along the rim
+  // with its squares. The step is found on the rows beside a pixel and measured on its own row: found and measured on the
+  // same row, grain would always look like a sharp edge.
+  let over = 0, squares = 0, measured = 0;
+  const light = (p: number) => data[p * 4]! + data[p * 4 + 1]! + data[p * 4 + 2]!;
+  const measureEdge = (p: number) => {
+    const x = p % w, y = (p - x) / w;
+    if (x < 7 || y < 7 || x >= w - 7 || y >= h - 7) return;
+    let largest = 0, passes = 0;
+    for (const [across, along] of [[1, w], [w, 1]] as const) {
+      let clear = true;
+      for (let d = -6; d <= 6 && clear; d++) for (let t = -2; t <= 2; t++) if (mask[p + d * across + t * along]! >= 128) { clear = false; break; }
+      if (!clear) continue;
+      const beside = (d: number) => light(p + d * across - along) + light(p + d * across + along);
+      const own = (d: number) => light(p + d * across);
+      const whole = (at: (d: number) => number) => (at(4) + at(5) + at(6) - at(-4) - at(-5) - at(-6)) / 3;
+      const change = whole(beside), sign = Math.sign(change);
+      if (Math.abs(change) <= largest) continue;
+      largest = Math.abs(change);
+      let step = -1;
+      for (let d = -3; d <= 2; d++) if ((beside(d + 1) - beside(d)) * sign > (beside(step + 1) - beside(step)) * sign) step = d;
+      passes = (own(step + 1) - own(step) - whole(own) * LEFT_OUT_SHARP) * sign;
+    }
+    if (largest > 0) { over += passes; squares += passes * passes; measured++; }
+  };
+  const sharpEdge = () => over > 0 && over * over >= LEFT_OUT_SURE ** 2 * (squares - over * over / measured);
+  const queue = new Int32Array(count), rim = new Int32Array(count);
+  let missed = 0;
+  for (let start = left.indexOf(UNLIKE); start >= 0; start = left.indexOf(UNLIKE, start)) {
+    // Keep patches no backdrop reaches separate from backdrop ones so a shadow touching a face neither hides nor joins it.
+    const inBackdrop = backdrop[start]!;
+    let head = 0, tail = 0, rims = 0, edged = false;
+    queue[tail++] = start; left[start] = SEEN;
+    /** Whether `q` belongs to the patch; it joins the queue the first time. */
+    const joins = (q: number) => {
+      if (left[q]! < UNLIKE || backdrop[q] !== inBackdrop) {
+        if (!edged && !free[q] && !nearby(q, mask, 128, 255)) edged = true;
+        return 0;
+      }
+      if (left[q] === UNLIKE) { left[q] = SEEN; queue[tail++] = q; }
+      return 1;
+    };
+    while (head < tail) {
+      const p = queue[head++]!, x = p % w;
+      const within = (x > 0 ? joins(p - 1) : 0) + (x + 1 < w ? joins(p + 1) : 0) + (p >= w ? joins(p - w) : 0) + (p + w < n ? joins(p + w) : 0);
+      if (within < 4) rim[rims++] = p;
+    }
+    if (!edged) continue;
+    if (!whiteMarked) { markWhite(mask, left, backdrop, free, w, h); whiteMarked = true; }
+    let walled = 0, smooth = 0;
+    over = 0; squares = 0; measured = 0;
+    const border = (q: number) => {
+      if (left[q]! >= UNLIKE && backdrop[q] === inBackdrop) return;
+      if (left[q] === WHITE) smooth++;
+      // Only edges clear of the mask that actually part the patch from white count; grain specks inside a shadow do not.
+      else if (!free[q] && !nearby(q, mask, 128, 255) && nearby(q, left, WHITE, WHITE)) { walled++; measureEdge(q); }
+    };
+    for (let k = 0; k < rims; k++) {
+      const p = rim[k]!, x = p % w;
+      if (x > 0) border(p - 1); else smooth++;
+      if (x + 1 < w) border(p + 1); else smooth++;
+      if (p >= w) border(p - w); else smooth++;
+      if (p + w < n) border(p + w); else smooth++;
+    }
+    if (walled > smooth && sharpEdge()) missed += tail;
+  }
+  return missed / area;
+}
+
+/**
+ * The decision, with `leftOut` measured the first time it is read: a look asked alone never needs it. This stands apart
+ * from `decideProductMask` so that a waiting measure keeps only the arrays it names.
+ */
+function measuredWhenRead(mask: LightBackgroundMask, added: boolean, whole: boolean, data: LightBackgroundSample['data'], tone: Uint8Array, reference: LightBackgroundReference, backdrop: Uint8Array, free: Uint8Array, sameTone: number): LightBackgroundProductDecisionV1 {
+  if (!whole) return { mask, added, whole, leftOut: Infinity };
+  let share: number | null = null;
+  const [refR, refG, refB] = reference.rgb;
+  return { mask, added, whole, get leftOut() {
+    return share ??= shareLeftOut(mask.alpha, data, tone, refR, refG, refB, mask.width, mask.height, backdrop, free, sameTone);
+  } };
+}
+
+/**
  * The one product mask for a look on a light backdrop, for a look asked alone and for one said with a crop or turn,
  * in the draft and at Keep. It is the flood by tone, with what a stored subject cutout adds less the white it takes
  * beside the product (`withCutoutLessHalo`), plus the faces of a white product the flood
@@ -237,7 +434,7 @@ export function lightBackgroundProductMaskV1(sample: LightBackgroundSample, refe
   const stored = productDecisions.get(sample.data);
   const decision = stored && stored.key === key && stored.cached === (cached?.alpha ?? null) ? stored.decision : decideProductMask(sample, reference, cached ?? null);
   if (decision !== stored?.decision) productDecisions.set(sample.data, { key, cached: cached?.alpha ?? null, decision });
-  return { ...decision, mask: { ...decision.mask, alpha: decision.mask.alpha.slice() } };
+  return { added: decision.added, whole: decision.whole, mask: { ...decision.mask, alpha: decision.mask.alpha.slice() }, get leftOut() { return decision.leftOut; } };
 }
 
 /** The decision's mask alone, for previews. */
@@ -252,7 +449,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
   const n = w * h;
   const byTone = lightBackgroundSubjectMask(sample, reference, null);
   const flood = cached ? withCutoutLessHalo(sample, reference, byTone, cached, outlineGap(w, h)) : byTone;
-  const asFlood: LightBackgroundProductDecisionV1 = { mask: flood, added: false, whole: false };
+  const asFlood: LightBackgroundProductDecisionV1 = { mask: flood, added: false, leftOut: Infinity, whole: false };
   if (w < 24 || h < 24 || data.length !== n * 4) return asFlood;
   const refR = reference.rgb[0], refG = reference.rgb[1], refB = reference.rgb[2];
 
@@ -601,7 +798,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
     return Math.abs(faceSum / faceCount - mean) <= Math.max(1, spread);
   };
   for (; ;) {
-    if (!trusted.some(Boolean)) return { mask: flood, added: false, whole: looksWhole(flood.alpha) };
+    if (!trusted.some(Boolean)) return measuredWhenRead(flood, false, looksWhole(flood.alpha), data, tone, reference, backdrop, free, sameTone);
     added.fill(0);
     seen.fill(0);
     let addedArea = 0;
@@ -690,7 +887,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
   }
   const alpha = flood.alpha.slice();
   for (let p = 0; p < n; p++) if (added[p]! > alpha[p]!) alpha[p] = added[p]!;
-  return { mask: { width: w, height: h, alpha }, added: true, whole: looksWhole(alpha) };
+  return measuredWhenRead({ width: w, height: h, alpha }, true, looksWhole(alpha), data, tone, reference, backdrop, free, sameTone);
 }
 
 /** A loose lettering stroke can cover the same flat studio tone as the border. Protect the glyphs and their tinted edges. */

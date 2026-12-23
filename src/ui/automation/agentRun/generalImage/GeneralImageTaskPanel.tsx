@@ -2755,7 +2755,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             regionData={sendRegionData}
             regionOverlayUrl={sendRegionOverlayUrl}
             areaOverlayUrl={cardAreaOverlayUrl}
-            hasMarkedArea={activeAskArea.hasArea || Boolean(sendMaskAsset)}
+            hasMarkedArea={activeAskArea.hasArea || Boolean(sendMaskAsset)} engineArea={sourceCapture?.areaOrigin === 'engine'}
             areaToolMode={activeAskArea.toolMode}
             areaFinding={activeAskArea.finding}
             onAdjustArea={mode => {

@@ -56,8 +56,8 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   imageServiceRecipient: (approvedReferenceCount = 0) =>
     `Your whole photo or crops of it, ${serviceInstruction(approvedReferenceCount)}`,
   /**
-   * Regional edits send crops around the marked area. The last sentence is said only when the engine stops and asks
-   * before a whole photo (ADR 0163, `wholePhotoRoute`).
+   * Regional edits send crops around the marked area. The last sentence is said whenever the engine is sure to stop and
+   * ask before the service sees the whole photo, or nearly all of it (`wholePhotoStop.ts`, `wholePhotoRoute`).
    */
   imageServiceCropRecipient: (approvedReferenceCount = 0, wholePhotoAsksFirst = true) =>
     `Crops around the marked area, ${serviceInstruction(approvedReferenceCount)}${wholePhotoAsksFirst ? ' The whole photo needs a separate click.' : ''}`,
@@ -182,7 +182,7 @@ export function describeGeneralImageSendRecipients(input: Readonly<{
     plannerWordsOnlySentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipientWordsOnly(input.extraData?.wordsOnly),
     plannerCost: input.plannerPaidLimit ? GENERAL_IMAGE_SEND_CARD_COPY.plannerCostLimit(input.plannerPaidLimit) : null,
     imageServiceSentence: input.imageServiceActive
-      ? (input.cropFirst && wholePhoto !== 'sent-without-asking'
+      ? (input.cropFirst
         ? GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient(count, wholePhoto === 'asks-first')
         : GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient(count))
       : null,

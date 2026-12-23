@@ -29,6 +29,7 @@ import {
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
 import { regionalImageDisclosedHoldMicros } from './imageRouteAvailability';
+import { chooseWholePhotoIfAsked } from '@/test/generalImageWholePhotoHoldTestHelper';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import {
   createGeneralImageFollowupController,
@@ -339,6 +340,7 @@ describe('g-nearmissui review round 1 (agy-carbon): shown covers planned with th
         // 4. Person clicks a follow-up chip or presses Send with a refinement (`canLayerProgramDiff` -> `active.correct`).
         paid = true;
         await generalImageFollowups(f.controller)!.send('Use the image model to clean the studio backdrop');
+        await chooseWholePhotoIfAsked(f.controller);
 
         const afterRefine = f.controller.getSnapshot();
         const turnReserved = f.calls.reduce((sum, hold) => sum + hold, 0);
@@ -372,6 +374,7 @@ describe('g-nearmissui review round 1 (agy-carbon): shown covers planned with th
 
         paid = true;
         await f.controller.continueAssignment('Use the image model to clean the studio backdrop');
+        await chooseWholePhotoIfAsked(f.controller);
 
         const endView = f.controller.getSnapshot();
         const turnReserved = f.calls.reduce((sum, hold) => sum + hold, 0);
