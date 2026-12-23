@@ -376,6 +376,7 @@ describe('Keep after taking one change out of a draft', () => {
       [['make it brighter', 'make it brighter', 'more contrast', 'undo that and undo the clarity'], true],
       [['make it warmer', 'undo the warmth and the logo'], true],
       [['make it warmer', 'undo the warmth and make it brighter'], false],
+      [['make it brighter', 'undo that and sepia'], false],
     ])('offers no Strength on a step that only undoes: %j', async (texts, undo) => {
       const ask = await openAsk();
       for (const text of ['add a vignette', ...texts]) await ask.send(text);

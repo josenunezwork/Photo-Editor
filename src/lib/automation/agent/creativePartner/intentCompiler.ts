@@ -696,8 +696,8 @@ function readNamedChange(wording: string): Readonly<{ property: CreativeAssignme
 const UNDO_READER: UndoReader = { names: wording => readNamedChange(wording) !== null, vocabulary: CREATIVE_ASSIGNMENT_VOCABULARY_V1 };
 const undoes = (wording: string): boolean => isUndoSentence(wording, UNDO_READER);
 /** Whether the words only take changes back, one or a list of them. */
-export const namesCreativeAssignmentChangeToUndoV1 = (wording: string): boolean => stripClauseEdges(wording) !== ''
-  && splitLocalCreativeAssignmentSubmissionV1(wording, true).every(undoes);
+export const namesCreativeAssignmentChangeToUndoV1 = (wording: string): boolean => UNDO_READER.names(wording)
+  || stripClauseEdges(wording) !== '' && splitLocalCreativeAssignmentSubmissionV1(wording, true).every(undoes);
 
 /** A treatment a named undo left at zero is off the photo: asking for it again is a first request. Steering counts "undo that" too. */
 function draftedOperation(request: ProgramInput, kind: OperationKind, scope: CreativeAssignmentScopeV1, isUndo = UNDO_READER.names) {
