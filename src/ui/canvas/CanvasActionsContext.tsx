@@ -147,6 +147,11 @@ export interface InteractiveExportRequest extends ExportRequest {
 export interface LibrarySnapshotCaptureRequest {
   /** Create-only ownership lets a refused publication discard only its own fresh snapshot. */
   ownedFresh?: boolean;
+  /**
+   * An editable capture may go without its flattened picture when that cannot be drawn. For a person's own save;
+   * automation that goes on to read the picture leaves it out and gets the error.
+   */
+  pictureOptional?: boolean;
   documentId?: string;
   expectedDocument?: Document;
   expectedRevision?: number;

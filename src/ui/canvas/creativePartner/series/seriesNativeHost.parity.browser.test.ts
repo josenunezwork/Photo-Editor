@@ -69,15 +69,15 @@ describe('detached series native parity', () => {
           if (plain.code !== 'prepared') throw new Error(`Match-kept draft refused: ${plain.reason}`);
           const plainRebuilt = await rebuild(plain.draft, plain.evidence);
           if (plainRebuilt.code !== 'prepared') throw new Error(`Match-kept rebuild refused: ${plainRebuilt.reason}`);
-          const uncorrected = await host.publication.withSnapshot(plainRebuilt.token, signal(), async snapshot => measurements.measureProjectSeriesNeutralV1({ width, height, pixels: snapshot.composite.data }, patch));
+          const uncorrected = await host.publication.withSnapshot(plainRebuilt.token, signal(), async snapshot => measurements.measureProjectSeriesNeutralV1({ width, height, pixels: snapshot.composite!.data }, patch));
           host.evidence.release(plainRebuilt.token); host.evidence.release(plain.token);
           const neutral = await host.preparation.prepare({ ...request, colorIntent: { kind: 'neutral-patch', sourceHead: { ...head }, sourceDigest: inspected.sourceDigest, rect: patch } }, signal());
           if (neutral.code !== 'prepared') throw new Error(`Neutral draft refused: ${neutral.reason}`);
           const rebuilt = await rebuild(neutral.draft, neutral.evidence);
           if (rebuilt.code !== 'prepared') throw new Error(`Neutral rebuild refused: ${rebuilt.reason}`);
           const measured = await host.publication.withSnapshot(rebuilt.token, signal(), async snapshot => ({
-            reviewed: measurements.measureProjectSeriesNeutralV1({ width, height, pixels: snapshot.composite.data }, patch),
-            untouched: measurements.measureProjectSeriesNeutralV1({ width, height, pixels: snapshot.composite.data }, { x: 32, y: 0, width: 32, height: 32 }) }));
+            reviewed: measurements.measureProjectSeriesNeutralV1({ width, height, pixels: snapshot.composite!.data }, patch),
+            untouched: measurements.measureProjectSeriesNeutralV1({ width, height, pixels: snapshot.composite!.data }, { x: 32, y: 0, width: 32, height: 32 }) }));
           host.evidence.release(rebuilt.token);
           const mood = await host.preparation.prepare({ ...request, draftId: 'mood-draft', colorIntent: { kind: 'preserve-mood' } }, signal());
           if (mood.code !== 'prepared') throw new Error(`Preserve mood refused: ${mood.reason}`);
@@ -183,7 +183,7 @@ describe('detached series native parity', () => {
                   if (!raw) throw new Error('Oracle native frame unavailable');
                   const outputDigest = await digest.sha256Bytes(new Uint8Array(raw.data.buffer, raw.data.byteOffset, raw.data.byteLength).slice());
                   const output = renderer.readCompositePixelsSrgb(snapshot.document);
-                  return { outputDigest, storage: raw.storage, compositeMatches: output.data.every((value, index) => value === snapshot.composite.data[index]),
+                  return { outputDigest, storage: raw.storage, compositeMatches: output.data.every((value, index) => value === snapshot.composite!.data[index]),
                     basePixelsMatch: snapshot.readLayerPixels(snapshot.document.layers[0]!)!.data.every((value, index) => value === pixels[index]),
                     nativeLayerCount: snapshot.document.layers.length, originalLayerCount: source.layers.length };
                 } finally { renderer.dispose(); }

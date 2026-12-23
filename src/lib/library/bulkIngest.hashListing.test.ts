@@ -90,6 +90,6 @@ describe('stored pixel hashes during a snapshot import', () => {
     const listing = vi.spyOn(IndexedDbTileStore.prototype, 'listCasResourceHashes');
     const second = await saveProjectDocumentSnapshotAtIdV1(input, 'second-photo', scope);
     expect(listing).toHaveBeenCalledTimes(1);
-    expect((await loadProjectDocumentSnapshot(second.tileDocumentId))?.composite.data).toEqual(composite.data);
+    expect((await loadProjectDocumentSnapshot(second.tileDocumentId))?.composite!.data).toEqual(composite.data);
   });
 });

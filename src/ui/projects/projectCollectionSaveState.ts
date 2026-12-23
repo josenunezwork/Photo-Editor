@@ -36,12 +36,16 @@ export interface ProjectCollectionSaveReceipt {
   readonly savedAt: number;
   /** Set here, never by callers: this version lacks a mask, whatever a later capture of the same document could read. */
   readonly leftMaskOut?: true;
+  /** Set here, never by callers: every layer is saved but not the picture, so saving again is not "already saved". */
+  readonly leftPictureOut?: true;
 }
 
 const receipts = new DocumentIdentityWeakMap<Readonly<ProjectCollectionSaveReceipt>>();
 export type LinkedProjectSaveAttempt = { state: 'saving' } | { state: 'failed'; reason: string };
 /** Documents whose latest library copy left out a mask that could not be read. */
 const savedWithoutMask = new DocumentIdentityWeakMap<true>();
+/** Documents whose latest library copy has its layers but no picture. */
+const savedWithoutPicture = new DocumentIdentityWeakMap<true>();
 const attempts = new DocumentIdentityWeakMap<LinkedProjectSaveAttempt>();
 const EMPTY_TAB_IDS: ReadonlySet<string> = new Set();
 
@@ -64,7 +68,8 @@ export function recordProjectCollectionSave(
   receipt: ProjectCollectionSaveReceipt,
 ): void {
   // Kept with the version: a later whole capture clears the document's flag before its own row is written, and may fail.
-  receipts.set(document, Object.freeze({ ...receipt, ...(savedWithoutMask.has(document) ? { leftMaskOut: true as const } : {}) }));
+  receipts.set(document, Object.freeze({ ...receipt, ...(savedWithoutMask.has(document) ? { leftMaskOut: true as const } : {}),
+    ...(savedWithoutPicture.has(document) ? { leftPictureOut: true as const } : {}) }));
   useProjectCollectionSaveStore.setState((state) => ({ epoch: state.epoch + 1 }));
 }
 
@@ -72,6 +77,12 @@ export function recordProjectCollectionSave(
 export function noteSaveLeftMaskOut(document: Document, leftOut: boolean): void {
   if (leftOut) savedWithoutMask.set(document, true);
   else savedWithoutMask.delete(document);
+}
+
+/** Called by each library capture, before its receipt is recorded. */
+export function noteSaveLeftPictureOut(document: Document, leftOut: boolean): void {
+  if (leftOut) savedWithoutPicture.set(document, true);
+  else savedWithoutPicture.delete(document);
 }
 
 /** The raw receipt for one photo, at any fidelity; callers compare it with the head they hold. */

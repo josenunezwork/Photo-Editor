@@ -32,7 +32,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   if (!current()) throw new Error(COPY.changed);
   // Document values are immutable; a receipt matches only the exact value and saved head.
   const previous = readProjectCollectionSaveReceipt(document, projectId, ref.id);
-  if (ref.source.kind === 'snapshot' && previous?.tileDocumentId === ref.source.tileDocumentId && previous.fidelity === fidelity) {
+  if (ref.source.kind === 'snapshot' && previous?.tileDocumentId === ref.source.tileDocumentId && previous.fidelity === fidelity && !previous.leftPictureOut) {
     const fresh = await loadProjectStrict(projectId);
     const target = fresh?.documents.find(item => item.id === ref.id);
     if (!current() || !fresh || fresh.createdAt !== projectCreatedAt || fresh.deletedAt !== undefined || !target) throw new Error(COPY.changed);
@@ -53,13 +53,13 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   if (!current()) throw new Error(COPY.changed);
   const request = { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
   const thumbnail = await captureFittingLibraryThumbnail(async () => (await actions.snapshotComposite({ maxEdge: 192, ...request }))?.dataUrl ?? null);
-  if (!thumbnail || !current()) throw new Error(COPY.changed);
+  if (!current()) throw new Error(COPY.changed);
 
   const memoryKey = askPhotoConversationKey(projectId, project.createdAt, ref.id);
   const scopes = projectAskPhotoBakeScopes(document.id);
   const bakedVisits = readAskPhotoEditMemory(memoryKey).filter(keep => keep.bakedIn?.some(scope => scopes.includes(scope)))
     .map(keep => keep.visit);
-  const saved = await actions.captureLibrarySnapshot(fidelity, { ...request, ownedFresh: true });
+  const saved = await actions.captureLibrarySnapshot(fidelity, { ...request, ownedFresh: true, pictureOptional: true });
   let committed = false;
   let stale = false;
   let quota: StorageFullError | null = null;
@@ -79,7 +79,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
         const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...editedBase } = target;
         postimage = { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(item => item.id === ref.id ? {
           ...editedBase, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
-          originalHandle: handle, thumbnail, storageBytes: saved.estimatedBytes,
+          originalHandle: handle, thumbnail: thumbnail ?? target.thumbnail, storageBytes: saved.estimatedBytes,
           width: document.width, height: document.height, layerCount: document.layers.length, revisionAtAdd: document.revision,
         } : item) };
         return postimage;
@@ -90,12 +90,12 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
         const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...editedBase } = target;
         postimage = { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(item => item.id === ref.id ? {
           ...editedBase, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
-          originalFolder: { grantId, path }, thumbnail, storageBytes: saved.estimatedBytes,
+          originalFolder: { grantId, path }, thumbnail: thumbnail ?? target.thumbnail, storageBytes: saved.estimatedBytes,
           width: document.width, height: document.height, layerCount: document.layers.length, revisionAtAdd: document.revision,
         } : item) };
         return postimage;
       }
-      const next = { ...saved, thumbnail, width: document.width, height: document.height,
+      const next = { ...saved, ...(thumbnail ? { thumbnail } : {}), width: document.width, height: document.height,
         layerCount: document.layers.length, revision: document.revision };
       const plan = planCapacitySafeProjectDocumentVersionV1(fresh, ref.id, next, createId('library-doc-version'), now, MAX_DOCUMENT_VERSIONS);
       if (plan.refusal === 'version-slots-full') throw new Error(COPY.full);

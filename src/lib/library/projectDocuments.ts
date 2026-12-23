@@ -170,6 +170,8 @@ export interface ProjectDocumentSnapshotPayload {
   document: StoredProjectSnapshotDocument;
   /** Undefined only on snapshots written before fidelity classification existed. */
   fidelity?: SnapshotFidelity;
+  /** Saved while its picture could not be drawn. Never set on a flattened snapshot, whose picture is all it has. */
+  withoutComposite?: true;
   /** Content-addressed resource table; absent on legacy tile-manifest snapshots. */
   resourceRefs?: Record<string, ProjectDocumentSnapshotResourceRef>;
 }
@@ -185,9 +187,9 @@ export interface ProjectDocumentSnapshotInput {
   /**
    * Flattened full-document RGBA, `document.width × document.height × 4` bytes.
    * Used to export the snapshot to a file and to preview it without rehydrating
-   * every layer.
+   * every layer. Null when the picture could not be drawn: the save is then an editable one and needs every layer.
    */
-  composite: PixelBuffer;
+  composite: PixelBuffer | null;
   /**
    * Reads a raster layer's source pixels at its canonical source size. Return
    * `null` when a compatibility writer can only provide a flattened snapshot.
@@ -201,7 +203,8 @@ export interface LoadedProjectDocumentSnapshot {
   /** Undefined only on compatibility test doubles/callers; storage loads always populate it. */
   fidelity?: SnapshotFidelity;
   document: Document;
-  composite: PixelBuffer;
+  /** Null for a version saved while its picture could not be drawn; its layers are whole. */
+  composite: PixelBuffer | null;
   /** Rehydrated source pixels keyed by layer id (absent for metadata-only layers). */
   layerPixels: Map<string, PixelBuffer>;
   /** Rehydrated mask pixels keyed by layer id. */
@@ -289,8 +292,8 @@ export function estimateProjectSnapshotBytes(document: Document, fidelity: Snaps
   return bytes;
 }
 
-function requiredEditableResourceIds(document: Document): string[] {
-  const required = [PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID];
+function requiredEditableResourceIds(document: Document, withoutComposite: boolean): string[] {
+  const required = withoutComposite ? [] : [PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID];
   for (const layer of document.layers) {
     if (layer.type === 'raster') {
       required.push(projectSnapshotLayerSourceResourceId(layer.id));
@@ -302,8 +305,8 @@ function requiredEditableResourceIds(document: Document): string[] {
   return required;
 }
 
-function hasCompleteEditableResources(document: Document, resourceIds: ReadonlySet<string>): boolean {
-  return requiredEditableResourceIds(document).every((resourceId) => resourceIds.has(resourceId));
+function hasCompleteEditableResources(document: Document, resourceIds: ReadonlySet<string>, withoutComposite: boolean): boolean {
+  return requiredEditableResourceIds(document, withoutComposite).every((resourceId) => resourceIds.has(resourceId));
 }
 
 function isSnapshotFidelity(value: unknown): value is SnapshotFidelity {
@@ -718,6 +721,7 @@ export interface PreparedProjectDocumentSnapshot {
   /** Carries its adjustment areas, which a worker's document cannot look up once it reaches the editor thread. */
   readonly document: Document & StoredAdjustmentAreas;
   readonly fidelity: SnapshotFidelity;
+  readonly withoutComposite?: true;
   readonly casWrites: readonly StoredRecoveryResourceRecord[];
   readonly resourceRefs: Readonly<Record<string, ProjectDocumentSnapshotResourceRef>>;
   readonly orderedResourceIds: readonly string[];
@@ -764,7 +768,8 @@ function collectProjectDocumentSnapshotTasks(input: ProjectDocumentSnapshotInput
   readonly logicalPixelBytes: number;
 } {
   const { document, composite, readLayerPixels, readMaskPixels } = input;
-  assertPixelBuffer(composite, document.width, document.height, 'composite');
+  if (composite) assertPixelBuffer(composite, document.width, document.height, 'composite');
+  else if (input.fidelity === 'flattened') throw new Error('A flattened project snapshot needs its picture.');
 
   // Every readback happens here, in one turn before the first encode is awaited: the editor's callbacks read
   // live layers, and a save must capture all of them at the same moment, not between worker round trips.
@@ -780,10 +785,10 @@ function collectProjectDocumentSnapshotTasks(input: ProjectDocumentSnapshotInput
     }
   }
 
-  const tasks: ProjectSnapshotPrepareTask[] = [
-    { kind: 'encode', resourceId: PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, encodeKind: 'rgba8', pixels: composite },
-  ];
-  let logicalPixelBytes = composite.width * composite.height * 4;
+  const tasks: ProjectSnapshotPrepareTask[] = composite
+    ? [{ kind: 'encode', resourceId: PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, encodeKind: 'rgba8', pixels: composite }]
+    : [];
+  let logicalPixelBytes = composite ? composite.width * composite.height * 4 : 0;
 
   if (input.fidelity !== 'flattened') {
     for (const { layer, sourcePixels, maskPixels } of captured) {
@@ -791,10 +796,10 @@ function collectProjectDocumentSnapshotTasks(input: ProjectDocumentSnapshotInput
         const sourceResourceId = projectSnapshotLayerSourceResourceId(layer.id);
         logicalPixelBytes += sourcePixels.width * sourcePixels.height * 4;
         if (
-          sourcePixels === composite
-          || (sourcePixels.width === composite.width
-            && sourcePixels.height === composite.height
-            && sourcePixels.data === composite.data)
+          composite
+          && sourcePixels.width === composite.width
+          && sourcePixels.height === composite.height
+          && sourcePixels.data === composite.data
         ) {
           tasks.push({ kind: 'alias-composite', resourceId: sourceResourceId });
         } else {
@@ -864,8 +869,9 @@ function createProjectSnapshotAccumulator(
   const finalize = (): PreparedProjectDocumentSnapshot => {
     const { document } = input;
     const resourceIds = new Set(orderedResourceIds);
-    const completeEditable = hasCompleteEditableResources(document, resourceIds);
-    if (input.fidelity === 'editable' && !completeEditable) {
+    const withoutComposite = input.composite === null;
+    const completeEditable = hasCompleteEditableResources(document, resourceIds, withoutComposite);
+    if ((input.fidelity === 'editable' || withoutComposite) && !completeEditable) {
       throw new Error('Editable project snapshot capture is incomplete; every raster source and declared mask is required.');
     }
     const fidelity: SnapshotFidelity = input.fidelity ?? (completeEditable ? 'editable' : 'flattened');
@@ -878,7 +884,8 @@ function createProjectSnapshotAccumulator(
       throw new Error(recordError);
     }
 
-    return { document: { ...document, ...storedAdjustmentAreas(document) }, fidelity, casWrites: [...casWrites.values()], resourceRefs, orderedResourceIds };
+    return { document: { ...document, ...storedAdjustmentAreas(document) }, fidelity, ...(withoutComposite ? { withoutComposite } : {}),
+      casWrites: [...casWrites.values()], resourceRefs, orderedResourceIds };
   };
 
   return { knownHashes, commitEncoded, commitAliasComposite, finalize };
@@ -1085,7 +1092,7 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
       const record: TileDocumentRecord<ProjectDocumentSnapshotPayload> = {
         documentId: tileDocumentId,
         estimatedBytes,
-        payload: { version: 1, document, fidelity, resourceRefs },
+        payload: { version: 1, document, fidelity, ...(snapshot.withoutComposite ? { withoutComposite: true } : {}), resourceRefs },
         resourceIds: [...orderedResourceIds],
         resourceHashes: uniqueHashes,
         savedAt,
@@ -1336,7 +1343,8 @@ async function decodeProjectDocumentSnapshotHeader(
 
   const resourceIds = new Set(record.resourceIds);
   const hasComposite = resourceIds.has(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
-  if (!hasComposite) {
+  const withoutComposite = !hasComposite && payload.withoutComposite === true && payload.fidelity === 'editable';
+  if (!hasComposite && !withoutComposite) {
     if (payload.fidelity !== undefined) {
       throw new Error(`Project snapshot "${tileDocumentId}" is corrupt: its composite resource is missing.`);
     }
@@ -1344,7 +1352,7 @@ async function decodeProjectDocumentSnapshotHeader(
   }
 
   const storedDocument = migrateStoredProjectSnapshotDocument(payload.document);
-  const completeEditable = hasCompleteEditableResources(storedDocument, resourceIds);
+  const completeEditable = hasCompleteEditableResources(storedDocument, resourceIds, withoutComposite);
   if (payload.fidelity === 'editable' && !completeEditable) {
     throw new Error(`Editable project snapshot "${tileDocumentId}" is corrupt: required layer resources are missing.`);
   }
@@ -1414,7 +1422,8 @@ export async function loadProjectDocumentSnapshot(
     uniqueResourceIds.push(resourceId);
   };
 
-  enqueueResourceId(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
+  const hasComposite = header.resourceIds.includes(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
+  if (hasComposite) enqueueResourceId(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
   for (const layer of header.document.layers) {
     const sourceResourceId = header.layerSourceResourceIds.get(layer.id);
     if (sourceResourceId) enqueueResourceId(sourceResourceId);
@@ -1452,8 +1461,8 @@ export async function loadProjectDocumentSnapshot(
     return pixels;
   };
 
-  const composite = requireLoadedResource(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
-  assertPixelBuffer(composite, header.document.width, header.document.height, 'composite');
+  const composite = hasComposite ? requireLoadedResource(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID) : null;
+  if (composite) assertPixelBuffer(composite, header.document.width, header.document.height, 'composite');
 
   const layerPixels = new Map<string, PixelBuffer>();
   const maskPixels = new Map<string, PixelBuffer>();

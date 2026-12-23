@@ -98,7 +98,8 @@ export interface SyncArchiveToSnapshotOptions {
  */
 export interface SyncArchiveSnapshot {
   document: Document;
-  composite: PixelBuffer;
+  /** Null when the photo was saved while its picture could not be drawn; saving it back then needs every layer. */
+  composite: PixelBuffer | null;
   layerPixels: Map<string, PixelBuffer>;
   maskPixels: Map<string, PixelBuffer>;
 }
@@ -136,7 +137,7 @@ export async function snapshotToSyncArchive(
       const pixels = maskPixels.get(layer.id);
       return pixels ? toReadbackPixels(pixels) : null;
     },
-    compositePixels: toReadbackPixels(composite),
+    ...(composite ? { compositePixels: toReadbackPixels(composite) } : {}),
     ...(options.encodePixels ? { encodePixels: options.encodePixels } : {}),
   });
 
@@ -151,9 +152,9 @@ export async function snapshotToSyncArchive(
 
 /**
  * Reverses {@link snapshotToSyncArchive}: parses the archive and decodes every
- * referenced PNG asset back to raw RGBA. Requires a `composite.png` entry —
- * plain saved projects (which omit it) are rejected with a clear message so a
- * caller never mistakes a saved project for a backup artifact.
+ * referenced PNG asset back to raw RGBA. The `composite.png` entry is absent
+ * for a photo saved while its picture could not be drawn; the snapshot store
+ * then refuses the document unless every layer came with it.
  */
 export async function syncArchiveToSnapshot(
   bytes: Uint8Array,
@@ -167,7 +168,7 @@ export async function syncArchiveToSnapshot(
   });
   const parsed = await parseGimpshopProject(file);
 
-  const composite = await decodeRequiredComposite(parsed, decode);
+  const composite = await decodeComposite(parsed, decode);
 
   const layerPixels = new Map<string, PixelBuffer>();
   const maskPixels = new Map<string, PixelBuffer>();
@@ -186,7 +187,7 @@ export async function syncArchiveToSnapshot(
     }
   }
 
-  const selection = await decodeSelection(parsed, decode, composite);
+  const selection = await decodeSelection(parsed, decode, composite ? [composite] : [...layerPixels.values()]);
 
   return {
     document: documentWithProjectSelection(parsed.document, parsed.manifest, selection),
@@ -196,18 +197,14 @@ export async function syncArchiveToSnapshot(
   };
 }
 
-async function decodeRequiredComposite(
+async function decodeComposite(
   parsed: ParsedGimpshopProject,
   decode: (bytes: Uint8Array) => Promise<PixelBuffer>,
-): Promise<PixelBuffer> {
+): Promise<PixelBuffer | null> {
   const compositeAsset = parsed.compositeAsset;
   const compositeBytes = compositeAsset ? parsed.files[compositeAsset] : undefined;
 
-  if (!compositeBytes) {
-    throw new Error('This archive is not a backup-enabled archive (it has no composite.png entry).');
-  }
-
-  return decode(compositeBytes);
+  return compositeBytes ? decode(compositeBytes) : null;
 }
 
 /**
@@ -221,7 +218,7 @@ async function decodeRequiredComposite(
 async function decodeSelection(
   parsed: ParsedGimpshopProject,
   decode: (bytes: Uint8Array) => Promise<PixelBuffer>,
-  composite: PixelBuffer,
+  decoded: readonly PixelBuffer[],
 ): Promise<Selection | null> {
   const manifestSelection = parsed.manifest.document.selection;
 
@@ -245,7 +242,7 @@ async function decodeSelection(
   const png = readOpenRasterPngInfo(assetBytes, 'Selection asset');
   // A backup of a photo over about 8 megapixels with a selection is an ordinary file. Its picture has just been decoded
   // at this size, so the selection may be too; the tighter cap stays for a size nothing in the file has borne out.
-  const pictureSized = png.width === composite.width && png.height === composite.height;
+  const pictureSized = decoded.some(({ width: w, height: h }) => png.width === w && png.height === h);
   const expectedByteLength = checkedSelectionWorkingSet(png.width, png.height, pictureSized);
 
   if (png.width !== width || png.height !== height) {
