@@ -987,6 +987,69 @@ function writeWithAlpha(source: StepSource, out: StepOutput, dst: number, r: num
   putCoverage(out, dst, mixed);
 }
 
+/**
+ * Channel tables over a whole frame. A loop per kind of input and output: one loop reading both kinds of array runs at
+ * less than half the speed. The out bytes already hold the source's, and `openStep` made them, so they start on a word.
+ */
+function mapWholeFrame(codes: Uint8Array | Uint16Array, { bytes, halves }: StepOutput, red: Uint32Array, green: Uint32Array, blue: Uint32Array): void {
+  const words = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.length >> 2);
+  if (codes instanceof Uint8Array) {
+    if (halves) mapBytesToHalves(codes, words, halves, red, green, blue);
+    else mapBytes(codes, words, red, green, blue);
+  } else if (halves) mapHalvesToHalves(codes, words, halves, red, green, blue);
+  else mapHalves(codes, words, red, green, blue);
+}
+
+function mapBytes(codes: Uint8Array, words: Uint32Array, red: Uint32Array, green: Uint32Array, blue: Uint32Array): void {
+  for (let i = 0, p = 0; i < words.length; i += 1, p += 4) {
+    if (codes[p + 3] === 0) continue;
+    words[i] = red[codes[p]!]! >>> 16 | (green[codes[p + 1]!]! >>> 8 & 0xff00) | (blue[codes[p + 2]!]! & 0xff0000) | codes[p + 3]! << 24;
+  }
+}
+
+function mapBytesToHalves(codes: Uint8Array, words: Uint32Array, halves: Uint16Array, red: Uint32Array, green: Uint32Array, blue: Uint32Array): void {
+  for (let i = 0, p = 0; i < words.length; i += 1, p += 4) {
+    const r = codes[p]!;
+    const g = codes[p + 1]!;
+    const b = codes[p + 2]!;
+    const a = codes[p + 3]!;
+    if (a === 0) {
+      halves[p] = HALF_OF_BYTE[r]!;
+      halves[p + 1] = HALF_OF_BYTE[g]!;
+      halves[p + 2] = HALF_OF_BYTE[b]!;
+      continue;
+    }
+    const nr = red[r]!;
+    const ng = green[g]!;
+    const nb = blue[b]!;
+    halves[p] = nr;
+    halves[p + 1] = ng;
+    halves[p + 2] = nb;
+    halves[p + 3] = HALF_OF_COVERAGE_BYTE[a]!;
+    words[i] = nr >>> 16 | (ng >>> 8 & 0xff00) | (nb & 0xff0000) | a << 24;
+  }
+}
+
+function mapHalves(codes: Uint16Array, words: Uint32Array, red: Uint32Array, green: Uint32Array, blue: Uint32Array): void {
+  for (let i = 0, p = 0; i < words.length; i += 1, p += 4) {
+    if (codes[p + 3] === 0) continue;
+    words[i] = red[codes[p]!]! >>> 16 | (green[codes[p + 1]!]! >>> 8 & 0xff00) | (blue[codes[p + 2]!]! & 0xff0000) | (words[i]! & 0xff000000);
+  }
+}
+
+function mapHalvesToHalves(codes: Uint16Array, words: Uint32Array, halves: Uint16Array, red: Uint32Array, green: Uint32Array, blue: Uint32Array): void {
+  for (let i = 0, p = 0; i < words.length; i += 1, p += 4) {
+    if (codes[p + 3] === 0) continue;
+    const nr = red[codes[p]!]!;
+    const ng = green[codes[p + 1]!]!;
+    const nb = blue[codes[p + 2]!]!;
+    halves[p] = nr;
+    halves[p + 1] = ng;
+    halves[p + 2] = nb;
+    words[i] = nr >>> 16 | (ng >>> 8 & 0xff00) | (nb & 0xff0000) | (words[i]! & 0xff000000);
+  }
+}
+
 function applyChannelLuts(
   source: StepSource,
   out: StepOutput,
@@ -1003,32 +1066,7 @@ function applyChannelLuts(
   const halfG = lutG === lutR ? halfR : buildHalfLut(values, lutG, opacity);
   const halfB = lutB === lutR ? halfR : lutB === lutG ? halfG : buildHalfLut(values, lutB, opacity);
   if (alpha === null && roi.width * roi.height * 4 === codes.length) {
-    const fromBytes = values === BYTE_VALUES;
-    for (let p = 0; p < codes.length; p += 4) {
-      const a = codes[p + 3]!;
-      const r = codes[p]!;
-      const g = codes[p + 1]!;
-      const b = codes[p + 2]!;
-      if (a !== 0) {
-        const nr = halfR[r]!;
-        const ng = halfG[g]!;
-        const nb = halfB[b]!;
-        bytes[p] = nr >>> 16;
-        bytes[p + 1] = ng >>> 16;
-        bytes[p + 2] = nb >>> 16;
-        if (halves) {
-          halves[p] = nr;
-          halves[p + 1] = ng;
-          halves[p + 2] = nb;
-          if (fromBytes) halves[p + 3] = HALF_OF_COVERAGE_BYTE[a]!;
-        }
-      } else if (halves && fromBytes) {
-        halves[p] = HALF_OF_BYTE[r]!;
-        halves[p + 1] = HALF_OF_BYTE[g]!;
-        halves[p + 2] = HALF_OF_BYTE[b]!;
-        halves[p + 3] = 0;
-      }
-    }
+    mapWholeFrame(codes, out, halfR, halfG, halfB);
     return;
   }
   fillHalves(source, out);
