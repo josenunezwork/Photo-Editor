@@ -13,6 +13,7 @@ import {
   planDocumentGeometryResources,
   sliceDocumentGeometryResourceWork,
 } from '@/engine/documentGeometryResources';
+import { publishPointMove } from '@/lib/document/canvasPointMoves';
 import { materializeDocumentGeometryPlan, type DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import type { Document } from '@/model/Document';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
@@ -193,7 +194,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
         if (host.currentRuntime() !== replayRuntime || !verifyReplay()) throw new Error('Published geometry resources changed.');
       };
 
-      const witness = initial.commitCompletedDocumentResourceCommand(
+      const witness = publishPointMove(host.plan, () => initial.commitCompletedDocumentResourceCommand(
         host.historyLabel ?? geometryEditHistoryLabel(host.plan.operation),
         before,
         after,
@@ -212,7 +213,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
             verifyPublishedUndo: verifyInvertible,
           },
         },
-      );
+      ));
       const committed = useEditorStore.getState().document;
       published = !!witness || committed !== before || useEditorStore.getState().history !== initial.history;
       if (!witness || !committed || committed.revision !== before.revision + 1) throw new Error('Geometry publication failed.');
@@ -302,7 +303,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       queueMicrotask(() => { void spill.beginSpill(); });
     };
 
-    const witness = initial.commitCompletedDocumentResourceCommand(
+    const witness = publishPointMove(host.plan, () => initial.commitCompletedDocumentResourceCommand(
       host.historyLabel ?? geometryEditHistoryLabel(host.plan.operation),
       before,
       after,
@@ -323,7 +324,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
           verifyPublishedUndo: verifyLossy,
         },
       },
-    );
+    ));
     const committed = useEditorStore.getState().document;
     published = !!witness || committed !== before || useEditorStore.getState().history !== initial.history;
     if (!witness || !committed || committed.revision !== before.revision + 1) throw new Error('Geometry publication failed.');
