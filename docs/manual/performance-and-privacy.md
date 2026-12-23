@@ -594,9 +594,10 @@ family and major version when available, rather than the raw user-agent string.
   choices: **Keep local workspace and sign out**, or **Erase local workspace and sign out**.
 
   Erase removes, in the app's own words: "the in-memory editor, recovery snapshots, automation
-  history, Check Consistency results, presets, each project’s export destinations, recents (including their thumbnails and remembered file access), and GIMPshop
-  preferences from this browser. Saved Library projects are kept — delete those from the Library if
-  you also want them gone. Export anything you need first; this cannot be undone."
+  history, Check Consistency results, presets, brand kits, each project’s export destinations, recents
+  (including their thumbnails and remembered file access), and GIMPshop preferences
+  from this browser. Saved Library projects are kept — delete those from the Library if you also want
+  them gone. Export anything you need first; this cannot be undone."
 
   It targets only GIMPshop-owned keys and named databases. It never enumerates and deletes other
   applications' data that happens to share the origin.

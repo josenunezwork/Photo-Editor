@@ -949,7 +949,7 @@ function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
         </div>
         <DialogDetails summary="What gets erased">
           <p className="rounded-floating bg-control-fill px-3 py-2.5 text-[11px] leading-5 text-secondary">
-            Erase removes the in-memory editor, recovery snapshots, automation history, Check Consistency results, presets, each project’s export destinations, recents (including their thumbnails and remembered file access), and GIMPshop preferences from this browser. Saved Library projects are kept — delete those from the Library if you also want them gone. Export anything you need first; this cannot be undone.
+            Erase removes the in-memory editor, recovery snapshots, automation history, Check Consistency results, presets, brand kits, each project’s export destinations, recents (including their thumbnails and remembered file access), and GIMPshop preferences from this browser. Saved Library projects are kept — delete those from the Library if you also want them gone. Export anything you need first; this cannot be undone.
           </p>
         </DialogDetails>
       </div>

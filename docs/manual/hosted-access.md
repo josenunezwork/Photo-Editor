@@ -277,9 +277,10 @@ your own machine.
 accumulated. **What gets erased** states the scope:
 
 > Erase removes the in-memory editor, recovery snapshots, automation history, Check Consistency
-> results, presets, each project’s export destinations, recents (including their thumbnails and
-> remembered file access), and GIMPshop preferences from this browser. Saved Library projects are kept — delete those from the Library if you also want them
-> gone. Export anything you need first; this cannot be undone.
+> results, presets, brand kits, each project’s export destinations, recents (including their
+> thumbnails and remembered file access), and GIMPshop preferences from this browser. Saved Library
+> projects are kept — delete those from the Library if you also want them gone. Export anything
+> you need first; this cannot be undone.
 
 Three properties of erase worth knowing:
 
