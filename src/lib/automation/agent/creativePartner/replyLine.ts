@@ -796,9 +796,17 @@ export function describeCreativeAssignmentUnchangedHintV1(operations: readonly C
  * MAGIC1 L2 item 3: the reply for a draft that now equals the kept photo. Keep is refused for it.
  * `kept` says the photo already carries kept edits, so the draft is back to those, not to the untouched photo.
  */
-export function describeCreativeAssignmentBackToPhotoReplyV1(options: { readonly kept?: boolean } = {}): CreativeAssignmentReplyV1 {
-  const text = options.kept === true ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToKept : CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToPhoto;
-  return Object.freeze({ kind: 'draft', text, parts: Object.freeze([]) });
+export function describeCreativeAssignmentBackToPhotoReplyV1(options: { readonly kept?: boolean; readonly skipped?: readonly string[] } = {}): CreativeAssignmentReplyV1 {
+  const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  const text = options.kept === true ? copy.backToKept : copy.backToPhoto;
+  const skipped = Object.freeze([...new Set((options.skipped ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
+  if (skipped.length === 0) return Object.freeze({ kind: 'draft', text, parts: Object.freeze([]) });
+  const engineParts = skipped.filter(isCompositeIntegrationRequestV1);
+  const otherSkipped = skipped.filter(item => !isCompositeIntegrationRequestV1(item));
+  const notes: string[] = [];
+  if (engineParts.length > 0) notes.push(copy.skippedNeedsEngine(engineParts));
+  if (otherSkipped.length > 0) notes.push(copy.skipped(otherSkipped));
+  return Object.freeze({ kind: 'draft', text: `${text.replace(/[.]+$/u, '')}. ${notes.join(' ')}`, parts: Object.freeze([]), skipped });
 }
 
 export function describeCreativeAssignmentKeptUndoneReplyV1(): CreativeAssignmentReplyV1 {

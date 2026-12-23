@@ -927,7 +927,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           reply = describeCreativeAssignmentKeptUndoneReplyV1();
         }
         // MAGIC1 L2 item 3: a draft that makes the kept photo again says so; the actions map refuses Keep.
-        if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, withKeptLooks(baselineGraph, settledGraph)) && !scopedUndo) reply = describeCreativeAssignmentBackToPhotoReplyV1({ kept: keptBeneath() });
+        if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, withKeptLooks(baselineGraph, settledGraph)) && !scopedUndo) {
+          const skipped = reply?.kind === 'draft' && reply.skipped?.length ? reply.skipped : undefined;
+          reply = describeCreativeAssignmentBackToPhotoReplyV1({ kept: keptBeneath(), ...(skipped ? { skipped } : {}) });
+        }
         return reply;
       };
       const candidates: RetainedCandidate[] = [];

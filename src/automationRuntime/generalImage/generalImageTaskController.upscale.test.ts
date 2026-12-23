@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, onTestFinished } from 'vitest';
 import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImagePixels, GeneralImageTaskInput, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
-import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
+import { LOCAL_FRAME_COPY, LOCAL_FRAME_ENLARGEMENT_LIMIT } from '@/lib/automation/generalImage/localFrameCopy';
 import { GENERAL_IMAGE_UPSCALE_COPY, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
@@ -828,5 +828,33 @@ describe('a frame drawn on device is done only when it met the margins asked for
     await controller.keep('human');
     expect(publish).toHaveBeenCalledOnce();
     controller.dispose();
+  });
+
+  it('keeps the enlargement limit, copy wording, and runner cap aligned', async () => {
+    const capped = setup();
+    await capped.start({
+      goal: 'Center the product. Resize to 900 × 900 with 1 px margins. Replace the background with pure white.',
+      assets: [product(false)],
+      sharePreviews: false,
+    });
+    const capFrame = capped.controller.getSnapshot().candidates[0]!.frame!;
+    const runnerLimit = Math.round((capFrame.scale / Math.min(capFrame.output.width / 900, capFrame.output.height / 900)) * 1000) / 1000;
+    expect(runnerLimit).toBe(LOCAL_FRAME_ENLARGEMENT_LIMIT);
+    expect(enlargement).toContain(`enlarged ${runnerLimit} times at most`);
+    capped.controller.dispose();
+
+    // A shadowed product stopped between (limit - 1) and limit still reports the shadow reason, not enlargement.
+    const shadowed = setup();
+    await shadowed.start({
+      goal: 'Center the product. Resize to 700 × 700 with 10 px margins. Replace the background with pure white.',
+      assets: [product(true)],
+      sharePreviews: false,
+    });
+    const shadowCandidate = shadowed.controller.getSnapshot().candidates[0]!;
+    const shadowScale = shadowCandidate.frame!.scale / Math.min(shadowCandidate.frame!.output.width / 700, shadowCandidate.frame!.output.height / 700);
+    expect(shadowScale).toBeGreaterThan(LOCAL_FRAME_ENLARGEMENT_LIMIT - 1);
+    expect(shadowScale).toBeLessThan(LOCAL_FRAME_ENLARGEMENT_LIMIT - 1e-2);
+    expect(shadowCandidate.verificationNotes).toEqual([shadow]);
+    shadowed.controller.dispose();
   });
 });

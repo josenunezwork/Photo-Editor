@@ -3,6 +3,7 @@ import { renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRa
 import { applyLayerPhotoResize, applyLayerReframe, createLayerRenderCache, executeLayerProgram, type LayerProgramRunnerDeps } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { LayerProgram, PartAtlas, ReframeSpec } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFrameRunner';
+import { LOCAL_FRAME_ENLARGEMENT_LIMIT } from '@/lib/automation/generalImage/localFrameCopy';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { planFullViewPerspectiveFrame } from '@/lib/automation/generalImage/perspectiveStraighten';
@@ -15,9 +16,6 @@ import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscale
 
 type Geometry = NonNullable<LayerProgram['reframe']>;
 type ProgramWithGeometry<T extends Geometry> = LayerProgram & Readonly<{ reframe: T }>;
-
-/** As `localFrameRunner` caps it: a product is drawn at most this many times its own pixels. */
-const LOCAL_FRAME_ENLARGEMENT_LIMIT = 4;
 
 export type LocalGeometryPlan =
   | Readonly<{ kind: 'frame'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'frame' | 'perspective' }>>; draft: LocalPhotoFrameDraft;

@@ -85,7 +85,7 @@ export function useAskKeep({ view, onKeep, progressing, comparing = false }: Ask
       || view.actions.keep.enabled === false && view.actions.keep.reason === 'proof-unavailable');
   const unchecked = unproven || !canKeep && !pending && !comparing && !progressing && (view.execution === 'idle' || settledPartial) && view.presentation === 'exact-draft'
     && view.publication !== 'committing' && !view.actions.keep.enabled && view.actions.keep.reason === 'busy';
-  const samePhoto = !progressing && view.execution === 'idle' && view.presentation === 'exact-draft' && view.currentDraft !== null
+  const samePhoto = !progressing && (view.execution === 'idle' || settledPartial) && view.presentation === 'exact-draft' && view.currentDraft !== null
     && !view.actions.keep.enabled && view.actions.keep.reason === 'invalid-input';
   const reason = canKeep ? null : comparing ? ASK_COPY.beforeHeld : progressing ? ASK_REFUSAL_COPY['proof-unavailable']
     : samePhoto ? ASK_COPY.samePhoto : unproven ? ASK_DRAFT_BAR_COPY.unprovenReason : unchecked ? ASK_DRAFT_BAR_COPY.uncheckedReason

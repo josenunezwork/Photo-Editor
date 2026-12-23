@@ -173,6 +173,16 @@ describe('Ask single decision and exact review presentation', () => {
       brief: { ...view.brief!, clauses: [{ ...clause, assessment: 'mechanically-verified' }, { ...clause, clauseId: 'clause-2', support: 'unsupported', operation: null, assessment: 'unserved' }] },
       actions: { ...view.actions, keep: { enabled: false, reason: 'busy' } } })} />);
     expect(screen.getByText(ASK_DRAFT_BAR_COPY.uncheckedReason)).not.toBeNull();
+    // An undo beside an unsupported part that returns the photo to how it was says there is nothing to keep, not "Keep applies these edits".
+    const samePhotoPartial: CreativeAssignmentViewV1 = { ...view,
+      brief: { ...view.brief!, clauses: [{ ...clause, assessment: 'mechanically-verified' }, { ...clause, clauseId: 'clause-2', support: 'unsupported', operation: null, assessment: 'unserved' }] },
+      actions: { ...view.actions, keep: { enabled: false, reason: 'invalid-input' } } };
+    rendered.rerender(<AskDecisionSlot {...props(samePhotoPartial, { keepOnPhoto: true })} />);
+    expect(screen.getByText(ASK_COPY.samePhoto)).not.toBeNull();
+    expect(screen.queryByText(ASK_COPY.keepPartialDetail)).toBeNull();
+    rendered.rerender(<AskDecisionSlot {...props(samePhotoPartial, { keepOnPhoto: false })} />);
+    expect(screen.getByText(ASK_COPY.samePhoto)).not.toBeNull();
+    expect(screen.queryByText(ASK_REFUSAL_COPY['invalid-input'])).toBeNull();
   });
 
   it('offers the unavailable Keep and its reason while the first draft is still being checked', () => {

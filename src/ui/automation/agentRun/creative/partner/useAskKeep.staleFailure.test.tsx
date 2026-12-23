@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskDraftBar } from './AskPhotoDraft';
-import { ASK_COPY } from './askCopy';
+import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
 import { ASK_DRAFT_BAR_COPY } from './askDraftBarCopy';
 import { useAskKeep, type AskKeepControl } from './useAskKeep';
 
@@ -72,6 +72,27 @@ describe('a draft that could not be shown to do what was asked', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     render(<AskDraftBar name="Warmer" keepLabel={ASK_COPY.keep} onDiscard={vi.fn()} discardDisabled={false} holding={false} onHoldChange={vi.fn()} beforeAvailable keep={hook.result.current} />);
     expect(host.querySelector('[data-ask-draft-status]')!.textContent).not.toBe(ASK_DRAFT_BAR_COPY.unchecked);
+    vi.unstubAllGlobals();
+  });
+
+  it('says there is nothing to keep when an undo beside an unsupported part empties the draft', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const clause = checked.brief!.clauses[0]!;
+    const view: CreativeAssignmentViewV1 = { ...checked, execution: 'awaiting-choice', publication: 'none',
+      decision: { decisionId: 'partial-1', kind: 'partial', attempt: creativeAssignmentAttemptFixtureV1(), branchIds: ['branch-1'], clauseIds: ['clause-2'], delegatedResolutionAllowed: false },
+      brief: { ...checked.brief!, clauses: [
+        { ...clause, assessment: 'mechanically-verified' },
+        { ...clause, clauseId: 'clause-2', wording: 'remove the logo', support: 'unsupported', operation: null, assessment: 'unserved' },
+      ] },
+      actions: { ...checked.actions, keep: { enabled: false, reason: 'invalid-input' } } };
+    const hook = renderHook(() => useAskKeep({ view, onKeep: vi.fn(), progressing: false }));
+    expect(hook.result.current).toMatchObject({ canKeep: false, samePhoto: true, reason: ASK_COPY.samePhoto });
+    expect(hook.result.current.reason).not.toBe(ASK_REFUSAL_COPY['invalid-input']);
+    const host = document.createElement('div'); host.id = 'canvas-workspace'; document.body.append(host);
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    render(<AskDraftBar name="Back to your photo" keepLabel={ASK_COPY.keep} onDiscard={vi.fn()} discardDisabled={false} holding={false} onHoldChange={vi.fn()} beforeAvailable keep={hook.result.current} />);
+    expect(host.querySelector<HTMLElement>('[data-ask-draft-status]')?.textContent).toBe(ASK_COPY.samePhoto);
+    expect(host.querySelector<HTMLElement>('[data-ask-keep]')?.style.visibility).toBe('hidden');
     vi.unstubAllGlobals();
   });
 });

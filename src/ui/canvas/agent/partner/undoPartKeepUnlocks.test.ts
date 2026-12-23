@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
+import { splitLocalCreativeAssignmentSubmissionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -34,6 +35,16 @@ function productPhoto(): Uint8Array {
   for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
     const inside = x >= 50 && x < 110 && y >= 25 && y < 100;
     data.set(inside ? [70 + x % 60, 90, 120, 255] : [244, 244, 243, 255], (y * WIDTH + x) * 4);
+  }
+  return data;
+}
+
+/** A gradient that reaches light tones, so Ask limits how far it warms to protect highlights. */
+function lightPhoto(): Uint8Array {
+  const data = new Uint8Array(WIDTH * HEIGHT * 4);
+  for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
+    const v = 60 + Math.round(178 * x / WIDTH);
+    data.set([Math.min(255, v + 8), v, v - 8, 255], (y * WIDTH + x) * 4);
   }
   return data;
 }
@@ -212,5 +223,113 @@ describe('Keep after taking one change out of a draft', () => {
     expect(useEditorStore.getState().document).toBe(before.document);
     useEditorStore.getState().redo();
     expect(effects()).toEqual(['vignette']);
+  });
+
+  it('keeps the highlight limit when warmth is asked for again after its undo on a light photo', async () => {
+    const warmth = (ask: Awaited<ReturnType<typeof openAsk>>) => ask.view().currentDraft!.graph.operations
+      .map(({ instanceId: _i, scope: _s, ...rest }) => rest).find(operation => operation.kind === 'temperature');
+    const first = await openAsk(lightPhoto());
+    for (const text of ['add a vignette', 'make it warmer']) await first.send(text);
+    const ask = await openAsk(lightPhoto());
+    for (const text of ['add a vignette', 'make it warmer', 'undo the warmth', 'make it warmer']) await ask.send(text);
+    expect(warmth(ask)).toEqual(warmth(first));
+  });
+
+  it.each([
+    'undo the warmth and remove the logo',
+    'remove the logo and undo the warmth',
+  ])('empties the draft and still names what was not done: %s', async text => {
+    const ask = await openAsk();
+    await ask.send('make it warmer');
+    await ask.send(text);
+    expect(ask.view().currentDraft!.graph.operations.filter(operation => !askOperationChangesNothing(operation))).toEqual([]);
+    expect(ask.view()).toMatchObject({
+      execution: 'awaiting-choice',
+      decision: { kind: 'partial' },
+      actions: { keep: { enabled: false, reason: 'invalid-input' } },
+      reply: { kind: 'draft', skipped: ['remove the logo'] },
+    });
+  });
+
+  describe('effect after an undo is undone only in a plain undo list when present', () => {
+    const EFFECTS = [
+      { name: 'sepia', setup: 'sepia', kinds: ['sepia'] as readonly string[] },
+      { name: 'film grain', setup: 'add film grain', kinds: ['film-grain'] as readonly string[] },
+      { name: 'vignette', setup: 'add a vignette', kinds: ['vignette'] as readonly string[] },
+      { name: 'glow', setup: 'add glow', kinds: ['glow'] as readonly string[] },
+      { name: 'sharpness', setup: 'add sharpness', kinds: ['sharpen'] as readonly string[] },
+      { name: 'contrast', setup: 'add contrast', kinds: ['brightness-contrast'] as readonly string[] },
+      { name: 'brightness', setup: 'make it brighter', kinds: ['exposure', 'brightness-contrast'] as readonly string[] },
+    ] as const;
+    const JOINERS = [
+      { label: 'and', build: (e: string) => `undo the warmth and ${e}`, list: true },
+      { label: ',', build: (e: string) => `undo the warmth, ${e}`, list: true },
+      { label: 'then', build: (e: string) => `undo the warmth, then ${e}`, list: false },
+      { label: 'plus', build: (e: string) => `undo the warmth plus ${e}`, list: false },
+      { label: 'and add', build: (e: string) => `undo the warmth and add ${e}`, list: false },
+      { label: 'instead', build: (e: string) => `undo the warmth, ${e} instead`, list: false },
+    ] as const;
+
+    it('never rewrites post-undo clauses into fabricated undo wording when splitting', () => {
+      for (const { name } of EFFECTS) {
+        for (const { build } of JOINERS) {
+          const parts = splitLocalCreativeAssignmentSubmissionV1(build(name), true);
+          expect(parts[1]).not.toMatch(/^undo /u);
+        }
+      }
+    });
+
+    const rows = EFFECTS.flatMap(effect => JOINERS.flatMap(joiner => ([true, false] as const).map(present => ({ effect, joiner, present }))));
+    it.each(rows)('$effect.name × "$joiner.label" × present=$present', async ({ effect, joiner, present }) => {
+      const ask = await openAsk();
+      await ask.send('make it warmer');
+      if (present) await ask.send(effect.setup);
+      const command = joiner.build(effect.name);
+      await ask.send(command);
+      const active = (ask.view().currentDraft?.graph.operations ?? []).filter(op => !askOperationChangesNothing(op));
+      const activeKinds = active.map(op => op.kind);
+      const skipped = ask.view().reply?.kind === 'draft' ? (ask.view().reply.skipped ?? []) : [];
+      // Never quote fabricated words the person did not write.
+      for (const item of skipped) expect(item).not.toMatch(/^undo /u);
+      expect(activeKinds).not.toContain('temperature');
+      if (joiner.list && present) {
+        // Plain undo list and effect is in the draft: both are undone.
+        for (const kind of effect.kinds) expect(activeKinds).not.toContain(kind);
+        expect(skipped).toEqual([]);
+      } else {
+        // Not a plain undo list (or effect is absent): match main's result, where the second clause is read as a new request.
+        const baseline = await openAsk();
+        await baseline.send('make it warmer');
+        if (present) await baseline.send(effect.setup);
+        await baseline.send('undo the warmth');
+        const secondClause = splitLocalCreativeAssignmentSubmissionV1(command, true)[1]!;
+        await baseline.send(secondClause);
+        const expectedKinds = (baseline.view().currentDraft?.graph.operations ?? [])
+          .filter(op => !askOperationChangesNothing(op)).map(op => op.kind);
+        expect(activeKinds).toEqual(expectedKinds);
+        if (joiner.label === 'instead') {
+          expect(skipped).toEqual([`${effect.name} instead`]);
+        } else {
+          expect(activeKinds.some(kind => effect.kinds.includes(kind))).toBe(true);
+          expect(skipped).toEqual([]);
+        }
+      }
+    });
+
+    it('treats a list-joined effect that is already kept as an undo rather than adding it again, without fabricated skipped copy', async () => {
+      const ask = await openAsk();
+      await ask.send('make it brighter');
+      expect(await ask.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+      const keptExposure = ask.view().currentDraft?.graph.operations.find(op => op.kind === 'exposure');
+      await ask.send('make it warmer');
+      await ask.send('undo the warmth and the brightness');
+      const active = (ask.view().currentDraft?.graph.operations ?? []).filter(op => !askOperationChangesNothing(op));
+      expect(active.map(op => op.kind)).not.toContain('temperature');
+      // Kept brightness was not doubled or added as a second brightness-contrast operation.
+      expect(active.map(op => op.kind)).not.toContain('brightness-contrast');
+      if (keptExposure) expect(active.find(op => op.kind === 'exposure')).toEqual(keptExposure);
+      const skipped = ask.view().reply?.kind === 'draft' ? (ask.view().reply.skipped ?? []) : [];
+      for (const item of skipped) expect(item).not.toMatch(/^undo /u);
+    });
   });
 });
