@@ -77,6 +77,7 @@ export function parityImage(name: ParityImageName): Raster {
   return IMAGES[name]();
 }
 
+// Curves and Levels that edit alpha are absent: `cpuDrawsAdjustment` refuses them.
 const cases: ParityCase[] = [];
 type Params = Record<string, AdjustmentParamValue>;
 function add(type: CpuAdjustmentOpType, images: ParityImageName | readonly ParityImageName[], sets: Record<string, Params>, opacity?: number): void {
@@ -124,11 +125,9 @@ add('levels', 'patches', {
   'low gamma': { levels: levels({ green: { gamma: 0.1 } }) },
   'linear light': { space: 'linear', levels: levels({ value: { lowInput: 0.02, highInput: 0.8, gamma: 1.3 }, blue: { gamma: 0.8 } }) },
   'linear open clamps': { space: 'linear', levels: levels({ value: { highInput: 0.5, clampInput: false, clampOutput: false } }) },
-  alpha: { levels: levels({ alpha: { lowInput: 0.2, gamma: 1.5, lowOutput: 0.1, highOutput: 0.9 } }) },
 });
 add('levels', 'patches', {
   'open clamps': { space: 'linear', levels: levels({ value: { highInput: 0.5, clampInput: false, clampOutput: false } }) },
-  alpha: { levels: levels({ value: { gamma: 1.5 }, alpha: { highOutput: 0.5 } }) },
 }, 0.5);
 
 add('curves', 'patches', {
@@ -140,7 +139,6 @@ add('curves', 'patches', {
   'inner end points': { curves: curves({ green: [[0.2, 0.1], [0.8, 0.9]] }) },
   inverted: { curves: curves({ value: [[0, 1], [1, 0]] }) },
   'linear light': { space: 'linear', curves: curves({ value: [[0, 0], [0.2, 0.35], [1, 1]], green: [[0, 0], [0.5, 0.4], [1, 1]] }) },
-  alpha: { curves: curves({ alpha: [[0, 0.2], [0.5, 0.7], [1, 0.9]] }) },
 });
 add('curves', 'patches', { 'S-curve': { curves: curves({ value: [[0, 0], [0.25, 0.17], [0.75, 0.85], [1, 1]] }) } }, 0.4);
 

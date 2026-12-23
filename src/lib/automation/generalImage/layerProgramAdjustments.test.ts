@@ -3,8 +3,7 @@ import type { CurveMap, LevelsMap } from '@/model/AdjustmentNode';
 import { AdjustmentUnavailableOnDeviceError, isCpuAdjustmentOp } from './cpuAdjustmentOps';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
-import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
-import { createAdjustmentNode, OP_DEFINITIONS } from '@/engine/ops/registry';
+import { createAdjustmentNode, defaultCurveMap, OP_DEFINITIONS } from '@/engine/ops/registry';
 
 function makeGradientRaster(width: number, height: number): Raster {
   const data = new Uint8Array(width * height * 4);
@@ -121,12 +120,6 @@ describe('applyAdjustmentNodeToRaster', () => {
       96, 96, 96, 255,
       255, 0, 0, 255,
     ));
-    // A recorded automation or project method runs through the role-program catalogue; the step was skipped there.
-    const inMethod = applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: 5, height: 1 },
-      Uint8Array.of(255, 255, 255, 255, 0), {
-        type: 'black-white', params: { red: 0.2, yellow: 0.6, magenta: 1 },
-      }, ROLE_PROGRAM_SCHEMA);
-    expect(inMethod.data).toEqual(out.data);
   });
 
   it('preserves pixels outside ROI, where alpha is zero, and where source alpha is zero', () => {
@@ -170,6 +163,10 @@ describe('applyAdjustmentNodeToRaster', () => {
       if (isCpuAdjustmentOp(type)) expect(run, type).not.toThrow();
       else expect(run, type).toThrow(AdjustmentUnavailableOnDeviceError);
     }
+    // The end points of an alpha curve hold outwards, so this one makes an opaque photo translucent.
+    const curves = { ...defaultCurveMap(), alpha: [{ x: 0, y: 0 }, { x: 0.8, y: 0.8 }] };
+    expect(() => applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: 8, height: 8 }, null, { type: 'curves', params: { curves } }))
+      .toThrow(AdjustmentUnavailableOnDeviceError);
   });
 
   it('returns an exact copy when opacity is zero and rejects invalid ops or out-of-bounds ROI/matte', () => {

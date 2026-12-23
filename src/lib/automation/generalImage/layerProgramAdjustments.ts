@@ -4,9 +4,8 @@ import { buildCurveLut, colorParam, curveParam, gaussianHalfUnbounded, levelsPar
 import { readStudioLightField, studioLightFieldBounds } from '@/engine/ops/studioLightField';
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import type { LevelsChannelState } from '@/model/AdjustmentNode';
-import { AdjustmentUnavailableOnDeviceError, isCpuAdjustmentOp, type CpuAdjustmentOpType } from './cpuAdjustmentOps';
+import { AdjustmentUnavailableOnDeviceError, cpuDrawsAdjustment, type CpuAdjustmentOpType } from './cpuAdjustmentOps';
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
-import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import { padPixelRect } from './nativeRoiExecution';
 
 const LINEAR_BUCKETS = 4096;
@@ -77,7 +76,7 @@ function boolParam(node: AdjustmentNodeValue, key: string, fallback: boolean): b
   return typeof value === 'boolean' ? value : fallback;
 }
 
-/** One channel of `buildCurveLut`'s table, read as `curveMap` in the curves shader reads it. Alpha is channel 1024. */
+/** One channel of `buildCurveLut`'s table, read as `curveMap` in the curves shader reads it. */
 function sampleEditorCurve(table: Float32Array, channel: number, value: number): number {
   const position = clamp01(value) * 255;
   const index = Math.floor(Math.min(position, 254));
@@ -504,8 +503,6 @@ interface ChannelLuts {
   readonly r: Float64Array;
   readonly g: Float64Array;
   readonly b: Float64Array;
-  /** New alpha (0..1) per alpha byte; absent when the node keeps alpha. */
-  readonly a?: Float64Array;
 }
 
 function buildSharedChannelLuts(mapLinear: (lin: number) => number): ChannelLuts {
@@ -521,12 +518,6 @@ function buildChannelLuts(linear: boolean, map: (value: number, channel: 0 | 1 |
   const table = (channel: 0 | 1 | 2) => Float64Array.from({ length: 256 }, (_, i) =>
     linear ? map(SRGB8_TO_LINEAR[i]!, channel) : srgb01ToLinear(map(SRGB8_ROUNDTRIP[i]!, channel)));
   return { r: table(0), g: table(1), b: table(2) };
-}
-
-/** `{ a }` when `map` moves any alpha byte, else nothing: a node that keeps alpha takes the byte-table path. */
-function alphaLut(map: (value: number) => number): { readonly a?: Float64Array } {
-  const a = Float64Array.from({ length: 256 }, (_, i) => clamp01(map(i / 255)));
-  return a.some((value, i) => Math.round(value * 255) !== i) ? { a } : {};
 }
 
 function buildOpaqueByteLut(lut: Float64Array, opacity: number): Uint8Array {
@@ -582,20 +573,14 @@ function buildChannelLutsForNode(node: AdjustmentNodeValue): ChannelLuts | null 
     // Curves and Levels: each channel's own map first, then the master map.
     case 'curves': {
       const table = buildCurveLut(curveParam(node.params.curves));
-      return {
-        ...buildChannelLuts(strParam(node, 'space', 'perceptual') === 'linear', (value, channel) =>
-          sampleEditorCurve(table, 0, sampleEditorCurve(table, channel + 1, value))),
-        ...alphaLut(value => sampleEditorCurve(table, 1024, value)),
-      };
+      return buildChannelLuts(strParam(node, 'space', 'perceptual') === 'linear', (value, channel) =>
+        sampleEditorCurve(table, 0, sampleEditorCurve(table, channel + 1, value)));
     }
     case 'levels': {
       const levels = levelsParam(node.params.levels);
       const channels = [levels.red, levels.green, levels.blue] as const;
-      return {
-        ...buildChannelLuts(strParam(node, 'space', 'perceptual') === 'linear', (value, channel) =>
-          mapLevel(levels.value, mapLevel(channels[channel], value))),
-        ...alphaLut(value => mapLevel(levels.alpha, value)),
-      };
+      return buildChannelLuts(strParam(node, 'space', 'perceptual') === 'linear', (value, channel) =>
+        mapLevel(levels.value, mapLevel(channels[channel], value)));
     }
     case 'invert-perceptual':
       return buildSharedChannelLuts(lin => srgb01ToLinear(1 - linearToSrgb01(lin)));
@@ -672,18 +657,7 @@ function applyChannelLuts(
   opacity: number,
   luts: ChannelLuts,
 ): Raster {
-  const { r: lutR, g: lutG, b: lutB, a: lutA } = luts;
-  if (lutA) {
-    for (let ry = 0; ry < roi.height; ry += 1) {
-      for (let rx = 0; rx < roi.width; rx += 1) {
-        const mByte = alpha === null ? 255 : alpha[ry * roi.width + rx]!;
-        if (mByte === 0) continue;
-        const dst = ((roi.y + ry) * source.width + roi.x + rx) * 4;
-        writeWithAlpha(out, dst, lutR[out[dst]!]!, lutG[out[dst + 1]!]!, lutB[out[dst + 2]!]!, lutA[out[dst + 3]!]!, (mByte / 255) * opacity);
-      }
-    }
-    return { width: source.width, height: source.height, data: out };
-  }
+  const { r: lutR, g: lutG, b: lutB } = luts;
   const byteLutR = buildOpaqueByteLut(lutR, opacity);
   const byteLutG = lutG === lutR ? byteLutR : buildOpaqueByteLut(lutG, opacity);
   const byteLutB = lutB === lutR ? byteLutR : lutB === lutG ? byteLutG : buildOpaqueByteLut(lutB, opacity);
@@ -1301,7 +1275,7 @@ function applyPixelKernel(
  * Draws a non-destructive `AdjustmentNodeValue` over `source`, strictly inside `roi` and `alpha`, with the pixels the
  * editor's shaders draw: change a kernel only with its shader (`layerProgramAdjustments.parity.test.ts`).
  * Pixels outside `roi` or with `alpha === 0` stay byte-identical to `source`.
- * Older callers still pass `_catalogueRevision` and `_curveSampling`; every caller now gets the editor's rule.
+ * Older callers still pass `_curveSampling`; every caller now gets the editor's curve.
  * Spatial radii are in source pixels. `spatialScale` is the raster's size over the source's size
  * (working over native for a preview, 1 at native Keep) and multiplies radii given in pixels only.
  * Throws `AdjustmentUnavailableOnDeviceError` for an operation the CPU path cannot draw.
@@ -1311,12 +1285,10 @@ export function applyAdjustmentNodeToRaster(
   roi: PixelRect,
   alpha: Uint8Array | null,
   node: AdjustmentNodeValue,
-  _catalogueRevision?: typeof ROLE_PROGRAM_SCHEMA,
   _curveSampling?: 'editor',
   spatialScale = 1,
 ): Raster {
-  const { type } = node;
-  if (!isCpuAdjustmentOp(type)) throw new AdjustmentUnavailableOnDeviceError(String(type));
+  if (!cpuDrawsAdjustment(node)) throw new AdjustmentUnavailableOnDeviceError(String(node.type));
   const opacity = clamp01(node.opacity ?? 1);
   if (opacity <= 0) {
     return { width: source.width, height: source.height, data: source.data.slice() };
@@ -1416,5 +1388,5 @@ export function applyAdjustmentNodeToRaster(
     return applyChannelLuts(source, out, roi, alpha, opacity, channelLuts);
   }
 
-  return applyPixelKernel(source, out, roi, alpha, opacity, buildPixelKernel(type, node, source, roi, gridScale));
+  return applyPixelKernel(source, out, roi, alpha, opacity, buildPixelKernel(node.type, node, source, roi, gridScale));
 }

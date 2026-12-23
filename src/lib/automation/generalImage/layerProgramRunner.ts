@@ -2175,8 +2175,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, paidScope?.alpha ?? writeLimit, excludeDetailMask);
       const hash = computeLayerHash(layer, matteDigest, target, layer.kind === 'patch' ? runSource.cacheKey?.(layer.source) : undefined);
-      const revisionSensitive = layer.kind === 'adjust' ? layer.node.type === 'black-white'
-        : 'op' in layer.source && layer.source.op === 'cutout-background';
+      const revisionSensitive = layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'cutout-background';
       const revisionHash = input.catalogueRevision && revisionSensitive
         ? `${hash}:${input.catalogueRevision}` : hash;
       let layerHash = recolor ? `${revisionHash}|${JSON.stringify(recolor)}` : revisionHash;
@@ -2331,7 +2330,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         next = current;
         changedPixels = 0;
       } else if (layer.kind === 'adjust') {
-        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision, undefined, sectionScale);
+        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, undefined, sectionScale);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else if (referenceTone) {
         if (!('part' in layer.where) || layer.where.part !== 'whole-photo' || program.reframe) {
@@ -2357,7 +2356,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           tone.restrictMask?.(alpha, roi, next);
           if (!alpha.some(Boolean)) continue;
           const curveSampling = tone.node.type === 'curves' ? 'editor' : undefined;
-          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, input.catalogueRevision, curveSampling);
+          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, curveSampling);
           const mask = expandRoiMatteToFull({ ...effectiveMatte, alpha }, size);
           retainedAdjustments.push(Object.freeze({
             section, layerId: layer.id, id: `${layer.id}:reference:${index}`, name: tone.name, node: tone.node, roi, mask, maskSize: size,
