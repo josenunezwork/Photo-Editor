@@ -39,6 +39,8 @@ export * from './projectRecordHandle';
 // Which results stand in the first row, and the look counter of one result.
 export * from './firstRowPolicy';
 export * from './lookCounter';
+// Which recorded choice of a photo stands.
+export * from '@/lib/automation/project/decide/standingChoices';
 // What the record says about repeated choices, and using and forgetting them.
 export * from './rememberLedger';
 export * from './applyRememberedFixes';

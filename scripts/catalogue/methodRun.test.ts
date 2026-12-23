@@ -16,6 +16,7 @@ import { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAu
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import * as methodBrandMarksModule from '@/lib/automation/generalImage/methodBrandMarks';
+import * as renderer from '@/lib/automation/generalImage/methodLocalPixels';
 import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import * as methodWorker from './methodWorker';
@@ -26,7 +27,7 @@ import { executeMethodWork, methodWorkerCount, methodWorkerMemoryEstimate } from
 import * as methodRecurringCaptions from './methodRecurringCaptions';
 import { continueMethodRun } from './methodContinue';
 import { LOOK_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
-import { assertMethodDestination, openCompletedMethodRun, runMethodFiles, verifyMethodOriginal, writeVerified, type MethodRunRow } from './methodRun';
+import { assertMethodDestination, openCompletedMethodRun, retryMethodHold, runMethodFiles, verifyMethodOriginal, writeVerified, type MethodRunRow } from './methodRun';
 import { smallPhotosNote } from './methodVerdict';
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_MARGIN_REVIEW_TITLE, methodExceptionReport } from './report';
 import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
@@ -451,6 +452,22 @@ it('finishes the small photos of a folder with one answer, which is a setting of
     smallPhoto: { scale: expect.closeTo(1.245, 2), margin: expect.closeTo(0.11, 2) } });
   expect(await runMethodFiles({ ...options, answers: { smallPhotos: 'finish' }, out: join(fixture.root, 'finished'), resume: true })).toEqual(answered);
   await expect(runMethodFiles({ ...options, baseline: 0.9, answers: { smallPhotos: 'finish' }, out: join(fixture.root, 'line') })).rejects.toThrow('--baseline');
+});
+
+it('keeps the picture of a small photo that its answer fitted and a later check held, and does not count it as finished', async () => {
+  const fixture = await setup();
+  const method = { ...fixture.method, artifact: { ...fixture.method.artifact,
+    targetProfile: { ...fixture.method.artifact.targetProfile, width: 160, height: 160 } } };
+  const draw = renderer.renderLocalBackground;
+  const altered = vi.spyOn(renderer, 'renderLocalBackground').mockImplementation(async options => ({ ...await draw(options), bodyAltered: true }));
+  try {
+    const run = await runMethodFiles({ ...fixture, method, brandMarks: 'off', keepCaptions: true, answers: { smallPhotos: 'finish' } });
+    expect(run).toMatchObject({ written: 0, needsCheck: 1, rows: [{ status: 'needs-check', verdict: 'held', failures: ['product-body-altered'],
+      fallback: 'limited-enlargement', outputWidth: 160, outputHeight: 160 }] });
+    expect(run.rows[0]!.outputs.map(output => output.path)).toEqual([expect.stringMatching(/^needs-check\/.*\.png$/), expect.stringMatching(/^needs-check\/.*\.gimpshop$/)]);
+    expect(run.rows[0]).not.toHaveProperty('smallPhoto');
+    expect(run).not.toHaveProperty('notes');
+  } finally { altered.mockRestore(); }
 });
 
 it.each([
@@ -1359,3 +1376,10 @@ it('makes photos again when what they depend on outside their own file changed: 
     await expect(readdir(strict.out)).rejects.toThrow('ENOENT');
   } finally { restore(); }
 }, 120_000);
+
+it('tries a held photo again with new mattes only when no check was measured, whether or not it kept its picture', () => {
+  const output = { path: 'needs-check/0001-a-result.png', sha256: 'a'.repeat(64), verified: true as const };
+  const held = (status: string, pictures: number) => retryMethodHold({ source: 'a.png', sourceSha256: null, originalUnchanged: true, status: 'needs-check',
+    failures: ['detached-ink-islands'], outputs: Array.from({ length: pictures }, () => output), execution: { checks: [{ status }, { status }] } }, true);
+  expect([held('unavailable', 0), held('unavailable', 2), held('fail', 2)]).toEqual([true, true, false]);
+});

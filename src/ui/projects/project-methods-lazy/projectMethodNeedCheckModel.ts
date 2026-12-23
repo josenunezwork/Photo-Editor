@@ -832,7 +832,8 @@ type NeedCheckPartition = ReturnType<typeof splitNeedCheckDecisions>;
  * Ledger `original` and `left-out` records that still describe the photo: the record is for this job, its ordinal's
  * target is this photo, the photo still has the head the fix finished on, and the run's recorded head is the
  * target's head and still current. Anything else is ignored, as the ledger's own head rule requires, and so is a
- * record that no longer counts (`ledgerFixStands`).
+ * record that no longer counts (`ledgerFixStands`). So is one whose result is gone from the run: Full Review lists
+ * that photo as needing a check, whatever was decided about it.
  */
 function currentLedgerChoices(
   project: LibraryProject,
@@ -847,7 +848,7 @@ function currentLedgerChoices(
   for (const fix of fixes) {
     if (fix.jobId !== jobId || (fix.kind !== 'original' && fix.kind !== 'left-out')) continue;
     const row = rowByOrdinal.get(fix.ordinal);
-    if (row?.documentRefId === fix.documentRefId && !ledgerFixStands(fix, row, decisions, endedAt)) continue;
+    if (row?.missing || row?.documentRefId === fix.documentRefId && !ledgerFixStands(fix, row, decisions, endedAt)) continue;
     const target = scope.targets[fix.ordinal];
     const ref = refById.get(fix.documentRefId);
     const head = ref && projectMethodFixHead(ref);

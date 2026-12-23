@@ -18,8 +18,8 @@ export interface DecisionRecord extends GroupDecisionRow {
   readonly kind: GroupDecisionKind;
   readonly decidedAt: number;
   /**
-   * The snapshot's reason (Review's group key). Optional and additive: records written before it existed have none,
-   * and an existing record is never rewritten to gain one.
+   * The photos' shared hold reason. Optional and additive: records written before it existed have none, some later ones
+   * have Review's group key instead, and an existing record is never rewritten.
    */
   readonly reason?: string;
 }

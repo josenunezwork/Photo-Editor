@@ -1,3 +1,4 @@
+import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import type { ProjectMethodCandidateRecord } from './projectMethodTypes';
 
 /**
@@ -163,6 +164,33 @@ export async function encodeStoredCandidate(
   const yieldBetweenSlices = options.yieldBetweenSlices ?? true;
   const planes = await Promise.all(rawPlanes(record).map(plane => (plane ? encodePlane(plane, yieldBetweenSlices) : null)));
   return assembleStoredCandidate(record, planes as unknown as CandidatePlanes<CompactCandidatePlane>);
+}
+
+/** The longest edge of a stored held picture: a review draft's, so a run's own previews are stored as they were drawn. */
+export const HELD_PICTURE_EDGE = 640;
+
+export interface RawHeldPicture { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
+export interface StoredHeldPicture { readonly width: number; readonly height: number; readonly rgba: CompactCandidatePlane }
+
+/** Reduces and compresses the picture of a held photo; one already stored that way is returned as it is, or null when it cannot be read. */
+export async function encodeHeldPicture(picture: RawHeldPicture | StoredHeldPicture, options: EncodeStoredCandidateOptions = {}): Promise<StoredHeldPicture | null> {
+  if (!(picture.rgba instanceof Uint8Array)) {
+    if (Math.max(picture.width, picture.height) <= HELD_PICTURE_EDGE) return picture as StoredHeldPicture;
+    const raw = await decodeHeldPicture(picture);
+    return raw && encodeHeldPicture(raw, options);
+  }
+  const { width, height, data } = downsamplePixelBuffer({ width: picture.width, height: picture.height, data: picture.rgba }, HELD_PICTURE_EDGE);
+  return { width, height, rgba: await encodePlane(data, options.yieldBetweenSlices ?? true) };
+}
+
+/** The stored picture's pixels, or null when the row is unreadable or does not match its own size. */
+export async function decodeHeldPicture(picture: unknown): Promise<RawHeldPicture | null> {
+  if (!picture || typeof picture !== 'object') return null;
+  const { width, height, rgba } = picture as Partial<StoredHeldPicture>;
+  const expected = impliedBytes(width, height, 4);
+  if (expected === undefined) return null;
+  const raw = await decodeBytes(rgba, expected).catch(() => null);
+  return raw?.byteLength === expected ? { width: width!, height: height!, rgba: raw } : null;
 }
 
 function storedPlanes(row: CompactStoredCandidate): CandidatePlanes<unknown> {

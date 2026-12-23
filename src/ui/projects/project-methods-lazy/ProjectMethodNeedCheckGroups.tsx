@@ -31,6 +31,10 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { sameProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodPlan';
 import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { projectMethodFixHead, type ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import type { AnswerRun } from '@/lib/automation/project/decide';
+import { takeBackSaved } from '@/ui/projects/catalogue-flow/deliveryStep';
+import type { useDecide } from '@/ui/projects/decide/useDecide';
+import { ChoicesFailedLine } from '@/ui/projects/remember/ChoicesFailedLine';
 import { loadFixes, subscribeFixes } from '@/ui/projects/projectMethodFixes';
 import { recordFix, clearFix } from '@/ui/projects/projectMethodFixRecords';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -81,8 +85,7 @@ import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_SEPARATOR_
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
 import { ProjectMethodGroupDecision } from './ProjectMethodGroupDecision';
-import { captureGroupDecision, groupDecisionRowKey, holdFailureReason, type GroupDecisionRead, type GroupDecisionRecord, type GroupDecisionSnapshot, type GroupDecisionStore } from './projectMethodGroupDecisions';
-import { undoReviewDecisions } from './undoReviewDecisions';
+import { captureGroupDecision, groupDecisionRowKey, holdFailureReason, type GroupDecisionRecord, type GroupDecisionSnapshot } from './projectMethodGroupDecisions';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMethodGroupDecisionCopy';
 import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
 import { ProjectMethodStorageReportDetails } from './ProjectMethodStorageReportDetails';
@@ -102,13 +105,10 @@ import { PROJECT_METHOD_KEEP_MY_EDIT_COPY as EDITED_COPY } from './projectMethod
 
 interface DecisionContext {
   readonly project: LibraryProject;
-  readonly scope: ProjectMethodScope;
   readonly rows: readonly ProjectMethodResultRow[];
 }
 
-export interface ProjectMethodCheckDelivery {
-  readonly store: GroupDecisionStore;
-  readonly read: GroupDecisionRead;
+export interface ProjectMethodCheckDelivery extends Pick<ReturnType<typeof useDecide>, 'store' | 'read' | 'run' | 'decide'> {
   readonly scope: ProjectMethodScope | undefined;
   readonly partition: ReturnType<typeof splitNeedCheckDecisions>;
   readonly readCurrent?: () => Promise<() => DecisionContext | null>;
@@ -913,8 +913,8 @@ export function ProjectMethodNeedCheckGroups({
   const [confirmation, setConfirmation] = useState<{
     snapshot: GroupDecisionSnapshot;
     opener: HTMLButtonElement;
-    store: GroupDecisionStore;
-    scope: ProjectMethodScope;
+    /** The run as the person read it when the question opened. */
+    run: AnswerRun | null;
     position: number;
   } | null>(null);
   const [undoError, setUndoError] = useState<'stale' | 'storage' | null>(null);
@@ -945,22 +945,21 @@ export function ProjectMethodNeedCheckGroups({
     }
     const fresh = readCurrent?.();
     const latest = current.current;
-    const scope = latest.delivery?.scope;
-    if (!mountedRef.current || latest.jobId !== snapshot.jobId || !latest.terminal || latest.busy
-      || !scope || scope !== confirmation.scope || latest.delivery?.store !== confirmation.store
-      || fresh === null || fresh && fresh.scope !== scope) return 'stale';
-    const read = confirmation.store.load(snapshot.jobId);
+    const { scope, store, decide } = latest.delivery ?? {};
+    if (!mountedRef.current || latest.jobId !== snapshot.jobId || !latest.terminal || latest.busy || !scope || !store || !decide || fresh === null) return 'stale';
+    const read = store.load(snapshot.jobId);
     if (!read.ok) return 'storage';
     const liveRows = fresh?.rows ?? latest.rows;
     const liveProject = fresh?.project ?? latest.project;
     const partition = splitNeedCheckDecisions(liveRows, read, { project: liveProject, scope, terminal: latest.terminal });
     const group = groupNeedCheckRows(partition.unresolved, latest.groupOptions).find(group => group.groupKey === snapshot.reason);
     const members = new Map(group?.rows.filter(row => partition.eligible.has(row)).map(row => [groupDecisionRowKey(row), row]));
-    if (!snapshot.rows.every(row => {
-      const head = members.get(groupDecisionRowKey(row))?.recordedHead;
-      return head && sameProjectMethodSourceHead(head, row.recordedHead);
-    })) return 'stale';
-    const result = confirmation.store.setGroupDecision(snapshot);
+    const answered = snapshot.rows.flatMap(row => {
+      const member = members.get(groupDecisionRowKey(row));
+      return member?.recordedHead && sameProjectMethodSourceHead(member.recordedHead, row.recordedHead) ? [member] : [];
+    });
+    if (answered.length < snapshot.rows.length) return 'stale';
+    const result = decide(answered, snapshot.kind === 'original' ? 'original' : 'left-out', confirmation.run);
     if (result.ok) {
       confirmationSucceeded.current = true;
       // A fresh decision supersedes an earlier failed Undo, so its alert no longer describes what is on screen.
@@ -1772,7 +1771,7 @@ export function ProjectMethodNeedCheckGroups({
               if (!delivery.scope || tickedRows.length === 0) return;
               confirmationSucceeded.current = false;
               setConfirmation({
-                opener, store: delivery.store, scope: delivery.scope,
+                opener, run: delivery.run,
                 position: orderedChecks.findIndex(row => row.ordinal === tickedRows[0]?.ordinal),
                 snapshot: captureGroupDecision(jobId, group.groupKey, kind, tickedRows),
               });
@@ -2070,7 +2069,7 @@ export function ProjectMethodNeedCheckGroups({
             </li>)}
           </ul>
           <button aria-describedby={`${groupId}-decision-${decidedAt}`} className={BUTTON} disabled={busy} type="button" onClick={() => {
-            const result = delivery && undoReviewDecisions(project, delivery.store, { jobId, entries });
+            const result = delivery && takeBackSaved({ project, jobId, store: delivery.store }, entries);
             setUndoError(result?.ok ? null : result?.reason ?? 'stale');
             if (result?.ok) setUndoFocusOrdinal(entries[0]?.ordinal ?? null);
           }}>{DECISION_COPY.undo}</button>
@@ -2106,6 +2105,7 @@ export function ProjectMethodNeedCheckGroups({
           })}
         </ul>
       </details> : null}
+      <ChoicesFailedLine project={project} />
       {undoError ? <p role="alert" className="text-[12px] text-primary">{undoError === 'stale' ? DECISION_COPY.undoChanged : DECISION_COPY.storage}</p> : null}
       {confirmation ? <ProjectMethodGroupDecision busy={busy} snapshot={confirmation.snapshot}
         onClose={() => setConfirmation(null)}
