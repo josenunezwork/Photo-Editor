@@ -2468,6 +2468,7 @@ async function loadLibraryMaintenance(): Promise<LibraryMaintenance> {
   libraryMaintenance = createLibraryMaintenance({
     transact: (action, deleteCreativeProjectId) => withTileIntegrityLock(() => transactProjectRows(action, deleteCreativeProjectId)),
     readRows: () => runStore<unknown[]>(PROJECTS_STORE, 'readonly', store => store.getAll()),
+    openLibrary: openDb,
     deleteCleanupMarker: async operationId => { await runStore(PROJECTS_STORE, 'readwrite', store => store.delete(seriesCleanupKey(operationId))); },
     projectIncarnation, projectForWrite: projectRowForWrite, readProjectIncarnation: id => ensureProjectIncarnation(id, undefined, true), projectIncarnationKey,
     projectSyncConsentKey: projectSyncConsentKeyV1, projectSyncOperationKey: projectSyncOperationKeyV2,

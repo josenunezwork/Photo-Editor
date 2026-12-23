@@ -609,7 +609,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
           const eraseResult = await eraseLocalWorkspaceData();
           volatileClientInstanceId = null;
           if (!eraseResult.complete) {
-            setBillingNoticeText('Signed out, but this browser could not erase every local database. Close other GIMPshop tabs and clear this site’s browser data before sharing the device.');
+            setBillingNoticeText(`Signed out, but some things are still in this browser: ${eraseResult.remaining.join(', ')}. Close other GIMPshop tabs, then clear this site’s data in your browser settings before sharing the device. That also deletes your saved projects.`);
           }
         }
         setSignOutPromptOpen(false);
@@ -864,7 +864,7 @@ const SIGN_OUT_CHOICES = [
   {
     value: 'erase' as const,
     label: 'Erase local workspace',
-    hint: 'Clears session data and recovery on sign-out.',
+    hint: 'Deletes everything here except saved projects.',
     icon: Trash2,
   },
 ] as const;
@@ -949,7 +949,13 @@ function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
         </div>
         <DialogDetails summary="What gets erased">
           <p className="rounded-floating bg-control-fill px-3 py-2.5 text-[11px] leading-5 text-secondary">
-            Erase removes the in-memory editor, recovery snapshots, automation history, Check Consistency results, presets, brand kits, each project’s export destinations, recents (including their thumbnails and remembered file access), and GIMPshop preferences from this browser. Saved Library projects are kept — delete those from the Library if you also want them gone. Export anything you need first; this cannot be undone.
+            Erase deletes from this browser: open photos and their undo history, crash recovery copies, runs with their prepared photos and activity, photo previews and cutouts, Ask conversations and what Ask remembers, saved looks, reference pictures, Check Consistency results, presets, brand kits, export destinations and folder access, recents, AI provider keys, and your preferences.
+          </p>
+          <p className="mt-2 rounded-floating bg-control-fill px-3 py-2.5 text-[11px] leading-5 text-secondary">
+            Saved projects stay, with their photos, edits, saved versions and any original files imported into them. Delete those from the Library if you also want them gone. Downloaded on-device models and the app’s own files stay too; they hold nothing of yours. Photo files and exports on your computer are never touched.
+          </p>
+          <p className="mt-2 px-3 text-[11px] leading-5 text-secondary">
+            Close other GIMPshop tabs first, and export anything you need. This cannot be undone.
           </p>
         </DialogDetails>
       </div>

@@ -1,6 +1,7 @@
 /** Deferred local maintenance. The Library opener owns and injects every storage capability. */
 import { askPhotoConversationKey, clearAskPhotoConversation } from './askPhotoConversations';
 import { clearAskPhotoEditMemory } from './askPhotoEditMemory';
+import { finishProjectRemovals, removePhotoLeftovers, removeProjectLeftovers } from './projectLeftovers';
 import { clearDeletedProjectProgramMemory } from '@/lib/automation/generalImage/programMemoryStorage';
 import { isRecord } from '@/lib/guards';
 import type { LibraryProject } from './types';
@@ -21,6 +22,7 @@ interface MaintenanceRows {
 interface MaintenancePort {
   transact<T>(action: (rows: MaintenanceRows, store: IDBObjectStore) => T, deleteCreativeProjectId?: string): Promise<T>;
   readRows(): Promise<unknown[]>;
+  openLibrary(): Promise<IDBDatabase>;
   deleteCleanupMarker(operationId: string): Promise<void>;
   projectIncarnation(rows: MaintenanceRows, id: string): string | null;
   /** Throws for a project this build cannot fully read, so it is never reported as gone. */
@@ -291,8 +293,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       if (!deferred) await automationJobsDatabase.cancelSeriesDraftCleanupV1(capture);
       return null;
     }
-    void import('./projectPhotoPrepStore').then(({ deleteProjectPrep }) => deleteProjectPrep(project.id, project.createdAt)).catch(() => undefined);
-    void import('./projectConsistencyDatabase').then(({ deleteProjectConsistency }) => deleteProjectConsistency(project)).catch(() => undefined);
+    await removeProjectLeftovers(port.openLibrary, project);
     // Its destinations and what each was sent go with it; a removal that fails is queued by the store.
     try {
       await (await import('./deliverables/deliveryStore')).removeProjectDeliveries({ projectId: project.id, projectCreatedAt: project.createdAt });
@@ -390,8 +391,10 @@ export function createLibraryMaintenance(port: MaintenancePort) {
   async function removeProjectDocumentWithTileIntegrity(
     projectId: string, documentId: string, updatedAt: number, now = Date.now(), guard?: ProjectDocumentRemovalGuard,
   ): Promise<ProjectMutationResult> {
-    const result = await removeProjectDocument(projectId, documentId, updatedAt, now, guard);
+    let before = null as LibraryProject | null;
+    const result = await removeProjectDocument(projectId, documentId, updatedAt, now, project => { before = project; guard?.(project); });
     if (result.status === 'changed') {
+      if (before) await removePhotoLeftovers(port.openLibrary, before, [documentId]);
       const key = askPhotoConversationKey(projectId, result.project.createdAt, documentId);
       clearAskPhotoConversation(key);
       clearAskPhotoEditMemory(key);
@@ -411,8 +414,13 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     now = Date.now(),
     guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
   ): Promise<ProjectBatchRemovalResult> {
-    const result = await removeProjectDocuments(projectId, documentIds, updatedAt, now, guards);
+    let before = null as LibraryProject | null;
+    const result = await removeProjectDocuments(projectId, documentIds, updatedAt, now, project => {
+      before = project;
+      runRemovalGuards(project, project.documents.filter(photo => documentIds.includes(photo.id)), guards);
+    });
     if (result.status === 'changed') {
+      if (before) await removePhotoLeftovers(port.openLibrary, before, result.removedIds);
       for (const documentId of result.removedIds) {
         const key = askPhotoConversationKey(projectId, result.project.createdAt, documentId);
         clearAskPhotoConversation(key);
@@ -829,6 +837,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     physicalTileIds: readonly string[],
     now = Date.now(),
   ): Promise<TileIntegrityReconcileReport> {
+    void finishProjectRemovals(port.openLibrary);
     const physical = new Set(physicalTileIds);
     return port.transact((rows, store) => {
       const referenced = collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds);
