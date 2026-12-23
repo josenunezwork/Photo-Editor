@@ -49,7 +49,7 @@ interface LocalGeometryDeliveryPorts<RequestToken> {
 }
 
 export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: LocalGeometryDeliveryPorts<RequestToken>) {
-  const stageMeasuredFrame = ({ program, draft }: Extract<LocalGeometryPlan, { kind: 'frame' }>, current: () => boolean) => {
+  const stageMeasuredFrame = ({ program, draft, marginsMissed }: Extract<LocalGeometryPlan, { kind: 'frame' }>, current: () => boolean) => {
     const { pixels, frame, measured, opaquePixels } = draft;
     const size = frame.requestedSize ?? pixels;
     const perspective = program.reframe.kind === 'perspective';
@@ -75,7 +75,11 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
       reviewRevision: ports.view().intentRevision,
       hardChecks: 'passed',
       requirementIds,
-      metRequirementIds: perspective || resize ? requirementIds : [],
+      // A request drawn here was read in full and its placement measured, so it is done unless the margins asked for were
+      // out of reach; `review` still says nobody has looked at it. A correction is drawn alone from the photo and may
+      // drop what came before.
+      metRequirementIds: perspective || resize || !marginsMissed && program.intent[0]?.say === ports.input()?.goal ? requirementIds : [],
+      ...(marginsMissed ? { verificationNotes: Object.freeze([LOCAL_FRAME_COPY.marginsMissed[marginsMissed]]) } : {}),
       measurement: Object.freeze(
         measuredDelta ?? { changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels },
       ),
@@ -188,7 +192,8 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
         reviewRevision: revision,
         hardChecks: 'passed',
         requirementIds: ids,
-        metRequirementIds: [],
+        // Whether it is also sharper is not measured (`sharpnessUnverified`).
+        metRequirementIds: !sharpnessRequested && plan.program.intent[0]?.say === captured.goal ? ids : [],
         measurement: Object.freeze({
           changedPixels: target.width * target.height,
           totalPixels: target.width * target.height,
