@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "806d53f6d16541e07cc72918b63c552152660bfd",
-  "editorRevision": "806d53f6d16541e07cc72918b63c552152660bfd",
+  "qualifiedBase": "996388359ce9d588f85c046d0d97e5b794c6aa78",
+  "editorRevision": "996388359ce9d588f85c046d0d97e5b794c6aa78",
   "files": [
     {
       "path": "index.html",
@@ -11536,13 +11536,18 @@
     },
     {
       "path": "src/lib/shell/canvasDraftHistory.ts",
-      "sha256": "784887920e60199707cc62323ab61055923a9220b4e1f0f2e495ad02f4227a6d",
-      "bytes": 1594
+      "sha256": "88478de27cc4e7c68e03eb39d562e2b35a37080f2d38dc4f34c06495b4a7b219",
+      "bytes": 1589
     },
     {
       "path": "src/lib/shell/canvasDraftPresence.ts",
       "sha256": "6451652af5c852957c4f074054ccd572971e6754da7b3e21ec062edd2fb627f5",
       "bytes": 1202
+    },
+    {
+      "path": "src/lib/shell/canvasDraftUndo.ts",
+      "sha256": "1edaa9abb9eb3009033106976cdd4cb20035aca01606b0fbedb71fe88721f5c9",
+      "bytes": 11202
     },
     {
       "path": "src/lib/shell/canvasFitInsets.ts",
@@ -11711,8 +11716,8 @@
     },
     {
       "path": "src/lib/shell/keymap.ts",
-      "sha256": "567a6f675e31fda169a05d1fd7afb7d1ab8a210d993f97473b9297def45dc1b1",
-      "bytes": 40742
+      "sha256": "365e925076e441d968bd017012fb4a2afec86d013caa1f09a1c38789ef5674c3",
+      "bytes": 42183
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
@@ -11896,8 +11901,8 @@
     },
     {
       "path": "src/lib/shell/shortcutBoundaries.ts",
-      "sha256": "55f89a611fc13f081ed51bf94cc0e49445abaa46a340a23b540f053e1105a7f2",
-      "bytes": 15764
+      "sha256": "b6447bb03aa94ca1c0be2092e828b4e4a4184b25c5b8c05377d873ed1960559e",
+      "bytes": 15775
     },
     {
       "path": "src/lib/shell/shortcutContexts.ts",
@@ -11906,13 +11911,13 @@
     },
     {
       "path": "src/lib/shell/shortcutHelp.ts",
-      "sha256": "fe506d5ced6f099377d5c4cb10706216fc58c8ec1428c4f4d2ea8198d05fd138",
-      "bytes": 27409
+      "sha256": "65951d2f15983e6dfb5214191149f95cc524373f8fd100e346858479e85e1d13",
+      "bytes": 27523
     },
     {
       "path": "src/lib/shell/shortcutLabels.ts",
-      "sha256": "5ddb525a54d38459d04131f7c936eab0f1b3748da5df4cacf95ba30896a2d1e7",
-      "bytes": 9214
+      "sha256": "0794082ca1b5e8e24655c7107d9624bed757937a2804e89b41ea9a0d75a7c9f8",
+      "bytes": 9250
     },
     {
       "path": "src/lib/shell/statusBar.ts",
@@ -16400,6 +16405,11 @@
       "bytes": 14030
     },
     {
+      "path": "src/ui/canvas/hooks/canvasDraftSteps.ts",
+      "sha256": "3c43fd30e2dc17654d25588a6cb17647804680985945f2d41629f9feff525049",
+      "bytes": 4227
+    },
+    {
       "path": "src/ui/canvas/hooks/canvasNavigation.ts",
       "sha256": "b00eaef0d15b839f95240e339e11772765faa186486714bc28c09803277aac04",
       "bytes": 5414
@@ -16595,9 +16605,9 @@
       "bytes": 4887
     },
     {
-      "path": "src/ui/canvas/hooks/useCanvasDraftSteps.ts",
-      "sha256": "aed5ee91f5d6ae05ef044b6b6a1a119733595a6048192596405f4b5bbf42cb83",
-      "bytes": 5651
+      "path": "src/ui/canvas/hooks/useCanvasDragUndo.ts",
+      "sha256": "a37ba51c024e74acb1e274580188d397eb17732e228bdde19a59a8aecd651cd4",
+      "bytes": 4903
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasFitInsets.ts",
@@ -16606,8 +16616,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "3502bd0e119339128acfedeed70a5b142aa8a48696a940bc5ea9ca1d73957b11",
-      "bytes": 432879
+      "sha256": "cffe606599bb6635cbce763b94790d21c768e0e12814b46eaa4849c88e1043ec",
+      "bytes": 439277
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -16671,8 +16681,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useInlineTextBox.ts",
-      "sha256": "dbf6d85f7bbf3cfd1a5a2d380c59ce278238ccb74cf127fc94e970f5597f1499",
-      "bytes": 17346
+      "sha256": "a32894f91c92d794fd7d7a2fe8b785acfe5f3b85ad1b43e70aa6daf351e40b38",
+      "bytes": 18093
     },
     {
       "path": "src/ui/canvas/hooks/useInlineTextExit.ts",
@@ -17691,8 +17701,8 @@
     },
     {
       "path": "src/ui/canvas/transform-selection-lazy/TransformSelection.tsx",
-      "sha256": "c3bc0eda6d8b1d873fbb8e83ff221fbbcbc54872374a45f6eb1b53f37fa483e6",
-      "bytes": 14184
+      "sha256": "660ab13c0eab390a88b961970530f45d344b78d95ab2c19d8dcea2131f562e4a",
+      "bytes": 16316
     },
     {
       "path": "src/ui/canvas/transform-selection-lazy/transformSelectionCopy.ts",
@@ -17706,8 +17716,8 @@
     },
     {
       "path": "src/ui/canvas/transformSelectionState.ts",
-      "sha256": "e9a94cd87cd7a99e688e531563e3d6f286729b9ba6bf21513e4db76c854cbd9f",
-      "bytes": 1018
+      "sha256": "212c9793a5ba9498a04e20c158957d5a72308cff5546bfa638bb388753795b3f",
+      "bytes": 1458
     },
     {
       "path": "src/ui/canvas/transientDocumentLifecycle.ts",
@@ -18966,8 +18976,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "afcf9595ee2c37ec17112dddc90ed8f6d26415f95990449f4f84c39055a72180",
-      "bytes": 285621
+      "sha256": "a2056b449e938c9109cf8ba840cb28eecaba41bfddd1414ac932ccbad673a748",
+      "bytes": 287584
     },
     {
       "path": "src/ui/layout/MoveArrangeControls.tsx",
@@ -19296,8 +19306,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "6e10c89d21dd8dc9f2cdc70b1a2d71234b0092eba2655a06ec7791dd9f2e4e6a",
-      "bytes": 113857
+      "sha256": "de10073802cb1a743c9d2a8daa223a442e5b545efdab8a70b318c16bc238f379",
+      "bytes": 113983
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",
@@ -19641,8 +19651,8 @@
     },
     {
       "path": "src/ui/panels/historyPanelCopy.ts",
-      "sha256": "ae95dc3097b7b9fef77d1299fce539e68f45ee751f86fee6671a7e2e90d1a115",
-      "bytes": 15420
+      "sha256": "9e83d2d96c3085918e10663a02625fedccfe7f8ae0ba44478e2eccce8344712f",
+      "bytes": 15264
     },
     {
       "path": "src/ui/panels/historyRecipeWorkflowCopy.ts",
@@ -23981,8 +23991,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "b4e3cbed652c685fc92ccce940e4c16e73360668d5404db7051c869fd302f48b",
-      "bytes": 236569
+      "sha256": "7d9bcc3e4fc820c6e7f55f842c16fb36092b6356dd92cc4f84079964d41f4686",
+      "bytes": 236776
     }
   ]
 }
