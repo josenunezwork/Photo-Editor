@@ -70,6 +70,11 @@ docs/HOSTED_DEPLOYMENT.md first.
 - Do not test wording, labels, class names, layout, DOM structure or menu order; do not scan source files for strings
   or imports unless a kept rule or a budget needs it; do not repeat a shared helper's test at each call site.
 - A brittle test that a product change breaks is deleted, not updated. Prefer a case in an existing file to a new file.
+- A test file takes under 3 s and asserts no real time: use small inputs, fake timers or counts. A longer timeout is no fix.
+- When a promise needs the real cost (a whole pipeline or CLI run, full-size photos, a memory ceiling, every ordering), put
+  only those cases in `<name>.heavy.test.ts(x)` beside the fast file; ordinary, related and fast runs leave them out.
+- `npm run test:heavy` runs them all: nightly and in `gate:full` before a release. A landing runs
+  `npm run test:heavy -- --changed <base>`: the heavy files that changed, or that cover a changed file.
 
 ## Before you stop
 `verify:quick` is green, or you say plainly that it is not. Everything you started is stopped.
