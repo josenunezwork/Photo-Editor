@@ -10,6 +10,7 @@ import { isSmallPhotosAnswer, SMALL_PHOTOS_ANSWERS, SMALL_PHOTOS_WORDS } from '@
 import { readRegularMethodFile } from './catalogue/methodFileIO';
 import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 import { EXIT_CODES_HELP, exitCodes } from './run/exitCodes';
+import { onInterrupt } from './run/interrupt';
 
 const exit = exitCodes(process.argv.slice(2));
 
@@ -55,6 +56,7 @@ const usage = [
   '  --dry-run              List inputs and validate settings without decoding photos or writing files. Prints JSON.',
   '                         Running the same command again continues the run: finished photos whose original, settings and',
   '                         outputs are unchanged are kept. A photo whose worker process dies is tried once more.',
+  '                         Ctrl+C lets the photos in hand finish and stops; a second one ends at once.',
   '  --resume               Continue although the look or a setting changed. Every photo is made again with the new settings.',
   '  --fresh                Make every photo again. A file that comes out different replaces the old one, which is kept in',
   '                         .replaced-outputs inside --out.',
@@ -422,9 +424,15 @@ async function main() {
   exit.accepted();
   const json = flags.has('--json');
   let resumed = 0;
-  const { continueMethodRun } = await import('./catalogue/methodContinue');
+  const [{ continueMethodRun }, { BatchStoppedError }] = await Promise.all([import('./catalogue/methodContinue'), import('./catalogue/batchSupervisor')]);
+  const stop = new AbortController();
+  const released = onInterrupt(() => {
+    console.error('Stopping: the photos in hand are being finished. Press Ctrl+C again to end at once.');
+    stop.abort(new BatchStoppedError('Stopped with Ctrl+C. Run the same command again to go on with the photos that are left.'));
+  });
   const { receipt, tally } = await continueMethodRun({
     ...options,
+    signal: stop.signal,
     onProgress: progress => {
       if (progress.skipped) resumed++;
       if (!json) {
@@ -436,7 +444,7 @@ async function main() {
       const reason = photo.reason === null ? '' : ` (${JSON.stringify(photo.reason)})`;
       console.error(`[${progress.completed}/${progress.count}] ${status} ${JSON.stringify(photo.source)}${reason}`);
     },
-  }, { resume: flags.has('--resume'), fresh: flags.has('--fresh') });
+  }, { resume: flags.has('--resume'), fresh: flags.has('--fresh') }).finally(released);
   const verdicts = { pass: 0, look: 0, held: 0 };
   for (const { verdict } of receipt.rows) if (verdict) verdicts[verdict]++;
   const { smallPhotosNote } = await import('./catalogue/methodVerdict');

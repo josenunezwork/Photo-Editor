@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,14 +35,18 @@ async function setup() {
   broken[broken.length - 1] = broken[broken.length - 1]! ^ 1;
   await writeFile(join(input, 'broken.png'), broken);
   const run = (...flags: string[]) => cli(['run', '--method', method, '--in', input, '--out', out, ...flags], settings);
-  return { input, out, run };
+  const watched = (watch: (child: ChildProcess) => void, ...flags: string[]) =>
+    cli(['run', '--method', method, '--in', input, '--out', out, ...flags], settings, watch);
+  return { input, out, run, watched };
 }
 
-async function cli(args: string[], settings?: string) {
+async function cli(args: string[], settings?: string, watch?: (child: ChildProcess) => void) {
   try {
-    const result = await exec(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/method.ts', ...args], {
+    const running = exec(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/method.ts', ...args], {
       env: { ...process.env, GIMPSHOP_ENGINE_SETTINGS: settings, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' },
     });
+    watch?.(running.child);
+    const result = await running;
     return { ...result, code: 0 };
   } catch (error) {
     const failure = error as { code?: number; stdout?: string; stderr?: string };
@@ -110,6 +114,22 @@ it.concurrent.each([
   expect(result.code).toBe(1);
   expect(result.stderr).toMatch(message);
   await expect(access(out)).rejects.toMatchObject({ code: 'ENOENT' });
+}, CLI_PROCESS_TIMEOUT_MS);
+
+it.concurrent('Ctrl+C finishes the photos in hand, and the same command goes on with the rest', async () => {
+  const { input, run, watched } = await setup();
+  const bytes = await readFile(join(input, 'product', 'good.png'));
+  for (let i = 0; i < 8; i++) await writeFile(join(input, 'product', `${i}.png`), bytes);
+  const stopped = await watched(child => {
+    child.stderr!.on('data', chunk => { if (String(chunk).includes('[1/10]')) child.kill('SIGINT'); });
+  }, '--json', '--jobs', '1');
+  expect(stopped.code).toBe(1);
+  expect(stopped.stderr).toContain('the photos in hand are being finished');
+  expect(stopped.stderr).toContain('Run the same command again');
+  const continued = await run('--json', '--jobs', '1');
+  const done = stopped.stderr.match(/^\[\d+\/10\]/gm)!.length;
+  expect(done).toBeLessThan(10);
+  expect(JSON.parse(continued.stdout)).toMatchObject({ count: 10, written: 9, thisRun: { alreadyDone: done } });
 }, CLI_PROCESS_TIMEOUT_MS);
 
 it.concurrent('audit-set is a method subcommand: --help exits 0 and the audit runs', async () => {

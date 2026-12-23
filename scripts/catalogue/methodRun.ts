@@ -1250,8 +1250,8 @@ async function runMethodFilesWithWorkers(
     }
   };
 
+  // No check of the signal here: a stopped run starts no new photo, and still writes down those that were in hand.
   const publishPhoto = async (photo: PreparedPhoto, source: string, index: number) => {
-    options.signal?.throwIfAborted();
     if (photo.kind === 'prior') {
       const digest = photo.row.sourceSha256;
       if (digest !== null) {

@@ -482,6 +482,26 @@ async function checkInterruptedRun(jobs: number) {
     .toEqual(['0.png', '1.png', '2.png', '3.png', 'product.png']);
 }
 
+it.each([1, 2])('finishes the photos in hand when the run is stopped, and the next run makes only the others, with %i jobs', async jobs => {
+  const fixture = await setup();
+  for (let i = 0; i < 8; i++) await writeFile(join(fixture.input, `${i}.png`), fixture.bytes);
+  const concurrency = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(jobs);
+  try {
+    const stop = new AbortController();
+    let started = 0;
+    const finished: string[] = [];
+    await expect(runMethodFiles({ ...fixture, jobs, signal: stop.signal, execute: work => {
+      if (++started === 3) stop.abort(new Error('stopped-by-person'));
+      return executeMethodWork(work);
+    }, onProgress: progress => { finished.push(progress.row.source); } })).rejects.toThrow('stopped-by-person');
+    expect(started).toBeLessThan(9);
+    expect(finished).toEqual(['0.png', '1.png', '2.png', '3.png', '4.png', '5.png', '6.png', '7.png'].slice(0, started));
+    const execute = vi.fn(executeMethodWork);
+    expect(await runMethodFiles({ ...fixture, jobs, resume: true, execute })).toMatchObject({ count: 9, written: 9 });
+    expect(execute).toHaveBeenCalledTimes(9 - started);
+  } finally { concurrency.mockRestore(); }
+});
+
 it('publishes in input order even when another photo fails before the first photo finishes', async () => {
   const fixture = await setup();
   await writeFile(join(fixture.input, 'a.png'), fixture.bytes);

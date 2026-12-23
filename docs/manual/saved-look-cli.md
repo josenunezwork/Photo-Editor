@@ -270,7 +270,8 @@ identifies each folder and its look digest.
 
 ## Continue a run
 
-Run the same command again to continue an interrupted run. A finished photo is kept only while its original, the
+Ctrl+C stops a run cleanly: it starts no new photo and finishes those in hand, which can take a minute. A second Ctrl+C ends at
+once. Run the same command again to continue an interrupted run. A finished photo is kept only while its original, the
 settings and its output files are the ones on record; anything else is made again. The shared corner marks and captions
 are learned from the whole folder, so adding, removing or changing a photo usually makes every photo again. The same
 happens when a `--witness-sources` photo changed, or when the last run had to learn them without a photo because its worker

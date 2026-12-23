@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statfsSync, statSync,
@@ -39,6 +40,7 @@ import { readPng } from '../marketplaceBatch/sourceGuard';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { hasLifestyleSceneEvidence, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 import { decodeSourceSrgbOrRaw } from './rawSource';
+import { OWN_PROCESS_GROUP } from './sharedObjectModel';
 
 export function reportMethodExecutionError(error: unknown): void {
   if (process.env.NODE_ENV === 'development') console.error('Method failed unexpectedly.', methodErrorDiagnostic(error));
@@ -285,7 +287,8 @@ export async function openCatalogueSubjectSupport(options: {
   if (!options.segmenter && parsed?.schema === 'general-image-method-v6' && methodRequiresSubject(parsed.artifact)) {
     const settings = await readEngineSettings(engineSettingsPath(process.env));
     const python = settings['sam31-python'], checkpoint = settings['sam31-checkpoint'], codeRoot = settings['sam31-code-root'];
-    if (python && checkpoint && codeRoot) runner = new Sam31Runner({ python, checkpoint, codeRoot });
+    if (python && checkpoint && codeRoot) runner = new Sam31Runner({ python, checkpoint, codeRoot,
+      spawn: (command, args, { env }) => spawn(command, [...args], { ...OWN_PROCESS_GROUP, stdio: 'pipe', env }) });
   }
   // On by default: it loads only for a photo the classical routes refuse, and its one download carries no photograph.
   const objectModel = process.env.GIMPSHOP_LOCAL_OBJECT_MODEL === 'off' ? null : openLocalObjectModel();

@@ -1,13 +1,14 @@
 # Draft ADR mb-er-looks-size: one answer finishes the photos of a Look run whose product is too small
 
-Status: draft (lane mb-er-looks-size, 2026-12-23). The Look file, the project screens
-and the catalogue release are unchanged.
+Status: draft (lane mb-er-looks-size, 2026-12-23). The Look file, the project screens and the catalogue
+release are unchanged.
 
 ## What was wrong
 
-A Look enlarges a product at most 1.25 times. A photo that needs more is held, even when nothing else is wrong with it. In a
-trial of 278 real shop photos, 33 were held for this reason alone, and the only way on was photo by photo. The catalogue
-release already finishes such photos, but its steps were part of the release and came with what it does to logos.
+A Look enlarges a product at most 1.25 times, unless it sets another limit. A photo that needs more is held, even when nothing
+else is wrong with it. In a trial of 278 real shop photos, 33 were held for this reason alone, and the only way on was photo
+by photo. The catalogue release already finishes such photos, but its steps were part of the release and came with what it
+does to logos.
 
 ## Decision
 
@@ -23,6 +24,8 @@ release already finishes such photos, but its steps were part of the release and
 5. **The run says it.** Without an answer it ends with one line: how many photos only need this answer, and which flag to add.
    With one, each photo it finished carries the product's scale and margin, and the run ends with one line on what was done.
 6. **One place holds the steps.** `methodSmallPhoto.ts` holds the answers and the release's steps, moved there unchanged.
+7. **Ctrl+C stops a run cleanly.** The first press starts no new photo and lets the photos in hand finish, so the same command
+   goes on where the run stopped. The second press ends at once.
 
 `methodRunAnswers.ts` also names two answers that no run takes yet: what to do with things beside the product (`beside`) and
 with pictures of several pieces (`pieces`).
@@ -37,6 +40,8 @@ inside the margin that `finish` would change; `larger` and `keep-size` can.
 
 - `finish` gives pictures in which products differ in size. In the trial they filled 35% to 85% of the frame.
 - `larger` still holds a photo that needs more than 1.5 times. The note at the end says so.
+- After Ctrl+C a photo in hand that needs the large on-device model can take a minute on a busy machine. The second press is
+  for that. The processes of a run now have their own process group, so that Ctrl+C reaches only the command; they end when it does.
 
 ## Not done
 
