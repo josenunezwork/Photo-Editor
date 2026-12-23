@@ -1,0 +1,6 @@
+{
+  "lane": "mb-er-loopfix",
+  "files": ["src/lib/selection/subjectBackgroundFill.ts"],
+  "kind": "equivalent",
+  "reason": "The search for a backdrop patch's first pixel now stops at the end of the patch's box. A patch with a pixel left finds the same first pixel by the same steps, so nothing after it changes; for a patch with none left the search never ended before. Every photo that finished keeps its pixels: main's file and this one gave the same gap masks and the same framed bytes, with shadow kept and with none, on all 5,075 drawn pictures that finished on main; in those, 2,990 patches took in what lay inside them. The other 259 never came back on main and now do. Such a photo had no picture, only a batch hold for running out of time, so no saved Look can have been proven on one."
+}

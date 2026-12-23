@@ -1711,7 +1711,7 @@ function judgeBackdropPatches(p: BackdropPatches): Uint8Array {
     const box = { x0: x0[l]!, x1: x1[l]!, y0: y0[l]!, y1: y1[l]! };
     const thickness = Math.min(box.x1 - box.x0, box.y1 - box.y0) + 1, small = size[l]! < productArea * PLATE_MAX_SHARE;
     if (ringed[l] === 1 && (!small || thickness < PLATE_MIN_THICKNESS)) continue;
-    if (small && !cards[l] && readCard(p, l, (y0[l]! * w) + x0[l]!, tone[l]!, cards, inCard)) continue;
+    if (small && !cards[l] && readCard(p, l, y0[l]! * w + x0[l]!, y1[l]! * w + x1[l]!, tone[l]!, cards, inCard)) continue;
     const { pixels, largest } = islandsWithin(w, box, i => label[i] === l && dist[i] === 0);
     if (largest >= Math.max(PRINT_MIN_PIECE_PX, thickness * PRINT_MIN_PIECE) && pixels.length >= (size[l]! + pixels.length) * PRINT_MIN_AREA) continue;
     for (const i of pixels) { label[i] = l; dist[i] = 0; }
@@ -1727,13 +1727,13 @@ function judgeBackdropPatches(p: BackdropPatches): Uint8Array {
 
 /**
  * Reads a patch together with everything paler than halfway to the product around it: JPEG noise breaks a small card
- * into fragments, and this joins them again. True, and its patches marked, when ink darker than the product lies inside.
- * Every patch it reaches is marked as read, so a noisy surface of thousands of fragments is read once. `inCard` is an
- * all-zero plane lent for the walk and handed back so.
+ * into fragments, and this joins them again. True, and its patches marked, when ink darker than the product lies inside;
+ * true also when a patch around this one took all its pixels, so none is left from `start` to `last`, its box's corners.
+ * (An emptied patch already marked as read is still judged: its size counts among the flecks, which decides other gaps.)
+ * Every patch it reaches is marked as read, so a noisy surface is read once. `inCard` is an all-zero plane, handed back so.
  */
-function readCard({ w, h, productArea, diff, label, dist }: BackdropPatches, l: number, seed: number, tone: number, cards: Uint8Array, inCard: Uint8Array): boolean {
-  let start = seed;
-  while (label[start] !== l || dist[start]) start += 1;
+function readCard({ w, h, productArea, diff, label, dist }: BackdropPatches, l: number, start: number, last: number, tone: number, cards: Uint8Array, inCard: Uint8Array): boolean {
+  for (; label[start] !== l || dist[start]; start += 1) if (start >= last) return true;
   const limit = productArea * PLATE_MAX_SHARE, card = [start], box = { x0: w, x1: 0, y0: h, y1: 0 };
   inCard[start] = 1;
   const mark = (verdict: number) => {

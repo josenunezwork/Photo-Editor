@@ -1,3 +1,6 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { build } from 'esbuild';
 import { describe, expect, it } from 'vitest';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { decontaminateSubjectForeground, frameSubjectOnBackground } from './subjectBackgroundFill';
@@ -78,4 +81,32 @@ describe('backdrop enclosed by a product of another colour', () => {
     expect([...out.foreground.slice(body, body + 3)]).toEqual([200, 96, 50]);
     expect(out.bodyAltered).toBeUndefined();
   });
+
+  // A dark product with a gap; a dark tag hangs in the gap, and the tag has a small hole of its own. The gap takes the
+  // tag and with it every pixel of the hole, and looking for the hole's first pixel then never ended. An endless loop
+  // cannot be timed out from inside its own process, so the search runs in a child that is stopped.
+  it('ends when a gap has taken every pixel of a smaller one inside it', async () => {
+    const contents = `
+      import { findEnclosedBackdrop } from '@/lib/selection/subjectBackgroundFill';
+      import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+      const n = 240, gap = tagHole => {
+        const rgba = new Uint8Array(n * n * 4).fill(255), subjectAlpha = new Uint8Array(n * n);
+        const square = (from, to, value) => {
+          for (let y = from; y < to; y += 1) for (let x = from; x < to; x += 1) rgba.fill(value, (y * n + x) * 4, (y * n + x) * 4 + 3);
+        };
+        for (let y = 40; y < 200; y += 1) subjectAlpha.fill(255, y * n + 40, y * n + 200);
+        square(40, 200, 40); square(80, 160, 255); square(113, 127, 40);
+        if (tagHole) square(117, 122, 255);
+        const sweep = estimateStudioSweepField({ width: n, height: n, data: rgba });
+        return findEnclosedBackdrop({ width: n, height: n, rgba, subjectAlpha, sweep, reach: 3 });
+      };
+      const plain = gap(false), holed = gap(true);
+      console.log(JSON.stringify({ opened: plain.filter(Boolean).length, same: holed.every((v, i) => v === plain[i]) }));`;
+    const bundle = await build({ stdin: { contents, resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm', platform: 'node', logLevel: 'silent' });
+    const search = promisify(execFile)(process.execPath, ['--input-type=module', '-'], { timeout: 10_000 });
+    search.child.stdin!.end(bundle.outputFiles[0]!.text);
+    const { opened, same } = JSON.parse((await search).stdout) as { opened: number; same: boolean };
+    expect(opened).toBeGreaterThanOrEqual(80 * 80);
+    expect(same).toBe(true);
+  }, 20_000);
 });
