@@ -5,6 +5,7 @@ import type {
   AutomationRuntime,
   AutomationTransientLeaseObserverV1,
 } from '@/lib/automation/recipe/runtime';
+import { openExistingDatabase } from '@/lib/platform/indexedDb';
 
 /**
  * Advisory before/after visual previews for completed batch targets, stored in
@@ -36,6 +37,18 @@ export interface BatchResultPreviewRecord {
 
 const sessionPreviews = new Map<string, BatchResultPreviewRecord>();
 const MAX_SESSION_PREVIEW_ENTRIES = 64;
+/** Jobs whose previews were deleted here; a capture still finishing must not write one back. */
+const deletedJobs = new Set<string>();
+
+/** True only when the jobs can be read and this one is not among them. */
+async function jobIsGone(jobId: string): Promise<boolean> {
+  try {
+    const db = await openExistingDatabase('gimpshop-automation-jobs');
+    if (!db) return false;
+    try { return await idbRequestResult(db.transaction('jobs').objectStore('jobs').getKey(jobId), 'The run could not be read.') === undefined; }
+    finally { db.close(); }
+  } catch { return false; }
+}
 
 function previewKey(jobId: string, ordinal: number): string {
   return `${jobId}:${ordinal.toString()}`;
@@ -145,7 +158,7 @@ export async function saveBatchResultPreview(input: {
   const afterBlob = input.afterBlob instanceof Blob && input.afterBlob.size > 0 ? input.afterBlob : null;
   if (!beforeBlob && !afterBlob) return;
   const byteLength = (beforeBlob?.size ?? 0) + (afterBlob?.size ?? 0);
-  if (byteLength > MAX_BATCH_RESULT_PREVIEW_TOTAL_BYTES) return;
+  if (byteLength > MAX_BATCH_RESULT_PREVIEW_TOTAL_BYTES || deletedJobs.has(input.jobId)) return;
 
   const record: BatchResultPreviewRecord = Object.freeze({
     id: previewKey(input.jobId, input.ordinal),
@@ -190,6 +203,8 @@ export async function saveBatchResultPreview(input: {
   } finally {
     db.close();
   }
+  // Another tab may have deleted the project, and this run with it, while the pictures were taken.
+  if (await jobIsGone(input.jobId)) await deleteBatchResultPreviewsForJob(input.jobId);
 }
 
 export async function readBatchResultPreviewsForJob(
@@ -229,14 +244,17 @@ export async function readBatchResultPreviewsForJob(
   return map;
 }
 
-export async function deleteBatchResultPreviewsForJob(jobId: string): Promise<void> {
+/** False when stored previews may be left, so the caller can try again. */
+export async function deleteBatchResultPreviewsForJob(jobId: string): Promise<boolean> {
+  deletedJobs.add(jobId);
   for (const [key, value] of sessionPreviews.entries()) {
     if (value.jobId === jobId) sessionPreviews.delete(key);
   }
+  if (typeof indexedDB === 'undefined') return true;
   const db = await openPreviewDatabase();
-  if (!db) return;
+  if (!db) return false;
   try {
-    await new Promise<void>((resolve) => {
+    return await new Promise<boolean>((resolve) => {
       const tx = db.transaction(BATCH_RESULT_PREVIEWS_STORE, 'readwrite');
       const store = tx.objectStore(BATCH_RESULT_PREVIEWS_STORE);
       const keysRequest = store.index('byJobId').getAllKeys(jobId);
@@ -245,12 +263,12 @@ export async function deleteBatchResultPreviewsForJob(jobId: string): Promise<vo
           store.delete(key);
         }
       };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     });
   } catch {
-    // Advisory cleanup only.
+    return false;
   } finally {
     db.close();
   }

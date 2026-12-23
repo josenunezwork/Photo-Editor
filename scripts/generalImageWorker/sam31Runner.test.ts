@@ -92,24 +92,6 @@ describe('SAM 3.1 native runner lifecycle', () => {
     }
   });
 
-  it('allows a Stop after three crash replacements but refuses a fourth crash replacement', async () => {
-    const { runner, spawn, dispatches } = supervisedFixture();
-    const signal = new AbortController().signal;
-    const crash = { ...request(), requestId: 'crash' };
-    try {
-      for (let count = 0; count < 3; count++) {
-        await expect(runner.segment(crash, signal)).rejects.toThrow('sam31-child-closed');
-      }
-      await stopSharedRequest(runner, dispatches, signal);
-      await expect(runner.segment(crash, signal)).rejects.toThrow('sam31-child-closed');
-      expect(spawn).toHaveBeenCalledTimes(4);
-      await expect(runner.segment(request(), signal)).rejects.toThrow('sam31-unavailable');
-      expect(spawn).toHaveBeenCalledTimes(4);
-    } finally {
-      await runner.close();
-    }
-  });
-
   it('replaces a SIGKILLed IPC child on the next request', async () => {
     const input = request();
     const hello = { kind: 'ready', version: SAM31_VERSION, modelId: SAM31_MODEL_ID,

@@ -23,6 +23,14 @@ describe('batchResultPreviews', () => {
     vi.unstubAllGlobals();
   });
 
+  it('takes back a preview whose run another tab deleted while the pictures were taken', async () => {
+    const { AutomationJobsDatabase, AUTOMATION_JOBS_DB_NAME } = await import('./database');
+    await new AutomationJobsDatabase({ databaseName: AUTOMATION_JOBS_DB_NAME }).list();
+    await saveBatchResultPreview({ jobId: 'deleted-elsewhere', ordinal: 0, beforeBlob: new Blob(['before']), afterBlob: null });
+    clearSessionBatchResultPreviews();
+    expect((await readBatchResultPreviewsForJob('deleted-elsewhere')).size).toBe(0);
+  });
+
   it('captures before and after composite blobs inside a transient lease and persists them by job and ordinal', async () => {
     const beforeBytes = new Blob(['before-png'], { type: 'image/png' });
     const afterBytes = new Blob(['after-png'], { type: 'image/png' });
