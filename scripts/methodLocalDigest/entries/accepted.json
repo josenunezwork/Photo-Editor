@@ -185,7 +185,7 @@
     {
       "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
       "row": "5911e6337d87802ccec3b482750008f88ece948ca6207887b99124f395cd1a44",
-      "accepted": "5911e6337d87802ccec3b482750008f88ece948ca6207887b99124f395cd1a44"
+      "accepted": "b86e81d3297ebc66c0e8230eec6e5c434480673da0ef71ecfe8337ece975aca9"
     },
     {
       "file": "src/lib/automation/generalImage/groundCompositeFrame.ts",
@@ -1125,7 +1125,7 @@
     {
       "file": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
       "row": "63bb7a228d0f5a4541719e532e7d7cf03bfc9c58e4f71d6f0a94dab7cfb61760",
-      "accepted": "63bb7a228d0f5a4541719e532e7d7cf03bfc9c58e4f71d6f0a94dab7cfb61760"
+      "accepted": "81545d25efa750b19e73016701340f689cbe75f56fe7af0d1e09a05fa2eb07c2"
     },
     {
       "file": "src/engine/ops/edgeSafeDetail.ts",
@@ -1221,6 +1221,10 @@
       "file": "src/lib/automation/generalImage/overlayStrokeMatte.ts",
       "row": "ff88750a35bab9b03a9175d053b405cd1707953750968ddb2573fd42164e7e6e",
       "accepted": "ff88750a35bab9b03a9175d053b405cd1707953750968ddb2573fd42164e7e6e"
+    },
+    {
+      "file": "src/lib/automation/generalImage/cpuAdjustmentOps.ts",
+      "accepted": "ac002e4a7733005730ac92c939e023a88120ad5fa0f9723aa5a1367b0170b90f"
     }
   ]
 }
