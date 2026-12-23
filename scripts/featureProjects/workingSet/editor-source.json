@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b6867d179c33f6849b8d127e79b1beb2d791abfc",
-  "editorRevision": "b6867d179c33f6849b8d127e79b1beb2d791abfc",
+  "qualifiedBase": "745b90dde53843c4f8703e49ba74e1e0bcd2ee01",
+  "editorRevision": "745b90dde53843c4f8703e49ba74e1e0bcd2ee01",
   "files": [
     {
       "path": "index.html",
@@ -1996,8 +1996,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/args.ts",
-      "sha256": "119ad44b87eabc9751ab6fafc19f16eb6f614477ccdababe1faf4c8c39017bb3",
-      "bytes": 11736
+      "sha256": "21e743beac7f6447f118d981514d189fec8ee44604cb3ee66a5ad9966c1dfbba",
+      "bytes": 11804
     },
     {
       "path": "scripts/marketplaceBatch/cli.ts",
