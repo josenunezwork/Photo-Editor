@@ -19,6 +19,8 @@ interface ReleaseReviewRow {
   prepareReasons: string[];
   methodReasons: string[];
   advisory?: string;
+  smaller?: { note: string; review?: true };
+  overEnlarged?: { note: string };
   paidOutline?: true;
 }
 
@@ -66,16 +68,17 @@ export async function releaseReviewRows(out: string): Promise<{ rows: TriagePhot
     for (const output of row.outputs.filter(output => !IMAGE_OUTPUT.test(output.path))) {
       if (await changed(out, output)) outputChanged.push('output-changed: ' + output.path);
     }
-    const extra = [...outputChanged, ...(row.advisory ? [row.advisory] : [])];
+    const extra = [...outputChanged, ...(row.advisory ? [row.advisory] : []), ...(row.smaller ? [row.smaller.note] : []), ...(row.overEnlarged ? [row.overEnlarged.note] : [])];
+    const small = row.smaller?.review === true || row.overEnlarged !== undefined;
     const held = row.status === 'held';
     rows.push({
       photo: row.source, before: join(input, row.source), variants,
-      status: held && row.reasons.includes('run-incomplete') ? 'failed' : held || row.advisory ? 'review' : 'completed',
+      status: held && row.reasons.includes('run-incomplete') ? 'failed' : held || row.advisory || small ? 'review' : 'completed',
       stage: row.route ?? 'held', action: action(row),
       reasons: [...new Set([...row.reasons, ...extra])],
       // The card lists these: why each stage held the photo, then what the sheet itself found.
       rowReasons: [...new Set([...row.prepareReasons, ...row.methodReasons, ...extra])],
-      severity: [held ? 1 : 0, row.reasons.length + outputChanged.length, row.advisory ? 1 : 0],
+      severity: [held ? 1 : 0, row.reasons.length + outputChanged.length, row.advisory || small ? 1 : 0],
     });
   }
   return { rows, report };
