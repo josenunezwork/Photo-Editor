@@ -2,7 +2,7 @@ import { passSwapHold } from '@/test/passSwapHold';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
-import { addLayer, createDocument } from '@/model/Document';
+import { addLayer, createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
@@ -1036,6 +1036,58 @@ it.each([false, true])('makes opposing directions answerable over the current ph
   expect(onOpenEngine).not.toHaveBeenCalled();
 });
 
+it('offers the engine beside the question when the object is not known, and sends nothing before the click', () => {
+  const base = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification', reply: { kind: 'hint', reason: 'unclear', text: 'Unclear' } });
+  const ask = (text: string, extra: Partial<AskExperienceProps>) => {
+    const calls = { onOpenEngine: vi.fn(), onAutoOpenEngine: vi.fn(), onSendToEngine: vi.fn(), onConnectEngine: vi.fn() };
+    const given = Object.fromEntries(Object.entries(calls).filter(([name]) => name in extra));
+    render(<AskExperience {...props({ view: base, messages: [{ id: 'object', role: 'user', text }], ...extra, ...given })} />);
+    return calls;
+  };
+  const offer = () => document.querySelector<HTMLButtonElement>('[data-ask-question-engine="true"]');
+  const text = 'make the spatula blue';
+
+  const offered = ask(text, { onOpenEngine: vi.fn(), onAutoOpenEngine: vi.fn(), onSendToEngine: vi.fn(), engineOpenRoute: () => 'review' });
+  for (const call of Object.values(offered)) expect(call).not.toHaveBeenCalled();
+  fireEvent.click(offer()!);
+  expect(offered.onOpenEngine).toHaveBeenCalledExactlyOnceWith(text);
+  expect(offered.onAutoOpenEngine).not.toHaveBeenCalled();
+  expect(offered.onSendToEngine).not.toHaveBeenCalled();
+  cleanup();
+
+  const unpaired = ask(text, { onConnectEngine: vi.fn() });
+  expect(unpaired.onConnectEngine).not.toHaveBeenCalled();
+  fireEvent.click(offer()!);
+  expect(unpaired.onConnectEngine).toHaveBeenCalledExactlyOnceWith(text);
+  cleanup();
+
+  // The change itself is unclear, or no engine is available: only the question.
+  ask('make it amazing', { onOpenEngine: vi.fn() });
+  expect(offer()).toBeNull();
+  cleanup();
+  ask(text, {});
+  expect(offer()).toBeNull();
+});
+
+it.each([
+  { earlier: 'make the spatula blue', asked: 'make it amazing', offered: false },
+  { earlier: 'brighter', asked: 'make the spatula blue', offered: true },
+])('offers the engine for the words the question is about, never an earlier turn: $asked', ({ earlier, asked, offered }) => {
+  const view = creativeAssignmentViewFixtureV1({ refusal: null, reply: null });
+  const onOpenEngine = vi.fn();
+  render(<AskExperience {...props({ view, draft: { text: asked, context: view.inputContext }, onOpenEngine, engineOpenRoute: () => 'express',
+    onInput: vi.fn(() => ({ code: 'refused' as const, reason: 'needs-clarification' as const })),
+    messages: [{ id: 'turn-1', role: 'user', text: earlier }] })} />);
+  fireEvent.click(document.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+  const button = document.querySelector<HTMLButtonElement>('[data-ask-question-engine="true"]');
+  expect(button !== null).toBe(offered);
+  expect(onOpenEngine).not.toHaveBeenCalled();
+  if (button) {
+    fireEvent.click(button);
+    expect(onOpenEngine).toHaveBeenCalledExactlyOnceWith(asked);
+  }
+});
+
 it('shows one disconnected-engine reply, announces it once, and waits for the connect click', async () => {
   const connect = vi.fn();
   const base = creativeAssignmentViewFixtureV1({ refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'Old fallback' } });
@@ -1248,6 +1300,27 @@ it('auto-arms one-click Point mode to confirm the subject when a background repl
   });
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.pointSubjectOnPhoto }));
   expect(getAskAreaRawState().toolMode).toBe('point');
+});
+
+it('never records the “click the chair” prompt as the answer once the area is marked', () => {
+  act(() => resetAskAreaState());
+  const base = creativeAssignmentViewFixtureV1();
+  const document = useEditorStore.getState().document;
+  const prompt = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('chair');
+  const view = { ...base, brief: { ...base.brief!, clauses: [{ ...base.brief!.clauses[0]!, wording: 'make the chair blue', support: 'needs-target' as const }] },
+    refusal: null, reply: { kind: 'hint' as const, reason: 'needs-area' as const, text: prompt } };
+  const onReply = vi.fn();
+  const shown = props({ view, messages: [{ id: 'one', role: 'user', text: 'make the chair blue' }], onReply });
+  const mounted = render(<AskExperience {...shown} />);
+  expect(getAskAreaRawState()).toMatchObject({ toolMode: 'point', pendingRequest: { text: 'make the chair blue', mode: 'point' } });
+  act(() => {
+    const doc = document ?? createBlankDocument(8, 4);
+    if (!document) useEditorStore.setState({ document: doc });
+    setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: doc.width, height: doc.height }, new Float32Array(doc.width * doc.height).fill(1, 0, 5));
+  });
+  mounted.rerender(<AskExperience {...shown} />);
+  expect(onReply).not.toHaveBeenCalled();
+  act(() => { resetAskAreaState(); if (!document) useEditorStore.setState({ document: null }); });
 });
 
 // say-yes: only a request that came back without a draft waits on a pick; with a draft, a click on the photo corrects it.

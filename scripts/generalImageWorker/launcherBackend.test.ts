@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './launcherBackend';
+import { createGeneralImageLauncherBackend, FOLLOWS_INSTALL_PREFIX, generalImageLauncherBackendConfiguration } from './launcherBackend';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
@@ -136,6 +136,8 @@ describe('General Image launcher recipient configuration', () => {
     const sha = 'ab'.repeat(32);
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'claude-cli', '--planner-executable', '/opt/claude', '--planner-executable-profile', `323686048:${sha}`]).plannerExecutableProfile).toEqual({ bytes: 323686048, sha256: sha });
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--planner-executable-profile', `246642624:${sha}:codex-cli 0.163.0`]).plannerExecutableProfile).toEqual({ bytes: 246642624, sha256: sha, versionLine: 'codex-cli 0.163.0' });
+    // The launcher marks a profile it read from the installed build at this start, so a later update can say that restarting helps.
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--planner-executable-profile', `${FOLLOWS_INSTALL_PREFIX}5:${sha}:1.6.2`]).plannerExecutableProfile).toEqual({ bytes: 5, sha256: sha, versionLine: '1.6.2', followsInstall: true });
     for (const args of [
       ['--planner-provider', 'openai', '--planner-executable-profile', `1:${sha}`],
       ['--planner-provider', 'codex-cli', '--planner-executable-profile', `246642624:${sha}`],
