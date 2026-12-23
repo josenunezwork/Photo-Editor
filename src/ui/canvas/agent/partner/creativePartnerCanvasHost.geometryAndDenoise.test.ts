@@ -1884,14 +1884,23 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       const mask = layer.hasMask ? masks.get(layer.id)! : null, covered = mask ? mask.data[(mask.height - 1 - y) * mask.width + x]! : 1;
       return sum + covered * layer.effects.filter(effect => effect.type === type).reduce((all, effect) => all + ((effect.params as Readonly<Record<string, number>>)[field] ?? 0), 0);
     }, 0));
-  // What each request adds to a look, and what asking for less takes off it, the first and the second time.
-  const LOOKS = [
+  // What each request adds to a look, and what asking for less takes off it, the first and the second time. A look that
+  // is all the draft holds, with none under it to go on from, is taken back in full by its opposite (`alone`).
+  const LOOKS: readonly Readonly<{ words: string; type: string; field: string; more: number; less: string; off: readonly number[]; alone?: number }>[] = [
     { words: 'brighten it', type: 'exposure', field: 'exposure', more: 0.35, less: 'darken it', off: [0.35, 0.35] },
-    { words: 'make it warmer', type: 'color-temperature', field: 'temperature', more: 0.48, less: 'make it cooler', off: [0.24, 0.48] },
+    { words: 'make it warmer', type: 'color-temperature', field: 'temperature', more: 0.48, less: 'make it cooler', off: [0.24, 0.48], alone: 0.48 },
     { words: 'add contrast', type: 'brightness-contrast', field: 'contrast', more: 0.15, less: 'less contrast', off: [0.05, 0.05] },
     { words: 'sharpen it', type: 'sharpen', field: 'scale', more: 0.6, less: 'less sharp', off: [0.3, 0.3] },
-  ] as const;
+  ];
   type Place = typeof PLACES[number];
+  it('takes a look that was never kept back in full by its opposite, as the model below says', async () => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    for (const text of ['make it warmer', 'including the background']) await ask.say(text);
+    expect(ask.view().currentDraft!.graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: 480 }]);
+    ask.h.session.client.dispatch({ type: 'submit', text: 'make it cooler', context: ask.view().inputContext });
+    await waitForState(() => { expect(ask.view().execution).toBe('idle'); expect(ask.view().currentDraft?.graph.operations ?? []).not.toMatchObject([{ temperaturePermille: 480 }]); });
+    expect(ask.view().currentDraft?.graph.operations.filter(operation => operation.kind === 'temperature' && operation.temperaturePermille !== 0) ?? []).toEqual([]);
+  });
   const SCOPES: Readonly<Record<string, (place: Place, all: boolean) => boolean>> = {
     'including the background': () => true, 'the whole photo instead': () => true,
     // Half of a product photo is half of the product, until the backdrop is asked for too.
@@ -1901,8 +1910,9 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
   const MOVES = [...Object.keys(SCOPES), 'undo that'];
   it.each(['product', 'scene'].flatMap(photo => LOOKS.flatMap(look => [[], ...MOVES.map(move => [move]), ...MOVES.map((move, index) => [move, MOVES[(index + 3) % MOVES.length]!]),
     [look.less], [look.less, look.less], ['including the background', look.less], [look.less, 'only the top']]
-    .flatMap(follows => [true, false].map(reload => ({ photo, ...look, follows, reload, name: [look.words, ...follows].join('", "') }))))))(
-    'counts nothing twice in a look kept on a $photo and asked for again: "$name" (after a reload: $reload)', async ({ photo, words, type, field, more, less, off, follows, reload }) => {
+    .flatMap(follows => [true, false].map(reload => ({ photo, look, follows, reload, name: [look.words, ...follows].join('", "') }))))))(
+    'counts nothing twice in a look kept on a $photo and asked for again: "$name" (after a reload: $reload)', async ({ photo, look, follows, reload }) => {
+      const { words, type, field, more, less, off } = look;
       const first = await conversing(photo === 'product' ? productPhoto(400, 300).pixels : horizon());
       await keepsSaying(first, words);
       const ask = await reopened(first.h, undefined, reload), before = structuredClone(layersNow()), kept = totals(before, ask.h.maskStore, type, field);
@@ -1911,14 +1921,13 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       for (const text of [words, ...follows]) {
         ask.h.session.client.dispatch({ type: 'submit', text, context: ask.view().inputContext });
         await waitForState(() => { expect(ask.view().execution).toBe('idle'); expect(ask.view().currentDraft ?? ask.view().refusal).not.toBeNull(); });
-        if (process.env.DBG) console.log('DBG', text, JSON.stringify([ask.view().refusal, ask.view().currentDraft?.graph.operations, ask.view().currentDraft?.graph.regions.map(x => x.regionId)]));
         // A part Ask cannot find is refused, and leaves the draft as it was.
         if (ask.view().refusal) { expect(SCOPES[text], `refused "${text}"`).toBeDefined(); continue; }
         if (text === 'undo that') [amount, where] = past.pop()!;
         else {
           past.push([amount, where]);
           if (SCOPES[text]) { all ||= text === 'including the background' || text === 'the whole photo instead'; const wide = all, scope = SCOPES[text]; where = place => scope(place, wide); }
-          else amount += text === less ? -off[took++]! : more;
+          else amount += text !== less ? more : photo === 'product' && all && look.alone ? -look.alone : -off[took++]!;
         }
       }
       const expected = PLACES.map((place, index) => kept[index]! + (where(place) ? amount : 0)), review = ask.view().publicationReview;
