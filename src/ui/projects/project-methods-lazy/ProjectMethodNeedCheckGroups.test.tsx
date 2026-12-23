@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useDecide } from '@/ui/projects/decide/useDecide';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './projectMethodGroupDecisionCopy';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
-import { useProjectMethodGroupDecisions } from './projectMethodGroupDecisions';
 import { splitNeedCheckDecisions } from './projectMethodNeedCheckModel';
 import { ProjectMethodNeedCheckGroups, type ProjectMethodNeedCheckGroupsProps } from './ProjectMethodNeedCheckGroups';
 
@@ -58,7 +61,7 @@ describe('local delivery decisions', () => {
   const props = { jobId: 'decision-job', project, decisionScope: scope, terminal: true, busy: false, connected: false };
   function DeliveryGroups(props: ProjectMethodNeedCheckGroupsProps & { decisionScope: ProjectMethodScope }) {
     const { decisionScope, ...groupProps } = props;
-    const decisions = useProjectMethodGroupDecisions(props.project, props.jobId);
+    const decisions = useDecide(props.project, props.jobId, useAutomationJobsStore(state => state.jobs.find(job => job.id === props.jobId) ?? null));
     const partition = splitNeedCheckDecisions(props.rows, decisions.read, {
       project: props.project, scope: decisionScope, terminal: props.terminal,
     });
@@ -69,6 +72,10 @@ describe('local delivery decisions', () => {
     await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: copy[kind](count) })); });
   };
 
+  beforeEach(() => {
+    useLibraryStore.setState({ projects: [project] });
+    useAutomationJobsStore.setState({ jobs: [{ id: 'decision-job', status: 'succeeded', fencingEpoch: 1, plan: { projectMethod: scope } }] as unknown as AutomationJobRecord[] });
+  });
   afterEach(() => localStorage.clear());
 
   it.each(['rerun', 'head replaced', 'group switched', 'membership swapped'] as const)('refuses a stale snapshot after %s', async change => {

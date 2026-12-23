@@ -244,6 +244,24 @@ export type MaterializedProjectMethodCandidate = ProjectMethodCandidateRecord & 
   readonly nativePixels: ProjectMethodNativePixels;
 };
 
+/**
+ * The picture a Look made for a photo it then held for a check, so a person can see what went wrong. It is never a
+ * result: its photo's row stays `skipped` with `needsCheck` and no `methodResult`, so it is not Ready, no Keep or export
+ * can take it, and no count or stored-bytes figure of a run includes it. Its own bytes are bounded beside them
+ * (`MAX_HELD_DRAFT_BYTES`), and the oldest pictures go first when room is short.
+ */
+export interface ProjectMethodHeldDraft {
+  /** `held:<jobId>:<ordinal>`, in the candidate store; a result's key starts with `method:`. */
+  readonly id: string;
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly state: 'held';
+  /** SHA-256 of the photo's `methodFailureJson` when this was stored; a photo held for something else has no picture. */
+  readonly failureDigest: string;
+  /** The picture as drawn, or reduced to a review draft's size (`HELD_PICTURE_EDGE`). */
+  readonly picture: { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
+}
+
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(v);
 const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const integer = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;

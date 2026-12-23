@@ -9,9 +9,9 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import { access, mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { isGeneralImageEngineCarry, type GeneralImageEnginePinSide, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
@@ -85,6 +85,12 @@ export function parseEngineSettings(text: string): EngineSettings {
   return Object.freeze(settings) as EngineSettings;
 }
 
+type EngineSettingName = keyof EngineSettings;
+/** The settings that name one provider's program, model or effort: neither a start nor a save hands them to another provider. */
+export const PLANNER_OWN_SETTINGS: readonly EngineSettingName[] = ['planner-executable', 'planner-model', 'routine-model', 'routine-reasoning-effort', 'repair-reasoning-effort'];
+const CRITIC_EFFORT_SETTINGS: readonly EngineSettingName[] = ['critic-reasoning-effort', 'expert-critic-reasoning-effort'];
+export const CRITIC_OWN_SETTINGS: readonly EngineSettingName[] = ['critic-executable', 'critic-model', ...CRITIC_EFFORT_SETTINGS];
+
 /** Adds each saved setting the command line did not give. */
 export function mergeEngineSettings(args: readonly string[], settings: EngineSettings): string[] {
   const merged = [...args];
@@ -103,30 +109,20 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
   const cliCritic = effectiveCriticProvider === 'codex-cli' || effectiveCriticProvider === 'claude-cli' || effectiveCriticProvider === 'agy-cli';
   const cliSpecifiedModel = args.includes('--planner-model') || args.includes('--routine-model');
   const imageProviderOverride = flag(args, 'image-provider') ?? flag(args, 'image-providers')?.split(',')[0]?.trim();
+  // A person who saves `image-provider none` keeps their saved spending ceiling for when images are on again.
+  const imagesOff = (imageProviderOverride ?? settings['image-provider']) === 'none';
   for (const flag of ENGINE_SETTINGS_FLAGS) {
     const value = settings[flag];
     if (value === undefined || args.includes('--' + flag)) continue;
     if ((flag === 'image-provider' && args.includes('--image-providers')) || (flag === 'image-providers' && args.includes('--image-provider'))) continue;
-    if (imageProviderOverride === 'none' && (flag === 'image-cost-micros' || flag === 'image-best-of' || flag === 'image-providers')) continue;
+    if (imagesOff && (flag === 'image-cost-micros' || flag === 'image-best-of' || flag === 'image-providers')) continue;
     if (imageProviderOverride === 'openai' && flag === 'image-best-of') continue;
     if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile')) continue;
     if (!cliCritic && (flag === 'critic-executable' || flag === 'critic-executable-profile')) continue;
     if (!cliPlanner && !cliCritic && flag === 'planner-turn-timeout-sec') continue;
     if (cliSpecifiedModel && (flag === 'planner-model' || flag === 'routine-model')) continue;
-    if (providerOverridden && (
-      flag === 'planner-executable'
-      || flag === 'planner-model'
-      || flag === 'routine-model'
-      || flag === 'routine-reasoning-effort'
-      || flag === 'repair-reasoning-effort'
-      || (explicitCriticProvider === undefined && (flag === 'critic-reasoning-effort' || flag === 'expert-critic-reasoning-effort'))
-    )) continue;
-    if (criticProviderOverridden && (
-      flag === 'critic-executable'
-      || flag === 'critic-model'
-      || flag === 'critic-reasoning-effort'
-      || flag === 'expert-critic-reasoning-effort'
-    )) continue;
+    if (providerOverridden && (PLANNER_OWN_SETTINGS.includes(flag) || (explicitCriticProvider === undefined && CRITIC_EFFORT_SETTINGS.includes(flag)))) continue;
+    if (criticProviderOverridden && CRITIC_OWN_SETTINGS.includes(flag)) continue;
     merged.push('--' + flag, value);
   }
   return merged;
@@ -153,25 +149,10 @@ export function defaultEngineImageService(args: readonly string[], available: Re
   return result;
 }
 
-/** The settings a command line spells out, for `--save-settings`. */
-export function engineSettingsFromArgs(args: readonly string[]): EngineSettings {
-  const settings: Record<string, string> = {};
-  for (const flag of ENGINE_SETTINGS_FLAGS) {
-    const at = args.indexOf('--' + flag), value = at < 0 ? undefined : args[at + 1];
-    if (value !== undefined && !value.startsWith('-')) settings[flag] = value;
-  }
-  return Object.freeze(settings) as EngineSettings;
-}
-
 export async function readEngineSettings(path: string): Promise<EngineSettings> {
   let text: string;
   try { text = await readFile(path, 'utf8'); } catch { return Object.freeze({}); }
   return parseEngineSettings(text);
-}
-
-export async function writeEngineSettings(path: string, settings: EngineSettings): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
 }
 
 /** `optional` lets the engine start with no container runtime; any value but `required` or `optional` refuses. */

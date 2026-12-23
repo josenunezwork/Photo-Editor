@@ -4,6 +4,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { planRestoreProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import { DESTINATION_STARTERS, freeDestinationName, parseDestination, recipeFingerprint, type ProjectDestination } from './destination';
 import { destinationDelivery, parseDeliveryRow, photoVersionKey, photosToDeliver, type DeliveryChoiceRow, type DeliveryRow } from './deliveryState';
+import { NO_PHOTO_DECISIONS, type PhotoDecisions } from './photoStanding';
 
 const photo = (id: string, tile: string, extra: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
   id, title: id, width: 100, height: 100, layerCount: 1, thumbnail: null, addedAt: 5, revisionAtAdd: 1,
@@ -21,7 +22,7 @@ const rows = (...list: DeliveryRow[]) => new Map(list.map(entry => [entry.photoI
 const choice = (photoId: string, value: DeliveryChoiceRow['choice']): [string, DeliveryChoiceRow] =>
   [photoId, { v: 1, projectId: 'p', projectCreatedAt: 1, destinationId: 'd', photoId, choice: value, at: 1 }];
 const states = (documents: readonly LibraryDocumentRef[], deliveries: ReadonlyMap<string, DeliveryRow>, destination = shop, choices = new Map<string, DeliveryChoiceRow>()) =>
-  Object.fromEntries(destinationDelivery(destination, documents, deliveries, choices).photos.map(entry => [entry.ref.id, entry.state]));
+  Object.fromEntries(destinationDelivery(destination, documents, deliveries, choices, NO_PHOTO_DECISIONS).photos.map(entry => [entry.ref.id, entry.state]));
 
 describe('where a photo stands with a destination', () => {
   it('is never exported, then current, then changed by an edit', () => {
@@ -50,17 +51,17 @@ describe('where a photo stands with a destination', () => {
   it('ignores the row of a removed photo, and answers from it again when the photo comes back', () => {
     const a = photo('a', 't1'), b = photo('b', 't2');
     const ledger = rows(row(a), row(b));
-    expect(destinationDelivery(shop, [b], ledger, new Map()).counts).toEqual({ current: 1, changed: 0, never: 0, 'left-out': 0 });
+    expect(destinationDelivery(shop, [b], ledger, new Map(), NO_PHOTO_DECISIONS).counts).toEqual({ current: 1, changed: 0, never: 0, held: 0, 'left-out': 0 });
     expect(states([a, b], ledger)).toEqual({ a: 'current', b: 'current' });
   });
 
   it('is changed by new settings, and current again when they are put back', () => {
     const a = photo('a', 't1');
     const smaller = { ...shop, recipe: { ...shop.recipe, width: 1000 } };
-    const delivery = destinationDelivery(smaller, [a], rows(row(a)), new Map());
+    const delivery = destinationDelivery(smaller, [a], rows(row(a)), new Map(), NO_PHOTO_DECISIONS);
     expect(delivery.photos[0]).toMatchObject({ state: 'changed', changed: 'settings' });
     expect(delivery.settingsOnly).toBe(1);
-    expect(destinationDelivery(smaller, [photo('a', 't9')], rows(row(a)), new Map()).photos[0]).toMatchObject({ changed: 'both' });
+    expect(destinationDelivery(smaller, [photo('a', 't9')], rows(row(a)), new Map(), NO_PHOTO_DECISIONS).photos[0]).toMatchObject({ changed: 'both' });
     expect(states([a], rows(row(a)), { ...smaller, recipe: { ...shop.recipe } })).toEqual({ a: 'current' });
   });
 
@@ -73,7 +74,7 @@ describe('where a photo stands with a destination', () => {
 
   it('leaves out culled rejects and the photos a person chose, and a choice can bring a reject back', () => {
     const a = photo('a', 't1'), b = photo('b', 't2', { flag: 'reject' }), c = photo('c', 't3');
-    const delivery = destinationDelivery(shop, [a, b, c], new Map(), new Map([choice('c', 'leave-out')]));
+    const delivery = destinationDelivery(shop, [a, b, c], new Map(), new Map([choice('c', 'leave-out')]), NO_PHOTO_DECISIONS);
     expect(delivery.photos.map(entry => [entry.state, entry.why])).toEqual([['never', undefined], ['left-out', 'reject'], ['left-out', 'choice']]);
     expect(photosToDeliver(delivery).map(ref => ref.id)).toEqual(['a']);
     expect(states([a, b], new Map(), shop, new Map([choice('b', 'include')]))).toEqual({ a: 'never', b: 'never' });
@@ -81,10 +82,23 @@ describe('where a photo stands with a destination', () => {
     expect(states([b], new Map())).toEqual({ b: 'never' });
   });
 
+  it('holds an unkept result until it is decided, sends a chosen original, and never sends a photo left out of the project', () => {
+    const refs = ['held', 'sent', 'original', 'fixed', 'out'].map(id => photo(id, `t-${id}`, id === 'out' ? { flag: 'reject' } : {}));
+    const decisions: PhotoDecisions = {
+      lookStates: new Map(refs.map(ref => [ref.id, 'needs-check'] as const)),
+      fixKinds: new Map([['original', 'original'], ['fixed', 'by-hand'], ['out', 'left-out']]),
+    };
+    // Not even a destination's own Include brings back a photo left out of the project.
+    const delivery = destinationDelivery(shop, refs, rows(row(refs[1]!)), new Map([choice('out', 'include')]), decisions);
+    expect(delivery.photos.map(entry => entry.state)).toEqual(['held', 'current', 'never', 'never', 'left-out']);
+    expect(delivery.photos.filter(entry => entry.original).map(entry => entry.ref.id)).toEqual(['original']);
+    expect(photosToDeliver(delivery).map(ref => ref.id)).toEqual(['original', 'fixed']);
+  });
+
   it('does not count a photo whose file is on another device', () => {
     const away = photo('a', 't1', { source: { kind: 'placeholder', reason: 'other-device' } } as unknown as Partial<LibraryDocumentRef>);
     expect(photoVersionKey(away)).toBeNull();
-    expect(destinationDelivery(shop, [away], new Map(), new Map()).photos).toEqual([]);
+    expect(destinationDelivery(shop, [away], new Map(), new Map(), NO_PHOTO_DECISIONS).photos).toEqual([]);
   });
 
   it('knows a linked photo by its link, revision and replacement', () => {
@@ -93,7 +107,7 @@ describe('where a photo stands with a destination', () => {
     expect(states([linked], rows(row(linked)))).toEqual({ a: 'current' });
     expect(states([{ ...linked, revisionAtAdd: 2 }], rows(row(linked)))).toEqual({ a: 'changed' });
     // Another app saved over the linked file after the export (at 10).
-    const state = (time: number) => destinationDelivery(shop, [linked], rows(row(linked)), new Map(), new Map([['a', time]])).photos[0]!.state;
+    const state = (time: number) => destinationDelivery(shop, [linked], rows(row(linked)), new Map(), NO_PHOTO_DECISIONS, new Map([['a', time]])).photos[0]!.state;
     expect([state(9), state(11)]).toEqual(['current', 'changed']);
   });
 });

@@ -4,12 +4,12 @@ import { EVENT_EXAMPLES, H, PROJECT, testEvidence, testVerifier } from '@/lib/au
 import type { RecordRead } from '@/lib/automation/project/record/projectRecordDb';
 import type { ResultEvidenceV1 } from '@/lib/automation/project/record/resultEvidence';
 import {
-  KEEP_JOIN_MAX_JOBS, askTileMayJoinKeepAll, engineWrittenOrdinals, joinable, keepJoinOf, keepJoinOrdinals, readKeepJoin, sampleLooksByStep,
-  setAsideResultIds,
+  KEEP_JOIN_MAX_JOBS, askTileMayJoinKeepAll, countSpotChecks, engineWrittenOrdinals, joinable, keepJoinOf, keepJoinOrdinals, readKeepJoin, setAsideResultIds,
   type KeepJoinRead,
 } from './keepJoin';
 
 const STEP = `step-1:${H('7')}`;
+const sampleLooksByStep = (...args: Parameters<typeof countSpotChecks>) => countSpotChecks(...args).byStep;
 const row = (ordinal: number, overrides: Partial<ResultEvidenceV1> = {}, jobId = 'job-1'): ResultEvidenceV1 =>
   testEvidence({ resultId: `method:${jobId}:${ordinal.toString()}`, jobId, ordinal, outputDigest: H('d'), ...overrides });
 const taught = (ordinal: number, stepDigest: string | null = H('7'), jobId = 'job-1', overrides: Partial<ResultEvidenceV1> = {}) =>
@@ -157,7 +157,7 @@ describe('readKeepJoin', () => {
     const { looks } = cleanLooks(20, 'job-0');
     const db = { ...fakeDb({ 'job-1': [taught(0)] }, { 'result-looked': looks }),
       readResultEvidenceOfJob: vi.fn(async (jobId: string) => { if (jobId === 'job-0') throw new Error('gone'); return read([taught(0)]); }) } satisfies Db;
-    expect(await readKeepJoin(db, PROJECT, 'job-1')).toEqual({ status: 'ready', join: new Set(), openEach: new Set([0]), held: new Set() });
+    expect(await readKeepJoin(db, PROJECT, 'job-1')).toEqual({ status: 'ready', join: new Set(), openEach: new Set([0]), held: new Set(), checksLeft: new Map([[0, new Map([[STEP, 20]])]]), counted: new Set() });
   });
   it('reads every page of a long event list', async () => {
     const { rows, looks } = cleanLooks(20, 'job-0');

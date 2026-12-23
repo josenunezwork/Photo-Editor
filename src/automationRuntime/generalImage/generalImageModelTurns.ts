@@ -245,6 +245,10 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
       if (error instanceof GeneralImageModelTurnError && error.reason === 'model-budget-exhausted') {
         throw new ModelAdmissionError(MODEL_COPY.allowance, 'model-allowance');
       }
+      // Same terminal reason as a used-up allowance, so a finished draft is still delivered; only the words differ.
+      if (error instanceof GeneralImageModelTurnError && error.reason === 'model-allowance-unconfirmed') {
+        throw new ModelAdmissionError(MODEL_COPY.allowanceUnconfirmed, 'model-allowance');
+      }
       if (error instanceof GeneralImageModelTurnError && error.reason === 'model-repair-limit-reached') {
         throw new ModelAdmissionError(MODEL_COPY.repairLimit, 'repair-limit');
       }

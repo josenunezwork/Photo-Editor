@@ -146,6 +146,17 @@ npm run engine -- --save-settings --docker-socket /var/run/docker.sock --origin 
 npm run engine
 ```
 
+A later save changes only the settings it names, and `--unset` takes one out:
+
+```sh
+npm run engine -- --save-settings --model-concurrency 2 --unset origin
+```
+
+When a save names another planner or critic provider, the old provider's program, model and effort settings go too,
+unless the same command sets them again; the command lists what it removed. A name the engine does not know, or a name
+without a value, saves nothing and ends with exit code 64. The settings are in `~/.config/gimpshop/engine.json`, and the
+file as it was before the last change is beside it as `engine.json.previous`.
+
 `npm run engine` first checks the container runtime, the sandbox image, the named helpers, the segmentation paths,
 the planner and the image service, and reports when missing image-service credentials leave local editing available.
 `npm run engine:doctor` runs only that check. The normal engine offers OpenAI with a $0.50 per-image reservation,
