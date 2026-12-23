@@ -17,7 +17,7 @@ import { createDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type TextContent } from '@/model/Layer';
 
-import { layersAtDocumentPoint, lockedTextLayerAtDocumentPoint, moveHistoryLabel, moveTargetLayer, moveTargetOffsets, moveTargetVisibleBounds, nearestGuideAtPoint, updateMovedLayerOffsets, normalizeWheelDeltaPx, snapAngleEndpoint, textLayerAtDocumentPoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
+import { layersAtDocumentPoint, lockedTextLayerAtDocumentPoint, moveHistoryLabel, movePressAt, moveTargetOffsets, moveTargetVisibleBounds, nearestGuideAtPoint, updateMovedLayerOffsets, normalizeWheelDeltaPx, snapAngleEndpoint, textLayerAtDocumentPoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
 
 vi.mock('@/lib/text/text', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/text/text')>(),
@@ -107,7 +107,7 @@ describe('layersAtDocumentPoint', () => {
   });
 
   it('keeps a locked layer, because the refusal belongs to the caller', () => {
-    // moveTargetLayer filters the locked ones; the text lookups want them, so
+    // movePressAt filters the locked ones; the text lookups want them, so
     // a locked headline over an editable caption can still be reported.
     const locked = createRasterLayer({ id: 'locked', name: 'Locked', width: 32, height: 32, locked: true });
 
@@ -244,9 +244,9 @@ describe('Move and a locked group', () => {
 
   it('auto-select skips the layers inside a locked group', () => {
     const document = lockDocument({ groupLocked: true });
-    expect(moveTargetLayer(document, { x: 5, y: 5 }, 'layer')).toBeNull();
-    expect(moveTargetLayer(document, { x: 5, y: 5 }, 'group')).toBeNull();
-    expect(moveTargetLayer(document, { x: 22, y: 22 }, 'layer')?.id).toBe('loose');
+    expect(movePressAt(document, { x: 5, y: 5 }, 'layer', []).target).toBeNull();
+    expect(movePressAt(document, { x: 5, y: 5 }, 'group', []).target).toBeNull();
+    expect(movePressAt(document, { x: 22, y: 22 }, 'layer', []).target?.id).toBe('loose');
   });
 
   it('carries nothing for a child of a locked group or a group holding a locked layer, so nothing moves', () => {
@@ -438,9 +438,9 @@ describe('picking a painted layer', () => {
     const document = createDocument({ name: 'd', width: 400, height: 300, layers: [photo, paint], activeLayerId: 'paint' });
     setLayerPixelBoundsReader((layer) => (layer.id === 'paint' ? { x: 50, y: 60, w: 40, h: 30 } : null));
     try {
-      expect(moveTargetLayer(document, { x: 80, y: 75 }, 'layer')?.id).toBe('paint');
-      expect(moveTargetLayer(document, { x: 57, y: 57 }, 'layer')?.id).toBe('paint');
-      expect(moveTargetLayer(document, { x: 300, y: 200 }, 'layer')?.id).toBe('photo');
+      expect(movePressAt(document, { x: 80, y: 75 }, 'layer', []).target?.id).toBe('paint');
+      expect(movePressAt(document, { x: 57, y: 57 }, 'layer', []).target?.id).toBe('paint');
+      expect(movePressAt(document, { x: 300, y: 200 }, 'layer', []).target?.id).toBe('photo');
       expect(layersAtDocumentPoint(document, { x: 80, y: 75 }).map(({ id }) => id)).toEqual(['paint', 'photo']);
     } finally {
       setLayerPixelBoundsReader(null);

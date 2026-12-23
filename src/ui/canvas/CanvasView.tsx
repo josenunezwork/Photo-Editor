@@ -3586,6 +3586,7 @@ export function CanvasView() {
         isDocumentEditActive: sourceDocumentEditIsActive,
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         readLayerPixelBounds: (layer) => compositor.readLayerPixelBounds(layer),
+        readLayerAlphaNear: (layer, point, reach) => compositor.readLayerAlphaNear(layer, point, reach),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readLayerSelectionPixelsAsync: (layer, alpha, signal) =>
           compositor.readLayerSelectionPixelsAsync(layer, alpha, signal, () => !sourceDocumentEditIsActive()),
@@ -9703,6 +9704,7 @@ export function CanvasView() {
   } = useDocumentIO({
     activeDocumentTabIdRef,
     assertSnapshotResourcePixels,
+    captureRecentAssetRef,
     compositorRef,
     documentTabsRef,
     fileInputRef,
@@ -9725,6 +9727,7 @@ export function CanvasView() {
     recentCaptureStatesRef,
     remapImportedProjectIds,
     runAsNewDocumentTab,
+    switchDocumentTab,
     withTransientDocumentLease,
     setLoadedDocument,
     showToast,

@@ -1,5 +1,5 @@
 import type { Document } from '@/model/Document';
-import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
+import type { CanvasSize, SavedViewport, Viewport } from '@/model/EditorValueTypes';
 import { canvasFitMargins, sameCanvasInsets, type InsetCanvasSize } from '@/lib/shell/canvasFitInsets';
 
 type SetState<State> = (
@@ -54,6 +54,11 @@ export function fitToWindowViewport(state: Pick<ViewportSliceState, 'canvasSize'
       bottom: Math.max(canvasSize.fitInsets?.bottom ?? 0, canvasSize.transientFitBottom ?? 0),
     },
   });
+}
+
+/** The view to write into a project file or recovery copy. */
+export function viewportToSave({ viewport, viewportFollowsCanvas }: { viewport: Viewport; viewportFollowsCanvas?: boolean }): SavedViewport {
+  return viewportFollowsCanvas ? { ...viewport, fit: true } : viewport;
 }
 
 /** The photo centered and just large enough to leave no empty canvas on any side. */
@@ -119,6 +124,7 @@ function reanchorViewport(state: ViewportSliceState, canvasSize: CanvasSize): { 
 
   if (
     state.document === null ||
+    state.measuredCanvasSize === null ||
     !hasMeasuredCanvas(previous) ||
     !hasMeasuredCanvas(canvasSize) ||
     (previous.width === canvasSize.width && previous.height === canvasSize.height)
@@ -142,6 +148,7 @@ function reanchorViewport(state: ViewportSliceState, canvasSize: CanvasSize): { 
 }
 
 export interface ViewportSliceState {
+  hubOpen?: boolean;
   document: Document | null;
   viewport: Viewport;
   canvasSize: InsetCanvasSize;
@@ -156,7 +163,10 @@ export interface ViewportSliceState {
    * change only translates, and never rescales the user's photo.
    */
   viewportFollowsCanvas: boolean;
-  /** The measured canvas box the viewport is expressed against; a held view's may lag the real box by a pixel. */
+  /**
+   * The measured canvas box the viewport is expressed against; a held view's may lag the real box by a pixel.
+   * Null while a saved view waits for the editor's box: Projects covers a larger one, which that view never meant.
+   */
   measuredCanvasSize: CanvasSize | null;
 }
 
@@ -167,6 +177,8 @@ export interface ViewportSlice {
   viewportFollowsCanvas: boolean;
   measuredCanvasSize: CanvasSize | null;
   setViewport: (viewport: Partial<Viewport>) => void;
+  /** Shows the view a project file was saved with, right after its document is installed. */
+  restoreSavedViewport: (viewport: SavedViewport) => void;
   zoomTo: (zoom: number) => void;
   zoomAtPoint: (pointX: number, pointY: number, zoom: number) => void;
   fitToWindow: () => void;
@@ -201,6 +213,17 @@ export function createViewportSlice<State extends ViewportSliceState>(
         }),
         pendingInitialFit: false,
         viewportFollowsCanvas: false,
+      }));
+    },
+    restoreSavedViewport: ({ fit, zoom, panX, panY }) => {
+      assertWorkspaceMutationAllowed();
+      // Installing the document already fitted it, and that view keeps following the canvas.
+      if (fit) return;
+      set((state) => ({
+        viewport: { zoom: clampZoom(zoom), panX, panY },
+        pendingInitialFit: false,
+        viewportFollowsCanvas: false,
+        measuredCanvasSize: state.hubOpen ? null : state.measuredCanvasSize,
       }));
     },
     zoomTo: (zoom) => { assertWorkspaceMutationAllowed(); return set((state) => ({
@@ -296,9 +319,12 @@ export function createViewportSlice<State extends ViewportSliceState>(
           ({ viewport, anchoredTo } = reanchorViewport(state, canvasSize));
         }
 
+        // A saved view keeps waiting until the box is the editor's own: Projects has closed and the stage has moved.
+        const stillWaiting = state.measuredCanvasSize === null && state.document !== null && hasMeasuredCanvas(state.canvasSize)
+          && (state.hubOpen === true || !boxChanged);
         return {
           canvasSize,
-          measuredCanvasSize: measured ? anchoredTo : state.measuredCanvasSize,
+          measuredCanvasSize: measured && !stillWaiting ? anchoredTo : state.measuredCanvasSize,
           viewport,
           pendingInitialFit: shouldFit ? false : state.pendingInitialFit,
           viewportFollowsCanvas: shouldFit ? true : state.viewportFollowsCanvas,

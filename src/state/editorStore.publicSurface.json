@@ -217,6 +217,7 @@
   "resizeCanvas",
   "resourceBridge",
   "restoreDocumentSession",
+  "restoreSavedViewport",
   "rotateDocument",
   "rotateLayerByDegrees",
   "saveActiveSelection",

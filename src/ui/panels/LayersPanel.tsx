@@ -2089,7 +2089,7 @@ export function LayersPanel() {
       const item = items.length === files.length ? items[files.indexOf(firstFile)] : undefined;
       if (item) {
         void getHandleFromDataTransferItem(item).then((handle) => (
-          actions?.openFileByMode(firstFile, mode, undefined, handle?.kind === 'file' ? handle : undefined)
+          actions?.openFileByMode(firstFile, mode, { goToOpenTab: true }, handle?.kind === 'file' ? handle : undefined)
         ));
       } else {
         void actions?.openFileByMode(firstFile, mode);

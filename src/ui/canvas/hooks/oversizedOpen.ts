@@ -9,7 +9,7 @@ import type { ShowNotification } from '@/lib/platform/notifications';
 import { planOversizedDocument, type OversizedBudget, type OversizedDocumentPlan, type OversizedKind, type OversizedPicture } from '@/lib/project/oversizedDocument';
 import { decodeReducedPng } from '@/lib/project/oversizedPng';
 import { remapImportedDocumentIds, type Document } from '@/model/Document';
-import type { Viewport } from '@/model/EditorValueTypes';
+import type { SavedViewport } from '@/model/EditorValueTypes';
 import type { Layer } from '@/model/Layer';
 import type { SavedSelection } from '@/model/SavedSelection';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
@@ -32,7 +32,7 @@ export interface OversizedOpenPorts {
     transitionToken: DocumentTransitionToken;
     initialSavedSelections: readonly SavedSelection[];
   }) => void;
-  readonly setViewport: (viewport: Viewport) => void;
+  readonly setViewport: (viewport: SavedViewport) => void;
   readonly showToast: ShowNotification;
 }
 
