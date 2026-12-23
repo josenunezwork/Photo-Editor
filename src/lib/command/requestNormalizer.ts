@@ -8,9 +8,9 @@
 
 export const CONVERSATIONAL_EDGE_FILLER_V1 = Object.freeze({
   leading: Object.freeze(
-    "and|also|then|but|so|now|ok|okay|please|actually|can you|could you|would you|will you|i want to|i want|i would like to|i would like|i'd like to|i'd like|let us|let's|lets|just|with|try making it|try making|try to|try".split('|'),
+    "and|also|then|but|so|now|ok|okay|hi|hey|hello|hi there|please|pls|plz|actually|can you|could you|would you|will you|can we|could we|i want to|i want|i would like to|i would like|i'd like to|i'd like|let us|let's|lets|just|with|try making it|try making|try to|try".split('|'),
   ),
-  trailing: Object.freeze('please|thanks|thank you|thx'.split('|')),
+  trailing: Object.freeze('please|pls|plz|thanks|thank you|thx|cheers'.split('|')),
 });
 
 const isTryLeading = (word: string): boolean => word === 'try' || word.startsWith('try ');

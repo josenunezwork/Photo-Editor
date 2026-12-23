@@ -365,7 +365,9 @@ export function AgentWorkspaceShell({
     modalActive ? AGENT_RUN_SHEET_FOCUS_SELECTOR : AGENT_RUN_FOCUS_SELECTOR,
   );
 
-  const hubOpen = useEditorStore((state) => (state.automationDocumentIsolationActive ? false : state.hubOpen));
+  // A photo Ask opened behind the hub isolates the editor without leaving the hub.
+  const hubLease = useAgentWorkspaceStore((state) => state.hubAskTransientLeaseCount > 0);
+  const hubOpen = useEditorStore((state) => (state.automationDocumentIsolationActive && !hubLease ? false : state.hubOpen));
   const requestClose = useCallback(() => {
     if (hubOpen) onClose();
     else showEditorPanels();

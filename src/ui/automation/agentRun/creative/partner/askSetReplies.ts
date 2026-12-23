@@ -2,6 +2,9 @@ import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import type { AskMessage } from './askPresentationTypes';
 
+/** The id a Check Consistency fix's turn starts with; the stored thread keeps ids, so a reload still tells it from typed words. */
+export const ASK_FIX_TURN = 'ask-fix';
+
 export type AskSetReplyHandler = (reply: string, drafted: boolean, actionId?: string, savedPhotos?: readonly StoredAskSavedPhoto[],
   /** The set closed: what was drafted is kept or gone, so the request holds no open draft. */ closed?: boolean) => void;
 

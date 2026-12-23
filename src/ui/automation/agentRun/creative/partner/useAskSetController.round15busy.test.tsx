@@ -85,8 +85,10 @@ const LIFECYCLE = ['startSetDraft', 'stop', 'close', 'retire'] as const;
 /**
  * Reading only: the view, the 100% inspection, the preview-shown mark, the Keep fidelity choice and the way to the
  * project's Looks… dialog change no photo. The remembered scope only decides which photos a later request covers.
+ * `takesWords` and `draftCounts` answer the host's scope line and its Discard Drafts question.
  */
-const VIEW_ONLY = ['view', 'markEnginePreviewPresented', 'inspectTile100', 'closeInspection', 'setFidelity', 'openProjectLooks', 'rememberedScope', 'forgetScope'] as const;
+const VIEW_ONLY = ['view', 'markEnginePreviewPresented', 'inspectTile100', 'closeInspection', 'setFidelity', 'openProjectLooks', 'rememberedScope', 'forgetScope',
+  'takesWords', 'draftCounts'] as const;
 
 async function keepInFlight() {
   const finish = { open: () => undefined as void };

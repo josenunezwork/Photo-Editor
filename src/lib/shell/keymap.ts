@@ -21,6 +21,7 @@ import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { redoCanvasDraft, undoCanvasDraft } from './canvasDraftUndo';
+import { HUB_KEEP_WAIT, hubKeepRunning } from './agentWorkspaceLayout';
 import { toolDefinition, toolHasFamily, toolIdForKey } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
@@ -138,7 +139,15 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       // Editable controls own their text-editing chords. The palette stays global
       // everywhere else without stealing Cmd/Ctrl+K from inputs or rich editors.
+      // The open photo behind the page is the one Ask is saving: commands on it wait.
+      const refusedDuringKeep = () => {
+        if (!useEditorStore.getState().hubOpen || !hubKeepRunning()) return false;
+        event.preventDefault();
+        actions?.showToast?.(HUB_KEEP_WAIT, 'info');
+        return true;
+      };
       if (isCommandPaletteShortcut(event)) {
+        if (refusedDuringKeep()) return;
         dialogs.toggleCommandPalette();
         event.preventDefault();
         return;
@@ -153,6 +162,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       if (store.hubOpen && !editorKeymapAllowedInHub(event, actions?.canSaveCurrentDocumentInHub?.())) {
         return;
       }
+      if ((event.metaKey || event.ctrlKey) && ['n', 'o', 's'].includes(event.key.toLowerCase()) && refusedDuringKeep()) return;
 
       if (
         effectSoloOwnsEscape(event.key, store.effectSoloTarget)

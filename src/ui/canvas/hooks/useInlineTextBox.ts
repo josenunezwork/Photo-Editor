@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
+import type { Document } from '@/model/Document';
 import { createRasterLayer, createTextContent, startingTextFontSize, type TextContent } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
@@ -8,8 +9,10 @@ import { dropCanvasDrag } from '@/lib/shell/canvasDraftUndo';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { createTextDraftSession, redoTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
+import { readableTextInk } from '@/lib/text/textInk';
 import { textLayerNameFromContent } from '@/lib/text/textLayerName';
 import { partialTextRange, textStyleSummary, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
+import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR } from '@/state/editorStateHelpers';
 import { useEditorStore, type TextSpliceCommitStatus } from '@/state/editorStore';
 import type { CanvasActions, InlineTextStyleScope } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
@@ -23,6 +26,17 @@ interface Ports {
   /** The draft's native input: its selection says which letters a style choice is for. */
   inputRef?: MutableRefObject<HTMLTextAreaElement | null>;
   onStyleRefused?: (reason: TextRunFormatFailure) => void;
+  /** The photo's pixels under a rect, as shown; null when they cannot be read. */
+  readUnder?: (document: Document, rect: RectShape) => { readonly data: ArrayLike<number> } | null;
+}
+
+/** New text's color: the one the person chose, else whichever default reads on the photo under the text. */
+function newTextColor(document: Document, box: RectShape, readUnder: Ports['readUnder']): string {
+  const { foregroundColor, recentColors } = useEditorStore.getState();
+  // A pick lands in Recent Colors, so the default color found there was chosen by hand and stays.
+  if (!readUnder || foregroundColor !== DEFAULT_FOREGROUND_COLOR || recentColors.includes(DEFAULT_FOREGROUND_COLOR)) return foregroundColor;
+  try { return readableTextInk(box, rect => readUnder(document, rect), DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR) ?? foregroundColor; }
+  catch { return foregroundColor; }
 }
 
 /** The draft with the selection the person sees now; a caret moved since the last edit is not in the session yet. */
@@ -53,7 +67,7 @@ const sameText = (a: TextContent, b: TextContent) => [...new Set([...Object.keys
   .every((key) => Object.is(a[key as keyof TextContent], b[key as keyof TextContent]));
 
 /** Box and type-size changes belong to the same local transaction as typing. */
-export function useInlineTextBox({ editRef, inputRef, onStyleRefused, sessionRef, setEdit }: Ports) {
+export function useInlineTextBox({ editRef, inputRef, onStyleRefused, readUnder, sessionRef, setEdit }: Ports) {
   // The session a streamed change produced. Typing, Undo, Redo or another change replaces the
   // session object, so the next drag can never fold into a step it did not start.
   const lastStream = useRef<{ readonly at: number; readonly kind: string; readonly session: TextDraftSession } | null>(null);
@@ -140,12 +154,16 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, sessionRef
     const y = Math.max(0, Math.min(document.height - 1, Math.round(rect.y)));
     const boxWidth = Math.max(1, Math.min(Math.round(rect.w) - (x - Math.round(rect.x)), document.width - x));
     const boxHeight = Math.max(1, Math.min(Math.round(rect.h) - (y - Math.round(rect.y)), document.height - y));
+    const fontSize = state.textFontSizeAutomatic ? startingTextFontSize(document.width, document.height) : options.textFontSize;
+    // A click has no box yet, and a drawn one can be far larger than its caption: judge a short first line or two.
+    const color = newTextColor(document, { x, y, w: Math.min(bounded ? boxWidth : Infinity, Math.ceil(fontSize * 8), document.width - x),
+      h: Math.min(bounded ? boxHeight : Infinity, Math.ceil(fontSize * options.textLineHeight * (bounded ? 2 : 1)), document.height - y) }, readUnder);
     const layer = createRasterLayer({ name: 'Text', width: document.width, height: document.height });
     const text: TextContent = {
       ...createTextContent(document.width, document.height),
-      align: options.textAlign, bold: options.textBold, color: state.foregroundColor,
+      align: options.textAlign, bold: options.textBold, color,
       content: options.textContent, fontFamily: options.textFontFamily,
-      fontSize: state.textFontSizeAutomatic ? startingTextFontSize(document.width, document.height) : options.textFontSize,
+      fontSize,
       fontWeight: options.textBold ? 700 : 400,
       italic: options.textItalic, letterSpacing: options.textLetterSpacing, lineHeight: options.textLineHeight,
       x, y,
@@ -156,7 +174,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, sessionRef
     setEdit({ bounds: { x: text.x, y: text.y, w: text.boxWidth ?? 160, h: text.boxHeight ?? text.fontSize * text.lineHeight },
       baseContent: text.content, baseRevision: document.revision, currentText: text, documentId: document.id,
       expectedDocument: document, draft: text.content, layerId: layer.id, original: text.content, splices: [], newLayer: layer });
-  }, [sessionRef, setEdit]);
+  }, [readUnder, sessionRef, setEdit]);
 
   return { beginPlacement, changeLayout, stepHistory, toggleStyle };
 }

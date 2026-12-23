@@ -20,6 +20,8 @@ Running the same command again continues the run in --out: finished photos are k
 Every photo ends as pass, look or held with a reason (verdict and reason in report.json, photoVerdict and photoReason in report.csv).
 A photo whose product cannot be cut out is held and gets no picture. A cutout that lost, whitened or tore a part, or kept
 patches of the old backdrop, is held and its picture is written under held/ instead of images/, for inspection.
+A cutout passes when two cutters agree on it, its outline follows the photo's own edges and nothing is left inside or outside
+it; doubtful ones, and any that touch the edge of the photo, are look.
 With --on-error fail, errors, failed checks and held photos exit 2.`;
 
 export class UsageError extends Error {
