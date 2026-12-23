@@ -32,19 +32,11 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodRecipeTypes.ts',
   'src/lib/automation/generalImage/methodInvocation.ts',
   'src/lib/automation/generalImage/methodJsonBudgets.ts',
-  'src/lib/automation/generalImage/methodLearning.ts',
-  'src/lib/automation/generalImage/methodLibrary.ts',
-  'src/lib/automation/generalImage/methodLibrarySidecar.ts',
-  'src/lib/automation/generalImage/methodLocalCompatibility.ts',
   'src/lib/automation/generalImage/methodProtocol.ts',
-  'src/lib/automation/generalImage/methodQualification.ts',
   'src/lib/automation/generalImage/methodReferenceWitness.ts',
   'src/lib/automation/generalImage/methodRegionPreparationProtocol.ts',
-  'src/lib/automation/generalImage/methodSampleProof.ts',
   'src/lib/automation/generalImage/methodSupportSetPreparationProtocol.ts',
-  'src/lib/automation/generalImage/methodUnavailable.ts',
   'src/lib/automation/generalImage/catalogueSetSummary.ts',
-  'src/lib/automation/generalImage/methodEscalation.ts',
   'src/lib/automation/generalImage/cylinderSurface.ts',
   'src/lib/automation/generalImage/surfaceQuadDetect.ts',
   'src/lib/automation/generalImage/roleProgram.ts',
@@ -86,30 +78,18 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/guards.ts',
   'src/lib/automation/recipe/recipeSchemas.ts',
   'src/lib/automation/recipe/recipeValidation.ts',
-  'src/lib/automation/project/jobs/database.ts',
-  'src/lib/automation/project/jobs/projectMethodApplyParallel.ts',
-  'src/lib/automation/project/jobs/projectMethodBatchPool.ts',
-  'src/lib/automation/project/jobs/projectMethodBatchProtocol.ts',
   'src/lib/automation/project/jobs/projectMethodBatch.worker.ts',
   'src/lib/automation/project/jobs/projectMethodCandidate.ts',
   'src/lib/automation/project/jobs/projectMethodKeep.ts',
   'src/lib/automation/project/jobs/projectMethodNativePixels.ts',
   'src/lib/automation/project/jobs/projectMethodExecutor.ts',
   'src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts',
-  'src/lib/automation/project/jobs/projectMethodPlan.ts',
   'src/lib/automation/project/jobs/projectMethodPrepareItem.ts',
   'src/lib/automation/project/jobs/projectMethodResources.ts',
   'src/lib/automation/project/jobs/projectMethodReviewRasters.ts',
-  'src/lib/automation/project/jobs/projectMethodRunCommit.ts',
-  'src/lib/automation/project/jobs/projectMethodRunDriver.ts',
   'src/lib/automation/project/jobs/projectMethodSourceReader.ts',
-  'src/lib/automation/project/jobs/projectMethodStorage.ts',
-  'src/lib/automation/project/jobs/projectMethodTypes.ts',
-  'src/lib/automation/project/jobs/types.ts',
   'src/lib/library/captureMetadata.ts',
   'src/lib/library/projectDocuments.ts',
-  'src/lib/library/projectPhotoHead.ts',
-  'src/lib/library/tileIntegrity.ts',
   'src/lib/automation/agent/agentColorDifference.ts',
   'src/lib/automation/agent/creativePartner/assignmentValidation.ts',
   'src/lib/automation/agent/creativePartner/colorTreatments.ts',
@@ -154,9 +134,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/image/srgbSource.ts',
   'src/lib/image/tiffIcc.ts',
   'scripts/catalogue/localMethod.ts',
-  'scripts/catalogue/methodRun.ts',
   'scripts/catalogue/methodRecurringCaptions.ts',
-  'scripts/catalogue/methodSubjectAdmission.ts',
   'scripts/catalogue/methodWorker.ts',
   'scripts/catalogue/sharedObjectModel.ts',
   'scripts/catalogue/pngWasmEncoder.ts',
@@ -206,10 +184,8 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/mathUtils.ts',
   'src/lib/bytes.ts',
   'src/lib/retainedBufferBytes.ts',
-  'src/lib/shell/copyFormat.ts',
   'src/model/Selection.ts',
   'src/model/selectionBlockSummary.ts',
-  'src/lib/automation/agent/creativePartner/setFramingCopy.ts',
   'src/lib/automation/generalImage/perceptualBracket.ts',
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
@@ -259,9 +235,39 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/tools/autoStraighten.ts',
   'src/lib/automation/generalImage/measuredVerificationGeometry.ts',
   'src/lib/automation/generalImage/overlayStrokeMatte.ts', // overlay-strokes grounding, imported by sceneModelBuilder
+  'scripts/catalogue/projectRoleMethodFilesPeople.ts',
+  'scripts/marketplaceBatch/colourWasm.ts',
+  'scripts/marketplaceBatch/jpegDecodeRgba.ts',
+  'scripts/marketplaceBatch/jpegTurboNative.ts',
+  'scripts/marketplaceBatch/jpegWasmDecode.ts',
+  'src/lib/automation/core/modelOperationRanges.ts',
+  'src/lib/automation/generalImage/detailTransfer.ts',
+  'src/lib/automation/generalImage/logoPlacement.ts',
+  'src/lib/automation/generalImage/methodHandBuiltLimits.ts',
+  'src/lib/automation/generalImage/projectMethodSynthesis.ts',
+  'src/lib/automation/generalImage/projectRoleBatch.ts',
+  'src/lib/automation/project/jobs/projectMethodResultResources.ts',
+  'src/lib/homography.ts',
+  'src/lib/image/foreignImageDecode.ts',
+  'src/lib/image/iccTransformWasm.ts',
+  'src/lib/image/libheifWasm.ts',
+  'src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts',
 ] as const;
-// Saved Looks bind source decoding and rendering so proof from different input pixels cannot qualify an output.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f';
+/**
+ * The single digest that covered every part before the split (ADR draft-cx-mb-f0-look-split). A digest below equals it
+ * while its code is what it was then, so Looks, proofs and prepared photos stored under it stay valid as they are.
+ */
+const SPLIT_BASELINE_DIGEST = '5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f';
+/** The two digests before the baseline. Their Look code is byte-identical to it; only command-line files moved them. */
+const SAME_LOOK_CODE_DIGESTS = [
+  'aade9c8f296045f83ecf6d833212c980ee325d586978a541b26b85d5c53e1e8f',
+  '68db006600507d1f11cd82c89d893e5d1a01aa1ac1dd419b539dc8e1b2f73785',
+] as const;
+// Written only by `scripts/methodLocalDigest/cli.ts --settle`; scripts/methodLocalDigest/codeParts.ts says what each covers.
+const LOCAL_METHOD_LOOK_DIGEST: string = '5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f';
+const LOCAL_METHOD_TONE_DIGEST: string = '5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f';
+/** For what is stored per photo file (prepared photos, result basis): Look code and how the browser reads each format. */
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = '5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';
@@ -289,40 +295,63 @@ export type LocalCheckMetric = GeneralImageMethodRecipeCheck['metric'];
 type LocalMethodIdentity<T extends LocalHelperOp | LocalCheckMetric> =
   (T extends LocalHelperOp ? { op: T } : { metric: T }) & { revision: string; digest: string };
 
-function identityForImplementation<T extends LocalHelperOp | LocalCheckMetric>(name: T, legacy: boolean): Promise<LocalMethodIdentity<T>> {
+const installedDigest = (name: LocalHelperOp | LocalCheckMetric) =>
+  name === 'reference-tone' || name === 'tone-clipping' ? LOCAL_METHOD_TONE_DIGEST : LOCAL_METHOD_LOOK_DIGEST;
+
+function identityForImplementation<T extends LocalHelperOp | LocalCheckMetric>(name: T, implementationDigest: string): Promise<LocalMethodIdentity<T>> {
+  const legacy = implementationDigest === LEGACY_IMPLEMENTATION_DIGEST;
   const helper = Object.hasOwn(helpers, name);
   const legacyDescriptions = { shadow: LEGACY_SHADOW_DESCRIPTION, 'reference-tone': LEGACY_REFERENCE_TONE_DESCRIPTION };
   const semantics = (legacy && legacyDescriptions[name as keyof typeof legacyDescriptions])
     || (helper ? helpers[name as LocalHelperOp] : checks[name as LocalCheckMetric]);
   if (!semantics) throw new Error('Unknown local method capability.');
   const revision = `${name}-v1`;
-  const implementationDigest = legacy ? LEGACY_IMPLEMENTATION_DIGEST : LOCAL_METHOD_IMPLEMENTATION_DIGEST;
   return sha256Text(canonicalStableJson({ revision, semantics, implementationDigest, runner: 'local-method-runner-v1' }))
     .then(digest => ({ [helper ? 'op' : 'metric']: name, revision, digest }) as unknown as LocalMethodIdentity<T>);
 }
 
 export function localMethodIdentity<T extends LocalHelperOp | LocalCheckMetric>(name: T): Promise<LocalMethodIdentity<T>> {
-  return identityForImplementation(name, false);
+  return identityForImplementation(name, installedDigest(name));
 }
 
 /** Lazy capabilities contain identities, so callers can check saved looks without loading pixel code. */
-async function catalogForImplementation(legacy: boolean) {
+async function catalogForImplementation(digestOf: (name: LocalHelperOp | LocalCheckMetric) => string) {
   const { helpers: _helperCount, ...limits } = GENERAL_IMAGE_METHOD_RECIPE_LIMITS;
   return {
     revision: GENERAL_IMAGE_METHOD_LOCAL_REVISION,
-    helpers: await Promise.all((Object.keys(helpers) as LocalHelperOp[]).map(name => identityForImplementation(name, legacy))),
-    checks: await Promise.all((Object.keys(checks) as LocalCheckMetric[]).map(name => identityForImplementation(name, legacy))),
+    helpers: await Promise.all((Object.keys(helpers) as LocalHelperOp[]).map(name => identityForImplementation(name, digestOf(name)))),
+    checks: await Promise.all((Object.keys(checks) as LocalCheckMetric[]).map(name => identityForImplementation(name, digestOf(name)))),
     requiredChecks: ['output-size', 'source-preservation'] as LocalCheckMetric[],
     recipeSteps: [{ type: 'fit-to-window' as const }], limits,
   };
 }
 
-export const localMethodCatalog = () => catalogForImplementation(false);
+export const localMethodCatalog = () => catalogForImplementation(installedDigest);
+
+let retainedCatalogs: readonly Awaited<ReturnType<typeof localMethodCatalog>>[] = [];
+let loadingRetainedCatalogs: Promise<typeof retainedCatalogs> | undefined;
+/** The whole catalogs of the digests used before the split, as proofs recorded them; the baseline is first. */
+export function loadRetainedLocalMethodCatalogs() {
+  return loadingRetainedCatalogs ??= Promise.all([SPLIT_BASELINE_DIGEST, ...SAME_LOOK_CODE_DIGESTS].map(digest => catalogForImplementation(() => digest)))
+    .then(catalogs => (retainedCatalogs = catalogs)).catch(error => {
+      loadingRetainedCatalogs = undefined;
+      throw error;
+    });
+}
+
+/** The pre-split catalog this Look was bound to, when none of the code its own steps depend on has changed since. */
+export function retainedLocalMethodCatalog(artifact: unknown) {
+  const catalog = retainedCatalogs.find(candidate => localMethodCatalogMatches(artifact, candidate));
+  if (!catalog) return null;
+  const { helpers: ops, checks: metrics } = artifact as { helpers: { op: LocalHelperOp }[]; checks: { metric: LocalCheckMetric }[] };
+  return [...ops.map(step => step.op), ...metrics.map(step => step.metric)]
+    .every(name => installedDigest(name) === SPLIT_BASELINE_DIGEST) ? catalog : null;
+}
 
 let legacyCatalog: Awaited<ReturnType<typeof localMethodCatalog>> | undefined;
 let loadingLegacyCatalog: ReturnType<typeof localMethodCatalog> | undefined;
 export function loadLegacyLocalMethodCatalog() {
-  return loadingLegacyCatalog ??= catalogForImplementation(true).then(catalog => (legacyCatalog = catalog)).catch(error => {
+  return loadingLegacyCatalog ??= catalogForImplementation(() => LEGACY_IMPLEMENTATION_DIGEST).then(catalog => (legacyCatalog = catalog)).catch(error => {
     loadingLegacyCatalog = undefined;
     throw error;
   });

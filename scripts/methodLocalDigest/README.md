@@ -1,16 +1,29 @@
-# Saved-Look implementation digest
+# Saved-Look code fingerprints
 
-`LOCAL_METHOD_IMPLEMENTATION_DIGEST` in `src/lib/automation/generalImage/methodLocalCatalog.ts` is the identity of
-saved Looks. `projectPhotoPrepStore.ts` compares it with stored rows, so a stored Look is qualified again when the code
-that produced its proof changes. It is never regenerated blindly, and lanes never write hashes.
+A saved Look is proven on sample photos with the code installed at the time. Each of its steps carries a digest of that
+code, so a stored Look is qualified again when code its own steps run has changed, and only then. The digests are the
+`LOCAL_METHOD_*_DIGEST` constants in `src/lib/automation/generalImage/methodLocalCatalog.ts`. They are never regenerated
+blindly, and lanes never write hashes.
 
-Covered files are `LOCAL_METHOD_IMPLEMENTATION_FILES` (code that determines output pixels, mattes, tones, holds or the
-recorded proof) plus the extra sources under `entries/pinned/`.
+Covered files are `LOCAL_METHOD_IMPLEMENTATION_FILES`: code that decides output pixels, mattes, tones or holds. Journals,
+retries, storage, reports and command-line arguments are not covered. `codeParts.ts` puts each file in one part:
+
+| Part | A change stales |
+| --- | --- |
+| `look` | every saved Look, prepared photos, and command-line runs in progress |
+| `tone` | Looks with a reference tone, prepared photos, runs in progress |
+| `role` | role-method, recorded-automation and Look runs in progress on the command line |
+| `cli`, `decode-cli` | command-line runs in progress |
+| `decode-browser` | prepared photos |
+| `decode-colour`, `decode-tiff`, `decode-heic`, `decode-raw` | prepared photos, and command-line runs that read such photos |
+
+A file that no part names is in `look`. No photo format stales a Look: a sample proof is bound to the digest of the decoded
+pixels, and a photo whose decoded pixels changed no longer matches its own witness.
 
 ## A lane that changes a covered file
 
 Add one declaration, `entries/declare/<lane>.json`, naming every covered file the lane changed (adding a file to the
-list or removing one counts as a change):
+list, removing one, or moving one to another part counts as a change):
 
 ```json
 { "lane": "<lane>", "files": ["src/lib/marketplace/resample.ts"], "kind": "equivalent", "reason": "<evidence>" }
@@ -20,34 +33,38 @@ list or removing one counts as a change):
   The identity tracks the default (worker) path's output, so moving a non-default driver onto the worker path's
   already-proven output is equivalent, when a test shows the worker path's stored rows unchanged and the moved driver's
   stored rows now equal to them.
-- `identity-change`: saved Looks must be qualified again. Say which saved-Look behaviour changed. Optional `runner` (a
-  label for Looks bound to the old digest) and `op` (a helper op, default `frame-subject`).
+- `identity-change`: what the file's part covers must be qualified again. Say which behaviour changed.
 
-Do not edit the digest constant, `entries/accepted.json`, `entries/settle-receipt.json`, or the pinned and requalify entries,
-and do not run `--settle` in a lane. Before READY, run
+A file whose content was accepted before, for example by an exact revert, needs no declaration.
+
+Do not edit the digest constants or the other files in `entries/`, and do not run `--settle` in a lane. Before READY, run
 `npx vitest run src/lib/automation/generalImage/methodLocalCatalog.test.ts`; it runs the settle step read-only and
 fails on an undeclared change. `vite-node scripts/methodLocalDigest/cli.ts --check` prints what landing would do.
 
 ## Landing
 
-`vite-node scripts/methodLocalDigest/cli.ts --settle` runs on the merged tree. `entries/accepted.json` records, per
-covered file in digest order, the value the digest commits to (`row`) and the sha256 of the bytes last accepted.
+`vite-node scripts/methodLocalDigest/cli.ts --settle` runs on the merged tree. `entries/fingerprints.json` keeps, per
+covered file, every content ever accepted (`known`) and the row it stands for. A part's fingerprint is the hash of its
+files' rows, so it depends on their bytes only: there is no counter, and the same bytes always give the same fingerprint.
 
-- Every covered file whose bytes differ from `accepted` (or its pinned entry) must be named by a declaration, else the
-  landing is refused. Two lanes that edited different parts of one file both declare it; the merged bytes settle once.
-- All equivalent: `accepted` becomes the merged bytes (pinned entries likewise); the digest does not move. A removed file
-  is retired (its row stays frozen in the digest); an added file is tracked but joins the digest only at the next bump.
-- Any identity change: the digest is recomputed from the merged bytes of the listed files, retired rows are dropped,
-  the constant is rewritten, and `entries/requalify/<previous digest>.json` is added.
-- Any identity change also bumps the manifest's `epoch`, which is mixed into the digest, so the digest always moves
-  (even when only a pinned source changed).
-- Declarations are then deleted and `entries/settle-receipt.json` records them with the hashes of the base and the new
-  `accepted.json`. An identity-change declaration whose files did not change is refused.
-- `--check`, `--settle` and the catalog test compare `accepted.json` with its copy at the merge base (`GATE_BASE` or
-  `origin/main`, then `main`). A difference is accepted only when replaying the receipt's declarations from the base copy
-  on the tree's bytes reproduces `accepted.json` exactly, so a hand-edited or lane-settled `accepted.json` is refused.
+- Content that is not in `known` must be named by a declaration, else the landing is refused. Two lanes that edited
+  different parts of one file both declare it; the merged bytes settle once.
+- Equivalent content takes the file's current row, so no fingerprint moves. Changed content gets a row of its own, which
+  moves the fingerprint of that file's part.
+- Declarations are then deleted and `entries/fingerprints-receipt.json` records them. `--check`, `--settle` and the
+  catalog test compare `fingerprints.json` with its copy at the merge base (`GATE_BASE` or `origin/main`, then `main`) and
+  accept a difference only when replaying the receipt from the base copy reproduces it.
 
-Still read, for lanes started before declarations: `entries/equivalent/<path>.json` (`qualified` must equal the file's
-current `row`, `equivalent` the merged bytes) and lane-wide `entries/identity-change/<lane>.json`.
-A pending legacy `identity-change/<lane>.json` names no files, so it covers every undeclared change to a listed file
-(not pinned sources). That fails safe: the digest moves and saved Looks are qualified again.
+## Looks saved before the split
+
+Until the split one digest covered everything. `baseline` in `fingerprints.json` holds that digest and what each part's
+fingerprint was on the same tree. While the parts a digest covers equal the baseline, the digest *is* the old one, so
+Looks, proofs, prepared photos and unfinished runs stored under it stay valid and nothing stored is rewritten.
+`entries/accepted.json` and `entries/settle-receipt.json` belong to the single digest and are frozen; the first is still
+read for equivalents that landed just before the split.
+
+## Renewing a stale Look
+
+`localMethodCatalogForArtifact` in `methodLocalCompatibility.ts` returns null exactly when code a Look's steps run has
+changed. Renewal starts there: bind the steps to `installedLocalMethodCatalog()`, run the stored samples, and compare each
+new output with the `candidateDigest` in the stored proof.

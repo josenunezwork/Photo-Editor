@@ -30,6 +30,8 @@ const ROLE_METHOD_FILE_MAX_BYTES = 250_000;
 export interface UpgradeMethodFileOptions {
   readonly input: string;
   readonly out: string;
+  /** A folder of sample photos the refreshed look is run on before it is written. */
+  readonly sample?: string;
 }
 
 export interface UpgradeMethodFileResult {
@@ -37,6 +39,8 @@ export interface UpgradeMethodFileResult {
   readonly previousDigest: string;
   readonly methodDigest: string;
   readonly changed: boolean;
+  /** The sample run of a changed look: how many photos it finished, why it held the rest, and the folder of results to look at. */
+  readonly sample?: { readonly photos: number; readonly written: number; readonly held: readonly string[]; readonly results: string };
 }
 
 function refuseHeldOut(path: string): void {
@@ -88,10 +92,27 @@ function sameRunSettings(before: GeneralImageMethodDefinition, after: GeneralIma
   return runSettings(before) !== '' && runSettings(before) === runSettings(after);
 }
 
+/** Runs the refreshed look on the sample photos. It must finish at least one; the ones it holds are reported, as in any run. */
+async function trySample(method: GeneralImageMethodDefinition, sample: string | undefined, outCanonical: string) {
+  if (!sample) {
+    throw new Error('This look was made with other code, so it must be tried on photos before it is upgraded. Add --sample PHOTO_DIR with photos it is meant for: at least three different ones if it removes logos.');
+  }
+  refuseHeldOut(sample);
+  const results = `${outCanonical.slice(0, -'.look.json'.length)}-sample`;
+  if (await lstat(results).catch(() => null)) throw new Error(`The sample results folder already exists: ${results}. Remove it or choose another --out.`);
+  const { runMethodFiles } = await import('./methodRun');
+  const run = await runMethodFiles({ method, input: sample, out: results });
+  const held = [...new Set(run.rows.flatMap(row => row.failures))];
+  if (!run.written) {
+    throw new Error(`The refreshed look finished none of the ${run.count} sample photos (${held.slice(0, 5).join(', ')}), so no look file was written. See ${results}, or open the look in Make These Consistent.`);
+  }
+  return { photos: run.count, written: run.written, held, results };
+}
+
 /**
  * Refreshes a saved `general-image-method-v6` Look against the installed local catalog and writes a new `.look.json`.
  * Reference-tone Looks and non-hand-built Looks that cannot be validated against the current catalog are refused before
- * any file is written.
+ * any look file is written. New step identities are written only after the look has run on sample photos with this code.
  */
 export async function upgradeMethodFile(options: UpgradeMethodFileOptions): Promise<UpgradeMethodFileResult> {
   if (!options.out.endsWith('.look.json')) throw new Error('--out must end in .look.json.');
@@ -198,11 +219,14 @@ export async function upgradeMethodFile(options: UpgradeMethodFileOptions): Prom
     );
   }
 
+  const changed = previousDigest !== upgraded.methodDigest;
+  const sample = changed ? await trySample(upgraded.method, options.sample, outCanonical) : undefined;
   await writeFile(options.out, JSON.stringify(upgraded.method, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   return {
     file: options.out,
     previousDigest,
     methodDigest: upgraded.methodDigest,
-    changed: previousDigest !== upgraded.methodDigest,
+    changed,
+    ...(sample ? { sample } : {}),
   };
 }

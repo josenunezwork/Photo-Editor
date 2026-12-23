@@ -18,7 +18,7 @@ import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { learnBrandMarks, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import * as methodBrandMarksModule from '@/lib/automation/generalImage/methodBrandMarks';
-import { localMethodIdentity, LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
+import { localMethodIdentity } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import * as capabilitySandbox from './capabilityNodeSandbox';
@@ -32,6 +32,7 @@ import * as methodRecurringCaptions from './methodRecurringCaptions';
 import { assertMethodDestination, openCompletedMethodRun, planMethodFiles, runMethodFiles, runRoleProgramMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_LOGO_VISIBILITY_REASON, METHOD_MARGIN_REVIEW_TITLE, methodExceptionReport } from './report';
 import { applyOrientation, decodeSourceSrgb } from '../marketplaceBatch/decode';
+import { LOOK_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
 import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
 const roots: string[] = [];
@@ -542,7 +543,7 @@ it('publishes in input order even when another photo fails before the first phot
 });
 
 const admission = {
-  localMethodImplementationDigest: LOCAL_METHOD_IMPLEMENTATION_DIGEST,
+  localMethodImplementationDigest: LOOK_RUN_CODE_DIGEST,
   sam31: { enabled: false, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND },
   isNet: { enabled: false, modelId: SALIENT_OBJECT_MODEL.id, sha256: SALIENT_OBJECT_MODEL.sha256, url: SALIENT_OBJECT_MODEL.url },
 };
@@ -1065,7 +1066,7 @@ it('refuses to resume a finished run whose saved implementation digest differs, 
     const path = join(options.out, 'run.json');
     const saved = JSON.parse(await readFile(path, 'utf8'));
     // run.json already binds the implementation digest through subjectAdmission.
-    expect(saved.subjectAdmission.localMethodImplementationDigest).toBe(LOCAL_METHOD_IMPLEMENTATION_DIGEST);
+    expect(saved.subjectAdmission.localMethodImplementationDigest).toBe(LOOK_RUN_CODE_DIGEST);
     saved.subjectAdmission.localMethodImplementationDigest = '0'.repeat(64);
     await writeFile(path, JSON.stringify(saved) + '\n');
     const before = (await readdir(options.out)).sort();
