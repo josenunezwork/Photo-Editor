@@ -1,4 +1,5 @@
-import { access, chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -456,7 +457,7 @@ describe('the start command copied for an engine set to one fixed version', () =
       const ports = fakePorts(spec.keys, spec.sessionInstalled);
       const allKeyPorts = fakePorts(bothKeys, spec.sessionInstalled);
       const running = await resolveEngineSetup(spec.typed, spec.activeSaved, ports, fakeProfile);
-      const flags = await restartFlags({ commandLine: spec.typed, activeSaved: spec.activeSaved, usualSaved: spec.usualSaved, ports, resolveProfile: fakeProfile });
+      const flags = await restartFlags({ commandLine: spec.typed, activeSaved: spec.activeSaved, usualSaved: spec.usualSaved, ports });
       const restart = generalImageLauncherRestart(flags);
       const acceptAt = flags.indexOf('--accept-installed');
       const acceptSides = acceptAt >= 0 ? flags[acceptAt + 1]!.split(',') as ('planner' | 'critic')[] : [];
@@ -520,4 +521,148 @@ describe('the start command copied for an engine set to one fixed version', () =
     // Sanity check: every key of RESOLVED_SETUP_RULES has one of the three rules.
     expect(Object.values(RESOLVED_SETUP_RULES).every(rule => rule === 'same' || rule === 'may-differ' || rule === 'ignore')).toBe(true);
   }, 60_000);
+
+  // Round-3c adversarial attacks (review-3-agy-neon.report.md)
+  async function startEngineWithMarker(
+    port: number,
+    usualSettings: (markerBin: string) => EngineSettings,
+    altSettings?: EngineSettings,
+  ): Promise<{ marker: string; records: ReadonlyArray<Readonly<{ argv: string[]; env: Record<string, string | null> }>> }> {
+    const dir = await mkdtemp(join(await realpath(tmpdir()), 'gia-r4-marker-'));
+    const marker = join(dir, 'ran.jsonl');
+    const markerBin = join(dir, 'marker-agy');
+    await writeFile(markerBin, `#!${process.execPath}
+const fs = require('node:fs');
+fs.appendFileSync(${JSON.stringify(marker)}, JSON.stringify({
+  argv: process.argv.slice(2),
+  env: {
+    PATH: process.env.PATH ?? null,
+    HOME: process.env.HOME ?? null,
+    NO_COLOR: process.env.NO_COLOR ?? null,
+    AGY_CLI_DISABLE_AUTO_UPDATE: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? null,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY ?? null,
+    GOOGLE_API_KEY: process.env.GOOGLE_API_KEY ?? null,
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? null,
+    NODE_OPTIONS: process.env.NODE_OPTIONS ?? null,
+  },
+}) + '\\n');
+console.log('1.0.0-marker');
+`);
+    await chmod(markerBin, 0o700);
+    const fakeHome = join(dir, 'home');
+    const cfgDir = join(fakeHome, '.config', 'gimpshop');
+    await mkdir(cfgDir, { recursive: true });
+    await writeFile(join(cfgDir, 'engine.json'), JSON.stringify(usualSettings(markerBin)));
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      HOME: fakeHome,
+      OPENAI_API_KEY: 'SENTINEL_OPENAI_TEST_KEY',
+      GEMINI_API_KEY: 'SENTINEL_GEMINI_TEST_KEY',
+      GOOGLE_API_KEY: 'SENTINEL_GOOGLE_TEST_KEY',
+      ANTHROPIC_API_KEY: 'SENTINEL_ANTHROPIC_TEST_KEY',
+      NODE_OPTIONS: '--max-old-space-size=4096',
+    };
+    if (altSettings) {
+      const altPath = join(dir, 'alt-engine.json');
+      await writeFile(altPath, JSON.stringify(altSettings));
+      env.GIMPSHOP_ENGINE_SETTINGS = altPath;
+    } else {
+      delete env.GIMPSHOP_ENGINE_SETTINGS;
+    }
+    const viteNodeBin = join(process.cwd(), 'node_modules', '.bin', 'vite-node');
+    const child = spawn(viteNodeBin, ['scripts/generalImageWorker/engine.ts', '--port', String(port)], {
+      cwd: process.cwd(),
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    try {
+      let stdout = '';
+      let stderr = '';
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`engine.ts did not pair in time.\nstdout:\n${stdout}\nstderr:\n${stderr}`)), 90_000);
+        child.stdout.on('data', (chunk: Buffer) => {
+          stdout += chunk.toString('utf8');
+          if (stdout.includes('General Image worker paired at')) { clearTimeout(timer); resolve(); }
+        });
+        child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
+        child.once('exit', code => { clearTimeout(timer); reject(new Error(`engine.ts exited ${String(code)}.\nstdout:\n${stdout}\nstderr:\n${stderr}`)); });
+      });
+      const raw = await readFile(marker, 'utf8').catch(() => '');
+      return { marker, records: raw.trim() ? raw.trim().split('\n').map(line => JSON.parse(line)) : [] };
+    } finally {
+      if (child.exitCode === null && !child.killed) {
+        child.kill('SIGKILL');
+        await new Promise<void>(resolve => { child.once('close', () => resolve()); setTimeout(resolve, 2000); });
+      }
+      await rm(join(process.cwd(), '.artifacts', 'image-engine', String(port)), { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  it.each([
+    ['fixed pin', 48971, (bin: string) => ({ 'planner-provider': 'agy-cli', 'planner-executable': bin, 'planner-executable-profile': OLD, sandbox: 'optional', 'image-provider': 'none' } as EngineSettings), undefined],
+    ['built-in pin', 48972, (bin: string) => ({ 'planner-provider': 'agy-cli', 'planner-executable': bin, sandbox: 'optional', 'image-provider': 'none' } as EngineSettings), undefined],
+    ['GIMPSHOP_ENGINE_SETTINGS', 48973, (bin: string) => ({ 'planner-provider': 'agy-cli', 'planner-executable': bin, 'planner-executable-profile': 'installed' } as EngineSettings), { 'planner-provider': 'openai', sandbox: 'optional', 'image-provider': 'none' } as EngineSettings],
+  ])('review-3c #1: starting engine.ts under %s never executes the marker program', async (_label, port, usualSettings, altSettings) => {
+    const result = await startEngineWithMarker(port, usualSettings, altSettings);
+    expect(result.records).toEqual([]);
+  }, 120_000);
+
+  it('review-3c #1: accepted installed --version probe receives a minimal environment with no API keys', async () => {
+    const result = await startEngineWithMarker(48974, bin => ({
+      'planner-provider': 'agy-cli',
+      'planner-executable': bin,
+      'planner-executable-profile': 'installed',
+      sandbox: 'optional',
+      'image-provider': 'none',
+    }));
+    expect(result.records).toHaveLength(1);
+    const [first] = result.records;
+    expect(first!.argv).toEqual(['--version']);
+    expect(first!.env.OPENAI_API_KEY).toBeNull();
+    expect(first!.env.GEMINI_API_KEY).toBeNull();
+    expect(first!.env.GOOGLE_API_KEY).toBeNull();
+    expect(first!.env.ANTHROPIC_API_KEY).toBeNull();
+    expect(first!.env.NODE_OPTIONS).toBeNull();
+    expect(first!.env.HOME).toBeTruthy();
+    expect(first!.env.PATH).toBeTruthy();
+    expect(first!.env.NO_COLOR).toBe('1');
+    expect(first!.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('true');
+  }, 120_000);
+
+  it('review-3c #2: non-CLI planner skips resolveProfile in resolveInstalledProfiles and never executes an unpinned CLI critic in restartFlags', async () => {
+    const dir = await mkdtemp(join(await realpath(tmpdir()), 'gia-r4-noncli-'));
+    try {
+      const marker = join(dir, 'critic-ran.txt');
+      const agy = join(dir, 'agy');
+      await writeFile(agy, `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran');\nconsole.log('1.0.0');\n`);
+      await chmod(agy, 0o700);
+      const probed: string[] = [];
+      for (const provider of ['gemini', 'openai'] as const) {
+        const result = await resolveInstalledProfiles(
+          ['--planner-provider', provider, '--planner-executable-profile', 'installed', '--critic-provider', 'agy-cli', '--critic-executable', agy],
+          async (p, exe) => { probed.push(`${p}:${exe}`); return `10:${'a'.repeat(64)}:1.0.0`; },
+        );
+        expect(result.args).not.toContain('--critic-executable-profile');
+      }
+      expect(probed).toEqual([]);
+
+      const saved: EngineSettings = {
+        'planner-provider': 'gemini',
+        'critic-provider': 'agy-cli',
+        'critic-executable': agy,
+        sandbox: 'optional',
+        'image-provider': 'none',
+      };
+      const ports = testPorts({ hasGeminiKey: true, hasOpenAIKey: false });
+      const prepared = await prepareEngineLaunch(mergeEngineSettings([], saved), ports, []);
+      const installed = await resolveInstalledProfiles(prepared.args);
+      const flags = await restartFlags({ commandLine: [], activeSaved: saved, usualSaved: saved, ports, runningArgs: installed.args });
+      expect(flags).toEqual(['--accept-installed', 'critic', '--restart-settings', 'none']);
+      expect(await readFile(marker, 'utf8').catch(() => null)).toBeNull();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

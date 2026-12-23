@@ -77,7 +77,7 @@ for (const note of installed.notes) process.stdout.write(note + '\n');
 const usualSaved = process.env.GIMPSHOP_ENGINE_SETTINGS ? await readEngineSettings(engineSettingsPath({})).catch(() => null) : saved;
 args = [...args, ...(usualSaved === null
   ? ['--restart-settings', 'omits=models']
-  : await restartFlags({ commandLine, activeSaved: saved, usualSaved, ports: doctorPorts, runningArgs: args, resolveProfile }))];
+  : await restartFlags({ commandLine, activeSaved: saved, usualSaved, ports: doctorPorts, runningArgs: args }))];
 const tools = await installedPythonTools(args, { ...doctorPorts, temporaryDirectory: tmpdir() });
 if (tools) {
   args = tools.args;

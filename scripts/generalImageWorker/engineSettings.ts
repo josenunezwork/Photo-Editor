@@ -200,6 +200,20 @@ async function sha256(path: string): Promise<string> {
   return hash.digest('hex');
 }
 
+const VERSION_PROBE_ENV_KEYS = ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS'] as const;
+
+/** Minimal environment for `--version` probes so API keys and Node diagnostic overrides never reach CLI binaries. */
+function versionProbeEnvironment(provider: string, source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const value: NodeJS.ProcessEnv = {};
+  for (const key of VERSION_PROBE_ENV_KEYS) {
+    if (source[key] !== undefined) value[key] = source[key];
+  }
+  if (provider === 'codex-cli' && source.CODEX_HOME !== undefined) value.CODEX_HOME = source.CODEX_HOME;
+  value.NO_COLOR = '1';
+  if (provider === 'agy-cli') value.AGY_CLI_DISABLE_AUTO_UPDATE = 'true';
+  return value;
+}
+
 /**
  * The profile of the planner build that is installed right now, in the `--planner-executable-profile` form. The worker
  * still pins that exact build for the run and refuses it if it changes; what this skips is the reviewed-version pin.
@@ -208,7 +222,7 @@ export async function installedPlannerProfile(provider: string, executable: stri
   const target = await realpath(executable);
   const { size } = await stat(target), digest = await sha256(target);
   if (provider !== 'codex-cli' && provider !== 'agy-cli') return `${String(size)}:${digest}`;
-  const { stdout } = await run(target, ['--version'], { timeout: 15_000, env });
+  const { stdout } = await run(target, ['--version'], { timeout: 15_000, env: versionProbeEnvironment(provider, env ?? process.env) });
   return `${String(size)}:${digest}:${stdout.trim().split('\n')[0] ?? ''}`;
 }
 
@@ -227,7 +241,8 @@ export async function resolveInstalledProfiles(
       : [...resolved.slice(0, at + 1), FOLLOWS_INSTALL_PREFIX + profile, ...resolved.slice(at + 2)];
     notes.push(`Using the ${side} build that is installed, not the reviewed pin: ${profile.split(':').slice(0, 2).join(' bytes, sha256 ')}.`);
   };
-  const planner = flag(args, 'planner-provider') ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER, plannerInstalled = flag(args, 'planner-executable-profile') === INSTALLED_PROFILE;
+  const planner = flag(args, 'planner-provider') ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER;
+  const plannerInstalled = isCliProvider(planner) && flag(args, 'planner-executable-profile') === INSTALLED_PROFILE;
   if (plannerInstalled) await accept('planner', planner);
   const critic = flag(args, 'critic-provider'), criticProfile = flag(args, 'critic-executable-profile');
   if (critic === null || critic === planner) {
@@ -608,8 +623,37 @@ export interface RestartComparisonInput {
   readonly ports: EngineDoctorPorts;
   /** Already-prepared, profile-resolved args of the running engine; resolved from `commandLine` + `activeSaved` if omitted. */
   readonly runningArgs?: readonly string[];
-  /** Optional profile resolver (defaults to `installedPlannerProfile`). */
-  readonly resolveProfile?: (provider: string, executable: string) => Promise<string>;
+}
+
+const UNKNOWN_INSTALLED_PROFILE_HASH = '0'.repeat(64);
+const unknownInstalledProfile = (provider: string): string =>
+  provider === 'codex-cli' || provider === 'agy-cli'
+    ? `1:${UNKNOWN_INSTALLED_PROFILE_HASH}:unverified-restart-comparison`
+    : `1:${UNKNOWN_INSTALLED_PROFILE_HASH}`;
+
+function formatResolvedProfile(profile: NonNullable<ResolvedEngineSetup['plannerExecutableProfile']>): string {
+  return profile.versionLine !== undefined
+    ? `${String(profile.bytes)}:${profile.sha256}:${profile.versionLine}`
+    : `${String(profile.bytes)}:${profile.sha256}`;
+}
+
+/**
+ * Pure in-memory resolver for restart comparison: never reads a program file, starts a process, or sees an env key.
+ * Reuses a running `followsInstall` profile when `(provider, executable)` matches; otherwise returns a fixed synthetic
+ * profile that cannot equal any real build so unknown versions resolve to "no command".
+ */
+function inMemoryProfileResolver(running: ResolvedEngineSetup): (provider: string, executable: string) => Promise<string> {
+  const known = new Map<string, string>();
+  const record = (provider: string, executable: string | undefined, profile: ResolvedEngineSetup['plannerExecutableProfile']) => {
+    if (!isCliProvider(provider) || profile?.followsInstall !== true) return;
+    const path = executable ?? (provider === 'agy-cli' ? AGY_CLI_DEFAULT_EXECUTABLE : CODEX_CLI_DEFAULT_EXECUTABLE);
+    known.set(`${provider}\0${path}`, formatResolvedProfile(profile));
+  };
+  record(running.plannerProvider, running.plannerExecutable, running.plannerExecutableProfile);
+  if (running.criticProvider !== undefined && running.criticProvider !== running.plannerProvider) {
+    record(running.criticProvider, running.criticExecutable, running.criticExecutableProfile);
+  }
+  return async (provider, executable) => known.get(`${provider}\0${executable}`) ?? unknownInstalledProfile(provider);
 }
 
 /**
@@ -622,11 +666,11 @@ export async function evaluateEngineRestart(
 ): Promise<Readonly<{ acceptInstalled: GeneralImageEnginePinSide[]; restart: GeneralImageEngineRestart }>> {
   const ports = memoizeEngineDoctorPorts(input.ports);
   const keyPorts = withAvailableImageKeys(ports);
-  const resolveProfile = memoizeProfileResolver(input.resolveProfile);
   const runningMerged = mergeEngineSettings(input.commandLine, input.activeSaved);
   const running = input.runningArgs
     ? await parseResolvedEngineSetup(input.runningArgs, sandboxMode(runningMerged), ports)
-    : await resolveEngineSetup(input.commandLine, input.activeSaved, ports, resolveProfile);
+    : await resolveEngineSetup(input.commandLine, input.activeSaved, ports, async provider => unknownInstalledProfile(provider));
+  const resolveProfile = inMemoryProfileResolver(running);
   const runningWithKeys = running.imageCost === null
     ? null
     : await resolveEngineSetup(input.commandLine, input.activeSaved, keyPorts, resolveProfile).catch(() => null);
@@ -652,6 +696,10 @@ export async function evaluateEngineRestart(
 
   const acceptInstalled: GeneralImageEnginePinSide[] = [];
   for (const side of ['planner', 'critic'] as const) {
+    const sideProvider = side === 'planner'
+      ? running.plannerProvider
+      : (running.criticProvider !== undefined && running.criticProvider !== running.plannerProvider ? running.criticProvider : null);
+    if (sideProvider === null || !isCliProvider(sideProvider)) continue;
     const profileKey = side === 'planner' ? 'plannerExecutableProfile' : 'criticExecutableProfile';
     if (running[profileKey]?.followsInstall === true) continue;
     const sideArgs = [`--${side}-executable-profile`, INSTALLED_PROFILE, ...carryArgs];
