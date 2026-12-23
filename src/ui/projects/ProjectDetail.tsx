@@ -156,6 +156,7 @@ import {
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
 import { useProjectRecord } from './useProjectRecord';
 import { useKeepJoin } from './keep-join/useKeepJoin';
+import { spotCheckWait } from './keep-join/spotCheckWait';
 import { useKeepSettle } from './catalogue-flow/useKeepSettle';
 import { joinable } from '@/lib/automation/project/keepJoin/keepJoinPick';
 import { useProjectFullSizePass } from './catalogue-flow/useProjectFullSizePass';
@@ -1133,7 +1134,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const resultRunId = resultRunJob?.id ?? null;
   const projectRecordView = useProjectRecord(project, resultRunId);
   // Which ready results may join Keep N: a result waiting for its spot check, or one the record says not to join, waits.
-  const keepJoin = useKeepJoin(project, resultRunId);
+  const [spotCheckVersion, setSpotCheckVersion] = useState(0);
+  const keepJoin = useKeepJoin(project, resultRunId, spotCheckVersion);
   // The run's photos by ordinal, stable while the run's targets are the same.
   const resultRunTargetKey = (resultRunJob?.plan.projectMethod?.targets ?? []).map(target => target.documentRefId).join('\n');
   const resultRunTargetIds = useMemo(() => resultRunTargetKey ? resultRunTargetKey.split('\n') : NO_TARGET_IDS, [resultRunTargetKey]);
@@ -1142,7 +1144,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // "Not This One": a Review Hold set from the grid, which Keep already skips; the record row is written behind it.
   const setAside = useSetAside({ project, jobId: resultRunId, targetIds: resultRunTargetIds, photoOf: projectPhotoOf,
     states: photoResolvedStates, ownStates: photoLookStates, evidence: projectRecordView.evidence });
-  const [spotCheckVersion, setSpotCheckVersion] = useState(0);
   const spotChecks = useSpotCheckCounts({ project, jobId: resultRunId, evidence: projectRecordView.evidence, version: spotCheckVersion });
   const [resultWalk, setResultWalk] = useState<ResultWalkOpen | null>(null);
   // Away: the watched folder, the person's tick for it, re-shot files, room and when the person left this project.
@@ -1204,7 +1205,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   });
   // Keep N's one list: what the full-size pass passed (or every ready draft), less what may not join yet.
   const keepSource = useMemo(() => joinable([...fullSize.keepAllOrdinals ?? readyOrdinals], keepJoin), [fullSize.keepAllOrdinals, readyOrdinals, keepJoin]);
-  const spotCheckCount = keepJoin.status === 'ready' ? readyOrdinals.filter(ordinal => keepJoin.openEach.has(ordinal)).length : 0;
   // A project Ask set paints its drafts on this grid while the page is on screen (askSetGridBridge); it takes the
   // grid's result seat ahead of a finished look run, which comes back once the set is kept or discarded.
   useEffect(() => triageResult ? undefined : hostAskSetGrid(project.id), [project.id, triageResult]);
@@ -1249,7 +1249,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const visibleById = useMemo(() => new Map(visibleDocuments.map(ref => [ref.id, ref])), [visibleDocuments]);
   const firstRow = useFirstRow({
     jobId: resultRunId, defined: resultGrid !== null && !askedHere && resultRunJob != null && !projectMethodReviewIsLive(resultRunJob),
-    targetIds: resultRunTargetIds, photoOf: id => visibleById.get(id), states: photoResolvedStates, evidence: projectRecordView.evidence,
+    targetIds: resultRunTargetIds, photoOf: id => visibleById.get(id), states: photoResolvedStates, evidence: projectRecordView.evidence, counted: keepJoin.status === 'ready' ? keepJoin.counted : undefined,
   });
   // The windowed grid holds everything below the pinned row and the first row.
   const windowedDocuments = useMemo(() => resultGrid
@@ -3122,7 +3122,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const finishedRunId = waiting?.destination.kind === 'review' && waiting.destination.section === 'ready' ? waiting.destination.jobId : null;
   const measuredRun = !runJob && finishedRunId !== null && finishedRunId === resultRunId
     ? { ready: readyOrdinals.length, held: resultPinned.length, stopping: false, measured: fullSize.keepAllOrdinals?.size ?? readyOrdinals.length,
-      keepable: keepSource.length, ...(spotCheckCount > 0 ? { spotCheck: spotCheckCount } : {}),
+      keepable: keepSource.length, ...spotCheckWait(keepJoin, readyOrdinals, firstRow.plan),
       ...(fullSize.unavailable ? { checkedWhenKept: true } : {}) } : null;
   const leftAloneCount = leftAloneIds.size;
   // Keep and Save: the watched folder would write every ready photo of the run on Keep.
