@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "82c16bac2ade3257dc73747419d3ec518dc740af",
-  "editorRevision": "82c16bac2ade3257dc73747419d3ec518dc740af",
+  "qualifiedBase": "29312cde269e15899c2b4c92c80d423911541cad",
+  "editorRevision": "29312cde269e15899c2b4c92c80d423911541cad",
   "files": [
     {
       "path": "index.html",
@@ -6736,8 +6736,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalDraftSignals.ts",
-      "sha256": "c4d9ef4fd6ba8fdc296d9935181ee8a5192a8feeb1dd0103b6e9f4c6be717be8",
-      "bytes": 35641
+      "sha256": "82afee5048cc0577630571e46f4dc759d86f7d25b639aa1de4242fbf48823143",
+      "bytes": 35680
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalFloorTrigger.ts",

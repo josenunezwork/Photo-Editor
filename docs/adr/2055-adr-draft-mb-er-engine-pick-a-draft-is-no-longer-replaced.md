@@ -1,4 +1,4 @@
-# ADR draft mb-er-engine-pick: a draft is no longer replaced because the other one "leaves less mark"
+# ADR 2055 — ADR draft mb-er-engine-pick: a draft is no longer replaced because the other one "leaves less mark"
 
 Status: draft (lane mb-er-engine-pick, 2026-12-23), decided by the engine round's manager under the owner's delegation.
 

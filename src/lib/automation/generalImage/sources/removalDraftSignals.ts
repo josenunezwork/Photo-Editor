@@ -866,7 +866,7 @@ const CLEAN_RESIDUE = 0.1;
  *
  * Residue may keep a challenger out but never bring one in. It is measured against the surround's average colour, so
  * a flat fill of that colour scores 0 by construction, while a correctly rebuilt seam, shadow or edge under a dark mark
- * counts as mark left behind. It still weighs in through the penalty. Numbers: docs/adr/draft-mb-er-engine-pick.md.
+ * counts as mark left behind. It still weighs in through the penalty. Numbers: docs/adr/2055-adr-draft-mb-er-engine-pick-a-draft-is-no-longer-replaced.md.
  */
 export function compareRemovalDrafts(
   incumbent: RemovalDraftSignalVector,
