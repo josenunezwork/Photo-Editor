@@ -20,7 +20,7 @@ pixels moved by more than 4 steps, up to 90. White lettering, labels, cream clot
 - One darker opening with most of the damage, up to 1% of the photo, is a gap, as between two legs, and stays white.
 - An area that may be product or backdrop is not repaired. When more than 0.2% of the photo lies in such areas and was
   lightened by more than 10 steps, a person is asked to look. Counting every lift over 4 steps asked for too many photos:
-  15 of 57 that had passed in a set not used for tuning, most without a visible fault. Now 9 of those 57 ask, and 16 of
+  15 of 57 that had passed in a fresh set of 73, most without a visible fault. Now 9 of those 57 ask, and 16 of
   106 in the three sets above.
 - With `--keep-tone` the whole product keeps its tone, exactly, past a band of a few pixels at its edge that blends into
   the cleaned backdrop. The band is narrower than the default's: a wider one moved solid product, against what the manual
