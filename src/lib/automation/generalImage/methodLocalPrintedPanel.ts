@@ -1,12 +1,14 @@
 import { erode } from '@/lib/marketplace/morphology';
 import { smoothBackdropCutout, type SmoothBackdropCutout } from '@/lib/marketplace/smoothBackdropCutout';
+import { carriesLettering } from './methodLocalLettering';
 import { sourceGradient, SUBJECT_MATTE_ADMISSION } from './methodLocalSubject';
 
 /**
  * A printed product (book, box, card, framed print) and the thing pictured on it. The object model answers "the most
  * salient object", which on a cover is the object in the picture: its contour is a real edge and it lies wholly inside
- * the classical outline, so every matte check passes and the product around it is thrown away. The evidence it is
- * printed is the larger object off the backdrop that holds the whole outline and is itself four-sided.
+ * the classical outline, so every matte check passes and the product around it is thrown away. The evidence against it is
+ * the larger object off the backdrop that holds the whole outline and is itself four-sided. That object may instead be a
+ * board or mat the product lies on, so it is the product only when lettering is printed on it beside the outline.
  */
 export const PRINTED_PANEL = Object.freeze({
   /** Least share of the model's outline inside the larger object. */
@@ -21,9 +23,7 @@ export const PRINTED_PANEL = Object.freeze({
   minimumQuadFill: 0.93,
   /** Share of its hull the larger object fills; a ragged or many-armed product does not. */
   minimumHullFill: 0.93,
-  /** The face around the outline is printed when at least this share of it is edge. A mat, tray or plinth is plain. */
-  minimumPrintedShare: 0.02,
-  /** Pixels (768 px working grid) by which that face is measured clear of both contours. */
+  /** Pixels (768 px working grid) by which the face around the outline is read clear of both contours. */
   faceInset: 8,
   /**
    * With no outline of the larger object that holds, the classical matte's hull still says where its sides are. Three of
@@ -153,10 +153,8 @@ export function readPrintedPanel(working: Working, outline: Uint8Array, classica
       const inset = Math.max(1, Math.round(limits.faceInset * Math.max(width, height) / 768));
       const object = erode(Uint8Array.from(cut.alpha, v => (v >= 128 ? 1 : 0)), width, height, inset);
       const around = erode(Uint8Array.from(outline, v => (v >= 128 ? 0 : 1)), width, height, inset);
-      const gradient = sourceGradient(working);
-      let face = 0, edges = 0;
-      for (let i = 0; i < object.length; i++) if (object[i] && around[i]) { face++; if (gradient[i]! >= SUBJECT_MATTE_ADMISSION.edgeGradient) edges++; }
-      return face && edges >= face * limits.minimumPrintedShare ? { kind: 'panel', cut } : { kind: 'unsure' };
+      // Edges alone do not make a face printed: a wooden board, a woven mat or a striped cloth under a product has them too.
+      return carriesLettering(working, object.map((on, i) => on & around[i]!)) ? { kind: 'panel', cut } : { kind: 'unsure' };
     }
   }
   const shape = classical ? measureFourSided(classical, width, height) : null;

@@ -11,19 +11,36 @@ import { resolveMethodSubject } from './methodLocalSam';
 const W = 320, H = 320;
 const inCover = (x: number, y: number) => x >= 80 && x < 240 && y >= 50 && y < 270;
 const inPicture = (x: number, y: number) => (x - 150) ** 2 / 40 ** 2 + (y - 175) ** 2 / 60 ** 2 <= 1;
-type Face = 'printed' | 'plain' | 'none';
+type Face = 'printed' | 'plain' | 'wood' | 'weave' | 'stripes' | 'motifs' | 'none';
+
+/** Seven letters, five columns by seven rows each, drawn two pixels to a cell. */
+const LETTERS = [
+  '11110100011000111110100001000010000', '11110100011000111110101001001010001',
+  '11111001000010000100001000010011111', '10001110011010110101100111000110001',
+  '11111001000010000100001000010000100', '11111100001000011110100001000011111',
+  '11110100011000110001100011000111110',
+];
+const inWord = (x: number, y: number) => {
+  const col = Math.floor(x / 2), row = Math.floor(y / 2), at = Math.floor(col / 6);
+  return x >= 0 && y >= 0 && row < 7 && at < LETTERS.length && col % 6 < 5 && LETTERS[at]![row * 5 + col % 6] === '1';
+};
+/** Dark marks on the face: one line of lettering, the edges of a board, mat or cloth, or a motif row printed over and over. */
+const marked = (face: Face, x: number, y: number) => face === 'printed' ? inWord(x - 110, y - 74)
+  : face === 'wood' ? Math.sin(y * 0.9 + 3 * Math.sin(x / 47)) + Math.sin(y * 0.37 + x / 90) > 1.1
+    : face === 'weave' ? ((x >> 3) + (y >> 3)) % 2 === 0
+      : face === 'stripes' ? (y >> 3) % 2 === 0
+        : face === 'motifs' && inWord((x - 84) % 84, (y - 54) % 20);
 
 /**
- * A pale backdrop falling off to one side, with a dark object on a warm rectangular face: printed, plain, or no face. The
+ * A pale backdrop falling off to one side, with a dark object on a warm rectangular face, or on no face. The
  * face pales toward one corner, as a glossy cover does, so the classical routes cannot separate it from the backdrop.
  */
 function photo(face: Face) {
   const rgba = new Uint8Array(W * H * 4);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const pale = Math.round(238 - 60 * x / W - 30 * y / H), grain = (x >> 1) + (y >> 1) & 1 ? 3 : 0;
-    const line = face === 'printed' && y >= 70 && y < 105 && (y - 70) % 10 < 5 && x >= 100 && x < 220;
     const glare = Math.max(0, 1 - Math.hypot(x - 240, y - 270) / 120) ** 0.5;
-    const cover = line ? [60, 25, 10] : [205 + (pale - 30 - 205) * glare, 140 + (pale - 34 - 140) * glare, 40 + (pale - 38 - 40) * glare];
+    const cover = marked(face, x, y) && glare < 0.3 ? [60, 25, 10] : [205 + (pale - 30 - 205) * glare, 140 + (pale - 34 - 140) * glare, 40 + (pale - 38 - 40) * glare];
     rgba.set(inPicture(x, y) ? [25 + 4 * grain, 22 + 4 * grain, 30 + 4 * grain, 255]
       : face !== 'none' && inCover(x, y) ? [...cover.map(v => v + grain), 255] : [pale, pale - 2, pale - 5, 255], (y * W + x) * 4);
   }
@@ -35,11 +52,8 @@ const read = (face: Face, classical: Uint8Array | null = null) => {
   return readPrintedPanel({ width, height, data: rgba }, mask(inPicture), classical);
 };
 
-it('tells a printed face from a plain mat and from a product standing alone', () => {
-  expect(read('printed').kind).toBe('panel');
-  expect(read('plain').kind).toBe('unsure');
-  expect(read('none').kind).toBe('none');
-});
+it.each([['printed', 'panel'], ['plain', 'unsure'], ['wood', 'unsure'], ['weave', 'unsure'], ['stripes', 'unsure'], ['motifs', 'unsure'], ['none', 'none']] as const)(
+  'calls the larger object the product only when lettering is printed on it: %s', (face, kind) => { expect(read(face).kind).toBe(kind); });
 
 it('is unsure when only the classical matte still shows the sides of the larger object, and needs those sides in the photo', () => {
   // Noise over the whole frame leaves the smooth-backdrop reader without an outline.
@@ -55,7 +69,7 @@ it('is unsure when only the classical matte still shows the sides of the larger 
   expect(readPrintedPanel({ width: W, height: H, data: bare.rgba }, mask(inPicture), leaked).kind).toBe('none');
 });
 
-it.each(['printed', 'plain'] as const)('never delivers only the picture on a %s face', async face => {
+it.each(['printed', 'plain', 'wood'] as const)('delivers a lettered cover whole and holds an object on a board or mat: %s', async face => {
   const size = SALIENT_OBJECT_MODEL.size;
   const model: LocalObjectModelPorts = {
     segmentObject: vi.fn(async () => ({ width: size, height: size, alpha: Uint8Array.from({ length: size * size }, (_, i) =>
@@ -66,7 +80,7 @@ it.each(['printed', 'plain'] as const)('never delivers only the picture on a %s 
   const { evidence, record } = await resolveMethodSubject((method as { artifact: Parameters<typeof resolveMethodSubject>[0] }).artifact, photo(face), { getObjectModel: () => model });
   expect(model.segmentObject).toHaveBeenCalledOnce();
   expect(record.attempts[0]).toMatchObject({ route: LOCAL_OBJECT_ROUTE, reason: 'contradicts-classical-mask' });
-  if (face === 'plain') {
+  if (face !== 'printed') {
     expect(evidence.alpha ?? null).toBeNull();
     expect(evidence.refusalReason).toContain('contradicts-classical-mask');
     return;
