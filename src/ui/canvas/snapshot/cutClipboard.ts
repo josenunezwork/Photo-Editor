@@ -6,8 +6,8 @@ import {
   type ClipboardImageScale,
 } from '@/lib/clipboard/clipboardImage';
 import { clipboardErrorMessage } from '@/lib/clipboard/clipboardText';
-import { copiedRegionOf, rememberCopiedRegion } from '@/lib/clipboard/pastePlacement';
-import { copyImageBlobToClipboard } from '@/lib/clipboard/clipboardImageWrite';
+import { copiedRegionOf } from '@/lib/clipboard/pastePlacement';
+import { ImageCopyRefusal, writeImageToClipboard, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
 import { encodePixelsToBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
@@ -38,32 +38,36 @@ export async function copyLayerPixelsForCut({ compositor, document, layer, reque
     const clipboardRegion = selectedLayerClipboardRegion(layer, selection);
     if (!clipboardRegion) return refused(CLIPBOARD_CUT_COPY.empty);
 
-    // Clipboard resampling floors source coordinates. Expand the inverse
-    // center-sampling bound by one source pixel before the readback.
-    const candidate = selection && selectionSourceRect(layer, sourceSize.w, sourceSize.h, clipboardRegion, 0.5);
-    const x = candidate ? Math.max(0, candidate.x - 1) : 0;
-    const y = candidate ? Math.max(0, candidate.y - 1) : 0;
-    const readRect = candidate ? {
-      x, y,
-      w: Math.min(sourceSize.w, candidate.x + candidate.w + 1) - x,
-      h: Math.min(sourceSize.h, candidate.y + candidate.h + 1) - y,
-    } : undefined;
-    const sourcePixels = await (readRect
-      ? compositor.readLayerRegionPixelsSrgbAsync(layer, readRect)
-      : compositor.readLayerPixelsSrgbAsync(layer));
-    if (!stillCurrent()) return refused(CLIPBOARD_CUT_COPY.changedBefore);
-    const pixels = sourcePixels
-      ? selectedLayerPixelsToClipboardBuffer(layer, sourcePixels, selection, { x, y })
-      : null;
-    if (!pixels || !hasVisiblePixels(pixels.data)) return refused(CLIPBOARD_CUT_COPY.empty);
+    const prepare = async (): Promise<PreparedImageCopy & { readonly scale: ClipboardImageScale }> => {
+      // Clipboard resampling floors source coordinates. Expand the inverse
+      // center-sampling bound by one source pixel before the readback.
+      const candidate = selection && selectionSourceRect(layer, sourceSize.w, sourceSize.h, clipboardRegion, 0.5);
+      const x = candidate ? Math.max(0, candidate.x - 1) : 0;
+      const y = candidate ? Math.max(0, candidate.y - 1) : 0;
+      const readRect = candidate ? {
+        x, y,
+        w: Math.min(sourceSize.w, candidate.x + candidate.w + 1) - x,
+        h: Math.min(sourceSize.h, candidate.y + candidate.h + 1) - y,
+      } : undefined;
+      const sourcePixels = await (readRect
+        ? compositor.readLayerRegionPixelsSrgbAsync(layer, readRect)
+        : compositor.readLayerPixelsSrgbAsync(layer));
+      if (!stillCurrent()) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.changedBefore);
+      const pixels = sourcePixels
+        ? selectedLayerPixelsToClipboardBuffer(layer, sourcePixels, selection, { x, y })
+        : null;
+      if (!pixels || !hasVisiblePixels(pixels.data)) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.empty);
 
-    const { scale } = checkedClipboardImageTargetDimensions(pixels.width, pixels.height, requestedScale);
-    const blob = await encodePixelsToBlob(pixels, { format: 'png', scale }, true);
-    if (!stillCurrent()) return refused(CLIPBOARD_CUT_COPY.changedBefore);
-    await copyImageBlobToClipboard(blob);
-    rememberCopiedRegion(scale === 1 ? copiedRegionOf(document, clipboardRegion) : null);
-    return stillCurrent() ? { copied: true, scale } : refused(CLIPBOARD_CUT_COPY.changedAfter);
+      const { scale } = checkedClipboardImageTargetDimensions(pixels.width, pixels.height, requestedScale);
+      const blob = await encodePixelsToBlob(pixels, { format: 'png', scale }, true);
+      if (!stillCurrent()) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.changedBefore);
+      return { blob, scale, region: scale === 1 ? copiedRegionOf(document, clipboardRegion) : null };
+    };
+    const prepared = prepare();
+    await writeImageToClipboard(prepared);
+    return stillCurrent() ? { copied: true, scale: (await prepared).scale } : refused(CLIPBOARD_CUT_COPY.changedAfter);
   } catch (error) {
+    if (error instanceof ImageCopyRefusal) return refused(error.message);
     return refused(clipboardErrorMessage(error, CLIPBOARD_CUT_COPY.notCopied), 'error');
   }
 }

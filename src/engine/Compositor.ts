@@ -52,7 +52,7 @@ import {
   type DocDirtyState,
   type RegionRect,
 } from './compositeDirtyRegion';
-import { CompositorReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
+import { CompositorReadback, loadAsyncTextureReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
 import { placedCopySize } from '@/lib/layer/placedCopySize';
 import { PlacedLayerCopies } from './placedLayerCopies';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
@@ -6304,6 +6304,11 @@ export class Compositor {
       this.invalidate();
       this.layerStyles?.invalidateAll();
     }
+  }
+
+  /** After `true`, {@link readCompositePixelsSrgbAsync} draws and submits its whole read before it returns to the caller. */
+  async loadAsyncReadback(): Promise<boolean> {
+    return await loadAsyncTextureReadback() !== null;
   }
 
   async readCompositePixelsSrgbAsync(
