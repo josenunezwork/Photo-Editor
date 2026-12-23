@@ -18,6 +18,10 @@ export function lightBackgroundMaskHoldsProductV1(decision: Pick<LightBackground
 const LEFT_OUT_TONE = 3;
 /** Edge pixels this near the mask are the edge of what it holds. */
 const LEFT_OUT_EDGE_REACH = 4;
+/** A real edge makes at least this share of the change across it in one pixel; a shadow blurred by a pixel makes 0.38. */
+const LEFT_OUT_SHARP = 0.45;
+/** Standard errors by which an edge must clear that share, so that grain alone does not. */
+const LEFT_OUT_SURE = 2;
 
 /** An outline gap narrower than twice this share of the short side is closed; wider openings are backdrop. */
 const PRODUCT_GAP_DIVISOR = 150;
@@ -242,9 +246,10 @@ function walledBackdropPatch(backdrop: Uint8Array, free: Uint8Array, tone: Uint8
  * `LightBackgroundProductDecisionV1.leftOut` for `mask`. A pixel outside `mask` is unlike the backdrop when its 3x3
  * blurred colour (averaged over outside pixels alone) differs from the backdrop by more than `LEFT_OUT_TONE`, or the
  * backdrop's own spread, on any channel. A patch of them is product only when edges clear of the mask part it from the
- * white along more of its rim than fades into it. A soft shadow, a vignette or a tint thrown by the product fades, even
- * inside an open product, so colour alone does not count. `backdrop` is what the photo's edge reaches without crossing
- * an edge, and `free` the pixels that are no edge.
+ * white along more of its rim than fades into it, and are sharp. A soft shadow, a vignette or a tint thrown by the
+ * product fades, though grain can make its slope pass for an edge, so sharpness is measured again here and colour alone
+ * does not count. `backdrop` is what the photo's edge reaches without crossing an edge, and `free` the pixels that are
+ * no edge.
  */
 function shareLeftOut(mask: Uint8Array, data: LightBackgroundSample['data'], refR: number, refG: number, refB: number, w: number, h: number, backdrop: Uint8Array, free: Uint8Array, sameTone: number): number {
   const n = w * h, unlike = Math.max(LEFT_OUT_TONE, sameTone + 1);
@@ -281,6 +286,32 @@ function shareLeftOut(mask: Uint8Array, data: LightBackgroundSample['data'], ref
   const notWhite = new Uint8Array(n);
   for (let p = 0; p < n; p++) notWhite[p] = white[p] ? 0 : 1;
   const fromWhite = chessboardDistance(notWhite, w, h, LEFT_OUT_EDGE_REACH + 1);
+  // By how much the sharpest pixel step across a patch's edge passes its share of the whole change, summed along the rim
+  // with its squares. The step is found on the rows beside a pixel and measured on its own row: found and measured on the
+  // same row, grain would always look like a sharp edge.
+  let over = 0, squares = 0, measured = 0;
+  const light = (p: number) => data[p * 4]! + data[p * 4 + 1]! + data[p * 4 + 2]!;
+  const measureEdge = (p: number) => {
+    const x = p % w, y = (p - x) / w;
+    if (x < 7 || y < 7 || x >= w - 7 || y >= h - 7) return;
+    let largest = 0, passes = 0;
+    for (const [across, along] of [[1, w], [w, 1]] as const) {
+      let clear = true;
+      for (let d = -6; d <= 6 && clear; d++) for (let t = -2; t <= 2; t++) if (!outside[p + d * across + t * along]) { clear = false; break; }
+      if (!clear) continue;
+      const beside = (d: number) => light(p + d * across - along) + light(p + d * across + along);
+      const own = (d: number) => light(p + d * across);
+      const whole = (at: (d: number) => number) => (at(4) + at(5) + at(6) - at(-4) - at(-5) - at(-6)) / 3;
+      const change = whole(beside), sign = Math.sign(change);
+      if (Math.abs(change) <= largest) continue;
+      largest = Math.abs(change);
+      let step = -1;
+      for (let d = -3; d <= 2; d++) if ((beside(d + 1) - beside(d)) * sign > (beside(step + 1) - beside(step)) * sign) step = d;
+      passes = (own(step + 1) - own(step) - whole(own) * LEFT_OUT_SHARP) * sign;
+    }
+    if (largest > 0) { over += passes; squares += passes * passes; measured++; }
+  };
+  const sharpEdge = () => over > 0 && over * over >= LEFT_OUT_SURE ** 2 * (squares - over * over / measured);
   const seen = new Uint8Array(n);
   let missed = 0;
   for (let start = 0; start < n; start++) {
@@ -288,6 +319,7 @@ function shareLeftOut(mask: Uint8Array, data: LightBackgroundSample['data'], ref
     // Keep patches no backdrop reaches separate from backdrop ones so a shadow touching a face neither hides nor joins it.
     const inBackdrop = backdrop[start]!;
     let walled = 0, smooth = 0;
+    over = 0; squares = 0; measured = 0;
     head = 0; tail = 0;
     queue[tail++] = start; seen[start] = 1;
     while (head < tail) {
@@ -297,10 +329,10 @@ function shareLeftOut(mask: Uint8Array, data: LightBackgroundSample['data'], ref
         else if (left[q] && backdrop[q] === inBackdrop) { if (!seen[q]) { seen[q] = 1; queue[tail++] = q; } }
         else if (white[q]) smooth++;
         // Only edges clear of the mask that actually part the patch from white count; grain specks inside a shadow do not.
-        else if (!free[q] && fromMask[q]! > LEFT_OUT_EDGE_REACH && fromWhite[q]! <= LEFT_OUT_EDGE_REACH) walled++;
+        else if (!free[q] && fromMask[q]! > LEFT_OUT_EDGE_REACH && fromWhite[q]! <= LEFT_OUT_EDGE_REACH) { walled++; measureEdge(q); }
       }
     }
-    if (walled > smooth) missed += tail;
+    if (walled > smooth && sharpEdge()) missed += tail;
   }
   return missed / area;
 }

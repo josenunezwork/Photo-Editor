@@ -1960,6 +1960,54 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const graph = ask.view().currentDraft!.graph;
     expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'region'], ['crop', 'whole-photo']]);
   });
+  // REVIEW 2 (agy-neon): 100%-masked solid box with a smooth Gaussian cast shadow (sigma=4, 16px penumbra, grain=1) to the frame edge.
+  it('keeps the white background white for a solid product casting a smooth Gaussian shadow to the frame edge', async () => {
+    const erf = (z: number) => {
+      const s = Math.sign(z), a = Math.abs(z), t = 1 / (1 + 0.3275911 * a);
+      const p = (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
+      return s * (1 - p * Math.exp(-a * a));
+    };
+    const pixels = new Uint8Array(400 * 300 * 4);
+    let seed = 1;
+    for (let y = 0, i = 0; y < 300; y++) for (let x = 0; x < 400; x++, i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const n = Math.round(((seed / 0xffffffff) * 2 - 1) * 1);
+      const sx = 0.5 * (1 + erf((x - 190) / (4 * Math.SQRT2)));
+      const sy = 0.5 * (erf((y - 185) / (4 * Math.SQRT2)) - erf((y - 220) / (4 * Math.SQRT2)));
+      const [r, g, b] = x >= 120 && x < 200 && y >= 70 && y < 220 ? [40, 70, 120] : [255 - 11 * sx * sy, 255 - 11 * sx * sy, 255 - 11 * sx * sy];
+      pixels.set([Math.max(0, Math.min(255, Math.round(r + n))), Math.max(0, Math.min(255, Math.round(g + n))), Math.max(0, Math.min(255, Math.round(b + n))), 255], i);
+    }
+    const alpha = plainBackgroundCutout({ width: 400, height: 300, data: pixels })!;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'region'], ['crop', 'whole-photo']]);
+  });
+  // REVIEW 2 (agy-neon): 100%-masked solid bottle with a smooth interior elliptical softbox shadow (sigma=2.5, grain=2).
+  it('keeps the white background white for a solid bottle over a smooth softbox floor shadow', async () => {
+    const erf = (z: number) => {
+      const s = Math.sign(z), a = Math.abs(z), t = 1 / (1 + 0.3275911 * a);
+      const p = (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
+      return s * (1 - p * Math.exp(-a * a));
+    };
+    const pixels = new Uint8Array(400 * 300 * 4);
+    let seed = 1;
+    for (let y = 0, i = 0; y < 300; y++) for (let x = 0; x < 400; x++, i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const n = Math.round(((seed / 0xffffffff) * 2 - 1) * 2);
+      const pxOutside = (Math.hypot((x - 235) / 100, (y - 210) / 24) - 0.75) * 24;
+      const v = 255 - 9 * 0.5 * (1 - erf(pxOutside / (2.5 * Math.SQRT2)));
+      const [r, g, b] = x >= 165 && x < 235 && y >= 55 && y < 210 ? [35, 65, 115] : [v, v, v];
+      pixels.set([Math.max(0, Math.min(255, Math.round(r + n))), Math.max(0, Math.min(255, Math.round(g + n))), Math.max(0, Math.min(255, Math.round(b + n))), 255], i);
+    }
+    const alpha = plainBackgroundCutout({ width: 400, height: 300, data: pixels })!;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'region'], ['crop', 'whole-photo']]);
+  });
   it('crops, and changes no white, when "darken it and crop to square" finds no product on the white', async () => {
     // One white face within the background's own tone all over: nothing for the look to hold.
     const pixels = new Uint8Array(400 * 300 * 4).fill(255);

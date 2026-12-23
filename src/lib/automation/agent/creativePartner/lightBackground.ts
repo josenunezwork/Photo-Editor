@@ -430,8 +430,8 @@ export type LightBackgroundProductDecisionV1 = Readonly<{
   /** Faces of the product the flood left to the backdrop were added, each ended by edges all round. */
   added: boolean;
   /**
-   * How much of the product the mask leaves out, as a share of what it holds: patches unlike the backdrop that edges
-   * clear of the mask part from the white. A smooth change of light (a soft shadow, a vignette) has no such edge. Only
+   * How much of the product the mask leaves out, as a share of what it holds: patches unlike the backdrop that sharp
+   * edges clear of the mask part from the white. A smooth change of light (a soft shadow, a vignette) has no such edge. Only
    * measured when `whole` holds; `Infinity` otherwise.
    */
   leftOut: number;
