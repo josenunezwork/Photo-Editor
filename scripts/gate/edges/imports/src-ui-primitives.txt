@@ -1,0 +1,1 @@
+type src/ui/primitives/energyEdge.tsx -> src/ui/panels/properties/useEffectDraftGesture.ts

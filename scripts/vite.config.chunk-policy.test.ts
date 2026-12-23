@@ -290,6 +290,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       expect(manualChunkForPinnedSource('/project/src/lib/layer/lutEffect.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/effect/untouchedEffect.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/text/textLinePlace.ts', mode)).toBe('editor-core');
+      expect(manualChunkForPinnedSource('/project/src/lib/shell/canvasDraftUndo.ts', mode)).toBe('editor-core');
       for (const path of ['src/lib/layer/layerSetTransform.ts', 'src/state/layerSetTransform.ts', 'src/state/textUniformScale.ts', 'src/lib/vector/rectCorners.ts']) {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('editor-core');
       }
@@ -1471,6 +1472,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/paidPatchPrompt.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/paidRemovalBrief.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/paidRescueApplicability.ts': ['agent-image-program', 'agent-image-core'],
+  'src/lib/automation/generalImage/paidTurnCalls.ts': ['agent-leaf', 'agent-image-core'],
   'src/lib/automation/generalImage/partialApplicationDiagnostics.ts': ['agent-pixel-math', 'agent-image-core'],
   'src/lib/automation/generalImage/pasteZone.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/perceptualBracket.ts': ['worker-codec-core', 'agent-image-core'],
@@ -1894,6 +1896,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageFollowupCauseCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageInspectorCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageKeepAgainCanvas.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageKeepProblem.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageKeepable.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageLedgerCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageLiveLine.ts': ['agent-image-task', 'agent-run'],
@@ -1922,6 +1925,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageScrollport.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageSendCardKeys.ts': ['agent-run', 'agent-image-task'],
+  'src/ui/automation/agentRun/generalImage/generalImageSendDisclosure.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageStageTiming.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],

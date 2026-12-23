@@ -139,6 +139,19 @@ it('previews and steers the frame with no History, then Keeps editable layers an
   expect(t.raster.get(product!.id)).toBeDefined();
 });
 
+it.each(['a background removed in the same draft', 'a photo that is already a cut-out'])('centers with a contact shadow and no background layer on %s', async kind => {
+  const centred = { kind: 'frame-subject', marginPermille: 75, square: 0, scope: { kind: 'whole-photo' }, instanceId: 'centre' } as const;
+  const t = setup(centred, { ...shadow, scope: { kind: 'whole-photo' }, instanceId: 'shadow' });
+  const cutout = kind.startsWith('a photo');
+  if (cutout) for (let i = 0; i < t.alpha.length; i++) t.data[i * 4 + 3] = t.alpha[i]!;
+  const working = { width: t.before.width, height: t.before.height, alpha: t.alpha, ...(cutout ? { sourceAlphaCutout: true } : {}) };
+  const input = { ...t.input, edits: { ...t.input.edits, transparent: !cutout }, context: { ...t.input.context, getWorking: async () => working } };
+  expect((await commitCreativePartnerProductDraftV1(input)).code).toBe('committed');
+  const layers = useEditorStore.getState().document!.layers;
+  expect(layers.map(layer => layer.name)).toEqual([PRODUCT_DRAFT_COPY.shadowLayer, t.layer.name]);
+  expect(t.raster.get(layers[1]!.id)![3]).toBe(0);
+});
+
 it('keeps the contact shadow on its own opacity-adjustable layer outside every subject pixel', async () => {
   const t = setup({ ...shadow, scope: { kind: 'whole-photo' }, instanceId: 'shadow' });
   const draft = await prepareCreativePartnerProductPreviewV1(t.input);
@@ -309,13 +322,13 @@ it.each([
   };
   const common = { sourceDocument, compiledDocument, renderer, context, signal };
   const draft = kind === 'subject'
-    ? await prepareSubjectFrameOrShadowPreviewDocumentV1({ ...common, frameSubject: subject, floorShadow: null, backdropRgb: null })
+    ? await prepareSubjectFrameOrShadowPreviewDocumentV1({ ...common, frameSubject: subject, floorShadow: null, backdropRgb: null, transparentBackdrop: false })
     : await prepareCreativePartnerProductPreviewV1({ ...common, edits: { frame: sized } });
   // Keep never sees the draft's smaller noise copy.
   const kept = kind === 'subject'
     ? await commitFullSizeSubjectFrameOrShadowKeepV1({
       beforeDocument: sourceDocument, afterModelDocument: sourceDocument, graph, guard, renderer, bridge: t.bridge,
-      frameSubject: subject, floorShadow: null, backdropRgb: null, context, hasModelAdjustments: true, signal,
+      frameSubject: subject, floorShadow: null, backdropRgb: null, transparentBackdrop: false, context, hasModelAdjustments: true, signal,
     })
     : await commitCreativePartnerProductDraftV1({ ...common, compiledDocument: sourceDocument, edits: { frame: sized }, graph, guard });
   expect(kept.code).toBe('committed');

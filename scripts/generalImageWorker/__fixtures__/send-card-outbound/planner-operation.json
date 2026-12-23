@@ -1,0 +1,64 @@
+{
+ "instructions": [
+  "Translate the entire request into the offered photo operations, in execution order. ",
+  "If any requested edit or protection cannot be satisfied, return operation-cannot. ",
+  "Never deliver a subset. ",
+  "Ask a question only if the request would be covered once answered. ",
+  "Corner operations go before geometry, tone after geometry, and upscale runs alone. ",
+  "Respect measured scene facts and do not invent regions or reference assets. ",
+  "For remove-mark, locate the actual mark using the source preview and keep the box tight. ",
+  "Return registry operations only, with no programs or helper calls."
+ ],
+ "metadata": {
+  "json": {
+   "goal": "Remove the charging cable.",
+   "scene": {
+    "native": {
+     "width": 1400,
+     "height": 1000
+    },
+    "working": {
+     "width": 1400,
+     "height": 1000
+    },
+    "backdrop": "plain",
+    "subject": null,
+    "tilt": null,
+    "corners": [],
+    "logoReference": false,
+    "upscale": false
+   },
+   "operations": {
+    "adjust-tone-colour": [
+     "Apply whole-photo editable exposure, white balance, or saturation. ",
+     "Use zero for unchanged controls. ",
+     "Does not cover subject-only corrections or a protected backdrop."
+    ]
+   }
+  }
+ },
+ "previews": [
+  {
+   "metadata": {
+    "json": {
+     "role": "source",
+     "width": 100,
+     "height": 80
+    }
+   },
+   "dataUrl": "<png 100x80>"
+  },
+  {
+   "metadata": {
+    "json": {
+     "role": "source",
+     "width": 40,
+     "height": 40
+    }
+   },
+   "dataUrl": "<png 40x40>"
+  }
+ ],
+ "turnMetadata": "",
+ "turnGuidance": ""
+}

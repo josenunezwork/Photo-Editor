@@ -42,7 +42,7 @@ describe('the check every destructive Ask Keep writes through', () => {
     const t = setup(), commitDocumentGeometry = vi.fn();
     const crop = { kind: 'crop', aspectWidth: 1, aspectHeight: 1, leftPixels: 1, rightPixels: 1, topPixels: 0, bottomPixels: 0 } as const;
     expect(await commitDestructiveKeepV1({
-      split: { crop, straighten: null, denoise: null, frameSubject: null, floorShadow: null, layerFromArea: null, markRemoval: null, backdropRgb: null,
+      split: { crop, straighten: null, denoise: null, frameSubject: null, floorShadow: null, layerFromArea: null, markRemoval: null, backdropRgb: null, transparentBackdrop: false,
         changesDocumentPixelsOrGeometry: true, mappedGraph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), regions: [], protection: null, operations: [] } },
       graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), regions: [], protection: null, operations: [] },
       resourcePlan: [{ kind: 'mask-only', targetLayerId: 'look', regionId: 'product' }],

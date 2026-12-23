@@ -1,0 +1,2 @@
+value src/lib/fill/smoothFill.ts -> src/tools/paint/healMembraneMultigrid.ts
+value src/lib/fill/textureFill.ts -> src/tools/paint/healMembraneMultigrid.ts

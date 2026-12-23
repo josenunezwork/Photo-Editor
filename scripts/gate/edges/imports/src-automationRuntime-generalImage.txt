@@ -1,0 +1,2 @@
+dynamic src/automationRuntime/generalImage/generalImageLocalGeometryDelivery.ts -> src/ui/canvas/segmentation-lazy/localUpscaleRuntime.ts
+dynamic src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts -> src/ui/canvas/segmentation-lazy/localUpscaleRuntime.ts

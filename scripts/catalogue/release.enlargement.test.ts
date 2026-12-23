@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ImageRow } from './report';
 import type { MethodRunRow } from './methodRun';
-import { combineReleaseReport, runCatalogueRelease } from './release';
+import { combineReleaseReport, combineReleaseTree, releaseSummaryText, releaseTreeSummaryText, runCatalogueRelease } from './release';
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -61,6 +61,17 @@ describe('release enlargement limit', () => {
       ['a.jpg', undefined, 'enlarged', true], ['b.jpg', undefined, undefined, undefined], ['c.jpg', 'smaller', undefined, true],
       ['d.jpg', 'smaller', undefined, true], ['e.jpg', undefined, undefined, undefined], ['f.jpg', undefined, 'enlarged', true]]);
     expect(report).toMatchObject({ released: 6, releasedSmaller: 2, releasedOverEnlarged: 2, releasedForReview: 4 });
+  });
+  it('does not blame the source for a product shown smaller to clear a corner logo, or claim an enlargement that did not happen', () => {
+    const made = (scale: number, extra: Partial<MethodRunRow> = {}) => ({ ...extra, execution: { derived: { transform: { scale, canvas: { width: 2000, height: 2000 }, placedBox: { left: 0, right: 100, top: 0, bottom: 1400 } } } } });
+    const release = (extra: Partial<MethodRunRow>) => combineReleaseReport([prepared('a.jpg', 'held', ['segmentation:fail'])], [method('a.jpg', 'written', [], extra)], undefined, [], undefined, { ...frame, limit: 1.5 });
+    const logo = release(made(1.2));
+    expect(logo.rows[0]!.smaller!.note).not.toContain('source too small');
+    expect(releaseSummaryText(logo, 'r')).not.toContain('source too small');
+    expect(releaseTreeSummaryText(combineReleaseTree([{ folder: 'x', report: logo }], []), 'r')).not.toContain('source too small');
+    // A product cut at one edge can stay at native scale although Method was asked to enlarge it to the limit.
+    expect(release(made(1, { fallback: 'limited-enlargement' })).rows[0]!.smaller!.note).toContain('at native scale');
+    expect(release(made(1.5, { fallback: 'limited-enlargement' })).rows[0]!.smaller!.note).toContain('enlarged only to the limit');
   });
   it('checks every folder of a recursive release before starting one, and says why an older one cannot resume', async () => {
     const { root } = await fixture();
