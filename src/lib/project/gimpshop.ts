@@ -183,7 +183,7 @@ export interface GimpshopLutAssetManifest {
 
 export interface GimpshopManifest {
   format: typeof PROJECT_FORMAT;
-  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION | typeof PARAGRAPH_TEXT_PROJECT_VERSION | typeof BLEND_IF_PROJECT_VERSION | typeof ADJUSTMENT_SELECTION_PROJECT_VERSION | typeof EMBEDDED_SOURCE_PROJECT_VERSION | typeof DEEP_RASTER_PROJECT_VERSION;
+  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION | typeof PARAGRAPH_TEXT_PROJECT_VERSION | typeof BLEND_IF_PROJECT_VERSION | typeof ADJUSTMENT_SELECTION_PROJECT_VERSION | typeof EMBEDDED_SOURCE_PROJECT_VERSION | typeof DEEP_RASTER_PROJECT_VERSION | typeof ADJUSTMENT_AREA_PROJECT_VERSION;
   savedAt: string;
   document: {
     id: string;
@@ -642,7 +642,7 @@ export async function assembleGimpshopProject(
 /** Puts the file's own selection back, once its picture is decoded, reading an older file's clip as areas. */
 export function documentWithProjectSelection(
   document: Document,
-  manifest: Pick<GimpshopManifest, 'version'>,
+  manifest: { readonly version: number },
   selection: Selection | null,
   selectionLost = false,
 ): Document {

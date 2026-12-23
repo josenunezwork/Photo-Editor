@@ -9,7 +9,7 @@ import type { Command } from '@/state/history';
 import { stackMoveTarget } from '@/ui/panels/stackReorder';
 import { effectStackResults } from './effectStackBrowserModel';
 import { effectStackDragContextMatches, effectStackDragDestination, effectStackDragOwnsState, type EffectStackDragDestination, type EffectStackDragOwner } from './effectStackDragModel';
-import { EFFECT_WORKSPACE_COPY, effectDragCompletedText, effectStackResultText, effectWorkspaceActionLabel, selectedEffectToggleOutcomeLabel } from './effectWorkspaceCopy';
+import { EFFECT_WORKSPACE_COPY, effectDragCompletedText, effectStackResultText, effectWorkspaceActionLabel, selectedEffectToggleOutcomeLabel, unavailableAdjustmentHelp } from './effectWorkspaceCopy';
 import { useInspectorEffectUndo } from './useInspectorEffectUndo';
 import type { GradientRamp } from '@/model/AdjustmentNode';
 import { boundedGradientRamp, gradientRampContextMatches, gradientRampOwnsState, gradientRampsEqual, type GradientRampApplyResult, type GradientRampReviewOwner } from './gradientRampReviewOwner';
