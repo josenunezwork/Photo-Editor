@@ -1,3 +1,4 @@
+import type { GeneralImageEnginePinSide, GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { EngineConnection } from './generalImageConnection';
@@ -7,13 +8,18 @@ import { clockTimeText } from '@/lib/shell/timeFormat';
 
 const repositoryFolder = typeof __DEV_ENGINE_REPOSITORY_FOLDER__ === 'undefined' ? null : __DEV_ENGINE_REPOSITORY_FOLDER__;
 
-export function engineSetupCommand(folder: string | null, script: 'engine' | 'engine:doctor', origin: string | null = typeof window === 'undefined' ? null : window.location.origin): string {
+export function engineSetupCommand(folder: string | null, script: 'engine' | 'engine:doctor', origin: string | null = typeof window === 'undefined' ? null : window.location.origin, flags = ''): string {
   const quotedFolder = (folder ?? '/path/to/gimpshop-web').replace(/'/g, "'\\''");
   const page = origin === null ? null : new URL(origin);
   if (page && (!['http:', 'https:'].includes(page.protocol) || page.origin !== origin)) throw Error('Invalid editor origin.');
   const port = new URL(GENERAL_IMAGE_WORKER_ORIGIN).port;
-  return `cd '${quotedFolder}' && npm run ${script}${page ? ` -- --origin '${page.origin.replace(/'/g, "'\\''")}'${port === '48732' ? '' : ` --port ${port}`}` : ''}`;
+  const passed = [page ? `--origin '${page.origin.replace(/'/g, "'\\''")}'${port === '48732' ? '' : ` --port ${port}`}` : '', flags].filter(Boolean).join(' ');
+  return `cd '${quotedFolder}' && npm run ${script}${passed ? ` -- ${passed}` : ''}`;
 }
+
+/** The one builder of a copied start or restart command. */
+const startAgain = (carry = '', first = ''): string => engineSetupCommand(repositoryFolder, 'engine', undefined,
+  [first, ...carry.split(',')].filter(Boolean).map(entry => `--${entry.replace(':', ' ')}`).join(' '));
 
 const connected = 'The image engine is ready.';
 
@@ -63,6 +69,11 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   repositoryLocation: repositoryFolder === null ? 'Replace /path/to/gimpshop-web with your repository folder’s location.' : null,
   // The worker origin may live in a cyclic chunk; read it when setup is shown, after modules initialize.
   get command() { return engineSetupCommand(repositoryFolder, 'engine'); },
+  /** Starts the engine again with the saved settings and the typed ones it can repeat; null when that would be another engine (engineProblem.ts). */
+  restartCommand: (restart?: GeneralImageEngineRestart | null): string | null => restart?.omits === 'models' ? null : startAgain(restart?.carry),
+  /** The same, accepting the installed build on the side that refused it in place of a fixed version in its settings. */
+  acceptInstalledCommand: (side: GeneralImageEnginePinSide, carry?: string) => startAgain(carry, `${side}-executable-profile:installed`),
+  copyStart: 'Copy Start Command',
   troubleshooting: 'Image generation and troubleshooting',
   doctor: 'For connection or model setup problems:',
   get doctorCommand() { return engineSetupCommand(repositoryFolder, 'engine:doctor'); },

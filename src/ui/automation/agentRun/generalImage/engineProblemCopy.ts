@@ -20,6 +20,17 @@ export function engineProblemToolCommand(tool: GeneralImageEngineProblemTool | u
   return tool ? TOOLS[tool].command ?? null : null;
 }
 
+/** Settings a copied start or restart command cannot repeat (engineProblem.ts, `omits`). */
+const OMITTED = Object.freeze({ image: 'the image service settings', other: 'other settings', 'image,other': 'the image service and other settings' });
+const leftOut = ({ omits }: GeneralImageEngineProblem): string => omits === 'models'
+  ? ' It runs with a planner or settings that aren’t saved, so start it again with the command you used.' : omits
+  ? ` The copied command leaves out ${OMITTED[omits]} you typed for this start and didn’t save. Add them to it if you still want them.` : '';
+
+/** What to say beside Copy Restart Command where the engine's own reason is not shown; without one, what was typed is unknown. */
+export function engineRestartNote(problem: GeneralImageEngineProblem | null | undefined): string {
+  return problem ? leftOut(problem).trim() : 'The copied command uses your saved settings. Add again anything you only typed, such as turning images off.';
+}
+
 /** The desktop app's own labels (preferencesCopy, accountsCopy, desktopEngineStart), so the words point at real controls. */
 const ACCOUNTS = arrowText('Preferences', 'Accounts…');
 const RESTART = 'choose Restart Image Engine';
@@ -60,6 +71,10 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
       return desktop
         ? `The ${name ?? 'engine’s'} command-line tool isn’t installed on this Mac. Install it and sign in under ${ACCOUNTS}, then send again.`
         : `The ${name ?? 'engine’s'} command-line tool isn’t installed on this computer. Install it and sign in, then send again.`;
+    case 'cli-updated':
+      return `${name ?? 'The engine’s command-line tool'} was updated. ${desktop ? 'Choose Restart Image Engine' : 'Restart the engine'}, then send again.${desktop ? '' : leftOut(problem)}`;
+    case 'cli-not-accepted':
+      return `This engine accepts only one version of ${name ?? 'its command-line tool'}, and a different one is installed. Restarting as before won’t help: start the engine set to accept the installed version, then send again.${desktop || !problem.pin ? '' : leftOut(problem)}`;
     case 'usage-limit': {
       const who = name ?? 'The model';
       const until = generalImageEngineProblemResetAt(problem, now);
@@ -71,11 +86,11 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
     case 'key-missing':
       return desktop
         ? `The engine has no ${name ?? 'model service'} key. Add it in ${ACCOUNTS}, then ${RESTART}.`
-        : `The engine has no ${name ?? 'model service'} key. Add the key, then restart the engine.`;
+        : `The engine has no ${name ?? 'model service'} key. Add the key, then restart the engine.${leftOut(problem)}`;
     case 'key-refused':
       return desktop
         ? `${name ?? 'The model service'} didn’t accept the engine’s key. Check it in ${ACCOUNTS}, then ${RESTART}.`
-        : `${name ?? 'The model service'} didn’t accept the engine’s key. Check the key, then restart the engine.`;
+        : `${name ?? 'The model service'} didn’t accept the engine’s key. Check the key, then restart the engine.${leftOut(problem)}`;
     case 'sandbox-down':
       return desktop
         ? `The cut-out helper isn’t running. In ${ACCOUNTS}, choose Start Cut-out Helper, then send again.`

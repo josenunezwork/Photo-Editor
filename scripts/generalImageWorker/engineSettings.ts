@@ -14,29 +14,34 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_EFFORTS } from './agyCliProcess';
+import { isGeneralImageEngineCarry, type GeneralImageEnginePinSide, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
+import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_EFFORTS, agyCliEnvironment } from './agyCliProcess';
 import { AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT, resolveAgyCliRoutes } from './agyCliProvider';
-import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
+import { CLAUDE_CLI_EFFORTS, executableIdentity, PlannerExecutableChangedError } from './claudeCliProcess';
 import { resolveClaudeCliRoutes } from './claudeCliProvider';
-import { CODEX_CLI_EFFORTS, CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
+import { CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_EFFORTS, CODEX_CLI_FAST_SERVICE_TIER, codexCliEnvironment } from './codexCliProcess';
 import { resolveCodexCliRoutes } from './codexCliProvider';
 import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
 import { chooseToolkitImage, FILL_MODEL_DOWNLOAD, imageHoldsHelpers, localToolkitImages } from './toolkitImageChoice';
 import { parseToolkitInspect, TOOLKIT_INSPECT_FORMAT } from './toolkitInspect';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
 import {
+  FOLLOWS_INSTALL_PREFIX,
   GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER,
   GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER,
+  GENERAL_IMAGE_DEFAULT_PLANNER_TURN_TIMEOUT_SEC,
   GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC,
   GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC,
   GENERAL_IMAGE_MODEL_SERVICE_TIERS,
   GENERAL_IMAGE_PLANNER_PROVIDERS,
+  generalImageLauncherBackendConfiguration,
   generalImagePlannerUsesCli,
   parseImageProviderOrder,
   type GeneralImageLauncherBackendConfiguration,
   type GeneralImageModelServiceTier,
   type GeneralImagePlannerProvider,
 } from './launcherBackend';
+import { lamaNativeConfiguration } from './lamaNativeRunner';
 import { generalImageLauncherCredentials, launcherCredentialErrors, photoEditorSessionInstalled, resolveGeneralImageLauncherCredentialSource, type GeneralImageCredentialSource } from './launcherCredentials';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
 
@@ -198,13 +203,542 @@ async function sha256(path: string): Promise<string> {
 /**
  * The profile of the planner build that is installed right now, in the `--planner-executable-profile` form. The worker
  * still pins that exact build for the run and refuses it if it changes; what this skips is the reviewed-version pin.
+ * Only the bytes just measured are asked for their version line, without any provider key.
  */
 export async function installedPlannerProfile(provider: string, executable: string, env?: NodeJS.ProcessEnv): Promise<string> {
   const target = await realpath(executable);
-  const { size } = await stat(target), digest = await sha256(target);
+  const measured = await stat(target), { size } = measured, digest = await sha256(target);
+  const unchanged = async () => { if (executableIdentity(await stat(target)) !== executableIdentity(measured)) throw new PlannerExecutableChangedError(); };
+  await unchanged();
   if (provider !== 'codex-cli' && provider !== 'agy-cli') return `${String(size)}:${digest}`;
-  const { stdout } = await run(target, ['--version'], { timeout: 15_000, env });
+  const { stdout } = await run(target, ['--version'], { timeout: 15_000, env: provider === 'codex-cli' ? codexCliEnvironment(env) : agyCliEnvironment(env) });
+  await unchanged();
   return `${String(size)}:${digest}:${stdout.trim().split('\n')[0] ?? ''}`;
+}
+
+/** `args` with every `installed` profile replaced by the build found now, marked as read at this start, and a line to print for each. */
+export async function resolveInstalledProfiles(
+  args: readonly string[],
+  resolveProfile: (provider: string, executable: string) => Promise<string> = installedPlannerProfile,
+): Promise<Readonly<{ args: string[]; notes: readonly string[] }>> {
+  let resolved = [...args];
+  const notes: string[] = [];
+  const accept = async (side: GeneralImageEnginePinSide, provider: string) => {
+    const executable = flag(resolved, `${side}-executable`) ?? (provider === 'agy-cli' ? AGY_CLI_DEFAULT_EXECUTABLE : CODEX_CLI_DEFAULT_EXECUTABLE);
+    const profile = await resolveProfile(provider, executable), at = resolved.indexOf(`--${side}-executable-profile`);
+    resolved = at < 0
+      ? [...resolved, `--${side}-executable-profile`, FOLLOWS_INSTALL_PREFIX + profile]
+      : [...resolved.slice(0, at + 1), FOLLOWS_INSTALL_PREFIX + profile, ...resolved.slice(at + 2)];
+    notes.push(`Using the ${side} build that is installed, not the reviewed pin: ${profile.split(':').slice(0, 2).join(' bytes, sha256 ')}.`);
+  };
+  const planner = flag(args, 'planner-provider') ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER;
+  const plannerInstalled = isCliProvider(planner) && flag(args, 'planner-executable-profile') === INSTALLED_PROFILE;
+  if (plannerInstalled) await accept('planner', planner);
+  const critic = flag(args, 'critic-provider'), criticProfile = flag(args, 'critic-executable-profile');
+  if (critic === null || critic === planner) {
+    // One tool does both jobs, from the planner's path and on its version: there is no second tool to look for.
+    const at = criticProfile === INSTALLED_PROFILE ? resolved.indexOf('--critic-executable-profile') : -1;
+    if (at >= 0) resolved.splice(at, 2);
+  } else if (isCliProvider(critic) && (criticProfile === INSTALLED_PROFILE || (criticProfile === null && plannerInstalled))) await accept('critic', critic);
+  return { args: resolved, notes };
+}
+
+const isCliProvider = (provider: string): boolean => provider === 'codex-cli' || provider === 'agy-cli' || provider === 'claude-cli';
+
+export type ResolvedSetupRule = 'same' | 'may-differ' | 'ignore';
+
+/**
+ * Every setting that defines a running engine after saved settings, command-line flags, `prepareEngineLaunch`, and
+ * `resolveInstalledProfiles`. Extends `GeneralImageLauncherBackendConfiguration` (minus `acceptInstalled`, which this
+ * comparison computes) so adding a new backend field fails to compile until it has a rule in `RESOLVED_SETUP_RULES`.
+ */
+export interface ResolvedEngineSetup extends Omit<GeneralImageLauncherBackendConfiguration, 'acceptInstalled'> {
+  readonly origin: string;
+  readonly port: number;
+  readonly dockerSocket: string;
+  readonly dockerImage: string;
+  readonly qualifiedPythonTools: string | null;
+  readonly credentialSource: GeneralImageCredentialSource;
+  readonly sam31Python: string | null;
+  readonly sam31Checkpoint: string | null;
+  readonly sam31CodeRoot: string | null;
+  readonly sam31Coreml: 'auto' | 'off' | null;
+  readonly lamaPython: string | null;
+  readonly lamaWeights: string | null;
+  readonly lamaRunner: 'native' | null;
+  readonly sandbox: 'required' | 'optional';
+  readonly computeSlots: number | null;
+  readonly maxActiveTasks: number | null;
+  readonly taskTimeoutSec: number | null;
+  readonly phaseTiming: boolean;
+  readonly extraFlags: readonly string[];
+}
+
+/**
+ * Exhaustive comparison rule for every key of `ResolvedEngineSetup`. A new setting does not compile until it is given
+ * a rule here. Default for any uncertain setting is `same` (offer no command).
+ */
+export const RESOLVED_SETUP_RULES: Readonly<Record<keyof ResolvedEngineSetup, ResolvedSetupRule>> = Object.freeze({
+  plannerProvider: 'same',
+  plannerExecutable: 'same',
+  plannerExecutableProfile: 'same',
+  criticProvider: 'same',
+  criticModel: 'same',
+  criticExecutable: 'same',
+  criticExecutableProfile: 'same',
+  model: 'same',
+  modelServiceTier: 'same',
+  maxRepairCallsPerTask: 'same',
+  maxConcurrentModelCalls: 'same',
+  imageProvider: 'same',
+  imageProviders: 'same',
+  imageCost: 'same',
+  geminiImageModel: 'same',
+  geminiRegionalMask: 'same',
+  reasoningEffort: 'may-differ',
+  operationPlanEffort: 'may-differ',
+  plannerTurnTimeoutSec: 'may-differ',
+  taskTimeoutSec: 'may-differ',
+  origin: 'ignore',
+  port: 'ignore',
+  dockerSocket: 'same',
+  dockerImage: 'same',
+  qualifiedPythonTools: 'same',
+  credentialSource: 'same',
+  sam31Python: 'same',
+  sam31Checkpoint: 'same',
+  sam31CodeRoot: 'same',
+  sam31Coreml: 'same',
+  lamaPython: 'same',
+  lamaWeights: 'same',
+  lamaRunner: 'same',
+  sandbox: 'same',
+  computeSlots: 'same',
+  maxActiveTasks: 'same',
+  phaseTiming: 'same',
+  extraFlags: 'same',
+});
+
+/** Compile-time coverage: every flag in `ENGINE_SETTINGS_FLAGS` maps to a key of `ResolvedEngineSetup` (or is retired). */
+const ENGINE_SETTINGS_FLAG_COVERAGE: Readonly<Record<(typeof ENGINE_SETTINGS_FLAGS)[number], keyof ResolvedEngineSetup | 'retired'>> = Object.freeze({
+  'docker-socket': 'dockerSocket',
+  'docker-image': 'dockerImage',
+  'qualified-python-tools': 'qualifiedPythonTools',
+  origin: 'origin',
+  'credential-source': 'credentialSource',
+  'planner-provider': 'plannerProvider',
+  'planner-executable': 'plannerExecutable',
+  'planner-executable-profile': 'plannerExecutableProfile',
+  'planner-model': 'model',
+  'routine-model': 'model',
+  'critic-provider': 'criticProvider',
+  'critic-executable': 'criticExecutable',
+  'critic-executable-profile': 'criticExecutableProfile',
+  'critic-model': 'criticModel',
+  'routine-reasoning-effort': 'reasoningEffort',
+  'repair-reasoning-effort': 'reasoningEffort',
+  'critic-reasoning-effort': 'reasoningEffort',
+  'expert-critic-reasoning-effort': 'reasoningEffort',
+  'planner-turn-timeout-sec': 'plannerTurnTimeoutSec',
+  'model-service-tier': 'modelServiceTier',
+  'model-concurrency': 'maxConcurrentModelCalls',
+  'model-repair-calls': 'maxRepairCallsPerTask',
+  'image-provider': 'imageProvider',
+  'image-providers': 'imageProviders',
+  'image-cost-micros': 'imageCost',
+  'image-best-of': 'retired',
+  'sam31-python': 'sam31Python',
+  'sam31-checkpoint': 'sam31Checkpoint',
+  'sam31-code-root': 'sam31CodeRoot',
+  'sam31-coreml': 'sam31Coreml',
+  'lama-python': 'lamaPython',
+  'lama-weights': 'lamaWeights',
+  'lama-runner': 'lamaRunner',
+  sandbox: 'sandbox',
+});
+
+const KNOWN_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  ...Object.keys(ENGINE_SETTINGS_FLAG_COVERAGE).map(name => `--${name}`),
+  '--port', '--gemini-image-model', '--gemini-regional-mask', '--operation-plan-reasoning-effort',
+  '--compute-slots', '--max-active-tasks', '--task-timeout-sec', '--accept-installed', '--restart-settings',
+]);
+const KNOWN_BOOLEAN_FLAGS: ReadonlySet<string> = new Set(['--phase-timing']);
+
+function collectExtraFlags(args: readonly string[]): readonly string[] {
+  const extra: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const token = args[index]!;
+    if (KNOWN_BOOLEAN_FLAGS.has(token)) continue;
+    if (KNOWN_VALUE_FLAGS.has(token)) { index += 1; continue; }
+    if (token.startsWith('--') && index + 1 < args.length && !args[index + 1]!.startsWith('-')) {
+      extra.push(`${token} ${args[index + 1]!}`);
+      index += 1;
+    } else {
+      extra.push(token);
+    }
+  }
+  return Object.freeze(extra.sort());
+}
+
+function boundedOptionalInt(args: readonly string[], name: string, min: number, max: number): number | null {
+  const index = args.indexOf(name);
+  if (index < 0) return null;
+  const value = Number(args[index + 1]);
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(`Invalid ${name} value.`);
+  return value;
+}
+
+/** Parses already-prepared, profile-resolved worker arguments into a `ResolvedEngineSetup`. */
+export async function parseResolvedEngineSetup(
+  resolvedArgs: readonly string[],
+  sandbox: 'required' | 'optional',
+  ports: Pick<EngineDoctorPorts, 'environment' | 'sessionInstalled'>,
+): Promise<ResolvedEngineSetup> {
+  const { acceptInstalled: _acceptInstalled, ...backend } = generalImageLauncherBackendConfiguration(resolvedArgs);
+  const credentialSource = await resolveGeneralImageLauncherCredentialSource(
+    resolvedArgs,
+    ports.environment,
+    ports.sessionInstalled ?? (() => Promise.resolve(false)),
+  );
+  const stringArg = (name: string): string | null => {
+    const index = resolvedArgs.indexOf(name);
+    if (index < 0) return null;
+    const value = resolvedArgs[index + 1];
+    if (!value || value.startsWith('-')) throw new Error(`Invalid ${name} value.`);
+    return value;
+  };
+  const sam31Python = stringArg('--sam31-python');
+  const sam31Checkpoint = stringArg('--sam31-checkpoint');
+  const sam31CodeRoot = stringArg('--sam31-code-root');
+  if ((sam31Python !== null || sam31Checkpoint !== null || sam31CodeRoot !== null) && !(sam31Python && sam31Checkpoint && sam31CodeRoot)) {
+    throw new Error('SAM 3.1 requires --sam31-python, --sam31-checkpoint, and --sam31-code-root together.');
+  }
+  const sam31CoremlRaw = stringArg('--sam31-coreml');
+  const sam31Coreml = sam31Python ? (sam31CoremlRaw === null || sam31CoremlRaw === 'auto' ? 'auto' : 'off') : null;
+  const lama = lamaNativeConfiguration(stringArg);
+  const port = boundedOptionalInt(resolvedArgs, '--port', 1, 65535) ?? 48732;
+  const computeSlots = boundedOptionalInt(resolvedArgs, '--compute-slots', 1, 65535);
+  const maxActiveTasks = boundedOptionalInt(resolvedArgs, '--max-active-tasks', 1, 65535);
+  const taskTimeoutSec = boundedOptionalInt(resolvedArgs, '--task-timeout-sec', 10, 7200);
+  const anyCli = generalImagePlannerUsesCli(backend.plannerProvider) || generalImagePlannerUsesCli(backend.criticProvider ?? backend.plannerProvider);
+  const imagesOff = backend.imageCost === null;
+  return {
+    ...backend,
+    modelServiceTier: backend.modelServiceTier ?? GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER,
+    plannerTurnTimeoutSec: anyCli ? (backend.plannerTurnTimeoutSec ?? GENERAL_IMAGE_DEFAULT_PLANNER_TURN_TIMEOUT_SEC) : undefined,
+    imageProvider: imagesOff ? 'openai' : backend.imageProvider,
+    imageProviders: imagesOff ? undefined : backend.imageProviders,
+    geminiImageModel: imagesOff ? undefined : (backend.geminiImageModel ?? 'nano-banana-3'),
+    geminiRegionalMask: imagesOff ? undefined : backend.geminiRegionalMask,
+    origin: stringArg('--origin') ?? 'http://127.0.0.1:5173',
+    port,
+    dockerSocket: stringArg('--docker-socket') ?? '/var/run/docker.sock',
+    dockerImage: stringArg('--docker-image') ?? GENERAL_IMAGE_DOCKER_IMAGE,
+    qualifiedPythonTools: stringArg('--qualified-python-tools'),
+    credentialSource,
+    sam31Python,
+    sam31Checkpoint,
+    sam31CodeRoot,
+    sam31Coreml,
+    lamaPython: lama ? lama.python : null,
+    lamaWeights: lama ? lama.weights : null,
+    lamaRunner: lama ? 'native' : null,
+    sandbox,
+    computeSlots,
+    maxActiveTasks,
+    taskTimeoutSec,
+    phaseTiming: resolvedArgs.includes('--phase-timing'),
+    extraFlags: collectExtraFlags(resolvedArgs),
+  };
+}
+
+/** Runs the launcher's own merge, prepareEngineLaunch, resolveInstalledProfiles, and parse steps for a candidate command. */
+export async function resolveEngineSetup(
+  commandLine: readonly string[],
+  saved: EngineSettings,
+  ports: EngineDoctorPorts,
+  resolveProfile: (provider: string, executable: string) => Promise<string> = installedPlannerProfile,
+): Promise<ResolvedEngineSetup> {
+  const merged = mergeEngineSettings(commandLine, saved);
+  const sandbox = sandboxMode(merged);
+  const prepared = await prepareEngineLaunch(merged, ports, commandLine);
+  const installed = await resolveInstalledProfiles(prepared.args, resolveProfile);
+  return parseResolvedEngineSetup(installed.args, sandbox, ports);
+}
+
+function setupValuesEqual(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (left == null || right == null || typeof left !== 'object' || typeof right !== 'object') return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length
+      && left.every((entry, index) => setupValuesEqual(entry, right[index]));
+  }
+  const a = left as Record<string, unknown>, b = right as Record<string, unknown>;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) if (!setupValuesEqual(a[key], b[key])) return false;
+  return true;
+}
+
+export interface ResolvedSetupDiff {
+  readonly sameDiffer: readonly (keyof ResolvedEngineSetup)[];
+  readonly mayDiffer: readonly (keyof ResolvedEngineSetup)[];
+}
+
+/** Compares two resolved engine setups field-by-field in both directions using `RESOLVED_SETUP_RULES`. */
+export function compareResolvedSetups(
+  running: ResolvedEngineSetup,
+  candidate: ResolvedEngineSetup,
+  ignoreKeys: ReadonlySet<keyof ResolvedEngineSetup> = new Set(),
+): ResolvedSetupDiff {
+  const sameDiffer: (keyof ResolvedEngineSetup)[] = [];
+  const mayDiffer: (keyof ResolvedEngineSetup)[] = [];
+  for (const key of Object.keys(RESOLVED_SETUP_RULES) as (keyof ResolvedEngineSetup)[]) {
+    const rule = RESOLVED_SETUP_RULES[key];
+    if (rule === 'ignore' || ignoreKeys.has(key)) continue;
+    if (setupValuesEqual(running[key], candidate[key])) continue;
+    if (rule === 'same') sameDiffer.push(key);
+    else mayDiffer.push(key);
+  }
+  return { sameDiffer, mayDiffer };
+}
+
+/** What one start found out: its probes, each run once, and a replay of their answers for the restart comparison. */
+export interface EngineLaunchRecord {
+  readonly ports: EngineDoctorPorts;
+  /** Ports that only repeat recorded answers. `complete` turns false once something was asked that this start never found out. */
+  readonly replay: () => Readonly<{ ports: EngineDoctorPorts; complete: () => boolean }>;
+}
+
+/** Records the probes of one start. Of a key only its presence is kept, so nothing read from the record can hold one. */
+export function recordEngineLaunch(live: EngineDoctorPorts): EngineLaunchRecord {
+  const files = new Map<string, Promise<boolean>>(), commands = new Map<string, Promise<string>>();
+  const commandKey = (file: string, args: readonly string[]) => JSON.stringify([file, args]);
+  const { OPENAI_API_KEY, GEMINI_API_KEY, GOOGLE_API_KEY, NODE_DEBUG, NODE_DEBUG_NATIVE, NODE_OPTIONS } = live.environment;
+  const environment: NodeJS.ProcessEnv = {
+    ...(OPENAI_API_KEY?.trim() ? { OPENAI_API_KEY: 'present' } : {}),
+    ...(GEMINI_API_KEY?.trim() || GOOGLE_API_KEY?.trim() ? { GEMINI_API_KEY: 'present' } : {}),
+    ...((NODE_DEBUG ?? NODE_DEBUG_NATIVE ?? NODE_OPTIONS) === undefined ? {} : { NODE_OPTIONS: 'present' }),
+  };
+  const sessionKeys = new Set<string>();
+  let session: Promise<boolean> | null = null;
+  return {
+    ports: {
+      ...live,
+      exists: path => {
+        let known = files.get(path);
+        if (!known) { known = live.exists(path); files.set(path, known); }
+        return known;
+      },
+      command: (file, args) => {
+        const key = commandKey(file, args);
+        let known = commands.get(key);
+        if (!known) { known = live.command(file, args); commands.set(key, known); }
+        return known;
+      },
+      sessionInstalled: () => (session ??= live.sessionInstalled?.() ?? Promise.resolve(false)),
+      sessionKeysFound: aliases => { for (const alias of aliases) sessionKeys.add(alias); },
+    },
+    replay: () => {
+      let complete = true;
+      const unknown = <T>(answer: T): T => { complete = false; return answer; };
+      return {
+        complete: () => complete,
+        ports: {
+          environment,
+          defaultCodexExecutable: live.defaultCodexExecutable,
+          defaultAgyExecutable: live.defaultAgyExecutable,
+          exists: path => files.get(path) ?? unknown(Promise.resolve(false)),
+          command: (file, args) => commands.get(commandKey(file, args)) ?? unknown(Promise.reject(new Error('Not recorded at this start.'))),
+          sessionInstalled: () => session ?? unknown(Promise.resolve(false)),
+          // A key this start never asked for reads as absent; imageSpendingSafe also compares with every key present.
+          loadSessionClient: presentKeysClient(alias => sessionKeys.has(alias)),
+        },
+      };
+    },
+  };
+}
+
+/** A session client that says which keys are there and holds none. */
+const presentKeysClient = (present: (alias: string) => boolean) => async () => ({
+  SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1',
+  getCachedSessionCredentials: ({ aliases }: { aliases: readonly string[] }) =>
+    Object.fromEntries(aliases.filter(present).map(alias => [alias, 'present'])),
+});
+
+/**
+ * Simulated ports where both image provider keys are available, used only to prove a copied command can never turn paid
+ * image generation on or raise the image limit when keys become available at restart time. Never reads real keys.
+ */
+const withAvailableImageKeys = (ports: EngineDoctorPorts): EngineDoctorPorts => ({
+  ...ports,
+  environment: { ...ports.environment, OPENAI_API_KEY: 'present', GEMINI_API_KEY: 'present' },
+  loadSessionClient: presentKeysClient(() => true),
+});
+
+const carryToArgs = (entries: readonly string[]): string[] => entries.flatMap(entry => {
+  const at = entry.indexOf(':');
+  return [`--${entry.slice(0, at)}`, entry.slice(at + 1)];
+});
+
+function buildCarryEntries(
+  running: ResolvedEngineSetup,
+  baseline: ResolvedEngineSetup | null,
+  baselineWithKeys: ResolvedEngineSetup | null,
+  usualSaved: EngineSettings,
+): string[] {
+  const entries: string[] = [];
+  const add = (entry: string) => { if (isGeneralImageEngineCarry(entry) && !entries.includes(entry)) entries.push(entry); };
+  if (running.plannerTurnTimeoutSec !== undefined && running.plannerTurnTimeoutSec !== baseline?.plannerTurnTimeoutSec) {
+    add(`planner-turn-timeout-sec:${String(running.plannerTurnTimeoutSec)}`);
+  }
+  for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) {
+    const effort = running.reasoningEffort?.[route];
+    if (effort !== undefined && effort !== baseline?.reasoningEffort?.[route]) add(`${route}-reasoning-effort:${effort}`);
+  }
+  if (running.plannerExecutableProfile?.followsInstall === true && baseline?.plannerExecutableProfile?.followsInstall !== true) {
+    add('planner-executable-profile:installed');
+  }
+  if (running.criticExecutableProfile?.followsInstall === true && baseline?.criticExecutableProfile?.followsInstall !== true) {
+    add('critic-executable-profile:installed');
+  }
+  if (running.imageCost === null && (baseline === null ? usualSaved['image-provider'] !== 'none' : baseline.imageCost !== null || baselineWithKeys?.imageCost !== null)) {
+    add('image-provider:none');
+  }
+  return entries;
+}
+
+function imageSpendingSafe(
+  running: ResolvedEngineSetup,
+  runningWithKeys: ResolvedEngineSetup | null,
+  candidateWithKeys: ResolvedEngineSetup,
+): boolean {
+  // Running with images off must stay off even if image keys appear before the copied command is run.
+  if (running.imageCost === null) return candidateWithKeys.imageCost === null;
+  if (runningWithKeys === null) {
+    return candidateWithKeys.imageCost === running.imageCost
+      && setupValuesEqual(candidateWithKeys.imageProvider, running.imageProvider)
+      && setupValuesEqual(candidateWithKeys.imageProviders, running.imageProviders);
+  }
+  return candidateWithKeys.imageCost === runningWithKeys.imageCost
+    && setupValuesEqual(candidateWithKeys.imageProvider, runningWithKeys.imageProvider)
+    && setupValuesEqual(candidateWithKeys.imageProviders, runningWithKeys.imageProviders);
+}
+
+export interface RestartComparisonInput {
+  /** What the person typed on the command line (before saved settings were merged). */
+  readonly commandLine: readonly string[];
+  /** The settings file this start actually read (usual file or GIMPSHOP_ENGINE_SETTINGS). */
+  readonly activeSaved: EngineSettings;
+  /** The usual settings file that a copied `npm run engine` command will read. */
+  readonly usualSaved: EngineSettings;
+  /** What this start found out while preparing `runningArgs`. The comparison reads this and nothing else. */
+  readonly launch: Pick<EngineLaunchRecord, 'replay'>;
+  /** The prepared, profile-resolved args of the running engine. */
+  readonly runningArgs: readonly string[];
+}
+
+const UNKNOWN_INSTALLED_PROFILE_HASH = '0'.repeat(64);
+const unknownInstalledProfile = (provider: string): string =>
+  provider === 'codex-cli' || provider === 'agy-cli'
+    ? `1:${UNKNOWN_INSTALLED_PROFILE_HASH}:unverified-restart-comparison`
+    : `1:${UNKNOWN_INSTALLED_PROFILE_HASH}`;
+
+function formatResolvedProfile(profile: NonNullable<ResolvedEngineSetup['plannerExecutableProfile']>): string {
+  return profile.versionLine !== undefined
+    ? `${String(profile.bytes)}:${profile.sha256}:${profile.versionLine}`
+    : `${String(profile.bytes)}:${profile.sha256}`;
+}
+
+/**
+ * Pure in-memory resolver for the restart comparison: never reads a program file or starts one.
+ * Reuses a running `followsInstall` profile when `(provider, executable)` matches; otherwise returns a fixed synthetic
+ * profile that cannot equal any real build so unknown versions resolve to "no command".
+ */
+function inMemoryProfileResolver(running: ResolvedEngineSetup): (provider: string, executable: string) => Promise<string> {
+  const known = new Map<string, string>();
+  const record = (provider: string, executable: string | undefined, profile: ResolvedEngineSetup['plannerExecutableProfile']) => {
+    if (!isCliProvider(provider) || profile?.followsInstall !== true) return;
+    const path = executable ?? (provider === 'agy-cli' ? AGY_CLI_DEFAULT_EXECUTABLE : CODEX_CLI_DEFAULT_EXECUTABLE);
+    known.set(`${provider}\0${path}`, formatResolvedProfile(profile));
+  };
+  record(running.plannerProvider, running.plannerExecutable, running.plannerExecutableProfile);
+  if (running.criticProvider !== undefined && running.criticProvider !== running.plannerProvider) {
+    record(running.criticProvider, running.criticExecutable, running.criticExecutableProfile);
+  }
+  return async (provider, executable) => known.get(`${provider}\0${executable}`) ?? unknownInstalledProfile(provider);
+}
+
+/**
+ * Evaluates what a copied start or restart command would actually start by running its flags through the launcher's own
+ * merge, `prepareEngineLaunch`, and `resolveInstalledProfiles` steps against the usual settings file, then comparing
+ * the resolved setup field-by-field in both directions against the running engine. It replays what this start recorded:
+ * no program runs, no file is read and no key is seen. Anything this start did not find out means no command.
+ */
+export async function evaluateEngineRestart(
+  input: RestartComparisonInput,
+): Promise<Readonly<{ acceptInstalled: GeneralImageEnginePinSide[]; restart: GeneralImageEngineRestart }>> {
+  const running = await parseResolvedEngineSetup(input.runningArgs, sandboxMode(mergeEngineSettings(input.commandLine, input.activeSaved)), input.launch.replay().ports);
+  const resolveProfile = inMemoryProfileResolver(running);
+  const replayed = async (commandLine: readonly string[], saved: EngineSettings, withKeys = false) => {
+    const { ports, complete } = input.launch.replay();
+    const setup = await resolveEngineSetup(commandLine, saved, withKeys ? withAvailableImageKeys(ports) : ports, resolveProfile).catch(() => null);
+    return complete() ? setup : null;
+  };
+  const runningWithKeys = running.imageCost === null ? null : await replayed(input.commandLine, input.activeSaved, true);
+  const baseline = await replayed([], input.usualSaved);
+  const baselineWithKeys = await replayed([], input.usualSaved, true);
+
+  const carryEntries = buildCarryEntries(running, baseline, baselineWithKeys, input.usualSaved);
+  const carry = carryEntries.join(',');
+  if (carry !== '' && !isGeneralImageEngineCarry(carry)) return { acceptInstalled: [], restart: { omits: 'models' } };
+  const carryArgs = carryToArgs(carryEntries);
+  const candidate = carryEntries.length === 0 ? baseline : await replayed(carryArgs, input.usualSaved);
+  const candidateWithKeys = carryEntries.length === 0 ? baselineWithKeys : await replayed(carryArgs, input.usualSaved, true);
+  if (candidate === null || candidateWithKeys === null) return { acceptInstalled: [], restart: { omits: 'models' } };
+
+  const diff = compareResolvedSetups(running, candidate);
+  if (diff.sameDiffer.length > 0 || !imageSpendingSafe(running, runningWithKeys, candidateWithKeys)) {
+    return { acceptInstalled: [], restart: { omits: 'models' } };
+  }
+  const restart: GeneralImageEngineRestart = {
+    ...(carry ? { carry } : {}),
+    ...(diff.mayDiffer.length > 0 ? { omits: 'other' as const } : {}),
+  };
+
+  const acceptInstalled: GeneralImageEnginePinSide[] = [];
+  for (const side of ['planner', 'critic'] as const) {
+    const sideProvider = side === 'planner'
+      ? running.plannerProvider
+      : (running.criticProvider !== undefined && running.criticProvider !== running.plannerProvider ? running.criticProvider : null);
+    if (sideProvider === null || !isCliProvider(sideProvider)) continue;
+    const profileKey = side === 'planner' ? 'plannerExecutableProfile' : 'criticExecutableProfile';
+    if (running[profileKey]?.followsInstall === true) continue;
+    const sideArgs = [`--${side}-executable-profile`, INSTALLED_PROFILE, ...carryArgs];
+    const sideCandidate = await replayed(sideArgs, input.usualSaved);
+    const sideCandidateWithKeys = await replayed(sideArgs, input.usualSaved, true);
+    if (sideCandidate === null || sideCandidateWithKeys === null) continue;
+    if (sideCandidate[profileKey]?.followsInstall !== true) continue;
+    const sideDiff = compareResolvedSetups(running, sideCandidate, new Set([profileKey]));
+    if (sideDiff.sameDiffer.length > 0 || !imageSpendingSafe(running, runningWithKeys, sideCandidateWithKeys)) continue;
+    if (sideDiff.mayDiffer.length > 0 && restart.omits !== 'other') continue;
+    acceptInstalled.push(side);
+  }
+  return { acceptInstalled, restart };
+}
+
+/** The sides on which `Copy Start Command` starts the same engine with only that side's fixed pin dropped. */
+export async function acceptInstalledSides(input: RestartComparisonInput): Promise<GeneralImageEnginePinSide[]> {
+  return (await evaluateEngineRestart(input)).acceptInstalled;
+}
+
+/** The worker flags that say what a copied start or restart command does: which refused version it surely clears, and what becomes of typed settings. */
+export async function restartFlags(input: RestartComparisonInput): Promise<string[]> {
+  const { acceptInstalled, restart } = await evaluateEngineRestart(input);
+  return [
+    ...(acceptInstalled.length ? ['--accept-installed', acceptInstalled.join(',')] : []),
+    '--restart-settings',
+    [restart.carry && `carry=${restart.carry}`, restart.omits && `omits=${restart.omits}`].filter(Boolean).join(';') || 'none',
+  ];
 }
 
 export interface EngineCheck { readonly name: string; readonly ok: boolean; readonly detail: string; readonly fix?: string; readonly missingImageCredentials?: true }
@@ -222,6 +756,8 @@ export interface EngineDoctorPorts {
    * credential-source is given. `engineDoctorPorts` supplies the real check; omitted, the default is the environment.
    */
   readonly sessionInstalled?: () => Promise<boolean>;
+  /** Told which session keys a start found, by name; set by `recordEngineLaunch`. */
+  readonly sessionKeysFound?: (aliases: readonly ('openai' | 'gemini')[]) => void;
   /** Optional recorded actual charges (in micro-dollars) from the engine's own receipts, per provider; omitted when none exist. */
   readonly recordedImageChargesMicros?: Readonly<Partial<Record<'openai' | 'gemini', readonly number[]>>>;
 }
@@ -353,12 +889,10 @@ async function resolveDoctorCredentials(
   };
   try {
     const resolved = await generalImageLauncherCredentials(source, configuration, ports.environment, ports.loadSessionClient);
-    return {
-      source,
-      hasOpenAIKey: Boolean(resolved.OPENAI_API_KEY?.trim()),
-      hasGeminiKey: Boolean(resolved.GEMINI_API_KEY?.trim() || resolved.GOOGLE_API_KEY?.trim()),
-      failure: null,
-    };
+    const hasOpenAIKey = Boolean(resolved.OPENAI_API_KEY?.trim());
+    const hasGeminiKey = Boolean(resolved.GEMINI_API_KEY?.trim() || resolved.GOOGLE_API_KEY?.trim());
+    if (source === 'photo-editor-session') ports.sessionKeysFound?.([...(hasOpenAIKey ? ['openai' as const] : []), ...(hasGeminiKey ? ['gemini' as const] : [])]);
+    return { source, hasOpenAIKey, hasGeminiKey, failure: null };
   } catch (error) {
     return { source, hasOpenAIKey: false, hasGeminiKey: false, failure: credentialFailure(error) };
   }
