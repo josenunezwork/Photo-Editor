@@ -172,13 +172,12 @@ export const HELD_PICTURE_EDGE = 640;
 export interface RawHeldPicture { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
 export interface StoredHeldPicture { readonly width: number; readonly height: number; readonly rgba: CompactCandidatePlane }
 
-/** Reduces and compresses the picture of a held photo; one already stored that way is returned as it is. */
-export async function encodeHeldPicture(picture: RawHeldPicture | StoredHeldPicture, options: EncodeStoredCandidateOptions = {}): Promise<StoredHeldPicture> {
+/** Reduces and compresses the picture of a held photo; one already stored that way is returned as it is, or null when it cannot be read. */
+export async function encodeHeldPicture(picture: RawHeldPicture | StoredHeldPicture, options: EncodeStoredCandidateOptions = {}): Promise<StoredHeldPicture | null> {
   if (!(picture.rgba instanceof Uint8Array)) {
     if (Math.max(picture.width, picture.height) <= HELD_PICTURE_EDGE) return picture as StoredHeldPicture;
     const raw = await decodeHeldPicture(picture);
-    if (!raw) throw new Error('Could not read a held picture.');
-    return encodeHeldPicture(raw, options);
+    return raw && encodeHeldPicture(raw, options);
   }
   const { width, height, data } = downsamplePixelBuffer({ width: picture.width, height: picture.height, data: picture.rgba }, HELD_PICTURE_EDGE);
   return { width, height, rgba: await encodePlane(data, options.yieldBetweenSlices ?? true) };

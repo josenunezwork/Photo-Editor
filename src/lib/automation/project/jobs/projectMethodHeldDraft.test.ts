@@ -5,7 +5,7 @@ import * as renderer from '@/lib/automation/generalImage/methodLocalPixels';
 import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
 import { createMethodCandidateRecord } from './projectMethodCandidate';
-import { encodeStoredCandidate } from './projectMethodCandidateCodec';
+import { encodeHeldPicture, encodeStoredCandidate, HELD_PICTURE_EDGE } from './projectMethodCandidateCodec';
 import { keepProjectMethodResults } from './projectMethodKeep';
 import { projectMethodTargetHead } from './projectMethodPlan';
 import { prepareProjectMethodItem } from './projectMethodPrepareItem';
@@ -122,4 +122,17 @@ it('gives up held pictures before it refuses a result, on a full device and at t
   expect(await s.database.stageNextMethodItem(JOB, fence, last, plan)).toMatchObject({ status: 'updated' });
   expect(await storedTotal(s)).toBe(LIMIT);
   expect(await sizes()).toEqual([]);
+});
+
+it('leaves the photo held without a picture when the one it was given cannot be read', async () => {
+  const s = await methodJobTestSetup();
+  const { fence } = await claimed(s);
+  await s.database.skipNextMethodItem(JOB, fence, 0, 'Check', HELD);
+  const edge = HELD_PICTURE_EDGE * 2;
+  const { rgba } = (await encodeHeldPicture({ width: 32, height: 32, rgba: new Uint8Array(32 * 32 * 4) }))!;
+
+  // Already compressed and over the edge, so it has to be read again, and its bytes are for a 32 px picture.
+  expect(await s.database.storeHeldMethodDraft(JOB, 0, HELD, { width: edge, height: edge, rgba })).toBe(false);
+  expect(await s.database.readHeldMethodDraft(JOB, 0)).toBeNull();
+  expect((await s.database.listItems(JOB)).items[0]).toMatchObject({ status: 'skipped', needsCheck: true, methodFailureJson: HELD });
 });

@@ -338,6 +338,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
    */
   const storeHeldMethodDraft = async (jobId: string, ordinal: number, failureJson: string, input: RawHeldPicture | StoredHeldPicture): Promise<boolean> => {
     const picture = await encodeHeldPicture(input);
+    if (!picture) return false;
     const row: StoredHeldDraft = { id: heldDraftId(jobId, ordinal), jobId, ordinal, state: 'held', failureDigest: await sha256Text(failureJson), picture };
     const bytes = picture.rgba.deflateRaw.byteLength;
     return ports.transact([AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
