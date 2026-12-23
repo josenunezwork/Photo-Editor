@@ -112,12 +112,17 @@ async function drawByShaders(cases: readonly { readonly image: ParityImageName; 
   return rendered;
 }
 
-it('the recorded editor output still is what the shaders draw', async () => {
-  compareOrRecord(PARITY_CASES, await drawByShaders(PARITY_CASES), goldens, './adjustmentParity.goldens.json');
+// Keep this test first. Add Noise shares its program with Exposure and others, and once an earlier test has compiled that
+// program in this browser, a changed one draws the old speckles here and the change goes unseen.
+it('a noise seed still draws the recorded speckles', async ({ skip }) => {
+  // The fault this guards against, a program that Apple's compiler rearranges, exists only there. The speckle hash
+  // magnifies last bits, so two builds of the software renderer differ from each other and one recording cannot serve both.
+  if (renderer !== 'apple') skip('Noise speckles are recorded for Apple GPUs only');
+  compareOrRecord(NOISE_CASES, await drawByShaders(NOISE_CASES), noiseGoldens, './adjustmentNoise.goldens.json');
 }, 120_000);
 
-it('a noise seed still draws the recorded speckles', async () => {
-  compareOrRecord(NOISE_CASES, await drawByShaders(NOISE_CASES), noiseGoldens, './adjustmentNoise.goldens.json');
+it('the recorded editor output still is what the shaders draw', async () => {
+  compareOrRecord(PARITY_CASES, await drawByShaders(PARITY_CASES), goldens, './adjustmentParity.goldens.json');
 }, 120_000);
 
 const SOFTWARE_GOLDENS = './adjustmentParity.software.goldens.json';
