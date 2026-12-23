@@ -1,0 +1,2 @@
+type src/lib/clipboard/pastePlacement.ts -> src/model/EditorValueTypes.ts
+type src/lib/clipboard/pastePlacement.ts -> src/model/Selection.ts

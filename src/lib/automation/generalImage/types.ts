@@ -571,7 +571,12 @@ export interface GeneralImageCaptureOptions { readonly selection: 'ignore' | 'ed
 export interface GeneralImageCapture { readonly binding: GeneralImageSourceBinding; readonly asset: GeneralImageAsset; readonly selectionMask?: GeneralImageAsset; readonly canonicalRegion?: import('./pixelLock').CanonicalApprovedRegion; readonly canonicalRegionKey?: string; readonly areaOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly sourceKey: string | null; readonly areaEdit?: AreaEditCropPlan; readonly scaledPhoto?: WholePhotoScalePlan }
 /** A canvas-issued capability that restores a checked resource on a freshly captured source. */
 export type GeneralImageDeferredResource = (binding: GeneralImageSourceBinding, signal: AbortSignal) => Promise<string | null>;
-export type GeneralImagePublication = Readonly<{ status: 'published'; historyEntryId: string; layerId: string; form: GeneralImagePublicationForm; binding: GeneralImageSourceBinding; sourceKey: string | null; pixelLockVerdict?: import('./pixelLock').CanonicalRegionDocumentVerdict }> | Readonly<{ status: 'invalid'; reason?: string }> | Readonly<{ status: 'stale' | 'cancelled' | 'unavailable' | 'failed' | 'uncertain' }>;
+/**
+ * How a Keep ended. `invalid`: refused before anything started. `running`: an earlier Keep of this result has not ended
+ * yet. `already-kept`: an earlier Keep landed. `uncertain`: this Keep or an earlier one may have landed. Only `invalid`,
+ * `failed` and `cancelled` prove that the photo is as it was.
+ */
+export type GeneralImagePublication = Readonly<{ status: 'published'; historyEntryId: string; layerId: string; form: GeneralImagePublicationForm; binding: GeneralImageSourceBinding; sourceKey: string | null; pixelLockVerdict?: import('./pixelLock').CanonicalRegionDocumentVerdict }> | Readonly<{ status: 'invalid'; reason?: string }> | Readonly<{ status: 'stale' | 'cancelled' | 'unavailable' | 'failed' | 'uncertain' | 'running' | 'already-kept' }>;
 /** Local canvas authority for an editable project save. This never enters a worker request. */
 export type GeneralImageProjectKeepMutation = Pick<import('@/state/editorStore').DocumentMutationOptions, 'isolationToken' | 'deferHistoryCleanup'>;
 export interface GeneralImageCanvasPort {

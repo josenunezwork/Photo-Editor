@@ -1,0 +1,2 @@
+type src/lib/color/colorRange.ts -> src/model/Selection.ts
+type src/lib/color/colorRange.ts -> src/model/ToolValueTypes.ts

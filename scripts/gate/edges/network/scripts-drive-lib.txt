@@ -1,0 +1,4 @@
+scripts/drive/lib/egress.ts | package:http package:net host:content-autofill.googleapis.com host:optimizationguide-pa.googleapis.com host:safebrowsing.googleapis.com host:safebrowsingohttpgateway.googleapis.com host:update.googleapis.com | deploy-check | The proxy of app:drive: refuses every outside host except those named with --allow-host or in the scenario, which it forwards. The Google names are the browser's own background requests, listed so they are reported.
+scripts/drive/lib/faults.ts | fetch | loopback | Re-serves one module of the local dev server with smaller limits.
+scripts/drive/lib/server.ts | package:net fetch | loopback | Starts a dev server on 127.0.0.1 and polls it.
+scripts/drive/lib/session.ts | fetch | deploy-check | Reads the build id from the page it was told to drive (a local one unless --url names another).
