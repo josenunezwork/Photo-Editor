@@ -15,9 +15,11 @@ record says this was wanted: a framing request in Ask, and `catalogue:one-shape`
 
 - A shadow that reaches at least 12% of the outline's longer side beyond the product, on one side only, no longer counts
   toward the box that is centered and sized. The outline itself does not change, so the shadow is still drawn.
-- It counts as shadow only when everything there is evenly darker backdrop, smooth, low beside the product, and longer
-  than it is high. A gray base, a pale part, a caption or a wire fails one of these. In doubt the whole outline is
-  framed, as before.
+- It counts as shadow only when everything there is evenly darker backdrop, smooth, low beside the product, longer than
+  it is high, and covers at most a fifth of the product's area. Shadows in the photos we measured cover 2 to 10%; a pale gray
+  body or a second product covers a quarter or more. A base on both sides, a caption, a cord or an arm fails one of
+  these. When one fails, the whole outline is framed, as before.
+- The other side is never trimmed, so a thin spout there still counts toward the middle.
 - The shadow stays inside the canvas, at least 2% from its edge. If the centered product at the Look's margin leaves no
   room for it, the picture gets smaller, but never smaller than it was with the shadow counted. If that is still not enough,
   the product moves off the middle as little as the shadow needs. We chose this over cutting the shadow, which looks
@@ -25,12 +27,16 @@ record says this was wanted: a framing request in Ask, and `catalogue:one-shape`
   than before.
 - It never enlarges a photo, so it cannot cause an enlargement hold.
 - The position and fill checks compare the finished picture with this placement.
-- A flush edge, an approved ground line, an approved crop, a photo's own transparency and recognized clear glass keep
+- A flush edge, an approved ground line (`--baseline`), an approved crop, a photo's own transparency and recognized clear glass keep
   the old box. So does a photo where the new place would crowd a retained or added logo.
 - Prepare and the Look use the same two functions, so the command line, the release and Projects agree.
 
 ## Consequences
 
-- Saved Looks are qualified again. Nothing already delivered changes.
+- Saved Looks are qualified again. Finished photos of an earlier `catalogue:prepare` run are made again once.
+- **Known risk:** a small, smooth, gray part of the product that lies flat on the floor on one side, such as a floor head,
+  a strap or a low tray, looks the same as a hard shadow to these measurements. It is then taken for one: the picture is
+  complete, but the rest of the product is centered without that part, and nothing holds the photo. None of 350 real
+  photos showed this.
 - A product with a very long shadow still stands off the middle, but less than before.
 - A shadow that falls toward the viewer or straight up, and one shorter than 12%, still counts in the box.

@@ -31,15 +31,29 @@ describe('the product beside its cast shadow', () => {
   });
 
   const parts: readonly (readonly [string, readonly Shape[]])[] = [
-    ['a short shadow', [[180, 276, 20, 18, flat(200)]]],
-    ['a grey base on both sides', [[60, 276, 200, 22, flat(200)]]],
-    ['a grey part as high as it is long', [[180, 210, 80, 88, flat(200)]]],
-    ['a grey arm held above the floor', [[180, 200, 90, 22, flat(200)]]],
-    ['a grey part with texture', [[180, 270, 90, 28, (x, y) => flat(x + y & 4 ? 215 : 150)()]]],
-    ['a coloured part', [[180, 276, 90, 22, () => [230, 200, 120]]]],
-    ['thin grey wires', [[180, 280, 90, 3, flat(150)], [180, 290, 90, 3, flat(150)]]],
+    ['a short shadow', [[180, 276, 20, 18, flat(200)], BODY]],
+    ['a grey base on both sides', [[60, 276, 200, 22, flat(200)], BODY]],
+    ['a grey block higher than it is long', [[250, 220, 60, 78, flat(200)], [60, 80, 190, 220, () => [150, 60, 40]]]],
+    ['a shadow of too few pixels to judge', [[116, 132, 20, 7, flat(200)], [92, 100, 24, 40, () => [150, 60, 40]]]],
+    ['a grey arm held above the floor', [[180, 200, 90, 22, flat(200)], BODY]],
+    ['a grey part with texture', [[180, 270, 90, 28, (x, y) => flat(x + y & 4 ? 215 : 150)()], BODY]],
+    ['a pale body with a coloured tower at its end', [[160, 220, 200, 80, flat(215)], [100, 100, 60, 200, () => [150, 60, 40]]]],
+    ['a second grey product standing close', [[192, 240, 100, 60, flat(180)], BODY]],
+    ['a second grey product standing apart', [[240, 240, 80, 60, flat(180)], BODY]],
+    ['a thin grey arm rising from the floor', [...Array.from({ length: 150 }, (_, i): Shape => [180 + i, 288 - Math.floor(i * 0.85), 1, 12, flat(180)]), BODY]],
+    ['a grey foot with a coloured stripe', [[180, 276, 90, 22, flat(200)], [180, 283, 90, 8, () => [230, 170, 200]], BODY]],
+    ['a grey cord with a plug', [[180, 280, 90, 3, flat(150)], [180, 294, 90, 3, flat(150)], [256, 283, 14, 12, flat(150)], BODY]],
+    ['a coloured part', [[180, 276, 90, 22, () => [230, 200, 120]], BODY]],
+    ['thin grey wires', [[180, 280, 90, 3, flat(150)], [180, 290, 90, 3, flat(150)], BODY]],
   ];
-  it.each(parts)('keeps %s in the box', (_name, shapes) => { expect(drawn(...shapes, BODY).product).toBeNull(); });
+  it.each(parts)('keeps %s in the box', (_name, shapes) => {
+    expect(drawn(...shapes).product).toBeNull();
+  });
+
+  it('keeps a thin spout on the lit side in the box', () => {
+    const spout: Shape = [88, 120, 12, 8, () => [150, 60, 40]];
+    expect(drawn([180, 276, 90, 22, flat(200)], spout, BODY).product).toEqual({ x: 88, y: 80, width: 92, height: 220 });
+  });
 });
 
 describe('placing the product', () => {

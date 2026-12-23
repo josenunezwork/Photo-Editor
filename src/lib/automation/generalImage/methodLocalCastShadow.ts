@@ -12,6 +12,11 @@ const OUTLINE = 31;
 const MIN_REACH = 0.12;
 /** The light comes from one side: as much neutral grey as this on the other side means a base or a pale product. */
 const MAX_OTHER_REACH = 0.06;
+/**
+ * A shadow on the floor covers little next to the product: 2 to 10% of its area in the photos this was measured on. A grey
+ * body, or a second product, starts at about a quarter.
+ */
+const MAX_AREA = 0.2;
 /** Columns beside the product, as a share of the longer side, where its soft edge mixes with the shadow. */
 const EDGE_GAP = 0.03;
 const DARKEST = 0.3, BRIGHTEST = 1.02, COLOUR_SPREAD = 0.1;
@@ -20,8 +25,8 @@ const DARKEST = 0.3, BRIGHTEST = 1.02, COLOUR_SPREAD = 0.1;
  * The product without a long shadow it casts along the floor to one side, for an outline that holds both; null when there is
  * no such shadow. The outline is not changed: the shadow is kept, it only stops deciding the middle and the size.
  *
- * Everything between the outline's end and the product must be evenly darker backdrop, smooth, low, and longer than it is
- * high. A grey part of the product fails one of those, and doubt keeps the whole outline. `source` and `alpha` are on the
+ * Everything between the outline's end and the product must be evenly darker backdrop, smooth, low, longer than it is high,
+ * and small next to the product. Doubt keeps the whole outline, but a small, smooth grey part flat on the floor does pass. `source` and `alpha` are on the
  * working grid; `sweep` was measured there, and `border` is the plain backdrop's colour when there is no sweep.
  */
 export function productBesideCastShadow({ width, height, data }: RgbaImage, alpha: Uint8Array, whole: Rect,
@@ -29,10 +34,11 @@ export function productBesideCastShadow({ width, height, data }: RgbaImage, alph
   if (!sweep && !border) return null;
   const { x: left, y: top, width: across, height: down } = whole, longer = Math.max(across, down);
   if (across < MIN_REACH * longer) return null;
-  const n = width * height, shade = new Uint8Array(n), solid = new Uint32Array(across), backdrop = Float64Array.from(border ?? [0, 0, 0]);
+  const n = width * height, shade = new Uint8Array(n), solid = new Uint32Array(across), covered = new Uint32Array(across), backdrop = Float64Array.from(border ?? [0, 0, 0]);
   for (let y = top; y < top + down; y++) for (let x = left; x < left + across; x++) {
     const i = y * width + x, p = i * 4;
     if (alpha[i]! < OUTLINE) continue;
+    covered[x - left]!++;
     if (sweep) sampleStudioSweepAt(sweep, x, y, backdrop);
     const r = data[p]! / Math.max(1, backdrop[0]!), g = data[p + 1]! / Math.max(1, backdrop[1]!), b = data[p + 2]! / Math.max(1, backdrop[2]!);
     const high = Math.max(r, g, b), low = Math.min(r, g, b);
@@ -45,6 +51,12 @@ export function productBesideCastShadow({ width, height, data }: RgbaImage, alph
   while (solid[last]! < firm) last--;
   const before = first, after = across - 1 - last, reach = Math.max(before, after);
   if (reach < MIN_REACH * longer || Math.min(before, after) >= MAX_OTHER_REACH * longer) return null;
+
+  // Only the shadow's side is cut; whatever thin part ends the other side is the product's own.
+  const start = before > after ? first : 0, end = before > after ? across : last + 1;
+  let body = 0, beside = 0;
+  covered.forEach((count, x) => { if (x >= start && x < end) body += count; else beside += count; });
+  if (beside > MAX_AREA * body) return null;
 
   const gap = Math.ceil(EDGE_GAP * longer), from = left + (before > after ? 0 : last + 1 + gap), to = left + (before > after ? first - gap : across);
   const inside = (x: number, y: number) => x >= from && x < to && y >= 0 && y < height && alpha[y * width + x]! >= OUTLINE;
@@ -66,7 +78,7 @@ export function productBesideCastShadow({ width, height, data }: RgbaImage, alph
   const rowAt = (share: number) => { let sum = 0; return rows.findIndex(count => (sum += count) >= share * pixels); };
   const highest = rowAt(0.02), lowest = rowAt(0.98);
   if (highest < 0.5 * down || lowest < 0.85 * down || lowest - highest >= reach) return null;
-  return { x: left + first, y: top, width: last - first + 1, height: down };
+  return { x: left + start, y: top, width: end - start, height: down };
 }
 
 /** `productBesideCastShadow` for a box in the photo's own pixels; `alpha` is the outline on the working grid. */
