@@ -419,7 +419,8 @@ function findPaintedParts({ w, h, left, top, rgba, subject, reached, grade, tigh
         if (!state[j] && !held[j] && !tried[j] && off[j]! >= FACE_TONE) { tried[j] = 1; queue[tail++] = j; }
       }
     }
-    if (strong < 6 && clear < wide || tail < 12) continue;
+    // Mostly within the outline it is the outline, and the contact shadow in it.
+    if (strong < 6 && clear < wide || tail < 12 || clear < tail * 0.3) continue;
     // Lettering and lines are nearly all edge. Anything softer must end like a part: glow, tinted shadow and loose hair do not.
     let steep = 0;
     for (let k = 0; k < tail; k += 1) { const i = queue[k]!, x = i % w; if (isSteep(i, x, (i - x) / w)) steep += 1; }
