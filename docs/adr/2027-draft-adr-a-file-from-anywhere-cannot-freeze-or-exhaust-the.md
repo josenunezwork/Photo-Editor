@@ -1,4 +1,4 @@
-# Draft ADR: a file from anywhere cannot freeze or exhaust the editor
+# ADR 2027 — Draft ADR: a file from anywhere cannot freeze or exhaust the editor
 
 Decided by the cx-mb-open-guard lane, 2026-12-22, under the delegated-decisions rule.
 
