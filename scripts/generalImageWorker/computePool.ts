@@ -185,6 +185,13 @@ export class WorkerComputePool {
     });
   }
 
+  /** Called only once this worker's own runner has proved its own containers gone; it says nothing about any other worker's. */
+  reclaimRecoveredDocker(): void {
+    this.transaction(() => {
+      this.db.prepare("DELETE FROM tickets WHERE owner = ? AND kind = 'docker' AND state = 'uncertain'").run(this.owner);
+    });
+  }
+
   close(): void {
     this.transaction(() => {
       if (this.db.prepare("SELECT 1 FROM tickets WHERE owner = ? AND state != 'uncertain' LIMIT 1").get(this.owner)) {
