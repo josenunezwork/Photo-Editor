@@ -111,6 +111,8 @@ export interface AdjustmentNode {
    * opening an older file that was saved with a live selection gives this node no area.
    */
   selection?: 'ignore';
+  /** On a look Ask kept: a fingerprint of its layer as Ask left it (`keptLookMemory.ts`). Changes nothing that is drawn. */
+  asLeft?: string;
 }
 
 /** Switched off because something it needs is missing, so turning it back on would show the wrong picture. */

@@ -1435,7 +1435,6 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
     }
     const legacyMix = entry.type === 'gradient-map' && typeof rawParams.mix === 'number' && Number.isFinite(rawParams.mix)
       ? Math.min(1, Math.max(0, rawParams.mix)) : 1;
-
     const area = parseAdjustmentArea(entry.area);
     effects.push({
       id: entry.id,
@@ -1445,6 +1444,8 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
       opacity: Math.min(1, Math.max(0, numberValue(entry.opacity, 1))) * legacyMix,
       ...(entry.selection === 'ignore' ? { selection: 'ignore' as const } : {}),
       ...(area ? { area } : {}),
+      // Additive with no version bump: a reader that drops it draws the same photo, and Ask takes the look for the person's.
+      ...(typeof entry.asLeft === 'string' && /^[0-9a-f]{16}$/u.test(entry.asLeft) ? { asLeft: entry.asLeft } : {}),
     });
   }
 

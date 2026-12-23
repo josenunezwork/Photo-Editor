@@ -29,7 +29,8 @@ exported file, with nothing in History to show why.
   `rebaseAdjustmentAreas`. `adjustmentAreas.table.test.ts` names each one.
 - An adjustment layer or a group moved, sized, turned or flipped together with a photo, as a group or as several selected
   layers, takes its areas along. An adjustment layer moved by itself does not: its area stays on the picture below it,
-  because that is what it was made over. Only its linked mask moves.
+  because that is what it was made over. Only its linked mask moves. Align and Distribute follow the same rule: selected
+  beside its photos, an adjustment layer keeps each area on the photo it lies on.
 - An adjustment whose record is missing or damaged stays, switched off, and every way of opening the file says so. It is never widened.
 
 ## Files

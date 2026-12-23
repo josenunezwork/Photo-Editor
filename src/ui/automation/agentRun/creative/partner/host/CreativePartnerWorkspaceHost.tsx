@@ -13,7 +13,7 @@ import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel
 import { createId } from '@/model/Layer';
 import { ASK_FIX_TURN, retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler, withAskSetGridProgress } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
-import { recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
+import { markAskPhotoKeepTakenOff, recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
 import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
 import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageContext';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
@@ -1882,7 +1882,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const generation = initialRequest.captureDraftGeneration();
     retireInitialRequest();
     consumeSubmittedKeepUndoWords(input, generation);
-    const answer = deleteEffects(COPY.earlierKeepHistoryLabel, target.nodes)
+    const takenOff = deleteEffects(COPY.earlierKeepHistoryLabel, target.nodes, target.changed), { storageKey } = workspaceRef.current;
+    if (takenOff && storageKey) markAskPhotoKeepTakenOff(storageKey, target.visit);
+    const answer = takenOff
       ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.earlierKeepRemoved(target.words) : COPY.actionFailed;
     setFailure(null);
     setMessages(messages => retainAskReply(messages, answer, false));

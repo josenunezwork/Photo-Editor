@@ -789,7 +789,7 @@ changing its settings. The selection stays active after you add, so several adju
 An adjustment with an area says **Selected area** in the list, and its **Adjustment actions** menu has
 **Select This Area**, **Use Current Selection** and **Cover Whole Layer**. Each is one Undo step.
 
-- The area moves with the picture when you move, turn, mirror, resize or crop it. An adjustment layer's
+- The area moves with the picture when you move, align, turn, straighten, mirror, resize or crop it. An adjustment layer's
   area goes along when you transform the layer together with a photo, as a group or as several selected
   layers. Move the adjustment layer by itself and its area stays where it is.
 - It is saved in the `.gimpshop` file. Builds from before areas existed cannot open a file that has

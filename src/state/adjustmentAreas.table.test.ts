@@ -29,7 +29,7 @@ import type { CreativeAssignmentCompilerPortV1, CreativeAssignmentNativeIdsV1 } 
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createCreativePartnerSelectionNeutralCompilerV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
 import { applyStraightenPreviewTransformV1, areasInSubjectFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
-import { keptLooksAfterV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
+import { createCreativePartnerKeptLookMemoryV1, keptLooksAfterV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
 import { moveTargetOffsets, updateMovedLayerOffsets } from '@/ui/canvas/hooks/gestureGeometry';
 import { duplicateEffectNode } from './effectStateHelpers';
 import { cloneLayerForest } from './layerStateHelpers';
@@ -424,11 +424,13 @@ it('a look Ask kept inside a selection is not rewritten by a later request about
     const added = addAdjustments({ ...plain, selection }, layer.id, [look]);
     if (!added.ok) throw new Error(added.message);
     const operation = { kind: 'exposure', exposureMilliEv: 500, instanceId: 'one', scope: { kind: 'whole-photo' } };
-    return keptLooksAfterV1({
-      prior: [], masks: [], source: plain, published: added.document,
+    const memory = createCreativePartnerKeptLookMemoryV1(() => null);
+    memory.rebase(plain, added.document, (prior) => keptLooksAfterV1({
+      prior, masks: [], source: plain, automatic: () => false,
       graph: { operations: [operation], regions: [] } as unknown as CreativeAssignmentGraphV1,
       ids: { globalEffects: [{ instanceId: 'one', effectId: look.id }], regionAdjustments: [] } as unknown as CreativeAssignmentNativeIdsV1,
-    }).length;
+    }));
+    return memory.looksIn(added.document).length;
   };
   expect([kept(false), kept(true)]).toEqual([1, 0]);
 });

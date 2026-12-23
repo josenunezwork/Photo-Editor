@@ -1,3 +1,4 @@
+import { withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import { planDocumentGeometryResources, transformDocumentGeometryResourceBundle, type DocumentGeometryResourceWork } from '@/engine/documentGeometryResources';
 import { disposeAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
@@ -377,9 +378,9 @@ export function installOrderedFrameEffectsV1(
   if (trailing.length) {
     // They leave the photo's own pixels for the framed picture, and their areas stay on the same part of it.
     const effects = rebaseAdjustmentAreas(trailing, layerUnitMap(after.layers[0]!, after.width, after.height), unitRectMap(0, 0, after.width, after.height));
-    layers.push(createAdjustmentLayer({
+    layers.push(withLayerFingerprintV1(createAdjustmentLayer({
       id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects, adjustmentSelection: 'ignore',
-    }));
+    }), false, () => true));
   }
   return { ...after, layers };
 }
