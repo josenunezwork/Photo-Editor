@@ -79,7 +79,7 @@ export function installedLocalMethodCatalog(): Promise<LocalMethodCatalog> {
  */
 export async function localMethodCatalogForArtifact(artifact: unknown): Promise<LocalMethodCatalog | null> {
   const [current, legacy] = await Promise.all([localMethodCatalog(), loadLegacyLocalMethodCatalog(), loadRetainedLocalMethodCatalogs()]);
-  const retained = retainedLocalMethodCatalog(artifact);
+  const retained = retainedLocalMethodCatalog(artifact, current);
   if (retained) return retained;
   if (localMethodCatalogMatches(artifact, current)) {
     const { helpers, checks } = artifact as Pick<LocalMethodCatalog, 'helpers' | 'checks'>;
@@ -117,6 +117,6 @@ export function localMethodCapabilitiesMatch(
   expectedCapabilityRuntimeDigest?: string,
 ): boolean {
   return isRecord(artifact) && (localMethodCatalogMatches(artifact, catalog)
-    || retainedLocalMethodCatalog(artifact) !== null || matchesLegacyLocalMethodCatalog(artifact))
+    || retainedLocalMethodCatalog(artifact, catalog) !== null || matchesLegacyLocalMethodCatalog(artifact))
     && capabilityBindingsMatch(artifact.capabilities, catalog, expectedCapabilityRuntimeDigest);
 }

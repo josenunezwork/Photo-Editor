@@ -193,6 +193,8 @@ describe('hand-kept source-closure lists cover their real import graphs', () => 
   it('src/lib/automation/generalImage/methodLocalCatalog.ts LOCAL_METHOD_IMPLEMENTATION_FILES covers core local-method algorithms', () => {
     // methodLocalCatalog.ts holds the digest itself and cannot hash its own bytes.
     const selfFile = new Set(['src/lib/automation/generalImage/methodLocalCatalog.ts']);
+    // Wording decides no pixel, matte or hold, so a change to it must not stale a saved Look.
+    const copy = ['src/lib/automation/agent/creativePartner/setFramingCopy.ts', 'src/lib/shell/copyFormat.ts'];
     assertClosureCoversGraph(
       'LOCAL_METHOD_IMPLEMENTATION_FILES',
       [
@@ -210,7 +212,7 @@ describe('hand-kept source-closure lists cover their real import graphs', () => 
         'src/lib/marketplace/resample.ts',
       ],
       LOCAL_METHOD_IMPLEMENTATION_FILES,
-      { ignore: selfFile, stopAt: selfFile },
+      { ignore: new Set([...selfFile, ...copy]), stopAt: selfFile },
     );
   });
 

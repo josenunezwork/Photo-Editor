@@ -254,7 +254,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts',
 ] as const;
 /**
- * The single digest that covered every part before the split (ADR draft-cx-mb-f0-look-split). A digest below equals it
+ * The single digest that covered every part before the split. A digest below equals it
  * while its code is what it was then, so Looks, proofs and prepared photos stored under it stay valid as they are.
  */
 const SPLIT_BASELINE_DIGEST = '5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f';
@@ -339,13 +339,16 @@ export function loadRetainedLocalMethodCatalogs() {
     });
 }
 
-/** The pre-split catalog this Look was bound to, when none of the code its own steps depend on has changed since. */
-export function retainedLocalMethodCatalog(artifact: unknown) {
+/** The pre-split catalog this Look was bound to, when `current` still has the baseline identity of every step it uses. */
+export function retainedLocalMethodCatalog(artifact: unknown, current: Awaited<ReturnType<typeof localMethodCatalog>>) {
   const catalog = retainedCatalogs.find(candidate => localMethodCatalogMatches(artifact, candidate));
   if (!catalog) return null;
-  const { helpers: ops, checks: metrics } = artifact as { helpers: { op: LocalHelperOp }[]; checks: { metric: LocalCheckMetric }[] };
-  return [...ops.map(step => step.op), ...metrics.map(step => step.metric)]
-    .every(name => installedDigest(name) === SPLIT_BASELINE_DIGEST) ? catalog : null;
+  const { helpers: used, checks: measured } = artifact as Pick<typeof current, 'helpers' | 'checks'>;
+  const baseline = retainedCatalogs[0]!;
+  const asBaseline = { ...current,
+    helpers: baseline.helpers.filter(({ op }) => used.some(step => step.op === op)),
+    checks: baseline.checks.filter(({ metric }) => measured.some(step => step.metric === metric)) };
+  return localMethodCatalogMatches({ ...asBaseline, capabilityRevision: current.revision }, current) ? catalog : null;
 }
 
 let legacyCatalog: Awaited<ReturnType<typeof localMethodCatalog>> | undefined;

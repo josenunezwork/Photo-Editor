@@ -6,9 +6,9 @@ import fingerprints from './entries/fingerprints.json';
 const LOOK_RUN: readonly CodePart[] = ['look', 'tone', 'role', 'cli', 'decode-cli', 'decode-colour'];
 const FOREIGN: readonly { readonly name: RegExp; readonly parts: readonly CodePart[] }[] = [
   { name: /\.tiff?$/iu, parts: ['decode-tiff'] },
-  { name: /\.(?:heic|heif|avif)$/iu, parts: ['decode-heic', 'decode-raw'] },
+  { name: /\.(?:heic|heif|hif|avif)$/iu, parts: ['decode-heic', 'decode-raw'] },
 ];
-const PLAIN = /\.(?:jpe?g|png|webp)$/iu;
+const PLAIN = /\.(?:jpe?g|jpe|png|webp)$/iu;
 
 /** A saved Look run on the command line, whatever the photo formats. */
 export const LOOK_RUN_CODE_DIGEST = codeDigest(fingerprints, LOOK_RUN);
