@@ -1470,6 +1470,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/paidPatchPrompt.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/paidRemovalBrief.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/paidRescueApplicability.ts': ['agent-image-program', 'agent-image-core'],
+  'src/lib/automation/generalImage/paidTurnCalls.ts': ['agent-leaf', 'agent-image-core'],
   'src/lib/automation/generalImage/partialApplicationDiagnostics.ts': ['agent-pixel-math', 'agent-image-core'],
   'src/lib/automation/generalImage/pasteZone.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/perceptualBracket.ts': ['worker-codec-core', 'agent-image-core'],
