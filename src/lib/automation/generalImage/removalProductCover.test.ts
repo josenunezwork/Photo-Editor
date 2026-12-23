@@ -19,6 +19,7 @@ import {
   localProductRemovalRefusal,
   localRemovalProductCover,
   namesProductAsRemovalTarget,
+  plainFillMayReplace,
 } from './removalProductCover';
 
 import {
@@ -351,5 +352,27 @@ describe('post-reframe removals and the matte-fault record (review items 2 and 4
     const sourceFault = { ...base, attempts: [{ ...cover, rung: kind, sourceKind: kind, reason: 'The worker could not run that Source.' }] } as unknown as LayerProgram;
     expect(collectRefusedRungs(sourceFault, true, 'remove-text')).toContain(kind);
     expect(triedRungsForLayer(sourceFault, 'remove-text').has(kind)).toBe(true);
+  });
+});
+
+describe('a plain fill in place of an inpaint', () => {
+  const working = { width: 80, height: 60 }, box = { part: 's1' };
+  const area = (size: { width: number; height: number }, left: number, top: number, right: number, bottom: number) => Uint8Array.from({ length: size.width * size.height },
+    (_, i) => i % size.width >= left && i % size.width < right && Math.floor(i / size.width) >= top && Math.floor(i / size.width) < bottom ? 255 : 0);
+  // The product fills the lower part of the picture; the box stands on its top edge.
+  const atlas: PartAtlas = { ...atlasFor(area(working, 20, 30, 60, 55), [{ id: 's1', kind: 'custom', label: 'white box', objectFind: true, reliable: true,
+    box: { left: 3700, top: 1600, right: 6300, bottom: 5000 }, coverage: 0.1, dominantRgb: [200, 200, 200] }], { s1: area(working, 30, 10, 50, 30) }),
+    workingSize: working, nativeSize: working, getFoundMask: ref => 'part' in ref && ref.part === 's1' ? area(working, 30, 10, 50, 30) : null };
+  const layer = { id: 's1', kind: 'patch', where: box, detail: 'none', source: { inpaint: 'lama' } } as Layer;
+  const program = { pre: [layer], post: [], queries: [], intent: [{ id: 'i', layerId: 's1', say: 'Remove the white box.' }], reframe: null, summary: '' } as unknown as LayerProgram;
+  const allowed = (times: number, bottom: number, edgeOf?: MatteExpr) => {
+    const size = { width: working.width * times, height: working.height * times }, alpha = area(size, 25 * times, 8 * times, 55 * times, bottom * times);
+    return plainFillMayReplace(program, layer, atlas, { size, grid: 'working' }, { roi: { x: 0, y: 0, ...size }, alpha, band: new Uint8Array(alpha.length), reliable: true }, edgeOf);
+  };
+
+  it.each([1, 2, 12])('is refused where it cuts into the product past the object\u2019s rim (stage %i times the working grid)', times => {
+    expect([allowed(times, 34, box), allowed(times, 42, box)]).toEqual([true, false]);
+    // With nothing at all to write, the inpaint could not run, so only the solid limit holds.
+    expect(allowed(times, 42)).toBe(true);
   });
 });

@@ -318,6 +318,8 @@ export interface PartAtlasPartMeta {
   readonly dominantRgb: Rgb;
   readonly reliable: boolean;
   readonly nativeMarkGrounded?: true;
+  /** A `find` query looked for this part as an object, not as a mark or lettering. */
+  readonly objectFind?: true;
   readonly grid?: Readonly<{ gridId: string; row: number; col: number; rows: number; cols: number }>;
 }
 
@@ -384,6 +386,8 @@ export interface PartAtlas {
   getWriteScope?(ref: PartRef): MatteWriteScope | undefined;
   /** A reframed atlas carries hard authorizations from the source grid through geometry. */
   getExactMatteWriteScope?(where: MatteExpr, exclude: boolean): MatteWriteScope;
+  /** The finder's own answer for a removal's `find` target (working grid), settled on the object's outline; the target itself can be grown well past it. */
+  getFoundMask?(ref: PartRef): Uint8Array | null;
   getMarkCore?(ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null;
   getGroundedMarkTargets?(ref: PartRef, includeSingle?: boolean): readonly GroundedMarkTarget[];
   isReliable(ref: PartRef): boolean;
@@ -396,6 +400,9 @@ export interface PartAtlas {
   listGrids?(): readonly PartGridIndex[];
   getGridCell?(row: number, col: number, gridId?: string): PartGridCell | null;
 }
+
+/** An atlas that wraps another by writing each method out: a method it leaves out must be named as `undefined`. */
+export type EveryPartAtlasMethod = PartAtlas & { readonly [K in keyof Required<PartAtlas>]: PartAtlas[K] };
 
 export interface SurfaceAssetMarkReplaceReplay {
   readonly localMethod: 'donor' | 'match-ring';
