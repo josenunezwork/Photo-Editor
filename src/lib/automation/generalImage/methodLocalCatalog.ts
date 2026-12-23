@@ -246,6 +246,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/selection/areaMaskFeather.ts',
   'src/engine/ops/curveMath.ts',
   'src/engine/ops/studioLightField.ts',
+  'src/engine/ops/gaussianPyramid.ts',
   'src/tools/autoStraighten.ts',
   'src/lib/automation/generalImage/measuredVerificationGeometry.ts',
   'src/lib/automation/generalImage/overlayStrokeMatte.ts', // overlay-strokes grounding, imported by sceneModelBuilder

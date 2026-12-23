@@ -1,0 +1,12 @@
+{
+  "lane": "mb-op-parity",
+  "files": [
+    "src/engine/ops/curveMath.ts",
+    "src/engine/ops/gaussianPyramid.ts",
+    "src/lib/automation/generalImage/cpuAdjustmentOps.ts",
+    "src/lib/automation/generalImage/layerProgramAdjustments.ts",
+    "src/lib/automation/generalImage/layerProgramRunner.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "The CPU adjustment kernels were rewritten to compute what the editor's shaders compute, so pixels move for levels, curves, exposure, threshold, posterize, hue-saturation, color-balance, photo-filter, color-fill, split-toning, vignette, shadows-highlights, unsharp-mask, sharpen, clarity, brightness-contrast near full contrast, gaussian-blur on cut-outs and wide gaussian-blur. The only one a saved Look reaches is exposure, through match-catalogue-tone and match-set-tone (roleProgram.ts): without a black level it may round differently by one level, and it no longer clips before a soft mask or an opacity is mixed in. curveMath.ts changes a parameter type only; layerProgramRunner.ts keys a cached shadows-highlights layer by its scale; cpuAdjustmentOps.ts also refuses a short alpha curve and subject-safe fills and blurs. gaussianPyramid.ts is unchanged and joins the list because the kernels now read its plan for wide blurs."
+}
