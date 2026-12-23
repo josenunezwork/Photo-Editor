@@ -42,7 +42,6 @@ export function squareCropClipsSubjectV1(
     || subject.x + subject.width > rect.x + rect.w || subject.y + subject.height > rect.y + rect.h;
 }
 
-/** An opaque sample supplies no alpha evidence for a crop warning. */
 export type CropIntentV1 =
   | Readonly<{ kind: 'instagram'; centerSubject?: true }>
   | Readonly<{ kind: 'aspect'; aspectWidth: number; aspectHeight: number; orientation?: 'landscape' | 'portrait'; centerSubject?: true }>

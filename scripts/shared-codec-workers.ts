@@ -13,8 +13,6 @@ const ENTRIES = new Map([
   ['src/lib/library/projectThumbnail.worker.ts', 'projectThumbnail.worker'],
 ]);
 
-/** The worker entries built in the page pass, where their modules share chunks with the app. */
-export const SHARED_CODEC_WORKER_SOURCES: readonly string[] = [...ENTRIES.keys()];
 
 /** Compile reviewed photo workers with their callers so shared pixel math and codecs have one emitted identity. */
 export function sharedCodecWorkers(root: string): Plugin {

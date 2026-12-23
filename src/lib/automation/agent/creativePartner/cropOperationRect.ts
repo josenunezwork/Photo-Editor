@@ -95,6 +95,7 @@ export interface CreativeAssignmentSubjectBoundsV1 {
   readonly height: number;
 }
 
+/** An opaque sample supplies no alpha evidence for a crop warning. */
 export function subjectBoundsFromRgbaAlphaV1(
   sample: Readonly<{ width: number; height: number; data: Uint8Array }>,
   source: Readonly<Pick<CreativeAssignmentSourceV1, 'width' | 'height'>>,

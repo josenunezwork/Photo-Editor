@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import type { Browser, BrowserContext, CDPSession, Page } from '@playwright/test';
 import { dirname, relative, resolve, sep } from 'node:path';
 import type { Manifest } from 'vite';
+import { workerPageLoadErrors } from './worker-closure-guard';
 
 export interface ChunkEvaluationOrder {
   readonly label: string;
@@ -1258,8 +1259,13 @@ export function staticEditorCoreImportCycle(dist: string): string[] | undefined 
   return editorCoreImportCycle(manifest);
 }
 
-/** Every static cycle in the manifest must be allow-listed and still prove that nothing reads across it while loading. */
+/** No worker may load page code; every static cycle in the manifest must be allow-listed and still prove that nothing reads across it while loading. */
 async function wholeManifestVerdict(dist: string, log: (line: string) => void, allowList: readonly (readonly string[])[]): Promise<number> {
+  const workerErrors = workerPageLoadErrors(dist);
+  if (workerErrors.length > 0) {
+    log(workerErrors.join('\n'));
+    return 1;
+  }
   const { chunks, cycles, components } = staticWholeManifestImportCycles(dist);
   // The shortest path can be an allow-listed pair while the component holds more chunks (2026-12-12 History TDZ).
   const blocking = cycles.map((cycle, i) => ({ cycle, component: components[i]! })).filter(entry => !isEvaluationSafeCycle(entry.component, allowList));
