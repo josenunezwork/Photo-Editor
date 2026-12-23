@@ -1,4 +1,4 @@
-# Draft ADR mb-er-looks-size: one answer finishes the photos of a Look run whose product is too small
+# ADR 2058 — Draft ADR mb-er-looks-size: one answer finishes the photos of a Look run whose product is too small
 
 Status: draft (lane mb-er-looks-size, 2026-12-23). The Look file, the project screens and the catalogue
 release are unchanged.

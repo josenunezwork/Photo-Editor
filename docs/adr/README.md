@@ -380,3 +380,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2055 | [ADR draft mb-er-engine-pick: a draft is no longer replaced because the other one "leaves less mark"](2055-adr-draft-mb-er-engine-pick-a-draft-is-no-longer-replaced.md) |
 | 2056 | [Draft ADR mb-er-projects-seats: Review opens the photos it names, and Quick Look shows the result](2056-draft-adr-mb-er-projects-seats-review-opens-the-photos-it.md) |
 | 2057 | [Draft ADR mb-er-looks-damage: a photo that cuts its own product off asks for a look](2057-draft-adr-mb-er-looks-damage-a-photo-that-cuts-its-own.md) |
+| 2058 | [Draft ADR mb-er-looks-size: one answer finishes the photos of a Look run whose product is too small](2058-draft-adr-mb-er-looks-size-one-answer-finishes-the-photos-of.md) |
