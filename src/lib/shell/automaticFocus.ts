@@ -17,10 +17,9 @@ function takesTyping(element: Element): boolean {
  */
 export function keyboardIsHeldFrom(target: Element): boolean {
   const { activeElement, body } = target.ownerDocument;
-  const active = activeElement === body ? null : activeElement;
+  // A field its surface has just hidden can keep focus for a moment; nobody is typing in it.
+  const active = activeElement === body || activeElement?.closest('[hidden], [inert]') ? null : activeElement;
   if (active === target || target.closest(SURFACE)?.contains(active) || active?.closest(SURFACE)?.contains(target)) return false;
-  // A field its surface has just hidden keeps focus for a moment; nobody is typing in it.
-  if (active?.closest('[hidden], [inert]')) return false;
   if (active && (takesTyping(active) || active.closest(OPEN_LAYER))) return true;
   return target.ownerDocument.querySelector(CANVAS_TEXT_EDIT)?.contains(target) === false;
 }
