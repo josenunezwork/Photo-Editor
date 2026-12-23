@@ -254,32 +254,78 @@ describe('exact straight-alpha PNG worker encoding', () => {
     ]);
   });
 
-  it('executes exportEncode.worker.ts exactPng branch and produces bytes bit-identical to encodeRgba8Png', async () => {
-    const { encodeRgba8Png } = await import('./pngWriter');
+  /** Runs the real worker module's message handler for one exact PNG request. */
+  async function runExactPngWorker(pixels: { width: number; height: number; data: Uint8Array } | undefined, prepare?: (wasm: typeof import('./pngWasmEncode')) => void) {
     const posted: Array<{ id: number; blob?: Blob; error?: string }> = [];
-    const originalOnMessage = (globalThis as { onmessage?: unknown }).onmessage;
-    const originalPostMessage = (globalThis as { postMessage?: unknown }).postMessage;
+    const scope = globalThis as { onmessage?: unknown; postMessage?: unknown };
+    const { onmessage: originalOnMessage, postMessage: originalPostMessage } = scope;
     vi.stubGlobal('self', { name: 'export' });
-    (globalThis as { postMessage?: (msg: { id: number; blob?: Blob; error?: string }) => void }).postMessage = (msg) => { posted.push(msg); };
+    scope.postMessage = (message: { id: number; blob?: Blob; error?: string }) => { posted.push(message); };
     try {
       vi.resetModules();
       await import('./exportEncode.worker');
-      const onmessage = (globalThis as { onmessage: (ev: MessageEvent) => void }).onmessage;
-      const lowAlpha = { width: 2, height: 1, data: new Uint8Array([200, 100, 37, 1, 77, 88, 99, 128]) };
-
-      onmessage({ data: { id: 1, pixels: lowAlpha, options: { format: 'png' }, exactPng: true } } as MessageEvent);
+      const wasm = await import('./pngWasmEncode');
+      prepare?.(wasm);
+      (scope.onmessage as (event: MessageEvent) => void)({ data: { id: 1, pixels, options: { format: 'png' }, exactPng: true } } as MessageEvent);
       await vi.waitFor(() => { expect(posted).toHaveLength(1); });
-      expect(posted[0]!.error).toBeUndefined();
-      const workerBytes = new Uint8Array(await posted[0]!.blob!.arrayBuffer());
-      expect(workerBytes).toEqual(encodeRgba8Png(lowAlpha));
-
-      onmessage({ data: { id: 2, options: { format: 'png' }, exactPng: true } } as MessageEvent);
-      await vi.waitFor(() => { expect(posted).toHaveLength(2); });
-      expect(posted[1]!.error).toBe('There are no pixels to export.');
+      return { error: posted[0]!.error, bytes: posted[0]!.blob && new Uint8Array(await posted[0]!.blob.arrayBuffer()), wasmCalls: wasm.pngWasmEncodeCalls() };
     } finally {
-      (globalThis as { onmessage?: unknown }).onmessage = originalOnMessage;
-      (globalThis as { postMessage?: unknown }).postMessage = originalPostMessage;
+      scope.onmessage = originalOnMessage;
+      scope.postMessage = originalPostMessage;
     }
+  }
+
+  /** Every alpha value, each with colour that premultiplying would lose; alpha 0 included. */
+  function straightAlphaPixels(width: number, height: number) {
+    const data = new Uint8Array(width * height * 4);
+    for (let at = 0, pixel = 0; at < data.length; at += 4, pixel += 1) {
+      data.set([(pixel * 7 + 13) & 255, (pixel * 31 + 5) & 255, (pixel >> 3) & 255, pixel % 3 === 0 ? 0 : pixel & 255], at);
+    }
+    return { width, height, data };
+  }
+
+  function pngChunks(bytes: Uint8Array): Array<{ type: string; data: Uint8Array }> {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const chunks: Array<{ type: string; data: Uint8Array }> = [];
+    for (let at = 8; at < bytes.length;) {
+      const length = view.getUint32(at);
+      chunks.push({ type: String.fromCharCode(...bytes.subarray(at + 4, at + 8)), data: bytes.subarray(at + 8, at + 8 + length) });
+      at += length + 12;
+    }
+    return chunks;
+  }
+
+  it.each([[1, 1], [67, 41], [256, 128]])('saves a %ix%i exact PNG through the wasm encoder with every hidden colour and the same header and chunk kinds as the JS writer', async (width, height) => {
+    const { encodeRgba8Png } = await import('./pngWriter');
+    const { decodePngPixels } = await import('@/lib/image/pngDecoder');
+    const source = straightAlphaPixels(width, height);
+    const { bytes, error, wasmCalls } = await runExactPngWorker(source);
+    expect(error).toBeUndefined();
+    expect(wasmCalls).toBe(1);
+    const decoded = await decodePngPixels(bytes!);
+    expect([decoded.width, decoded.height]).toEqual([width, height]);
+    expect(Buffer.from(decoded.data).equals(Buffer.from(source.data))).toBe(true);
+    const wasm = pngChunks(bytes!), js = pngChunks(encodeRgba8Png(source));
+    expect([...new Set(wasm.map(chunk => chunk.type))]).toEqual(['IHDR', 'IDAT', 'IEND']);
+    expect([...new Set(js.map(chunk => chunk.type))]).toEqual(['IHDR', 'IDAT', 'IEND']);
+    expect(wasm[0]!.data).toEqual(js[0]!.data);
+  });
+
+  it('writes the JS encoder\'s exact bytes when the wasm encoder cannot load', async () => {
+    const { encodeRgba8Png } = await import('./pngWriter');
+    const source = straightAlphaPixels(33, 9);
+    const { bytes, wasmCalls } = await runExactPngWorker(source, wasm => wasm.setPngWasmSourceForTests(() => Promise.reject(new Error('offline'))));
+    expect(wasmCalls).toBe(0);
+    expect(bytes).toEqual(encodeRgba8Png(source));
+  });
+
+  it('refuses missing, mis-sized and oversized pixels before either encoder runs', async () => {
+    expect((await runExactPngWorker(undefined)).error).toBe('There are no pixels to export.');
+    const missized = await runExactPngWorker({ width: 2, height: 2, data: new Uint8Array(12) });
+    expect(missized.error).toContain('does not match PNG image dimensions');
+    const oversized = await runExactPngWorker({ width: 32_768, height: 1, data: new Uint8Array(32_768 * 4) });
+    expect(oversized.error).toContain('exceed the maximum supported size');
+    expect(missized.wasmCalls + oversized.wasmCalls).toBe(0);
   });
 });
 

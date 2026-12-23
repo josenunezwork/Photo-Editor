@@ -11,6 +11,8 @@ export interface TwoUpView { readonly zoom: number; readonly x: number; readonly
  */
 interface TwoUpState {
   open: boolean;
+  /** The pane's code is on its way: the seat is open and says so. */
+  opening: boolean;
   /** Opened at least once, so a parked tab may hold a view fitted to a canvas of another width. */
   used: boolean;
   /** The tab a person chose for the pane. `twoUpTabId` says which one shows when that tab closes or becomes the canvas. */
@@ -22,6 +24,7 @@ interface TwoUpState {
   /** A tab without a view is fitted to the pane. */
   views: Readonly<Record<string, TwoUpView>>;
   setOpen: (open: boolean) => void;
+  setOpening: (opening: boolean) => void;
   show: (tabId: string) => void;
   setSynced: (synced: boolean) => void;
   setShare: (share: number) => void;
@@ -34,12 +37,14 @@ export const TWO_UP_WIDTH_VARIABLE = '--two-up-w';
 
 export const useTwoUpStore = create<TwoUpState>((set) => ({
   open: false,
+  opening: false,
   used: false,
   tabId: null,
   synced: false,
   share: TWO_UP_DEFAULT_SHARE,
   views: {},
   setOpen: (open) => set((state) => ({ open, used: state.used || open })),
+  setOpening: (opening) => set({ opening }),
   show: (tabId) => set({ tabId }),
   setSynced: (synced) => set({ synced }),
   setShare: (share) => set({ share: Math.min(1, Math.max(0, share)) }),
@@ -63,9 +68,13 @@ export function twoUpTabId({ activeTabId, tabs }: Tabs, chosen: string | null): 
 
 export const canShowTwoUp = (state: Tabs): boolean => twoUpTabId(state, null) !== null;
 
-/** The one entry for the menu, Search Commands and the key. Does nothing with a single document open. */
+/**
+ * The one entry for the menu, Search Commands and the key. Does nothing with a single document open. Asked again while the
+ * pane is still opening, it stays wanted: a second press then means "I still see nothing", and the seat has its own Close.
+ */
 export function toggleTwoUp(): void {
-  const { open, setOpen } = useTwoUpStore.getState();
+  const { open, opening, setOpen } = useTwoUpStore.getState();
+  if (open && opening) return;
   if (open) setOpen(false);
   else if (canShowTwoUp(useDocumentTabsStore.getState())) setOpen(true);
 }

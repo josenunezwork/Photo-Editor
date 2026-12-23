@@ -34,7 +34,7 @@ export function SaveProjectAsDialog({
   onOpenChange,
   onSubmit,
   open,
-  projectCopy,
+  projectCopy = false,
   copyReason,
   replacesOpenedFile = true,
 }: {
@@ -208,7 +208,7 @@ export function SaveProjectAsDialog({
         ref={saveButtonRef}
         type="submit"
       >
-        <SteadyLabel busy={saving} rest={outcome ? SAVE_PROJECT_AS_DIALOG_COPY.doneAction : SAVE_PROJECT_AS_DIALOG_COPY.saveAction} working={SAVE_PROJECT_AS_DIALOG_COPY.savingAction} />
+        <SteadyLabel busy={saving} rest={outcome ? SAVE_PROJECT_AS_DIALOG_COPY.doneAction : SAVE_PROJECT_AS_DIALOG_COPY.saveAction(projectCopy)} working={SAVE_PROJECT_AS_DIALOG_COPY.savingAction(projectCopy)} />
       </button>
     </>
   );
@@ -282,7 +282,7 @@ export function SaveProjectAsDialog({
         <div aria-atomic="true" className={saving || outcome ? 'mt-4 space-y-2' : undefined} role="status">
           {saving ? (
             <p className="rounded-floating bg-control-fill px-3 py-2 text-[12px] leading-5 text-secondary">
-              {SAVE_PROJECT_AS_DIALOG_COPY.savingStatus}
+              {SAVE_PROJECT_AS_DIALOG_COPY.savingStatus(projectCopy)}
             </p>
           ) : null}
           {outcome ? (

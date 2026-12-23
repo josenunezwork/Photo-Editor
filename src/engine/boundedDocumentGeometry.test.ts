@@ -310,6 +310,7 @@ function createSoftwareGlHarness() {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   const disk = new Map<string, Uint8Array>();
   vi.mocked(writeRegionTileSpillRecord).mockImplementation(async (id, payload) => { disk.set(id, payload.slice()); return 'opfs'; });
   vi.mocked(readRegionTileSpillRecord).mockImplementation(async id => disk.get(id)?.slice() ?? null);
@@ -462,5 +463,130 @@ describe('BoundedDocumentGeometry GPU pass inverse exactness and strip checkpoin
     expect(Array.from(restoredColor.half!)).toEqual(Array.from(halfWords));
     expect(Array.from(restoredMask.bytes!)).toEqual(Array.from(maskBytes));
     disposeGeometryCheckpoint(checkpoint);
+  });
+
+  /**
+   * Adds native half reads, pixel-pack buffers and a fence the test signals. A buffered read copies the
+   * texture when it is submitted, as the GPU does, so a later draw cannot reach the captured pixels.
+   */
+  function fencedHarness(width: number, height: number) {
+    const harness = createSoftwareGlHarness();
+    const fence = { signaled: false, lost: false, waits: 0, live: 0, onWait: null as (() => void) | null };
+    const pack = { bound: null as { bytes: Uint8Array } | null };
+    const gl = harness.gl as unknown as Record<string, unknown>;
+    const { getParameter, checkFramebufferStatus } = harness.gl;
+    let attached = null as object | null;
+    const { framebufferTexture2D } = harness.gl as unknown as { framebufferTexture2D: (...args: unknown[]) => void };
+    Object.assign(gl, {
+      PIXEL_PACK_BUFFER: 0x88eb, PIXEL_PACK_BUFFER_BINDING: 0x88ed, STREAM_READ: 0x88e1,
+      PACK_ROW_LENGTH: 0x0d02, PACK_SKIP_ROWS: 0x0d03, PACK_SKIP_PIXELS: 0x0d04,
+      SYNC_GPU_COMMANDS_COMPLETE: 0x9117, ALREADY_SIGNALED: 0x911a, CONDITION_SATISFIED: 0x911c, WAIT_FAILED: 0x911d,
+      checkFramebufferStatus,
+      isContextLost: () => fence.lost,
+      getParameter: (key: number) => key === 0x8b9a ? 0x140b : key === 0x88ed ? pack.bound
+        : key === 0x0d02 || key === 0x0d03 || key === 0x0d04 ? 0 : getParameter(key),
+      framebufferTexture2D: (...args: unknown[]) => { attached = args[3] as object; framebufferTexture2D(...args); },
+      createBuffer: () => { fence.live += 1; return { bytes: new Uint8Array(0) }; },
+      deleteBuffer: () => { fence.live -= 1; },
+      bindBuffer: (target: number, buffer: { bytes: Uint8Array } | null) => { if (target === 0x88eb) pack.bound = buffer; },
+      bufferData: (target: number, size: number) => { if (target === 0x88eb) pack.bound!.bytes = new Uint8Array(size); },
+      readPixels: (x: number, y: number, w: number, h: number, _format: number, type: number, out: ArrayBufferView | number) => {
+        const storage = harness.textures.get(attached!)!;
+        const words = (storage.half ?? storage.bytes)!;
+        const rows = Array.from({ length: h }, (_, row) => words.slice(((y + row) * storage.width + x) * 4, ((y + row) * storage.width + x + w) * 4))
+          .map(row => (type === 0x1406 ? Float32Array.from(row, halfBitsToFloat32) : row));
+        const target = typeof out === 'number' ? pack.bound!.bytes : new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+        rows.forEach((row, index) => target.set(new Uint8Array(row.buffer), index * row.byteLength));
+      },
+      getBufferSubData: (_target: number, offset: number, out: ArrayBufferView) => {
+        new Uint8Array(out.buffer, out.byteOffset, out.byteLength).set(pack.bound!.bytes.subarray(offset, offset + out.byteLength));
+      },
+      fenceSync: () => ({}), deleteSync: () => {}, flush: () => {},
+      clientWaitSync: () => { fence.waits += 1; fence.onWait?.(); return fence.signaled ? 0x911a : 0x911b; },
+    });
+    const { formats, live, resources } = harness;
+    const half = Uint16Array.from({ length: width * height * 4 }, (_, index) => index % 4 === 3 ? (index % 3 ? 0 : 0x3c00) : (index * 97) & 0x7bff);
+    const bytes = Uint8Array.from({ length: width * height * 4 }, (_, index) => (index * 53) & 255);
+    const source = new Texture(harness.gl, { width, height, internalFormat: formats.internalFormat, format: formats.format, type: formats.type });
+    source.uploadPixels(half, formats.format, formats.type);
+    const mask = new Texture(harness.gl, { width, height, internalFormat: harness.gl.RGBA8 });
+    mask.uploadPixels(bytes, harness.gl.RGBA, harness.gl.UNSIGNED_BYTE);
+    live.set('photo', { texture: source, mask });
+    const entry: AgentDocumentGeometryResourcePlanEntry = { layerId: 'photo', source: true, mask: true, width, height };
+    return { ...harness, adapter: new BoundedDocumentGeometry(harness.gl, formats, resources), entry, fence, pack, half, bytes, source, mask };
+  }
+
+  it('waits on a fence instead of blocking, holds the pixels submitted, and restores them bit for bit', async () => {
+    const { adapter, entry, fence, pack, gl, textures, live, half, bytes, source } = fencedHarness(7, 5);
+    const bound = { bytes: new Uint8Array(0) };
+    pack.bound = bound;
+    let drawn = false;
+    fence.onWait = () => {
+      // At the yield the compositor sees its own bindings, and nothing is copied out yet.
+      expect(pack.bound).toBe(bound);
+      expect(gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)).toBeNull();
+      // A draw after submission cannot reach the captured pixels.
+      if (!drawn) { drawn = true; textures.get(source.handle as object)!.half!.fill(0); return; }
+      fence.signaled = true;
+    };
+    const checkpoint = await adapter.capture([entry], async () => {});
+    expect(fence.waits).toBeGreaterThanOrEqual(3);
+    expect(fence.live).toBe(0);
+
+    for (const layer of checkpoint) { await layer.source?.hydrate(); await layer.mask?.hydrate(); }
+    adapter.restore(checkpoint);
+    expect(textures.get(live.get('photo')!.texture.handle as object)!.half).toEqual(half);
+    expect(textures.get(live.get('photo')!.mask!.handle as object)!.bytes).toEqual(bytes);
+    await disposeGeometryCheckpoint(checkpoint);
+  });
+
+  it.each(['upload', 'other-texture', 'replace', 'context-loss'] as const)('stops the capture and keeps nothing when %s happens while it waits', async change => {
+    const { adapter, entry, fence, live, gl, formats, half, source, mask, bytes } = fencedHarness(7, 5);
+    fence.onWait = () => {
+      fence.onWait = null;
+      if (change === 'upload') source.uploadPixels(half, formats.format, formats.type);
+      if (change === 'other-texture') mask.uploadPixels(bytes, gl.RGBA, gl.UNSIGNED_BYTE);
+      if (change === 'replace') live.set('photo', { texture: new Texture(gl, { width: 7, height: 5, internalFormat: formats.internalFormat, type: formats.type }), mask });
+      if (change === 'context-loss') fence.lost = true;
+      fence.signaled = true;
+    };
+    await expect(adapter.capture([entry], async () => {})).rejects.toThrow();
+    expect(fence.live).toBe(0);
+    expect(vi.mocked(deleteRegionTileSpillRecord).mock.calls.length).toBe(vi.mocked(writeRegionTileSpillRecord).mock.calls.length);
+  });
+
+  it('a cancel while the fence is pending stops before the next read and drops the written strips', async () => {
+    const { adapter, entry, fence } = fencedHarness(7, 5);
+    const controller = new AbortController();
+    fence.onWait = () => { controller.abort(); fence.signaled = true; };
+    await expect(adapter.capture([entry], async () => { controller.signal.throwIfAborted(); })).rejects.toThrow(/abort/i);
+    expect(fence.live).toBe(0);
+    expect(vi.mocked(deleteRegionTileSpillRecord).mock.calls.length).toBeGreaterThanOrEqual(1);
+    expect(vi.mocked(deleteRegionTileSpillRecord).mock.calls.length).toBe(vi.mocked(writeRegionTileSpillRecord).mock.calls.length);
+  });
+
+  it('resizes small layers from a fenced read to the same bytes as the blocking read, and stops if the layer changes meanwhile', async () => {
+    const run = async (fenced: boolean, change = false) => {
+      const harness = fencedHarness(24, 16);
+      if (!fenced) (harness.gl as unknown as { fenceSync?: unknown }).fenceSync = undefined;
+      harness.fence.onWait = () => {
+        if (change) harness.source.uploadPixels(harness.half, harness.formats.format, harness.formats.type);
+        harness.fence.signaled = true;
+      };
+      const after = { ...harness.entry, width: 15, height: 10 };
+      const resize = { beforePlan: [harness.entry], afterPlan: [after], operation: { kind: 'scale-image' as const, width: 15, height: 10 } };
+      const replaced = vi.fn();
+      await harness.adapter.transform(resize, async () => {}, replaced).catch((error: Error) => { if (!change) throw error; });
+      const { texture, mask } = harness.live.get('photo')!;
+      return { waits: harness.fence.waits, buffers: harness.fence.live, replaced: replaced.mock.calls.length, width: texture.width, sources: harness.textures.size,
+        half: harness.textures.get(texture.handle as object)!.half, bytes: harness.textures.get(mask!.handle as object)!.bytes };
+    };
+    const waited = await run(true), blocking = await run(false), changed = await run(true, true);
+    expect([waited.waits, blocking.waits]).toEqual([2, 0]);
+    expect(waited.width).toBe(15);
+    expect(waited.half).toEqual(blocking.half);
+    expect(waited.bytes).toEqual(blocking.bytes);
+    // Nothing was replaced and the unfinished target was released.
+    expect([changed.replaced, changed.width, changed.sources]).toEqual([0, 24, 2]);
   });
 });
