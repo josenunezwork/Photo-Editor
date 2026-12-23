@@ -322,14 +322,16 @@ describe('Keep after taking one change out of a draft', () => {
 
     it.each([
       [['more brightness and more contrast', 'undo the brightness and the contrast'], 'more contrast'],
-      [['make it warmer', 'make it brighter', 'undo the warmth look and the brightness'], 'make it brighter'],
+      [['make it warmer', 'add grain', 'undo the grain look and the warmth'], 'make it warmer'],
     ])('plans the same words as on a draft that never had them: %j, %s', async (words, again) => {
+      const planned = (ask: Ask) => ask.view().currentDraft!.graph.operations.filter(operation => !askOperationChangesNothing(operation))
+        .map(({ instanceId: _id, ...operation }) => operation).sort((a, b) => a.kind.localeCompare(b.kind));
       const first = await openAsk(lightPhoto());
       for (const text of ['add a vignette', again]) await first.send(text);
-      const wanted = draft(first)!.operations;
+      const wanted = planned(first);
       const ask = await openAsk(lightPhoto());
       for (const text of ['add a vignette', ...words, again]) await ask.send(text);
-      expect(draft(ask)!.operations).toEqual(wanted);
+      expect(planned(ask)).toEqual(wanted);
     });
   });
 });

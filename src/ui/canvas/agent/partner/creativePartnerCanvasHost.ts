@@ -1661,8 +1661,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const conversation = talk && region ? { ...talk,
           lastChange: unmaskStep(talk.lastChange) ?? null, lastStep: unmaskStep(talk.lastStep) ?? null,
           steeringTrail: talk.steeringTrail?.map(step => unmaskStep(step)!),
-          ...(talk.firstStep ? { firstStep: unmaskStep(talk.firstStep) } : {}),
-          draftSteps: talk.draftSteps?.map(step => unmaskStep(step)!),
+          ...(talk.firstStep ? { firstStep: unmaskStep(talk.firstStep) } : {}), draftSteps: talk.draftSteps?.map(step => unmaskStep(step)!),
           ...(talk.baselineGraph ? { baselineGraph: unmaskGraph(talk.baselineGraph) } : {}),
         } : talk;
         let straightenProposal: CreativeAssignmentStraightenProposalV1 | null = null;
