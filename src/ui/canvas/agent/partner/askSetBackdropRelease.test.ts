@@ -4,6 +4,8 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import * as matte from '@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte';
+import { drawLitScene, LIT_SCENES, PLAIN_SCENES } from '@/lib/marketplace/litBackdropScenes.testFixture';
+import { computeSubjectCutout } from '@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal';
 import { cutTileSubject } from '@/ui/automation/agentRun/creative/partner/askSetTilePure';
 import { applyAskSetFullSizeToActiveDocument } from './askSetFullSizeKeep';
 import { renderSetTilePreviewInWorker } from './askSetWorkerOps';
@@ -12,6 +14,15 @@ vi.mock('@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte'
   const actual = await original<typeof matte>();
   return { ...actual, releaseBackdropInMatte: vi.fn(actual.releaseBackdropInMatte) };
 });
+
+// The subject model finds no person in a product photo.
+vi.mock('@/ui/canvas/segmentation-lazy/localSegmentationRuntime', () => ({
+  LocalSegmentationRuntime: class {
+    initialize = () => Promise.resolve();
+    dispose = () => undefined;
+    segmentSubjectAndFace = () => Promise.resolve({ face: null, subject: null });
+  },
+}));
 
 const SIZE = 240;
 const fill = { rgb: [255, 255, 255] as const, hex: '#ffffff', label: '', transparent: true, frameSubject: false, margin: 0, shadow: 'none' as const };
@@ -29,19 +40,18 @@ function photo() {
 }
 const at = (x: number, y: number) => y * SIZE + x;
 
-async function keep(checks: { hasFace: boolean; faceUnchecked?: boolean }) {
-  const { rgba, alpha } = photo();
-  useEditorStore.getState().setDocument(createDocument({ name: 'Photo', width: SIZE, height: SIZE,
-    layers: [createRasterLayer({ name: 'Photo', width: SIZE, height: SIZE })] }));
+async function keep(checks: { hasFace: boolean; faceUnchecked?: boolean }, { rgba, alpha } = photo(), size = SIZE) {
+  useEditorStore.getState().setDocument(createDocument({ name: 'Photo', width: size, height: size,
+    layers: [createRasterLayer({ name: 'Photo', width: size, height: size })] }));
   let kept = null as Uint8Array | null;
   const renderer = {
-    readCompositePixelsSrgb: () => ({ width: SIZE, height: SIZE, data: rgba }),
-    captureCompositeSample: () => ({ width: SIZE, height: SIZE, data: rgba }),
+    readCompositePixelsSrgb: () => ({ width: size, height: size, data: rgba }),
+    captureCompositeSample: () => ({ width: size, height: size, data: rgba }),
     uploadPixelsToLayer: (_id: string, _w: number, _h: number, pixels: Uint8Array) => { kept = pixels.slice(); },
     uploadMaskDataTopDown: vi.fn(), resources: { ensureLayerTexture: vi.fn(), dispose: vi.fn() }, invalidate: () => undefined,
   } as unknown as Compositor;
   await applyAskSetFullSizeToActiveDocument(renderer, { label: 'Cut out', operations: [], backgroundFill: fill,
-    cutout: { workingWidth: SIZE, workingHeight: SIZE, workingAlpha: alpha, seed: null, seedGrid: null, details: null,
+    cutout: { workingWidth: size, workingHeight: size, workingAlpha: alpha, seed: null, seedGrid: null, details: null,
       matteConfidence: 'high', sourceBorderContact: 0, ...checks } });
   return kept!;
 }
@@ -75,6 +85,24 @@ describe('an Ask set cut-out gives back the backdrop its matte holds', () => {
       await preview(checks);
       await keep(checks);
       expect(matte.releaseBackdropInMatte).not.toHaveBeenCalled();
+    });
+
+  // The cut-out picks its outline first (no hot spot, the handle open, the label whole); the release comes after and must
+  // not undo that. Both mugs carry a label in the backdrop's own colour, which colour alone would take for a gap.
+  it.each([...LIT_SCENES, ...PLAIN_SCENES].filter(scene => scene.shape === 'mug' && scene.label === 'backdrop').map(scene => [scene.name, scene] as const))(
+    'after the hot spot is out, and undoes none of that: %s', async (_name, scene) => {
+      const size = 600, drawn = drawLitScene(scene, size);
+      const { seed } = await cutTileSubject({ computeSubjectCutout } as unknown as Parameters<typeof cutTileSubject>[0],
+        { width: size, height: size, data: drawn.rgba }, 'photo', new AbortController().signal);
+      const kept = await keep({ hasFace: seed!.hasFace }, { rgba: drawn.rgba, alpha: seed!.workingAlpha }, size);
+      let lost = 0, left = 0;
+      for (let i = 0; i < drawn.truth.length; i += 1) {
+        if (drawn.truth[i] === 255 && kept[i * 4 + 3]! < 128) lost += 1;
+        if (drawn.truth[i] === 0 && kept[i * 4 + 3]! >= 128) left += 1;
+      }
+      expect(matte.releaseBackdropInMatte).toHaveBeenCalledTimes(1);
+      expect(lost).toBeLessThan(60);
+      expect(left).toBeLessThan(60);
     });
 
   it('carries a check that could not run from the cut-out to the kept photo', async () => {

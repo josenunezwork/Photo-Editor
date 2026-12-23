@@ -479,6 +479,20 @@ describe('releasing proven backdrop from a full-size matte in place', () => {
     expect(kept).toEqual(exact);
   });
 
+  it('opens a handle and the slots of a rack, one behind the other, and keeps a dot printed in the backdrop\'s own colour', () => {
+    const dot = oval(228, 262, 32, 32);
+    const printed = draw({ ...unshadowedMug, seeThrough: (x, y) => gap(x, y) || dot(x, y) }), alpha = heldMatte({ ...unshadowedMug });
+    expect(releaseBackdropInMatte(printed.size, printed.size, printed.rgba, alpha)).toBe(true);
+    expect(meanOver(alpha, SIZE, handleGap)).toBeLessThan(5);
+    expect(meanOver(alpha, SIZE, dot)).toBe(255);
+
+    const slots = [0, 1, 2, 3, 4].map(n => oval(256, 156 + n * 50, 140, 20)), slot: Shape = (x, y) => slots.some(shape => shape(x, y));
+    const rack: Picture = { product: (x, y) => box(100, 120, 412, 392)(x, y) && !slot(x, y), colour: clay, seeThrough: slot };
+    const { size, rgba } = draw(rack), held = heldMatte(rack);
+    expect(releaseBackdropInMatte(size, size, rgba, held)).toBe(true);
+    for (const n of [0, 1, 2, 3, 4]) expect(meanOver(held, size, oval(256, 156 + n * 50, 132, 15))).toBeLessThan(5);
+  });
+
   it('takes back the matte\'s soft rim where it stood clear of this product, and keeps a faint part of another colour', () => {
     const picture = { ...unshadowedMug, seeThrough: undefined, product: body };
     const { size, rgba } = draw(picture);

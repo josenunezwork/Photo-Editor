@@ -14,6 +14,8 @@ const CLOSEST = 0.006, FURTHEST = 0.015;
 const LEAST_OPENING = 0.01;
 /** An opening filling more of its box than this is a rectangle, the shape of labels, windows and screens. */
 const RECTANGLE = 0.9;
+/** The thickest part a cut-out's gap may have between it and the backdrop, as a share of the frame, and along how much of its rim. */
+const THIN_WALL = 0.08, THIN_RIM = 0.3;
 /** A neutral part passing more of the backdrop's light than this can be a glass wall. */
 const GLASS_LIGHT = 0.18;
 /** Least share of the backdrop's light at which floor counts as lit. */
@@ -150,34 +152,53 @@ function isBackdrop({ width, height, rgba }: Matte, labels: Int32Array, { id, bo
 /**
  * Marks the gaps that show the backdrop. A blank label, a pale panel and a toy's ear are also patches near the
  * backdrop's colour ringed by product, so a gap needs the colour itself. Shapes that only an equal colour would open
- * stay: a rectangle, the middle of an even rim, and what thin clear walls enclose.
+ * stay: a rectangle, the middle of an even rim, and what thin clear walls enclose. `thinOnly` also keeps a gap that no
+ * thin part of the product sets apart from the backdrop: on a mug's body it is printing in the backdrop's own colour.
  */
-function markOpenings(matte: Matte, backdrop: BackdropSurface, left: number, top: number, released: Uint8Array): void {
+function markOpenings(matte: Matte, backdrop: BackdropSurface, left: number, top: number, released: Uint8Array, thinOnly: boolean): void {
   const { width, height, rgba, alpha } = matte;
   const found = backdropPatches(matte, backdrop, left, top);
   if (!found) return;
   const { labels } = found, patches = found.patches.filter(patch => patch.pixels <= patch.box.width * patch.box.height * RECTANGLE && isBackdrop(matte, labels, patch, backdrop, left, top));
   if (!patches.length) return;
   const distance = squaredDistanceTransform(planeWhere(alpha.length, i => alpha[i]! < 128), width, height);
+  let toOpen = distance;
   let product = 0;
   for (let i = 0; i < alpha.length; i += 1) if (alpha[i]! >= 128) product += 1;
-  for (const { id, box, pixels } of patches) {
+  const waiting: Patch[] = [];
+  const isOpen = ({ id, box, pixels }: Patch): boolean => {
     const depths: number[] = [];
-    let walls = 0, clear = 0;
+    let walls = 0, clear = 0, near = 0;
+    const thin = Math.min(matte.span * THIN_WALL, Math.sqrt(pixels) * 0.8) ** 2;
     for (let y = box.y; y < box.y + box.height; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) {
       const i = y * width + x;
       if (labels[i] !== id) continue;
       const d = [-1, 1, -width, width].find(step => labels[i + step] !== id);
       if (d === undefined) continue;
       depths.push(Math.sqrt(distance[i]!));
+      if (toOpen[i]! <= thin) near += 1;
       const wall = i + d * 4, shares = [0, 1, 2].map(c => LINEAR[rgba[wall * 4 + c]!]! / backdrop.at(left + x, top + y, c));
       walls += 1;
       if (Math.min(...shares) > GLASS_LIGHT && Math.max(...shares) - Math.min(...shares) < 0.15) clear += 1;
     }
     const part = quantile(ascending(depths), 0.1);
-    if (depths.filter(depth => depth <= 1.5 * part + 2).length > depths.length * 0.8) continue;
-    if (clear > walls * 0.5 && pixels > product * 0.2 && part < Math.sqrt(pixels) * 0.1) continue;
+    if (depths.filter(depth => depth <= 1.5 * part + 2).length > depths.length * 0.8) return false;
+    if (clear > walls * 0.5 && pixels > product * 0.2 && part < Math.sqrt(pixels) * 0.1) return false;
+    if (!thinOnly || near >= depths.length * THIN_RIM) return true;
+    waiting.push({ id, box, pixels });
+    return false;
+  };
+  const release = ({ id, box }: Patch): void => {
     for (let y = box.y; y < box.y + box.height; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) if (labels[y * width + x] === id) released[y * width + x] = 1;
+  };
+  // A slot between two others is set apart only once those are open, so what stayed is asked again after each round.
+  for (let asked = patches; asked.length;) {
+    waiting.length = 0;
+    const open = asked.filter(isOpen);
+    open.forEach(release);
+    if (!open.length || !waiting.length) return;
+    asked = waiting.slice();
+    toOpen = squaredDistanceTransform(planeWhere(alpha.length, i => alpha[i]! < 128 || released[i] === 1), width, height);
   }
 }
 
@@ -213,14 +234,14 @@ function markFringe(matte: Matte, backdrop: BackdropSurface, left: number, top: 
 }
 
 /** {@link findBackdropInMatte} on the part of the photo around the product. */
-function correct(whole: Matte, backdrop: BackdropSurface, floorTop: number | null, left: number, top: number): Readonly<{ most: Uint8Array; lifted: Uint8Array }> | null {
+function correct(whole: Matte, backdrop: BackdropSurface, floorTop: number | null, left: number, top: number, thinOnly: boolean): Readonly<{ most: Uint8Array; lifted: Uint8Array }> | null {
   const { width, height, rgba, alpha } = whole;
   const released = new Uint8Array(alpha.length);
   if (floorTop !== null) markCastShadow(whole, backdrop, floorTop, left, top, released);
   // Gaps are looked for without that shadow: a handle stands free of the body only once the floor beside it is clear.
   const matte: Matte = released.includes(1) ? { ...whole, alpha: alpha.map((value, i) => released[i] ? 0 : value) } : whole;
   const openings = new Uint8Array(alpha.length);
-  markOpenings(matte, backdrop, left, top, openings);
+  markOpenings(matte, backdrop, left, top, openings, thinOnly);
   for (let i = 0; i < openings.length; i += 1) if (openings[i]) released[i] = 1;
   markFringe(matte, backdrop, left, top, released);
   if (!released.includes(1)) return null;
@@ -255,8 +276,9 @@ function correct(whole: Matte, backdrop: BackdropSurface, floorTop: number | nul
  * keep as product: 0 where the matte covers backdrop, a share along the new edge, 255 elsewhere; null when the matte
  * covers none. `shadow` is the light the product takes
  * from its floor, or null where it throws none. Null as a whole where the backdrop is not one smooth surface.
+ * `thinOnly` is for a cut-out; see {@link markOpenings}.
  */
-export function findBackdropInMatte(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array):
+export function findBackdropInMatte(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array, thinOnly = false):
   Readonly<{ most: Uint8Array | null; shadow: Uint8Array | null }> | null {
   if (width < 16 || height < 16 || rgba.length !== width * height * 4 || alpha.length !== width * height) return null;
   // Nothing far from the product matters, and the search costs by the pixel.
@@ -280,7 +302,7 @@ export function findBackdropInMatte(width: number, height: number, rgba: Uint8Ar
   }
   const backdrop = fitBackdrop(width, height, rgba, alpha);
   if (!backdrop) return null;
-  const floorTop = floorRows(width, height, alpha), found = correct({ width: w, height: h, span, ...part }, backdrop, floorTop, left, top);
+  const floorTop = floorRows(width, height, alpha), found = correct({ width: w, height: h, span, ...part }, backdrop, floorTop, left, top, thinOnly);
   const whole = (plane: Uint8Array, into: Uint8Array): Uint8Array => {
     for (let y = 0; y < h; y += 1) into.set(plane.subarray(y * w, (y + 1) * w), (top + y) * width + left);
     return into;
@@ -299,7 +321,7 @@ const RIM_STEPS = 6;
  * of the product, so the rim outside a released band goes too, where it has the released pixels' own colour.
  */
 export function findCutoutRelease(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array): Uint8Array | null {
-  const most = findBackdropInMatte(width, height, rgba, alpha)?.most;
+  const most = findBackdropInMatte(width, height, rgba, alpha, true)?.most;
   if (!most) return null;
   let front: number[] = [];
   for (let i = 0; i < most.length; i += 1) if (most[i] === 0 && alpha[i]! > 0) front.push(i);
