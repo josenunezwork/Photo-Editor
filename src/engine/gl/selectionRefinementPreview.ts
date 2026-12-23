@@ -87,6 +87,7 @@ export function createSelectionRefinementPreview(canvas: HTMLCanvasElement) {
     Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
   let uploaded: Selection | null = null;
   return {
+    lost: () => gl.isContextLost(),
     draw(
       mask: Selection,
       mode: RefinementViewMode,
@@ -109,6 +110,11 @@ export function createSelectionRefinementPreview(canvas: HTMLCanvasElement) {
       gl.uniform1i(uniform.uMode, ['ants', 'overlay', 'black', 'white', 'mask'].indexOf(mode));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
-    dispose() { gl.deleteProgram(program); gl.deleteTexture(texture); gl.deleteVertexArray(vao); },
+    /** Ends the canvas's use: its context is released now instead of whenever the element is collected. */
+    dispose() {
+      uploaded = null;
+      gl.deleteProgram(program); gl.deleteTexture(texture); gl.deleteVertexArray(vao);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    },
   };
 }

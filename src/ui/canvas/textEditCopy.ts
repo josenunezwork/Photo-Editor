@@ -12,6 +12,9 @@ export function textInputRefusalMessage(reason: TextInputRejectionReason): strin
 /** The editor closes here, so this must not say the draft is still open. */
 export const textDraftClosedMessage = 'The text you were editing is no longer open, so your draft was closed without being applied.';
 
+/** The words go on as new text, so nothing typed is lost. */
+export const textLayerGoneMessage = 'The layer you were editing is gone. Your words are still open here as new text.';
+
 export function textCommitRefusalMessage(status: Exclude<TextSpliceCommitStatus, 'committed' | 'unchanged'>): string {
   if (status === 'publication-unconfirmed') return 'Could not confirm the text edit. Your draft is still open. Check the photo and History before trying again.';
   if (status === 'run-cap-exceeded' || status === 'paragraph-cap-exceeded') return 'This text has too many different styles for one layer. Use fewer font or color changes, then try again. The draft is still open.';
@@ -61,6 +64,13 @@ export function lockedTextLayerEditRefusalMessage(layerName: string, lockedByGro
   return '“' + layerName + (lockedByGroup ? '” is in a locked group. Unlock the group first.' : '” is locked. Unlock the text layer first.');
 }
 
+/** The same refusal for a Move press on anything locked. */
+export function lockedLayerMoveRefusalMessage(layer: { readonly name: string; readonly locked: boolean; readonly text?: unknown }): string {
+  return layer.text || !layer.locked
+    ? lockedTextLayerEditRefusalMessage(layer.name, !layer.locked)
+    : '“' + layer.name + '” is locked. Unlock the layer first.';
+}
+
 export function hiddenTextLayerEditRefusalMessage(layerName: string): string {
   return '“' + layerName + '” is hidden. Show it first: check the eye and opacity of the layer and its groups in Layers.';
 }
@@ -68,6 +78,9 @@ export function hiddenTextLayerEditRefusalMessage(layerName: string): string {
 export function lockedTextDraftRetainedMessage(layerName: string, lockedByGroup = false): string {
   return '“' + layerName + (lockedByGroup ? '” is in a locked group. The draft is retained: unlock the group' : '” is locked. The draft is retained: unlock it') + ', copy the draft if needed, then cancel and start a new text edit.';
 }
+
+/** An unfinished Pen path that could not follow a change of the photo's size. */
+export const penPathLeftBehindMessage = 'The photo changed size, so the unfinished path was removed. Draw it again.';
 
 /** The strip under the text being edited; its buttons and its key hint use the same two verbs. */
 export const inlineTextStripCopy = {

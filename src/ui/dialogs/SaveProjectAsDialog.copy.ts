@@ -39,8 +39,8 @@ export const SAVE_PROJECT_AS_DIALOG_COPY = {
   needsReview: 'The editor could not finish every save step. Review its state before saving again or closing the document.',
   get newVisit(): string {
     return savesFileItself()
-      ? 'To save another copy, open Save Project As again.'
-      : 'To request another copy, open Save Project As again.';
+      ? 'To save again, open Save Project As again.'
+      : 'To request another download, open Save Project As again.';
   },
   delivery: (outcome: Readonly<ProjectSaveOutcome>): string => outcome.delivery === 'on-disk'
     ? `Saved “${outcome.fileName}” on disk.`
@@ -58,18 +58,18 @@ export const SAVE_PROJECT_AS_DIALOG_COPY = {
   get copyNote(): string {
     if (supportsSaveFilePicker()) return 'You choose where to keep the file. Save then updates that file, not one this document was opened from.';
     return savesGoStraightToDownloads()
-      ? 'This saves a copy to Downloads, and Save stops updating any file on this device that this document was opened from.'
-      : 'This downloads a copy, and Save stops updating any file on this device that this document was opened from.';
+      ? 'This saves a new file to Downloads, and Save stops updating any file on this device that this document was opened from.'
+      : 'This downloads a new file, and Save stops updating any file on this device that this document was opened from.';
   },
-  /** The title's verb on both: the desktop app writes the copy itself, a browser is handed a download. */
-  get saveAction(): string {
-    return savesFileItself() ? 'Save Copy' : 'Save Copy as Download';
+  /** Only a project photo's file is a copy: after Save Project As the document belongs to the new file. */
+  saveAction: (projectCopy: boolean): string => {
+    if (projectCopy) return savesFileItself() ? 'Save Copy' : 'Save Copy as Download';
+    return savesFileItself() ? 'Save' : 'Save as Download';
   },
-  savingAction: 'Preparing Copy…',
-  get savingStatus(): string {
-    return savesFileItself()
-      ? 'Preparing project copy…'
-      : 'Preparing project copy for download…';
+  savingAction: (projectCopy: boolean): string => projectCopy ? 'Preparing Copy…' : 'Preparing File…',
+  savingStatus: (projectCopy: boolean): string => {
+    const file = projectCopy ? 'project copy' : 'project file';
+    return savesFileItself() ? `Preparing ${file}…` : `Preparing ${file} for download…`;
   },
   unsuccessfulSave: 'The project was not saved. Review the editor and try again.',
 } as const;

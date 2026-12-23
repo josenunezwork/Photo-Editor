@@ -1,4 +1,5 @@
 import { Sparkles } from '@/ui/icons/startupIcons';
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import type { Document } from '@/model/Document';
@@ -49,7 +50,7 @@ function returnFocusToComposerIfUnclaimed() {
     const claimed = active instanceof HTMLElement && active.isConnected
       && active !== globalThis.document.body && active !== globalThis.document.documentElement
       && active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]') === null;
-    if (!claimed) askComposerForFocus()?.focus();
+    if (!claimed) focusUnlessTyping(askComposerForFocus());
   });
 }
 

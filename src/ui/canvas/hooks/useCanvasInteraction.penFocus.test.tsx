@@ -3,6 +3,12 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as bundleModule from '@/engine/agentDocumentGeometryResources';
+import type { Compositor } from '@/engine/Compositor';
+import * as resourceModule from '@/engine/documentGeometryResources';
+import { estimateDocumentGeometryResourceByteAccounting, planDocumentGeometryResources } from '@/engine/documentGeometryResources';
+import * as documentGeometryModule from '@/lib/document/documentGeometry';
+import { planDocumentGeometry, type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { canvasDraftRedoLabel, canvasDraftUndoLabel, redoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { TOOL_LABELS, useGlobalKeymap } from '@/lib/shell/keymap';
 import { newVectorPaint } from '@/lib/shell/toolStatus';
@@ -11,6 +17,8 @@ import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { Toolbar } from '@/ui/layout/Toolbar';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { executeCheckedGeometry } from '@/ui/canvas/manualGeometryTransaction';
+import { penPathLeftBehindMessage } from '@/ui/canvas/textEditCopy';
 import { HistoryPanel } from '@/ui/panels/HistoryPanel';
 import { TooltipProvider } from '@/ui/primitives';
 
@@ -19,6 +27,8 @@ import {
   useCanvasInteractionState,
   type CanvasInteractionPorts,
 } from './useCanvasInteraction';
+
+const canvasToast = vi.fn();
 
 function Canvas() {
   const state = useCanvasInteractionState();
@@ -31,7 +41,7 @@ function Canvas() {
     activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
     showRulers: false, showGuides: false, snapToGuides: false,
-    openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor,
+    openImageInDocumentTab: async () => undefined, showToast: canvasToast, setCursor: editor.setCursor,
     beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
     inlineTextEdit: null, showZoomReadout: vi.fn(), setViewport: editor.setViewport,
     zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide,
@@ -48,6 +58,7 @@ function Canvas() {
     <section
       aria-label="Canvas"
       data-anchors={draft?.anchors.length ?? 0}
+      data-points={JSON.stringify(draft?.anchors.map(({ x, y }) => [x, y]) ?? [])}
       id="canvas-workspace"
       onPointerDown={handlers.onPointerDown}
       onPointerUp={handlers.endPointer}
@@ -105,6 +116,7 @@ describe('keyboard ownership of Pen pointer gestures', () => {
 
   afterEach(() => {
     cleanup();
+    canvasToast.mockReset();
     useEditorStore.getState().setDocument(null);
   });
 
@@ -261,7 +273,7 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     chord(true);
     expect(canvas.dataset.anchors).toBe('0');
 
-    // Switching tools drops undone points even after returning to Pen.
+    // Under another tool Redo is the document's; back on the Pen the path starts again from its first point.
     anchors.forEach((point) => press(canvas, point));
     chord();
     chord();
@@ -270,8 +282,141 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     act(() => useEditorStore.getState().setActiveTool('brush'));
     expect(canvasDraftRedoLabel()).toBeNull();
     act(() => useEditorStore.getState().setActiveTool('pen'));
-    expect(canvasDraftRedoLabel()).toBeNull();
+    expect(canvasDraftRedoLabel()).toBe('Pen anchor');
     chord(true);
+    expect(canvas.dataset.anchors).toBe('1');
+  });
+
+  it('keeps an unfinished path while another tool is used, and goes on from it', () => {
+    const { canvas } = selectPen();
+    const chord = (shiftKey = false) => fireEvent.keyDown(canvas, { key: 'z', metaKey: true, shiftKey });
+    const tool = (id: 'move' | 'hand' | 'crop' | 'lasso' | 'pen') => act(() => useEditorStore.getState().setActiveTool(id));
+    anchors.forEach((point) => press(canvas, point));
+    chord();
+    for (const other of ['move', 'crop', 'lasso', 'hand'] as const) {
+      tool(other);
+      expect(canvas.dataset.anchors).toBe(other === 'hand' ? '2' : '0');
+      tool('pen');
+      expect(canvas.dataset.anchors).toBe('2');
+    }
+
+    // An edit made under the other tool is newer than every point, and Redo of the point outlives a tool change.
+    chord(true);
+    expect(canvas.dataset.anchors).toBe('3');
+    tool('move');
+    act(() => useEditorStore.getState().addGuide('vertical', 20));
+    tool('pen');
+    chord();
+    expect([canvas.dataset.anchors, useEditorStore.getState().document!.guides.length]).toEqual(['3', 0]);
+    chord();
+    chord();
+    expect(canvas.dataset.anchors).toBe('1');
+    chord(true);
+    press(canvas, [80, 80]);
+    expect(canvas.dataset.anchors).toBe('3');
+
+    act(() => canvas.focus());
+    key('Enter');
+    expect(activeLayerOf(useEditorStore.getState().document)?.vector?.shapes[0]?.path.subpaths[0]?.anchors)
+      .toEqual([[10, 10], [65, 25], [80, 80]].map(([x, y]) => ({ x, y })));
+    tool('move');
+    tool('pen');
+    expect(canvas.dataset.anchors).toBe('0');
+  });
+
+  // One checked whole-photo step, as Image > Crop and the rest make it, on a photo with no pixels of its own.
+  const changePhoto = async (operation: DocumentGeometryOperation) => {
+    const initial = useEditorStore.getState();
+    const beforeDocument = initial.document!;
+    const planned = planDocumentGeometry(beforeDocument, operation);
+    if (planned.kind !== 'planned') throw new Error('The test step was not planned.');
+    const work = planDocumentGeometryResources(planned);
+    expect(work.beforePlan).toHaveLength(0);
+    const runtime = {
+      caps: { maxTextureSize: 4096 }, isContextLost: () => false, prepareAgentDocumentGeometryResources: async () => undefined,
+    } as unknown as Compositor;
+    await act(async () => {
+      expect(await executeCheckedGeometry({
+        planned, runtime, work, beforeDocument, initial, operation, showToast: vi.fn(),
+        accounting: estimateDocumentGeometryResourceByteAccounting(work, 'float16', 1_000_000),
+        companion: undefined, bridge: initial.resourceBridge!, compositorRef: { current: runtime }, sourceDocumentEditIsActive: () => false,
+        bundleModule, documentGeometryModule, resourceModule, afterTransform: undefined, historyLabel: undefined,
+        fitViewportOnAspectChange: false, fitViewportOnSizeChange: false,
+      })).toBeTruthy();
+    });
+  };
+  const shown = (canvas: HTMLElement) => JSON.parse(canvas.dataset.points!) as [number, number][];
+
+  it.each([
+    ['crop', { kind: 'crop', x: 5, y: 8, width: 80, height: 70 }, [[5, 2], [60, 17], [30, 62]]],
+    ['Image Size', { kind: 'scale-image', width: 200, height: 50 }, [[20, 5], [130, 12.5], [70, 35]]],
+    ['Canvas Size', { kind: 'resize-canvas', width: 140, height: 120, anchor: 'center' }, [[30, 20], [85, 35], [55, 80]]],
+    ['a turn', { kind: 'rotate-90-cw' }, [[90, 10], [75, 65], [30, 35]]],
+    ['a half turn', { kind: 'rotate-180' }, [[90, 90], [35, 75], [65, 30]]],
+    ['a flip', { kind: 'flip-horizontal' }, [[90, 10], [35, 25], [65, 70]]],
+  ] as const)('moves an unfinished path with the picture on %s, and back on Undo', async (_name, operation, moved) => {
+    useEditorStore.getState().setDocument({ ...createBlankDocument(100, 100, 'Moving'), layers: [], activeLayerId: null });
+    const { canvas } = selectPen();
+    const chord = (shiftKey = false) => fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true, shiftKey });
+    const tool = (id: 'move' | 'pen') => act(() => useEditorStore.getState().setActiveTool(id));
+    anchors.forEach((point) => press(canvas, point));
+
+    // Put away under another tool while the photo changes.
+    tool('move');
+    await changePhoto(operation);
+    tool('pen');
+    expect(shown(canvas)).toEqual(moved);
+    tool('move');
+    act(() => useEditorStore.getState().undo());
+    tool('pen');
+    expect(shown(canvas)).toEqual(anchors);
+    act(() => useEditorStore.getState().redo());
+    expect(shown(canvas)).toEqual(moved);
+
+    // On the canvas: Undo takes the photo step first, then the points, and Redo returns them in turn.
+    chord();
+    expect(shown(canvas)).toEqual(anchors);
+    chord();
+    expect(shown(canvas)).toEqual(anchors.slice(0, 2));
+    chord(true);
+    expect(shown(canvas)).toEqual(anchors);
+    chord(true);
+    expect(shown(canvas)).toEqual(moved);
+    press(canvas, [50, 40]);
+    chord();
+    chord();
+    chord(true);
+    expect(shown(canvas)).toEqual(moved);
+    chord(true);
+    expect(shown(canvas)).toEqual([...moved, [50, 40]]);
+  });
+
+  it('removes a path it cannot place after the photo changed size, and says so', () => {
+    const { canvas } = selectPen();
+    anchors.forEach((point) => press(canvas, point));
+    act(() => useEditorStore.getState().setActiveTool('move'));
+    const before = useEditorStore.getState();
+    act(() => { before.commitDocumentChange('Automation size', before.document!, { ...before.document!, width: 80 }); });
+    expect(canvasToast).toHaveBeenCalledExactlyOnceWith(penPathLeftBehindMessage, 'info');
+    act(() => useEditorStore.getState().setActiveTool('pen'));
+    expect(canvas.dataset.anchors).toBe('0');
+  });
+
+  it('forgets an abandoned path, and shows a kept one only on its own photo', () => {
+    const { canvas } = selectPen();
+    const first = useEditorStore.getState().document!;
+    anchors.forEach((point) => press(canvas, point));
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Next photo')));
+    expect(canvas.dataset.anchors).toBe('0');
+    act(() => useEditorStore.getState().setActiveTool('move'));
+    act(() => useEditorStore.getState().setActiveTool('pen'));
+    expect(canvas.dataset.anchors).toBe('0');
+    act(() => useEditorStore.getState().setDocument(first));
+    expect(canvas.dataset.anchors).toBe('3');
+    act(() => canvas.focus());
+    key('Escape');
+    act(() => useEditorStore.getState().setActiveTool('move'));
+    act(() => useEditorStore.getState().setActiveTool('pen'));
     expect(canvas.dataset.anchors).toBe('0');
   });
 

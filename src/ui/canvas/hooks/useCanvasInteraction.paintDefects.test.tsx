@@ -18,7 +18,7 @@ import {
 import { createSelectionFromMask, rasterizeRectangle, selectionValueAt } from '@/model/Selection';
 import type { ToolId } from '@/model/toolRegistry';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
+import { type LayerResourceBridge, registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { loadWandSelectionMath } from '@/tools/select/wandSelectionMathLoader';
 import type { WandSelectWorkerHost, WandSelectWorkerOutcome } from '@/tools/select/wandSelectWorkerHost';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
@@ -2101,6 +2101,115 @@ describe('how a stroke feels under the hand', () => {
     expect((action as { label: string }).label).toBe(paintStrokeCopy.sampleAllLayers);
     act(() => { (action as { run: () => void }).run(); });
     expect(useEditorStore.getState().toolOptions.cloneSampleMerged).toBe(true);
+    hook.unmount();
+  });
+
+  const selectBox = () => act(() => useEditorStore.getState().applySelection(
+    rasterizeRectangle({ x: 10, y: 10, w: 40, h: 40 }, { width: 200, height: 200, antialias: false }), 'replace', 'Marquee select'));
+
+  it.each(['brush', 'pencil', 'eraser', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'clone', 'heal', 'liquify', 'bucket'] as const)(
+    'says once that the selection is why %s changed nothing outside it, and offers Deselect', async (tool) => {
+      const { env, hook, click, showToast } = setup(tool, { liquifySize: 16 });
+      if (tool === 'bucket') {
+        // A band below the box, so a fill from outside cannot flow into it.
+        const pixels = env.ensureLayer('photo');
+        for (let y = 60; y < 64; y += 1) for (let x = 0; x < SIZE; x += 1) pixels.set([0, 0, 0, 255], (y * SIZE + x) * 4);
+      }
+      if (tool === 'clone') act(() => useEditorStore.getState().setCloneSource({ documentId: useEditorStore.getState().document!.id, point: { x: 100, y: 90 } }));
+      selectBox();
+      const { history } = useEditorStore.getState();
+      const told = () => showToast.mock.calls.filter(([message]) => message === paintStrokeCopy.selectionLimitsPainting);
+      click(120, 120);
+      click(140, 120);
+      await vi.waitFor(() => expect(told()).toHaveLength(1));
+      expect(useEditorStore.getState().history).toBe(history);
+
+      const { label, run } = told()[0]![2] as { label: string; run: () => void };
+      expect(label).toBe('Deselect');
+      act(run);
+      expect(useEditorStore.getState().document!.selection).toBeNull();
+      hook.unmount();
+    });
+
+  it('stays quiet about the selection when the stroke, a mirrored copy or a Shift-click line reaches it', () => {
+    const { hook, click, at, showToast } = setup('brush');
+    const told = () => showToast.mock.calls.filter(([message]) => message === paintStrokeCopy.selectionLimitsPainting).length;
+    const drag = (points: readonly (readonly [number, number])[]) => act(() => {
+      hook.result.current.interaction.onPointerDown(at('pointerdown', ...points[0]!));
+      points.slice(1).forEach((point) => hook.result.current.interaction.onPointerMove(at('pointermove', ...point)));
+      hook.result.current.interaction.endPointer(at('pointerup', ...points.at(-1)!));
+    });
+    selectBox();
+    // Right across the box between two reported points, and back out.
+    drag([[30, 120], [30, 0], [120, 0]]);
+    expect(told()).toBe(0);
+    act(() => useEditorStore.getState().updateToolOptions({ symmetryMode: 'vertical' }));
+    click(170, 30);
+    expect(told()).toBe(0);
+    act(() => useEditorStore.getState().updateToolOptions({ symmetryMode: 'off' }));
+    click(120, 30);
+    expect(told()).toBe(1);
+    // Paint landing in the box starts a new series.
+    click(30, 30);
+    click(120, 30);
+    expect(told()).toBe(2);
+    hook.unmount();
+  });
+
+  it.each([
+    ['brush', { brushOpacity: 0 }, 1], ['eraser', { brushOpacity: 0 }, 1], ['clone', { brushOpacity: 0 }, 1], ['bucket', { fillOpacity: 0 }, 1],
+    ['dodgeBurn', { dodgeBurnExposure: 0 }, 0], ['sponge', { spongeRate: 0 }, 0],
+    ['blurSharpen', { blurSharpenRate: 0 }, 0], ['smudge', { smudgeRate: 0 }, 0], ['liquify', { liquifyStrength: 0 }, 0],
+  ] as const)('does not blame the selection when %s is at 0%%', async (tool, options, own) => {
+    const usual = useEditorStore.getState().toolOptions;
+    const { hook, click, showToast } = setup(tool, { liquifySize: 16, ...options });
+    if (tool === 'clone') act(() => useEditorStore.getState().setCloneSource({ documentId: useEditorStore.getState().document!.id, point: { x: 100, y: 90 } }));
+    selectBox();
+    click(120, 120);
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 60); }); });
+    const said = showToast.mock.calls.map(([message]) => message);
+    hook.unmount();
+    act(() => useEditorStore.setState({ toolOptions: usual }));
+    expect(said).not.toContain(paintStrokeCopy.selectionLimitsPainting);
+    expect(said.filter((message) => message === paintStrokeCopy.zeroOpacityNoPaint)).toHaveLength(own);
+  });
+
+  it('waits for a large photo\'s stroke to land before it says anything, and follows the painted line, not the pointer', async () => {
+    const { hook, at, showToast } = setup('brush');
+    const told = () => showToast.mock.calls.filter(([message]) => message === paintStrokeCopy.selectionLimitsPainting).length;
+    const stroke = (points: readonly (readonly [number, number])[], shiftKey = false) => {
+      hook.result.current.interaction.onPointerDown(at('pointerdown', ...points[0]!));
+      points.slice(1).forEach((point) => hook.result.current.interaction.onPointerMove(at('pointermove', ...point, { shiftKey })));
+      hook.result.current.interaction.endPointer(at('pointerup', ...points.at(-1)!, { shiftKey }));
+    };
+    const settled = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 90); }); });
+    selectBox();
+    // Shift holds the line at y 30, through the box, while the pointer drifts far below it.
+    act(() => stroke([[100, 30], [90, 31], [70, 120], [5, 150]], true));
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Brush stroke');
+    await settled();
+    expect(told()).toBe(0);
+    // The pointer crosses the box, but the line Shift holds passes under it: nothing is painted.
+    const { history } = useEditorStore.getState();
+    act(() => stroke([[100, 120], [90, 121], [30, 30], [5, 120]], true));
+    await settled();
+    expect([useEditorStore.getState().history, told()]).toEqual([history, 1]);
+
+    // A stroke whose History step comes later, as on a large photo: the pixels are still being read at the release.
+    const land = { step: () => {} };
+    act(() => useEditorStore.getState().selectNone());
+    selectBox();
+    act(() => {
+      hook.result.current.interaction.onPointerDown(at('pointerdown', 120, 120));
+      const done = registerPendingRasterCommit(() => {});
+      land.step = () => { done(); useEditorStore.getState().addGuide('vertical', 20); };
+      hook.result.current.interaction.endPointer(at('pointerup', 120, 120));
+    });
+    await settled();
+    expect(told()).toBe(1);
+    act(() => land.step());
+    await settled();
+    expect(told()).toBe(1);
     hook.unmount();
   });
 

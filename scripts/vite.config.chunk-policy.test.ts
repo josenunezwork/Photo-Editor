@@ -30,6 +30,7 @@ import config, {
   MANUAL_CHUNK_SOURCE_PINS,
   emittedChunkFileName,
   hostedVendorChunkForModule,
+  isBackgroundSource,
   manualChunkForPinnedSource,
   STABLE_SHARED_CHUNK_NAMES,
   sharedChunkFileName,
@@ -254,7 +255,7 @@ const SHARED_SOURCE_OVERRIDES: Readonly<Record<string, string>> = {
   'src/model/Selection.ts': 'worker-codec-core',
   'src/lib/automation/core/budgets.ts': 'worker-codec-core',
   'src/lib/automation/guards.ts': 'worker-codec-core',
-  'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 'agent-preparation-shared'
+  'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 'agent-preparation-shared',
 };
 
 describe('vite.config.ts chunk-name → emitted-root mapping', () => {
@@ -1163,70 +1164,71 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/agentPolicyFeedback.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/agent/agentRunProtocol.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/agent/agentToolSurface.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/creative/candidateDerivationDirectionsV1.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creative/candidateDerivationSeriesV1.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creative/candidateInitialDocumentV1.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creative/creativeCandidateProposal.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creative/creativeCandidateTemplate.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creative/creativeSeriesManifest.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creative/creativeSessionTypes.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creative/creativeSessionValidation.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creative/instrumentCatalogV1.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creative/instrumentCorrectionMappingV1.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creative/regions/regionalPreservationBudget.ts': ['agent-preparation-shared', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/assignmentCanonical.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/assignmentProgram.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/assignmentTypes.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/assignmentValidation.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/colorTreatments.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/cropOperationRect.ts': ['agent-set-pixels', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts': ['agent-preparation-shared', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/markRemovalPatch.ts': ['project-method', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/markRemovalRequest.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/operationOrder.ts': ['look-photo-analysis', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/productFramingIntent.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/projectBriefRules.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/providerAdapter.ts': ['agent-provider', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/providerCoverage.ts': ['agent-provider', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/providerLedger.ts': ['agent-provider', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/providerPrompt.ts': ['agent-provider', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/providerRequest.ts': ['agent-provider', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/providerResponse.ts': ['agent-provider', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/providerTypes.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/providerValidation.ts': ['agent-provider', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts': ['agent-ask-set', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts': ['segmentation-worker-math', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts': ['local-segmentation', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts': ['marketplace-batch', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts': ['segmentation-worker-math', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts': ['segmentation-worker-math', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts': ['segmentation-worker-math', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/regions/subjectNouns.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/regions/subjectPhrase.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/resources/nativeSourceDigest.ts': ['agent-preparation-shared', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/resources/proofBufferPool.ts': ['agent-preparation-shared', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/resources/resourceAdmission.ts': ['agent-preparation-shared', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/resources/tileCoverage.ts': ['agent-preparation-shared', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/series/seriesArtifactRegistry.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/series/seriesBudget.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/series/seriesIntent.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/series/seriesKeepReview.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/series/seriesPersistence.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/series/seriesPreparation.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/series/seriesProjection.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/series/seriesPutBack.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/setFollowUpResolver.ts': ['agent-ask-set', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/setFramingCopy.ts': ['agent-set-pixels', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts': ['agent-set-pixels', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/setPhotoOperations.ts': ['agent-ask-set', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/spellingRepair.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/treatmentMapping.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/agent/creative/candidateDerivationDirectionsV1.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creative/candidateDerivationSeriesV1.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creative/candidateInitialDocumentV1.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creative/creativeCandidateProposal.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creative/creativeCandidateTemplate.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts': ['agent-run', 'agent-ask-rules'],
+  'src/lib/automation/agent/creative/creativeSeriesManifest.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creative/creativeSessionTypes.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creative/creativeSessionValidation.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creative/instrumentCatalogV1.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creative/instrumentCorrectionMappingV1.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creative/regions/regionalPreservationBudget.ts': ['agent-preparation-shared', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/assignmentCanonical.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/assignmentProgram.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/assignmentTypes.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/assignmentValidation.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/colorTreatments.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/cropOperationRect.ts': ['agent-set-pixels', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts': ['agent-preparation-shared', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/markRemovalPatch.ts': ['project-method', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/markRemovalRequest.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/operationOrder.ts': ['look-photo-analysis', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/productFramingIntent.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/projectBriefRules.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/providerAdapter.ts': ['agent-provider', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/providerCoverage.ts': ['agent-provider', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/providerLedger.ts': ['agent-provider', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/providerPrompt.ts': ['agent-provider', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/providerRequest.ts': ['agent-provider', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/providerResponse.ts': ['agent-provider', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/providerTypes.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/providerValidation.ts': ['agent-provider', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts': ['agent-ask-set', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts': ['segmentation-worker-math', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts': ['local-segmentation', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts': ['marketplace-batch', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts': ['segmentation-worker-math', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts': ['segmentation-worker-math', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts': ['segmentation-worker-math', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/subjectNouns.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/subjectPhrase.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/resources/nativeSourceDigest.ts': ['agent-preparation-shared', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/resources/proofBufferPool.ts': ['agent-preparation-shared', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/resources/resourceAdmission.ts': ['agent-preparation-shared', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/resources/tileCoverage.ts': ['agent-preparation-shared', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/series/seriesArtifactRegistry.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/series/seriesBudget.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/series/seriesIntent.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/series/seriesKeepReview.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/series/seriesPersistence.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/series/seriesPreparation.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/series/seriesProjection.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/series/seriesPutBack.ts': ['agent-project', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/setFollowUpResolver.ts': ['agent-ask-set', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/setFramingCopy.ts': ['agent-set-pixels', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts': ['agent-set-pixels', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/setPhotoOperations.ts': ['agent-ask-set', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/spellingRepair.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/treatmentMapping.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/execution/agentCanonicalDocumentAfter.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/layer/agentAdjustmentDocumentMutation.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/layer/agentEffectDocumentMutation.ts': ['agent-project', 'agent-run'],
@@ -2405,7 +2407,7 @@ describe('the recipe runner and provider pins resolve to their roots, in order',
 
   it('keeps Creative Partner assignments optional and series in its project family', () => {
     expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/assignmentValidation.ts')).toBe('agent-leaf');
-    expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts')).toBe('agent-run');
+    expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts')).toBe('agent-ask-rules');
     expect(manualChunkForPinnedSource('/src/automationRuntime/creativePartner/assignmentCoordinator.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/ui/canvas/agent/creativePartnerCandidateAdapter.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/ui/canvas/agent/creativePartnerMarkRemoval.ts')).toBe('agent-run');
@@ -2712,6 +2714,26 @@ function resolveSourceImports(path: string, specifiers: readonly string[]): stri
   });
 }
 
+// An icon only such screens draw is stored with them. A wrong yes here would leave an installed screen without its icon offline.
+it('calls a source background only when its own file is stored later', () => {
+  expect(isBackgroundSource('/repo/src/ui/layout/TwoUpPane.tsx')).toBe(true);
+  expect(isBackgroundSource('/repo/src/ui/dialogs/exportFlowCopy.ts')).toBe(false);
+  expect(isBackgroundSource('/repo/src/ui/layout/TwoUpSeat.tsx')).toBe(false);
+  expect(isBackgroundSource('/repo/src/ui/anything/withoutAPin.tsx')).toBe(false);
+});
+
+/**
+ * The image panel loads Ask's starting points for a single photo. One import of `askSetGridResults` here once pulled the
+ * whole photo-set bundle in with it (+794 kB gzip on the first image task), and only a full build showed it.
+ */
+it('keeps Ask\'s starting points off the photo-set code', () => {
+  const imports = runtimeImports('src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx');
+  expect(imports).toContain('src/ui/projects/askSetGridBridge.ts');
+  const photoSet = manualChunkForPinnedSource('/repo/src/ui/automation/agentRun/creative/partner/askSetGridResults.ts', 'agentic');
+  expect(photoSet).toBeDefined();
+  expect(imports.filter(path => manualChunkForPinnedSource(`/repo/${path}`, 'agentic') === photoSet)).toEqual([]);
+});
+
 /**
  * `project-method` and `agent-image-task` both statically import `project-method-contracts`. A contracts module that
  * reads a module landing in either adds the reverse edge: the chunks then form a cycle, and a cold load of contracts
@@ -2815,7 +2837,7 @@ describe('w-bundlereds2 budget placements', () => {
       for (const path of AGENT_PROVIDER_SOURCES.filter(entry => entry.includes('/agent/creativePartner/provider'))) {
         expect(manualChunkForPinnedSource(`/repo/${path}`, mode), `${path} in ${mode}`).toBe('agent-provider');
       }
-      expect(manualChunkForPinnedSource('/repo/src/lib/automation/agent/creativePartner/providerStageComposition.ts', mode)).toBe('agent-run');
+      expect(manualChunkForPinnedSource('/repo/src/lib/automation/agent/creativePartner/providerStageComposition.ts', mode)).toBe('agent-ask-rules');
     }
   });
 
@@ -2959,7 +2981,8 @@ describe('the chunks Ask imports do not import Ask back', () => {
     for (const [chunk, banned] of [
       ['agent-leaf', ['agent-run', 'agent-provider', 'agent-project']],
       ['agent-provider', ['agent-run', 'agent-project']],
-      ['agent-project', ['agent-run']],
+      ['agent-project', ['agent-run', 'agent-ask-rules']],
+      ['agent-ask-rules', ['agent-run']],
     ] as const) {
       const sources = files.filter(path => chunkOf(path) === chunk && !UNSHIPPED.includes(path));
       expect(sources.length, chunk).toBeGreaterThan(10);
@@ -2972,7 +2995,7 @@ describe('the chunks Ask imports do not import Ask back', () => {
 
   // Lowest first: a chunk may statically import only the ones before it. Ask loads the last one, the image task, on
   // demand; one hook that Ask's task entry read from it closed a cycle, and no Ask chunk could load (2026-12-22).
-  const ASK_CHUNKS_LOWEST_FIRST = ['agent-leaf', 'agent-provider', 'agent-project', 'agent-run', 'agent-ask-set', 'agent-ask-surfaces', 'agent-image-task'];
+  const ASK_CHUNKS_LOWEST_FIRST = ['agent-leaf', 'agent-provider', 'agent-project', 'agent-ask-rules', 'agent-run', 'agent-ask-set', 'agent-ask-surfaces', 'agent-image-task'];
 
   it.each(['standalone', 'hosted', 'agentic'] as const)('and the chunks built on Ask are never imported by it, in the %s build', mode => {
     const rank = (path: string) => ASK_CHUNKS_LOWEST_FIRST.indexOf(manualChunkForPinnedSource(`/repo/${path}`, mode) ?? '');

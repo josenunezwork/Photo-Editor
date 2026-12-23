@@ -11,6 +11,7 @@ import { measureTextInkBounds } from '@/lib/text/text';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { vectorPaintHull, vectorStrokeReach } from '@/lib/vector/vectorPaintHull';
 import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
+import { clippingBaseForLayer } from '@/model/LayerClipping';
 import type { Point } from '@/model/types';
 
 export interface ContentBox { x: number; y: number; w: number; h: number }
@@ -25,6 +26,14 @@ let readPixelBounds: LayerPixelBoundsReader | null = null;
  */
 export function setLayerPixelBoundsReader(reader: LayerPixelBoundsReader | null): void {
   readPixelBounds = reader;
+}
+
+type LayerAlphaReader = (layer: Layer, point: Point, reach: number) => number | null;
+let readAlphaNear: LayerAlphaReader | null = null;
+
+/** The canvas host answers with the strongest opacity, 0 to 1, that a layer's own pixels and mask have within `reach` source pixels of a point. */
+export function setLayerAlphaReader(reader: LayerAlphaReader | null): void {
+  readAlphaNear = reader;
 }
 
 function boxOf(points: readonly Point[]): ContentBox | null {
@@ -156,6 +165,37 @@ export function shapeContainsDocumentPoint(layer: Layer, documentPoint: Point): 
     }
     return inside && shape.fill.enabled;
   });
+}
+
+/** Below a quarter of full strength, soft shadows and fading gradients read as the photo under them. */
+const CLEARLY_VISIBLE = 0.25;
+/** Of the font size: bridges the gaps between letters, words and lines, and the holes in them, so a press on words lands on words. */
+const TEXT_REACH = 0.3;
+/** Source pixels; keeps the read small on huge type and far-out zooms. */
+const MAX_REACH = 128;
+
+/**
+ * Whether a person sees this layer under the pointer, or a few pixels from it: its pixels, its mask, its own and its
+ * groups' opacity, and the layer it is clipped to.
+ */
+export function layerClearlyVisibleAt(layers: readonly Layer[], layer: Layer, documentPoint: Point): boolean {
+  if (!readAlphaNear) return true;
+  let strength = 1;
+  const seen = new Set<string>();
+  for (let part: Layer | undefined = layer; part && !seen.has(part.id); part = layers.find(({ id }) => id === part!.parentId)) {
+    seen.add(part.id);
+    strength *= part.opacity;
+  }
+  const base = clippingBaseForLayer(layers, layer.id);
+  for (const part of base?.type === 'raster' ? [layer, base] : [layer]) {
+    if (strength < CLEARLY_VISIBLE) return false;
+    const point = tryDocumentToSourcePoint(part, documentPoint);
+    if (!point) return false;
+    const grab = SHAPE_GRAB_PX * Math.max(1, layerSourceSize(part).w / Math.max(1, part.size.w));
+    const reach = Math.min(MAX_REACH, Math.max(grab, part.text ? part.text.fontSize * TEXT_REACH : 0));
+    strength *= readAlphaNear(part, point, reach) ?? 0;
+  }
+  return strength >= CLEARLY_VISIBLE;
 }
 
 /**

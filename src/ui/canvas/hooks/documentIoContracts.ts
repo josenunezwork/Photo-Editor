@@ -1,3 +1,4 @@
+import type { RecentFileKind } from '@/lib/recent/recent';
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import type { MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
@@ -83,6 +84,7 @@ export interface DocumentIOPorts {
   /** Explicit lifecycle witness for every admitted Recent capture. */
   readonly recentCaptureStatesRef: MutableRefObject<Map<object, 'pending' | 'consumed'>>;
   readonly documentFileHandlesRef: MutableRefObject<Map<string, FileSystemFileHandle>>;
+  readonly captureRecentAssetRef?: { readonly current: (name: string, kind: RecentFileKind, token?: object) => void };
   readonly importProjectArchiveFile: (file: File) => Promise<void>;
   readonly isOpenable: (file: File) => boolean;
   readonly isOpenableName: (name: string) => boolean;
@@ -94,6 +96,8 @@ export interface DocumentIOPorts {
   /** `layeredTiff` is a TIFF's Photoshop layers already read by `readTiffPhotoshopLayersFromFile`. */
   readonly openPhotoshop: (file: File, options?: BatchOpenFileOptions, layeredTiff?: ParsedPhotoshopDocument) => Promise<boolean | void>;
   readonly showToast: ShowNotification;
+  /** Without it a file that is already open opens again in a tab of its own. */
+  readonly switchDocumentTab?: (tabId: string) => Promise<void>;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly librarySnapshotIdentityMatches: (
     liveDocument: EditorDocument | null,

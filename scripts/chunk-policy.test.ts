@@ -22,6 +22,8 @@ import {
   type ChunkPolicyModuleInfo,
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
+  createIconChunkRule,
+  iconFilesNamedBy,
   startupIconFiles,
   agentExperienceOnDemandChunkRoot,
   agentLookOnDemandChunkRoot,
@@ -54,6 +56,7 @@ describe('isAgentRunOnDemandChunkName', () => {
   it('admits only reviewed exact chunk names', () => {
     expect([...AGENT_RUN_ON_DEMAND_CHUNK_NAMES]).toEqual([
       'agent-run',
+      'agent-ask-rules',
       'agent-leaf',
       'agent-reviewed-areas',
       'agent-ask-context',
@@ -283,6 +286,21 @@ describe('startupIconFiles', () => {
     ['unreadable source', null],
   ])('answers unknown for %s, so every icon stays preloaded', (_, code) => {
     expect(startupIconFiles('barrel', info(code), new Map())).toBe('unknown');
+  });
+
+  it('lists only the icons the chosen screens name', () => {
+    const lookup = info('import { SearchIcon as Find } from "lucide-react";');
+    expect([...iconFilesNamedBy('barrel', lookup, importer => importer === 'panel')]).toEqual(['curves']);
+    expect([...iconFilesNamedBy('barrel', lookup, () => false)]).toEqual([]);
+  });
+
+  it('stores an icon later only when every screen that draws it is stored later', () => {
+    const at = (file: string) => `/lucide-react/dist/esm/${file}.js`;
+    const lookup: GetChunkPolicyModuleInfo = id => info('import { Search } from "lucide-react";')(id === at('lucide-react') ? 'barrel' : id);
+    const place = (icon: string, background: string[]) => createIconChunkRule(new Map(), source => background.includes(source))(at(`icons/${icon}`), lookup);
+    expect(place('search', ['hub', 'panel'])).toBe('icons');
+    expect(place('curves', [])).toBe('icons-lazy');
+    expect(place('curves', ['panel'])).toBe('menu-rare-icons');
   });
 });
 

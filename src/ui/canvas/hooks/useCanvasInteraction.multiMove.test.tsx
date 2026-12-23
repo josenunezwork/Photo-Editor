@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document as EditorDocument } from '@/model/Document';
-import { activeLayerOf, createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { activeLayerOf, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 import {
@@ -195,3 +195,81 @@ describe('Move tool guide snapping by the visible box', () => {
 function canvas() {
   return screen.getByRole('region', { name: 'Canvas' });
 }
+
+describe('Move press on something locked, with Auto-select on', () => {
+  const text = (extra: Partial<Layer> = {}): Layer => raster('words', 100, 100, {
+    text: { ...createTextContent(40, 40), x: 0, y: 0, boxWidth: 40, boxHeight: 40 }, ...extra,
+  });
+  const photo = () => createRasterLayer({ id: 'photo', name: 'photo', width: 300, height: 300 });
+  const group = () => createGroupLayer({ id: 'group', name: 'Group', width: 300, height: 300, locked: true });
+
+  it.each([
+    ['locked text', () => [photo(), text({ locked: true })], 'words', /“words” is locked/],
+    ['text in a locked group', () => [photo(), text({ parentId: 'group' }), group()], 'words', /“words” is in a locked group/],
+    ['a locked picture', () => [photo(), raster('logo', 100, 100, { locked: true })], 'logo', /“logo” is locked/],
+  ] as const)('stops at %s, moves nothing and says why each time', (_name, layers, active, message) => {
+    const { canvas, before } = open(layers(), [active], active);
+    for (let time = 1; time <= 2; time += 1) {
+      drag(canvas, { x: 120, y: 120 }, { x: 160, y: 140 });
+      expect(showToast).toHaveBeenCalledTimes(time);
+    }
+    expect(showToast).toHaveBeenLastCalledWith(expect.stringMatching(message), 'info');
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(undoLabels()).toEqual([]);
+    // Beside it the photo still moves.
+    drag(canvas, { x: 20, y: 20 }, { x: 50, y: 20 });
+    expect(offsetOf('photo')).toEqual({ x: 30, y: 0 });
+  });
+
+  it('still reaches through it to the layer picked in the Layers panel', () => {
+    const { canvas } = open([photo(), text({ locked: true })], ['photo'], 'photo');
+    drag(canvas, { x: 120, y: 120 }, { x: 150, y: 120 });
+    expect(offsetOf('photo')).toEqual({ x: 30, y: 0 });
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  describe('where the locked layer is see-through', () => {
+    // A 300 px locked layer whose pixels are strong only in a 40 px frame around its edge, and faint at 200..220 across.
+    const alphaAt = (x: number, y: number) => (Math.min(x, y, 299 - x, 299 - y) < 40 ? 1 : x >= 200 && x < 220 ? 0.1 : 0);
+    const locked = (extra: Partial<Layer> = {}): Layer => ({ ...createRasterLayer({ id: 'logo', name: 'logo', width: 300, height: 300, locked: true }), ...extra });
+    const readPixels = (alpha: (x: number, y: number) => number) => act(() => useEditorStore.getState().setResourceBridge({
+      readLayerPixelBounds: (layer) => (layer.id === 'logo' ? { x: 0, y: 0, w: 300, h: 300 } : null),
+      readLayerAlphaNear: (_layer, { x, y }, reach) => Math.max(alpha(x, y), alpha(x - reach, y), alpha(x + reach, y)),
+    } satisfies Partial<LayerResourceBridge> as unknown as LayerResourceBridge));
+    afterEach(() => act(() => useEditorStore.getState().setResourceBridge(null)));
+
+    it.each([
+      ['the clear middle of a frame', alphaAt, { x: 150, y: 150 }],
+      ['the faint tail of a shadow', alphaAt, { x: 210, y: 150 }],
+      ['an empty layer', () => 0, { x: 150, y: 150 }],
+    ] as const)('lets a press through %s move the photo', (_name, alpha, from) => {
+      const { canvas } = open([photo(), locked()], ['logo'], 'logo');
+      readPixels(alpha);
+      drag(canvas, from, { x: from.x + 30, y: from.y });
+      expect(offsetOf('photo')).toEqual({ x: 30, y: 0 });
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it('still stops on its visible part and a few pixels beside it, unless the layer itself is nearly clear', () => {
+      const { canvas, before } = open([photo(), locked()], ['logo'], 'logo');
+      readPixels(alphaAt);
+      drag(canvas, { x: 20, y: 150 }, { x: 60, y: 150 });
+      drag(canvas, { x: 42, y: 150 }, { x: 80, y: 150 });
+      expect(useEditorStore.getState().document).toBe(before);
+      expect(showToast).toHaveBeenCalledTimes(2);
+      act(() => useEditorStore.setState({ document: { ...before, layers: [before.layers[0]!, { ...before.layers[1]!, opacity: 0.2 }] } }));
+      drag(canvas, { x: 20, y: 150 }, { x: 50, y: 150 });
+      expect(offsetOf('photo')).toEqual({ x: 30, y: 0 });
+    });
+
+    it('stops at a visible locked layer under a see-through one', () => {
+      const { canvas, before } = open([photo(), text({ locked: true }), locked()], ['logo'], 'logo');
+      act(() => useEditorStore.getState().setResourceBridge({
+        readLayerAlphaNear: (layer) => (layer.id === 'words' ? 1 : 0),
+      } satisfies Partial<LayerResourceBridge> as unknown as LayerResourceBridge));
+      drag(canvas, { x: 120, y: 120 }, { x: 160, y: 120 });
+      expect(useEditorStore.getState().document).toBe(before);
+      expect(showToast).toHaveBeenLastCalledWith(expect.stringMatching(/“words” is locked/), 'info');
+    });
+  });
+});

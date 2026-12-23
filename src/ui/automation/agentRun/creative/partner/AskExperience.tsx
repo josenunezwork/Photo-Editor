@@ -1,4 +1,5 @@
 import { PRODUCT_DRAFT_COPY, SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { describeImageEngineFallback, describeImageEngineFallbackPlan, type ImageEngineFallbackAlternative, type ImageEngineFallbackPlan } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { AskEngineNeededReply } from './AskEngineNeededReply';
 import { ASK_OFFER_COPY } from './askOfferCopy';
@@ -267,7 +268,7 @@ export function AskExperience(props: AskExperienceProps) {
       && presentation !== 'sheet-peek' && presentation !== 'editor-panels';
     if (taskWorkspaceActive) {
       // Entering Activity beside the panel focuses its heading; leaving it leaves focus to the panel, which owns it.
-      if (priorBody.current !== displayBody && displayBody === 'activity') bodyHeadingRef.current?.focus({ preventScroll: true });
+      if (priorBody.current !== displayBody && displayBody === 'activity') focusUnlessTyping(bodyHeadingRef.current);
       priorBody.current = displayBody; priorPresentation.current = presentation;
       return;
     }
@@ -283,15 +284,15 @@ export function AskExperience(props: AskExperienceProps) {
         && !input.closest('[hidden], [inert], [aria-hidden="true"]')
         && (focused === handoff.owner || focused === handoff.priorFocus
           || focused === document.body && handoff.priorFocus === handoff.owner)) input.focus({ preventScroll: true });
-    } else if (returning) (decisionId ? decisionHeadingRef.current : input)?.focus({ preventScroll: true });
+    } else if (returning) focusUnlessTyping(decisionId ? decisionHeadingRef.current : input);
     else if (priorBody.current !== activeBody) {
       if (activeBody === 'conversation') {
         const button = conversationButtonRef.current;
-        button?.focus({ preventScroll: true });
+        focusUnlessTyping(button);
         // Back to Conversation is pressed with More Options closed, where that button takes no focus: the box does.
-        if (!button || button.ownerDocument.activeElement !== button) input?.focus({ preventScroll: true });
+        if (!button || button.ownerDocument.activeElement !== button) focusUnlessTyping(input);
       }
-      else bodyHeadingRef.current?.focus({ preventScroll: true });
+      else focusUnlessTyping(bodyHeadingRef.current);
     }
     priorBody.current = displayBody; priorPresentation.current = presentation;
   }, [activeBody, decisionId, displayBody, draft, draftFocusHandoff, presentation, taskWorkspaceActive]);

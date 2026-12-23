@@ -50,7 +50,7 @@ export function takeBackDraftPoint(live: SteppedDraft, { interactionRef, settle,
   readonly end: (draft: SteppedDraft) => void;
   /** Starts the draft again with its first point, keeping that point's vertex array. */
   readonly restart: (draft: SteppedDraft) => void;
-  /** False once Escape, Enter, a tool change or a document switch has ended the path for good. */
+  /** False once Escape, Enter or a document switch has ended the draft for good; a tool change ends a lasso, not a path. */
   readonly isAlive: () => boolean;
   /** True when no other draft is live on the canvas. */
   readonly canRestart: () => boolean;

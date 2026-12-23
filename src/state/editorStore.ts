@@ -181,7 +181,7 @@ import {
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
-import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
+import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
 import { documentSelectionToSource, layerDocumentCorners, layerRotationCenter, sourceSelectionToDocument, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
@@ -451,6 +451,10 @@ export interface EditorDocumentSession {
   savedProjectName: string | null;
   savedProjectDestination?: DocumentSaveDestination | null;
   viewport: Viewport;
+  /** The canvas box `viewport` was kept against; null while it waited for the editor's. */
+  viewportBox?: EditorState['canvasSize'] | null;
+  /** The view was still the editor's own fit, so it fits again whatever box it returns to. */
+  viewportFollowsCanvas?: boolean;
   activeLayerId: string | null;
   selectedLayerIds: string[];
   history: HistoryState;
@@ -500,7 +504,7 @@ export interface HistoryThumbnailCaptureTarget {
   readonly generation: number;
 }
 
-/** Exact identity check used before declaring an isolated session restored. */
+/** Exact identity check used before declaring an isolated session restored. The view's box and whether it follows that box are the window's, not the document's: a resize during the work is no damage. */
 export function editorDocumentSessionsEqual(left: EditorDocumentSession, right: EditorDocumentSession): boolean {
   return left.document === right.document
     && left.dirty === right.dirty
@@ -2455,9 +2459,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         history: session.history,
         layerThumbnails: session.layerThumbnails,
         pendingInitialFit: session.pendingInitialFit,
-        // A restored tab's view is its own: box changes translate it rather than
-        // re-fit it, exactly as a hand-held view is treated.
-        viewportFollowsCanvas: false,
+        // A view the person chose is translated by box changes, never re-fitted; a fitted one goes on following.
+        viewportFollowsCanvas: session.viewportFollowsCanvas ?? false,
+        // This view was kept against the box on screen, unlike a saved view that was still waiting for the editor's.
+        ...(get().measuredCanvasSize === null && hasMeasuredCanvas(get().canvasSize) ? { measuredCanvasSize: get().canvasSize } : {}),
         opacityDraft: restoredLayerOpacityDraft(session.opacityDraft, document),
         effectDraft: restoredEffectDraft(session.effectDraft, document),
         selectedEffectId: normalizedLayerState?.selectedEffectId ?? null,
@@ -4970,6 +4975,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         savedProjectName: state.savedProjectName,
         savedProjectDestination: state.savedProjectDestination,
         viewport: state.viewport,
+        viewportBox: state.measuredCanvasSize,
+        viewportFollowsCanvas: state.viewportFollowsCanvas,
         activeLayerId: state.activeLayerId,
         selectedLayerIds: state.selectedLayerIds,
         history: state.history,
@@ -6046,6 +6053,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         flushPendingRasterCommit();
       }
       setLayerPixelBoundsReader(bridge?.readLayerPixelBounds ?? null);
+      setLayerAlphaReader(bridge?.readLayerAlphaNear ?? null);
       set({ resourceBridge: bridge });
       refreshMaskTokens(get().document, bridge);
     },
