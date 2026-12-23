@@ -23,7 +23,7 @@ import { readReleaseDecisions, rowIn, standingDecision } from './releaseDecision
 import { decisiveReading, newReleaseWork, readReleaseWork, releaseEngine, releaseMethodRows, saveReleaseWork,
   type ReleaseMethodRow, type ReleaseSource } from './releaseReuse';
 import { isReleaseEntry, markRelease, refuseForeignRelease, refuseOtherForm, releaseRoot, RELEASE_STAGES, RELEASE_TREE_REPORT } from './releaseState';
-import { acceptedSecondOutlines, runSecondOutline, SECOND_OUTLINE_FOLDER, SECOND_OUTLINE_NOTE, secondOutlineLine, secondOutlineModels, withAcceptedOutlines, type SecondOutlineModel, type SecondOutlineOutcome } from './secondOutline';
+import { acceptedSecondOutlines, runSecondOutline, SECOND_OUTLINE_FOLDER, SECOND_OUTLINE_NOTE, secondOutlineLine, secondOutlineModels, secondOutlineTotals, withAcceptedOutlines, type SecondOutlineModel, type SecondOutlineOutcome } from './secondOutline';
 import { parseSpec } from './spec';
 import { atomic, directory, inside, json, message, outputPath } from './storage';
 
@@ -447,6 +447,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const draft = released ? undefined : heldDraft([
       // A photo held only by the person check already has the picture its stage would have released.
       ...(finished ? [['prepare', finished.outputs, preparedSize(finished)] as const] : []),
+      // Before the paid one only because a person accepted it: a photo with a paid picture is not tried.
       ['second-outline', tried?.row.outputs, tried && methodSize(tried.row), tried && tried.folder + '/'],
       ['outline', second?.outputs, second && methodSize(second)], ['method', fallback?.outputs, fallback && methodSize(fallback), methodFolder],
       ['prepare', drafted?.outputs, drafted && preparedSize(drafted)],
@@ -921,8 +922,8 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
         const { rows } = combineReleaseReport(prepared, method, undefined, skipped, outline, frame);
         // While the answers cannot be read no picture they may be about is replaced, and the release does not count as finished.
         const accepted = await acceptedDrafts(out, rows).catch(() => { answersRead = false; return { present: rows.map(row => row.source), seconds: new Map() }; });
-        // A picture Prepare could cut out and held for something else stays: it may be the right one.
-        const done = rows.filter(row => row.status === 'released' || row.draft?.stage === 'prepare' && !row.prepareReasons.some(reason => reason.startsWith('segmentation:')));
+        // A picture Prepare could cut out and held for something else stays: it may be the right one. So does one from an outline the person paid for.
+        const done = rows.filter(row => row.status === 'released' || row.draft?.stage === 'outline' || row.draft?.stage === 'prepare' && !row.prepareReasons.some(reason => reason.startsWith('segmentation:')));
         const finished = new Set([...done.map(row => row.source), ...accepted.present, ...accepted.seconds.keys()]);
         again = withAcceptedOutlines(await runSecondOutline({ input, out, models: secondOutlines, binding: { engine, binding }, log: line => console.error(line),
           rows: method.filter(row => !finished.has(sourceName(row.source))),
@@ -1071,6 +1072,7 @@ export function combineReleaseTree(results: readonly { folder: string; report: R
   const held = sum(report => report.held);
   const skippedPhotos = skipped.filter(entry => entry.photo).length;
   const complete = results.every(({ report }) => report.complete);
+  const again = secondOutlineTotals(results.flatMap(({ report }) => report.secondOutline ?? []));
   const groups = new Map<string, string[]>();
   for (const { folder, report } of results) for (const group of report.holdGroups) {
     groups.set(group.reason, [...(groups.get(group.reason) ?? []), ...group.photos.map(photo => at(folder, photo))]);
@@ -1082,7 +1084,7 @@ export function combineReleaseTree(results: readonly { folder: string; report: R
     exitCode: !complete ? 1 : held || skippedPhotos ? 2 : 0, skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })),
     folders: results.map(({ folder, report }) => ({ folder: folder || '.', report: at(folder, 'report.json'), count: report.count,
-      released: report.released, held: report.held, exitCode: report.exitCode, ...(report.error ? { error: report.error } : {}) })) };
+      released: report.released, held: report.held, exitCode: report.exitCode, ...(report.error ? { error: report.error } : {}) })), ...(again ? { secondOutline: again } : {}) };
 }
 
 /** The terminal lines for a recursive release: the totals, then one line per folder that did not fully release. */
@@ -1094,6 +1096,7 @@ export function releaseTreeSummaryText(report: ReleaseTreeReport, path: string):
     + (report.productCutOff ? `, ${report.productCutOff} to check because the photo cuts the product off` : '') + '.'];
   for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
   for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
+  if (report.secondOutline) lines.push('  ' + secondOutlineLine(report.secondOutline) + '.');
   for (const folder of report.folders.filter(item => item.error)) lines.push(`  ${folder.folder}: ${folder.error}`);
   lines.push(`Report: ${path} (exit ${report.exitCode})`);
   return lines.join('\n');

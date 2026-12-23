@@ -57,6 +57,8 @@ receipt those photos stay held.
 
 Look at each picture beside its original. In our tests on 72 photos from other shops, one of the twelve pictures it led to
 had holes in the product, and every automatic check had passed it. In another photo it cut out two people and none of the product.
+Several others were nearly right but not clean: rough or slightly eaten edges, a speck beside the product, or grey streaks of
+shadow beside its thin parts. Look at the edges as well as at the whole product.
 
 ## Turn it off
 

@@ -239,6 +239,20 @@ export async function runSecondOutline(options: {
   return { shown, summary: { asked: list.length, shown: shown.size, models, photos: list } };
 }
 
+interface SecondOutlineTotals {
+  readonly asked: number; readonly shown: number; readonly kept?: number;
+  readonly models: readonly { readonly name: string; readonly unavailable?: string }[];
+}
+
+/** Over the folders of a recursive release: the counts, and each model that could not finish once per reason. */
+export function secondOutlineTotals(summaries: readonly SecondOutlineSummary[]): SecondOutlineTotals | undefined {
+  if (!summaries.length) return undefined;
+  const sum = (pick: (summary: SecondOutlineSummary) => number) => summaries.reduce((total, summary) => total + pick(summary), 0);
+  const kept = sum(summary => summary.kept ?? 0), models = new Map<string, SecondOutlineTotals['models'][number]>();
+  for (const { name, unavailable } of summaries.flatMap(summary => summary.models)) models.set(canonical([name, unavailable ?? null]), { name, ...(unavailable !== undefined ? { unavailable } : {}) });
+  return { asked: sum(summary => summary.asked), shown: sum(summary => summary.shown), ...(kept ? { kept } : {}), models: [...models.values()] };
+}
+
 /** For a report: null and "nothing set up" read the same. */
-export const secondOutlineLine = ({ asked, shown, kept, models }: SecondOutlineSummary): string =>
+export const secondOutlineLine = ({ asked, shown, kept, models }: SecondOutlineTotals): string =>
   `second outline: ${asked} photo(s) tried, ${shown} with a picture to look at` + (kept ? `, ${kept} you accepted earlier kept` : '') + models.filter(model => model.unavailable).map(model => `; ${model.name} could not finish (${model.unavailable})`).join('');

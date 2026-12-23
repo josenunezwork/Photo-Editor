@@ -12,7 +12,7 @@ import { exportMethodReviewProject } from './methodReviewProject';
 import { runMethodFiles, type MethodRunOptions, type MethodRunRow } from './methodRun';
 import { secondOutlineForMethodRun } from './methodSecondOutline';
 import { executeMethodWork } from './methodWorker';
-import { runCatalogueRelease } from './release';
+import { combineReleaseTree, releaseTreeSummaryText, runCatalogueRelease } from './release';
 import { recordReleaseDecisions } from './releaseDecisions';
 import { acceptedSecondOutlines, outlineFailed, runSecondOutline, SECOND_OUTLINE_HOLD, SECOND_OUTLINE_NOTE, secondOutlineModels, type SecondOutlineModel } from './secondOutline';
 
@@ -154,6 +154,41 @@ describe('a second outline in a release', () => {
     const report = await runCatalogueRelease({ input, out }, { prepare: marked, method, secondOutlines: async () => [model] });
     expect(report.rows[1]!.draft?.stage).toBe('prepare');
     expect(report.secondOutline?.photos.map(item => item.source)).toEqual(['c.png']);
+  });
+
+  it('leaves a held picture made from a paid outline, tries the photos that got none, and still keeps an accepted second outline', async () => {
+    const { input, out, prepare, method } = await shop(), { model } = maker(); quiet();
+    const summary = { model: 'm', revision: 'r', eligible: 2, sent: 2, admitted: 2, refused: 0, failed: 0, cached: 0, notSent: 0,
+      spend: { capMicros: 1, reservePerPhotoMicros: 1, thisRunMicros: 1, ledgerMicros: 1 }, photos: [] };
+    const paid = { prepare, outline: async () => ({ summary, mattes: '/paid/outlines', admittedSources: ['b.png', 'c.png'] }), secondOutlines: async () => [model],
+      method: async (options: MethodRunOptions) => (await method(options)).map(item => options.mattes === '/paid/outlines' ? { ...item, failures: ['halo'] } : item) };
+    const report = await runCatalogueRelease({ input, out, paidOutlineCapMicros: 1 }, paid);
+    expect(report.rows[1]).toMatchObject({ status: 'held', draft: { stage: 'outline', outputs: [{ path: 'outline/method/b.png' }] } });
+    expect(report.rows[1]).not.toHaveProperty('secondOutline');
+    expect(report.secondOutline?.photos.map(item => item.source)).toEqual(['c.png']);
+    await rm(out, { recursive: true });
+    const { draft, ...shown } = (await runCatalogueRelease({ input, out }, { prepare, method, secondOutlines: async () => [model] })).rows[1]!;
+    await recordReleaseDecisions(out, [accept({ ...shown, draft: draft! })]);
+    expect((await runCatalogueRelease({ input, out, paidOutlineCapMicros: 1 }, paid)).rows[1]!.draft).toEqual(draft);
+  });
+
+  it('drops an accepted second outline whose picture was damaged', async () => {
+    const { input, out, prepare, method } = await shop(), { model } = maker(); quiet();
+    const { draft, ...shown } = (await runCatalogueRelease({ input, out }, { prepare, method, secondOutlines: async () => [model] })).rows[1]!;
+    await recordReleaseDecisions(out, [accept({ ...shown, draft: draft! })]);
+    expect((await runCatalogueRelease({ input, out }, { prepare, method })).rows[1]!.draft).toEqual(draft);
+    await writeFile(join(out, draft!.outputs[0]!.path), 'damaged');
+    const report = await runCatalogueRelease({ input, out }, { prepare, method });
+    expect(report.rows[1]!.draft?.stage).toBe('prepare'); expect(report).not.toHaveProperty('secondOutline');
+  });
+
+  it('names second outlines, and once a model that could not run, in the summary of a recursive release', async () => {
+    const { root, input, prepare, method } = await shop(), { model } = maker(), broken = maker({ name: 'broken', identity: 'broken', open: async () => { throw new Error('no memory'); } }); quiet();
+    const flat = await runCatalogueRelease({ input, out: join(root, 'flat') }, { prepare, method, secondOutlines: async () => [broken.model, model] });
+    const text = (folders: (typeof flat)[]) => releaseTreeSummaryText(combineReleaseTree(folders.map((report, i) => ({ folder: `f${i}`, report })), []), 'x');
+    expect(text([flat, flat])).toContain('second outline: 4 photo(s) tried, 2 with a picture to look at; broken could not finish (no memory).');
+    const { secondOutline: _none, ...plain } = flat;
+    expect(text([plain])).not.toContain('second outline');
   });
 
   it('tries a model that failed again next time, also when another one answered', async () => {
