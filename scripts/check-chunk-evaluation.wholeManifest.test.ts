@@ -64,6 +64,9 @@ describe('--whole-manifest', () => {
     expect(whole.fullRuns).toBe(0);
     const old = await run(['--static-only', dist]);
     expect(old.code).toBe(0);
+    // The browser mode is what every landing runs on the web build; it refuses the cycle before it starts a browser.
+    const full = await run([dist]);
+    expect(full).toEqual(whole);
   });
 });
 

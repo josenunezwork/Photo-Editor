@@ -396,6 +396,7 @@ export const UNIT_GUARDS = [
   ['scripts/refresh-pins.test.ts', 'Protect deterministic pin refresh and read-only checks.'],
   ['scripts/gate-unit-shards.test.ts', 'Protect exact shard unions, sizing, pool routing and completed reports.'],
   ['scripts/gate-python-runtime.test.ts', 'Protect isolated Python resolution and fail-loud preflight.'],
+  ['scripts/gate/contractLinks.test.ts', 'Keep every tree-walking test linked to the paths it reads.'],
   ['scripts/gate.test.ts', 'Planner and runner admission must not depend on the changed import graph.'],
   ['scripts/check-bundle-budget.test.ts', 'Protect shipped byte and authority boundaries.'],
   ['scripts/check-bundle-budget.startupResidency.test.ts', 'Protect startup residency.'],
@@ -456,12 +457,16 @@ export function unitFallback(options, changed, manifest) {
 /** @param {number} selected @param {number} total */
 export const relatedCoversCorpus = (selected, total) => selected >= total * 0.9;
 
+/** Tests of the gate's own selectors and checks: a hole in one lets other changes land unproven, so every landing runs
+ * all of them (about 5 s) and a new one needs no entry in UNIT_GUARDS. */
+const GATE_TESTS = 'scripts/gate/';
+
 /** @param {string[]} related @param {string[]} all @param {readonly string[]} [changed] */
 export function selectUnitFiles(related, all, changed = []) {
   const available = new Set(all);
   for (const [file] of UNIT_GUARDS) if (!available.has(file)) throw new Error(`Missing required unit guard: ${file}`);
   const linked = matchingContractTests(changed, { scope: 'gate' }).filter(file => available.has(file));
-  return [...new Set([...related, ...linked, ...UNIT_GUARDS.map(([file]) => file)])].sort();
+  return [...new Set([...related, ...linked, ...all.filter(file => file.startsWith(GATE_TESTS)), ...UNIT_GUARDS.map(([file]) => file)])].sort();
 }
 
 /**
@@ -671,33 +676,49 @@ export function desktopSteps(options, changed, root = ROOT, env = process.env) {
   ] };
 }
 
-/** Paths whose change can move a module between the Ask and image-engine chunks (their sources and the chunk policy), or
- * change what the agentic artifact may contact (its network policy and the inspection of it). */
-export const AGENTIC_TRIGGER_PATHS = [
-  'src/ui/automation/agentRun/', 'src/ui/canvas/agent/', 'src/lib/automation/agent/', 'src/lib/automation/generalImage/',
-  'src/automationRuntime/', 'vite.config.ts', 'scripts/chunk-policy', 'scripts/check-chunk-evaluation',
-  'src/lib/security/cspPolicy', 'scripts/inspect-client-privacy-dist', 'scripts/remote-model-artifacts',
-];
+/** What the agentic build and its two checks read outside src/; the scripts these import count too (importedFiles). */
+const AGENTIC_SCRIPTS = ['vite.config.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts'];
+/** Files under src/ that no build reads. Fixtures still count: a name is no proof that nothing imports them. */
+const NEVER_BUILT = /\.(?:md|snap)$/;
+
+/**
+ * Why this change needs the agentic build, or null. Every file the web build takes in counts, but not tests (Tailwind
+ * scans them for the stylesheet, which no agentic check reads) and not the bundle pins (only the web budget reads them).
+ * There is no list of folders to keep, because a forgotten one lands green and breaks the desktop app: a project page
+ * closed the cycle that stopped Ask opening there on 2026-12-22. Following imports from the entry would leave out only
+ * 270 of 4,282 source files, and wrongly: `import.meta.glob` reaches some of them.
+ * @param {{ full?: boolean }} options @param {string[] | null} changed @param {string} [root]
+ */
+export function agenticReason(options, changed, root = ROOT) {
+  if (options.full) return 'full';
+  if (changed === null) return 'changed files unknown';
+  const candidates = changed.filter(file => !INFRASTRUCTURE_TEST_FILE.test(file) && !NEVER_BUILT.test(file) && !/^scripts\/bundle-/.test(file));
+  if (!candidates.length) return null;
+  const imported = importedFiles(AGENTIC_SCRIPTS, root);
+  const trigger = candidates.find(file => ARTIFACT_INPUTS.test(file) || imported.has(file));
+  return trigger ? `changed: ${trigger}` : null;
+}
+
 const AGENTIC_DIST = '.tmp/gate-agentic';
 /** Reads an artifact already built; which policy it holds it to comes from the same VITE_ flags the build had. */
 const PRIVACY_INSPECTION = ['vite-node', '--script', 'scripts/inspect-client-privacy-dist.ts'];
 
 /** The agentic build (the desktop app's) with its static import-cycle check and privacy inspection. The web build's checks say nothing about it:
  * the image engine is compiled out of the web build, so a cycle through it closes only here (Ask could not open in it,
- * 2026-12-22). A scoped landing runs these steps when a path above changed; `--full` always does.
+ * 2026-12-22). A scoped landing runs these steps when agenticReason names a file; `--full` always does.
  * It builds after the web build, in its own folder, and leaves the web dist and its reuse stamp alone.
  * @param {{ full?: boolean, only?: string }} options @param {string[] | null} changed @param {string} [root]
  * @returns {{ lines: string[], steps: import('./gate.mjs').GateStep[] }}
  */
 export function agenticSteps(options, changed, root = ROOT) {
   if (options.only) return { lines: [], steps: [] };
-  const trigger = changed?.find(file => !INFRASTRUCTURE_TEST_FILE.test(file) && AGENTIC_TRIGGER_PATHS.some(path => matches(file, path)));
-  const reason = options.full ? 'full' : changed === null ? 'changed files unknown' : trigger ? `changed: ${trigger}` : '';
-  if (!reason) return { lines: ['SKIP agentic: no Ask, image-engine, chunk-policy or network-policy file changed'], steps: [] };
+  const reason = agenticReason(options, changed, root);
+  if (!reason) return { lines: ['SKIP agentic: no changed file reaches the agentic build or its checks'], steps: [] };
   // Vite runs vite.config.ts's closing hook in the check too, so every step names the same folder and mode.
+  // The build reuses minified chunks like gate/build.mjs does: the emitted bytes are the same, and it takes 34-52 s for 59.
   const env = { VITE_AGENTIC_BUILD: 'true', VITE_HOSTED_ACCESS_ENABLED: '', GIMPSHOP_BUILD_OUT_DIR: AGENTIC_DIST };
   return { lines: [`SELECT agentic: ${reason}`], steps: [
-    { name: 'agentic:build', command: process.execPath, args: [viteBin(root, 'vite') ?? 'node_modules/vite/bin/vite.js', 'build'], env, needsBuild: true, after: ['build'], serialGroup: 'agentic' },
+    { name: 'agentic:build', command: process.execPath, args: [viteBin(root, 'vite') ?? 'node_modules/vite/bin/vite.js', 'build'], env: { GIMPSHOP_BUILD_CACHE: process.env.GIMPSHOP_BUILD_CACHE ?? '1', ...env }, needsBuild: true, after: ['build'], serialGroup: 'agentic' },
     { name: 'agentic:chunk-cycles', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', AGENTIC_DIST], env, needsBuild: true, after: ['agentic:build'], serialGroup: 'agentic', deterministic: true },
     { name: 'agentic:privacy-inspection', command: NPX, args: PRIVACY_INSPECTION, env: { ...env, GIMPSHOP_PRIVACY_DIST: AGENTIC_DIST }, needsBuild: true, after: ['agentic:build'], serialGroup: 'agentic', deterministic: true },
   ] };

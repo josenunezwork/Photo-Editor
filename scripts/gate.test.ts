@@ -11,7 +11,7 @@ import {
   classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, unitFailureReasons, snapshotHintLines, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
-  retriesAfterFailure, artifactReason, desktopSteps, DESKTOP_INSTALL_HINT, agenticSteps, AGENTIC_TRIGGER_PATHS, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
+  retriesAfterFailure, artifactReason, desktopSteps, DESKTOP_INSTALL_HINT, agenticSteps, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
 } from './gate.mjs';
 import type { GateStep } from './gate.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -1414,10 +1414,8 @@ describe('the production build and the checks that read it', () => {
     expect(quiet.stdout).toContain('SKIP build, privacy-inspection, bundle-budget, chunk-evaluation: no changed file');
     const touched = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/App.tsx' });
     expect(touched.stdout).toContain('SELECT build, privacy-inspection, bundle-budget, chunk-evaluation: changed: src/App.tsx');
-    // Nothing in the build imports this file, but its name selects the agentic steps, which start after the web build.
-    const agentic = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'scripts/chunk-policy.json' });
-    expect(agentic.stdout).toContain('SELECT agentic: changed: scripts/chunk-policy.json');
-    expect(agentic.stdout).toContain('SELECT build, privacy-inspection, bundle-budget, chunk-evaluation: the agentic steps follow it');
+    // The agentic steps start after the web build and must never be selected without it.
+    expect(touched.stdout).toContain('SELECT agentic: changed: src/App.tsx');
   });
 
   it('a gate run without them stays green, and says so', () => {
@@ -1440,20 +1438,20 @@ it('a failing privacy inspection of either artifact turns the landing red', () =
 describe('the agentic chunk step', () => {
   const askSource = 'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx';
 
-  it('is selected by an Ask, image-engine or chunk-policy change and by --full, and by nothing else', () => {
-    for (const file of [askSource, 'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts', 'src/lib/automation/generalImage/types.ts',
+  it('is selected by any source the build can hold, and by none of what it cannot', () => {
+    // The first two landed the project-page cycle that kept Ask from opening in the desktop build (2026-12-22).
+    for (const file of ['src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx', 'src/lib/library/types.ts', 'src/a-new-folder/new.ts',
+      'src/driver/parts/canvas.part.ts', 'package-lock.json', 'scripts/worker-build-gate.ts', askSource, 'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts', 'src/lib/automation/generalImage/types.ts',
       'src/lib/automation/agent/creativePartner/documentUnits.ts', 'src/automationRuntime/generalImage/generalImageMethods.ts',
       'vite.config.ts', 'scripts/chunk-policy.ts', 'scripts/check-chunk-evaluation.ts', 'src/lib/security/cspPolicy.ts', 'scripts/inspect-client-privacy-dist.ts']) {
       expect(agenticSteps({}, [file]).lines).toEqual([`SELECT agentic: changed: ${file}`]);
     }
     expect(agenticSteps({ full: true }, ['docs/example.md']).lines).toEqual(['SELECT agentic: full']);
     expect(agenticSteps({}, null).lines).toEqual(['SELECT agentic: changed files unknown']);
-    for (const file of ['src/App.tsx', 'src/ui/panels/ColorPanel.tsx', 'scripts/chunk-policy.test.ts', askSource.replace('.tsx', '.test.tsx'), 'docs/vite.config.ts']) {
-      expect(agenticSteps({}, [file])).toEqual({ lines: ['SKIP agentic: no Ask, image-engine, chunk-policy or network-policy file changed'], steps: [] });
+    for (const file of ['scripts/catalogue/run.ts', 'scripts/gate.mjs', 'scripts/bundle-baseline.json', 'scripts/chunk-policy.test.ts', askSource.replace('.tsx', '.test.tsx'), 'docs/vite.config.ts']) {
+      expect(agenticSteps({}, [file])).toEqual({ lines: ['SKIP agentic: no changed file reaches the agentic build or its checks'], steps: [] });
     }
     expect(agenticSteps({ only: 'editor-unit' }, [askSource])).toEqual({ lines: [], steps: [] });
-    // A moved folder would leave its trigger matching nothing, and the step would never run again.
-    for (const path of AGENTIC_TRIGGER_PATHS) expect(existsSync(resolve(path)) || existsSync(resolve(`${path}.ts`)), path).toBe(true);
   });
 
   it('builds the agentic artifact in its own folder after the web build, then checks every static cycle and the privacy boundary in it', () => {
