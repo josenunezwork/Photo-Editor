@@ -14,8 +14,10 @@ const BEFORE_SPLIT = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d8e96340a8
 const CUTOUT = 'src/lib/marketplace/plainBackgroundCutout.ts';
 const TONE = 'src/lib/automation/agent/creativePartner/treatmentMapping.ts';
 const RAW = 'src/lib/image/rawImageDecode.ts';
-const ROLE = 'src/lib/automation/generalImage/roleProgram.ts';
-const FILES = [CUTOUT, TONE, RAW, ROLE];
+const RENDERER = 'src/lib/automation/generalImage/roleProgram.ts';
+const COMMAND_LINE = 'scripts/catalogue/localMethod.ts';
+const ROLE = 'src/lib/automation/generalImage/catalogueLayerRunner.ts';
+const FILES = [CUTOUT, TONE, RAW, RENDERER, COMMAND_LINE, ROLE];
 const GENERAL_IMAGE = 'src/lib/automation/generalImage';
 const CATALOG = `${GENERAL_IMAGE}/methodLocalCatalog.ts`;
 
@@ -109,7 +111,6 @@ it('keeps a Look saved before the split, and its proof, valid through edits to c
   expect(before.accepts(look)).toBe(true);
   expect(await before.proofDigest(look)).toBe(proofDigest);
 
-  await edit(root, RAW, 'raw v2');
   await edit(root, ROLE, 'role v2');
   await edit(root, TONE, 'tone v2');
   const after = await editor(root);
@@ -118,8 +119,19 @@ it('keeps a Look saved before the split, and its proof, valid through edits to c
   // The Look with a reference-tone step does run the edited tone code.
   expect(after.accepts(toneLook)).toBe(false);
   expect(await after.proofDigest(toneLook)).toBeNull();
-  // Prepared photos are keyed by the photo file, so a change to reading a format does reach them.
-  expect(after.catalog.LOCAL_METHOD_IMPLEMENTATION_DIGEST).not.toBe(BEFORE_SPLIT);
+});
+
+it('stales a Look when photo reading or its command-line host changes, and accepts it again after a revert', async () => {
+  const root = await tree();
+  const { look } = await storedLook();
+  // A Look file does not say which photo formats or host it is for, so a change to any of them must reach it.
+  for (const file of [RAW, RENDERER, COMMAND_LINE]) {
+    await edit(root, file, 'v2');
+    expect((await editor(root)).accepts(look), file).toBe(false);
+    await put(root, file, `${file} v1`);
+    await land(root);
+    expect((await editor(root)).accepts(look), file).toBe(true);
+  }
 });
 
 it('stales a Look when code it runs changes, and an exact revert accepts it again without a declaration', async () => {

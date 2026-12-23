@@ -1,4 +1,4 @@
-# Saved Looks depend only on the code their steps run
+# Saved Looks depend only on the code that can alter their output
 
 - Status: Accepted
 - Date: 2026-12-22
@@ -14,19 +14,21 @@ in the digest meant that even an exact revert left them stale. Role-method and r
 ## Decision
 
 1. Covered files are split into parts (`scripts/methodLocalDigest/codeParts.ts`): the code every Look runs, the
-   reference-tone step, the layer-program renderer, the command-line host, and photo reading per host and per format. A Look's
-   step binds the parts it runs. Subject, framing, fill and shadow stay one part: every Look that makes an output runs all of
+   reference-tone step, the renderer core, the rest of the layer-program renderer, the command-line host, and photo reading per
+   host and per format. A Look binds everything except the reference-tone step it does not have and the renderer code no
+   ordinary run of a Look reaches (fills, repairs, recolours, scene parts). Subject, framing, fill and shadow stay one part: every Look that makes an output runs all of
    them and they import each other.
-2. Files that decide no pixel, matte or hold (job storage, run drivers, the method library, proof records, the
-   command-line run script) are no longer covered.
+2. Files that decide no pixel, matte or hold (job storage, the method library, wording) are no longer covered. Run drivers and
+   the command-line run script stay covered: they choose the subject model, the marks to remove and the captions. Files that
+   read TIFF pixels, photo orientation and embedded profiles, which the old digest missed, are covered.
 3. A fingerprint is a function of file contents. The manifest remembers every accepted content, so a revert restores the
    old fingerprint and needs no declaration.
 4. While a digest's parts equal the tree at the split, the digest is the old single one. Stored Looks, proofs, prepared
-   photos and unfinished runs therefore match as they are; nothing stored is rewritten. The three digests before it, whose
-   Look code is byte-identical, are accepted the same way.
-5. Photo reading does not stale a Look. A proof binds the decoded pixels of its samples, not the files, and a photo whose
-   decoded pixels change stops matching its own witness. Prepared photos and command-line runs do bind it, the latter only
-   for the formats in the run.
+   photos and unfinished runs therefore match as they are; nothing stored is rewritten. One earlier
+   digest, whose covered files were byte for byte the same, is accepted the same way. The two around it lack a change to how
+   the command line finishes small products, so they are not.
+5. Photo reading and the command-line host stale a Look. A witness guards the sample photos only. Every other photo would be
+   read or finished differently with nothing said, because a Look file does not record which formats or host it was proven with.
 6. A role-method run stores the code identity in `run.json` and refuses to resume on another, or when it has none. A
    recorded-automation report states it; such a run never resumes, because it needs an empty output folder.
 7. `method upgrade` needs `--sample PHOTO_DIR` when the digests change, and writes the look file only after the look has
@@ -35,7 +37,7 @@ in the digest meant that even an exact revert left them stale. Role-method and r
 
 ## Consequences
 
-- Replaying the last 75 moves against the split, 37 would not have made a Look without a reference tone stale.
-- A fresh command-line run after a change to the command-line host is not refused, as the Look's proof came from the
-  browser host. Resuming across such a change is refused.
+- Replaying the 76 moves since 2026-12-06 against the split, about 10 would not have made a Look without a reference tone stale. The
+  larger gain is that a revert restores Looks. To narrow it further, a Look file must first record what it was proven with.
+- `--layer-program` draws with renderer code a Look does not bind, so its summary says every result must be looked at.
 - A role-method run started before this change cannot be resumed; it has to be started again.

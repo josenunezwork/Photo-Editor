@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CAPABILITY_RUNTIME_SOURCE_FILES } from './capability/capabilityRuntimeManifest';
-import { CODE_PARTS, codePartOf } from '@/../scripts/methodLocalDigest/codeParts';
+import { CATALOG_DIGESTS, CODE_PARTS, codePartOf } from '@/../scripts/methodLocalDigest/codeParts';
 import { LOCAL_METHOD_IMPLEMENTATION_FILES } from './methodLocalCatalog';
 import { buildCataloguePartAtlas } from './catalogueLayerRunner';
 import * as criticCoverageKernel from './criticCoverageKernel';
@@ -100,7 +100,6 @@ const CATALOGUE_SEEDS = ['scripts/catalogue/methodRun.ts'] as const;
 const CATALOGUE_MODULE = /^scripts\/catalogue\/(methodWorker|methodBrandMarkFile|roleProgramCatalogue|localMethod|methodSubjectAdmission|methodRecurringCaptions|lifestyleSource)\.ts$|generalImage\/methodOutputs\.ts$/;
 // Reached from methodRun.ts but not deciding pixels, mattes or holds (ADR 0201). Each names why.
 const CATALOGUE_OFF_ROUTE: Readonly<Record<string, string>> = {
-  'scripts/catalogue/methodRun.ts': 'run journal, resume and reports around the listed worker, which makes each photo',
   'scripts/catalogue/methodSubjectAdmission.ts': 'compares what run.json bound with this run',
   'src/lib/automation/project/jobs/projectMethodStorage.ts': 'the size limit of an imported mark set',
   'scripts/catalogue/methodBatch.ts': 'worker scheduling',
@@ -186,13 +185,27 @@ describe('saved-Look digest coverage', () => {
     // A file wrongly taken out of `look` would let a Look outlive a change to code it runs.
     const listed = new Set<string>(LOCAL_METHOD_IMPLEMENTATION_FILES);
     expect(Object.values(CODE_PARTS).flat().filter(file => !listed.has(file))).toEqual([]);
-    // The runner calls the tone modules only with a reference tone, and the renderer only for a command-line role program.
-    const runner = gi('methodLocalRunner');
-    const byRunner = new Set([gi('methodLocalOperations'), 'src/lib/automation/agent/creativePartner/treatmentMapping.ts',
-      gi('layerProgramRunner'), gi('roleProgram'), gi('matteExpr')]);
-    const stray = [...listed].flatMap(file => ['look', 'tone'].includes(codePartOf(file)) ? valueImports(file)
-      .filter(imported => listed.has(imported) && (['role', 'cli', 'decode-cli'].includes(codePartOf(imported))
-        || (codePartOf(file) === 'look' && codePartOf(imported) === 'tone')) && !(file === runner && byRunner.has(imported)))
+    // Each named import is only reached by something no ordinary run of a Look has.
+    const elsewhere: Readonly<Record<string, readonly string[]>> = {
+      // With a reference tone.
+      [gi('methodLocalRunner')]: [gi('methodLocalOperations'), 'src/lib/automation/agent/creativePartner/treatmentMapping.ts'],
+      // With --layer-program, which says its results are not covered by the Look's samples.
+      'scripts/catalogue/methodRun.ts': ['scripts/catalogue/roleProgramCatalogue.ts', gi('catalogueLayerRunner')],
+      // For a fill, repair, recolour or adjust layer. A compiled Look has only asset patches, drawn by its own runner.
+      [gi('sources/layerSourceComposite')]: [gi('studioShadowRaster'), gi('sources/fillSource'), gi('sources/inpaintSource'),
+        gi('sources/railExtrusion'), gi('sources/seamContinuation'), gi('glareRepair')],
+      [gi('paidMarkFootprint')]: [gi('criticCoverageKernel')],
+      [gi('recolorLayer')]: [gi('recolorMaterial'), gi('recolorPhysics'), gi('targetColorResolver')],
+      // An asset patch reaches only its check for a whole-photo operation, which it is not.
+      [gi('sources/opSource')]: [gi('methodLocalOperations'), gi('operationDeviceSkill'), gi('operationRaster'), gi('compressionRepair'), gi('glareRepair'),
+        gi('harmonizeAppearance'), gi('localFrameRunner'), gi('sources/fillSource'), 'src/lib/selection/subjectBackgroundColours.ts'],
+      [gi('layerProgramAdjustments')]: ['src/engine/ops/registry.ts', 'src/engine/ops/edgeSafeDetail.ts', 'src/engine/ops/curveMath.ts', 'src/engine/ops/studioLightField.ts'],
+      // For measuring a scene, which a Look's own masks replace.
+      [gi('sceneModelAnalysis')]: ['src/tools/autoStraighten.ts', gi('recolorMaterial')],
+    };
+    const lookParts: readonly string[] = CATALOG_DIGESTS.LOCAL_METHOD_LOOK_DIGEST;
+    const stray = [...listed].flatMap(file => lookParts.includes(codePartOf(file)) ? valueImports(file)
+      .filter(imported => listed.has(imported) && !lookParts.includes(codePartOf(imported)) && !elsewhere[file]?.includes(imported))
       .map(imported => `${file} -> ${imported}`) : []);
     expect(stray).toEqual([]);
   });

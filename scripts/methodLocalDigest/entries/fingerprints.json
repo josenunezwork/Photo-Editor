@@ -3,28 +3,30 @@
  "baseline": {
   "digest": "ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d8e96340a84e7ad7",
   "parts": {
-   "look": "f90d3cc0ee19c9f640647886996d1047cf9e80ed0395379e9dc3043dbeb320d2",
+   "look": "d2f64e2850eed645080a3f5e279bbd7e17452a9953a5b55126abca7493272385",
    "tone": "5e3fd37af7fc88d3da66b299eeb97a4828911751a172d71148849f68c0ab86a8",
-   "role": "8d11838533574bccfd1915b362295ca39d70b0152549b5faa33d9e0b537f5fef",
-   "cli": "53173f05e47af7b14a722e8b3be905b5c0107419703a7de4d8910bf3395ee2d2",
+   "program": "ac083eba80f36494e74dc7bbf5441f52cebea221b2dffa62ac440d5a03b8746c",
+   "role": "f4b2bafe90c3205191673ec1f6045533791b928e361fe94f7f69845b87e61c84",
+   "cli": "55e14fe19e97557fe85c75ad4fc714bed5c73fc4376145fd7930b53cc06b0fed",
    "decode-browser": "11d2ba50d3ac1c1428b088406fffe16b7837997ced1a7772e20be62828b85028",
    "decode-cli": "6a8a6fb4feab6912ecd31b8e4cce9c1edcd95e97614f4b294a09a771da1b7d98",
-   "decode-colour": "55b530efe8411a91c7917414bef6974036155ad2e5811e9dedbfa5f7789f1cc6",
-   "decode-tiff": "1c618800eeea72d9487d7571f584435e95e839b4d17317f246b07b1f45247cd5",
-   "decode-heic": "f7408ab839e91438ccb852345fec91465fd8599e3f949a70e58760d65b22848e",
+   "decode-colour": "ee74140eab48208cf2312168691ca1b4b53318cb17f4fc599ccb953323ffc44c",
+   "decode-tiff": "ed95154cb535727b4abf008c47a0a70feae5d9aeb56055a106e7b7a062aa7b2d",
+   "decode-heic": "22819876c7439c74ee2ff017536aa21c4a1e783299ee80f245235373b8313892",
    "decode-raw": "cbce618356b84fc9e783a92fa8dbc39a73923f713d87953d3a473520dfc3c461"
   }
  },
  "parts": {
-  "look": "f90d3cc0ee19c9f640647886996d1047cf9e80ed0395379e9dc3043dbeb320d2",
+  "look": "d2f64e2850eed645080a3f5e279bbd7e17452a9953a5b55126abca7493272385",
   "tone": "5e3fd37af7fc88d3da66b299eeb97a4828911751a172d71148849f68c0ab86a8",
-  "role": "8d11838533574bccfd1915b362295ca39d70b0152549b5faa33d9e0b537f5fef",
-  "cli": "53173f05e47af7b14a722e8b3be905b5c0107419703a7de4d8910bf3395ee2d2",
+  "program": "ac083eba80f36494e74dc7bbf5441f52cebea221b2dffa62ac440d5a03b8746c",
+  "role": "f4b2bafe90c3205191673ec1f6045533791b928e361fe94f7f69845b87e61c84",
+  "cli": "55e14fe19e97557fe85c75ad4fc714bed5c73fc4376145fd7930b53cc06b0fed",
   "decode-browser": "11d2ba50d3ac1c1428b088406fffe16b7837997ced1a7772e20be62828b85028",
   "decode-cli": "6a8a6fb4feab6912ecd31b8e4cce9c1edcd95e97614f4b294a09a771da1b7d98",
-  "decode-colour": "55b530efe8411a91c7917414bef6974036155ad2e5811e9dedbfa5f7789f1cc6",
-  "decode-tiff": "1c618800eeea72d9487d7571f584435e95e839b4d17317f246b07b1f45247cd5",
-  "decode-heic": "f7408ab839e91438ccb852345fec91465fd8599e3f949a70e58760d65b22848e",
+  "decode-colour": "ee74140eab48208cf2312168691ca1b4b53318cb17f4fc599ccb953323ffc44c",
+  "decode-tiff": "ed95154cb535727b4abf008c47a0a70feae5d9aeb56055a106e7b7a062aa7b2d",
+  "decode-heic": "22819876c7439c74ee2ff017536aa21c4a1e783299ee80f245235373b8313892",
   "decode-raw": "cbce618356b84fc9e783a92fa8dbc39a73923f713d87953d3a473520dfc3c461"
  },
  "files": [
@@ -58,6 +60,14 @@
    "row": "634e5aba7c5123941729f6ee2c902837d3c9f42a0c33c0d5b760dfea12dce107",
    "known": {
     "634e5aba7c5123941729f6ee2c902837d3c9f42a0c33c0d5b760dfea12dce107": "634e5aba7c5123941729f6ee2c902837d3c9f42a0c33c0d5b760dfea12dce107"
+   }
+  },
+  {
+   "file": "scripts/catalogue/methodRun.ts",
+   "part": "cli",
+   "row": "c8478fa9a7790e55bcfe85d96b639fca1c2ad137639a51a34dd5a60ae99c9bcc",
+   "known": {
+    "c8478fa9a7790e55bcfe85d96b639fca1c2ad137639a51a34dd5a60ae99c9bcc": "c8478fa9a7790e55bcfe85d96b639fca1c2ad137639a51a34dd5a60ae99c9bcc"
    }
   },
   {
@@ -398,7 +408,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/compositeProductProtection.ts",
-   "part": "role",
+   "part": "program",
    "row": "cfaeae1994bff22e9caad31969bcff6355cd7cbc806b706f090e741160dd0846",
    "known": {
     "cfaeae1994bff22e9caad31969bcff6355cd7cbc806b706f090e741160dd0846": "cfaeae1994bff22e9caad31969bcff6355cd7cbc806b706f090e741160dd0846"
@@ -438,7 +448,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/frameExtensionMatte.ts",
-   "part": "role",
+   "part": "program",
    "row": "29304cc12a460ba6fd2b52681259652e764a7c3359d4dd3ef0f8452cff159245",
    "known": {
     "29304cc12a460ba6fd2b52681259652e764a7c3359d4dd3ef0f8452cff159245": "29304cc12a460ba6fd2b52681259652e764a7c3359d4dd3ef0f8452cff159245"
@@ -446,7 +456,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/framing.ts",
-   "part": "role",
+   "part": "program",
    "row": "13595485672ee3385d50d3475fccdb3d745a1b7ed932ee7bb65e750bbd036ced",
    "known": {
     "13595485672ee3385d50d3475fccdb3d745a1b7ed932ee7bb65e750bbd036ced": "13595485672ee3385d50d3475fccdb3d745a1b7ed932ee7bb65e750bbd036ced"
@@ -454,7 +464,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/framingRaster.ts",
-   "part": "role",
+   "part": "program",
    "row": "c07852d5a6d55c3d0b75053d09b7d192f3e6b3c0d822f1ffe52adf3a4f7b2803",
    "known": {
     "c07852d5a6d55c3d0b75053d09b7d192f3e6b3c0d822f1ffe52adf3a4f7b2803": "c07852d5a6d55c3d0b75053d09b7d192f3e6b3c0d822f1ffe52adf3a4f7b2803"
@@ -478,7 +488,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/groundCompositeFrame.ts",
-   "part": "role",
+   "part": "program",
    "row": "e233ba6a17f91e235b6cf9e3e9eb6ad7e648cda38b28ee6f8de10b644d5a81c5",
    "known": {
     "e233ba6a17f91e235b6cf9e3e9eb6ad7e648cda38b28ee6f8de10b644d5a81c5": "e233ba6a17f91e235b6cf9e3e9eb6ad7e648cda38b28ee6f8de10b644d5a81c5"
@@ -486,7 +496,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/groundingConfirmation.ts",
-   "part": "role",
+   "part": "program",
    "row": "ceb8f055af3a337c03049a8fad7b7ae4244125e67ec7d3669c880789aabe914e",
    "known": {
     "ceb8f055af3a337c03049a8fad7b7ae4244125e67ec7d3669c880789aabe914e": "ceb8f055af3a337c03049a8fad7b7ae4244125e67ec7d3669c880789aabe914e"
@@ -502,7 +512,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
-   "part": "role",
+   "part": "program",
    "row": "63bb7a228d0f5a4541719e532e7d7cf03bfc9c58e4f71d6f0a94dab7cfb61760",
    "known": {
     "63bb7a228d0f5a4541719e532e7d7cf03bfc9c58e4f71d6f0a94dab7cfb61760": "63bb7a228d0f5a4541719e532e7d7cf03bfc9c58e4f71d6f0a94dab7cfb61760"
@@ -510,7 +520,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
-   "part": "role",
+   "part": "program",
    "row": "5911e6337d87802ccec3b482750008f88ece948ca6207887b99124f395cd1a44",
    "known": {
     "5911e6337d87802ccec3b482750008f88ece948ca6207887b99124f395cd1a44": "5911e6337d87802ccec3b482750008f88ece948ca6207887b99124f395cd1a44"
@@ -542,7 +552,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/markCollarRepair.ts",
-   "part": "role",
+   "part": "program",
    "row": "71f2208ad9ca21d095b72c6216de6ee718c204c855a0e610f1b6a8623c14de5e",
    "known": {
     "71f2208ad9ca21d095b72c6216de6ee718c204c855a0e610f1b6a8623c14de5e": "71f2208ad9ca21d095b72c6216de6ee718c204c855a0e610f1b6a8623c14de5e"
@@ -550,7 +560,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/matteEdge.ts",
-   "part": "role",
+   "part": "program",
    "row": "0ec994c8dd174991df2cd1c5380c3e69cc8cb0cadd4dda2fa29f712f871ff41c",
    "known": {
     "0ec994c8dd174991df2cd1c5380c3e69cc8cb0cadd4dda2fa29f712f871ff41c": "0ec994c8dd174991df2cd1c5380c3e69cc8cb0cadd4dda2fa29f712f871ff41c"
@@ -558,7 +568,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/matteExpr.ts",
-   "part": "role",
+   "part": "program",
    "row": "bbf3930f21c16b759ef75fe70c8161207bc37bd65abc76cc6c330e4b05c12a61",
    "known": {
     "bbf3930f21c16b759ef75fe70c8161207bc37bd65abc76cc6c330e4b05c12a61": "bbf3930f21c16b759ef75fe70c8161207bc37bd65abc76cc6c330e4b05c12a61"
@@ -566,7 +576,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/matteWriteScope.ts",
-   "part": "role",
+   "part": "program",
    "row": "95ad0717e41756fe2e273ad08413b7a3611fb9d639d51c8e9d413f39a573ca95",
    "known": {
     "95ad0717e41756fe2e273ad08413b7a3611fb9d639d51c8e9d413f39a573ca95": "95ad0717e41756fe2e273ad08413b7a3611fb9d639d51c8e9d413f39a573ca95"
@@ -741,6 +751,14 @@
    }
   },
   {
+   "file": "src/lib/automation/generalImage/methodSampleProof.ts",
+   "part": "look",
+   "row": "9391425a757e7668d3d39778b82507c06f2541df156073ef7197cca9cbadc6ee",
+   "known": {
+    "9391425a757e7668d3d39778b82507c06f2541df156073ef7197cca9cbadc6ee": "9391425a757e7668d3d39778b82507c06f2541df156073ef7197cca9cbadc6ee"
+   }
+  },
+  {
    "file": "src/lib/automation/generalImage/methodSupportSetPreparationProtocol.ts",
    "part": "look",
    "row": "bdbf94217bab59e1fbde8f46f27f834e8fd5d5d8da8e3af8d369942110e21843",
@@ -758,7 +776,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/nativeMaskReplay.ts",
-   "part": "role",
+   "part": "program",
    "row": "833ec677bf4c64edf32d20875c1d8084301430ad29d07348296de0e4ee4d34d9",
    "known": {
     "833ec677bf4c64edf32d20875c1d8084301430ad29d07348296de0e4ee4d34d9": "833ec677bf4c64edf32d20875c1d8084301430ad29d07348296de0e4ee4d34d9"
@@ -766,7 +784,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/nativeRoiExecution.ts",
-   "part": "role",
+   "part": "program",
    "row": "5162c552ef7e56aa626abed8c695d1f1a1a8bfc72ff06265a746900218571fdb",
    "known": {
     "5162c552ef7e56aa626abed8c695d1f1a1a8bfc72ff06265a746900218571fdb": "5162c552ef7e56aa626abed8c695d1f1a1a8bfc72ff06265a746900218571fdb"
@@ -790,7 +808,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/operationRemoval.ts",
-   "part": "role",
+   "part": "program",
    "row": "6e4f5b82239faab957c11810462ef17b8f8e8445b7f859710e4b086d2d496e39",
    "known": {
     "6e4f5b82239faab957c11810462ef17b8f8e8445b7f859710e4b086d2d496e39": "6e4f5b82239faab957c11810462ef17b8f8e8445b7f859710e4b086d2d496e39"
@@ -798,7 +816,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/overlayBridgeClosure.ts",
-   "part": "role",
+   "part": "program",
    "row": "31caf4a9ac45cd3bf3fe8804e2b9f1f8a37d3ad9d87cca3844b55bd27d2afb19",
    "known": {
     "31caf4a9ac45cd3bf3fe8804e2b9f1f8a37d3ad9d87cca3844b55bd27d2afb19": "31caf4a9ac45cd3bf3fe8804e2b9f1f8a37d3ad9d87cca3844b55bd27d2afb19"
@@ -814,7 +832,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/paidMarkFootprint.ts",
-   "part": "role",
+   "part": "program",
    "row": "426211854f1756fbc04c6981910e02e175dbd161728ffc0b25a8868bf2aa93c6",
    "known": {
     "426211854f1756fbc04c6981910e02e175dbd161728ffc0b25a8868bf2aa93c6": "426211854f1756fbc04c6981910e02e175dbd161728ffc0b25a8868bf2aa93c6"
@@ -830,7 +848,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/photoPhysicsProfile.ts",
-   "part": "role",
+   "part": "program",
    "row": "d1ee5c42b9191a9d758b956c4f27859063eecf602dc7f45291b6f01caecec25c",
    "known": {
     "d1ee5c42b9191a9d758b956c4f27859063eecf602dc7f45291b6f01caecec25c": "d1ee5c42b9191a9d758b956c4f27859063eecf602dc7f45291b6f01caecec25c"
@@ -886,7 +904,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/recolorLayer.ts",
-   "part": "role",
+   "part": "program",
    "row": "0c0fe537c9136b0c4ec9b0ed05663df01ea0bf360bfe6bfa553b4b24313f4626",
    "known": {
     "0c0fe537c9136b0c4ec9b0ed05663df01ea0bf360bfe6bfa553b4b24313f4626": "0c0fe537c9136b0c4ec9b0ed05663df01ea0bf360bfe6bfa553b4b24313f4626"
@@ -918,7 +936,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/removalRequest.ts",
-   "part": "role",
+   "part": "program",
    "row": "d1b4b7d306c1e9e1efa8c19956f7bf0aae2f8ad0da8c085e51bcda0de372d0b7",
    "known": {
     "d1b4b7d306c1e9e1efa8c19956f7bf0aae2f8ad0da8c085e51bcda0de372d0b7": "d1b4b7d306c1e9e1efa8c19956f7bf0aae2f8ad0da8c085e51bcda0de372d0b7"
@@ -926,7 +944,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/roleProgram.ts",
-   "part": "role",
+   "part": "program",
    "row": "61b5de613c9322f9ed2555c69e9dae1261ff0578ad6450e4ecc18e3acd14e28a",
    "known": {
     "61b5de613c9322f9ed2555c69e9dae1261ff0578ad6450e4ecc18e3acd14e28a": "61b5de613c9322f9ed2555c69e9dae1261ff0578ad6450e4ecc18e3acd14e28a"
@@ -934,7 +952,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/roleProgramTypes.ts",
-   "part": "role",
+   "part": "program",
    "row": "64071fc616821b443111b647fdc5f067e1583a749c3eef8ab8a4aed52420d5df",
    "known": {
     "64071fc616821b443111b647fdc5f067e1583a749c3eef8ab8a4aed52420d5df": "64071fc616821b443111b647fdc5f067e1583a749c3eef8ab8a4aed52420d5df"
@@ -942,7 +960,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/sceneModelAnalysis.ts",
-   "part": "role",
+   "part": "program",
    "row": "b3f1e8173d1fd806e69696ae91f82484267168f4e2ff236939247d22ea4cd06a",
    "known": {
     "b3f1e8173d1fd806e69696ae91f82484267168f4e2ff236939247d22ea4cd06a": "b3f1e8173d1fd806e69696ae91f82484267168f4e2ff236939247d22ea4cd06a"
@@ -966,7 +984,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
-   "part": "role",
+   "part": "program",
    "row": "abe8671e05d654e129f8d2b91b15fbd4d8e1d0591b4f119ba12dea059ff9f7a2",
    "known": {
     "abe8671e05d654e129f8d2b91b15fbd4d8e1d0591b4f119ba12dea059ff9f7a2": "abe8671e05d654e129f8d2b91b15fbd4d8e1d0591b4f119ba12dea059ff9f7a2"
@@ -974,7 +992,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/seamContourColour.ts",
-   "part": "role",
+   "part": "program",
    "row": "15450e2dd68b7e92c14017a521c59018ae79e44742d4d5f27ce71cd68203b019",
    "known": {
     "15450e2dd68b7e92c14017a521c59018ae79e44742d4d5f27ce71cd68203b019": "15450e2dd68b7e92c14017a521c59018ae79e44742d4d5f27ce71cd68203b019"
@@ -990,7 +1008,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/sources/bevelRimCleanup.ts",
-   "part": "role",
+   "part": "program",
    "row": "d2add2ea1c8118e75a9f6112e7720761f9c692bdcd01d93db418656d68e28660",
    "known": {
     "d2add2ea1c8118e75a9f6112e7720761f9c692bdcd01d93db418656d68e28660": "d2add2ea1c8118e75a9f6112e7720761f9c692bdcd01d93db418656d68e28660"
@@ -1014,7 +1032,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-   "part": "role",
+   "part": "program",
    "row": "0142a3ec24a66db83f4158e0f5029ead588d791575c42d7af28167adeb638f77",
    "known": {
     "0142a3ec24a66db83f4158e0f5029ead588d791575c42d7af28167adeb638f77": "0142a3ec24a66db83f4158e0f5029ead588d791575c42d7af28167adeb638f77"
@@ -1022,7 +1040,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/sources/opSource.ts",
-   "part": "role",
+   "part": "program",
    "row": "a62e8880fa52cc07b1562e9b5e7d7b0b9d9895ff898522a15284f367d7680b8d",
    "known": {
     "a62e8880fa52cc07b1562e9b5e7d7b0b9d9895ff898522a15284f367d7680b8d": "a62e8880fa52cc07b1562e9b5e7d7b0b9d9895ff898522a15284f367d7680b8d"
@@ -1062,7 +1080,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/sources/types.ts",
-   "part": "role",
+   "part": "program",
    "row": "6a79c1a9940f461366190d6797d1df3401ac01b4ac36fdaa2bcd67985c1b6db2",
    "known": {
     "6a79c1a9940f461366190d6797d1df3401ac01b4ac36fdaa2bcd67985c1b6db2": "6a79c1a9940f461366190d6797d1df3401ac01b4ac36fdaa2bcd67985c1b6db2"
@@ -1070,7 +1088,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/sources/workerRefusalReasons.ts",
-   "part": "role",
+   "part": "program",
    "row": "5b90dfcf367acc19c80a41ca43c7356b7a23401cba1be08a53bf6220ddf893a7",
    "known": {
     "5b90dfcf367acc19c80a41ca43c7356b7a23401cba1be08a53bf6220ddf893a7": "5b90dfcf367acc19c80a41ca43c7356b7a23401cba1be08a53bf6220ddf893a7"
@@ -1078,7 +1096,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/structuralLineProtection.ts",
-   "part": "role",
+   "part": "program",
    "row": "5260fdc30827db871bf989d8e95af78a25248a0fb02333ae4735a56971474723",
    "known": {
     "5260fdc30827db871bf989d8e95af78a25248a0fb02333ae4735a56971474723": "5260fdc30827db871bf989d8e95af78a25248a0fb02333ae4735a56971474723"
@@ -1086,7 +1104,7 @@
   },
   {
    "file": "src/lib/automation/generalImage/structuralRemovalFill.ts",
-   "part": "role",
+   "part": "program",
    "row": "3058ecf4cdb5828b80e8b2492c50a591b6abb7c2793ba2a93b217792c63c1f5a",
    "known": {
     "3058ecf4cdb5828b80e8b2492c50a591b6abb7c2793ba2a93b217792c63c1f5a": "3058ecf4cdb5828b80e8b2492c50a591b6abb7c2793ba2a93b217792c63c1f5a"
@@ -1133,11 +1151,35 @@
    }
   },
   {
+   "file": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
+   "part": "look",
+   "row": "7db51ebc03304629b5042e7c19d98a6e53769c5f42636c9dc5a6e8592cd6783c",
+   "known": {
+    "7db51ebc03304629b5042e7c19d98a6e53769c5f42636c9dc5a6e8592cd6783c": "7db51ebc03304629b5042e7c19d98a6e53769c5f42636c9dc5a6e8592cd6783c"
+   }
+  },
+  {
    "file": "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
    "part": "look",
    "row": "5176bec9ba14656dc19a7b19983fb371708cec246b25f6fc02fb395b850c82cd",
    "known": {
     "5176bec9ba14656dc19a7b19983fb371708cec246b25f6fc02fb395b850c82cd": "5176bec9ba14656dc19a7b19983fb371708cec246b25f6fc02fb395b850c82cd"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
+   "part": "look",
+   "row": "fd4d88ae80b847a13401b3b02a731747c8d00fbe5c619d72537ef63380550801",
+   "known": {
+    "fd4d88ae80b847a13401b3b02a731747c8d00fbe5c619d72537ef63380550801": "fd4d88ae80b847a13401b3b02a731747c8d00fbe5c619d72537ef63380550801"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
+   "part": "look",
+   "row": "c76ff152aa9e1523409241d6e2aefcd3b154657b35605eab9b818edc554c01de",
+   "known": {
+    "c76ff152aa9e1523409241d6e2aefcd3b154657b35605eab9b818edc554c01de": "c76ff152aa9e1523409241d6e2aefcd3b154657b35605eab9b818edc554c01de"
    }
   },
   {
@@ -1181,6 +1223,14 @@
    }
   },
   {
+   "file": "src/lib/automation/project/jobs/projectMethodPlan.ts",
+   "part": "look",
+   "row": "1ca8474b9f8fc44ed97faae2a63a3350d5ee22386b7c3c2473d1fe9b3660d248",
+   "known": {
+    "1ca8474b9f8fc44ed97faae2a63a3350d5ee22386b7c3c2473d1fe9b3660d248": "1ca8474b9f8fc44ed97faae2a63a3350d5ee22386b7c3c2473d1fe9b3660d248"
+   }
+  },
+  {
    "file": "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
    "part": "look",
    "row": "5bc1fa3384c8cd2fad5c8010c40c51e2b103fcf2efd4f0db743cbfec5f4c12de",
@@ -1210,6 +1260,14 @@
    "row": "88ffb891fe6f9eab64c5796415413193adcccb1943a4371991cf9f50c713a211",
    "known": {
     "88ffb891fe6f9eab64c5796415413193adcccb1943a4371991cf9f50c713a211": "88ffb891fe6f9eab64c5796415413193adcccb1943a4371991cf9f50c713a211"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodRunDriver.ts",
+   "part": "look",
+   "row": "f59ae5c31ffec6301ccc72d26cf6812a5887ac14dc3d3d2e616efdab7b173e25",
+   "known": {
+    "f59ae5c31ffec6301ccc72d26cf6812a5887ac14dc3d3d2e616efdab7b173e25": "f59ae5c31ffec6301ccc72d26cf6812a5887ac14dc3d3d2e616efdab7b173e25"
    }
   },
   {
@@ -1266,6 +1324,14 @@
    "row": "1419abbfcabb782752a69b9e85d9c0f13a0b4dd167f4f8e251a8f8fb3c4e891b",
    "known": {
     "1419abbfcabb782752a69b9e85d9c0f13a0b4dd167f4f8e251a8f8fb3c4e891b": "1419abbfcabb782752a69b9e85d9c0f13a0b4dd167f4f8e251a8f8fb3c4e891b"
+   }
+  },
+  {
+   "file": "src/lib/export/metadata.ts",
+   "part": "decode-colour",
+   "row": "81de8726e7f061b331a943ec49127f37563134cb24344c3cd7a39983dd45fedc",
+   "known": {
+    "81de8726e7f061b331a943ec49127f37563134cb24344c3cd7a39983dd45fedc": "81de8726e7f061b331a943ec49127f37563134cb24344c3cd7a39983dd45fedc"
    }
   },
   {
@@ -1389,6 +1455,14 @@
    }
   },
   {
+   "file": "src/lib/image/jpegXmpOrientation.ts",
+   "part": "decode-colour",
+   "row": "62118d5920c47d8ccaec63c85f68e337b55ac490bbc76fb2ea300d9e0512b074",
+   "known": {
+    "62118d5920c47d8ccaec63c85f68e337b55ac490bbc76fb2ea300d9e0512b074": "62118d5920c47d8ccaec63c85f68e337b55ac490bbc76fb2ea300d9e0512b074"
+   }
+  },
+  {
    "file": "src/lib/image/libheifWasm.ts",
    "part": "decode-heic",
    "row": "2accdb6711f75d2fd7ada87ec65ada14c6b48ef6f54ec45209b69b40e3b25cab",
@@ -1410,6 +1484,14 @@
    "row": "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446",
    "known": {
     "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446": "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446"
+   }
+  },
+  {
+   "file": "src/lib/image/openableImageFile.ts",
+   "part": "decode-colour",
+   "row": "cf22056653d053a287e01429c5bdae8a7ad88db306319d0c5a25d1393071a248",
+   "known": {
+    "cf22056653d053a287e01429c5bdae8a7ad88db306319d0c5a25d1393071a248": "cf22056653d053a287e01429c5bdae8a7ad88db306319d0c5a25d1393071a248"
    }
   },
   {
@@ -1437,11 +1519,27 @@
    }
   },
   {
+   "file": "src/lib/image/readSrgbExportBitmapPixels.ts",
+   "part": "decode-heic",
+   "row": "143bf8f0355cd65b411dd126fa54abb5667270a9c016e364729217f338ddd068",
+   "known": {
+    "143bf8f0355cd65b411dd126fa54abb5667270a9c016e364729217f338ddd068": "143bf8f0355cd65b411dd126fa54abb5667270a9c016e364729217f338ddd068"
+   }
+  },
+  {
    "file": "src/lib/image/srgbSource.ts",
    "part": "decode-browser",
    "row": "538d382c7eee034b197002692f806c17e5f352792a8ff92e7b86c33f68ea7607",
    "known": {
     "538d382c7eee034b197002692f806c17e5f352792a8ff92e7b86c33f68ea7607": "538d382c7eee034b197002692f806c17e5f352792a8ff92e7b86c33f68ea7607"
+   }
+  },
+  {
+   "file": "src/lib/image/tiffDecoder.ts",
+   "part": "decode-tiff",
+   "row": "d329f6b0c04499dab2ecfea563e7ea5f02cc307c60bc1c30bc5683da2ac67e6b",
+   "known": {
+    "d329f6b0c04499dab2ecfea563e7ea5f02cc307c60bc1c30bc5683da2ac67e6b": "d329f6b0c04499dab2ecfea563e7ea5f02cc307c60bc1c30bc5683da2ac67e6b"
    }
   },
   {

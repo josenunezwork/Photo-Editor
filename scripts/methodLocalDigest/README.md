@@ -1,7 +1,7 @@
 # Saved-Look code fingerprints
 
 A saved Look is proven on sample photos with the code installed at the time. Each of its steps carries a digest of that
-code, so a stored Look is qualified again when code its own steps run has changed, and only then. The digests are the
+code, so a stored Look is qualified again when code that can alter its output has changed, and only then. The digests are the
 `LOCAL_METHOD_*_DIGEST` constants in `src/lib/automation/generalImage/methodLocalCatalog.ts`. They are never regenerated
 blindly, and lanes never write hashes.
 
@@ -10,15 +10,14 @@ retries, storage, reports and command-line arguments are not covered. `codeParts
 
 | Part | A change stales |
 | --- | --- |
-| `look` | every saved Look, prepared photos, and command-line runs in progress |
+| `look`, `program`, `cli`, every `decode-*` | every saved Look, prepared photos, and command-line runs in progress |
 | `tone` | Looks with a reference tone, prepared photos, runs in progress |
-| `role` | role-method, recorded-automation and Look runs in progress on the command line |
-| `cli`, `decode-cli` | command-line runs in progress |
-| `decode-browser` | prepared photos |
-| `decode-colour`, `decode-tiff`, `decode-heic`, `decode-raw` | prepared photos, and command-line runs that read such photos |
+| `role` | only role-method, recorded-automation and Look runs in progress on the command line |
 
-A file that no part names is in `look`. No photo format stales a Look: a sample proof is bound to the digest of the decoded
-pixels, and a photo whose decoded pixels changed no longer matches its own witness.
+A file that no part names is in `look`. A Look binds the command line's code and every photo format because one stored Look runs
+in both hosts and on any photo, and its file does not say which it was proven with: photos it was not proven on would otherwise
+come out differently with nothing said. When unsure which part a file belongs to, leave it in one that every Look binds. A
+wrongly stale Look costs a new sample run; a wrongly current one is wrong output over a whole catalogue.
 
 ## A lane that changes a covered file
 
