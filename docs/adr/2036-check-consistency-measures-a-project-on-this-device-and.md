@@ -1,4 +1,4 @@
-# ADR DRAFT — Check Consistency measures a project on this device and fixes through set drafts
+# ADR 2036 — Check Consistency measures a project on this device and fixes through set drafts
 
 Status: accepted (lane mb-pm-consistency, 2026-12-22).
 

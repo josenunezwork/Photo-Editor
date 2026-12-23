@@ -1,4 +1,4 @@
-# ADR draft: `method run` retries a lost photo once and continues with the same command
+# ADR 2035 — `method run` retries a lost photo once and continues with the same command
 
 - Status: accepted (decided by the lane under the owner's standing delegation, 2026-12-22)
 - Extends: ADR 0327, which left `method run` out
