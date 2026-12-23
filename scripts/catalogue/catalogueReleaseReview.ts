@@ -2,7 +2,7 @@ import { basename, join, posix, resolve } from 'node:path';
 import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { writeBatchTriage, type TriageAnswer, type TriagePhoto, type TriageVariant } from './batchTriage';
 import { hash } from './identity';
-import { parseReleaseDecisions, readReleaseDecisions, recordReleaseDecisions, releaseReviewMarks, rowPictures, standingDecision, type DecisionOutcome, type ReleaseDecision } from './releaseDecisions';
+import { containedReleasePath, decisionsDigest, parseReleaseDecisions, readReleaseDecisions, recordReleaseDecisions, releaseReviewMarks, rowPictures, standingDecision, type DecisionOutcome, type ReleaseDecision } from './releaseDecisions';
 import { readRegularMethodFile } from './methodFileIO';
 import { parseSpec } from './spec';
 import { inside } from './storage';
@@ -49,15 +49,17 @@ function action(row: ReleaseReviewRow): string {
 }
 
 /** Hashes a non-image output (Method's `.gimpshop`) against the report; it has no thumbnail to show a mismatch. */
-async function changed(out: string, output: { path: string; sha256: string }): Promise<boolean> {
-  const path = resolve(out, output.path);
-  if (!inside(out, path)) return true;
-  try { return hash(await batchRead(path)) !== output.sha256; } catch { return true; }
+async function changed(root: string, output: { path: string; sha256: string }): Promise<boolean> {
+  try {
+    const path = await containedReleasePath(root, root, output.path);
+    return hash(await batchRead(path)) !== output.sha256;
+  } catch { return true; }
 }
 
 /** The rows of one release folder's sheet, in report order. */
 export async function releaseReviewRows(out: string): Promise<{ rows: TriagePhoto[]; report: ReleaseReviewReport }> {
-  const report = await readJson(out, 'report.json') as ReleaseReviewReport;
+  const root = await batchInput(refuseHeldOutPath(resolve(out)));
+  const report = await readJson(root, 'report.json') as ReleaseReviewReport;
   if (report?.schema !== 'catalogue-release-v1' || !Array.isArray(report.rows)) throw new Error('Not a catalogue release report: ' + join(out, 'report.json'));
   const { input } = await readJson(out, 'release-run.json') as { input?: unknown };
   if (typeof input !== 'string') throw new Error('release-run.json has no input folder.');
@@ -77,7 +79,7 @@ export async function releaseReviewRows(out: string): Promise<{ rows: TriagePhot
     }));
     const outputChanged: string[] = [];
     for (const output of row.outputs.filter(output => !IMAGE_OUTPUT.test(output.path))) {
-      if (await changed(out, output)) outputChanged.push('output-changed: ' + output.path);
+      if (await changed(root, output)) outputChanged.push('output-changed: ' + output.path);
     }
     const extra = [...outputChanged, ...(row.advisory ? [row.advisory] : []), ...(row.smaller ? [row.smaller.note] : []), ...(row.overEnlarged ? [row.overEnlarged.note] : [])];
     const held = row.status === 'held';
@@ -164,10 +166,15 @@ export async function answerRelease(release: string, answers: ReleaseAnswers, no
   const byFolder = new Map<string, ReleaseDecision[]>();
   const refused: { source: string; why: string }[] = [];
   const add = (folder: string, answer: ReleaseDecision) => { byFolder.set(folder, [...(byFolder.get(folder) ?? []), answer]); };
+  let fileDigest: string | undefined;
   if (answers.file !== undefined) {
-    if (recursive) throw new Error('An answers file is about one folder of this release. Pass that folder to --release, as the review sheet shows.');
+    if (recursive && !await hasFile(join(out, 'report.json'))) {
+      throw new Error('An answers file is about one folder of this release. Pass that folder to --release, as the review sheet shows.');
+    }
     const path = refuseHeldOutPath(resolve(answers.file));
-    for (const answer of parseReleaseDecisions(await readRegularMethodFile(path, 64 * 1024 ** 2), path)) add(out, answer);
+    const parsed = parseReleaseDecisions(await readRegularMethodFile(path, 64 * 1024 ** 2), path);
+    fileDigest = decisionsDigest(parsed);
+    for (const answer of parsed) add(out, answer);
   }
   for (const [decision, sources] of [['accept', answers.accept ?? []], ['reject', answers.reject ?? []]] as const) {
     for (const source of sources) {
@@ -183,7 +190,7 @@ export async function answerRelease(release: string, answers: ReleaseAnswers, no
   const recorded: string[] = [];
   for (const [folder, list] of byFolder) {
     const at = (source: string) => folder === out ? source : folder.slice(out.length + 1) + '/' + source;
-    const outcome = await recordReleaseDecisions(folder, list, now);
+    const outcome = await recordReleaseDecisions(folder, list, now, folder === out && fileDigest ? { fileDigest } : {});
     recorded.push(...outcome.recorded.map(at));
     refused.push(...outcome.refused.map(item => ({ ...item, source: at(item.source) })));
   }

@@ -352,9 +352,11 @@ picture the last review page showed (in a `--recursive` release, name the photo 
 
 Answers are kept in `review-decisions.json` in the release folder, which rerunning the release does not touch. An answer
 is about the exact picture and original you saw. If either changes, the answer no longer counts and the photo asks again.
-Answers that cannot be tied to a present picture are listed and not recorded (exit **2**); the others are saved. The
-newest answer about a picture stands. To carry answers to a fresh `--out`, pass the old `review-decisions.json` to
-`--answers`: only identical pictures take them. The release's own verdict in `report.json` never changes.
+Answers that cannot be tied to a present picture are listed and not recorded (exit **2**); the others are saved. What
+you recorded last about a picture stands; replaying an answers file that was already recorded changes nothing, and any
+older answer in it that would overturn a newer one is named and not applied. To carry answers to a fresh `--out`, pass
+the old `review-decisions.json` to `--answers`: only identical pictures take them. The release's own verdict in
+`report.json` never changes.
 
 `catalogue:holds` accepts a flat `report.json`, a recursive `release-tree.json`, or a release
 folder (aggregating across `folders[].report` with folder-prefixed photo paths when

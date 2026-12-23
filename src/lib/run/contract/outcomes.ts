@@ -19,7 +19,7 @@ export const RUN_OUTCOMES = {
   marketplaceCheck: { pass, warn: look('check-not-passed'), fail: look('check-not-passed'), held: held(), error: failed() },
   /** `rows.ndjson` of the batch journal. Its `completed` says the work was done, not that the picture is right. */
   batchJournal: { completed: look(), abstained: held(), failed: failed() },
-  triage: { completed: pass, review: look(), 'needs-clean-source': look('clean-original-needed'), abstained: held(), failed: failed() },
+  triage: { completed: pass, review: look(), 'needs-clean-source': look('clean-original-needed'), rejected: null, abstained: held(), failed: failed() },
   /** A prepared photo passes only when it is also approved for release: use `approved` for those. */
   cataloguePrepare: { approved: pass, prepared: look(), held: held(), error: failed() },
   /** What was done to the photo, before the damage check. The verdict beside it is the answer: use `answer`. */

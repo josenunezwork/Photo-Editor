@@ -1,19 +1,91 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { packageCatalogueRelease } from './cataloguePackage';
 import { answerRelease, releaseReviewRows, writeReleaseReview } from './catalogueReleaseReview';
-import { parseReleaseReviewArgs } from './catalogueReleaseReviewCli';
+import { main as reviewCliMain, parseReleaseReviewArgs } from './catalogueReleaseReviewCli';
 import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import { runCatalogueRelease } from './release';
-import { recordReleaseDecisions, RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA, type ReleaseDecision } from './releaseDecisions';
+import { readReleaseDecisions, recordReleaseDecisions, RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA, type ReleaseDecision } from './releaseDecisions';
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
 const picture = (shade: number) => encodeRgba8Png({ width: 24, height: 24, data: new Uint8Array(24 * 24 * 4).fill(shade) });
+
+const decodeHtml = (text: string) => text
+  .replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+
+/** Runs a review page's own script, clicks Accept on each card and Save answers, and parses the printed command via /bin/sh. */
+async function acceptOnReviewPage(htmlPath: string, homeDir: string): Promise<string[]> {
+  const html = await readFile(htmlPath, 'utf8');
+  const scriptMatch = /<script>([\s\S]*)<\/script>/u.exec(html);
+  expect(scriptMatch).not.toBeNull();
+  const cards = [...html.matchAll(/data-answer="([^"]*)"/gu)].map(match => {
+    const handlers = new Map<string, () => void>();
+    const buttons = ['accept', 'reject'].map(decision => ({
+      dataset: { decision },
+      setAttribute() {},
+      addEventListener(event: string, fn: () => void) { if (event === 'click') handlers.set(decision, fn); },
+    }));
+    const state = { textContent: '' };
+    return {
+      dataset: { answer: decodeHtml(match[1]!) },
+      querySelectorAll: (selector: string) => selector === 'button' ? buttons : [],
+      querySelector: (selector: string) => selector === '.answer-state' ? state : null,
+      click: (decision: 'accept' | 'reject') => handlers.get(decision)!(),
+    };
+  });
+  expect(cards.length).toBeGreaterThan(0);
+  const store = new Map<string, string>();
+  const elements = new Map<string, { hidden: boolean; textContent: string; value: string; click?: () => void; addEventListener: (e: string, fn: () => void) => void; focus: () => void }>();
+  const el = (id: string) => {
+    let node = elements.get(id);
+    if (!node) {
+      node = { hidden: true, textContent: '', value: '', focus() {}, addEventListener(event, fn) { if (event === 'click') node!.click = fn; } };
+      elements.set(id, node);
+    }
+    return node;
+  };
+  let savedJson = '', downloadName = '';
+  const blobs = new Map<string, string>();
+  runInNewContext(scriptMatch![1]!, {
+    location: { pathname: pathToFileURL(htmlPath).pathname },
+    localStorage: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); } },
+    addEventListener() {},
+    setTimeout() {},
+    Blob: class { constructor(public parts: string[]) {} },
+    URL: {
+      createObjectURL(blob: { parts: string[] }) { blobs.set('blob:1', blob.parts.join('')); return 'blob:1'; },
+      revokeObjectURL() {},
+    },
+    document: {
+      querySelector: (selector: string) => el(selector),
+      querySelectorAll: (selector: string) => selector === '[data-answer]' ? cards : [],
+      getElementById: (id: string) => el('#' + id),
+      createElement: () => ({ href: '', download: '', click() { savedJson = blobs.get(this.href) ?? ''; downloadName = this.download; } }),
+    },
+  });
+  for (const card of cards) card.click('accept');
+  el('#save-answers').click!();
+  expect(downloadName).toMatch(/^release-answers-\d+\.json$/u);
+  await mkdir(join(homeDir, 'Downloads'), { recursive: true });
+  await writeFile(join(homeDir, 'Downloads', downloadName), savedJson);
+  const command = el('#answers-command').textContent;
+  expect(command).toContain('npm run catalogue:review -- ');
+  const { stdout } = await promisify(execFile)('/bin/sh', [
+    '-c',
+    `npm() { [ "$1" = run ] && [ "$2" = catalogue:review ] && [ "$3" = -- ] || exit 99; shift 3; for a in "$@"; do printf '%s\\0' "$a"; done; }; ${command}`,
+  ], { env: { ...process.env, HOME: homeDir } });
+  return stdout.split('\0').slice(0, -1);
+}
 
 /**
  * A real release over drawn photos with stand-in stages: `held` ends with a Method draft, `drawn` with only a Prepare
@@ -127,8 +199,8 @@ describe("a person's answers about a release", () => {
     }
   });
 
-  it('keeps every answer when two are recorded at once, and lets the newest one stand whatever order they arrive in', async () => {
-    const { root, out, answered, pack } = await released();
+  it('keeps recording order over file clocks, ignores replayed files, names older conflicting answers, and recovers from stale locks', async () => {
+    const { root, out, file, answered, pack } = await released();
     const { rows } = await releaseReviewRows(out);
     const answer = (photo: string, decision: ReleaseDecision['decision'], decidedAt: string): ReleaseDecision => {
       const { source, sourceSha256, pictures } = rows.find(row => row.photo === photo)!.answer!;
@@ -142,26 +214,150 @@ describe("a person's answers about a release", () => {
     if (results[1]!.status === 'rejected') await second();
     expect((await answered()).decisions.map(item => item.source).sort()).toEqual(['held.png', 'soft.png']);
 
-    const older = join(root, 'older.json');
-    await writeFile(older, JSON.stringify({ schema: RELEASE_DECISIONS_SCHEMA, decisions: [
-      answer('held.png', 'reject', '2026-01-01T00:00:00.000Z'), answer('soft.png', 'reject', '2999-01-01T00:00:00.000Z')] }));
-    await answerRelease(out, { file: older });
-    await answerRelease(out, { file: older });
-    expect((await pack()).leftOut).toEqual({ 'drawn.png': 'held', 'soft.png': 'rejected' });
-    // An answer dated in the future does not outrank the next one.
-    await new Promise(done => setTimeout(done, 5));
-    await answerRelease(out, { accept: ['soft.png'] });
-    expect((await pack()).names).toEqual(['held.png', 'plain.png', 'soft.png']);
+    // A newly recorded file wins regardless of whether its clock is behind (2026-01-01) or ahead (2026-12-22T12:10).
+    const olderFile = join(root, 'older-clock-skew.json');
+    await writeFile(olderFile, JSON.stringify({ schema: RELEASE_DECISIONS_SCHEMA, decisions: [
+      answer('held.png', 'reject', '2026-01-01T00:00:00.000Z'), answer('soft.png', 'reject', '2026-12-22T12:10:00.000Z')] }));
+    const t1 = new Date('2026-12-22T12:00:00.000Z');
+    const t2 = new Date('2026-12-22T12:01:00.000Z');
+    const t3 = new Date('2026-12-22T12:02:00.000Z');
+    expect(await answerRelease(out, { file: olderFile }, t1)).toEqual({ recorded: ['held.png', 'soft.png'], refused: [] });
+    expect((await pack()).leftOut).toEqual({ 'drawn.png': 'held', 'held.png': 'rejected', 'soft.png': 'rejected' });
+
+    // A later answer recorded on this machine wins even when the earlier file's clock was in the future.
+    expect(await answerRelease(out, { accept: ['soft.png'] }, t2)).toEqual({ recorded: ['soft.png'], refused: [] });
+    expect((await pack()).names).toEqual(['plain.png', 'soft.png']);
+
+    // Replaying the older file changes nothing on disk and names only the answer that would overturn a newer one.
+    const beforeReplay = await readFile(file, 'utf8');
+    const replay = await answerRelease(out, { file: olderFile }, t3);
+    expect(replay.recorded).toEqual([]);
+    expect(replay.refused).toHaveLength(1);
+    expect(replay.refused[0]!.source).toBe('soft.png');
+    expect(await readFile(file, 'utf8')).toBe(beforeReplay);
+    expect((await pack()).names).toEqual(['plain.png', 'soft.png']);
+
+    // Files written without optional recordedOrder / recordedFiles still read in recording order.
+    const legacy = JSON.parse(beforeReplay) as { schema: string; decisions: Record<string, unknown>[] };
+    for (const item of legacy.decisions) delete item.recordedOrder;
+    await writeFile(file, JSON.stringify({ schema: legacy.schema, decisions: legacy.decisions }));
+    expect((await pack()).names).toEqual(['plain.png', 'soft.png']);
+
+    // Crash-between-writes recovery: dead-PID lock and orphan pending file lose no prior decisions.
+    await mkdir(join(out, '.batch-locks'), { recursive: true });
+    await writeFile(join(out, '.batch-locks', '999999-00000000-0000-4000-8000-000000000001'), '');
+    await mkdir(join(out, '.batch-pending'), { recursive: true });
+    await writeFile(join(out, '.batch-pending', '00000000-0000-4000-8000-000000000002'), '{"truncated":');
+    const beforeCount = (await readReleaseDecisions(out)).length;
+    expect((await answerRelease(out, { accept: ['held.png'] })).refused).toEqual([]);
+    expect(await readReleaseDecisions(out)).toHaveLength(beforeCount + 1);
+    expect(await readdir(join(out, '.batch-locks'))).toEqual([]);
   });
 
   it('keeps the answers of a recursive release in the folder they are about, and carries them to a new release of the same pictures', async () => {
-    const { out, folder, pack } = await released(true);
+    const { root, out, folder, pack } = await released(true);
     expect((await answerRelease(out, { accept: [`${folder}/held.png`, 'held.png'] }))).toMatchObject({ recorded: [`${folder}/held.png`], refused: [{ source: 'held.png' }] });
     expect((await pack()).names).toEqual(['lockers/held.png', 'lockers/plain.png']);
+    // A recursive release whose top folder has no report still refuses --answers at the top folder.
     const other = await released();
     await copyFile(join(out, folder, RELEASE_DECISIONS), join(other.root, 'before.json'));
+    await expect(answerRelease(out, { file: join(other.root, 'before.json') })).rejects.toThrow('Pass that folder to --release');
     await answerRelease(other.out, { file: join(other.root, 'before.json') });
     expect((await other.pack()).names).toEqual(['held.png', 'plain.png']);
+    void root;
+  });
+
+  it('runs the exact command printed by every review page of a recursive release with root photos and special characters', async () => {
+    await mkdir('.tmp', { recursive: true });
+    const root = resolve(await mkdtemp('.tmp/release-review-cmd-')); roots.push(root);
+    const input = join(root, 'in'), out = join(root, "out 'q' \"d\" <t> & s"), home = join(root, 'home');
+    const sub = "sub '1' & <2>";
+    const rootPhoto = `root 'a' "b" <c> & d.png`;
+    const childPhoto = 'child.png';
+    await mkdir(join(input, sub), { recursive: true });
+    await writeFile(join(input, rootPhoto), picture(200));
+    await writeFile(join(input, sub, childPhoto), picture(201));
+
+    const save = async (path: string, shade: number) => {
+      const bytes = picture(shade);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, bytes);
+      return hash(bytes);
+    };
+    await runCatalogueRelease({ input, out, recursive: true }, {
+      prepare: async options => {
+        const { listings } = JSON.parse(await readFile(options.listings, 'utf8')) as { listings: { id: string; images: { path: string }[] }[] };
+        return Promise.all(listings.map(async listing => ({
+          sourceImage: listing.images[0]!.path, listingId: listing.id, imageId: listing.images[0]!.path,
+          status: 'held' as const, complete: true, approvedForRelease: false,
+          sourceSha256: hash(await readFile(join(options.assets, listing.images[0]!.path))),
+          outputs: [], exceptions: [{ reason: 'segmentation:fail', blocking: true }],
+        })));
+      },
+      method: async (options): Promise<MethodRunRow[]> => Promise.all((options.sources ?? []).map(async source => ({
+        source, status: 'needs-check' as const, failures: ['background-residual'],
+        sourceSha256: hash(await readFile(join(options.input, source))), originalUnchanged: true,
+        outputs: [{ path: `needs-check/${source}`, sha256: await save(join(options.out, 'needs-check', source), 90), verified: true as const }],
+      }))),
+    });
+
+    const written = await writeReleaseReview(out);
+    expect(written.map(sheet => sheet.html).sort()).toEqual([join(out, 'review.html'), join(out, sub, 'review.html')].sort());
+
+    // Read the exact command printed by each folder's review.html and run catalogueReleaseReviewCli.main with it.
+    for (const sheet of written) {
+      const argv = await acceptOnReviewPage(sheet.html, home);
+      expect(await reviewCliMain(argv)).toBe(0);
+      // Replaying the same command changes nothing and exits 0.
+      expect(await reviewCliMain(argv)).toBe(0);
+    }
+
+    const packaged = await packageCatalogueRelease({ release: out, dir: join(root, 'pkg') });
+    expect(packaged.files.map(file => file.name).sort()).toEqual([rootPhoto, `${sub}/${childPhoto}`].sort());
+  });
+
+  it('resolves symlinked release ancestors (such as os.tmpdir on macOS) and refuses picture paths escaping through symlinks', async () => {
+    const tmpRoot = await mkdtemp(join(tmpdir(), 'release-decisions-tmp-'));
+    roots.push(tmpRoot);
+    const out = join(tmpRoot, 'release');
+    await mkdir(join(out, 'method'), { recursive: true });
+    const bytes = picture(80);
+    await writeFile(join(out, 'method', 'a.png'), bytes);
+    const sha = hash(bytes);
+    await writeFile(join(out, 'report.json'), JSON.stringify({
+      schema: 'catalogue-release-v1', complete: true, skippedPhotos: 0,
+      rows: [{
+        source: 'a.png', status: 'held', route: null, sourceSha256: 'a'.repeat(64),
+        outputs: [], draft: { stage: 'method', outputs: [{ path: 'method/a.png', sha256: sha }] },
+        reasons: ['not-separated'], prepareReasons: [], methodReasons: ['not-separated'],
+      }],
+    }));
+    const decision: ReleaseDecision = {
+      source: 'a.png', decision: 'accept', sourceSha256: 'a'.repeat(64),
+      pictures: [sha], decidedAt: '2026-12-22T12:00:00.000Z',
+    };
+    expect(await recordReleaseDecisions(out, [decision])).toEqual({ recorded: ['a.png'], refused: [] });
+
+    // A picture reached through a symlinked directory outside the release folder is refused with the same escape reason.
+    const outside = join(tmpRoot, 'outside');
+    await mkdir(outside, { recursive: true });
+    await writeFile(join(outside, 'escape.png'), bytes);
+    await symlink(outside, join(out, 'method', 'needs-check'));
+    await writeFile(join(out, 'report.json'), JSON.stringify({
+      schema: 'catalogue-release-v1', complete: true, skippedPhotos: 0,
+      rows: [{
+        source: 'escape.png', status: 'held', route: null, sourceSha256: 'b'.repeat(64),
+        outputs: [], draft: { stage: 'method', outputs: [{ path: 'method/needs-check/escape.png', sha256: sha }] },
+        reasons: ['not-separated'], prepareReasons: [], methodReasons: ['not-separated'],
+      }],
+    }));
+    const escaped = await recordReleaseDecisions(out, [{
+      source: 'escape.png', decision: 'accept', sourceSha256: 'b'.repeat(64),
+      pictures: [sha], decidedAt: '2026-12-22T12:00:00.000Z',
+    }]);
+    expect(escaped.recorded).toEqual([]);
+    expect(escaped.refused).toHaveLength(1);
+    expect(escaped.refused[0]!.why).toContain('escapes the release folder');
   });
 
   it('reads a release made before drafts and answers existed as it always did', async () => {

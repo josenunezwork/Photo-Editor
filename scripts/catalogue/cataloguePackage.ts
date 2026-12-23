@@ -7,7 +7,7 @@ import { StreamingZipWriter } from '@/lib/project/projectArchiveZip';
 import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { hash } from './identity';
 import { readRegularMethodFile, writeVerifiedMethodArchive } from './methodFileIO';
-import { readReleaseDecisions, releaseReviewMarks, rowPictures, standingDecision, type DecidableRow } from './releaseDecisions';
+import { containedReleasePath, readReleaseDecisions, releaseReviewMarks, rowPictures, standingDecision, type DecidableRow } from './releaseDecisions';
 import { directory, inside, message, outputPath } from './storage';
 
 /** Same filename as `RELEASE_TREE_REPORT` in `release.ts`; restated so packaging does not load the release pipeline. */
@@ -150,24 +150,6 @@ async function readJson(path: string): Promise<unknown> {
   } catch {
     throw new Error(`Expected valid JSON in ${path}.`);
   }
-}
-
-/** Resolves a path recorded by a release report, refusing escapes or symlinks outside the release root. */
-async function contained(root: string, base: string, target: string): Promise<string> {
-  refuseHeldOutPath(target);
-  if (!target || target.includes('\0') || target.includes('\\')) {
-    throw new Error(`Release path escapes the release folder: ${target}`);
-  }
-  const absolute = resolve(base, target);
-  if (!inside(root, absolute)) throw new Error(`Release path escapes the release folder: ${target}`);
-  const real = await realpath(absolute).catch(error => {
-    if (missing(error)) return absolute;
-    throw error;
-  });
-  if (!inside(root, real)) throw new Error(`Release path escapes the release folder: ${target}`);
-  refuseHeldOutPath(real);
-  // Return the lexical path so batchRead's O_NOFOLLOW still refuses a symlinked file inside the release root.
-  return refuseHeldOutPath(absolute);
 }
 
 function parseReleaseReport(value: unknown, pathLabel: string): {
@@ -379,8 +361,8 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
   let flatSkippedPhotos = 0;
 
   for (const { folder, report } of folders) {
-    const base = await contained(releaseRoot, releaseRoot, folder || '.');
-    const reportPath = await contained(releaseRoot, releaseRoot, report);
+    const base = await containedReleasePath(releaseRoot, releaseRoot, folder || '.');
+    const reportPath = await containedReleasePath(releaseRoot, releaseRoot, report);
     const reportLabel = folder ? `${folder}/report.json` : 'report.json';
     const parsed = parseReleaseReport(await readJson(reportPath), reportLabel);
     flatSkippedPhotos += parsed.skippedPhotos;
@@ -465,7 +447,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
         name,
         route: row.route,
         releasePath: row.folder ? `${row.folder}/${output.path}` : output.path,
-        absolute: await contained(releaseRoot, row.base, output.path),
+        absolute: await containedReleasePath(releaseRoot, row.base, output.path),
         kind: 'image',
         format: ext.slice(1),
         sha256: output.sha256,
@@ -483,7 +465,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
         name,
         route: row.route,
         releasePath: row.folder ? `${row.folder}/${output.path}` : output.path,
-        absolute: await contained(releaseRoot, row.base, output.path),
+        absolute: await containedReleasePath(releaseRoot, row.base, output.path),
         kind: 'gimpshop',
         format: 'gimpshop',
         sha256: output.sha256,
