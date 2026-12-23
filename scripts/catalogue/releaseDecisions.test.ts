@@ -13,7 +13,7 @@ import { main as reviewCliMain, parseReleaseReviewArgs } from './catalogueReleas
 import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import { runCatalogueRelease } from './release';
-import { readReleaseDecisions, recordReleaseDecisions, RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA, type ReleaseDecision } from './releaseDecisions';
+import { readReleaseDecisions, recordReleaseDecisions, RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA, REVIEW_PAGE, standingDecision, type ReleaseDecision } from './releaseDecisions';
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -24,7 +24,7 @@ const decodeHtml = (text: string) => text
   .replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 
 /** Runs a review page's own script, clicks Accept on each card and Save answers, and parses the printed command via /bin/sh. */
-async function acceptOnReviewPage(htmlPath: string, homeDir: string): Promise<string[]> {
+async function acceptOnReviewPage(htmlPath: string, homeDir: string, store = new Map<string, string>()): Promise<string[]> {
   const html = await readFile(htmlPath, 'utf8');
   const scriptMatch = /<script>([\s\S]*)<\/script>/u.exec(html);
   expect(scriptMatch).not.toBeNull();
@@ -44,7 +44,6 @@ async function acceptOnReviewPage(htmlPath: string, homeDir: string): Promise<st
     };
   });
   expect(cards.length).toBeGreaterThan(0);
-  const store = new Map<string, string>();
   const elements = new Map<string, { hidden: boolean; textContent: string; value: string; click?: () => void; addEventListener: (e: string, fn: () => void) => void; focus: () => void }>();
   const el = (id: string) => {
     let node = elements.get(id);
@@ -216,7 +215,7 @@ describe("a person's answers about a release", () => {
 
     // A newly recorded file wins regardless of whether its clock is behind (2026-01-01) or ahead (2026-12-22T12:10).
     const olderFile = join(root, 'older-clock-skew.json');
-    await writeFile(olderFile, JSON.stringify({ schema: RELEASE_DECISIONS_SCHEMA, decisions: [
+    await writeFile(olderFile, JSON.stringify({ schema: RELEASE_DECISIONS_SCHEMA, savedBy: REVIEW_PAGE, decisions: [
       answer('held.png', 'reject', '2026-01-01T00:00:00.000Z'), answer('soft.png', 'reject', '2026-12-22T12:10:00.000Z')] }));
     const t1 = new Date('2026-12-22T12:00:00.000Z');
     const t2 = new Date('2026-12-22T12:01:00.000Z');
@@ -237,7 +236,7 @@ describe("a person's answers about a release", () => {
     expect(await readFile(file, 'utf8')).toBe(beforeReplay);
     expect((await pack()).names).toEqual(['plain.png', 'soft.png']);
 
-    // Files written without optional recordedOrder / recordedFiles still read in recording order.
+    // Files written without the optional recordedOrder still read in recording order.
     const legacy = JSON.parse(beforeReplay) as { schema: string; decisions: Record<string, unknown>[] };
     for (const item of legacy.decisions) delete item.recordedOrder;
     await writeFile(file, JSON.stringify({ schema: legacy.schema, decisions: legacy.decisions }));
@@ -252,6 +251,122 @@ describe("a person's answers about a release", () => {
     expect((await answerRelease(out, { accept: ['held.png'] })).refused).toEqual([]);
     expect(await readReleaseDecisions(out)).toHaveLength(beforeCount + 1);
     expect(await readdir(join(out, '.batch-locks'))).toEqual([]);
+  });
+
+  it('tries a refused answer again when the same file is run after its picture is back', async () => {
+    const { root, out, pack } = await released();
+    const { rows } = await releaseReviewRows(out);
+    const file = join(root, 'answers.json'), shown = join(out, 'prepared', 'candidates', 'plain.png');
+    await writeFile(file, JSON.stringify({ schema: RELEASE_DECISIONS_SCHEMA, savedBy: REVIEW_PAGE, decisions: ([['soft.png', 'accept'], ['plain.png', 'reject']] as const)
+      .map(([photo, decision]) => ({ ...rows.find(row => row.photo === photo)!.answer!, decision, decidedAt: '2026-01-01T00:00:00.000Z' })) }));
+    const bytes = await readFile(shown);
+    await rm(shown);
+    expect(await answerRelease(out, { file })).toMatchObject({ recorded: ['soft.png'], refused: [{ source: 'plain.png' }] });
+    await writeFile(shown, bytes);
+    expect(await answerRelease(out, { file })).toEqual({ recorded: ['plain.png'], refused: [] });
+    expect((await pack()).names).toEqual(['soft.png']);
+  });
+
+  it('carries answers over only to photos without one, and names every conflict', async () => {
+    const before = await released(), fresh = await released();
+    // The old answers have the later clock: a date in a file is no reason to believe it.
+    await answerRelease(before.out, { accept: ['plain.png', 'held.png'], reject: ['soft.png'] }, new Date('2030-01-01T00:00:00.000Z'));
+    await answerRelease(fresh.out, { reject: ['plain.png'], accept: ['soft.png'] }, new Date('2026-01-01T00:00:00.000Z'));
+    const outcome = await answerRelease(fresh.out, { file: before.file });
+    expect(outcome.recorded).toEqual(['held.png']);
+    expect(outcome.refused.map(item => item.source).sort()).toEqual(['plain.png', 'soft.png']);
+    expect((await fresh.pack()).names).toEqual(['held.png', 'soft.png']);
+  });
+
+  it('keeps an unsaved click on the page only while the answer it was given over still stands, and records it over that one', async () => {
+    const { root, out, pack } = await released(), store = new Map<string, string>(), page = join(out, 'review.html');
+    await acceptOnReviewPage(page, root, store);
+    // Rejected by name afterwards, on a computer whose clock is behind.
+    await answerRelease(out, { reject: ['plain.png'] }, new Date('2020-01-01T00:00:00.000Z'));
+    await writeReleaseReview(out);
+    // The page clicks Accept on every card again: that takes back a kept click, and is a new answer where none was kept.
+    const argv = await acceptOnReviewPage(page, root, store);
+    const { decisions } = JSON.parse(await readFile(argv.at(-1)!, 'utf8')) as { decisions: ReleaseDecision[] };
+    expect(decisions.map(item => item.source)).toEqual(['plain.png']);
+    await expect(pack()).rejects.toThrow('rejected by you: plain.png');
+    expect(await reviewCliMain(argv)).toBe(0);
+    expect((await pack()).names).toEqual(['plain.png']);
+  });
+
+  it('agrees with a plain model over generated sequences of record, replay, carry over, refuse and retry', async () => {
+    type Origin = 'new' | 'carried';
+    interface File { origin: Origin; answers: ReleaseDecision[] }
+    const seen = { recorded: 0, replayed: 0, conflict: 0, unclear: 0, refused: 0, retried: 0 };
+    let state = 20261222;
+    const pick = (n: number) => { state = Math.imul(state ^ state >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((state ^ state >>> 13) >>> 0) % n; };
+    const root = resolve(await mkdtemp(join(tmpdir(), 'release-model-'))); roots.push(root);
+    const photos = ['a.png', 'b.png'], shas = photos.map((_, i) => [hash(picture(i * 2)), hash(picture(i * 2 + 1))]);
+    for (let round = 0; round < 5; round++) {
+      const out = join(root, String(round)), shown = [0, 0], there = [true, true];
+      await mkdir(out);
+      const row = (i: number) => ({ source: photos[i]!, status: 'released' as const, sourceSha256: null, outputs: [{ path: photos[i]!, sha256: shas[i]![shown[i]!]! }] });
+      const show = async (i: number) => {
+        await writeFile(join(out, 'report.json'), JSON.stringify({ schema: 'catalogue-release-v1', complete: true, rows: photos.map((_, k) => row(k)) }));
+        if (there[i]) await writeFile(join(out, photos[i]!), picture(i * 2 + shown[i]!));
+        else await rm(join(out, photos[i]!), { force: true });
+      };
+      for (const i of photos.keys()) await show(i);
+      // The model: for each picture, the answers recorded about it, oldest first. The last one stands.
+      const model = new Map<string, ReleaseDecision[]>(), files: File[] = [], failed = new Set<ReleaseDecision>();
+      for (let step = 0; step < 16; step++) {
+        const move = pick(6);
+        if (move === 0) { const i = pick(2); shown[i] = pick(2); there[i] = pick(3) > 0; await show(i); continue; }
+        let file = files[pick(files.length || 1)];
+        // Often enough, the picture of a refused answer comes back and its file is run again.
+        const missed = move === 1 ? [...failed].at(-1) : undefined;
+        if (missed) {
+          const i = photos.indexOf(missed.source);
+          shown[i] = shas[i]!.indexOf(missed.pictures[0]!); there[i] = true;
+          await show(i);
+          file = files.find(item => item.answers.includes(missed));
+          failed.delete(missed);
+          seen.retried++;
+        }
+        if (move > 3 || !file) {
+          const origin: Origin = pick(2) ? 'new' : 'carried', ordered = origin === 'carried' && pick(3) > 0;
+          file = { origin, answers: Array.from({ length: 1 + pick(4) }, (_, order): ReleaseDecision => {
+            const i = pick(2);
+            return { source: photos[i]!, decision: pick(2) ? 'accept' : 'reject', sourceSha256: null, pictures: [shas[i]![pick(4) ? shown[i]! : 1 - shown[i]!]!],
+              decidedAt: new Date(pick(2 ** 31)).toISOString(), ...(ordered ? { recordedOrder: order + 1 } : {}) };
+          }) };
+          files.push(file);
+        }
+        const recorded: string[] = [], refused: string[] = [];
+        for (const sha of new Set(file.answers.map(item => item.pictures[0]!))) {
+          const about = file.answers.filter(item => item.pictures[0] === sha), i = photos.indexOf(about[0]!.source);
+          const unclear = about[0]!.recordedOrder === undefined && new Set(about.map(item => item.decision)).size === 2;
+          const answer = unclear ? about.filter(item => item.decision === 'reject').at(-1)! : about.at(-1)!;
+          if (sha !== shas[i]![shown[i]!] || !there[i]) { refused.push(answer.source); failed.add(answer); seen.refused++; continue; }
+          if (unclear) { refused.push(answer.source); seen.unclear++; }
+          const past = model.get(sha) ?? [], standing = past.at(-1);
+          const again = past.includes(answer);
+          if (again) seen.replayed++;
+          if (standing && (again || file.origin === 'carried')) {
+            if (standing.decision !== answer.decision) { refused.push(answer.source); seen.conflict++; }
+            continue;
+          }
+          model.set(sha, [...past, answer]);
+          recorded.push(answer.source);
+          seen.recorded++;
+        }
+        const outcome = await recordReleaseDecisions(out, file.answers, file.origin);
+        expect({ recorded: [...outcome.recorded].sort(), refused: outcome.refused.map(item => item.source).sort() }, `round ${round} step ${step}`)
+          .toEqual({ recorded: recorded.sort(), refused: refused.sort() });
+        const saved = await readReleaseDecisions(out);
+        expect(saved).toHaveLength([...model.values()].flat().length);
+        for (const i of photos.keys()) {
+          const standing = standingDecision(row(i), saved), expected = model.get(shas[i]![shown[i]!]!)?.at(-1);
+          expect(standing === 'changed' ? undefined : standing?.decision, `round ${round} step ${step} ${photos[i]}`).toBe(expected?.decision);
+        }
+      }
+    }
+    // Every kind of step really happened.
+    expect(Object.entries(seen).filter(([, times]) => times < 2)).toEqual([]);
   });
 
   it('keeps the answers of a recursive release in the folder they are about, and carries them to a new release of the same pictures', async () => {

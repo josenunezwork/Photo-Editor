@@ -2,7 +2,7 @@ import { basename, join, posix, resolve } from 'node:path';
 import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { writeBatchTriage, type TriageAnswer, type TriagePhoto, type TriageVariant } from './batchTriage';
 import { hash } from './identity';
-import { containedReleasePath, decisionsDigest, parseReleaseDecisions, readReleaseDecisions, recordReleaseDecisions, releaseReviewMarks, rowPictures, standingDecision, type DecisionOutcome, type ReleaseDecision } from './releaseDecisions';
+import { containedReleasePath, parseReleaseDecisions, readReleaseDecisions, recordReleaseDecisions, releaseReviewMarks, rowPictures, standingDecision, type DecisionOutcome, type ReleaseDecision } from './releaseDecisions';
 import { readRegularMethodFile } from './methodFileIO';
 import { parseSpec } from './spec';
 import { inside } from './storage';
@@ -166,15 +166,15 @@ export async function answerRelease(release: string, answers: ReleaseAnswers, no
   const byFolder = new Map<string, ReleaseDecision[]>();
   const refused: { source: string; why: string }[] = [];
   const add = (folder: string, answer: ReleaseDecision) => { byFolder.set(folder, [...(byFolder.get(folder) ?? []), answer]); };
-  let fileDigest: string | undefined;
+  let origin: 'new' | 'carried' = 'new';
   if (answers.file !== undefined) {
     if (recursive && !await hasFile(join(out, 'report.json'))) {
       throw new Error('An answers file is about one folder of this release. Pass that folder to --release, as the review sheet shows.');
     }
     const path = refuseHeldOutPath(resolve(answers.file));
     const parsed = parseReleaseDecisions(await readRegularMethodFile(path, 64 * 1024 ** 2), path);
-    fileDigest = decisionsDigest(parsed);
-    for (const answer of parsed) add(out, answer);
+    if (!parsed.fromPage) origin = 'carried';
+    for (const answer of parsed.decisions) add(out, answer);
   }
   for (const [decision, sources] of [['accept', answers.accept ?? []], ['reject', answers.reject ?? []]] as const) {
     for (const source of sources) {
@@ -190,7 +190,7 @@ export async function answerRelease(release: string, answers: ReleaseAnswers, no
   const recorded: string[] = [];
   for (const [folder, list] of byFolder) {
     const at = (source: string) => folder === out ? source : folder.slice(out.length + 1) + '/' + source;
-    const outcome = await recordReleaseDecisions(folder, list, now, folder === out && fileDigest ? { fileDigest } : {});
+    const outcome = await recordReleaseDecisions(folder, list, origin);
     recorded.push(...outcome.recorded.map(at));
     refused.push(...outcome.refused.map(item => ({ ...item, source: at(item.source) })));
   }

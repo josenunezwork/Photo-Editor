@@ -13,7 +13,8 @@ folder, sends nothing anywhere.
 
 Accept or reject pictures on the page, press Save answers, and run the command it shows. Or name photos here:
 --accept PHOTO, --reject PHOTO  Record your answer about the picture the last sheet showed. Repeat for more photos.
---answers FILE  Record the answers saved by the page, or another release's review-decisions.json.
+--answers FILE  Record the answers saved by the page, or carry over another release's
+                review-decisions.json: that one only fills photos you have not answered in this release.
 Answers are kept in review-decisions.json in the release folder; catalogue:package follows them. An answer is about the
 exact picture you saw: if the picture changes, you are asked again. Exit 2 when some answers could not be recorded.`;
 

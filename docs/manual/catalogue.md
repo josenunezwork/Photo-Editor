@@ -352,10 +352,17 @@ picture the last review page showed (in a `--recursive` release, name the photo 
 
 Answers are kept in `review-decisions.json` in the release folder, which rerunning the release does not touch. An answer
 is about the exact picture and original you saw. If either changes, the answer no longer counts and the photo asks again.
-Answers that cannot be tied to a present picture are listed and not recorded (exit **2**); the others are saved. What
-you recorded last about a picture stands; replaying an answers file that was already recorded changes nothing, and any
-older answer in it that would overturn a newer one is named and not applied. To carry answers to a fresh `--out`, pass
-the old `review-decisions.json` to `--answers`: only identical pictures take them. The release's own verdict in
+Answers that cannot be tied to a present picture are listed and not recorded (exit **2**); the others are saved. Run the
+same file again once the picture is back: answers already recorded are skipped, and the missing ones are tried again.
+
+- A file saved by the review page, `--accept` and `--reject` are new decisions: they replace your earlier answer. An
+  answer that was already recorded and that you changed since is listed and not applied.
+- To carry answers to a fresh `--out`, pass the old `review-decisions.json` to `--answers`. Only identical pictures take
+  them, and only photos you have not answered in the new release. A different answer is listed and not applied (exit
+  **2**); use `--accept` or `--reject` to change it. Any file that the review page did not save is treated this way.
+- When one file holds both an accept and a reject for a picture and does not say which came last, the reject counts.
+
+Dates in a file never decide which answer is newer. The release's own verdict in
 `report.json` never changes.
 
 `catalogue:holds` accepts a flat `report.json`, a recursive `release-tree.json`, or a release
