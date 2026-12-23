@@ -290,6 +290,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       expect(manualChunkForPinnedSource('/project/src/lib/layer/lutEffect.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/effect/untouchedEffect.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/text/textLinePlace.ts', mode)).toBe('editor-core');
+      expect(manualChunkForPinnedSource('/project/src/lib/shell/canvasDraftUndo.ts', mode)).toBe('editor-core');
       for (const path of ['src/lib/layer/layerSetTransform.ts', 'src/state/layerSetTransform.ts', 'src/state/textUniformScale.ts', 'src/lib/vector/rectCorners.ts']) {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('editor-core');
       }
