@@ -20,7 +20,8 @@ a slip of the keyboard could allow twenty times the spending.
   It is kept in memory only and never written down.
 - **The ledger decides.** The check is inside `setSpendCaps`, the only code that sets the limits, in the same serialized step
   as the write. A command or route added later cannot raise a limit without it.
-- **Lowering a limit applies at once.** A request that raises one limit and lowers the other waits as a whole.
+- **Lowering a limit applies at once.** A request that raises one limit and lowers the other waits as a whole, and the
+  question names both changes.
 - **The app asks in plain words**, using the amounts the engine returned: "Raise the daily limit for paid image work from $5
   to $20?" Cancel has the focus, Escape cancels, and cancelling sends nothing.
 - **An engine from before this change** would raise at once. The app therefore sends `confirmation: null` with a raise; the old
@@ -52,6 +53,7 @@ Limits set at the provider are the protection against such a program.
 
 - Defaults, the $100 maximum, prices, reservations, consent and what is sent are unchanged. A limit already above $5 stays and
   is not asked about again.
-- Resetting an unreadable ledger still returns both limits to $5. If a person had set a lower limit, that is an increase
-  without this question. It is unchanged here.
+- Resetting an unreadable ledger sets each limit to $5, or keeps a lower one if the damaged file or the running engine still
+  has it. Only when neither does, such as a ledger deleted while the engine was stopped, can a lower limit return to $5
+  without this question. The app says so beside the reset button.
 - An engine from before this change can open the ledger, but drops `capRaises` when it next writes the file.

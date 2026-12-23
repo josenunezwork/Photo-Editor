@@ -43,7 +43,7 @@ const sameCaps = (a: GeneralImageWorkerSpendCaps, b: GeneralImageWorkerSpendCaps
  * Call it inside the ledger's serialized mutation, so `from` cannot change between the decision and the write.
  */
 export function createSpendCapGate() {
-  let open: Readonly<{ confirmation: string; at: number; from: GeneralImageWorkerSpendCaps; to: GeneralImageWorkerSpendCaps }> | null = null;
+  let open: Readonly<{ confirmation: string; at: number; ticks: number; from: GeneralImageWorkerSpendCaps; to: GeneralImageWorkerSpendCaps }> | null = null;
   return (
     from: GeneralImageWorkerSpendCaps,
     to: GeneralImageWorkerSpendCaps,
@@ -51,9 +51,11 @@ export function createSpendCapGate() {
     raises: SpendCapRaiseEntry[],
   ): GeneralImageWorkerSpendCapsRefusal | null => {
     const at = Date.now();
+    const ticks = performance.now();
     const issued = open;
-    // A clock set back would otherwise lengthen the window.
-    const expired = issued !== null && (at < issued.at || at >= issued.at + SPEND_CAP_CONFIRMATION_MS);
+    // Both clocks: setting the wall clock back must not lengthen the window, and the monotonic one may stop while the Mac sleeps.
+    const expired = issued !== null && (at < issued.at || at >= issued.at + SPEND_CAP_CONFIRMATION_MS
+      || ticks >= issued.ticks + SPEND_CAP_CONFIRMATION_MS);
     if (expired) {
       open = null;
       appendSpendCapRaise(raises, { at, event: 'expired', from: issued.from, to: issued.to });
@@ -71,7 +73,7 @@ export function createSpendCapGate() {
       open = null;
       return null;
     }
-    open = { confirmation: randomBytes(32).toString('hex'), at, from, to };
+    open = { confirmation: randomBytes(32).toString('hex'), at, ticks, from, to };
     appendSpendCapRaise(raises, { at, event: 'requested', from, to });
     return { code: 'confirmation-required', confirmation: open.confirmation, from, to };
   };

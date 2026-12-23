@@ -255,6 +255,42 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       expect(raises.map(raise => raise.event)).toEqual(['requested', 'expired', 'refused']);
     });
 
+    it('refuses a late confirmation when the wall clock was set back meanwhile', async () => {
+      const ledger = createInMemoryImageReservationLedger();
+      const wall = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
+      const ticks = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+      try {
+        const confirmation = await ask(ledger);
+        wall.mockReturnValue(1_800_000_000_000 + 60_000);
+        ticks.mockReturnValue(1_000 + 120_000);
+        expect(await ledger.setSpendCaps(twenty, confirmation)).toEqual({ code: 'confirmation-expired' });
+      } finally { wall.mockRestore(); ticks.mockRestore(); }
+      expect(ledger.spendCaps()).toEqual(five);
+    });
+
+    it('never raises a lowered cap when an unreadable ledger is reset', async () => {
+      tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-cap-reset-'));
+      const path = join(tempDir, 'ledger.json');
+      const lowered = { sessionMicros: 1_000_000, dailyMicros: 5_000_000 };
+      const ledger = await openTracked(path);
+      await raiseSpendCaps(ledger, twenty);
+      expect(await ledger.setSpendCaps({ ...lowered, dailyMicros: 20_000_000 })).toBeNull();
+      const raw = await readFile(path, 'utf8');
+      await ledger.close();
+      // Damaged on disk before a restart: only the text of the file still knows the caps.
+      await writeFile(path, raw.slice(0, -1));
+      const damaged = await openTracked(path);
+      expect(damaged.health()).toBe('unreadable');
+      expect((await damaged.resetUnreadable()).ok).toBe(true);
+      expect(damaged.spendCaps()).toEqual(lowered);
+      // Deleted while the engine runs: only the running engine still knows them.
+      await unlink(path);
+      expect(await damaged.setSpendCaps(five)).toEqual({ code: 'spend-caps-unavailable' });
+      expect((await damaged.resetUnreadable()).ok).toBe(true);
+      await damaged.close();
+      expect((await openTracked(path)).spendCaps()).toEqual(lowered);
+    });
+
     it('keeps confirmed raises when a looping caller fills the record', async () => {
       tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-cap-bound-'));
       const path = join(tempDir, 'ledger.json');

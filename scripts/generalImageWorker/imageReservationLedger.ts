@@ -240,6 +240,21 @@ function emptyState(priorSpendUnknown = false): LedgerDiskState {
   };
 }
 
+/**
+ * Limits for a ledger that starts again after becoming unreadable: a person's lower limit is kept, never put back up to the
+ * default unasked. The text is searched, not parsed, because the file is usually damaged somewhere after its limits; a
+ * number cut short only reads lower.
+ */
+function capsAfterReset(raw: string, cached: WorkerSpendCaps | null): WorkerSpendCaps | null {
+  const written = /"spendCaps"\s*:\s*\{([^}]*)/.exec(raw)?.[1] ?? '';
+  const lowest = (key: keyof WorkerSpendCaps): number => {
+    const found = new RegExp(`"${key}"\\s*:\\s*(\\d+)`).exec(written)?.[1];
+    return Math.min(DEFAULT_SPEND_CAPS[key], cached?.[key] ?? Infinity, found ? Number(found) : Infinity);
+  };
+  const caps = { sessionMicros: lowest('sessionMicros'), dailyMicros: lowest('dailyMicros') };
+  return caps.sessionMicros === DEFAULT_SPEND_CAPS.sessionMicros && caps.dailyMicros === DEFAULT_SPEND_CAPS.dailyMicros ? null : caps;
+}
+
 function parseV1Record(value: unknown): ImageReservationRecord | null {
   if (!isRecord(value)) return null;
   if (
@@ -1137,18 +1152,21 @@ function buildLedger(
             healthState = 'locked';
             return { ok: false, priorSpendUnknown: cache.priorSpendUnknown };
           }
+          const spendCaps = capsAfterReset(await readFile(disk.filePath, 'utf8').catch(() => ''), cache.spendCaps);
+          // Kept before the file moves, so a reset that fails half way and is tried again still knows them.
+          cache = { ...cache, spendCaps };
           if (await fileExists(disk.filePath)) {
             archivedPath = `${disk.filePath}.unreadable-${String(Date.now())}-${randomBytes(4).toString('hex')}.bak`;
             await rename(disk.filePath, archivedPath);
           }
-          const fresh = emptyState(true);
+          const fresh = { ...emptyState(true), spendCaps };
           await atomicWriteState(disk.filePath, fresh);
           await ensureMarkerFile(disk.filePath);
           cache = fresh;
           healthState = 'ready';
           return { ok: true, ...(archivedPath ? { archivedPath } : {}), priorSpendUnknown: true };
         }
-        cache = emptyState(true);
+        cache = { ...emptyState(true), spendCaps: capsAfterReset('', cache.spendCaps) };
         healthState = 'ready';
         return { ok: true, priorSpendUnknown: true };
       });
