@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { unzipSync } from 'fflate';
-import { expect, it, afterEach, vi } from 'vitest';
+import { expect, it, afterEach } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { localMethodFixture, localMethodPixels } from '@/test/localMethodFixture';
 import { packageMethodCatalogue } from './methodPackage';

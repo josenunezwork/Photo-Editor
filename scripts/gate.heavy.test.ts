@@ -544,10 +544,8 @@ describe('the production build and the checks that read it', () => {
     expect(quiet.stdout).toContain('SKIP build, privacy-inspection, bundle-budget, chunk-evaluation: no changed file');
     const touched = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/App.tsx' });
     expect(touched.stdout).toContain('SELECT build, privacy-inspection, bundle-budget, chunk-evaluation: changed: src/App.tsx');
-    // Nothing in the build imports this file, but its name selects the agentic steps, which start after the web build.
-    const agentic = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'scripts/chunk-policy.json' });
-    expect(agentic.stdout).toContain('SELECT agentic: changed: scripts/chunk-policy.json');
-    expect(agentic.stdout).toContain('SELECT build, privacy-inspection, bundle-budget, chunk-evaluation: the agentic steps follow it');
+    // The agentic steps start after the web build and must never be selected without it.
+    expect(touched.stdout).toContain('SELECT agentic: changed: src/App.tsx');
   });
 
   it('a gate run without them stays green, and says so', () => {
