@@ -148,6 +148,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'scripts/catalogue/methodRecurringCaptions.ts',
   'scripts/catalogue/methodRun.ts',
   'scripts/catalogue/methodWorker.ts',
+  'scripts/catalogue/methodWorkerRecovery.ts', // which photos the shared marks and captions are learned without
   'scripts/catalogue/sharedObjectModel.ts',
   'scripts/catalogue/pngWasmEncoder.ts',
   'scripts/catalogue/lifestyleSource.ts',

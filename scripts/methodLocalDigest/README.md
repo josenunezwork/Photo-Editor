@@ -28,13 +28,30 @@ list, removing one, or moving one to another part counts as a change):
 { "lane": "<lane>", "files": ["src/lib/marketplace/resample.ts"], "kind": "equivalent", "reason": "<evidence>" }
 ```
 
-- `equivalent`: no saved Look can produce different output or holds. Cite the evidence.
+- `equivalent`: nothing that binds the file's part (see the table) can produce different output or holds: no saved Look, and for
+  `role` no role method or recorded automation. Cite the evidence.
   The identity tracks the default (worker) path's output, so moving a non-default driver onto the worker path's
   already-proven output is equivalent, when a test shows the worker path's stored rows unchanged and the moved driver's
   stored rows now equal to them.
 - `identity-change`: what the file's part covers must be qualified again. Say which behaviour changed.
 
 A file whose content was accepted before, for example by an exact revert, needs no declaration.
+
+One declaration has one kind. A lane that needs both adds a second file, `<lane>-<word>.json`, with that as its `lane`.
+
+### Covering more files
+
+A lane that adds files to the list, or brings some back, owes a ruling on every change main made to them since the lane wrote its
+rows in `fingerprints.json`. The lanes that made those changes landed under the shorter list, so they had nothing to declare.
+After merging main, `--check` refuses and names the files. For each, whoever integrates the widening lane:
+
+1. reads what main did: `git log -p <commit that wrote the row>..HEAD -- <file>`;
+2. rules on it under the new list. An older declaration or ADR says where to look; it answered for the old coverage, so it is not
+   evidence that nothing the new part binds can change;
+3. names the file in the widening lane's own declaration, not in one for the lane that already landed.
+
+Never write the rows again to make the refusal go away: that accepts the change unread. A lane that is still open and touched
+a newly covered file adds it to its own declaration when it next merges main.
 
 Do not edit the digest constants or the other files in `entries/`, and do not run `--settle` in a lane. Before READY, run
 `npx vitest run src/lib/automation/generalImage/methodLocalCatalog.test.ts`; it runs the settle step read-only and

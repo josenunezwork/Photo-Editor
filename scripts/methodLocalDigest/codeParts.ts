@@ -17,6 +17,7 @@ export const CODE_PARTS = {
   /** The renderer core. The browser never runs it for a saved Look, but every command-line run of a Look draws with it. */
   program: [
     'src/lib/automation/generalImage/compositeProductProtection.ts',
+    'src/lib/automation/generalImage/cpuAdjustmentOps.ts',
     'src/lib/automation/generalImage/frameExtensionMatte.ts',
     'src/lib/automation/generalImage/framing.ts',
     'src/lib/automation/generalImage/framingRaster.ts',
@@ -94,6 +95,7 @@ export const CODE_PARTS = {
     'scripts/catalogue/methodRecurringCaptions.ts',
     'scripts/catalogue/methodRun.ts',
     'scripts/catalogue/methodWorker.ts',
+    'scripts/catalogue/methodWorkerRecovery.ts',
     'scripts/catalogue/pngWasmEncoder.ts',
     'scripts/catalogue/sharedObjectModel.ts',
     'scripts/generalImageWorker/sam31Runner.ts',
