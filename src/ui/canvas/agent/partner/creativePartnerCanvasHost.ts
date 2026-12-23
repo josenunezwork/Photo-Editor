@@ -1492,17 +1492,28 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
           const draggedFace = target.target === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
           const replacementBg = isColorFillReplacement && !confirmedTargetAlpha ? await preparation.resolveReplacementBackground(signal) : null;
+          // “The background behind it” points at the person's editor selection: when the photo cannot say where the subject
+          // is (a layered photo after a Keep, an unsure match), the background is what lies outside it. Other wording never
+          // makes an ordinary marquee a confirmed subject.
+          const readBehindSelection = (): Uint8Array | null => {
+            const selected = !signal.aborted && activeAskArea?.source === 'selection' && target.target === 'background'
+              && /\b(?:background|backdrop) (?:behind|around) (?:it|this|that|them)\b/iu.test(request.text)
+              ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
+            return selected && regionComplementMaskV1(selected);
+          };
+          let selectionAlpha: Uint8Array | null = null;
           if (isColorFillReplacement && !confirmedTargetAlpha && !replacementBg) {
             if (signal.aborted) return refused('cancelled');
             if ((preparation.replacementNeedsSubjectConfirmation() && !preparation.getFailure()) || preparation.getRefusalReason() === 'more-than-one-product') {
               return needsAreaInterpretation();
             }
-            return refused('unsupported');
+            selectionAlpha = readBehindSelection();
+            if (!selectionAlpha) return refused('unsupported');
           }
           const letteringSafeBackground = target.protectMarkedLettering
             ? excludeLettering((await preparation.resolvePrepared('background', signal))?.alpha8 ?? null) : null;
           if (target.protectMarkedLettering && !letteringSafeBackground) return refused(signal.aborted ? 'cancelled' : 'unsupported');
-          const customAlpha = letteringSafeBackground ?? confirmedTargetAlpha ?? draggedFace ?? replacementBg?.alpha8;
+          const customAlpha = letteringSafeBackground ?? confirmedTargetAlpha ?? draggedFace ?? replacementBg?.alpha8 ?? selectionAlpha;
           const precomputed = letteringSafeBackground ? undefined : replacementBg?.precomputed;
           const customDigest = precomputed?.digest
             ?? (customAlpha ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, customAlpha) : null);
@@ -1515,14 +1526,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             let resolved = customAlpha
               ? { alpha8: customAlpha, precomputed }
               : await preparation.resolvePrepared(target.target, signal);
-            // "The background behind it" points at the person's editor selection: when the photo cannot say where the
-            // subject is (a layered photo after a Keep, an unsure match), the background is what lies outside it. Other
-            // wording never makes an ordinary marquee a confirmed subject.
-            const selected = !resolved && !signal.aborted && activeAskArea?.source === 'selection' && target.target === 'background'
-              && /\b(?:background|backdrop) (?:behind|around) (?:it|this|that|them)\b/iu.test(request.text)
-              ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
-            const selectionAlpha = selected && regionComplementMaskV1(selected);
-            if (selectionAlpha) resolved = { alpha8: selectionAlpha, precomputed: undefined };
+            if (!resolved) selectionAlpha = readBehindSelection();
+            if (!resolved && selectionAlpha) resolved = { alpha8: selectionAlpha, precomputed: undefined };
             if (!resolved) {
               if (signal.aborted) return refused('cancelled');
               if (

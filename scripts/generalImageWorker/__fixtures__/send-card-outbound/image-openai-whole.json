@@ -1,0 +1,41 @@
+[
+ [
+  "model",
+  "gpt-image-2.6-sunburst"
+ ],
+ [
+  "prompt",
+  [
+   "The photo occupies x=4, y=12, width=1400, height=1000 in this edge-extended canvas. ",
+   "Keep that exact frame and every object position. ",
+   "Return a full-bleed photograph, never a border, transparency grid, letterbox or inset. ",
+   "Do not zoom, crop, rotate, or reframe. ",
+   "Apply this edit: ",
+   "Make the whole room look like evening."
+  ]
+ ],
+ [
+  "n",
+  "1"
+ ],
+ [
+  "output_format",
+  "png"
+ ],
+ [
+  "background",
+  "opaque"
+ ],
+ [
+  "size",
+  "1408x1024"
+ ],
+ [
+  "image[]",
+  {
+   "file": "source.png",
+   "type": "image/png",
+   "bytes": "<png 1408x1024>"
+  }
+ ]
+]

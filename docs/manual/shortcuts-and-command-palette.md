@@ -479,7 +479,7 @@ the request box from anywhere outside typing):
 | Action | Shortcut |
 | --- | --- |
 | Cut pixels | Cmd/Ctrl+X |
-| Copy composite | Cmd/Ctrl+C |
+| Copy selected area (the whole image when nothing is selected) | Cmd/Ctrl+C |
 | Copy full editor report | Shift+Cmd/Ctrl+H |
 | Paste or place photo | Cmd/Ctrl+V |
 | Clear selected pixels | Delete |
@@ -658,6 +658,7 @@ Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut
 | Resize the brush on the photo; drag up or down for hardness (Control on a Mac too) | Ctrl+Alt+drag |
 | Brush hardness down | Shift+[ |
 | Brush hardness up | Shift+] |
+| Set brush flow | Shift+0–9 |
 | Swap colors | X |
 | Reset colors | D |
 

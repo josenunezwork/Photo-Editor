@@ -1,6 +1,7 @@
 import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
 
+import { EXIT_CODES_HELP, exitCodes } from '../run/exitCodes';
 import { oneShapeCatalogue } from './oneShapeIO';
 import { CatalogueUsageError } from './spec';
 
@@ -15,11 +16,15 @@ picture, with the reason). Held: the product was not found or touches the edge, 
 enough to continue, or the photo would be enlarged more than 3 times. A transparent background becomes white (look).
 Output: images/, manifest.json, triage.html (before and after). Runs on this device only.
 Running the same command again continues the run in --out: finished photos are kept, the others are made. --resume also
-continues with changed settings; --fresh makes every photo again and deletes nothing.
-Exit 0 when every photo passes, 2 when a photo is look or held, 1 for usage or fatal errors.`;
+continues with changed settings; --fresh makes every photo again. A picture that another one takes the place of is moved to
+.replaced-outputs/ in --out, never deleted.
+Exit 0 when every photo passes, 2 when a photo is look or held, 1 for usage or fatal errors.
+${EXIT_CODES_HELP}`;
+
+const exit = exitCodes(process.argv.slice(2));
 
 async function main() {
-  const { values } = parseArgs({ strict: true, allowPositionals: false, options: {
+  const { values } = parseArgs({ args: [...exit.argv], strict: true, allowPositionals: false, options: {
     input: { type: 'string' }, out: { type: 'string' }, width: { type: 'string', default: '1200' }, height: { type: 'string', default: '1200' },
     margin: { type: 'string', default: '0.075' }, format: { type: 'string', default: 'png' }, concurrency: { type: 'string' },
     resume: { type: 'boolean', default: false }, fresh: { type: 'boolean', default: false }, 'on-error': { type: 'string', default: 'fail' }, help: { type: 'boolean', default: false },
@@ -31,6 +36,7 @@ async function main() {
   if (values['on-error'] !== 'fail' && values['on-error'] !== 'report-and-continue') throw new Error('--on-error must be report-and-continue or fail');
   const concurrency = values.concurrency === undefined ? Math.max(1, Math.min(4, availableParallelism() - 1)) : Number(values.concurrency);
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) throw new Error('--concurrency must be an integer from 1 to 16');
+  exit.accepted();
   const result = await oneShapeCatalogue(values.input, values.out, {
     policy: { width: Number(values.width), height: Number(values.height), margin: Number(values.margin) },
     format: values.format, concurrency, continuing: { resume: values.resume, fresh: values.fresh },
@@ -38,4 +44,4 @@ async function main() {
   process.stdout.write(JSON.stringify(result) + '\n');
   if (values['on-error'] === 'fail' && (result.look || result.held)) process.exitCode = 2;
 }
-main().catch(error => { process.stderr.write((error instanceof CatalogueUsageError ? error.message : String(error)) + '\n'); process.exitCode = 1; });
+main().catch(error => { exit.threw(error); process.stderr.write((error instanceof CatalogueUsageError ? error.message : String(error)) + '\n'); process.exitCode = 1; });

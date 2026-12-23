@@ -31,7 +31,7 @@ export const PRODUCT_DRAFT_COPY = Object.freeze({
 export const ASK_REFUSAL_CAUSE_COPY = Object.freeze({
   'no-product': PRODUCT_DRAFT_COPY.noSubject,
   'product-too-large': 'This photo is too large for me to find the product. Make it smaller with Image Size, then ask again.',
-  'busy-background': 'The background isn’t plain enough for this. Ask for a white background first.',
+  'busy-background': 'The background isn’t plain enough for this. Mark the product with Brush and ask for a white background, then ask for this again.',
   'marked-area': 'This works on the whole photo, not on a marked area. Clear the area, then ask again.',
   'nothing-visible': SUBJECT_BACKGROUND_REFUSAL_COPY.translucent,
   'detection-failed': SUBJECT_BACKGROUND_REFUSAL_COPY.unavailable,
