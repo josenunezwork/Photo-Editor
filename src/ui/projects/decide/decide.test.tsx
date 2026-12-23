@@ -201,9 +201,10 @@ describe('what the project remembers', () => {
     expect(await screen.findByText(REMEMBER_COPY.choiceFailed)).toBeTruthy();
     expect(answers()).toEqual(all('left-out'));
     append.mockRestore();
+    // Taken back, there is nothing left for the record to have missed.
     await act(async () => { await undoProjectGridChange(newestProjectChange(project.id, 1)!); });
-    await pressOnPage(NEED_YOU_COPY.leaveOut(PHOTOS));
     await waitFor(() => expect(screen.queryByText(REMEMBER_COPY.choiceFailed)).toBeNull());
-    expect(await recorded()).toEqual(each('omit'));
+    await pressOnPage(NEED_YOU_COPY.leaveOut(PHOTOS));
+    await waitFor(async () => expect(await recorded()).toEqual(each('omit')));
   });
 });

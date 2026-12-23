@@ -50,6 +50,8 @@ toward **Remember This**. An answer they took back no longer does.
   a held photo. An answer in the one-photo menu while the run is still going is in the ledger alone too, and it does
   reach the record.
 - The digest of the picture that was on screen is not saved with an answer. The photo's saved head is.
+- Full Review's own export still leaves out a photo whose result is gone from the run: it lists that photo as needing a
+  check, whatever was decided about it.
 
 ## Known gaps of ADR 2053
 
@@ -67,7 +69,7 @@ a Keep is undone.
 New or still true:
 
 - More than 1,000 answers that only the ledger holds still push the oldest one out.
-- A record write that failed is not tried again. The line stays until another choice is recorded.
+- A record write that failed is not tried again. The line stays until a later write succeeds.
 - Answers taken back before this change have no `undone` row, so they still count until the person answers those photos
   again.
 - A hand or Ask fix that a press replaced comes back with the page's Undo and with Cmd+Z, not with Full Review's.

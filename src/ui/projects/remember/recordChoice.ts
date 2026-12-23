@@ -30,7 +30,6 @@ function inOrder(project: ProjectKey, load: () => Promise<RecordModule>, rowsOf:
     try {
       const module = await load();
       const rows = await rowsOf(module);
-      if (rows.length === 0) return 0;
       for (let from = 0; from < rows.length; from += module.MAX_APPEND_EVENTS_BATCH) {
         const write = await module.projectRecord().appendEvents(rows.slice(from, from + module.MAX_APPEND_EVENTS_BATCH));
         if (!write.ok) throw new Error(write.refusal);
@@ -46,6 +45,7 @@ function inOrder(project: ProjectKey, load: () => Promise<RecordModule>, rowsOf:
   void turn.then(() => { if (queue.get(key) === turn) queue.delete(key); });
   return turn;
 }
+
 const choiceRow = (project: ProjectKey, jobId: string, { ordinal, refId, reason, outcome }: PersonChoiceRow): RowsToAppend[number] => ({
   projectId: project.id, projectCreatedAt: project.createdAt, actor: 'person', refId, jobId, type: 'choice-made', ordinal, reason, outcome,
 });
