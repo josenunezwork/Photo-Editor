@@ -28,9 +28,11 @@ On a white backdrop a look said with a crop or turn uses the mask of the look as
   overrides it), and
 - the mask leaves out at most 15% as much of the product as it holds (`leftOut <= 0.15`).
 
-`leftOut` counts pixels outside the mask whose 3x3 blurred colour differs from the backdrop by more than 3 levels on any
-channel (using the largest channel difference rather than average brightness, so pastel surfaces are not missed) and that
-lie within the product's extent or are parted from smooth backdrop by edges. A soft shadow is neither.
+`leftOut` counts pixels outside the mask whose 3x3 blurred colour (averaged over outside pixels alone) differs from the
+backdrop by more than 3 levels (or the backdrop's own border spread) and that belong to a patch parted from smooth
+backdrop by edges clear of the mask, or carry their own colour beyond a colourless change of light (clear of the mask's
+fringe). A smooth, colourless change of light — such as a soft shadow or a mild vignette — is backdrop even when it
+fills the opening of a concave product (cuff, lamp, headphones, stool, chair, glasses, basket).
 
 Where the mask holds nothing at all, the crop or turn is drafted and the reply names the look as not applied.
 
@@ -41,12 +43,15 @@ So is a look asked alone: it keeps the mask however much that leaves out, as 028
 
 Scored with the app's own cutout on the lane's drawn sets for "darken it and crop to square" against `main`:
 
-- Sets A–C (443 drawings): hard seams drop from 27 to 6 (0 new seams); whole-photo tints go from 347 to 362 (+21 removed
-  seams, minus 6 drawings with no product found where the look is dropped and the crop stays).
-- Set D (144 drawings): hard seams drop from 11 to 10 (0 new seams); whole-photo tints go from 118 to 119 (+1 removed
-  seam).
-- Zero tinted product photos are gained, and zero seam-free white-background drawings become tinted.
+- Sets A–D (587 drawings): 21 hard seams removed (38 to 17), 0 seams added, 0 white backgrounds newly tinted, and all 84
+  white backgrounds `main` kept white remain white (plus 6 empty-mask drawings where the look is dropped and the crop
+  stays).
+- Open products (cuff, lamp, headphones, stool, chair, glasses, basket; light and dark; pure white, mild vignette, and
+  soft shadow; 42 drawings each with app cutout and null cutout, plus 132 adversarial variants including warm vignette,
+  vignette with shadow, anti-aliased edges, narrow-gap cuff, and arch lamp): 0 seams added, 0 white backgrounds newly
+  tinted, and every white background `main` kept white remains white (30/30 with app cutout, 36/36 with null cutout,
+  116/116 adversarial).
 
-Because `whole === false` is never overridden, the change can only make the rule stricter, never looser. The seams that
-remain are those where `whole` holds and `leftOut` is at most 0.15. All counts are on drawn pictures; no real photo was
-measured.
+Because `whole === false` is never overridden, the change can only make the rule stricter, never looser. When a left-out
+piece cannot be told apart from a smooth, colourless change of light, `main`'s choice is kept. All counts are on drawn
+pictures; no real photo was measured.

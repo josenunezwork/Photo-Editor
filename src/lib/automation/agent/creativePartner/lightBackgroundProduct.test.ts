@@ -282,4 +282,25 @@ describe('whether the mask holds the product, for a look said with a crop or tur
     }, 0);
     expect(lightBackgroundMaskHoldsProductV1(decide(sample))).toBe(true);
   });
+
+  it('does for open products over a mild vignette or a soft shadow inside the opening', () => {
+    const cuffVignette = studio((x, y) => {
+      const dx = (x - W / 2) / (W / 2), dy = (y - H / 2) / (H / 2);
+      const bg = 255 - 7 * Math.min(1, (dx * dx + dy * dy) / 1.5);
+      const d = Math.hypot(x - W / 2, y - H / 2);
+      return d >= 54 && d <= 68 && !(x > W / 2 && Math.abs(y - H / 2) < 26) ? [180, 140, 50, 1] : [bg, bg, bg, 1];
+    }, 0).sample;
+    const lampShadow = studio((x, y) => {
+      const hit = (x >= 105 && x < 220 && y >= 176 && y < 190) || (x >= 110 && x < 124 && y >= 64 && y < 176)
+        || (x >= 110 && x < 230 && y >= 62 && y < 76) || (x >= 206 && x < 248 && y >= 76 && y < 100);
+      const sh = 255 - 16 * Math.exp(-(((x - 176) / 76) ** 2 + ((y - 132) / 48) ** 2));
+      return hit ? [35, 35, 40, 1] : [sh, sh, sh, 1];
+    }, 0).sample;
+    for (const sample of [cuffVignette, lampShadow]) {
+      const decided = decide(sample);
+      expect(decided.whole).toBe(true);
+      expect(decided.leftOut).toBe(0);
+      expect(lightBackgroundMaskHoldsProductV1(decided)).toBe(true);
+    }
+  });
 });
