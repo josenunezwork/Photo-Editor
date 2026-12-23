@@ -31,9 +31,10 @@ const RING_OUTER_PX = 10;
 const NORM_GRID = 10_000;
 
 /**
- * The paid Sources the flow admitted as the near-miss second call. The paid port lets such a Source take only the
- * turn's own near-miss slot (`nearMissSlotFits`), so the slot can never pay for a second draft, an empty-reply retry
- * or another generative layer, and the near-miss call can never take a slot shown for those.
+ * The paid Sources the flow admitted as a removal's one second try: the near-miss call, or the second draft after a
+ * refused or losing first patch. The paid port lets such a Source take only the turn's near-miss slot
+ * (`nearMissSlotFits`), so the slot can never pay for an empty-reply retry or another generative layer, and a marked
+ * call can never take a slot shown for those.
  */
 const nearMissSecondPaidSources = new WeakSet<object>();
 export function markNearMissSecondPaidSource(source: object): void { nearMissSecondPaidSources.add(source); }
