@@ -11,6 +11,10 @@ import { activeLayerOf } from '@/model/Layer';
 import { rasterizePolygon } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { Toolbar } from '@/ui/layout/Toolbar';
+import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
+import { MenuBar } from '@/ui/layout/MenuBar';
+import { ToolOptionsBar } from '@/ui/layout/ToolOptionsBar';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import {
@@ -153,6 +157,82 @@ describe('anchored lasso completion', () => {
     cleanup();
     useEditorStore.getState().setDocument(null);
   });
+
+  const TOOLS = [['pen', /^Pen tool/], ['lasso', /^Lasso tool/], ['magneticLasso', /^Magnetic Lasso tool/i]] as const;
+  const PICKS = ['mouse', 'Enter', 'Space', 'options button', 'body'] as const;
+  const layerCount = () => useEditorStore.getState().document!.layers.length;
+  const steps = () => useEditorStore.getState().history.undoStack.length;
+  const pick = (name: RegExp, how: (typeof PICKS)[number]) => {
+    render(<CanvasActionsProvider><TooltipProvider><Toolbar /><ToolOptionsBar /><Keymap /><Canvas compositor={null} /></TooltipProvider></CanvasActionsProvider>);
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    screen.getByRole('toolbar', { name: 'Editor tools' }).scrollTo = vi.fn();
+    canvas.setPointerCapture = vi.fn(); canvas.hasPointerCapture = () => true; canvas.releasePointerCapture = vi.fn();
+    const button = screen.getByRole('button', { name });
+    act(() => button.focus());
+    if (how === 'Enter' || how === 'Space') { if (fireEvent.keyDown(button, { key: how === 'Enter' ? 'Enter' : ' ' })) fireEvent.click(button); } else fireEvent.click(button);
+    if (how === 'options button') {
+      const rail = screen.getByRole('toolbar', { name: 'Editor tools' });
+      const option = [...document.querySelectorAll('button')].find((b) => !rail.contains(b))!;
+      expect(option).toBeTruthy();
+      act(() => option.focus());
+      expect(document.activeElement).toBe(option);
+    }
+    if (how === 'body') act(() => (document.activeElement as HTMLElement).blur());
+    return canvas;
+  };
+  it.each(TOOLS.flatMap(([tool, name]) => PICKS.map((how) => [tool, how, name] as const)))(
+    'Enter finishes a %s path started after picking by %s', (tool, how, name) => {
+      const canvas = pick(name, how);
+      expect(useEditorStore.getState().activeTool).toBe(tool);
+      const [layers, before] = [layerCount(), steps()];
+      corners.slice(0, 3).forEach((point) => click(canvas, point));
+      expect(document.activeElement).toBe(canvas);
+      fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+      expect({ steps: steps() - before, layers: layerCount() - layers, live: liveInteractionRef.current ?? null })
+        .toEqual({ steps: 1, layers: tool === 'pen' ? 1 : 0, live: null });
+    });
+  it.each(TOOLS)('with a %s path open, Enter on a button only presses it, and Enter on the canvas still finishes', (tool, name) => {
+    const canvas = pick(name, 'mouse');
+    const before = steps();
+    corners.slice(0, 3).forEach((point) => click(canvas, point));
+    const button = screen.getByRole('button', { name });
+    act(() => button.focus());
+    if (fireEvent.keyDown(button, { key: 'Enter' })) fireEvent.click(button);
+    expect({ steps: steps() - before, live: liveInteractionRef.current?.type }).toEqual({ steps: 0, live: tool });
+    act(() => canvas.focus());
+    fireEvent.keyDown(canvas, { key: 'Enter' });
+    expect(steps() - before).toBe(1);
+  });
+
+  it.each(TOOLS.flatMap(([tool, name]) => (['close', 'undo'] as const).map((what) => [tool, what, name] as const)))(
+    'Enter still finishes a %s path after Search Commands closes (%s)', async (tool, what, name) => {
+    Element.prototype.scrollIntoView ??= () => undefined;
+    const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList);
+    try {
+      const canvas = pick(name, 'mouse');
+      render(<CanvasActionsProvider><EditorCommandRegistryProvider><TooltipProvider><MenuBar /></TooltipProvider></EditorCommandRegistryProvider></CanvasActionsProvider>);
+      const before = steps();
+      corners.forEach((point) => click(canvas, point));
+      expect(document.activeElement).toBe(canvas);
+      // The harness keymap stubs the palette toggle, so the launcher opens it here.
+      fireEvent.click(screen.getAllByRole('button', { name: /Search commands/i })[0]!);
+      const dialog = await screen.findByRole('dialog', {}, { timeout: 4000 });
+      const input = dialog.querySelector('input')!;
+      if (what === 'close') fireEvent.keyDown(input, { key: 'Escape' });
+      else {
+        fireEvent.change(input, { target: { value: 'undo' } });
+        const row = (await screen.findAllByRole('option')).find((o) => /^Undo (Pen|Lasso)/.test(o.textContent ?? ''))!;
+        expect(row).toBeTruthy();
+        fireEvent.click(row);
+      }
+      await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 4000 });
+      await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+      const focused = document.activeElement as HTMLElement;
+      if (fireEvent.keyDown(focused, { key: 'Enter' }) && focused.tagName === 'BUTTON') fireEvent.click(focused);
+      expect({ focus: focused.getAttribute('aria-label') ?? focused.id, steps: steps() - before, live: liveInteractionRef.current?.type ?? null, palette: screen.queryByRole('dialog') !== null })
+        .toEqual({ focus: expect.any(String), steps: 1, live: null, palette: false });
+    } finally { rects.mockRestore(); }
+  }, 15000);
 
   it.each([
     ['lasso', 'Polygon lasso select'],

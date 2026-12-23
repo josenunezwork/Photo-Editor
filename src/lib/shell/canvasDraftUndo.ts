@@ -282,3 +282,8 @@ export function subscribeCanvasDraftUndo(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
+
+/** Whether a path or lasso is open point by point, so the next Enter belongs to it. */
+export function canvasPathIsOpen(): boolean {
+  return (owned.tools.draft?.points?.length ?? 0) > 0;
+}

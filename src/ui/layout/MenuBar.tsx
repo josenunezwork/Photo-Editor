@@ -51,7 +51,7 @@ import {
   useGlobalKeymap,
 } from '@/lib/shell/keymap';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
-import { canvasDraftRedoLabel, canvasDraftUndoLabel, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { canvasDraftRedoLabel, canvasDraftUndoLabel, canvasPathIsOpen, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { commandPaletteLauncherMeta, commandPaletteToolTitle, uniquePaletteActions, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
   contextualActionBarVisibilityMeta,
@@ -1240,6 +1240,11 @@ export function MenuBar() {
 
     if (selectionBox) {
       selectionBox.focus({ preventScroll: true });
+      return;
+    }
+    // An open path is finished with Enter, which the launcher would take for itself.
+    if (canvasWorkspace && canvasPathIsOpen()) {
+      canvasWorkspace.focus({ preventScroll: true });
       return;
     }
     if (launcher && launcher.getClientRects().length > 0) {
