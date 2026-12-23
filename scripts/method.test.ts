@@ -57,6 +57,16 @@ it.concurrent('rejects catalogue release with layer-program before reading a Loo
   expect(result.stderr).toContain('--catalogue-release cannot be combined with --layer-program');
 }, CLI_PROCESS_TIMEOUT_MS);
 
+it.concurrent.each([
+  [['--small-photos', 'smaller'], '--small-photos accepts ask, finish, larger, keep-size.'],
+  [['--small-photos', 'finish', '--allow-smaller'], '--small-photos cannot be combined with --allow-smaller.'],
+  [['--small-photos', 'finish', '--layer-program'], '--small-photos cannot be combined with --layer-program.'],
+])('refuses %j before reading a Look', async (flags, message) => {
+  const result = await cli(['run', ...flags]);
+  expect(result.code).toBe(1);
+  expect(result.stderr).toContain(message);
+}, CLI_PROCESS_TIMEOUT_MS);
+
 it.concurrent('rejects a source JSON file above 1 MB before parsing it', async () => {
   const { input, run } = await setup();
   const list = join(input, 'sources.json');

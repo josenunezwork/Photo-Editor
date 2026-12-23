@@ -100,6 +100,7 @@ const CATALOGUE_SEEDS = ['scripts/catalogue/methodRun.ts'] as const;
 const CATALOGUE_MODULE = /^scripts\/catalogue\/(methodWorker|methodBrandMarkFile|roleProgramCatalogue|localMethod|methodSubjectAdmission|methodRecurringCaptions|lifestyleSource)\.ts$|generalImage\/methodOutputs\.ts$/;
 // Reached from methodRun.ts but not deciding pixels, mattes or holds (ADR 0201). Each names why.
 const CATALOGUE_OFF_ROUTE: Readonly<Record<string, string>> = {
+  'src/lib/automation/generalImage/methodRunAnswers.ts': 'names the answers of a run and drops the ones not given; what an answer does to a photo is in the listed methodSmallPhoto.ts',
   'scripts/catalogue/methodSubjectAdmission.ts': 'compares what run.json bound with this run',
   'src/lib/automation/project/jobs/projectMethodStorage.ts': 'the size limit of an imported mark set',
   'scripts/catalogue/methodBatch.ts': 'worker scheduling',

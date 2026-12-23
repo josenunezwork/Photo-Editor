@@ -7,6 +7,7 @@ import { downsampleCapabilitySetTile, openMethodCapabilitySessions } from '@/lib
 import type { LocalMethodCandidate, LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import { validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import type { MethodRunAnswers } from '@/lib/automation/generalImage/methodRunAnswers';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { CataloguePlacedMarkMeasurement } from '@/lib/automation/generalImage/catalogueSetSummary';
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -35,6 +36,7 @@ interface MethodWorkContext {
   readonly parameters: LocalMethodParameters;
   readonly baseline?: number;
   readonly allowSmaller?: boolean;
+  readonly answers?: MethodRunAnswers;
   readonly matteDirectory?: string;
   readonly markSet?: BrandMarkSet;
   readonly capabilitySetSummaries?: Readonly<Record<string, Uint8Array>>;
@@ -98,6 +100,8 @@ async function encodeMethodOutputs(...args: Parameters<typeof encodeLocalMethodO
 }
 let wasmEncodeFailureLogged = false;
 
+const rounded = (value: number) => Math.round(value * 10_000) / 10_000;
+
 async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
   subjectSupport?: () => Promise<CatalogueSubjectSupport>,
   capabilitySessions?: () => Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | undefined>,
@@ -126,9 +130,8 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
   const method = framingFallback?.method ?? work.method as Parameters<typeof encodeLocalMethodOutputs>[1];
   const keptOwnSize = !!candidate && 'derived' in result.receipt && result.receipt.derived?.marginAdjusted === true;
   const box = candidate?.transform.placedBox;
-  const outputFill = (keptOwnSize || framingFallback?.kind === 'keep-size' || framingFallback?.kind === 'limited-enlargement') && candidate && box
-    ? Math.max((box.right - box.left) / candidate.width, (box.bottom - box.top) / candidate.height)
-    : undefined;
+  const fill = candidate && box ? Math.max((box.right - box.left) / candidate.width, (box.bottom - box.top) / candidate.height) : undefined;
+  const outputFill = keptOwnSize || framingFallback?.kind === 'keep-size' || framingFallback?.kind === 'limited-enlargement' ? fill : undefined;
   return { status: heldLogo ? 'needs-check' as const : result.status, receipt,
     ...(result.holdReason ? { holdReason: result.holdReason } : {}),
     outputs: candidate && 'methodDigest' in receipt ? await encodeMethodOutputs(candidate, method, receipt) : [],
@@ -137,6 +140,8 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
       scale: candidate.transform.scale } } : {}),
     ...(framingFallback && candidate ? { fallback: framingFallback.kind, outputWidth: candidate.width, outputHeight: candidate.height } : {}),
     ...(outputFill !== undefined ? { outputFill } : {}),
+    ...(work.answers?.smallPhotos && framingFallback && candidate && fill !== undefined
+      ? { smallPhoto: { scale: rounded(candidate.transform.scale), margin: rounded((1 - fill) / 2) } } : {}),
     ...(keptOwnSize ? { keptOwnSize: true as const } : {}) };
 }
 export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,

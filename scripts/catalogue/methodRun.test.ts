@@ -426,6 +426,32 @@ it('writes a same-size fallback with native scale, actual fill and the applied L
   expect(execute).not.toHaveBeenCalled();
 });
 
+it('finishes the small photos of a folder with one answer, which is a setting of the run and changes no other photo', async () => {
+  const fixture = await setup();
+  // The product of product.png is 100 px wide and needs 1.28 times its size here; the one of large.png fits as it is.
+  const method = { ...fixture.method, artifact: { ...fixture.method.artifact,
+    targetProfile: { ...fixture.method.artifact.targetProfile, width: 160, height: 160 } } };
+  const large = { width: 200, height: 160, data: new Uint8Array(200 * 160 * 4) };
+  for (let y = 10; y < 150; y++) for (let x = 30; x < 170; x++) large.data.set([80, 100, 120, 255], (y * 200 + x) * 4);
+  await writeFile(join(fixture.input, 'large.png'), encodeRgba8Png(large));
+  const options = { ...fixture, method, brandMarks: 'off' as const, keepCaptions: true };
+  const asked = await runMethodFiles(options);
+  expect(asked.rows).toMatchObject([{ source: 'large.png', status: 'written' }, { status: 'needs-check', failures: ['source-enlargement-required'], outputs: [] }]);
+  for (const name of ['run.json', 'receipt.json', 'rows.ndjson']) {
+    expect(await readFile(join(fixture.out, name), 'utf8')).not.toMatch(/"(?:answers|notes|smallPhoto)"/);
+  }
+  expect(await runMethodFiles({ ...options, answers: { smallPhotos: 'ask' }, resume: true })).toEqual(asked);
+
+  await expect(runMethodFiles({ ...options, answers: { smallPhotos: 'finish' }, resume: true })).rejects.toThrow('--small-photos changed');
+  const answered = await runMethodFiles({ ...options, answers: { smallPhotos: 'finish' }, out: join(fixture.root, 'finished') });
+  expect(answered.rows[0]).toEqual(asked.rows[0]);
+  expect(answered).toMatchObject({ written: 2, needsCheck: 0, answers: { smallPhotos: 'finish' }, notes: [expect.stringMatching(/^1 small photo finished: /)] });
+  expect(answered.rows[1]).toMatchObject({ verdict: 'pass', fallback: 'limited-enlargement', outputWidth: 160, outputHeight: 160,
+    smallPhoto: { scale: expect.closeTo(1.245, 2), margin: expect.closeTo(0.11, 2) } });
+  expect(await runMethodFiles({ ...options, answers: { smallPhotos: 'finish' }, out: join(fixture.root, 'finished'), resume: true })).toEqual(answered);
+  await expect(runMethodFiles({ ...options, baseline: 0.9, answers: { smallPhotos: 'finish' }, out: join(fixture.root, 'line') })).rejects.toThrow('--baseline');
+});
+
 it.each([1, 2])('syncs each photo before progress and resumes after a torn journal tail with %i jobs', async jobs => {
   const concurrency = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(jobs);
   try {

@@ -1,3 +1,5 @@
+import type { MethodRunAnswers } from '@/lib/automation/generalImage/methodRunAnswers';
+import { heldForSize } from '@/lib/automation/generalImage/methodSmallPhoto';
 import type { Size } from '@/lib/marketplace/types';
 import type { MethodRunRow } from './methodRun';
 import { METHOD_WORKER_LOST } from './methodWorkerRecovery';
@@ -29,4 +31,29 @@ export function methodRowVerdict(row: MethodRunRow, target?: Size): { verdict: '
   // Some checks explain themselves after their name, such as a damaged file.
   const detail = row.failures.find(failure => failure.startsWith(reason + ': '))?.slice(reason.length + 2);
   return { verdict, reason: PLAIN_REASONS[reason] ?? (step ? `${reason}: ${METHOD_EXCEPTION_ACTION_TEXT[step]}` : detail || reason) };
+}
+
+const range = (values: readonly number[], text: (value: number) => string) => {
+  const low = text(Math.min(...values)), high = text(Math.max(...values));
+  return low === high ? low : `${low} to ${high}`;
+};
+
+/**
+ * One line for the whole run about the photos whose product is too small for the Look: which answer is missing, or what the
+ * answer did. Null when the run has no such photo.
+ */
+export function smallPhotosNote(rows: readonly MethodRunRow[], answers?: MethodRunAnswers): string | null {
+  const held = rows.filter(row => heldForSize({ status: row.status, receipt: row })).length;
+  const made = rows.flatMap(row => row.smallPhoto ?? []);
+  const [photos, them] = held === 1 ? ['1 photo is', 'it'] : [`${held} photos are`, 'them'];
+  const finish = `--small-photos finish --resume to finish ${them} at the size the Look asks for, with the product smaller in the frame`;
+  if (!answers?.smallPhotos) {
+    return held ? `${photos} held only because the product is too small for the Look. Add ${finish}. The other answers are larger and keep-size.` : null;
+  }
+  const lines = [
+    ...(made.length ? [`${made.length} small photo${made.length === 1 ? '' : 's'} finished: the product is at ${range(made.map(item => item.scale), scale => scale.toFixed(2))} times its size and fills `
+      + `${range(made.map(item => 1 - 2 * item.margin), fill => `${Math.round(fill * 100)}%`)} of the frame.`] : []),
+    ...(held ? [`${photos} still held as too small.${answers.smallPhotos === 'finish' ? '' : ` Change the answer to ${finish}.`}`] : []),
+  ];
+  return lines.join(' ') || null;
 }

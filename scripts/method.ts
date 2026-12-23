@@ -6,6 +6,7 @@ import {
   GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
 } from '@/lib/automation/generalImage/methodJsonBudgets';
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
+import { isSmallPhotosAnswer, SMALL_PHOTOS_ANSWERS, SMALL_PHOTOS_WORDS } from '@/lib/automation/generalImage/methodRunAnswers';
 import { readRegularMethodFile } from './catalogue/methodFileIO';
 import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 import { EXIT_CODES_HELP, exitCodes } from './run/exitCodes';
@@ -57,7 +58,10 @@ const usage = [
   '  --resume               Continue although the look or a setting changed. Every photo is made again with the new settings.',
   '  --fresh                Make every photo again. A file that comes out different replaces the old one, which is kept in',
   '                         .replaced-outputs inside --out.',
+  '  --small-photos ANSWER  One answer for every photo held only because its product is too small for the Look:',
+  ...SMALL_PHOTOS_ANSWERS.map(answer => `                         ${(answer + (answer === 'ask' ? ' (default)' : '')).padEnd(15)} ${SMALL_PHOTOS_WORDS[answer]}`),
   '  [--allow-smaller]      After an enlargement-only hold, try a smaller frame or keep the product at native scale.',
+  '                         Unlike --small-photos, the picture can come out smaller than the size asked for.',
   '  --sources PATH,PATH|@FILE.json  Run only these exact paths relative to --in. JSON lists are limited to 1 MB.',
   '  --witness-sources PATH,PATH|@FILE.json  Learn set marks and captions from these paths (including every --sources path).',
   '  --parameters JSON      Override the look’s bounded scalar parameters.',
@@ -190,6 +194,7 @@ function photoSummary(row: MethodRunRow) {
     ...(row.fallback ? { fallback: row.fallback, outputWidth: row.outputWidth, outputHeight: row.outputHeight } : {}),
     ...(row.outputFill !== undefined ? { outputFill: row.outputFill } : {}),
     ...(row.keptOwnSize ? { keptOwnSize: row.keptOwnSize } : {}),
+    ...(row.smallPhoto ? { smallPhoto: row.smallPhoto } : {}),
     verdict: row.verdict,
     verdictReason: row.reason ?? null,
   };
@@ -329,13 +334,18 @@ async function main() {
   if (subcommand !== 'run') throw usageError('Choose create, upgrade, margin-marks, run, proof-sheet, package, review-project or audit-set.');
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--baseline',
-    '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources', '--witness-sources',
+    '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources', '--witness-sources', '--small-photos',
   ], ['--resume', '--fresh', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes', '--layer-program', '--keep-captions', '--catalogue-release']);
   if (flags.has('--catalogue-release') && flags.has('--layer-program')) {
     throw usageError('--catalogue-release cannot be combined with --layer-program.');
   }
   for (const flag of ['--sources', '--witness-sources']) if (flags.has(flag) && flags.has('--layer-program')) {
     throw usageError(`${flag} cannot be combined with --layer-program.`);
+  }
+  const smallPhotos = flags.get('--small-photos');
+  if (smallPhotos !== undefined && !isSmallPhotosAnswer(smallPhotos)) throw usageError(`--small-photos accepts ${SMALL_PHOTOS_ANSWERS.join(', ')}.`);
+  for (const flag of ['--allow-smaller', '--layer-program']) if (smallPhotos !== undefined && flags.has(flag)) {
+    throw usageError(`--small-photos cannot be combined with ${flag}.`);
   }
   const input = requiredFlag(flags, '--in');
   const out = requiredFlag(flags, '--out');
@@ -372,6 +382,7 @@ async function main() {
 
   const options: MethodRunOptions = {
     method, input, out, parameters, allowSmaller: flags.has('--allow-smaller'),
+    ...(smallPhotos !== undefined ? { answers: { smallPhotos } } : {}),
     keepCaptions: flags.has('--keep-captions'),
     catalogueRelease: flags.has('--catalogue-release'),
     ...(flags.has('--sources') ? { sources: await readSources(requiredFlag(flags, '--sources')) } : {}),
@@ -428,9 +439,11 @@ async function main() {
   }, { resume: flags.has('--resume'), fresh: flags.has('--fresh') });
   const verdicts = { pass: 0, look: 0, held: 0 };
   for (const { verdict } of receipt.rows) if (verdict) verdicts[verdict]++;
+  const { smallPhotosNote } = await import('./catalogue/methodVerdict');
+  const note = smallPhotosNote(receipt.rows, receipt.answers);
   const totals = { methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written,
     needsCheck: receipt.needsCheck, keptOwnSize: receipt.keptOwnSize, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0,
-    ...(receipt.holdGroups ? { holdGroups: receipt.holdGroups } : {}), verdicts, thisRun: tally };
+    ...(receipt.holdGroups ? { holdGroups: receipt.holdGroups } : {}), ...(note ? { notes: [note] } : {}), verdicts, thisRun: tally };
   if (json) console.error(`Kept at own size: ${receipt.keptOwnSize}`);
   else console.log(JSON.stringify(totals));
 
@@ -459,6 +472,8 @@ async function main() {
     console.log(JSON.stringify({ type: 'summary', ...totals, resumed, photos: receipt.rows.map(photoSummary),
       ...(proofSheet ? { proofSheet } : {}), ...(escalationPlan ? { escalationPlan } : {}) }));
   }
+  // Last, so it is the line a person is left with.
+  if (note) console.error(note);
   process.exitCode = receipt.needsCheck ? 2 : 0;
 }
 
