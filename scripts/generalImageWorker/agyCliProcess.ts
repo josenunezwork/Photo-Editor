@@ -1,10 +1,12 @@
 /** Owns one pinned Antigravity CLI (`agy acp --stdio`) process group and removes its read-only workspace before returning. */
+import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { chmod, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import {
+  PlannerExecutableChangedError,
   PlannerExecutableProfileError,
   recheckClaudeExecutable,
   verifyClaudeExecutable,
@@ -114,10 +116,10 @@ function killGroup(pid: number, signal: NodeJS.Signals): void {
  * Allow-listed environment: no provider API keys, no NODE_OPTIONS, no terminal colour codes,
  * and background auto-updates frozen so the pinned executable cannot mutate mid-run.
  */
-function environment(): NodeJS.ProcessEnv {
+export function agyCliEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const value: NodeJS.ProcessEnv = {};
   for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']) {
-    if (process.env[key] !== undefined) value[key] = process.env[key];
+    if (source[key] !== undefined) value[key] = source[key];
   }
   return { ...value, NO_COLOR: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
 }
@@ -143,7 +145,7 @@ export async function verifyAgyExecutable(
   const remaining = probeDeadline - now;
   if (signal.aborted || remaining < 100) throw new Error('The planner operation was cancelled.');
   const workEnd = Math.min(now + 4500, probeDeadline - Math.min(500, remaining / 2));
-  const child = spawn(verified.path, ['--version'], { env: environment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(verified.path, ['--version'], { env: agyCliEnvironment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   let size = 0;
   let closed = false;
@@ -201,15 +203,17 @@ export async function verifyAgyExecutable(
       ` It reports ${JSON.stringify(output.trim().slice(0, 80))}; approved is ${JSON.stringify(profile.versionLine)}.`,
     );
   }
-  return verified;
+  return Object.freeze({ ...verified, build: `${String(profile.bytes)}:${profile.sha256}:${profile.versionLine}` });
 }
+
+const AGY_ACP_ARGUMENTS = Object.freeze(['acp', '--stdio', '--sandbox', '--include-default-customizations=false', '--disable-telemetry']);
 
 /** Fixed argument vector: ACP stdio server with OS sandbox enabled, default customizations and telemetry off, and never --dangerously-skip-permissions. */
 export function agyCliArguments(input: Readonly<{ model: string; effort: AgyCliEffort }>): string[] {
   if (!MODEL_PATTERN.test(input.model) || !AGY_CLI_EFFORTS.includes(input.effort)) {
     throw new Error('Invalid planner process configuration.');
   }
-  return ['acp', '--stdio', '--sandbox', '--include-default-customizations=false', '--disable-telemetry'];
+  return [...AGY_ACP_ARGUMENTS];
 }
 
 export interface AgyProcessReceipt {
@@ -223,7 +227,7 @@ export interface AgyProcessReceipt {
   readonly workspaceRemoved: boolean;
   readonly retainedWorkspace: string | null;
   readonly permissionDenials: number;
-  readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'aborted' | 'deadline' | 'inactivity' | 'protocol-error' | 'cleanup-uncertain' | null;
+  readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'aborted' | 'deadline' | 'inactivity' | 'protocol-error' | 'cleanup-uncertain' | 'executable-changed' | null;
   /** Sanitized diagnostic reason recorded only when `failure !== null` so protocol and transport errors carry their cause. */
   readonly errorDetail?: string;
 }
@@ -255,8 +259,18 @@ const NON_REPLY_SESSION_UPDATES: ReadonlySet<unknown> = new Set(['config_option_
 
 export interface AgyAcpRunner {
   runTurn(input: AgyProcessInput, signal: AbortSignal): Promise<AgyProcessResult>;
+  /**
+   * Starts the shared server and opens and closes one empty session, so the first turn finds both ready. Sends no prompt,
+   * system text or image. Rejects on any failure; the next turn then starts its own server as if this never ran.
+   */
+  warmup?(executable: VerifiedClaudeExecutable, signal: AbortSignal, deadline: number): Promise<void>;
   /** Closes and evicts an idle warm ACP session for `key`, if one is open. */
   closeSession?(key: string): Promise<void>;
+  /** Refuses every start until `resume`: a cleanup could not be proved, here or in the caller's own check of the program. */
+  halt?(): void;
+  /** Ends a halt, unless a process whose cleanup was not proved is still there; then it stays halted and returns false. */
+  resume?(): boolean;
+  /** Collects the server. Rejects while any process or workspace is not proved gone, however long ago that happened. */
   close(): Promise<void>;
 }
 
@@ -425,7 +439,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
     input.beforeDispatch?.();
     active(signal, workEnd);
 
-    child = spawn(input.executable.path, args, { cwd: workspace, env: environment(), detached: true, stdio: 'pipe' });
+    child = spawn(input.executable.path, args, { cwd: workspace, env: agyCliEnvironment(), detached: true, stdio: 'pipe' });
     pid = child.pid ?? null;
     absent = false;
     if (pid !== null) try { void Promise.resolve(input.onStart?.(pid)).catch(() => undefined); } catch { /* Observers do not control the child. */ }
@@ -728,8 +742,12 @@ interface WarmAcpServer {
   readonly sessions: Map<string, WarmTurnState>;
   readonly warmSessions: Map<string, WarmAcpSession>;
   readonly turns: Set<WarmTurnState>;
-  teardownPromise: Promise<Readonly<{ groupAbsent: boolean; workspaceRemoved: boolean; signalFailures: number }>> | null;
+  /** Settles once, when the lifecycle owner has collected this server. */
+  readonly collected: Promise<ServerCollection>;
+  readonly resolveCollected: (value: ServerCollection) => void;
 }
+
+type ServerCollection = Readonly<{ groupAbsent: boolean; workspaceRemoved: boolean; signalFailures: number }>;
 
 const WARM_SESSION_CLOSE_TIMEOUT_MS = 3500;
 const MAX_STDERR_TAIL_CHARS = 16_384;
@@ -743,7 +761,13 @@ const MAX_WARM_SESSIONS = 4;
  */
 export function createAgyAcpWarmRunner(): AgyAcpRunner {
   let currentServer: WarmAcpServer | null = null;
-  let startingServer: Promise<WarmAcpServer> | null = null;
+  // One owner for start, replace, clean up and close: each runs alone, in order, inside `exclusive`. Only code running
+  // there may start a process, collect one, or set `currentServer`, so none of them can miss what another is doing.
+  let lifecycle: Promise<unknown> = Promise.resolve();
+  /** No process starts while this is set. */
+  let halted = false;
+  /** Servers whose process or workspace was not proved gone. */
+  let unproved: WarmAcpServer[] = [];
   let runnerClosed = false;
   const runnerAbort = new AbortController();
 
@@ -776,14 +800,17 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     }
   };
 
-  const teardownServer = (
-    server: WarmAcpServer,
-    deadline: number,
-  ): Promise<Readonly<{ groupAbsent: boolean; workspaceRemoved: boolean; signalFailures: number }>> => {
-    if (server.teardownPromise) return server.teardownPromise;
+  const exclusive = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = lifecycle.then(work);
+    lifecycle = run.catch(() => undefined);
+    return run;
+  };
+
+  /** Only inside `exclusive`. Stops a server and proves it gone; when it cannot, nothing starts after it. */
+  const collectServer = async (server: WarmAcpServer, deadline: number): Promise<void> => {
     server.broken = true;
     if (currentServer === server) currentServer = null;
-    server.teardownPromise = (async () => {
+    const outcome = await (async (): Promise<ServerCollection> => {
       let signalFailures = 0;
       const pid = server.pid;
       try {
@@ -807,8 +834,19 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       const absent = await waitForChildCollection(() => server.closed, server.closePromise, pid, collectEnd);
       const workspaceRemoved = absent ? await removeWorkspaceBounded(server.serverWorkspace, Math.max(deadline, performance.now() + 500)) : false;
       return Object.freeze({ groupAbsent: absent, workspaceRemoved, signalFailures });
-    })();
-    return server.teardownPromise;
+    })().catch((): ServerCollection => Object.freeze({ groupAbsent: false, workspaceRemoved: false, signalFailures: 0 }));
+    const proved = outcome.groupAbsent && outcome.workspaceRemoved;
+    if (!proved) { halted = true; unproved.push(server); }
+    server.resolveCollected(outcome);
+    if (!proved) throw new AgyCliCleanupUncertainError();
+  };
+
+  /** Has the owner collect a server in its turn. A replacement may collect it first; every caller sees the one outcome. */
+  const retireServer = (server: WarmAcpServer, budgetMs: number, deadline = 0): Promise<ServerCollection> => {
+    void exclusive(async () => {
+      if (currentServer === server) await collectServer(server, Math.max(deadline, performance.now() + budgetMs));
+    }).catch(() => undefined);
+    return server.collected;
   };
 
   const sendRpc = (
@@ -876,14 +914,23 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
   ): Promise<WarmAcpServer> => {
     const serverWorkspace = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-srv-'));
     await chmod(serverWorkspace, 0o500);
+    try {
+      await recheckClaudeExecutable(executable, signal, deadline);
+      if (runnerClosed) throw new Error('ACP runner is closed.');
+    } catch (error) {
+      await removeWorkspaceBounded(serverWorkspace, performance.now() + 500);
+      throw error;
+    }
     const child = spawn(executable.path, [...args], {
       cwd: serverWorkspace,
-      env: environment(),
+      env: agyCliEnvironment(),
       detached: true,
       stdio: 'pipe',
     });
     let resolveClose!: () => void;
     const closePromise = new Promise<void>(resolve => { resolveClose = resolve; });
+    let resolveCollected!: (value: ServerCollection) => void;
+    const collected = new Promise<ServerCollection>(resolve => { resolveCollected = resolve; });
     const server: WarmAcpServer = {
       executable,
       serverWorkspace,
@@ -903,7 +950,8 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       sessions: new Map(),
       warmSessions: new Map(),
       turns: new Set(),
-      teardownPromise: null,
+      collected,
+      resolveCollected,
     };
 
     let lineBuffer = '';
@@ -1019,6 +1067,9 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     });
 
     try {
+      // The file may have been swapped between the check above and the start. Unchanged now means the approved file is what
+      // was started; anything else is stopped before it is sent a frame.
+      await recheckClaudeExecutable(executable, signal, deadline);
       const initTimeout = Math.max(500, deadline - performance.now() - 4000);
       const initSignal = AbortSignal.any([signal, runnerAbort.signal]);
       const { promise } = sendRpc(
@@ -1032,55 +1083,61 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         const errText = msg.error !== undefined ? JSON.stringify(msg.error).slice(0, 512) : 'invalid initialize result';
         server.stderrTail = `${errText} ${server.stderrTail}`.slice(0, MAX_STDERR_TAIL_CHARS);
         failServer(server, 'protocol-error');
-        await teardownServer(server, Math.max(deadline, performance.now() + 3000));
         throw new Error(`initialize:${errText}`);
       }
+      // A script is read by its interpreter only after the start, so look once more before any request reaches it.
+      await recheckClaudeExecutable(executable, signal, deadline);
       server.initFrameLine = rawLine;
       return server;
     } catch (error) {
-      await teardownServer(server, Math.max(deadline, performance.now() + 3000));
+      await collectServer(server, Math.max(deadline, performance.now() + 3000));
+      if (error instanceof PlannerExecutableChangedError) throw error;
       const detail = error instanceof Error ? error.message : '';
       const combined = `${detail} ${server.stderrTail}`.trim();
       throw new Error(detail.startsWith('initialize:') ? `initialize:${combined.slice('initialize:'.length)}` : `boot:${combined}`);
     }
   };
 
-  const ensureServer = async (
+  /**
+   * The running server when it is the approved build, else a new one after the old is proved gone. `claim` runs before the
+   * owner takes its next step, so a server handed to a turn is never seen as idle. A caller aborted before its turn came
+   * is let go at once; one whose own start is under way waits for that start to be cleaned up.
+   */
+  const acquireServer = (
     executable: VerifiedClaudeExecutable,
     args: readonly string[],
     deadline: number,
     signal: AbortSignal,
-  ): Promise<WarmAcpServer> => {
-    if (runnerClosed) throw new Error('ACP runner is closed.');
-    if (startingServer) {
-      try {
-        const ready = await startingServer;
-        if (!ready.broken && !ready.closed && ready.executable.identity === executable.identity) {
-          return ready;
+    claim?: (server: WarmAcpServer) => void,
+  ): Promise<WarmAcpServer> => new Promise((resolve, reject) => {
+    let begun = false;
+    const onAbort = () => { if (!begun) reject(new Error('aborted')); };
+    if (signal.aborted) { onAbort(); return; }
+    signal.addEventListener('abort', onAbort, { once: true });
+    exclusive(async () => {
+      begun = true;
+      signal.removeEventListener('abort', onAbort);
+      if (signal.aborted) throw new Error('aborted');
+      if (runnerClosed) throw new Error('ACP runner is closed.');
+      if (halted) throw new AgyCliCleanupUncertainError();
+      // A reinstall of the same build keeps the running process and its open turns: `executable` passed the full check as
+      // that build, and the process was started from a file that passed the same check.
+      const sameBuild = (running: VerifiedClaudeExecutable) =>
+        running.identity === executable.identity || (executable.build !== undefined && running.build === executable.build);
+      let server = currentServer;
+      if (server === null || server.broken || server.closed || !sameBuild(server.executable)) {
+        if (server) await collectServer(server, Math.max(deadline, performance.now() + 3000));
+        server = await spawnAndInitialize(executable, args, deadline, signal);
+        currentServer = server;
+        if (runnerClosed) {
+          await collectServer(server, performance.now() + 3000);
+          throw new Error('ACP runner is closed.');
         }
-      } catch { /* Fall through to spawn a fresh server. */ }
-    }
-    if (currentServer && !currentServer.broken && !currentServer.closed && currentServer.executable.identity === executable.identity) {
-      return currentServer;
-    }
-    if (currentServer) {
-      await teardownServer(currentServer, Math.max(deadline, performance.now() + 3000));
-      currentServer = null;
-    }
-    const boot = spawnAndInitialize(executable, args, deadline, signal);
-    startingServer = boot;
-    try {
-      const server = await boot;
-      if (runnerClosed) {
-        await teardownServer(server, performance.now() + 3000);
-        throw new Error('ACP runner is closed.');
       }
-      currentServer = server;
+      claim?.(server);
       return server;
-    } finally {
-      if (startingServer === boot) startingServer = null;
-    }
-  };
+    }).then(resolve, reject);
+  });
 
   const closeRemoteSession = async (
     server: WarmAcpServer,
@@ -1198,10 +1255,14 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         armInactivity();
 
         try {
-          server = await ensureServer(input.executable, args, input.deadline, turnAbort.signal);
+          server = await acquireServer(input.executable, args, input.deadline, turnAbort.signal, acquired => { acquired.turns.add(turn); });
         } catch (bootErr) {
           const msg = bootErr instanceof Error ? bootErr.message : '';
-          if (msg.startsWith('initialize:')) {
+          if (bootErr instanceof PlannerExecutableChangedError) {
+            turn.failure ??= 'executable-changed';
+          } else if (bootErr instanceof AgyCliCleanupUncertainError) {
+            groupOk = false;
+          } else if (msg.startsWith('initialize:')) {
             turn.errorText = msg.slice('initialize:'.length);
             turn.failure ??= 'protocol-error';
           } else {
@@ -1215,7 +1276,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         if (pid !== null) {
           try { void Promise.resolve(input.onStart?.(pid)).catch(() => undefined); } catch { /* Observers do not control the child. */ }
         }
-        server.turns.add(turn);
         const initLine = server.initFrameLine!;
         turn.frames.push(initLine);
         turn.stdoutBytes = Buffer.byteLength(initLine) + 1;
@@ -1412,9 +1472,9 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
           turn.failure ??= 'protocol-error';
           failServer(server, 'protocol-error', detail);
         }
-      } catch {
+      } catch (error) {
         if (turn.failure === null) {
-          turn.failure = signal.aborted
+          turn.failure = error instanceof PlannerExecutableChangedError ? 'executable-changed' : signal.aborted
             ? 'aborted'
             : performance.now() >= workEnd
               ? 'deadline'
@@ -1464,7 +1524,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
 
           if (activeServer.broken || runnerClosed) {
             activeServer.warmSessions.clear();
-            const torn = await teardownServer(activeServer, Math.max(input.deadline, performance.now() + 1500));
+            const torn = await retireServer(activeServer, 1500, input.deadline);
             groupOk = torn.groupAbsent && torn.workspaceRemoved;
             signalFailures += torn.signalFailures;
           }
@@ -1515,6 +1575,26 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       });
     },
 
+    async warmup(executable: VerifiedClaudeExecutable, signal: AbortSignal, deadline: number): Promise<void> {
+      active(signal, deadline);
+      await recheckClaudeExecutable(executable, signal, deadline);
+      const server = await acquireServer(executable, AGY_ACP_ARGUMENTS, deadline, signal);
+      try {
+        const left = () => Math.max(1, deadline - performance.now());
+        const opened = await sendRpc(server, 'session/new', { cwd: server.serverWorkspace, mcpServers: [] }, { signal, timeoutMs: left() }).promise;
+        const sessionId = isRecord(opened.msg.result) ? opened.msg.result.sessionId : undefined;
+        if (typeof sessionId !== 'string' || sessionId.length === 0) throw new Error('The planner warm-up session was refused.');
+        const closed = await sendRpc(server, 'session/close', { sessionId }, { signal, timeoutMs: Math.min(WARM_SESSION_CLOSE_TIMEOUT_MS, left()) }).promise;
+        if (closed.msg.error !== undefined) throw new Error('The planner warm-up session was not closed.');
+      } catch (error) {
+        // A turn already using this server keeps it; otherwise the next turn starts clean.
+        await exclusive(async () => {
+          if (currentServer === server && server.turns.size === 0) await collectServer(server, performance.now() + 4000);
+        });
+        throw error;
+      }
+    },
+
     async closeSession(key: string): Promise<void> {
       const server = currentServer;
       if (!server || server.broken || server.closed) return;
@@ -1524,29 +1604,33 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       await closeRemoteSession(server, sess.sessionId, WARM_SESSION_CLOSE_TIMEOUT_MS);
       if (server.broken) {
         server.warmSessions.clear();
-        await teardownServer(server, performance.now() + 3000);
+        const torn = await retireServer(server, 3000);
+        if (!torn.groupAbsent || !torn.workspaceRemoved) throw new AgyCliCleanupUncertainError();
       }
+    },
+
+    halt(): void { halted = true; },
+
+    resume(): boolean {
+      const running = (server: WarmAcpServer) => server.pid !== null && (!server.closed || !groupAbsent(server.pid));
+      if (unproved.some(running)) return false;
+      unproved = unproved.filter(server => existsSync(server.serverWorkspace));
+      halted = false;
+      return true;
     },
 
     async close(): Promise<void> {
       runnerClosed = true;
       if (!runnerAbort.signal.aborted) runnerAbort.abort();
-      if (startingServer) {
-        try {
-          const booted = await startingServer;
-          booted.warmSessions.clear();
-          await teardownServer(booted, performance.now() + 4000);
-        } catch { /* Boot already cleaned up on failure. */ }
-      }
-      if (currentServer) {
-        const srv = currentServer;
-        srv.warmSessions.clear();
-        for (const turn of srv.turns) turn.failTurn?.('aborted');
-        const torn = await teardownServer(srv, performance.now() + 4000);
-        if (!torn.groupAbsent || !torn.workspaceRemoved) {
-          throw new AgyCliCleanupUncertainError();
-        }
-      }
+      for (const turn of currentServer?.turns ?? []) turn.failTurn?.('aborted');
+      await exclusive(async () => {
+        const server = currentServer;
+        if (!server) return;
+        server.warmSessions.clear();
+        for (const turn of server.turns) turn.failTurn?.('aborted');
+        await collectServer(server, performance.now() + 4000);
+      }).catch(error => { if (!(error instanceof AgyCliCleanupUncertainError)) throw error; });
+      if (unproved.length > 0) throw new AgyCliCleanupUncertainError();
     },
   };
 }
