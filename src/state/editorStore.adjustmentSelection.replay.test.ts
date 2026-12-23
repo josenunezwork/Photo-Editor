@@ -247,6 +247,24 @@ describe('a recording keeps where each look applied', () => {
     expect(area()).toEqual({ kind: 'inexact', why: 'layer' });
   });
 
+  it('keeps a look on the photo in the area it was made in, and never in what is selected while tuning it', () => {
+    openPhoto();
+    const add = () => { store().addEffectToActiveLayer('exposure'); return store().selectedEffectId!; };
+    const tuned = (node: string, value: number) => store().setEffectParam(store().document!.layers[0]!.id, node, 'exposure', value);
+    expect(bindingsAfter(() => { select(LEFT); const look = add(); select(TOP); tuned(look, 0.4); })).toEqual({ 0.4: LEFT_BOX });
+    expect(bindingsAfter(() => { store().selectNone(); const look = add(); select(LEFT); tuned(look, 0.2); })).toEqual({ 0.2: WHOLE });
+
+    // After a move the area lies elsewhere than the selection it was made from, so the step is not replayed in the wrong place.
+    store().setDocument(null);
+    openPhoto();
+    select(LEFT);
+    const look = add();
+    const recording = record();
+    store().setLayerOffset(store().document!.layers[0]!.id, { x: 8, y: 0 });
+    tuned(look, 0.6);
+    expect(recording.stop().steps.at(-1)).toMatchObject({ status: 'cannot-repeat' });
+  });
+
   it('leaves each step at its own entry, with the context of the area it was recorded on', () => {
     openPhoto();
     select(LEFT);
@@ -264,14 +282,15 @@ describe('a recording keeps where each look applied', () => {
     store().reselect();
     tune(look, 0.7);
     const live = second.stop();
-    expect(live.steps[0]).toMatchObject({ binding: WHOLE, status: 'needs-decision', candidates: [WHOLE, LEFT_BOX] });
+    expect(live.steps[0]).toMatchObject({ binding: WHOLE, status: 'decided' });
+    expect(live.steps[0]).not.toHaveProperty('candidates');
     expect(parseStoredRecordedAutomationV1(automationOf(live.steps)).ok).toBe(true);
 
     const third = record();
     tune(look, 0.8);
     store().selectNone();
     const settled = third.stop();
-    expect(settled.steps[0]).toMatchObject({ binding: WHOLE, status: 'decided', candidates: [WHOLE, LEFT_BOX] });
+    expect(settled.steps[0]).toMatchObject({ binding: WHOLE, status: 'decided' });
     expect(recordedTracesOfV1(settled.steps, settled.contexts)).toEqual([]);
   });
 
@@ -604,6 +623,6 @@ describe('a recording plays back what the edits did', () => {
       }
     }
     expect([...seen].sort()).toEqual(['add', 'cannot-repeat', 'decided', 'deselect', 'hide/show', 'mask deleted', 'mask density', 'mask feather',
-      'mask from selection', 'mask from white', 'mask inverted', 'mask on/off', 'mask painted', 'needs-decision', 'redo', 'reselect', 'select', 'tune', 'undo']);
+      'mask from selection', 'mask from white', 'mask inverted', 'mask on/off', 'mask painted', 'redo', 'reselect', 'select', 'tune', 'undo']);
   }, 60_000);
 });

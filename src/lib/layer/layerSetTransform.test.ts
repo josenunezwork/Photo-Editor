@@ -120,7 +120,7 @@ describe('where a layer lands', () => {
 describe('the frame', () => {
   it('stays turned with its layers until one of them changes', () => {
     const start = [layer('a', 0, 0, 20, 20), layer('b', 80, 30, 20, 20)];
-    const target = (members: Layer[]) => ({ group: true, members, masks: [], locked: 0, hidden: 0 });
+    const target = (members: Layer[]) => ({ group: true, members, masks: [], areas: [], canvas: { width: 200, height: 200 }, locked: 0, hidden: 0 });
     const frame = layerSetFrame(target(start))!;
     const map = rotationMap(frameCenter(frame), 0.5);
     const next = [...mappedLayerSet(target(start), map)!.values()];
@@ -134,7 +134,7 @@ describe('the frame', () => {
 
   it('flips back to exactly where it was, when a mirrored shape measures differently', () => {
     const shape: Layer = { ...layer('s', 0, 0, 200, 160), vector: { shapes: [{ id: 'rect', path: shapePathFromRect('rect', { x: 70.4, y: 20.7, w: 30.2, h: 40 }), fill: createVectorFill({ color: '#2020dc' }), stroke: createVectorStroke({ enabled: false }) }] } };
-    const target = (members: Layer[]) => ({ group: true, members, masks: [], locked: 0, hidden: 0 });
+    const target = (members: Layer[]) => ({ group: true, members, masks: [], areas: [], canvas: { width: 200, height: 200 }, locked: 0, hidden: 0 });
     let members = [shape];
     const start = layerSetFrame(target(members))!;
     for (let flip = 0; flip < 2; flip += 1) {

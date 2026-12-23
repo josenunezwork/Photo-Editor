@@ -10,6 +10,7 @@ import {
   type LevelsChannelState,
   type LevelsMap,
 } from '@/model/AdjustmentNode';
+import { adjustmentAreaKey } from '@/model/AdjustmentArea';
 import { createId } from '@/model/Layer';
 import { isRecord } from '@/lib/guards';
 
@@ -1103,7 +1104,7 @@ export function effectsHash(effects: AdjustmentNode[]): string {
     enabled: effect.enabled,
     opacity: effect.opacity ?? 1,
     params: effect.params,
-    // Only a marked node adds the key, so every existing hash is unchanged.
-    ...(effect.selection === 'ignore' ? { selection: effect.selection } : {}),
+    // Only a node with its own area adds the key, so every other hash is unchanged.
+    ...(effect.area ? { area: adjustmentAreaKey(effect.area) } : {}),
   })));
 }

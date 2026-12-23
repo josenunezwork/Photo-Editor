@@ -1,3 +1,5 @@
+import { restoreStoredAdjustmentAreas, storedAdjustmentAreas, type StoredAdjustmentAreas } from '@/model/AdjustmentArea';
+import { adjustmentAreaBytesTotal, documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import { assertEmbeddedSourceBindings, cloneEmbeddedSources, embeddedSourceBytes } from '@/model/EmbeddedSource';
 /**
  * Durable project document snapshots (IMP6 Home & Library). Every snapshot
@@ -150,7 +152,8 @@ type SnapshotDefaultedDocumentField = 'annotations' | 'layoutFrames' | 'lutAsset
 
 type StoredProjectSnapshotDocument =
   Omit<Document, SnapshotDefaultedDocumentField>
-  & Partial<Pick<Document, SnapshotDefaultedDocumentField>>;
+  & Partial<Pick<Document, SnapshotDefaultedDocumentField>>
+  & StoredAdjustmentAreas;
 
 export interface ProjectDocumentSnapshotResourceRef {
   readonly contentHash: string;
@@ -247,13 +250,14 @@ function assertPixelBuffer(pixels: PixelBuffer, width: number, height: number, l
  * (`embeddedColorProfile`, selection data) are represented by their byte length
  * rather than serialized, mirroring `sessionRecovery.ts`'s estimate.
  */
-function metadataBytes(document: Document): number {
+function metadataBytes(document: Document & StoredAdjustmentAreas): number {
   const json = JSON.stringify(document, (_key, value) => (
     ArrayBuffer.isView(value) ? { byteLength: value.byteLength } : value
   ));
   const typedArrayBytes = (document.embeddedColorProfile?.byteLength ?? 0)
     + (document.selection ? document.selection.data.byteLength : 0)
-    + documentLutAssetBytes(document.lutAssets) + embeddedSourceBytes(document.originalEmbeddedSources);
+    + documentLutAssetBytes(document.lutAssets) + embeddedSourceBytes(document.originalEmbeddedSources)
+    + adjustmentAreaBytesTotal(document.adjustmentAreas ?? documentAdjustmentAreaRecords(document));
   return new TextEncoder().encode(json ?? '').byteLength + typedArrayBytes;
 }
 
@@ -309,13 +313,13 @@ function isSnapshotFidelity(value: unknown): value is SnapshotFidelity {
 /** Restores fields added after snapshot v1 before any document reaches a caller. */
 function migrateStoredProjectSnapshotDocument({ bitDepth: _bitDepth, ...document }: StoredProjectSnapshotDocument): Document {
   // A project version stores its pixels in 8 bits, so what comes back is an 8-bit document.
-  return {
+  return restoreStoredAdjustmentAreas({
     ...document,
     annotations: document.annotations ?? [],
     layoutFrames: document.layoutFrames ?? [],
     lutAssets: document.lutAssets ?? cloneLutAssets(null),
     originalEmbeddedSources: cloneEmbeddedSources(document.originalEmbeddedSources),
-  };
+  });
 }
 
 function normalizedFlattenedDocument(document: Document): Document {
@@ -711,7 +715,8 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
 }
 
 export interface PreparedProjectDocumentSnapshot {
-  readonly document: Document;
+  /** Carries its adjustment areas, which a worker's document cannot look up once it reaches the editor thread. */
+  readonly document: Document & StoredAdjustmentAreas;
   readonly fidelity: SnapshotFidelity;
   readonly casWrites: readonly StoredRecoveryResourceRecord[];
   readonly resourceRefs: Readonly<Record<string, ProjectDocumentSnapshotResourceRef>>;
@@ -873,7 +878,7 @@ function createProjectSnapshotAccumulator(
       throw new Error(recordError);
     }
 
-    return { document, fidelity, casWrites: [...casWrites.values()], resourceRefs, orderedResourceIds };
+    return { document: { ...document, ...storedAdjustmentAreas(document) }, fidelity, casWrites: [...casWrites.values()], resourceRefs, orderedResourceIds };
   };
 
   return { knownHashes, commitEncoded, commitAliasComposite, finalize };

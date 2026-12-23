@@ -291,14 +291,17 @@ export function createSavedSelection({
   id,
   name,
   selection,
+  maxBytes = MAX_SAVED_SELECTION_BYTES,
 }: {
   id: string;
   name: string;
   selection: Selection;
+  /** The encoded coverage never exceeds one byte per covered pixel, whatever this allows. */
+  maxBytes?: number;
 }): SavedSelection | null {
   const encoded = encodeSelectionCoverage(selection);
 
-  if (!encoded || encoded.data.byteLength > MAX_SAVED_SELECTION_BYTES) {
+  if (!encoded || encoded.data.byteLength > maxBytes) {
     return null;
   }
 
@@ -330,7 +333,7 @@ export function validateSavedSelection(candidate: {
   id: unknown;
   name: unknown;
   width: unknown;
-}): SavedSelection | null {
+}, maxBytes = MAX_SAVED_SELECTION_BYTES): SavedSelection | null {
   const width = positiveInteger(candidate.width);
   const height = positiveInteger(candidate.height);
   const bounds = candidate.bounds;
@@ -353,7 +356,7 @@ export function validateSavedSelection(candidate: {
     || bounds.h <= 0
     || bounds.x + bounds.w > width
     || bounds.y + bounds.h > height
-    || candidate.data.byteLength > MAX_SAVED_SELECTION_BYTES
+    || candidate.data.byteLength > maxBytes
   ) {
     return null;
   }

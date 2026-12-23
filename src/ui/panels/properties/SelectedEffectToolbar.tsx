@@ -31,7 +31,7 @@ interface SelectedEffectToolbarProps {
 }
 
 /** One named row of the actions menu. Refused, it stays reachable and its tooltip says why. */
-function ManagementRow({ icon: Icon, label, onClick, refusal, text }: {
+export function ManagementRow({ icon: Icon, label, onClick, refusal, text }: {
   icon: LucideIcon;
   /** The full accessible name, with the adjustment in it. */
   label: string;
@@ -113,6 +113,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
             {total > 1 ? <span aria-hidden="true" className="numeric inline-block whitespace-nowrap rounded-full bg-hover px-1.5 text-[11px] font-normal leading-4 text-secondary">{effectStackShortPositionText(index + 1, total)}</span> : null}
             <span className="sr-only">{effectStackPositionText(index + 1, total)}</span>
           </div>
+          {node.area ? <div className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.selectedArea}</div> : null}
         </div>
         {stateToggle}
         {!lut ? <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={resetRefusal !== null} label={effectWorkspaceActionLabel('reset', label)} onClick={() => onAction('reset')} side="bottom" size="sm" tooltip={resetRefusal ?? EFFECT_WORKSPACE_COPY.resetDefaults}>
@@ -167,7 +168,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
         </details>
       </div>
       {!known ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.unavailableHelp}</p>
-        : !node.enabled && node.disabledReason !== 'missing-lut-asset' ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.disabledHelp}</p> : null}
+        : !node.enabled && !node.disabledReason ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.disabledHelp}</p> : null}
       </> : null}
       {status ? <div className="flex min-h-7 items-start gap-2 [@media(pointer:coarse)]:min-h-11">
         <p aria-live="polite" className="min-w-0 flex-1 line-clamp-2 break-words py-1 text-[11px] leading-4 text-secondary" role="status">{status}</p>

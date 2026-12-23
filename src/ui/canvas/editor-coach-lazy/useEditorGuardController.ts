@@ -56,7 +56,8 @@ import type {
   AgentImageInspectionMetric,
   AgentImageInspectionV1,
 } from '@/lib/automation/agent/agentImageInspection';
-import { updateLayer, type Document } from '@/model/Document';
+import { addAdjustments } from '@/model/AdjustmentArea';
+import type { Document } from '@/model/Document';
 import type { HistogramData } from '@/model/Histogram';
 import type { HistoryThumbnailCaptureTarget } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -492,17 +493,14 @@ export function useEditorGuardController(
     const document = observation.document;
     const layerId = observation.activeLayerId;
     const correction = compileEditorGuardCorrectionV1(candidateCode, histogram);
-    const bumped = updateLayer(document, layerId, (layer) => ({
-      ...layer,
-      effects: [...layer.effects, correction.node],
-    }));
-    if (bumped === document) {
+    const added = addAdjustments(document, layerId, [correction.node]);
+    if (!added.ok || added.document === document) {
       setState((current) => ({ ...current, refusal: 'stale' }));
       return undefined;
     }
     // Revision-neutral: the store owns the N → N+1 increment, so the same
     // object is valid both as the speculative frame and as the exact plan.
-    const stagedDocument: Document = { ...bumped, revision: document.revision };
+    const stagedDocument: Document = { ...added.document, revision: document.revision };
 
     let cancelled = false;
     void (async () => {
@@ -538,11 +536,8 @@ export function useEditorGuardController(
       setState((current) => ({ ...current, candidate: null, refusal: 'stale' }));
       return;
     }
-    const bumped = updateLayer(candidate.document, candidate.layerId, (layer) => ({
-      ...layer,
-      effects: [...layer.effects, candidate.correction.node],
-    }));
-    if (!ports.showStagedDocument({ ...bumped, revision: candidate.document.revision })) {
+    const added = addAdjustments(candidate.document, candidate.layerId, [candidate.correction.node]);
+    if (!added.ok || !ports.showStagedDocument({ ...added.document, revision: candidate.document.revision })) {
       setState((current) => ({ ...current, candidate: null, refusal: 'stale' }));
       return;
     }

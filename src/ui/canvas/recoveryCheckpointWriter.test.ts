@@ -1,8 +1,11 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
+import { addAdjustments } from '@/model/AdjustmentArea';
+import { createAdjustmentNode } from '@/engine/ops/registry';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import * as recovery from '@/lib/platform/sessionRecovery';
 import { clearRecoverySession, saveTiledRecoverySession, type TiledRecoverySaveStatus } from '@/lib/platform/sessionRecovery';
@@ -212,4 +215,32 @@ describe('autosave with paged background tabs', () => {
       vi.unstubAllGlobals();
     }
   });
+});
+
+it('stores the area an adjustment was made in, so a crash does not lose it', async () => {
+  vi.mocked(saveTiledRecoverySession).mockResolvedValue(status('saved'));
+  const actual = await vi.importActual<typeof recovery>('@/lib/platform/sessionRecovery');
+  const layer = createRasterLayer({ name: 'Photo', width: 2, height: 2 });
+  const plain = createDocument({ name: 'Shelf', width: 2, height: 2, layers: [layer] });
+  const added = addAdjustments({ ...plain, selection: createSelectionFromMask(2, 2, new Float32Array([1, 0, 0.5, 0]), 0) }, layer.id, [createAdjustmentNode('levels')]);
+  if (!added.ok) throw new Error(added.message);
+  const write = async (document: Document) => {
+    useEditorStore.getState().setDocument({ ...document, selection: null });
+    await run([{ id: 'area', title: 'area', kind: 'document', dirty: true, memoryBytes: 0, session: { ...useEditorStore.getState().captureDocumentSession()!, dirty: true } }]);
+    return vi.mocked(saveTiledRecoverySession).mock.lastCall![0];
+  };
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  try {
+    const read = () => ({ width: 2, height: 2, data: new Uint8Array(16) });
+    expect((await actual.saveTiledRecoverySession({ ...await write(added.document), readLayerPixels: read })).status).toBe('saved');
+    const stored = await actual.loadRecoverySession('area');
+    if (!stored || !actual.isTiledRecoverySession(stored)) throw new Error('no recovery copy');
+    const [record] = actual.migrateRecoveryDocumentMetadata(stored.document).adjustmentAreas ?? [];
+    expect(record?.id).toBe(stored.document.layers[0]!.effects[0]!.area!.id);
+    expect(Math.max(...record!.data)).toBe(255);
+    expect((await write(plain)).adjustmentAreas).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

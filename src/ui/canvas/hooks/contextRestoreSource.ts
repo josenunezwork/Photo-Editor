@@ -28,7 +28,7 @@ import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import type { Document as EditorDocument } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { SavedSelection } from '@/model/SavedSelection';
-import { createSelectionFromMask, type Selection } from '@/model/Selection';
+import { createSelectionFromMask } from '@/model/Selection';
 
 export type ContextReopenSource =
   | { readonly kind: 'image'; readonly file: File; readonly allowTextureLimitResize?: boolean }
@@ -88,7 +88,7 @@ export interface PreparedReopenLayers {
   /** The parsed file, for Revert to Saved. A context restore keeps the tab's own document and never reads it. */
   readonly document: EditorDocument;
   /** What only a `.gimpshop` stores beside its layers; decoded on request, because a context restore needs none of it. */
-  readonly readSelections?: () => Promise<{ readonly selection: Selection | null; readonly saved: readonly SavedSelection[] }>;
+  readonly readSelections?: () => Promise<{ readonly saved: readonly SavedSelection[]; readonly select: (document: EditorDocument) => EditorDocument }>;
   readonly close: () => void;
 }
 
@@ -139,7 +139,7 @@ function preparedLayers(document: EditorDocument, layers: PreparedReopenLayer[],
 
 /** A `.gimpshop` project, decoded the way `openProject` decodes it. */
 async function prepareProject(file: File, maxTextureSize: number): Promise<PreparedContextReopen> {
-  const { parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
+  const { documentWithProjectSelection, parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
   const { readProjectLayerDepth } = await import('./documentDepth');
   const project = await parseGimpshopProject(file);
   const assets = new Map(project.manifest.layers.map((layer) => [layer.id, layer]));
@@ -174,7 +174,7 @@ async function prepareProject(file: File, maxTextureSize: number): Promise<Prepa
       const selection = stored
         ? createSelectionFromMask(stored.width, stored.height, imageDataToMask(await decodeBlobToImageData(projectAssetBlob(project, stored.asset))), stored.feather)
         : null;
-      return { selection, saved: project.savedSelections };
+      return { saved: project.savedSelections, select: (document) => documentWithProjectSelection(document, project.manifest, selection) };
     },
   };
 }

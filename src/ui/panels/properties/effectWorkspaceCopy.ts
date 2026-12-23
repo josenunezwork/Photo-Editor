@@ -1,3 +1,4 @@
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const EFFECT_WORKSPACE_COPY = {
@@ -45,6 +46,15 @@ export const EFFECT_WORKSPACE_COPY = {
   dragUnconfirmed: 'Could not confirm the new order. Check the order and History before trying again.',
   unavailableHelp: 'This adjustment is not available in this version. You can select, move, hide or delete it, but not duplicate or reset it.',
   missingLutHelp: 'This 3D LUT is hidden because its file is missing or damaged. Import the LUT again to add it as a new adjustment.',
+  missingAreaTooltip: 'The area of this adjustment could not be read',
+  missingAreaHelp: 'This adjustment is switched off because its area could not be read. In its menu, choose Use Current Selection or Cover Whole Layer to turn it back on.',
+  selectedArea: 'Selected area',
+  selectThisArea: 'Select This Area',
+  useCurrentSelection: 'Use Current Selection',
+  coverWholeLayer: 'Cover Whole Layer',
+  coversWholeLayer: 'This adjustment already covers the whole layer',
+  selectSomethingFirst: 'Select something first',
+  areaOutsideCanvas: 'This area is outside the canvas',
   finishAdjustment: 'Finish the current change before editing other adjustments.',
   actionFailed: 'That did not finish. Check the adjustments before trying again.',
   undo: 'Undo',
@@ -71,6 +81,14 @@ export function effectWorkspaceActionLabel(action: 'select' | 'duplicate' | 'del
   if (action === 'reset') return 'Reset ' + label + ' to defaults';
   if (action === 'strength') return 'Reset ' + label + ' strength to 100%';
   return action.charAt(0).toUpperCase() + action.slice(1) + ' ' + label + ' adjustment';
+}
+
+export function unavailableAdjustmentHelp(node: AdjustmentNode): string {
+  return node.disabledReason === 'missing-area' ? EFFECT_WORKSPACE_COPY.missingAreaHelp : EFFECT_WORKSPACE_COPY.missingLutHelp;
+}
+
+export function unavailableAdjustmentTooltip(node: AdjustmentNode): string {
+  return node.disabledReason === 'missing-area' ? EFFECT_WORKSPACE_COPY.missingAreaTooltip : EFFECT_WORKSPACE_COPY.lutUnavailableTooltip;
 }
 
 export function effectWorkspaceToggleLabel(label: string, enabled: boolean, unavailable: boolean): string {

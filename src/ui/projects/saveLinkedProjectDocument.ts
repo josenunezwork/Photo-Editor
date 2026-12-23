@@ -90,7 +90,8 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
     if (!current()) throw new Error(COPY.firstSaveChanged);
     const request = { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
     const thumbnail = await captureFittingLibraryThumbnail(async () => (await actions.snapshotComposite({ maxEdge: 192, ...request }))?.dataUrl ?? null);
-    if (!thumbnail || !current()) throw new Error(COPY.firstSaveChanged);
+    if (!current()) throw new Error(COPY.firstSaveChanged);
+    if (!thumbnail) throw new Error(COPY.pictureRefused);
     const saved = await actions.captureLibrarySnapshot('editable', { ...request, ownedFresh: true });
     let committed = false;
     let quota: StorageFullError | null = null;

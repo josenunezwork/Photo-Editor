@@ -4,8 +4,10 @@
  */
 import { layerContentBounds, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { layerMovedToOffset } from '@/lib/layer/layerQuad';
+import { layerWithMappedAreas, translationMap } from '@/lib/layer/layerSetTransform';
 import { layerHasVisibleAncestry, layerMoveCarriesLock } from '@/lib/layer/layerTransform';
 import type { LayerAlignKind } from '@/lib/layer/layerAlign';
+import { adjustmentAreaCenter } from '@/model/AdjustmentArea';
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { updateLayerSet } from '@/state/layerStateHelpers';
@@ -84,6 +86,20 @@ function unitShift(unit: ArrangeUnit, axis: 'x' | 'y', shift: number): number {
   return Math.abs(exact) < 1e-6 ? 0 : exact;
 }
 
+/**
+ * How far the picture under one area moves. An adjustment layer selected beside its pictures has no place of its own, so
+ * each of its areas follows the selected picture it lies on, the uppermost one below the layer. An area on none of them
+ * follows the uppermost picture below.
+ */
+function shiftUnderArea(document: Document, layer: Layer, node: Layer['effects'][number], units: readonly ArrangeUnit[], moves: ReadonlyMap<string, number>): number {
+  const top = (unit: ArrangeUnit) => document.layers.indexOf(unit.layers.at(-1)!);
+  const place = document.layers.indexOf(layer);
+  const below = units.filter((unit) => top(unit) < place).sort((a, b) => top(b) - top(a));
+  const center = adjustmentAreaCenter(document, layer, node);
+  const under = center && below.find(({ box }) => center.x >= box.x && center.x <= box.x + box.w && center.y >= box.y && center.y <= box.y + box.h);
+  return moves.get((under ?? below[0])?.id ?? '') ?? 0;
+}
+
 /** The document with the selected layers arranged, or the same document when refused or already in place. */
 export function arrangeLayers(document: Document, selectedIds: readonly string[], kind: LayerArrangeKind, reference: LayerArrangeReference): Document {
   const units = arrangeUnits(document, selectedIds);
@@ -91,16 +107,33 @@ export function arrangeLayers(document: Document, selectedIds: readonly string[]
   const bounds = reference === 'canvas' ? { x: 0, y: 0, w: document.width, h: document.height }
     : reference === 'selection' ? document.selection!.bounds! : unionBox(units.map(({ box }) => box))!;
   const { axis, shifts } = arrangeShifts(units, bounds, kind);
+  const along = (layer: Layer, shift: number) => layerWithMappedAreas(layer, axis === 'x' ? translationMap(shift, 0) : translationMap(0, shift), document);
   const moves = new Map<string, number>();
+  const unitMoves = new Map<string, number>();
+  const carried = new Map<string, number>();
   for (const unit of units) {
     const shift = unitShift(unit, axis, shifts.get(unit.id)!);
     if (shift === 0) continue;
+    unitMoves.set(unit.id, shift);
     // A group without a mask has nothing of its own to carry; shifting it would isolate a Pass Through group.
-    for (const layer of unit.layers) if (layer.type !== 'group' || layer.hasMask) moves.set(layer.id, shift);
+    for (const layer of unit.layers) {
+      if (layer.type !== 'group' || layer.hasMask) moves.set(layer.id, shift);
+      carried.set(layer.id, shift);
+    }
   }
-  return updateLayerSet(document, [...moves.keys()], (layer) => layerMovedToOffset(layer, {
-    ...layer.offset, [axis]: layer.offset[axis] + moves.get(layer.id)!,
-  }));
+  if (unitMoves.size === 0) return document;
+  const inUnit = new Set(units.flatMap(({ layers }) => layers.map(({ id }) => id)));
+  const beside = document.layers.filter((layer) => layer.type === 'adjustment' && selectedIds.includes(layer.id) && !inUnit.has(layer.id)
+    && layer.effects.some((node) => node.area)).map(({ id }) => id);
+  return updateLayerSet(document, [...carried.keys(), ...beside], (source) => {
+    const shift = carried.get(source.id);
+    if (shift === undefined) {
+      return { ...source, effects: source.effects.map((node) => node.area
+        ? along({ ...source, effects: [node] }, shiftUnderArea(document, source, node, units, unitMoves)).effects[0]! : node) };
+    }
+    const layer = along(source, shift);
+    return moves.has(layer.id) ? layerMovedToOffset(layer, { ...layer.offset, [axis]: layer.offset[axis] + shift }) : layer;
+  });
 }
 
 export function arrangeHistoryLabel(kind: LayerArrangeKind, count: number): string {
