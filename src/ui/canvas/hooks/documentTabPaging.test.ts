@@ -6,6 +6,7 @@ import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes } from '@/lib/document/documentTabs';
 import { createHistoryState } from '@/state/history';
+import { historyCopiesNotice } from './documentHistoryCopies';
 import { captureDocumentTabPreview, acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, residentTabBytes } from './documentTabPaging';
 
 function renderer() {
@@ -295,4 +296,83 @@ it('releases the outgoing Ask draft before the first source page and never relea
     await pageTransitionDocument(fake.renderer, document, createHistoryState(), () => true);
     expect(releases).toEqual(['released']);
   } finally { remove(); removeOther(); }
+});
+
+describe('a History copy that cannot be stored or loaded', () => {
+  function photoWithCopy() {
+    const fake = renderer();
+    const document = createBlankDocument(6000, 4000);
+    useEditorStore.getState().setDocument(document);
+    fake.resident.add(document.layers[0]!.id);
+    fake.resident.add('mask-copy');
+    return { fake, document, layerId: document.layers[0]!.id, page: vi.mocked(fake.renderer.resources.pageLayerResource), load: vi.mocked(fake.renderer.resources.hydrateLayerResource) };
+  }
+
+  it('opens the photo, reports the copy once, and tries it again after every later switch', async () => {
+    const { fake, document, layerId, load } = photoWithCopy();
+    await pageTransitionDocument(fake.renderer, document, createHistoryState(), () => true);
+    const loadAnything = load.getMockImplementation()!;
+    load.mockImplementation(async id => {
+      if (id === 'mask-copy') throw new Error('unreadable');
+      await loadAnything(id);
+    });
+    const unloaded = await hydrateDocumentResources(fake.renderer, document);
+    expect(unloaded).toEqual(['mask-copy']);
+    expect(fake.resident.has(layerId)).toBe(true);
+    expect(fake.cold.has('mask-copy')).toBe(true);
+    expect(historyCopiesNotice(fake.renderer, unloaded)).toMatch(/Undo or Redo steps could not be loaded/);
+    expect(historyCopiesNotice(fake.renderer, unloaded)).toBeNull();
+
+    await pageTransitionDocument(fake.renderer, document, createHistoryState(), () => true);
+    expect(fake.renderer.resources.documentResourceIds(document.id)).toContain('mask-copy');
+    load.mockImplementation(loadAnything);
+    expect(await hydrateDocumentResources(fake.renderer, document)).toEqual([]);
+    expect(fake.resident.has('mask-copy')).toBe(true);
+    expect(historyCopiesNotice(fake.renderer, ['mask-copy'])).not.toBeNull();
+  });
+
+  it('leaves a copy that cannot be written in memory, on the switch and on a later recovery visit', async () => {
+    const { fake, document, layerId, page } = photoWithCopy();
+    const write = page.getMockImplementation()!;
+    page.mockImplementation(async (id, allowed, revision) => {
+      if (id === 'mask-copy') throw new Error('unreadable texture');
+      return write(id, allowed, revision);
+    });
+    await pageTransitionDocument(fake.renderer, document, createHistoryState(), () => true);
+    expect([...fake.resident]).toEqual(['mask-copy']);
+    useEditorStore.getState().setDocument(createBlankDocument(10, 10));
+    await hydrateDocumentResources(fake.renderer, document);
+    await pageInactiveDocument(fake.renderer, document);
+    expect(fake.cold.has(layerId)).toBe(true);
+    expect(await hydrateDocumentResources(fake.renderer, createBlankDocument(10, 10))).toEqual([]);
+  });
+
+  it('still refuses when storage is full, the graphics context is lost, or a layer of the photo is the one that failed', async () => {
+    const { fake, document, layerId, page, load } = photoWithCopy();
+    page.mockImplementation(async id => {
+      if (id === 'mask-copy') throw new DOMException('full', 'QuotaExceededError');
+      fake.resident.delete(id); fake.cold.add(id);
+      return true;
+    });
+    await expect(pageTransitionDocument(fake.renderer, document, createHistoryState(), () => true)).rejects.toThrow(/local storage/);
+    expect(fake.resident.has(layerId)).toBe(true);
+    load.mockImplementation(async id => { if (id === 'mask-copy') throw new Error('lost'); });
+    Object.assign(fake.renderer, { isContextLost: () => true });
+    await expect(hydrateDocumentResources(fake.renderer, document)).rejects.toThrow('lost');
+    Object.assign(fake.renderer, { isContextLost: () => false });
+    load.mockImplementation(async id => { if (id === layerId) throw new Error('photo unreadable'); });
+    await expect(hydrateDocumentResources(fake.renderer, document)).rejects.toThrow('photo unreadable');
+  });
+
+  it.each([false, new Error('spill failed')])('keeps a small step in memory when it cannot be written out (%s)', async (outcome) => {
+    const { fake, document, layerId } = photoWithCopy();
+    const command = { label: 'Paint', do: vi.fn(), undo: vi.fn(), spill: {
+      canSpill: () => true, residentMemoryBytes: () => 1024, needsHydration: () => false,
+      beginSpill: async () => { if (outcome instanceof Error) throw outcome; return outcome; }, hydrate: async () => true,
+    } };
+    const history = { ...createHistoryState(), undoStack: [command] };
+    await pageTransitionDocument(fake.renderer, document, history, () => true);
+    expect(fake.cold.has(layerId)).toBe(true);
+    expect(history.undoStack).toEqual([command]);
+  });
 });

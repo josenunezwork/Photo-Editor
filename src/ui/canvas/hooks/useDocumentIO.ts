@@ -1430,9 +1430,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const hydratePagedDocument = useCallback(async (document: EditorDocument) => {
     const renderer = compositorRef.current;
     if (!renderer) return;
-    try { await (await import('./documentTabPaging')).hydrateDocumentResources(renderer, document); }
+    try {
+      const unloaded = await (await import('./documentTabPaging')).hydrateDocumentResources(renderer, document);
+      const notice = unloaded?.length ? (await import('./documentHistoryCopies')).historyCopiesNotice(renderer, unloaded) : null;
+      // Bound to this photo: it is not the open one yet, and a notice for the outgoing tab would close with it.
+      if (notice) showToast(notice, 'error', undefined, undefined, { subject: { kind: 'document', documentId: document.id }, ending: { kind: 'dismissed' } });
+    }
     finally { await refreshPagedTabBytes(); }
-  }, [compositorRef, refreshPagedTabBytes]);
+  }, [compositorRef, refreshPagedTabBytes, showToast]);
 
   const pageSourceForTransition = useCallback(async (tab: DocumentTabSession) => {
     const renderer = compositorRef.current;
