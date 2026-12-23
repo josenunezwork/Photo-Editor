@@ -1,6 +1,7 @@
 // Command-line parsing for `npm run marketplace:batch` (MKT1 lane C). Unknown flags, missing
 // values and inconsistent SAM flag groups are usage errors (exit 2) before any file is touched.
 
+import { EXIT_CODES_HELP } from '../run/exitCodes';
 import { parseSize } from './outputSize';
 
 export const USAGE = `Usage: npm run marketplace:batch -- --in <dir> --out <dir> --profile amazon-main[,shopify,ebay,walmart,<custom.json>]
@@ -22,7 +23,8 @@ A photo whose product cannot be cut out is held and gets no picture. A cutout th
 patches of the old backdrop, is held and its picture is written under held/ instead of images/, for inspection.
 A cutout passes when two cutters agree on it, its outline follows the photo's own edges and nothing is left inside or outside
 it; doubtful ones, and any that touch the edge of the photo, are look.
-With --on-error fail, errors, failed checks and held photos exit 2.`;
+With --on-error fail, errors, failed checks and held photos exit 2. Otherwise a finished run exits 0, and an error exits 2.
+${EXIT_CODES_HELP}`;
 
 export class UsageError extends Error {
   constructor(message: string) { super(message); this.name = 'UsageError'; }

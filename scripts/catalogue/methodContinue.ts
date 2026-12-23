@@ -1,23 +1,25 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readdir, realpath, rename, rmdir } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, normalize, parse, sep } from 'node:path';
+import { lstat, mkdir, readdir, realpath, rmdir } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
+import { methodAnswer } from '../run/answers';
+import { openRunRecord, photoDigests, type OpenRunRecord } from '../run/record';
+import { REPLACED, replaceOutput, setAside as setAsideFor, type MadeFor } from '../run/replaced';
 import { batchLock, batchRead, batchWrite, clearPendingBatchWrites, missing } from './batchJournal';
 import { BatchStoppedError } from './batchSupervisor';
 import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import { readRegularMethodFile } from './methodFileIO';
 import {
-  directory, exists, isDigest, METHOD_REPORT_NAMES, photoOutputBase, readOutput, resolveMethodPaths, retryMethodHold,
+  isDigest, METHOD_REPORT_NAMES, photoOutputBase, readOutput, resolveMethodPaths, retryMethodHold,
   runMethodFiles, suppliedMatteDigest, type MethodContinuation, type MethodReportName, type MethodRunOptions, type MethodRunRow,
 } from './methodRun';
 import { methodRowVerdict } from './methodVerdict';
+import { methodExceptionReport } from './report';
 import { MethodWorkerRecovery } from './methodWorkerRecovery';
 import { CatalogueUsageError } from './spec';
 
 const LOCKS = '.batch-locks';
 const PENDING = '.batch-pending';
-/** Files a new one took the place of. Hidden, because the input scan skips dot folders and so no photo folder maps here. */
-const REPLACED = '.replaced-outputs';
 const JOURNAL = 'rows.ndjson';
 const BINDING = 'run.json';
 
@@ -77,15 +79,6 @@ async function holdsRun(root: string, input: string): Promise<boolean> {
   return false;
 }
 
-async function setAside(root: string, path: string): Promise<void> {
-  let kept = join(root, REPLACED, path);
-  await directory(dirname(kept));
-  // The same output may have been replaced before, and rename would overwrite that earlier copy.
-  const { dir, name, ext } = parse(kept);
-  for (let copy = 2; await exists(kept); copy++) kept = join(dir, `${name} (${copy})${ext}`);
-  await rename(join(root, path), kept);
-}
-
 /** Says how much earlier runs left behind, since the folder is hidden and only the person may delete it. */
 async function logReplaced(root: string, log: (line: string) => void): Promise<void> {
   const entries = await absent(readdir(join(root, REPLACED), { recursive: true, withFileTypes: true })) ?? [];
@@ -99,13 +92,21 @@ async function logReplaced(root: string, log: (line: string) => void): Promise<v
 
 const RUN_OUTPUT = /^\d{4,}-.+-result\.(?:png|gimpshop)$/u;
 
-async function openContinuation(root: string, options: MethodContinueOptions, log: (line: string) => void): Promise<MethodContinuation> {
+/** What the run-v1 record needs from a run: its photos, when its first file is there, and which photos lost a file at the end. */
+interface RecordHooks { photos(names: readonly string[]): void; bound(): Promise<void>; setAside(photo: string): void }
+
+async function openContinuation(root: string, options: MethodContinueOptions, log: (line: string) => void, record: RecordHooks): Promise<MethodContinuation> {
   let accepted = false;
   /** Folders an earlier run may have delivered into, for photos that are no longer in the input. */
   const folders = new Set<string>();
   let journalChanged = false;
   const recorded = parseJournal(await absent(batchRead(join(root, JOURNAL))));
   const holdsPhotos = [...recorded.rows.values()].some(row => !retryMethodHold(row, false));
+  /** The photo each output path belongs to, by its row or, for one that a killed run left without a row, by its name. */
+  const photoOf = new Map([...recorded.rows.values()].flatMap(row => row.outputs.map(output => [output.path, row.source] as const)));
+  const madeFor: MadeFor = path => photoOf.get(path) ?? null;
+  const moved = (path: string) => { const photo = madeFor(path, ''); if (photo !== null) record.setAside(photo); };
+  const setAside = async (path: string) => { await setAsideFor(root, path, madeFor); moved(path); };
 
   async function stillMatches(row: MethodRunRow, input: string, number: number, maximumBytes: number, matteDirectory?: string): Promise<boolean> {
     const original = await readRegularMethodFile(join(input, row.source), maximumBytes).catch(() => null);
@@ -139,6 +140,10 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
     },
 
     async read(input, numbers, maximumBytes, target, matteDirectory) {
+      record.photos([...numbers.keys()]);
+      for (const [name, number] of numbers) for (const held of [false, true]) {
+        for (const kind of ['png', 'gimpshop']) photoOf.set(`${photoOutputBase(name, number, held)}-result.${kind}`, name);
+      }
       const reports = new Map<MethodReportName, Uint8Array>();
       for (const name of METHOD_REPORT_NAMES) {
         const bytes = await absent(readOutput(root, name));
@@ -182,17 +187,15 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
       }
       if (!same || restarted) {
         // They describe files that are about to be replaced.
-        for (const name of reports.keys()) await setAside(root, name);
+        for (const name of reports.keys()) await setAside(name);
         reports.clear();
       }
       if (!same) await batchWrite(root, BINDING, binding);
+      await record.bound();
     },
 
     async deliver(path, bytes, digest) {
-      const before = await absent(readOutput(root, path));
-      if (before && hash(before) === digest) return;
-      if (before) await setAside(root, path);
-      await batchWrite(root, path, bytes);
+      if (await replaceOutput(root, path, bytes, madeFor)) moved(path);
       if (hash(await readOutput(root, path)) !== digest) throw new Error('output-readback-hash-mismatch');
     },
 
@@ -205,12 +208,26 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
         for (const name of await readdir(path)) {
           const path = join(parent, name);
           if (!RUN_OUTPUT.test(name) || current.has(path) || !(await lstat(join(root, path))).isFile()) continue;
-          await setAside(root, path);
+          await setAside(path);
         }
       }
     },
   };
 }
+
+/** Settings are the recorded binding without the names of folders and photos, and without what a damaged scan leaves in it. */
+async function openMethodRecord(root: string, input: string, names: readonly string[]): Promise<OpenRunRecord> {
+  const { input: _input, sources: _sources, witnessSources: _witnesses, unscanned: _unscanned, ...settings } = JSON.parse((await batchRead(join(root, BINDING))).toString('utf8')) as Record<string, unknown>;
+  return openRunRecord(root, { tool: 'method run', version: 'local-method-journal-v1', kind: 'make', settings, details: ['receipt.json', 'exceptions.json', 'needs-check.html'],
+    photos: await photoDigests(names.map(key => ({ key, path: join(input, key) }))) });
+}
+
+const recordedPhoto = (row: MethodRunRow) => ({
+  key: row.source, sha256: row.sourceSha256, ms: row.processingMs,
+  answer: methodAnswer(row, row.status === 'written' ? methodExceptionReport('', [row]).exceptions[0]?.reason : undefined),
+  outputs: row.outputs.map(({ path, sha256 }) => path.endsWith('.png')
+    ? { path, sha256, role: 'picture', ...(row.outputWidth && row.outputHeight ? { width: row.outputWidth, height: row.outputHeight } : {}) } : { path, sha256, role: 'project' }),
+});
 
 /**
  * `method run` over an output folder that may already hold a run: a photo is kept only while its original, the settings
@@ -229,22 +246,34 @@ export async function continueMethodRun(options: Omit<MethodRunOptions, 'resume'
     await clearPendingBatchWrites(root);
     const tally: BatchTally = emptyTally();
     const recovery = new MethodWorkerRecovery(log);
+    let names: readonly string[] = [];
+    let opening = undefined as Promise<OpenRunRecord> | undefined;
+    const opened = () => opening ??= openMethodRecord(root, input, names);
+    const moved = new Set<string>();
     try {
       const receipt = await runMethodFiles({
-        ...options, workerRecovery: recovery, continuation: await openContinuation(root, how, log),
+        ...options, workerRecovery: recovery, continuation: await openContinuation(root, how, log, {
+          photos: found => { names = found; }, bound: async () => { await opened(); }, setAside: photo => { moved.add(photo); },
+        }),
         onProgress: async progress => {
           const { row } = progress;
           const review = row.verdict !== 'pass';
           if (retryMethodHold(row, false)) tallyFailed(tally, row.source, row.reason ?? null);
           else if (progress.skipped) tallyAlreadyDone(tally, review);
           else tallyFinished(tally, row.source, recovery.retried.get(row.source) ?? 0, review);
+          await (await opened()).photo(recordedPhoto(row));
+          moved.delete(row.source);
           await options.onProgress?.(progress);
         },
       });
+      // Their earlier files were set aside only after their own line was written.
+      if (opening) for (const row of receipt.rows) if (moved.has(row.source)) await (await opening).photo(recordedPhoto(row));
+      await (await opening)?.finish();
       log(tallyText(tally));
       await logReplaced(root, log);
       return { receipt, tally };
     } catch (error) {
+      await (await opening)?.stop(error);
       if (error instanceof BatchStoppedError) log(tallyText(tally));
       throw error;
     }
