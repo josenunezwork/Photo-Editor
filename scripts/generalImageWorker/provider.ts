@@ -43,6 +43,8 @@ const OPENAI_RESPONSES_ENDPOINT = 'https://api.openai.com/v1/responses';
 const MAX_PROVIDER_RESPONSE_BYTES = 512 * 1024;
 export interface GeneralImageProviderBackend extends Partial<GeneralImageImageVariantSelectionBackend>, Partial<GeneralImageCollectionSampleBackend>, Partial<GeneralImageCollectionRepairBackend> {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
+  /** Readies a local model tool before the first request, with nothing about a photo or request; never rejects. */
+  warmup?(): Promise<void>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
   imageEditMany?(request: GeneralImageServiceRequest, count: 3, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<readonly GeneralImageServiceResult[]>;
