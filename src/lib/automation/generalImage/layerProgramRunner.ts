@@ -42,6 +42,7 @@ import { applyAdjustmentNodeToRaster, carryLinearSteps, hasLinearSteps, lostLine
 import { encodeGeneralImagePixels } from './pixels';
 import { describeSourceKind, SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay, decontaminateMatteRim } from './matteEdge';
+import { localRemovalWriteScope } from './removalProductCover';
 import { physicalRecolorSettings, physicalRecolorWriteScope, resolveProgramRecolorTargets } from './recolorLayer';
 import type { RecolorTarget } from './targetColorResolver';
 import { collectMatteRefs, computeRing, DEFAULT_MATTE_BAND_PX, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
@@ -1974,7 +1975,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       // A paid zone is its own positive extent; the target's grounding box must not cut it (paidZoneWriteScope).
       const scope = paidZone ? paidZoneWriteScope(layer, sectionAtlas, [writePermission, permission], paidZone.box ? 'box' : 'paste-back')
         : paidScope ? paidMarkWriteScope(program, layer, sectionAtlas, [writePermission, permission])
-        : extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
+        : extension ? undefined : markTarget && layer.kind === 'patch'
+          ? localRemovalWriteScope(program, layer, matte, permittedMatte, sectionAtlas, { size: current, grid: matteGrid }, writePermission, markTarget,
+            kept => limitLocalRemovalWrites(layer, permittedMatte, current, kept, permission).limit)
+        : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const collarUserScope = measuredCollar && permission;
       const scoped = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);

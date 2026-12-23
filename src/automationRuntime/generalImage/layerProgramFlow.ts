@@ -2,7 +2,7 @@ import { planCatalogueFramePlacement } from './catalogueFramePlacement';
 import { evaluatePaidEligibleMarks, type PaidMarkEligibilityInput } from '@/lib/automation/generalImage/markGroundingConfirmation';
 import { extractOverlayStrokes } from '@/lib/automation/generalImage/overlayStrokeMatte';
 import {
-  intentRemovesLettering, intentRemovesLogo, intentRemovesMark, isLocalProductRemovalRefusal, isProductCoverCheckedSource, localProductRemovalRefusal,
+  intentRemovesLettering, intentRemovesLogo, intentRemovesMark, isLocalProductRemovalRefusal, isProductCoverCheckedSource, localProductRemovalRefusal, localRemovalWriteScope,
   LOCAL_REMOVAL_MAX_SOLID_PRODUCT_SHARE, measureRemovalProductCover, requestRemovesLogo, type CheckedRemovalWrite,
 } from '@/lib/automation/generalImage/removalProductCover';
 import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
@@ -1873,7 +1873,10 @@ function checkedRemovalWrite(
   // The same limits the runner applies to a local removal (layerProgramRunner, patch writes): the grounded mark's scope,
   // protected parts and the selection, then the continuous-surface exclusion.
   const markTarget = localRemovalTarget(program, layer, atlas, options.goal);
-  const scope = layerWriteScope(program, layer, matte, atlas, options.writePermissionMask, markTarget);
+  const scope = markTarget && options.workingSource
+    ? localRemovalWriteScope(program, layer, matte, matte, atlas, { size: options.workingSource, grid: 'working' }, options.writePermissionMask, markTarget,
+      kept => limitLocalRemovalWrites(layer, matte, options.workingSource!, kept, options.userPermissionMask).limit)
+    : layerWriteScope(program, layer, matte, atlas, options.writePermissionMask, markTarget);
   const scoped = scope?.('working', matte.roi, undefined, admitsSoftWithin(layer.source));
   const limit = markTarget && options.workingSource
     ? limitLocalRemovalWrites(layer, matte, options.workingSource, scoped, options.userPermissionMask).limit
@@ -5729,7 +5732,9 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
                     const target = localRemovalTarget(activeProgram, candidate, scopeAtlas, input.goal);
                     if (!target) return undefined;
                     const permitted = clampMatteToUserMask(rawMatte, runningBase, sectionPermissionMask);
-                    const scope = layerWriteScope(activeProgram, candidate, rawMatte, scopeAtlas, writePermissionMask, target);
+                    const scope = localRemovalWriteScope(activeProgram, candidate, rawMatte, permitted, scopeAtlas,
+                      { size: runningBase, grid: stage.grid }, writePermissionMask, target,
+                      kept => limitLocalRemovalWrites(candidate, permitted, runningBase, kept, sectionPermissionMask).limit);
                     const scoped = scope?.(stage.grid, permitted.roi, undefined, admitsSoftWithin(source));
                     const { limit: removalLimit } = limitLocalRemovalWrites(candidate, permitted, runningBase, scoped, sectionPermissionMask);
                     const base = productLimit && removalLimit ? limitWriteAlpha(removalLimit, productLimit) : productLimit ?? removalLimit;

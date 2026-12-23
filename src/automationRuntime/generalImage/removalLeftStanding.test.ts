@@ -107,14 +107,19 @@ it('keeps the product, and says it could not, when a search for a barcode answer
   expect(result.reason).toBe('The barcode is still in the picture.');
 });
 
-/** The whole Ask task, with the scene it builds itself: a finder that stops one pixel past the box, and a fill of the floor's colour. */
-async function removeBoxInTask(noun: string) {
+/**
+ * The whole Ask task, with the scene it builds itself: a finder that stops one pixel past the box, and a fill of the
+ * floor's colour. With `on`, the thing is a low tray in the box's colour and a red product stands on it.
+ */
+async function removeBoxInTask(noun: string, on = false) {
   const width = 160, height = 120, floor = [200, 200, 200, 255], data = new Uint8Array(width * height * 4), alpha = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    data.set(x >= 50 && x < 110 && y >= 35 && y < 85 ? [40, 60, 120, 255] : floor, (y * width + x) * 4);
-    if (x >= 49 && x < 111 && y >= 34 && y < 86) alpha[y * width + x] = 255;
+    const product = on && x >= 60 && x < 100 && y >= 12 && y < 66, top = on ? 62 : 35;
+    data.set(product ? [170, 30, 40, 255] : x >= 50 && x < 110 && y >= top && y < 85 ? [40, 60, 120, 255] : floor, (y * width + x) * 4);
+    if (on ? x >= 49 && x < 111 && y >= top && y < 86 && !product : x >= 49 && x < 111 && y >= 34 && y < 86) alpha[y * width + x] = 255;
   }
   const photo = encodeGeneralImagePixels(width, height, data)!;
+  let inpaints = 0;
   const worker = {
     status: async () => ({ ...candidateFixtureStatus, layerProgram: true, imageService: null, layerSources: ['lama'],
       regionCapabilities: [{}] as unknown as Awaited<ReturnType<GeneralImageWorkerPort['status']>>['regionCapabilities'] }),
@@ -129,6 +134,7 @@ async function removeBoxInTask(noun: string) {
         ? { kind: 'masks', masks: [{ alpha8Base64: Buffer.from(alpha).toString('base64'), width, height, score: 0.9, scoreKind: 'predicted-iou' }] }
         : { kind: 'masks', masks: [], confirmedEmpty: true },
     runLayerSource: async request => {
+      inpaints++;
       if (request.kind !== 'lama') return { kind: 'refused', sourceKind: `worker:${request.kind}`, reason: 'Not used here.' };
       const fill = new Uint8Array(request.crop.width * request.crop.height * 4);
       for (let i = 0; i < fill.length; i += 4) fill.set(floor, i);
@@ -142,16 +148,20 @@ async function removeBoxInTask(noun: string) {
       binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'source', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 1_200_000 });
     const view = controller.getSnapshot(), draft = view.candidates.find(entry => entry.id === view.selectedCandidateId) ?? view.candidates.at(-1);
     const pixels = draft ? decodeGeneralImagePixels(draft.pixels)! : data;
-    return { phase: view.phase, centre: [...pixels.subarray((60 * width + 80) * 4, (60 * width + 80) * 4 + 3)] };
+    return { phase: view.phase, inpaints, centre: [...pixels.subarray((75 * width + 80) * 4, (75 * width + 80) * 4 + 3)] };
   } finally { controller.dispose(); }
 }
 
 it('takes the box out in a whole Ask task, where the scene finds it as the product too', async () => {
-  expect(await removeBoxInTask('blue box')).toEqual({ phase: 'ready', centre: [200, 200, 200] });
+  expect(await removeBoxInTask('blue box')).toMatchObject({ phase: 'ready', centre: [200, 200, 200] });
 });
 
 it('keeps the product in a whole Ask task when a search for its handle answered with all of it', async () => {
   const result = await removeBoxInTask('handle');
   expect(result.centre).toEqual([40, 60, 120]);
   expect(result.phase).not.toBe('ready');
+});
+
+it('takes a tray from under a product with a plain fill, not with an inpaint that can smear the product', async () => {
+  expect(await removeBoxInTask('tray', true)).toEqual({ phase: 'ready', inpaints: 0, centre: [200, 200, 200] });
 });

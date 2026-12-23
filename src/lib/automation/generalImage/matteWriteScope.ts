@@ -314,7 +314,7 @@ export function layerWriteScope(
   atlas: PartAtlas,
   permission?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
   markTarget?: MatteExpr,
-  options?: Readonly<{ includeMark?: boolean }>,
+  options?: Readonly<{ includeMark?: boolean; keepProducts?: boolean }>,
 ): MatteWriteScope | undefined {
   const scopes = matte.writeScope ? [matte.writeScope] : [];
   const bridge = backdropBridgeWriteScope(program, layer, atlas);
@@ -326,7 +326,7 @@ export function layerWriteScope(
   if (markTarget) {
     const target = groundedMarkWriteScope(markTarget, layer.protect, atlas, options?.includeMark ?? true);
     const protectedParts = protectedMarkWriteScope(
-      markTarget, atlas, false, { admitHostSurface, removedObjects: removedObjectRefs(markTarget, atlas) },
+      markTarget, atlas, false, { admitHostSurface, removedObjects: options?.keepProducts ? [] : removedObjectRefs(markTarget, atlas) },
     );
     if (target) scopes.push(target);
     if (protectedParts) scopes.push(protectedParts);
@@ -344,7 +344,7 @@ export function layerWriteScope(
     if (markTarget && (ancestor.kind !== 'patch' || !ancestor.over)) {
       const protectedParts = protectedMarkWriteScope(
         ancestor.where, atlas, false, { admitHostSurface: admitHostSurface && isRemoveMarkLayer(ancestor),
-          removedObjects: isLocalFillLayer(ancestor) ? removedObjectRefs(ancestor.where, atlas) : [] },
+          removedObjects: isLocalFillLayer(ancestor) && !options?.keepProducts ? removedObjectRefs(ancestor.where, atlas) : [] },
       );
       if (protectedParts) scopes.push(protectedParts);
     }
