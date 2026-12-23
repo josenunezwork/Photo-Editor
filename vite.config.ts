@@ -902,6 +902,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/selection/subjectSelectionCopy.ts' },
   // Measures lines with text.ts for the store's text edits; a shared shell chunk would import text.ts back from editor-core.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/text/textLinePlace.ts' },
+  // Times canvas drafts against the store's History; a shared shell chunk would import the store back from editor-core.
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/canvasDraftUndo.ts' },
   // One frame around several layers: the store's edit and the geometry it reads, beside the layer and text code they call.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerSetTransform.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/state/layerSetTransform.ts' },

@@ -1,0 +1,55 @@
+{
+ "contents": [
+  {
+   "role": "user",
+   "parts": [
+    {
+     "text": "<input part 1>"
+    },
+    {
+     "text": "<input part 2>"
+    },
+    {
+     "inlineData": {
+      "mimeType": "image/png",
+      "data": "<png 100x80>"
+     }
+    },
+    {
+     "text": "<input part 4>"
+    },
+    {
+     "inlineData": {
+      "mimeType": "image/png",
+      "data": "<png 40x40>"
+     }
+    },
+    {
+     "text": ""
+    }
+   ]
+  }
+ ],
+ "systemInstruction": {
+  "parts": [
+   {
+    "text": "<instructions>"
+   }
+  ]
+ },
+ "generationConfig": {
+  "responseFormat": {
+   "text": {
+    "mimeType": "APPLICATION_JSON",
+    "schema": "<answer format>"
+   }
+  },
+  "maxOutputTokens": 8192,
+  "thinkingConfig": {
+   "thinkingLevel": "LOW",
+   "includeThoughts": false
+  }
+ },
+ "serviceTier": "standard",
+ "store": false
+}

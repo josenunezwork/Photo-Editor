@@ -563,8 +563,8 @@ Keys while a path is in progress:
 | **Esc** | abandons the whole path |
 
 While a path is unfinished, **Edit ▸ Undo** and **Redo** read *Undo Pen anchor* and *Redo Pen anchor* and do
-the same as the keys. They never change the document or its History. Once the last anchor is gone the path is
-over, and the next Undo is the document's.
+the same as the keys. An edit you made after the last anchor goes first, and the path stays. Once the last
+anchor is gone the path is over, and the next Undo is the document's.
 
 The tool hint reads: *Click for corners, drag for curves, Shift for 45°; Enter commits,
 Backspace undoes one, Esc cancels.*

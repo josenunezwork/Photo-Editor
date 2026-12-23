@@ -1,0 +1,435 @@
+{
+ "instructions": [
+  "Disambiguate the ambiguous grounding query in one turn. ",
+  "Choose one numbered candidate pick from point.candidatePicks, or provide a tight normalized near box (0..10000) to seed segmentation and bound writes. ",
+  "Never invent a pick outside the list."
+ ],
+ "metadata": {
+  "json": {
+   "mode": "point",
+   "goal": "Remove the charging cable.",
+   "directions": [
+    "Keep the mug."
+   ],
+   "scene": {
+    "native": {
+     "width": 1400,
+     "height": 1000
+    },
+    "working": {
+     "width": 1400,
+     "height": 1000
+    },
+    "backdrop": "plain",
+    "subject": null,
+    "tilt": null,
+    "corners": [],
+    "logoReference": false,
+    "upscale": false,
+    "parts": [
+     {
+      "pick": 1,
+      "id": "cable",
+      "kind": "object",
+      "label": "Charging cable",
+      "box": {
+       "left": 4300,
+       "top": 4200,
+       "right": 5000,
+       "bottom": 5800
+      },
+      "reliable": true
+     },
+     {
+      "pick": 2,
+      "id": "n1",
+      "kind": "object",
+      "label": "Red mug",
+      "box": {
+       "left": 3600,
+       "top": 4200,
+       "right": 4250,
+       "bottom": 5800
+      },
+      "reliable": true
+     },
+     {
+      "pick": 3,
+      "id": "n2",
+      "kind": "object",
+      "label": "Brass key",
+      "box": {
+       "left": 5050,
+       "top": 4200,
+       "right": 5700,
+       "bottom": 5800
+      },
+      "reliable": true
+     },
+     {
+      "pick": 4,
+      "id": "n3",
+      "kind": "object",
+      "label": "Desk lamp",
+      "box": {
+       "left": 3700,
+       "top": 4200,
+       "right": 4200,
+       "bottom": 5800
+      },
+      "reliable": true
+     },
+     {
+      "pick": 5,
+      "id": "n4",
+      "kind": "object",
+      "label": "Blue notebook",
+      "box": {
+       "left": 5100,
+       "top": 4200,
+       "right": 5500,
+       "bottom": 5800
+      },
+      "reliable": true
+     }
+    ]
+   },
+   "adjustParams": {
+    "exposure": {
+     "exposure": {
+      "kind": "number",
+      "min": -8,
+      "max": 8
+     },
+     "blackLevel": {
+      "kind": "number",
+      "min": -0.25,
+      "max": 0.95
+     }
+    },
+    "brightness-contrast": {
+     "brightness": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "contrast": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     }
+    },
+    "shadows-highlights": {
+     "shadows": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "highlights": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "radius": {
+      "kind": "number",
+      "min": 0,
+      "max": 1500
+     }
+    },
+    "color-temperature": {
+     "temperature": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "tint": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     }
+    },
+    "vibrance": {
+     "vibrance": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "saturation": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     }
+    },
+    "levels": {
+     "blackPoint": {
+      "kind": "number",
+      "min": 0,
+      "max": 0.5
+     },
+     "midtone": {
+      "kind": "number",
+      "min": 0.25,
+      "max": 4
+     },
+     "whitePoint": {
+      "kind": "number",
+      "min": 0.5,
+      "max": 1
+     }
+    },
+    "hue-saturation": {
+     "range": {
+      "kind": "choice",
+      "values": [
+       "all",
+       "reds",
+       "yellows",
+       "greens",
+       "cyans",
+       "blues",
+       "magentas"
+      ]
+     },
+     "hue": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "saturation": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "lightness": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     }
+    },
+    "color-balance": {
+     "shadowsTemp": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "shadowsTint": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "midtonesTemp": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "midtonesTint": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "highlightsTemp": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "highlightsTint": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     }
+    },
+    "clarity": {
+     "amount": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "radius": {
+      "kind": "number",
+      "min": 1,
+      "max": 64
+     }
+    },
+    "sharpen": {
+     "stdDev": {
+      "kind": "number",
+      "min": 0.24,
+      "max": 4
+     },
+     "scale": {
+      "kind": "number",
+      "min": 0,
+      "max": 3
+     },
+     "threshold": {
+      "kind": "number",
+      "min": 0,
+      "max": 1
+     }
+    },
+    "unsharp-mask": {
+     "stdDev": {
+      "kind": "number",
+      "min": 0,
+      "max": 40
+     },
+     "scale": {
+      "kind": "number",
+      "min": 0,
+      "max": 10
+     },
+     "threshold": {
+      "kind": "number",
+      "min": 0,
+      "max": 1
+     }
+    },
+    "gaussian-blur": {
+     "stdDevX": {
+      "kind": "number",
+      "min": 0,
+      "max": 300
+     },
+     "stdDevY": {
+      "kind": "number",
+      "min": 0,
+      "max": 300
+     }
+    },
+    "vignette": {
+     "amount": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "midpoint": {
+      "kind": "number",
+      "min": 0,
+      "max": 1
+     },
+     "roundness": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "feather": {
+      "kind": "number",
+      "min": 0,
+      "max": 1
+     }
+    },
+    "black-white": {
+     "red": {
+      "kind": "number",
+      "min": -2,
+      "max": 3
+     },
+     "yellow": {
+      "kind": "number",
+      "min": -2,
+      "max": 3
+     },
+     "green": {
+      "kind": "number",
+      "min": -2,
+      "max": 3
+     },
+     "cyan": {
+      "kind": "number",
+      "min": -2,
+      "max": 3
+     },
+     "blue": {
+      "kind": "number",
+      "min": -2,
+      "max": 3
+     },
+     "magenta": {
+      "kind": "number",
+      "min": -2,
+      "max": 3
+     }
+    },
+    "desaturate": {
+     "mode": {
+      "kind": "choice",
+      "values": [
+       "luminance",
+       "luma",
+       "lightness",
+       "average",
+       "value"
+      ]
+     }
+    }
+   },
+   "refusedRungs": [],
+   "point": {
+    "queryId": "q1",
+    "query": {
+     "kind": "find",
+     "noun": "charging cable",
+     "count": "one"
+    },
+    "candidatePicks": [
+     {
+      "pick": 1,
+      "label": "Charging cable",
+      "box": {
+       "left": 4300,
+       "top": 4200,
+       "right": 5000,
+       "bottom": 5800
+      }
+     },
+     {
+      "pick": 2,
+      "label": "Red mug",
+      "box": {
+       "left": 3600,
+       "top": 4200,
+       "right": 4250,
+       "bottom": 5800
+      }
+     }
+    ]
+   }
+  }
+ },
+ "previews": [
+  {
+   "metadata": {
+    "json": {
+     "assetId": "source",
+     "role": "source",
+     "width": 100,
+     "height": 80,
+     "crop": null
+    }
+   },
+   "dataUrl": "<png 100x80>"
+  },
+  {
+   "metadata": {
+    "json": {
+     "assetId": "source",
+     "role": "source",
+     "width": 40,
+     "height": 40,
+     "crop": {
+      "x": 0,
+      "y": 0,
+      "width": 40,
+      "height": 40,
+      "sourceWidth": 1400,
+      "sourceHeight": 1000
+     }
+    }
+   },
+   "dataUrl": "<png 40x40>",
+   "detail": "high"
+  }
+ ],
+ "turnMetadata": "",
+ "turnGuidance": ""
+}

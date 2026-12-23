@@ -4,6 +4,7 @@ import {
   TOOL_SHORTCUTS,
   adjacentLayerId,
   OPACITY_DIGIT_CHORD_MS,
+  applyFlowKey,
   applyOpacityKey,
   ariaKeyShortcut,
   blendModeKeyDirection,
@@ -41,6 +42,7 @@ import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN, too
 // IMP53 removed, and it would go stale the next time a tool is added.
 import { TOOL_IDS, toolDefinition, toolHasFamily } from '@/model/toolRegistry';
 import { createBlankDocument } from '@/model/Document';
+import type { ToolId } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
 
 
@@ -1247,6 +1249,22 @@ describe('applyOpacityKey', () => {
 
     expect(applyOpacityKey({ activeTool: 'smudge', document: makeDoc('layer-1'), setLayerOpacity, updateToolOptions }, 0)).toBe(true);
     expect(setLayerOpacity).toHaveBeenCalledWith('layer-1', 1);
+  });
+});
+
+describe('applyFlowKey', () => {
+  const press = (activeTool: ToolId, digit: number) => {
+    const updateToolOptions = vi.fn();
+    return { handled: applyFlowKey({ activeTool, updateToolOptions }, digit), calls: updateToolOptions.mock.calls };
+  };
+
+  it.each(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge'] as const)('sets the Flow of %s', (tool) => {
+    expect(press(tool, 3)).toEqual({ handled: true, calls: [[{ brushFlow: 30 }]] });
+    expect(press(tool, 0)).toEqual({ handled: true, calls: [[{ brushFlow: 100 }]] });
+  });
+
+  it.each(['smudge', 'heal', 'bucket', 'gradient', 'move', 'marquee'] as const)('leaves %s, which has no Flow, alone', (tool) => {
+    expect(press(tool, 5)).toEqual({ handled: false, calls: [] });
   });
 });
 
