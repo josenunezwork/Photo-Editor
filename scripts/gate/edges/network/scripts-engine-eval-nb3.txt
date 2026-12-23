@@ -1,0 +1,2 @@
+scripts/engine-eval/nb3/nameObjectCompare.ts | host:generativelanguage.googleapis.com fetch key | live-check | Sends saved removal pictures to Gemini, only with --pay and a supplied key; stops at its own fixed cap.
+scripts/engine-eval/nb3/nb3Client.ts | host:generativelanguage.googleapis.com fetch key | live-check | Sends the pictures of a job file to Gemini with a supplied key; its cap is read before each send, so parallel calls can pass it.

@@ -22,6 +22,12 @@ export function projectSaveReadyReason(fileName: string): string {
   return `“${fileName}” is ready. Save again to choose where to keep it.`;
 }
 
+/** The same, on a card that stays until the person acts; its button opens the Save dialog. */
+export const PROJECT_SAVE_WAITING_COPY = {
+  message: (fileName: string): string => `“${fileName}” is not saved yet. Save to choose where to keep it.`,
+  save: 'Save',
+} as const;
+
 /** The person picked a name the editor would not open again, or one that belongs to another kind of file. */
 export function projectSaveNameReason(fileName: string, unsaved: boolean): string {
   return `“${fileName}” does not end in .gimpshop, so the project was not saved there. ${chosenFileState(unsaved)} Save again with a name that ends in .gimpshop.`;
@@ -48,6 +54,11 @@ export function projectSaveReplacedNotice(title: string, fileName: string, certa
     : `“${title}” is marked unsaved, because “${fileName}” may be its file.`;
 }
 
+/** Another save took the file before this one could be confirmed, so nobody can say what it holds now. */
+export function projectSaveOvertakenReason(fileName: string, unsaved: boolean): string {
+  return `“${fileName}” was replaced by another save, so it may not hold your work. Your work is still open${unsaved ? ' and unsaved' : ''}. Save again, or choose another place.`;
+}
+
 /** The finish line after Save Project File sends the file as a download. */
 export function projectSaveDownloadedCopy(fileName: string): string {
   return savesGoStraightToDownloads()
@@ -67,7 +78,7 @@ export const DOCUMENT_DEPTH_COPY = {
   duplicateReduced: (layers: number): string =>
     `The copy was too large to keep 16 bits per channel, so ${layersWere(layers)} copied in 8 bits. The original still has 16.`,
   savedReduced: (fileName: string, layers: number): string =>
-    `“${fileName}” was too large to keep 16 bits per channel, so ${layersWere(layers)} saved in 8 bits. The open photo still has 16. Export a 16-bit TIFF to keep them.`,
+    `“${fileName}” was too large to keep 16 bits per channel, so ${layersWere(layers)} saved in 8 bits. The open photo still has 16. The document stays unsaved. Export a 16-bit TIFF to keep them.`,
 };
 
 export const SHOW_IN_FINDER_LABEL = 'Show in Finder';
@@ -115,3 +126,6 @@ export const MISSING_MASK_COPY = {
   unreadRestored: (names: readonly string[]): string => `${unreadMasks(names)}, so ${names.length === 1 ? 'it isn’t' : 'they aren’t'} shown. The recovery copy was kept.`,
   saved: (names: readonly string[]): string => `${lostMasks(names)}, so the file was saved without ${names.length === 1 ? 'it' : 'them'}.`,
 };
+
+/** Closing waits for a save, because the chosen file may be empty until the save ends. */
+export const PROJECT_SAVE_CLOSE_REASON = 'A save is still running or its Save dialog is open. Wait for the save to finish, or reload the window and recover the work.';

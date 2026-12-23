@@ -1,7 +1,7 @@
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { normalizeLayerOperationIds, useEditorStore } from '@/state/editorStore';
 import { toggleTwoUp } from '@/state/twoUpStore';
@@ -13,7 +13,6 @@ import { activeLayerOf, findLayerById } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { isSelectionTool } from '@/lib/selection/selectionInteraction';
-import { useCanvasDraftHistoryStore } from './canvasDraftHistory';
 import { glideViewportChange } from './viewportGlide';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
@@ -21,6 +20,7 @@ import { repeatLastFilter } from './repeatLastFilter';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { redoCanvasDraft, undoCanvasDraft } from './canvasDraftUndo';
 import { HUB_KEEP_WAIT, hubKeepRunning } from './agentWorkspaceLayout';
 import { toolDefinition, toolHasFamily, toolIdForKey } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
@@ -111,6 +111,8 @@ interface KeymapDialogs {
 }
 
 export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: KeymapDialogs): void {
+  const draftTookHoldRef = useRef(false);
+
   // Canvas gateway updates replace the callbacks while a key can still be held.
   // Only leaving the keymap, not refreshing its listeners, ends that hold.
   useEffect(() => () => {
@@ -122,7 +124,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
     const opacityChord = { current: null as OpacityDigitChord | null, repeat: false };
     const onKeyDown = (event: KeyboardEvent) => {
       // Any key other than a bare digit ends a pending two-digit layer opacity.
-      if (!/^[0-9]$/.test(event.key) || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
+      if (!/^[0-9]$/.test(event.key) || (event.shiftKey && !shiftTypesDigit(event)) || event.metaKey || event.ctrlKey || event.altKey) {
         opacityChord.current = null;
       }
 
@@ -214,12 +216,11 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       const historyShortcut = documentHistoryShortcut(event);
       if (historyShortcut) {
-        // An open text edit answers the keys itself only while its box has focus. From anywhere else they still
-        // belong to it: undoing the photo underneath would leave the text with nothing it could be applied to.
-        const draft = useCanvasDraftHistoryStore.getState().draft;
-        if (draft) {
-          if (historyShortcut === 'undo' ? draft.canUndo : draft.canRedo) draft.step(historyShortcut);
-        } else if (admitEdit()) store[historyShortcut]('press');
+        // Undo takes back the newest thing done, a draft step or a document edit, and Redo returns it. A hold that began on a draft
+        // stops there; only a new press reaches the document's own history.
+        if (!event.repeat) draftTookHoldRef.current = false;
+        if (historyShortcut === 'undo' ? undoCanvasDraft() : redoCanvasDraft()) draftTookHoldRef.current = true;
+        else if (!draftTookHoldRef.current && admitEdit()) store[historyShortcut]('press');
         event.preventDefault();
         return;
       }
@@ -668,7 +669,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       // Bare digit keys set the active paint/fill tool's opacity when one is active,
       // or the active layer's opacity otherwise (1–9 → 10–90%, 0 → 100%; two quick digits → 0–99%).
-      if (/^[0-9]$/.test(event.key) && !event.shiftKey) {
+      if (/^[0-9]$/.test(event.key) && (!event.shiftKey || shiftTypesDigit(event))) {
         opacityChord.repeat = event.repeat;
         if (applyOpacityKey(store, Number(event.key), admitEdit, opacityChord)) {
           event.preventDefault();
@@ -696,6 +697,15 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           store.updateToolOptions(patch);
         }
 
+        event.preventDefault();
+        return;
+      }
+
+      // Shift+0–9 sets the paint tool's Flow, as the bare digits set its opacity. Shift changes the
+      // character, so this reads the physical digit. Keys that print "?", "+" or a bracket were claimed above; one
+      // that prints "/" (German and Spanish Shift+7) stays the Ask key, so it is left alone.
+      const flowDigit = event.shiftKey && !event.altKey && event.key !== '/' ? /^Digit([0-9])$/.exec(event.code)?.[1] : undefined;
+      if (flowDigit !== undefined && applyFlowKey(store, Number(flowDigit))) {
         event.preventDefault();
         return;
       }
@@ -995,6 +1005,21 @@ export function applyOpacityKey(
     : { documentId: store.document.id, layerId: activeLayer.id, digit, atMs: nowMs, coalesceKey };
   const layerPercent = combines ? previous.digit * 10 + digit : percent;
   if (admitLayerEdit()) store.setLayerOpacity(activeLayer.id, layerPercent / 100, { coalesceKey });
+  return true;
+}
+
+/** On a French keyboard the number row types digits only with Shift, so there Shift+1 is the plain digit 1. */
+function shiftTypesDigit(event: Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey'>): boolean {
+  return event.shiftKey && event.code === `Digit${event.key}`;
+}
+
+/** Apply a Shift+0–9 key to the paint tools that have a Flow slider: 1–9 are 10–90%, 0 is 100%. */
+export function applyFlowKey(
+  store: Pick<ReturnType<typeof useEditorStore.getState>, 'activeTool' | 'updateToolOptions'>,
+  digit: number,
+): boolean {
+  if (!toolHasFamily(store.activeTool, 'paint-dab') || store.activeTool === 'smudge' || store.activeTool === 'heal') return false;
+  store.updateToolOptions({ brushFlow: digit === 0 ? 100 : digit * 10 });
   return true;
 }
 

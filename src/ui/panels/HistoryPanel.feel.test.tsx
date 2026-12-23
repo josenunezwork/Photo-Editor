@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
+import { noteCanvasDraft, registerCanvasDraftUndo } from '@/lib/shell/canvasDraftUndo';
 import { createHistoryBookmark, persistHistoryBookmarks } from '@/lib/history/historyBookmarks';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -64,6 +65,23 @@ describe('The panel while something is unfinished on the canvas', () => {
     expect(fireEvent.mouseDown(actionButton('Undo Paint 1'))).toBe(true);
     fireEvent.click(actionButton('Undo Paint 1'));
     expect(labels()).toEqual(['Paint 0']);
+  });
+
+  it('takes an edit made after the newest path point first, then the point', () => {
+    let points = [{}, {}];
+    const read = () => (points.length ? { kind: 'pen', label: 'Pen anchor', points } : null);
+    const release = registerCanvasDraftUndo({ read, stepBack: () => { points = points.slice(0, -1); } });
+    try {
+      noteCanvasDraft(read());
+      seed();
+      fireEvent.click(actionButton('Undo Paint 1'));
+      fireEvent.click(actionButton('Undo Paint 0'));
+      expect([labels(), points.length]).toEqual([[], 2]);
+      fireEvent.click(actionButton('Undo Pen anchor'));
+      expect(points).toHaveLength(1);
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+    }
   });
 
   it('refuses Undo at the start of a text edit instead of undoing the photo under it', () => {

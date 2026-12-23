@@ -1,0 +1,3 @@
+src/lib/pixelOps/filters2Wasm.ts | fetch | own-files | Loads this app's filter code.
+src/lib/pixelOps/filtersWasm.ts | fetch | own-files | Loads this app's filter code.
+src/lib/pixelOps/healWasm.ts | fetch | own-files | Loads this app's healing code.

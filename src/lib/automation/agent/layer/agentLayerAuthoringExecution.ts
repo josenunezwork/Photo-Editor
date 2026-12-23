@@ -16,10 +16,13 @@ function authoringAction(value: AgentManageLayerStackV1): value is Extract<Agent
 
 /** Pure byte-admission mirror for the store creation action, before it is invoked. */
 export function agentLayerAuthoringByteAdmittedV1(document: Document, historyBytes: number, action: Extract<AgentManageLayerStackV1, { action: 'add-layer' | 'add-adjustment-layer' }>): boolean {
+  // The store turns an active selection into the new layer's mask and clears it: mask bytes in, selection bytes out.
+  const masked = action.action === 'add-adjustment-layer' && Boolean(document.selection?.bounds && useEditorStore.getState().resourceBridge);
   const layer = action.action === 'add-layer'
     ? createRasterLayer({ name: action.name ?? 'Layer', width: document.width, height: document.height })
-    : createAdjustmentLayer({ name: action.op, width: document.width, height: document.height, effects: [createAdjustmentNode(action.op)] });
-  return admitDocumentByteGrowth({ beforeDocument: document, afterDocument: { ...document, layers: [...document.layers, layer] }, historyBytes }).admitted;
+    : { ...createAdjustmentLayer({ name: action.op, width: document.width, height: document.height, effects: [createAdjustmentNode(action.op)] }),
+        hasMask: masked };
+  return admitDocumentByteGrowth({ beforeDocument: document, afterDocument: { ...document, layers: [...document.layers, layer], ...(masked ? { selection: null } : {}) }, historyBytes }).admitted;
 }
 
 /** Calls the existing store creation verbs only after exact document and byte-admission fences hold. */

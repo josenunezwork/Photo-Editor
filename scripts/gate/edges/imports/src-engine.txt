@@ -1,0 +1,2 @@
+value src/engine/boundedGeometryCheckpoint.ts -> src/ui/canvas/pixelOps/regionTileSpillStore.ts
+value src/engine/layerStylePresets.ts -> src/lib/library/unreadableStoredRows.ts

@@ -1,0 +1,26 @@
+scripts/agent-invariant-gemini-canary.ts | key | live-check | Sends a fixed text request to Gemini, only with --live and --allow-remote-content.
+scripts/agent-run-gemini-canary.ts | key | live-check | Sends a fixed text request to Gemini, only with --live and --allow-remote-content.
+scripts/agent-run-gemini-eval.ts | key | live-check | Sends made-up observations to Gemini, only with --live and --allow-remote-content.
+scripts/agent-run-gemini-replay-canary.ts | key fetch | live-check | Sends at most three fixed text requests to Gemini, only with --live and --allow-remote-content.
+scripts/ai-treatment-run.ts | package:net key fetch | paid-command | Sends instructions and the person's images to Gemini or OpenAI, only with --live and --allow-remote-content; also polls its own dev server.
+scripts/automation-project.ts | host:huggingface.co host:us.aws.cdn.hf.co | sends-nothing | Help text: tells the person where the editor page it drives downloads the object model from.
+scripts/capability-author.ts | fetch | local-engine | Sends sample details to the paired engine on 127.0.0.1, only with --engine and --confirm-share; the engine may send them on to its planner.
+scripts/check-bundle-budget.ts | host:generativelanguage.googleapis.com host:api.anthropic.com | sends-nothing | Names provider hosts to prove a build does not contain them.
+scripts/check-chunk-evaluation.ts | package:http | loopback | Serves a local build on 127.0.0.1 and drops every other connection.
+scripts/check-hosted-readiness.ts | host:supabase.co key | sends-nothing | Reads files and settings: the right hosted address, and no secret in the repository.
+scripts/check-isolation-ready.ts | fetch | deploy-check | Reads the headers of the live site named on the command line.
+scripts/check-startup-timing.ts | fetch | loopback | Polls the preview server it started.
+scripts/gemini-work-judge.ts | key | live-check | Sends one admitted evidence packet to Gemini, only with --live and --allow-remote-content.
+scripts/gemini-workflow-canary.ts | key | live-check | Sends a fixed 1x1 picture and text to Gemini, only with --live and --allow-remote-content.
+scripts/general-image-worker.ts | key | key-custody | Engine start-up: hands the OpenAI key to the capability author.
+scripts/inspect-client-privacy-dist.ts | host:api.openai.com host:generativelanguage.googleapis.com host:api.anthropic.com host:storage.googleapis.com host:huggingface.co host:hf.co host:firebaseinstallations.googleapis.com host:firebaselogging-pa.googleapis.com | sends-nothing | Names provider and tracking hosts to prove a build does not contain them.
+scripts/local-ai-companion-plugin.ts | key | dev-only | Answers the page on the development server and sends its request to Gemini or OpenAI with the key in the environment; off unless GIMPSHOP_LOCAL_AI=1.
+scripts/openai-automation-edit.ts | key | paid-command | Sends an instruction and the person's images to Gemini or OpenAI, only with --live and --allow-remote-content.
+scripts/openai-automation-smoke.ts | key | live-check | Sends an instruction and an optional image to Gemini or OpenAI, only with --live and --allow-remote-content.
+scripts/project-analysis-gemini-canary.ts | key fetch | live-check | Sends made-up pictures to Gemini, only with --live and --allow-remote-content.
+scripts/project-target-criteria-gemini-canary.ts | key fetch | live-check | Sends fixed text to Gemini, only with --live and --allow-remote-content.
+scripts/provider-cassette-io.ts | fetch | live-check | Passes a canary's requests to the real provider in live and record modes; replay sends nothing.
+scripts/remote-model-artifacts.ts | host:huggingface.co | sends-nothing | The approved list of model addresses a build may contain.
+scripts/smoke-hosted-deployment.ts | fetch | deploy-check | Reads the live hosted site after a publish.
+scripts/smoke-hosted-functions.ts | host:supabase.co fetch | deploy-check | Sends an empty preflight request to each live hosted function.
+scripts/smoke-static-deployment.ts | fetch | deploy-check | Reads the live site's files after a publish.
