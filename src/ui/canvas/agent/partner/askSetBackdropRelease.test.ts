@@ -40,7 +40,7 @@ function photo() {
 }
 const at = (x: number, y: number) => y * SIZE + x;
 
-async function keep(checks: { hasFace: boolean; faceUnchecked?: boolean }, { rgba, alpha } = photo(), size = SIZE) {
+async function keep(checks: { hasFace: boolean; faceUnchecked?: boolean }, { rgba, alpha }: { rgba: Uint8Array; alpha: Uint8Array } = photo(), size = SIZE) {
   useEditorStore.getState().setDocument(createDocument({ name: 'Photo', width: size, height: size,
     layers: [createRasterLayer({ name: 'Photo', width: size, height: size })] }));
   let kept = null as Uint8Array | null;
