@@ -11,6 +11,7 @@ import {
   createProgramMemoryStore,
   extractGoalShapeFromRequest,
   extractSceneSignature,
+  mayRecallKeptEdit,
   parseProgramMemorySnapshot,
   programMemoryStorageKeyForProject,
   serializeProgramMemorySnapshot,
@@ -465,6 +466,47 @@ describe('roleProgramMemory', () => {
     expect(nearRetrieval.nearMatches).toHaveLength(1);
     expect(nearRetrieval.nearMatches[0]?.matchKind).toBe('near');
     expect(nearRetrieval.nearMatches[0]?.entry.entryId).toBe(admitted.entry.entryId);
+  });
+
+  it('says a kept edit may be recalled whenever retrieval returns one on any scene, and not for unrelated words', async () => {
+    const kept = [
+      { goal: 'Remove the corner badge, replace backdrop with pure white, and frame to 1200x1200 square.', program: makeKeptCleanupAndFrameProgram(), replayChecks: undefined },
+      { goal: 'Upscale the photo 2x', program: { ...makeKeptCleanupAndFrameProgram(), intent: [{ id: 'i-1', layerId: 'reframe', say: 'Upscale.' }], pre: [], queries: [], reframe: { kind: 'upscale', scale: 2, width: 2000, height: 2000 } } as unknown as LayerProgram, replayChecks: ['reframe:output-size'] },
+    ];
+    const store = createProgramMemoryStore();
+    for (const { goal, program, replayChecks } of kept) await store.admitKeptProgram({
+      program, scene: makeProductScene(), goal, keptByPerson: true, measuredChecksPassed: true, verdictState: 'clean', sharePreviews: true, nowMs: 1_000, ...(replayChecks ? { replayChecks } : {}),
+    });
+    expect(store.list().length).toBeGreaterThan(0);
+    const goals = [
+      ...kept.map(entry => entry.goal), 'Remove corner badge, make background pure white, frame to 1200x1200 square', 'Remove the corner logo', 'Remove the caption and frame it square',
+      'Replace the background with pure white', 'Make the background white and frame to 800x800 square', 'Remove the label, white background, square', 'Upscale the photo 2x.', 'upscale 4x',
+      'Brighten the product', 'Make the sky look like evening', 'Frame to 1200x1200 square', 'Clean the corner badge and remove the text, square frame, pure white background',
+    ];
+    const roles = ['corner-marks', 'margin-text', 'subject', 'floor', 'backdrop'] as const;
+    let recalled = 0, missed = 0;
+    for (const goal of goals) for (const hasReference of [false, true]) {
+      const may = mayRecallKeptEdit(store.list(), { goal, replayHere: true, hasReference });
+      for (let bits = 0; bits < 1 << roles.length; bits += 1) for (const backdrop of ['plain', 'scene', 'transparent', 'uncertain'] as const) {
+        const found = store.retrieve({
+          goal, sceneSignature: { backdrop, subjectClass: 'isolated-product', partRoles: roles.filter((_, index) => bits & (1 << index)), hasReferenceAsset: hasReference },
+          atlas: makeProductAtlas({ partIdStyle: 'catalogue' }), tier: 'paired-worker', sourceSha256: '2'.repeat(64),
+        });
+        if (!found.exactMatch && found.nearMatches.length === 0) continue;
+        recalled += 1;
+        if (!may) missed += 1;
+      }
+    }
+    expect(recalled).toBeGreaterThan(50);
+    expect(missed).toBe(0);
+    for (const goal of ['Make the sky look like evening', 'Brighten the product', 'Remove the person on the left']) {
+      expect(mayRecallKeptEdit(store.list(), { goal, replayHere: true, hasReference: false })).toBe(false);
+    }
+    expect(mayRecallKeptEdit([], { goal: kept[0]!.goal, replayHere: true, hasReference: false })).toBe(false);
+    // A checked recipe counts only where the engine may use one.
+    const checked = store.list().map(entry => ({ ...entry, replayChecks: ['reframe:output-size'] }));
+    expect(mayRecallKeptEdit(checked, { goal: kept[0]!.goal, replayHere: false, hasReference: false })).toBe(false);
+    expect(mayRecallKeptEdit(checked, { goal: kept[0]!.goal, replayHere: true, hasReference: false })).toBe(true);
   });
 
   it('drops exact reuse for a changed adjustment amount or a mismatched square frame', async () => {

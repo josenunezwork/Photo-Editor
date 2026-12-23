@@ -1,0 +1,68 @@
+{
+ "instructions": [
+  "Review the patch.\n",
+  "Return only visible edit defects or uncertainty about a required check in findings. ",
+  "Omit passed checks and flaws already visible identically in before or the unchanged control. ",
+  "Use findings=[] when clear. ",
+  "For each finding copy the layer ID into l. ",
+  "Put the box in b as [left, top, right, bottom] on the full draft’s 0..10000 grid or null when permitted. ",
+  "Give one short note in n. ",
+  "Use three letters in d: ",
+  "primitive (e edit-effect, s seam, p protected-detail, t surface, c composition, i intent), aspect (w where, o what, i intent), result (f fail, u unclear). ",
+  "For example, swf means a clear seam-location defect. ",
+  "Grade each finding in s. ",
+  "s=c critical: ",
+  "the target is unedited or destroyed, or protected hardware, lettering or a person is damaged. ",
+  "s=j major: ",
+  "a ghost, halo, seam or smear visible at normal viewing size. ",
+  "s=m minor: ",
+  "a subtle pixel-level nit visible only when zoomed to 200%. ",
+  "Set a=1 when another edit of that layer could fix it, a=0 when it is a judgement call or a limit of the photo. ",
+  "Set p=1 when the same flaw is already visible in before or the unchanged control, else p=0."
+ ],
+ "metadata": {
+  "json": {
+   "mode": "review",
+   "goal": "Remove the charging cable.",
+   "allowedLayerIds": [
+    "fix"
+   ]
+  }
+ },
+ "previews": [
+  {
+   "metadata": {
+    "json": {
+     "assetId": "source",
+     "role": "source",
+     "width": 100,
+     "height": 80,
+     "crop": null
+    }
+   },
+   "dataUrl": "<png 100x80>"
+  },
+  {
+   "metadata": {
+    "json": {
+     "assetId": "source",
+     "role": "source",
+     "width": 40,
+     "height": 40,
+     "crop": {
+      "x": 0,
+      "y": 0,
+      "width": 40,
+      "height": 40,
+      "sourceWidth": 1400,
+      "sourceHeight": 1000
+     }
+    }
+   },
+   "dataUrl": "<png 40x40>",
+   "detail": "high"
+  }
+ ],
+ "turnMetadata": "",
+ "turnGuidance": ""
+}
