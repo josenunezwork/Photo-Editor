@@ -207,8 +207,8 @@ export interface CreativePartnerCandidateAdapterV1 {
   freezeProtection(input: Readonly<{ region: CreativeAssignmentRegionV1; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<Readonly<{ code: 'frozen'; protection: NonNullable<CreativeAssignmentGraphV1['protection']> }> | CreativeAssignmentRefusedV1>;
   /** The looks inside the photo that Ask may change where they are. */
   readKeptLooks?(): readonly CreativePartnerKeptLookV1[];
-  /** Whether `graph` has the kept look `instanceId` somewhere other than where it was kept, so it cannot be changed there. */
-  keptLookStaysBeside?(graph: CreativeAssignmentGraphV1, instanceId: string): boolean;
+  /** Whether operation `at` of `graph` goes exactly where `look` was kept, so it can change that look there. */
+  keptLookFits?(look: CreativePartnerKeptLookV1, graph: CreativeAssignmentGraphV1, at: number): boolean;
   releaseProtection(binding: NonNullable<CreativeAssignmentGraphV1['protection']>): boolean;
   preparePublicationReview(attempt: CreativeAssignmentAttemptV1, branchId: string): CreativeAssignmentPublicationReviewV1 | CreativeAssignmentRefusedV1;
   /** Only the exact locally returned review identity is accepted; every attempt consumes it. */
@@ -1591,8 +1591,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       } catch { return refused('proof-unavailable'); }
     },
     readKeptLooks: () => keptLooks.looksIn(sourceDocument),
-    keptLookStaysBeside: (graph, instanceId) => keptLooks.looksIn(sourceDocument).some(look => look.operation.instanceId === instanceId
-      && !keptLookFitsV1(look, graph, anchor.document.selection !== null, isAutomaticProduct)),
+    keptLookFits: (look, graph, at) => keptLookFitsV1(look, graph, at, anchor.document.selection !== null, isAutomaticProduct),
     releaseProtection(binding) {
       if (!frozenProtection || !same(frozenProtection.binding, binding)) return false;
       frozenProtection = null; return true;

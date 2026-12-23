@@ -807,6 +807,7 @@ export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGr
   // Lifting the mask puts the look beside a crop in one scope, where a graph lists its operations by kind.
   const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
   if (input.graph.operationOrder !== 'request') operations.sort((a, b) => rank(a.scope) - rank(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
+  // Taking the last look back leaves a clause that asks for no vignette on the whole photo, which no part of it can meet.
   const reset = (clause: CreativeAssignmentBriefV1['clauses'][number]) =>
     clause.operation?.kind === 'vignette' && clause.operation.vignettePermille === 0 && clause.scope.kind === 'whole-photo'
     && !input.graph.operations.some(operation => operation.kind === 'vignette');

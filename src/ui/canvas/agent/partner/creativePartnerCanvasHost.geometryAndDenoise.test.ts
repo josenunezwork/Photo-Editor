@@ -1,3 +1,4 @@
+import { graphBeforeKeptLooksV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
 import { keptLookKeyV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
@@ -142,7 +143,8 @@ function createRealSessionHarness(options: {
   /**
    * The whole photo as the canvas shows it, bottom layer first: photo layers where they lie, then each effect through
    * its mask. A fill draws its color or clears what is under it; any other effect
-   * makes the photo lighter or darker (or warmer or cooler) by the sum of its settings.
+   * makes the photo lighter or darker (or warmer or cooler) by the sum of its settings, inside the selection unless it
+   * is marked to ignore it.
    */
   const composite = (doc: Document): { width: number; height: number; data: Uint8Array } => {
     const { width, height } = doc, data = new Uint8Array(width * height * 4);
@@ -161,19 +163,20 @@ function createRealSessionHarness(options: {
       const effects = layer.effects.filter(effect => effect.enabled);
       const raster = layer.type === 'raster' ? layerStore.get(layer.id) : undefined;
       if (layer.type === 'raster' && !raster) throw new Error(`The canvas has no pixels for the layer "${layer.name}".`);
-      const pixel = new Uint8Array(4);
+      const pixel = new Uint8Array(4), clip = layer.adjustmentSelection === 'ignore' ? null : doc.selection;
+      const within = (effect: AdjustmentNode, x: number, y: number) => clip && effect.selection !== 'ignore' ? clip.data[y * width + x]! : 1;
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
         const at = (y * width + x) * 4, share = covered(x, y) * layer.opacity;
         if (raster) {
           const sx = Math.floor((x + 0.5 - layer.offset.x) * raster.width / layer.size.w), sy = Math.floor((y + 0.5 - layer.offset.y) * raster.height / layer.size.h);
           if (sx < 0 || sy < 0 || sx >= raster.width || sy >= raster.height) continue;
           pixel.set(raster.data.subarray((sy * raster.width + sx) * 4, (sy * raster.width + sx) * 4 + 4));
-          for (const effect of effects) recolor(pixel, 0, effect, 1);
+          for (const effect of effects) recolor(pixel, 0, effect, within(effect, x, y));
           const top = pixel[3]! / 255 * share, under = data[at + 3]! / 255 * (1 - top), alpha = top + under;
           for (let channel = 0; channel < 3; channel++) data[at + channel] = alpha === 0 ? 0 : Math.round((pixel[channel]! * top + data[at + channel]! * under) / alpha);
           data[at + 3] = Math.round(alpha * 255);
         } else for (const effect of effects) {
-          if (effect.type !== 'color-fill') recolor(data, at, effect, share);
+          if (effect.type !== 'color-fill') recolor(data, at, effect, share * within(effect, x, y));
           else if (effect.params.transparent === true) data[at + 3] = Math.round(data[at + 3]! * (1 - share));
           else {
             const color = Number.parseInt(String(effect.params.color).slice(1), 16), fill = share * Number(effect.params.opacity);
@@ -1915,7 +1918,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const document = useEditorStore.getState().document!;
     useEditorStore.getState().setDocument({ ...document, layers: document.layers.map((layer, index) => index === at ? { ...layer, ...change(layer) } : layer) });
   };
-  const EDITS: readonly Readonly<{ what: string; at: number; edit: (h: ReturnType<typeof createRealSessionHarness>) => void }>[] = [
+  const HAND_EDITS: readonly Readonly<{ what: string; at: number; edit: (h: ReturnType<typeof createRealSessionHarness>) => void }>[] = [
     // A photo is not clipped, has no mask here and no selection setting, and its name is no setting of the look.
     ...[0, 1].flatMap(at => HAND.filter(change => at || !/maskEnabled|maskLinked|clipToBelow|adjustmentSelection|name/u.test(String(change))).map(change => ({ what: String(change), at, edit: editAt(at, change) }))),
     ...[0, 1].flatMap(at => ([
@@ -1929,7 +1932,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
         effects: [{ id: 'mine-1', type: 'exposure', enabled: true, params: { exposure: 0.1, blackLevel: 0 } }] })] });
     } },
   ];
-  it.each(EDITS.flatMap(edit => [true, false].map(reload => ({ ...edit, reload }))))('leaves alone what the person changed, and all under it: layer $at, $what (after a reload: $reload)', async ({ at, edit, reload }) => {
+  it.each(HAND_EDITS.flatMap(edit => [true, false].map(reload => ({ ...edit, reload }))))('leaves alone what the person changed, and all under it: layer $at, $what (after a reload: $reload)', async ({ at, edit, reload }) => {
     const first = await conversing(productPhoto(400, 300).pixels);
     await keepsSaying(first, 'make it warmer, including the background');
     await keepsSaying(first, 'add contrast, including the background');
@@ -1958,12 +1961,13 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       return sum + covered * layer.effects.filter(effect => effect.type === type).reduce((all, effect) => all + ((effect.params as Readonly<Record<string, number>>)[field] ?? 0), 0);
     }, 0));
   // What each request adds to a look, and what asking for less takes off it, the first and the second time. A look that
-  // is all the draft holds, with none under it to go on from, is taken back in full by its opposite (`alone`).
-  const LOOKS: readonly Readonly<{ words: string; type: string; field: string; more: number; step?: number; less: string; off: readonly number[]; alone?: number }>[] = [
+  // is all the draft holds, with none under it to go on from, is taken back in full by its opposite (`alone`). A kept
+  // look changed in place stops at the limit of its effect (`most`).
+  const LOOKS: readonly Readonly<{ words: string; type: string; field: string; more: number; step?: number; less: string; off: readonly number[]; alone?: number; most?: number }>[] = [
     { words: 'brighten it', type: 'exposure', field: 'exposure', more: 0.35, less: 'darken it', off: [0.35, 0.35] },
-    { words: 'make it warmer', type: 'color-temperature', field: 'temperature', more: 0.48, less: 'make it cooler', off: [0.24, 0.48], alone: 0.48 },
+    { words: 'make it warmer', type: 'color-temperature', field: 'temperature', more: 0.48, less: 'make it cooler', off: [0.24, 0.48], alone: 0.48, most: 1 },
     { words: 'add contrast', type: 'brightness-contrast', field: 'contrast', more: 0.15, less: 'less contrast', off: [0.05, 0.05] },
-    { words: 'sharpen it', type: 'sharpen', field: 'scale', more: 0.6, step: 0.9, less: 'less sharp', off: [0.3, 0.3] },
+    { words: 'sharpen it', type: 'sharpen', field: 'scale', more: 0.6, step: 0.9, less: 'less sharp', off: [0.3, 0.15] },
   ];
   type Place = typeof PLACES[number];
   it('takes a look that was never kept back in full by its opposite, as the model below says', async () => {
@@ -2050,7 +2054,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
           firstState ??= [amount, where];
         }
       }
-      const expected = PLACES.map((place, index) => kept[index]! + (where(place) ? amount : 0)), review = ask.view().publicationReview;
+      const expected = PLACES.map((place, index) => Math.min(look.most ?? Infinity, kept[index]! + (where(place) ? amount : 0))), review = ask.view().publicationReview;
       const committed = review ? (await ask.h.session.keep(review)).code === 'committed' : false;
       // A draft that came back to what was kept has nothing to keep.
       if (!committed) { expect(layersNow()).toEqual(before); expect(Math.abs(amount)).toBeLessThan(0.001); return; }
@@ -2081,7 +2085,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     { photo: 'scene', first: 'brighten it', then: ['make it warmer', 'brighter on the top', 'the other side'], adds: [0, 0, 0.35] },
     { photo: 'scene', first: 'brighten it', then: ['brighten it', 'warmer on the top', 'only the bottom'], adds: [0.35, 0.35, 0.35] },
     // The first "brighter" a part gets is a measured mix, the same as on a photo with nothing kept.
-    { photo: 'scene', first: 'make the top half brighter', then: ['brighter on the bottom and a bit warmer overall'], adds: [0, 0, 0.188] },
+    { photo: 'scene', first: 'make the top half brighter', then: ['brighter on the bottom and a bit warmer overall'], adds: [0, 0, 0.107] },
   ].flatMap(item => [true, false].map(reload => ({ ...item, reload, name: item.then.join('", "') }))))('adds $adds to "$first" kept on a $photo: "$name" (after a reload: $reload)', async ({ photo, first, then, adds, reload, ...item }) => {
     const start = await conversing(photo === 'product' ? productPhoto(400, 300).pixels : horizon());
     await keepsSaying(start, first);
@@ -2104,6 +2108,91 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       }
     }, 5000);
   };
+
+  /** What a person may say or press, one after the other, over a photo with kept looks. */
+  const COMMANDS = ['make it warmer', 'less', 'sharpen it', 'start over', 'go back to the first', 'the whole photo instead', 'only the product', 'crop to square', 'undo that', 'Keep',
+    'less sharp', 'darken it', 'add a vignette', 'including the background', 'only the top', 'go back to the first and make it warmer', 'undo that and make it warmer'];
+  /** Chains that were found to lose track of a kept look, each over the look it was found with. */
+  const FOUND: Readonly<Record<string, readonly (readonly string[])[]>> = {
+    'add a vignette': [['make it warmer', 'start over', 'make it warmer'], ['add a vignette', 'undo that', 'darken it']],
+    'make it warmer': [['make it warmer', 'sharpen it', 'the whole photo instead'], ['make it warmer', 'darken it', 'the whole photo instead', 'undo that']],
+    'sharpen it': [['less sharp', 'sharpen it', 'including the background', 'go back to the first and make it warmer'], ['less sharp', 'sharpen it', 'including the background', 'undo that', 'undo that and make it warmer']],
+    'add film grain': [['less grain', 'add film grain', 'only the top', 'go back to the first and make it warmer']],
+    'brighten it': [['brighten it', 'darken it', 'start over'], ['brighten it', 'darken it', 'including the background']],
+    'make it warmer+sharpen it': [['make it warmer', 'sharpen it', 'the whole photo instead'], ['sharpen it', 'less', 'less sharp']],
+  };
+  const mine = () => createAdjustmentLayer({ id: 'mine', name: 'Mine', width: 400, height: 300, effects: [{ id: 'mine-1', type: 'exposure', enabled: true, params: { exposure: 0.1, blackLevel: 0 } }] });
+  it.each(['product', 'scene'].flatMap(photo => Object.keys(FOUND).map((kept, seed) => ({ photo, kept, seed }))))(
+    'ends every chain of requests over "$kept", kept on a $photo, where a photo with nothing kept by Ask does', async ({ photo, kept, seed }) => {
+      const { below, pick } = chance(seed * 7 + photo.length), byHand = seed % 2 === 0;
+      const start = await conversing(photo === 'product' ? productPhoto(400, 300).pixels : horizon(), () => {
+        const document = useEditorStore.getState().document!;
+        if (byHand) useEditorStore.getState().setDocument({ ...document, layers: [...document.layers, mine()] });
+      });
+      for (const words of kept.split('+')) await keepsSaying(start, words);
+      const saved = useEditorStore.getState().document!;
+      const chains = [...FOUND[kept]!, ...Array.from({ length: 10 }, () => [pick(COMMANDS.filter(text => !/undo|first|start over|Keep/u.test(text))), ...Array.from({ length: 1 + below(2) }, () => pick(COMMANDS))])];
+      type Seen = Readonly<{ at: string; state: string; keep: boolean; picture: Readonly<Record<string, readonly number[]>>; count: Readonly<Record<string, number>> }>;
+      const picture = (layers: readonly Layer[], masks: Parameters<typeof totals>[1]) => Object.fromEntries([...LOOKS, { type: 'vignette', field: 'amount' }, { type: 'film-grain', field: 'intensity' }]
+        .map(({ type, field }) => [type, totals(layers, masks, type, field)]));
+      const count = (layers: readonly Layer[]) => layers.flatMap(layer => layer.effects).reduce<Record<string, number>>((all, { type }) => ({ ...all, [type]: (all[type] ?? 0) + 1 }), {});
+      const was = picture(saved.layers, start.h.maskStore);
+      /** With `theirs`, the looks are not known as Ask's: the photo is any photo with looks on it. */
+      const run = async (chain: readonly string[], reload: boolean, theirs: boolean): Promise<readonly Seen[]> => {
+        useEditorStore.getState().setDocument(saved);
+        const ask = await reopened(start.h, () => {
+          const document = useEditorStore.getState().document!;
+          if (theirs) useEditorStore.getState().setDocument({ ...document, layers: document.layers.map(layer => ({ ...layer, effects: layer.effects.map((effect, at) => ({ ...effect, id: `theirs-${layer.id}-${at}` })) })) });
+        }, reload);
+        // A crop cuts every layer to the new frame; nothing else may touch the person's own.
+        const own = () => layersNow().filter(layer => layer.name === 'Mine').map(({ id, visible, opacity, effects, hasMask, blendMode }) => ({ id, visible, opacity, effects, hasMask, blendMode }));
+        const under = structuredClone(own()), seen: Seen[] = [];
+        for (const [index, text] of [...chain, 'Keep'].entries()) {
+          const at = [...chain, 'Keep'].slice(0, index + 1).join('", "'), before = layersNow(), review = ask.view().publicationReview;
+          if (text !== 'Keep') await submit(ask, text);
+          else if (review && ask.view().actions.keep.enabled) {
+            expect(await ask.h.session.keep(review), at).toMatchObject({ code: 'committed' });
+            const after = layersNow();
+            useEditorStore.getState().undo(); expect(layersNow(), at).toEqual(before);
+            useEditorStore.getState().redo(); expect(layersNow(), at).toEqual(after);
+            // Undo and Redo leave the photo at a revision Ask has not seen.
+            if (index < chain.length) expect(await ask.h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+          }
+          expect(own(), at).toEqual(under);
+          const layers = text !== 'Keep' && ask.h.shownPreview() ? ask.h.shownPreview()!.layers : layersNow();
+          seen.push({ at, state: `${ask.view().execution}${text !== 'Keep' && ask.view().refusal ? ', refused' : ''}`, keep: ask.view().actions.keep.enabled, picture: picture(layers, ask.h.maskStore), count: count(layers) });
+        }
+        for (const session of sessions.splice(0)) if (session !== start.h.session) session.dispose();
+        return seen;
+      };
+      for (const [index, chain] of chains.entries()) {
+        const plain = await run(chain, index % 2 === 0, true);
+        for (const reload of index < FOUND[kept]!.length ? [true, false] : [index % 2 === 0]) {
+          const own = await run(chain, reload, false);
+          for (const [step, { at, ...now }] of own.entries()) {
+            const then = plain[step]!;
+            // Less of a kept sharpening or grain is something only Ask's own look can give.
+            if (/less (?:sharp|grain)/u.test(at)) { expect(now.keep || !then.keep, at).toBe(true); continue; }
+            const cropped = at.includes('crop'), types = Object.keys(now.picture);
+            const same = types.every(type => now.picture[type]!.every((value, place) => Math.abs(value - was[type]![place]!) < 0.002));
+            // A draft that came back to just what was kept has nothing to keep.
+            expect({ at, state: now.state, keep: now.keep || same && !cropped }).toEqual({ at, state: then.state, keep: then.keep || same && !cropped });
+            for (const type of types) {
+              // The kept look itself is changed, or the new one lies on it as it would on anyone's: never more of them.
+              expect(now.count[type] ?? 0, `${at}: ${type}`).toBeLessThanOrEqual(then.count[type] ?? 0);
+              now.picture[type]!.forEach((value, place) => {
+                if (cropped) return;
+                const by = value - was[type]![place]!, wanted = then.picture[type]![place]! - was[type]![place]!, about = `${at}: ${type} at ${place}, ${by} for ${wanted}`;
+                // The same places change, the same way, by about as much: a look known as
+                // kept goes on by a full step where a new one is measured on the photo, and stops at its effect's limit.
+                if (Math.abs(wanted) < 0.002) expect(Math.abs(by), about).toBeLessThan(0.002);
+                else { expect(by * wanted, about).toBeGreaterThanOrEqual(0); expect(Math.abs(by), about).toBeLessThan(Math.abs(wanted) + 0.4); }
+              });
+            }
+          }
+        }
+      }
+    }, 60_000);
 
   it.each([
     { label: 'undo that', steps: ['brighten it', 'including the background', 'undo that'] },
@@ -2150,6 +2239,38 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     for (const text of ['less sharp', 'sharpen it', 'including the background', 'go back to the first']) await submit(ask, text);
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
     expect(totals(layersNow(), ask.h.maskStore, 'sharpen', 'scale')[0]).toBeCloseTo(kept - 0.3, 2);
+  });
+
+  it.each([
+    { photo: 'product', first: 'sharpen it', type: 'sharpen', field: 'scale', off: 0.3, steps: ['less sharp', 'sharpen it', 'including the background', 'go back to the first and make it warmer'] },
+    { photo: 'product', first: 'sharpen it', type: 'sharpen', field: 'scale', off: 0.3, steps: ['less sharp', 'sharpen it', 'including the background', 'undo that', 'undo that and make it warmer'] },
+    { photo: 'scene', first: 'add film grain', type: 'film-grain', field: 'intensity', off: 0.07, steps: ['less grain', 'add film grain', 'only the top', 'go back to the first and make it warmer'] },
+  ].flatMap(item => [true, false].map(reload => ({ ...item, reload }))))('goes back to less of a kept look and on in one request: $steps (after a reload: $reload)', async ({ photo, first: words, type, field, off, steps, reload }) => {
+    const first = await conversing(photo === 'product' ? productPhoto(400, 300).pixels : horizon());
+    await keepsSaying(first, words);
+    const kept = totals(layersNow(), first.h.maskStore, type, field)[0]!, ask = await reopened(first.h, undefined, reload);
+    for (const text of steps) await submit(ask, text);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(totals(layersNow(), ask.h.maskStore, type, field)[0]).toBeCloseTo(kept - off, 2);
+  });
+
+  it('compares a draft with less of a kept look to a full one as it stands, with no room to show the look in', async () => {
+    const ask = await conversing(horizon()), scope = { kind: 'whole-photo' as const };
+    await ask.say('sharpen it');
+    const { operations: [sharpen], ...graph } = ask.view().currentDraft!.graph, look = { operation: { ...sharpen!, instanceId: 'kept' }, effectId: 'kept', area: null, edge: 400 };
+    const like = { ...graph, operations: [{ ...look.operation, scope: { ...scope } }] };
+    const kinds = ['exposure', 'temperature', 'vibrance', 'brightness-contrast', 'clarity', 'vignette', 'film-grain', 'shadows-highlights'];
+    const full = { ...graph, operations: kinds.map(kind => ({ kind, instanceId: kind, scope: { ...scope } })) } as unknown as typeof like;
+    expect(graphBeforeKeptLooksV1(full, like, [look])).toBe(full);
+    expect(graphBeforeKeptLooksV1({ ...full, operations: full.operations.slice(1) }, like, [look]).operations).toHaveLength(8);
+  });
+
+  it.each([true, false])('says the draft already looks like that when "start over" finds it back at the kept look, as with a look of its own (after a reload: %s)', async reload => {
+    const first = await conversing(productPhoto(400, 300).pixels);
+    await keepsSaying(first, 'brighten it');
+    const ask = await reopened(first.h, undefined, reload);
+    for (const text of ['brighten it', 'darken it', 'start over']) await submit(ask, text);
+    expect(ask.view().reply).toMatchObject({ kind: 'hint', reason: 'already-there' });
   });
 
   it.each([

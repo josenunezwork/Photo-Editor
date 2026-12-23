@@ -854,12 +854,6 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         let reply = state.view.reply;
         let scopedUndo = false;
         const settledGraph = settled.graph;
-        const alignProgram = (program: CreativeAssignmentLayerProgramV1) => {
-          const graph = writeCreativeAssignmentGraphV1(program);
-          const aligned = withKeptLooks(graph, settledGraph);
-          return aligned === graph ? program : readCreativeAssignmentProgramV1(aligned) ?? program;
-        };
-        steps = steps.map(step => mapDraftStep(step, alignProgram));
         const beforeGraph = withKeptLooks(startGraph, settledGraph);
         const selections = new Map<string, SelectionContext>();
         for (const operation of settledGraph.operations) {
