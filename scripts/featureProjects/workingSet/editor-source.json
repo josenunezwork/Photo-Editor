@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3fe1f9f1bc7a6822c967e2c98a35d056313b12a5",
-  "editorRevision": "3fe1f9f1bc7a6822c967e2c98a35d056313b12a5",
+  "qualifiedBase": "8cebe86cc3851229260d3cb07e562f549de5e130",
+  "editorRevision": "8cebe86cc3851229260d3cb07e562f549de5e130",
   "files": [
     {
       "path": "index.html",
@@ -936,8 +936,8 @@
     },
     {
       "path": "scripts/general-image-worker.ts",
-      "sha256": "040211e860b601d345a30a7bd4ffde95c39ae5e94fdc30f48cbef7db831fb7cd",
-      "bytes": 13041
+      "sha256": "6c402a399d84a5252f69b8f185cd39952985c635aac471cfcc1798023742b9ad",
+      "bytes": 13339
     },
     {
       "path": "scripts/generalImageWorker/__fixtures__/bestof-r3/s04-w17-b1/arm-1-delta.png",
@@ -1841,8 +1841,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "f5723e5cbdb43e720748382d7c4376bbcfcb26a9a0199d0f61ea26f4195f17c4",
-      "bytes": 269262
+      "sha256": "d2901acc7ee4df2d1cc623a442a5fb6e10f7d260e54ad7c668d544b9731870ae",
+      "bytes": 269934
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -2866,8 +2866,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageSpendLedger.ts",
-      "sha256": "50dc0364d25529b23b33f61fef7973d0154fcac388061e17e48c48f34ed0f25b",
-      "bytes": 62173
+      "sha256": "2a2fe46b9dbebd3a8e2e7c902ba6459ef34e21009d57f10373a756a5e7ddd313",
+      "bytes": 62674
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskAdmission.ts",
@@ -6771,8 +6771,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/spendLedgerProtocol.ts",
-      "sha256": "daee0cfc619ee15cf062cd5212aba1cc8ce217d2ed295183e2626ce1a33aadb3",
-      "bytes": 35672
+      "sha256": "c00e3bc62f22372d73679852efd2d7d4c6463aef1197d939d0b00402f09b5822",
+      "bytes": 36414
     },
     {
       "path": "src/lib/automation/generalImage/statusDiscovery.ts",
@@ -14711,8 +14711,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "241b443e7df6c295852c3a1fc689ba1d171307c223e2ccd928bbdd466a20a091",
-      "bytes": 245975
+      "sha256": "d63520120f4d3c895d351afab52686396e858ac6cec0ccb8f92fb48c45d9ad24",
+      "bytes": 246165
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskParts.tsx",
