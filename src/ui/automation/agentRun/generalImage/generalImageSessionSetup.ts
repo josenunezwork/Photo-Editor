@@ -83,17 +83,22 @@ if (offer && current) {
   current = null;
   write(SETUP_KEY, null);
 }
+/** The link another tab handed over. It lives in this page only: neither it nor a setup that holds it reaches tab storage. */
+let borrowed: string | null = null;
+const tokenOf = (address: string): string | null => parseGeneralImagePairing(address)?.token ?? null;
 const listeners = new Set<() => void>();
 const notify = (): void => { for (const listener of listeners) listener(); };
-const acceptOffer = (token: string): void => {
+const acceptOffer = (token: string, fromAnotherTab = false): void => {
+  if (fromAnotherTab) borrowed = token; else if (borrowed === token) borrowed = null;
   // Replacing current keeps pairing pointed at the new link and prevents an earlier run's sharing choices from carrying over.
-  offer = token; current = null; localOnlyCurrent = null; write(SETUP_KEY, null); write(OFFER_KEY, token); notify();
+  offer = token; current = null; localOnlyCurrent = null; write(SETUP_KEY, null); write(OFFER_KEY, fromAnotherTab ? null : token); notify();
 };
 preference.subscribe((next, previous) => { if (next.choice !== previous.choice) notify(); });
 
 /**
  * ADR 0097. Tab storage only (`sessionStorage`): a reload keeps the connection, closing the tab forgets it, and
  * the paired recipient and allowance stay in the tab. The separate profile preference stores only a boolean.
+ * A link another tab gave this one is not even that: it is held in memory, so a reload asks for one more press.
  * The token is the worker's own one-run token, so it stops working the moment that worker stops.
  */
 export const generalImageSessionSetup = Object.freeze({
@@ -104,7 +109,7 @@ export const generalImageSessionSetup = Object.freeze({
   set: (setup: GeneralImageSessionSetup): void => {
     // The stored value is what a reload reads back, so a choice that would not read back is kept as off.
     current = Object.freeze({ ...setup, ...(parseImageServiceChoice(setup) ?? IMAGE_SERVICE_OFF) }); offer = null; localOnlyCurrent = null;
-    write(SETUP_KEY, JSON.stringify(current)); write(OFFER_KEY, null); notify();
+    write(SETUP_KEY, borrowed !== null && tokenOf(current.pairingAddress) === borrowed ? null : JSON.stringify(current)); write(OFFER_KEY, null); notify();
   },
   clear: (): void => {
     if (current === null && offer === null) return;
@@ -117,12 +122,17 @@ export const generalImageSessionSetup = Object.freeze({
     if (!TOKEN.test(token)) return;
     acceptOffer(token);
   },
+  /** A link another tab of this browser gave this one on the person's press (generalImageConnection.ts): an offer, kept in memory only. */
+  borrow: (token: string): void => {
+    if (!TOKEN.test(token)) return;
+    acceptOffer(token, true);
+  },
   /** Reconnect can recheck a live token, while a fresh Send must supply the sharing choices. */
   offerForReview: (): void => {
     if (!current) return;
-    offer = parseGeneralImagePairing(current.pairingAddress)?.token ?? null;
+    offer = tokenOf(current.pairingAddress);
     current = null; localOnlyCurrent = null;
-    write(SETUP_KEY, null); write(OFFER_KEY, offer); notify();
+    write(SETUP_KEY, null); write(OFFER_KEY, offer === borrowed ? null : offer); notify();
   },
   /** Takes an `#engine=` token out of the address bar. Returns whether one was taken. */
   consumeOfferFromLocation: (): boolean => {
