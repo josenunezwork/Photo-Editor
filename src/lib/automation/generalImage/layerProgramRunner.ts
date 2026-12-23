@@ -73,6 +73,7 @@ import type {
   MatteWriteScope,
   NormRect,
   PartAtlas,
+  EveryPartAtlasMethod,
   PartAtlasPartMeta,
   PartRef,
   PixelRect,
@@ -339,7 +340,7 @@ export function warpLayerFrameMaskOnto(
   return warpRetainedFrameMaskOnto(placed, frame, source, output, inward);
 }
 
-export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRetainedFrame, inputGrid: MatteGrid, size = frame.transform.output): PartAtlas {
+export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRetainedFrame, inputGrid: MatteGrid, size = frame.transform.output): EveryPartAtlasMethod {
   const inputSize = inputGrid === 'working' ? atlas.workingSize : atlas.nativeSize;
   const warped = new Map<string, Uint8Array | null>();
   const projectMask = (ref: PartRef, field: 'edit' | 'mark', roi?: PixelRect) => {
@@ -412,19 +413,24 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
       const key = `matte:${exclude}:${JSON.stringify(where)}`;
       return (_grid, roi) => warpScope(key, allowance, roi);
     },
-    ...(atlas.getMarkCore ? {
-      getMarkCore: (ref: PartRef, _grid: MatteGrid, roi?: PixelRect) => projectMask(ref, 'mark', roi),
-    } : {}),
-    ...(inputGrid === 'working' && atlas.getGroundedMarkTargets ? {
-      getGroundedMarkTargets: (ref: PartRef, includeSingle?: boolean) =>
+    // The caller's own frame: not carried through a reframe.
+    nativeSilhouetteSize: undefined,
+    getNativeSilhouette: undefined,
+    measureGroundingColour: undefined,
+    getFoundMask: atlas.getFoundMask && (ref => {
+      const found = atlas.getFoundMask!(ref);
+      return found && warpLayerFrameMaskOnto(projectWriteScope(found, atlas.workingSize, inputSize, { x: 0, y: 0, ...inputSize }), frame, inputSize, size);
+    }),
+    getMarkCore: atlas.getMarkCore && ((ref, _grid, roi) => projectMask(ref, 'mark', roi)),
+    getGroundedMarkTargets: inputGrid === 'working' && atlas.getGroundedMarkTargets
+      ? (ref: PartRef, includeSingle?: boolean) =>
         atlas.getGroundedMarkTargets!(ref, includeSingle).flatMap(target => {
           const full = new Uint8Array(inputSize.width * inputSize.height);
           unionLayerProgramPatchMask(full, inputSize.width, target.roi, target.alpha);
           const warpedTarget = warpLayerFrameMaskOnto(full, frame, inputSize, size);
           const roi = alphaBoundingBox(warpedTarget, size, 128);
           return roi ? [{ id: target.id, roi, alpha: projectWriteScope(warpedTarget, size, size, roi) }] : [];
-        }),
-    } : {}),
+        }) : undefined,
     getPartMeta: ref => {
       const part = atlas.getPartMeta?.(ref);
       return part ? projectMeta(part) : null;

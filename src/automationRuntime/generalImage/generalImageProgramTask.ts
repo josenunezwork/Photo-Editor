@@ -1238,31 +1238,31 @@ export function createGeneralImageProgramTask<RequestToken>(
         const baseAtlas = sceneModel?.toPartAtlas(undefined, areaWriteScope?.size) ?? null;
         const hasNumberedParts = numberedParts.length > 0;
         const fullMask = (size: Readonly<{ width: number; height: number }>) => new Uint8Array(size.width * size.height).fill(255);
+        // Spread, so that a method the scene's atlas gains reaches the flow; only what a photo with no scene model lacks is written out.
         atlas = {
-          workingSize: baseAtlas?.workingSize ?? { width: source.width, height: source.height },
-          nativeSize: baseAtlas?.nativeSize ?? nativeSize,
+          workingSize: { width: source.width, height: source.height }, nativeSize,
+          getNativeSilhouette: () => null,
+          getMarkCore: () => null,
+          getPartMeta: () => null,
+          listPartMeta: () => [],
+          measureGroundingColour: () => 'unknown',
+          listGrids: () => [],
+          getGridCell: () => null,
+          listEdgeProtectedParts: () => [],
+          ...baseAtlas,
+          getGroundedMarkTargets: undefined, // Never on in the app: its check of grouped mark removals has not been measured here.
           getMask: (ref, grid, roi) => {
             const size = roi ?? (grid === 'working' ? source : nativeSize);
             if ('part' in ref && ref.part === 'whole-photo') return fullMask(size);
             if (!hasNumberedParts && 'pick' in ref && ref.pick === 1) return fullMask(size);
             return baseAtlas ? baseAtlas.getMask(ref, grid, roi) : fullMask(size);
           },
-          ...(baseAtlas?.nativeSilhouetteSize ? { nativeSilhouetteSize: baseAtlas.nativeSilhouetteSize } : {}),
-          getNativeSilhouette: (ref, roi) => baseAtlas?.getNativeSilhouette?.(ref, roi) ?? null,
-          getWriteScope: ref => baseAtlas?.getWriteScope?.(ref),
-          getMarkCore: (ref, grid, roi) => baseAtlas?.getMarkCore?.(ref, grid, roi) ?? null,
           isReliable: ref => {
             if ('part' in ref && ref.part === 'whole-photo') return true;
             if (!hasNumberedParts && 'pick' in ref && ref.pick === 1) return true;
             return baseAtlas ? baseAtlas.isReliable(ref) : true;
           },
           listPicks: () => (hasNumberedParts && baseAtlas ? baseAtlas.listPicks() : [1]),
-          getPartMeta: ref => baseAtlas?.getPartMeta?.(ref) ?? null,
-          listPartMeta: () => baseAtlas?.listPartMeta?.() ?? [],
-          measureGroundingColour: (id, colour, brightness) => baseAtlas?.measureGroundingColour?.(id, colour, brightness) ?? 'unknown',
-          listGrids: () => baseAtlas?.listGrids?.() ?? [],
-          getGridCell: (row, col, id) => baseAtlas?.getGridCell?.(row, col, id) ?? null,
-          listEdgeProtectedParts: () => baseAtlas?.listEdgeProtectedParts?.() ?? [],
           listParts: () => {
             const listed = baseAtlas ? baseAtlas.listParts() : [];
             return listed.includes('whole-photo') ? listed : [...listed, 'whole-photo'];

@@ -15,7 +15,7 @@ import { MIN_RESIDUE_PIXELS } from './markResidue';
 import { isRemovalRequest } from './removalRequest';
 import { findSmallDefects, protectedNounsFromGoal, scatteredDefectRoute, speckLimits, type ScatteredDefectRoute } from './scatteredSpecks';
 import { colorRegionQuery } from './colorRegionQuery';
-import { markDetectorPrompts } from './markSegmentGrounding';
+import { isMarkOrOverlayNoun, markDetectorPrompts } from './markSegmentGrounding';
 import { sameFrameSize } from './framing';
 import type {
   GroundedMarkTarget,
@@ -88,6 +88,8 @@ import {
   maskBoundingBox,
   measureSceneGeometry,
   mergeWholeProductMasks,
+  settleFoundOutline,
+  holdsFreeStandingThing,
   normalizedBoxToPixelBox,
   refineMaskToNativeRoi,
 } from './sceneModelAnalysis';
@@ -841,6 +843,9 @@ class SceneModelImpl implements SceneModel {
   private overlayPermission: Uint8Array | null | undefined;
   private overlayRevision = 0;
   private appliedOverlayRevision = 0;
+  /** Queries that looked for an object, not for a mark, by their own noun (a detector may relabel what it returns). */
+  private readonly objectFinds = new Set<PartId>();
+  private readonly foundMasks = new Map<PartId, Uint8Array>();
   private readonly partDependencies = new Map<ScenePartName, readonly ScenePartName[]>();
   private readonly confirmedEmptyParts = new Set<ScenePartName>();
   /** Cast shadows measured attached to removal targets, keyed by the part they were measured for. */
@@ -1654,6 +1659,7 @@ class SceneModelImpl implements SceneModel {
       dominantRgb: part.surface.dominantRgb,
       reliable: !part.unreliable,
       ...(part.metadata?.nativeMarkColour || part.metadata?.nativeMarkMeasured ? { nativeMarkGrounded: true as const } : {}),
+      ...(this.objectFinds.has(part.name) ? { objectFind: true as const } : {}),
       grid: part.grid,
     };
   }
@@ -1826,6 +1832,9 @@ class SceneModelImpl implements SceneModel {
     context?: FindGroundingContext,
   ): Promise<PartGroundingResult> {
     const activeSignal = signal ?? new AbortController().signal;
+    if (query.kind === 'find' && !isMarkOrOverlayNoun(query.noun)) this.objectFinds.add(id);
+    else this.objectFinds.delete(id);
+    this.foundMasks.delete(id);
 
     switch (query.kind) {
       case 'auto-people': {
@@ -2319,6 +2328,8 @@ class SceneModelImpl implements SceneModel {
   private growRemovalFringe(id: PartId, result: PartGroundingResult): PartGroundingResult {
     if (result.status !== 'resolved' || result.parts.length < 1) return result;
     const part = result.parts[0]!;
+    const answer = part.markCore ?? part.mask.resolveWorkingMask();
+    if (this.objectFinds.has(id) && !holdsFreeStandingThing(answer, this.source)) this.foundMasks.set(id, settleFoundOutline(answer, this.source));
     if (part.name !== id || part.unreliable
       || (part.provenance !== 'tier1-sam' && part.provenance !== 'tier1-person-selection')) return result;
     if (result.parts.slice(1).some(other => other.parentName !== id)) return result;
@@ -3579,6 +3590,7 @@ class SceneModelImpl implements SceneModel {
         return part.writeScope ? limitWriteAlpha(alpha, part.writeScope('native-roi', roi, nativeSilhouetteSize, true)) : alpha;
       },
       getWriteScope: (ref: PartRef) => this.resolvePartByRef(ref)?.writeScope,
+      getFoundMask: (ref: PartRef) => this.foundMasks.get(this.resolvePartByRef(ref)?.name ?? '') ?? null,
       getMarkCore: (ref: PartRef, grid: MatteGrid, roi?: PixelRect) => {
         const part = this.resolvePartByRef(ref);
         if (!part || part.unreliable) return null;
