@@ -363,12 +363,15 @@ export function layerWriteScope(
   };
 }
 
-/** Share of a removal's target up to which what it may write is only the soft edge of an object that lies on a product. */
-const NEXT_TO_NOTHING_WRITABLE = 0.1;
+/**
+ * Share of a removal's target up to which what it may write is only the edge of an object that lies on a product. In
+ * drawn scenes the shares fall apart: an edge is under 30%, an object the product leaves alone over 85%.
+ */
+const EDGE_ONLY_WRITABLE = 0.5;
 
 /**
- * What a local removal may write. A found product gives up the object it takes out, except where it leaves next to
- * nothing to write and a plain fill may replace the layer. A fill that continues its surroundings (an inpaint, a
+ * What a local removal may write. A found product gives up the object it takes out, except where it leaves only
+ * an edge to write and a plain fill may replace the layer. A fill that continues its surroundings (an inpaint, a
  * structural fill) would carry the product into the gap there, so it may write nothing and is refused; the plain fill
  * that takes over does not. `limitWrites` is the runner's own cut of a scope. Asked where drafts compete: the runner
  * replays with the product given up, so a fill must be refused here, not only narrowed.
@@ -383,7 +386,7 @@ export function localRemovalWriteScope(
     const kept = layerWriteScope(program, layer, matte, atlas, permission, markTarget, { keepProducts: true });
     const limit = limitWrites(kept?.(grid, permitted.roi));
     const area = permitted.alpha.filter(Boolean).length, writable = limit && limitWriteAlpha(permitted.alpha, limit).filter(Boolean).length;
-    if (writable !== undefined && writable <= area * NEXT_TO_NOTHING_WRITABLE && plainFillMayReplace()) return (_grid, roi) => new Uint8Array(roi.width * roi.height);
+    if (writable !== undefined && writable <= area * EDGE_ONLY_WRITABLE && plainFillMayReplace()) return (_grid, roi) => new Uint8Array(roi.width * roi.height);
   }
   return layerWriteScope(program, layer, matte, atlas, permission, markTarget);
 }
