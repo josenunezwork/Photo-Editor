@@ -19,7 +19,7 @@ exported file, with nothing in History to show why.
   changes the area; Use Current Selection and Cover Whole Layer do, as one Undo step each.
 - A record is 8-bit coverage, cropped to its bounds, in the stored-selection format, and never changes. Adjustments made
   under one selection share it. A document may hold 64 MB of them; past that an add is refused with a message.
-- Records live in a registry beside the document (`AdjustmentArea.ts`), not in a document field: Ask clones documents and
+- Records live in a registry beside the document (`adjustmentAreaRecords.ts`), not in a document field: Ask clones documents and
   writes them as JSON on hot paths, and coverage bytes must not travel along. A record lives while a document, an Undo
   step or an open tab still uses it, and only used records are saved. History and open tabs bill them.
 - The map covers the unit square, so Image Size and reduced previews need no change. Operations that move pixels inside a
