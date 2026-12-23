@@ -64,9 +64,6 @@ interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPoli
 interface Cost { path: string; wallMs: number; processWallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
 interface Work { markSet?: BrandMarkSet; markLearning?: { policy: string; decoded: number; identity: string | null }; source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; backdropTarget?: ToneTarget | null; policy: ConsistencyPolicy; spec?: PresentationSpec; keepTone?: true; measureCapture?: true; measureAnchors?: boolean; anchorAdjustment?: AnchorToneAdjustment }
 type Correction = ReturnType<typeof correct>;
-/** What only says that light or color was left alone comes after what a person has to look at. */
-const decidingFirst = <T extends string | Finding>(said: readonly T[]): T[] => [...said.filter(needsPerson), ...said.filter(item => !needsPerson(item))];
-
 interface WorkResult { damage?: PhotoDamage[]; marks?: ConsistencyMarkEvidence[]; sha256: string; captureIdentity?: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations'] | null; status: Correction['status']; grades: Correction['grades'] | null; withheld: string[]; anchorEvidence?: ToneAnchorEvidence; newClippedPixels?: number; wallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
 type WorkerResult = { result: WorkResult; files: { path: string; bytes: Uint8Array }[] };
 export async function worker(work: Work): Promise<WorkerResult> {
@@ -131,7 +128,7 @@ export async function worker(work: Work): Promise<WorkerResult> {
           : measure(back.source, undefined, includeGroundline, targetBoxes);
     }
   }
-  return { files, result: { ...(damage.length ? { damage } : {}), ...(marks ? { marks } : {}), sha256, ...(work.measureCapture ? { captureIdentity: decodedToneCaptureIdentity(source) } : {}), measurement, preview, output, outputSha256, after, operations, status, grades, withheld: decidingFirst(withheld), ...(anchorEvidence ? { anchorEvidence, anchorAnalysisMs } : {}), ...(newClippedPixels === undefined ? {} : { newClippedPixels }), wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 } };
+  return { files, result: { ...(damage.length ? { damage } : {}), ...(marks ? { marks } : {}), sha256, ...(work.measureCapture ? { captureIdentity: decodedToneCaptureIdentity(source) } : {}), measurement, preview, output, outputSha256, after, operations, status, grades, withheld, ...(anchorEvidence ? { anchorEvidence, anchorAnalysisMs } : {}), ...(newClippedPixels === undefined ? {} : { newClippedPixels }), wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 } };
 }
 export async function scanConsistencySources(
   root: string,
@@ -250,6 +247,9 @@ function rowNeedsReview(row: SourceRow, result: WorkResult, afterFlags: readonly
     || !result.grades?.framing.applied || !result.grades?.size.applied
     || result.withheld.some(needsPerson) || afterFlags.some(needsPerson);
 }
+
+/** Measurements that only say light or color could not be compared come after those that found something. */
+const decidingFirst = (flags: readonly Finding[]): readonly Finding[] => [...flags.filter(needsPerson), ...flags.filter(flag => !needsPerson(flag))];
 
 function contactSheet(report: Report, results?: Map<string, WorkResult>, answers?: readonly ReturnType<typeof fixVerdict>[], failures = new Map<string, string>()): string {
   const { targets } = comparableTargets(report.rows, report.sets);
