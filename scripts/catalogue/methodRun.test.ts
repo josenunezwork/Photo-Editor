@@ -16,6 +16,7 @@ import { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAu
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import * as methodBrandMarksModule from '@/lib/automation/generalImage/methodBrandMarks';
+import * as renderer from '@/lib/automation/generalImage/methodLocalPixels';
 import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import * as methodWorker from './methodWorker';
@@ -451,6 +452,22 @@ it('finishes the small photos of a folder with one answer, which is a setting of
     smallPhoto: { scale: expect.closeTo(1.245, 2), margin: expect.closeTo(0.11, 2) } });
   expect(await runMethodFiles({ ...options, answers: { smallPhotos: 'finish' }, out: join(fixture.root, 'finished'), resume: true })).toEqual(answered);
   await expect(runMethodFiles({ ...options, baseline: 0.9, answers: { smallPhotos: 'finish' }, out: join(fixture.root, 'line') })).rejects.toThrow('--baseline');
+});
+
+it('keeps the picture of a small photo that its answer fitted and a later check held, and does not count it as finished', async () => {
+  const fixture = await setup();
+  const method = { ...fixture.method, artifact: { ...fixture.method.artifact,
+    targetProfile: { ...fixture.method.artifact.targetProfile, width: 160, height: 160 } } };
+  const draw = renderer.renderLocalBackground;
+  const altered = vi.spyOn(renderer, 'renderLocalBackground').mockImplementation(async options => ({ ...await draw(options), bodyAltered: true }));
+  try {
+    const run = await runMethodFiles({ ...fixture, method, brandMarks: 'off', keepCaptions: true, answers: { smallPhotos: 'finish' } });
+    expect(run).toMatchObject({ written: 0, needsCheck: 1, rows: [{ status: 'needs-check', verdict: 'held', failures: ['product-body-altered'],
+      fallback: 'limited-enlargement', outputWidth: 160, outputHeight: 160 }] });
+    expect(run.rows[0]!.outputs.map(output => output.path)).toEqual([expect.stringMatching(/^needs-check\/.*\.png$/), expect.stringMatching(/^needs-check\/.*\.gimpshop$/)]);
+    expect(run.rows[0]).not.toHaveProperty('smallPhoto');
+    expect(run).not.toHaveProperty('notes');
+  } finally { altered.mockRestore(); }
 });
 
 it.each([

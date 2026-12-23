@@ -69,6 +69,9 @@ took "no picture" to mean "never measured":
 - A held photo in a release shows Method's draft before Prepare's, as before, so a photo with one of these holds now
   shows Method's.
 
+A small photo that `--small-photos` fitted and one of these checks then held also keeps its picture. It counts as held, not
+as a finished small photo.
+
 ## Not removed
 
 `readHeldMethodDraft` has no reader yet. Two screens of the projects lanes should change, and `projects.deskview` takes both:
