@@ -72,7 +72,7 @@ async function openLaunch(handles: readonly FileSystemFileHandle[], readActions:
       const editor = useEditorStore.getState();
       const openingPhoto = editor.hubOpen && imageImportIntent(editor) === 'open' ? beginHubOpeningPhoto(file) : null;
       try {
-        await openFileByMode(file, 'open', {}, readable[0]);
+        await openFileByMode(file, 'open', { goToOpenTab: true }, readable[0]);
       } finally {
         settleHubOpeningPhoto(openingPhoto, !useEditorStore.getState().hubOpen);
       }

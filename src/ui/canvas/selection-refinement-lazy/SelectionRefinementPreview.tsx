@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createSelectionRefinementPreview } from '@/engine/gl/selectionRefinementPreview';
 import { refinementMask } from '@/lib/selection/refinementMask';
@@ -72,13 +72,14 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
   const screenCacheRef = useRef<{ source: Selection; maxSide: number; screen: Selection } | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
-  const scheduleDrawRef = useRef(null as (() => void) | null);
-  const drawnRef = useRef(null as { preview: Selection | null; mode: string; source: Selection | null } | null);
+  const painterRef = useRef(null as { now: () => void; soon: () => void } | null);
+  const shownRef = useRef(false);
+  // A canvas whose context was lost or whose draw failed cannot be reused; a new key replaces the element.
+  const [canvasKey, setCanvasKey] = useState(0);
 
   const { preview: publish, refineEdge } = workflow;
   const { source, kind, radii, token, decision, ready, area, applied } = view;
   const radius = radii[kind];
-  const hasPreview = Boolean(view.preview);
 
   useEffect(() => {
     mountedRefinementPreviews += 1;
@@ -202,19 +203,21 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
     };
   }, [source, kind, radius, token, decision, ready, publish, refineEdge, area, applied]);
 
-  useEffect(() => {
+  // One canvas and program serve every radius step of a visit: linking the program again on each step stalls the slider.
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const host = globalThis.document.getElementById('canvas-workspace');
-    if (!canvas || !host || !hasPreview || !ready) return;
-    let renderer: ReturnType<typeof createSelectionRefinementPreview>;
-    try { renderer = createSelectionRefinementPreview(canvas); }
-    catch { publish(viewRef.current.token, viewRef.current.decision, null); return; }
+    if (!canvas || !host || !ready) return;
+    let renderer = null as ReturnType<typeof createSelectionRefinementPreview> | null;
     let frame = 0;
+    let failed = false;
+    const replaceCanvas = () => setCanvasKey((key) => key + 1);
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const draw = () => {
       frame = 0;
       const current = viewRef.current;
-      if (!current.preview || !current.ready) return;
+      if (failed || !current.preview || !current.ready) return;
+      if (renderer?.lost()) { replaceCanvas(); return; }
       const rect = host.getBoundingClientRect();
       const cssWidth = Math.max(1, rect.width || host.clientWidth || 1);
       const cssHeight = Math.max(1, rect.height || host.clientHeight || 1);
@@ -227,6 +230,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
       const scaleX = width / cssWidth;
       const scaleY = height / cssHeight;
       try {
+        renderer ??= createSelectionRefinementPreview(canvas);
         renderer.draw(
           current.preview,
           current.mode,
@@ -235,35 +239,40 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
           current.source ?? current.preview,
         );
       } catch {
+        failed = true;
         publish(current.token, current.decision, null);
         return;
       }
-      drawnRef.current = { preview: current.preview, mode: current.mode, source: current.source };
       // Only marching ants move. Every other view (and ants under reduced motion) holds its last paint until something changes.
       if (current.mode === 'ants' && !reduced) frame = window.requestAnimationFrame(draw);
     };
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(draw); };
-    scheduleDrawRef.current = schedule;
-    draw();
+    painterRef.current = { now: () => { window.cancelAnimationFrame(frame); if (failed) replaceCanvas(); else draw(); }, soon: schedule };
+    shownRef.current = false;
+    canvas.addEventListener('webglcontextlost', replaceCanvas);
     const unsubscribe = useEditorStore.subscribe((state, previous) => { if (state.viewport !== previous.viewport) schedule(); });
     const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
     resize?.observe(host);
     return () => {
-      scheduleDrawRef.current = null;
+      painterRef.current = null;
+      canvas.removeEventListener('webglcontextlost', replaceCanvas);
       window.cancelAnimationFrame(frame);
       unsubscribe();
       resize?.disconnect();
-      renderer.dispose();
+      renderer?.dispose();
     };
-  }, [hasPreview, ready, publish]);
+  }, [canvasKey, ready, publish]);
 
-  // A new mask, view mode or source redraws a still preview once (the ants loop picks it up on its own).
-  useEffect(() => {
-    const drawn = drawnRef.current;
-    if (drawn && (drawn.preview !== view.preview || drawn.mode !== view.mode || drawn.source !== view.source)) scheduleDrawRef.current?.();
-  }, [view.preview, view.mode, view.source]);
+  // The hidden canvas still holds the previous step's picture, so it is redrawn before the browser can paint it again.
+  // While it stays visible, a new mask, view mode or source redraws once (the ants loop picks it up on its own).
+  useLayoutEffect(() => {
+    if (!view.preview) { shownRef.current = false; return; }
+    if (shownRef.current) painterRef.current?.soon();
+    else { shownRef.current = true; painterRef.current?.now(); }
+  }, [view.preview, view.mode, view.source, canvasKey, ready]);
 
   const host = globalThis.document.getElementById('canvas-workspace');
-  return host && view.ready && view.preview ? createPortal(<canvas aria-hidden="true" data-refinement-preview={view.mode} data-refinement-preview-stage={view.previewBusy ? 'screen' : 'exact'}
+  return host && view.ready ? createPortal(<canvas key={canvasKey} aria-hidden="true" data-refinement-preview={view.preview ? view.mode : undefined}
+    data-refinement-preview-stage={view.preview ? (view.previewBusy ? 'screen' : 'exact') : undefined} style={{ visibility: view.preview ? undefined : 'hidden' }}
     ref={canvasRef} className="pointer-events-none absolute inset-0 z-[6] h-full w-full" />, host) : null;
 }

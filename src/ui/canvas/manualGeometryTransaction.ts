@@ -6,6 +6,7 @@ import { type AgentDocumentGeometryResourceBundle } from '@/engine/agentDocument
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import { publishPointMove } from '@/lib/document/canvasPointMoves';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { selectionRetainedBytes } from '@/model/Selection';
 import { useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken, type LayerResourceBridge } from '@/state/editorStore';
@@ -137,7 +138,7 @@ export async function executeCheckedGeometry({
       // Resource-free geometry still needs the completed-resource command
       // replay route: its History-owned replay deliberately does not reuse
       // this released strict isolation token.
-      const witness = prepared.commitCompletedDocumentResourceCommand(
+      const witness = publishPointMove(planned, () => prepared.commitCompletedDocumentResourceCommand(
         historyLabel ?? geometryEditHistoryLabel(operation),
         beforeDocument,
         afterDocument,
@@ -146,7 +147,7 @@ export async function executeCheckedGeometry({
         undefined,
         0,
         { isolationToken: token, fitViewportOnAspectChange, fitViewportOnSizeChange },
-      );
+      ));
       const published = useEditorStore.getState().document;
       publicationStarted = witness !== null || published !== beforeDocument || useEditorStore.getState().history !== initial.history;
       if (!witness || !published || published.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
@@ -200,7 +201,7 @@ export async function executeCheckedGeometry({
         throw new Error('Published geometry history resources could not be verified.');
       }
     };
-    const witness = prepared.commitCompletedDocumentResourceCommand(
+    const witness = publishPointMove(planned, () => prepared.commitCompletedDocumentResourceCommand(
       historyLabel ?? geometryEditHistoryLabel(operation),
       beforeDocument,
       afterDocument,
@@ -220,7 +221,7 @@ export async function executeCheckedGeometry({
           verifyPublishedUndo: verifyReplay,
         },
       },
-    );
+    ));
     const committedAfter = useEditorStore.getState().document;
     publicationStarted = witness !== null || committedAfter !== beforeDocument || useEditorStore.getState().history !== initial.history;
     if (!witness || !committedAfter || committedAfter.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
