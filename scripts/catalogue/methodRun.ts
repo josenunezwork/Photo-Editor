@@ -11,7 +11,7 @@ import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import { isCatalogueSourceFileName } from './catalogueFolderInput';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
-import { givenMethodRunAnswers, type MethodRunAnswers } from '@/lib/automation/generalImage/methodRunAnswers';
+import { givenMethodRunAnswers, smallPhotosAnswerFits, type MethodRunAnswers } from '@/lib/automation/generalImage/methodRunAnswers';
 import type { SmallPhotoFraming } from '@/lib/automation/generalImage/methodSmallPhoto';
 import type { Size } from '@/lib/marketplace/types';
 import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -145,8 +145,8 @@ function methodLifestyleHoldGroups(rows: readonly MethodRunRow[]) {
 }
 
 /** Nothing without an answer, so that the receipt of such a run stays byte for byte what it was. */
-function answersReport(rows: readonly MethodRunRow[], answers: MethodRunAnswers | undefined): { readonly answers?: MethodRunAnswers; readonly notes?: readonly string[] } {
-  const note = answers && smallPhotosNote(rows, answers);
+function answersReport(rows: readonly MethodRunRow[], answers: MethodRunAnswers | undefined, baseline: number | undefined): { readonly answers?: MethodRunAnswers; readonly notes?: readonly string[] } {
+  const note = answers && smallPhotosNote(rows, { answers, baseline });
   return answers ? { answers, ...(note ? { notes: [note] } : {}) } : {};
 }
 
@@ -604,7 +604,7 @@ async function resolveMethodSourceEntries(input: string, sources: unknown): Prom
 
 async function resolveMethodInputs(options: MethodRunOptions, input: string, destination: string) {
   if (options.baseline !== undefined && !validBaselineFraction(options.baseline)) throw new Error('--baseline must be a fraction greater than 0 and at most 1.');
-  if (options.baseline !== undefined && options.answers?.smallPhotos === 'finish') {
+  if (!smallPhotosAnswerFits(options.answers?.smallPhotos, options.baseline)) {
     throw new Error("--small-photos finish cannot be combined with --baseline, which places the product inside the Look's own margin. Use larger or keep-size.");
   }
   const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
@@ -1018,7 +1018,7 @@ async function runMethodFilesWithWorkers(
     written: rows.filter(row => row.status === 'written').length,
     needsCheck: rows.filter(row => row.status === 'needs-check').length, keptOwnSize: countOwnSizeWrites(rows), rows,
     ...methodLifestyleHoldGroups(rows),
-    ...answersReport(rows, answers),
+    ...answersReport(rows, answers, options.baseline),
   });
 
   /**

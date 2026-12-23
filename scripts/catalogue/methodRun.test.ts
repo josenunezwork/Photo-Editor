@@ -26,7 +26,8 @@ import { executeMethodWork, methodWorkerCount, methodWorkerMemoryEstimate } from
 import * as methodRecurringCaptions from './methodRecurringCaptions';
 import { continueMethodRun } from './methodContinue';
 import { LOOK_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
-import { assertMethodDestination, openCompletedMethodRun, runMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
+import { assertMethodDestination, openCompletedMethodRun, runMethodFiles, verifyMethodOriginal, writeVerified, type MethodRunRow } from './methodRun';
+import { smallPhotosNote } from './methodVerdict';
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_MARGIN_REVIEW_TITLE, methodExceptionReport } from './report';
 import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
@@ -450,6 +451,18 @@ it('finishes the small photos of a folder with one answer, which is a setting of
     smallPhoto: { scale: expect.closeTo(1.245, 2), margin: expect.closeTo(0.11, 2) } });
   expect(await runMethodFiles({ ...options, answers: { smallPhotos: 'finish' }, out: join(fixture.root, 'finished'), resume: true })).toEqual(answered);
   await expect(runMethodFiles({ ...options, baseline: 0.9, answers: { smallPhotos: 'finish' }, out: join(fixture.root, 'line') })).rejects.toThrow('--baseline');
+});
+
+it.each([
+  [{}, {}, ['--small-photos finish', '--resume']],
+  [{ allowSmaller: true }, {}, ['--allow-smaller', '--small-photos finish', '--resume']],
+  [{ baseline: 0.9 }, {}, ['--small-photos keep-size', '--resume']],
+  [{ baseline: 0.9, answers: { smallPhotos: 'larger' } }, { makesAgain: true }, ['--small-photos larger', '--small-photos keep-size']],
+  [{ baseline: 0.9, answers: { smallPhotos: 'keep-size' } }, {}, []],
+  [{ answers: { smallPhotos: 'keep-size' } }, { savesMarks: true }, ['--small-photos keep-size', '--small-photos finish', '--resume', '--save-brand-marks']],
+] as const)('the note on small photos of a run with %j %j names only the options to change', (run, command, options) => {
+  const row = { source: 'a.png', status: 'needs-check', failures: ['source-enlargement-required'] } as unknown as MethodRunRow;
+  expect(smallPhotosNote([row], run, command)!.match(/--small-photos [a-z-]+|--[a-z-]+/g) ?? []).toEqual(options);
 });
 
 it.each([1, 2])('syncs each photo before progress and resumes after a torn journal tail with %i jobs', async jobs => {

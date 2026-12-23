@@ -26,6 +26,10 @@ export const SMALL_PHOTOS_WORDS: Readonly<Record<SmallPhotosAnswer, string>> = {
   'keep-size': 'Keep the product at the size it has in the photo.',
 };
 
+/** `finish` moves the margin that a ground line (`baseline`) is placed in, so a run with one takes only the other answers. */
+export const smallPhotosAnswerFits = (answer: SmallPhotosAnswer | undefined, baseline: number | undefined): boolean =>
+  answer !== 'finish' || baseline === undefined;
+
 export const isSmallPhotosAnswer = (value: unknown): value is SmallPhotosAnswer =>
   (SMALL_PHOTOS_ANSWERS as readonly unknown[]).includes(value);
 

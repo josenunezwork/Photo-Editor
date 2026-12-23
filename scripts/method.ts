@@ -59,7 +59,7 @@ const usage = [
   '                         Ctrl+C lets the photos in hand finish and stops; a second one ends at once.',
   '  --resume               Continue although the look or a setting changed. Every photo is made again with the new settings.',
   '  --fresh                Make every photo again. A file that comes out different replaces the old one, which is kept in',
-  '                         .replaced-outputs inside --out.',
+  '                         .replaced-outputs inside --out. After Ctrl+C, leave it out to go on with the photos that are left.',
   '  --small-photos ANSWER  One answer for every photo held only because its product is too small for the Look:',
   ...SMALL_PHOTOS_ANSWERS.map(answer => `                         ${(answer + (answer === 'ask' ? ' (default)' : '')).padEnd(15)} ${SMALL_PHOTOS_WORDS[answer]}`),
   '  [--allow-smaller]      After an enlargement-only hold, try a smaller frame or keep the product at native scale.',
@@ -424,15 +424,22 @@ async function main() {
   exit.accepted();
   const json = flags.has('--json');
   let resumed = 0;
-  const [{ continueMethodRun }, { BatchStoppedError }] = await Promise.all([import('./catalogue/methodContinue'), import('./catalogue/batchSupervisor')]);
+  // Everything a stopped run still needs is loaded before Ctrl+C is taken: a terminal's Ctrl+C also ends the compiler that loads modules here.
+  const [{ continueMethodRun }, { BatchStoppedError }, { smallPhotosNote }, { writeMethodProofSheet }, escalation] = await Promise.all([
+    import('./catalogue/methodContinue'), import('./catalogue/batchSupervisor'), import('./catalogue/methodVerdict'), import('./catalogue/proofSheet'),
+    flags.has('--escalate') ? import('./catalogue/methodEscalate') : null, import('@/lib/automation/generalImage/roleProgram'),
+  ]);
   const stop = new AbortController();
+  // True once a --fresh run has put the earlier photos aside: from then on --fresh would make this run's own photos again.
+  let startedOver = false;
   const released = onInterrupt(() => {
     console.error('Stopping: the photos in hand are being finished. Press Ctrl+C again to end at once.');
-    stop.abort(new BatchStoppedError('Stopped with Ctrl+C. Run the same command again to go on with the photos that are left.'));
+    stop.abort(new BatchStoppedError(`Stopped with Ctrl+C. Run ${startedOver ? 'it again without --fresh' : 'the same command again'} to go on with the photos that are left.`));
   });
   const { receipt, tally } = await continueMethodRun({
     ...options,
     signal: stop.signal,
+    onSetLearned: () => { startedOver = flags.has('--fresh'); },
     onProgress: progress => {
       if (progress.skipped) resumed++;
       if (!json) {
@@ -447,8 +454,7 @@ async function main() {
   }, { resume: flags.has('--resume'), fresh: flags.has('--fresh') }).finally(released);
   const verdicts = { pass: 0, look: 0, held: 0 };
   for (const { verdict } of receipt.rows) if (verdict) verdicts[verdict]++;
-  const { smallPhotosNote } = await import('./catalogue/methodVerdict');
-  const note = smallPhotosNote(receipt.rows, receipt.answers);
+  const note = smallPhotosNote(receipt.rows, options, { makesAgain: flags.has('--resume') || flags.has('--fresh'), savesMarks: flags.has('--save-brand-marks') });
   const totals = { methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written,
     needsCheck: receipt.needsCheck, keptOwnSize: receipt.keptOwnSize, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0,
     ...(receipt.holdGroups ? { holdGroups: receipt.holdGroups } : {}), ...(note ? { notes: [note] } : {}), verdicts, thisRun: tally };
@@ -457,19 +463,17 @@ async function main() {
 
   let proofSheet;
   if (flags.has('--proof-sheet')) {
-    const { writeMethodProofSheet } = await import('./catalogue/proofSheet');
     proofSheet = { type: 'proof-sheet', ...await writeMethodProofSheet({
       method, input, out, file: flags.get('--proof-sheet')!, rows: receipt.rows,
     }) };
     if (!json) console.log(JSON.stringify(proofSheet));
   }
   let escalationPlan;
-  if (flags.has('--escalate')) {
-    const { escalateMethodRun } = await import('./catalogue/methodEscalate');
+  if (escalation) {
     const { parseStoredGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
     const parsed = parseStoredGeneralImageMethodDefinition(method);
     const target = parsed?.schema === 'general-image-method-v6' ? parsed.artifact.targetProfile : undefined;
-    const { plan, groups, queue, followUpHint } = await escalateMethodRun({ input, out, receipt, method: methodPath, target, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
+    const { plan, groups, queue, followUpHint } = await escalation.escalateMethodRun({ input, out, receipt, method: methodPath, target, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
     escalationPlan = { type: 'escalation-plan', recipient: 'engine', photos: plan?.requests.length ?? 0,
       perPhotoCapMicros: cap, totalCapMicros: plan?.totalCapMicros ?? 0, requests: plan?.requests ?? [], groups, sent: 0, queue,
       ...(followUpHint ? { followUpHint } : {}),

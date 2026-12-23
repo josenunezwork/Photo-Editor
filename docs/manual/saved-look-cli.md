@@ -91,7 +91,9 @@ The answer belongs to this run and is not saved in the Look. It is only used on 
 other picture comes out as before, and a photo that fails another check stays held for that. `run.json` and `receipt.json`
 record the answer. Each photo it finished has `smallPhoto` with the product's `scale` and its `margin` to the frame, and
 `notes` in the receipt and the summary say in one sentence what the answer did. To answer after a run, repeat the command
-with the answer and `--resume`. `finish` cannot be combined with `--baseline`.
+with the answer and `--resume`. `finish` cannot be combined with `--baseline`, and an answer takes the place of
+`--allow-smaller`: pictures that option made smaller are then made at the Look's size. The last line of the run names the
+change that fits the options you gave.
 
 `--allow-smaller` is the older option, for a picture that may be smaller than the Look's size. It cannot be combined with
 `--small-photos`. If the source is smaller than
@@ -271,7 +273,8 @@ identifies each folder and its look digest.
 ## Continue a run
 
 Ctrl+C stops a run cleanly: it starts no new photo and finishes those in hand, which can take a minute. A second Ctrl+C ends at
-once. Run the same command again to continue an interrupted run. A finished photo is kept only while its original, the
+once. Run the same command again to continue an interrupted run. If it had `--fresh`, leave that out, or the photos it already
+made are made again; the message after Ctrl+C says how to go on. A finished photo is kept only while its original, the
 settings and its output files are the ones on record; anything else is made again. The shared corner marks and captions
 are learned from the whole folder, so adding, removing or changing a photo usually makes every photo again. The same
 happens when a `--witness-sources` photo changed, or when the last run had to learn them without a photo because its worker

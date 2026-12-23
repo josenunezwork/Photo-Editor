@@ -23,9 +23,12 @@ does to logos.
    same folder and another answer asks for `--resume`, and then makes every photo again.
 5. **The run says it.** Without an answer it ends with one line: how many photos only need this answer, and which flag to add.
    With one, each photo it finished carries the product's scale and margin, and the run ends with one line on what was done.
+   The line follows the options of the run: it never names a change that the same command would refuse, so a run with
+   `--baseline` is offered `keep-size` and one with `--allow-smaller` is told to replace that option.
 6. **One place holds the steps.** `methodSmallPhoto.ts` holds the answers and the release's steps, moved there unchanged.
 7. **Ctrl+C stops a run cleanly.** The first press starts no new photo and lets the photos in hand finish, so the same command
-   goes on where the run stopped. The second press ends at once.
+   goes on where the run stopped. A `--fresh` run that has started over goes on without that option, and the message says so.
+   The second press ends at once.
 
 `methodRunAnswers.ts` also names two answers that no run takes yet: what to do with things beside the product (`beside`) and
 with pictures of several pieces (`pieces`).
