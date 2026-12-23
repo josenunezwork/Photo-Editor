@@ -266,7 +266,7 @@ describe('Keep after taking one change out of a draft', () => {
     const notDone = (ask: Ask) => ask.view().brief!.clauses.filter(clause => clause.support !== 'executable' && clause.wording.startsWith('undo '))
       .map(clause => clause.wording).sort();
 
-    // Of the 800 pairs and triples, a spread that meets every name, form and join, with and without an absent effect.
+    // Of the 680 pairs and triples, a spread that meets every name, form and join, with and without an absent effect.
     const lists = NAMES.flatMap((a, i) => NAMES.slice(i + 1).flatMap((b, j) => [[b, a], ...NAMES.slice(i + j + 2).map(c => [b, c, a])]))
       .flatMap((names, at) => at % 23 === 0 ? [{ names, at: at / 23 }] : []);
     it.each([['plain', drawnPhoto], ['light', lightPhoto], ['pale-backdrop', productPhoto]] as const)('on a %s photo', async (_name, photo) => {
