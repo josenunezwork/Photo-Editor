@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
-import { askWordsNeedPicture } from '@/ui/automation/agentRun/creative/partner/askReferenceWords';
-import { carryAskReference, handBackAskReference, hasAskReferenceFor, peekAskReference, useStagedAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+import { askWordsNeedPicture, askWordsTakePicture } from '@/ui/automation/agentRun/creative/partner/askReferenceWords';
+import { carryAskReference, handBackAskReference, hasAskReferenceFor, peekAskReference, useStagedAskReference, writtenForReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { hasProjectReferences } from '@/ui/automation/agentRun/creative/partner/askProjectReferenceMemory';
 import type { GeneralImageUnsentRequest } from '@/ui/automation/agentRun/generalImage/generalImageUnsentRequest';
 
@@ -77,6 +77,9 @@ export interface HandOffPlace {
 const unreadImageOf = ({ goal, restored }: EngineHandOff, card: UnsentEngineCard | null): string | undefined =>
   (restored ? restored.askImage === null : card && !card.held && isCardOf(card, goal)) ? card?.goal ?? goal : undefined;
 
+/** Whether words cannot leave without an added image. */
+const needsPicture = (words: string, from: HandOffPlace): boolean => askWordsNeedPicture(words, from.areaMarked) || writtenForReference(from.documentId, words);
+
 /** Whether a hand-off whose words mean an image has one to go with it. Changes nothing. */
 const hasPicture = (handOff: EngineHandOff, from: HandOffPlace): boolean => handOff.sink === 'continue' && from.keptHasPicture
   || (handOff.restored ? handOff.restored.references.length > 0 : hasProjectReferences(from.projectId))
@@ -89,10 +92,10 @@ const hasPicture = (handOff: EngineHandOff, from: HandOffPlace): boolean => hand
 export function pictureGoesWith(handOff: EngineHandOff, from: HandOffPlace): boolean {
   if (staysOnDevice(handOff)) return true;
   const { goal, restored } = handOff, unread = unreadImageOf(handOff, from.card);
-  const meant = askWordsNeedPicture(goal, from.areaMarked);
-  if (meant && !hasPicture(handOff, from)) return false;
+  const needed = needsPicture(goal, from);
+  if (needed && !hasPicture(handOff, from)) return false;
   if (unread !== undefined) handBackAskReference(from.documentId, unread, goal);
-  if (!restored?.references.length) carryAskReference(from.documentId, goal, meant || sameWords(goal, from.boxWords));
+  if (!restored?.references.length) carryAskReference(from.documentId, goal, needed || askWordsTakePicture(goal) || sameWords(goal, from.boxWords));
   return true;
 }
 
@@ -100,7 +103,7 @@ export function pictureGoesWith(handOff: EngineHandOff, from: HandOffPlace): boo
  * The same question of words that have not left the box. It changes nothing, so what only asks (a refusal shown while
  * the person types) may use it. `continues`: Send would continue the kept task instead of making a new request.
  */
-export const lacksPicture = (words: string, from: HandOffPlace, continues = false): boolean => askWordsNeedPicture(words, from.areaMarked)
+export const lacksPicture = (words: string, from: HandOffPlace, continues = false): boolean => needsPicture(words, from)
   && !hasPicture(unsentCardHandOff<EngineHandOff>({ sink: continues ? 'continue' : 'review', goal: words },
     from.card && isCardOf(from.card, words) ? typedAgain(from.card, words) : null), from);
 

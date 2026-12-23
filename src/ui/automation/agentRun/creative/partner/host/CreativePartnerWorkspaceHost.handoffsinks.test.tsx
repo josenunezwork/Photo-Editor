@@ -1005,6 +1005,28 @@ describe('an added picture stays with its request', { timeout: 60_000 }, () => {
     expect(started()).toBe(false);
   });
 
+  it.each(['Use this photo as the background, and add a big SALE title', 'Make the reference photo look like a painting',
+  ])('words that may be about the open photo go as they are: %s', async words => {
+    await start('remembered');
+    await sendWords(words);
+    expect(handOffs()).toEqual([`express:${words}`]);
+    expect(document.body.textContent).not.toContain(ASK_REFERENCE_DROP_COPY.missing);
+  });
+
+  it('the sentence the box wrote for a picture is not sent once that picture is removed', async () => {
+    await start('remembered');
+    addPicture();
+    fireEvent.change(box(), { target: { value: 'Keep the mug sharp' } });
+    fireEvent.click(await screen.findByRole('button', { name: ASK_REFERENCE_DROP_COPY.uses['match-look'].label }));
+    const words = box().value;
+    expect(words).toContain('Keep the mug sharp');
+    fireEvent.click(button(/^Remove .*warm-room/u));
+    await sendWords(words);
+    expect(handOffs()).toEqual([]);
+    expect(box().value).toBe(words);
+    expect(document.body.textContent).toContain(ASK_REFERENCE_DROP_COPY.missing);
+  });
+
   describe('a follow-up on a kept result', () => {
     const MORE_LIKE_IT = 'Make it look more like this image';
     /** The engine's task ends in a Keep, as the panel reports one: the result first, then that the panel closed. */
@@ -1070,6 +1092,20 @@ describe('an added picture stays with its request', { timeout: 60_000 }, () => {
     await cardShown();
     expect(finish).toHaveBeenCalledTimes(1);
     expect(pictures()).toHaveLength(1);
+    expect(started()).toBe(false);
+  });
+
+  it('a picture added after the card closed goes with a longer request that takes one', async () => {
+    await start('offered');
+    addPicture();
+    await sendWords('Match the look of this image but keep the mug sharp');
+    await cardShown();
+    fireEvent.click(within(card()!).getByRole('button', { name: /^Remove .*warm-room/u }));
+    await closeCard();
+    addPicture('cool-room.png');
+    fireEvent.click(againButton());
+    await cardShown();
+    expect(pictures()).toEqual([expect.stringContaining('cool-room.png')]);
     expect(started()).toBe(false);
   });
 

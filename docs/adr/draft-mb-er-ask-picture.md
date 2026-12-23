@@ -25,13 +25,18 @@ new card from the words alone:
 - The same words sent again are the same request, as typed now; a newly added image replaces the old one. Other words
   forget the card. A request never takes up an image added for another one.
 - **No image, no send.** When the words mean an image that is not the open photo and there is none, nothing is handed
-  over. The words stay where they are, and the box says "Add the image you mean first. Nothing was sent." beside
-  **Add Image**, until an image is added or the words change. Reference photos saved for the project count as an image.
-- `askReferenceWords.ts` decides from the words, on the device. People call the open photo "this image" too, so it says
-  yes only where the picture is the source of the change ("match the look of", "use this photo as the background") and
-  no in doubt: a wrong yes refuses a good request. The picture's name must end the phrase, so "change the background for
-  this photo to white" goes through. A likeness must open the request, so "put it on a beach but keep the same angle as
-  this photo" does too. With an area marked, "like this" means the mark. A request about several photos is never refused.
+  over. The words stay where they are, and the box says "Add the image you mean, or say what to change. Nothing was
+  sent." beside **Add Image**, until an image is added or the words change. Reference photos saved for the project count
+  as an image.
+- `askReferenceWords.ts` decides from the words, on the device. People call the open photo "this image" and "the
+  reference image" too, and no word tells the two apart. So only a request that says nothing else, from its first word to
+  its last, means an added image: "match the look of this image", "use this photo as the background". Anything more and
+  it goes through, because it may be about the open photo: "use this photo as the background, and add a big title",
+  "brighten the reference image". A wrong yes refuses a good request; a wrong no does what Ask did before. With an area
+  marked, "like this" means the mark.
+- When the person chose a use for an added image, the words in the box then mean that image, whatever else they say. If
+  the image is removed and those words are sent unchanged, Ask asks for it.
+- An image that was added goes with a longer request too, when some part of it takes something from an image.
 - **A follow-up on a kept result goes on.** Its task still has the image it began with, so "make it look more like this
   image" continues it. It is refused only when Ask knows there is none: the request left the box at once without one,
   was done on this device, or its task is gone.
@@ -47,7 +52,10 @@ Nothing changes in what leaves the device, prices, limits or consent. No stored 
 - A kept result whose request was sent from its Send card counts as having an image, because one may have been added
   there and the panel does not say. If none was, "make it look more like this image" still goes out without one, as before.
   A continuation the panel itself declines (its allowance is used up) starts a new request from the words alone, as before.
-- "Add this logo" is not refused, because the logo may already be in the photo or be described in words.
+- A longer request that does mean an image which was never added still goes out without one, as before: "match the look
+  of this image but keep the mug sharp". So does "add this logo", because the logo may already be in the photo.
+- "Make it look like this photo" on its own is refused, even when the person meant the open photo. The line says what to
+  do instead: say what to change.
 - Only the last closed card is kept, in memory, for its photo. After another request, or a switch to another photo, an
   older line's Ask Again puts its words back in the box, without the image.
 - The words are read in English only.

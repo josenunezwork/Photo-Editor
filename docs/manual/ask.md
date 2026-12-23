@@ -152,8 +152,9 @@ never sends them. If you close the image engine's Send card without sending, **A
 request and opens the card again, with the words and references you left in it. Sharing and limits start over, as on a new card.
 The engine button in the conversation, and sending the same words again, open that card too when it held an image or edited words.
 
-If your words mean an image you have not added, such as “match the look of this image”, Ask sends nothing and asks for
-it in the box. Choose **Add Image**, then send again. A follow-up on a result you kept still has the image that request began with.
+If a request only takes something from an image you have not added, such as “match the look of this image”, Ask sends
+nothing and asks for it in the box. Choose **Add Image**, then send again, or say what to change in the photo. A
+follow-up on a result you kept still has the image that request began with.
 
 Each photo has its own conversation, and it follows the photo as you switch; with several photos open,
 the heading over the earlier steps names the photo. A project photo's conversation is there when you

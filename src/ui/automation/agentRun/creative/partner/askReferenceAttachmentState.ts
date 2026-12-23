@@ -80,6 +80,8 @@ let attachSequence = 0;
 let lastTaken: AskReferenceAttachmentRawState['submitted'] = null;
 /** A request refused because its words mean an image nobody added, with the box's words at that moment. */
 let missing: Slot<{ box: string }> = null;
+/** The box's words when a use last wrote its sentence into them: their "this image" is an added one, whatever else they say. */
+let written: Slot<{ text: string }> = null;
 
 function stopUnusedTimer(): void {
   if (unusedTimer !== null) clearTimeout(unusedTimer);
@@ -119,7 +121,7 @@ function watchDocument(): void {
     const id = next.document?.id ?? null;
     if (id === watchedDocumentId) return;
     watchedDocumentId = id;
-    lastTaken = null;
+    lastTaken = written = null;
     clearMissing();
     write(EMPTY);
   });
@@ -285,6 +287,7 @@ export function chooseAskReferenceUse(documentId: string | null, use: AskReferen
   if (documentId === null || staged?.documentId !== documentId) return false;
   if (staged.use !== use) write({ staged: Object.freeze({ ...staged, use }), submitted: state.submitted });
   const text = askReferenceUseText(use, current);
+  written = Object.freeze({ documentId, text });
   setText(text);
   if (field) {
     const place = () => {
@@ -295,6 +298,11 @@ export function chooseAskReferenceUse(documentId: string | null, use: AskReferen
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(place); else place();
   }
   return true;
+}
+
+/** Whether these are the words a use wrote for an image added to this document, so they mean it even once it is removed. */
+export function writtenForReference(documentId: string | null, words: string): boolean {
+  return documentId !== null && written?.documentId === documentId && sameWords(written.text, words);
 }
 
 export type AskReferenceAttachOutcome = 'staged' | 'unreadable' | 'too-large' | 'superseded';
@@ -321,7 +329,7 @@ export function resetAskReferenceAttachmentState(): void {
   unsubscribeDocument?.();
   unsubscribeDocument = null;
   watchedDocumentId = null;
-  lastTaken = null;
+  lastTaken = written = null;
   clearMissing();
   write(EMPTY);
 }
