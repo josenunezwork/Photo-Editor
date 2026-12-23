@@ -2,6 +2,7 @@ import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { runRoleProgramPhoto, type RunRoleProgramPhotoInput } from './catalogueLayerRunner';
+import { cpuDrawsAdjustment } from './cpuAdjustmentOps';
 import type { Raster } from './layerProgramTypes';
 import { digestRoleProgram, parseRoleProgram, partToSymbolicRole, RECORDED_HOLD_ONE_TEMPLATE_ID } from './roleProgram';
 import type { CataloguePhotoMeasurement, RoleMatteExpr, RoleProgram } from './roleProgramTypes';
@@ -228,6 +229,10 @@ export async function runProjectRoleMethodPhoto(method: ProjectRoleMethod, input
 }
 
 async function renderProjectRolePhoto(program: RoleProgram, programDigest: string, input: PhotoInput, proof?: ProjectRoleMethodProof): Promise<ProjectRolePhoto> {
+  // A program saved before the CPU path refused these ran without the step and said it was done.
+  if ([...program.pre, ...program.post].some(layer => layer.kind === 'adjust' && !cpuDrawsAdjustment(layer.node))) {
+    return holdProjectRolePhoto(input.photoId, ['operation-not-supported']);
+  }
   if (input.peopleChecked === 'detected') return holdProjectRolePhoto(input.photoId, ['person-detected']);
   if (input.peopleChecked !== 'clear' && !input.personMask) return holdProjectRolePhoto(input.photoId, ['people-unchecked']);
   const result = await runRoleProgramPhoto({ ...input, template: program, strictProjectMethod: true });

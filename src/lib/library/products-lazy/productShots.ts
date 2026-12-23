@@ -1,6 +1,6 @@
 /** Which shot a photo looks like, and which shots a product still needs. A guess is only ever offered. */
 import type { LibraryDocumentRef, LibraryProductShot } from '@/lib/library/types';
-import { MAX_SHOTS, PRODUCT_LIMITS, cleanProductText, photoShotId, type ProductRow } from './productSheet';
+import { MAX_SHOTS, PRODUCT_LIMITS, cleanProductText, photoShotId, type ProductRow } from '@/lib/library/productSheet';
 import { nameTokens } from './productText';
 
 /** Words that mean the same shot in file names. The first word of each row is matched against the project's shot names. */

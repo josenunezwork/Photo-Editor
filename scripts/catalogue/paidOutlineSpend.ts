@@ -1,5 +1,8 @@
 import { open, readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { geminiImageActualCost, geminiRegionalLowCostBound, geminiTotalsOnlyCost } from '../generalImageWorker/imagePrices';
+import { machineSpendLogPath, spendCallKey, spendRunKey, type SpendEvent } from '../spendTotal/read';
+import { recordSpend } from '../spendTotal/record';
 
 /**
  * Money for the release command's paid outline: the cap the person typed, the price of one call, and an append-only
@@ -49,11 +52,15 @@ export interface PaidOutlineLedger {
 /**
  * Opens (or creates) the ledger. Earlier runs count against this run's cap, so a rerun cannot spend the cap twice; a
  * reservation left open by an interrupted run stays charged in full because the provider may have billed it.
+ * The cap binds this file only. Every hold and charge is also counted, not capped, in the shared `spendLog`.
  */
-export async function openPaidOutlineLedger(path: string, capMicros: number): Promise<PaidOutlineLedger> {
+export async function openPaidOutlineLedger(path: string, capMicros: number, spendLog: string | null = machineSpendLogPath()): Promise<PaidOutlineLedger> {
   if (!Number.isSafeInteger(capMicros) || capMicros < 1) throw new Error('Invalid paid outline spend cap.');
   const file = await open(path, 'a', 0o600);
   const open_ = new Map<string, number>();
+  const held = new Map<string, { at: string; micros: number }>();
+  const share = (event: SpendEvent, id: string, micros: number, at: string) => recordSpend(spendLog, { event, tool: 'paid-outline', run: spendRunKey(dirname(path)),
+    call: spendCallKey('paid-outline', spendRunKey(dirname(path)), id, 1, held.get(id)!.at), micros, reservedMicros: held.get(id)!.micros, at });
   let settled = 0;
   let queue: Promise<void> = Promise.resolve();
   const apply = (entry: LedgerEntry) => {
@@ -77,11 +84,16 @@ export async function openPaidOutlineLedger(path: string, capMicros: number): Pr
       if (!Number.isSafeInteger(micros) || micros < 1) throw new Error('Invalid paid outline reservation.');
       // Checked and applied in one synchronous step, so concurrent calls cannot both take the last of the cap.
       if (open_.has(id) || committed() + micros > capMicros) return false;
-      await append({ event: 'reserved', id, micros, capMicros, at: new Date().toISOString() });
+      const at = new Date().toISOString();
+      held.set(id, { at, micros });
+      await append({ event: 'reserved', id, micros, capMicros, at });
+      await share('reserved', id, micros, at);
       return true;
     },
     async settle(id, micros, status, usage) {
-      await append({ event: 'settled', id, micros, capMicros, at: new Date().toISOString(), status, ...(usage === undefined ? {} : { usage }) });
+      const at = new Date().toISOString();
+      try { await append({ event: 'settled', id, micros, capMicros, at, status, ...(usage === undefined ? {} : { usage }) }); }
+      finally { if (held.has(id)) await share('settled', id, micros, at); }
     },
     close: async () => { await queue.catch(() => undefined); await file.close(); },
   };

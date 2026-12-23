@@ -352,3 +352,6 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2027 | [Draft ADR: a file from anywhere cannot freeze or exhaust the editor](2027-draft-adr-a-file-from-anywhere-cannot-freeze-or-exhaust-the.md) |
 | 2028 | [Draft ADR — A brand kit's look is optional](2028-draft-adr-a-brand-kit-s-look-is-optional.md) |
 | 2029 | [Draft ADR: one format for what happened in a run](2029-draft-adr-one-format-for-what-happened-in-a-run.md) |
+| 2030 | [Draft ADR: one total of what was spent, counted but not capped](2030-draft-adr-one-total-of-what-was-spent-counted-but-not-capped.md) |
+| 2031 | [Draft ADR: a saved Look run no longer holds the editor lock](2031-draft-adr-a-saved-look-run-no-longer-holds-the-editor-lock.md) |
+| 2032 | [Draft ADR: a run refuses an effect it cannot draw](2032-draft-adr-a-run-refuses-an-effect-it-cannot-draw.md) |
