@@ -8,6 +8,7 @@ import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
+import { namedThingV1, readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
@@ -41,6 +42,9 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   scoped: (target: DraftScopeRegionTargetV1, description: string) => scopedSentence(target, description),
   backgroundWhitened: 'Cleaner and whiter',
   surfaceRecolored: (color: string) => `Made it ${color}.`,
+  /** The words named an object Ask cannot check, so the reply says what it changed and never that it was that object. */
+  mainProduct: 'the main product',
+  mainProductRecolored: (color: string) => `Changed the main product to ${color}.`,
   backgroundReplaced: (label: string, percent?: number, area?: string) =>
     `Made the background${area ? ` on ${area}` : ''} ${label.toLowerCase()}${percent !== undefined && percent < 100 ? `, ${percentText(percent / 100)}` : ''}.`,
   framedEvenMargin: 'Centered with an even margin.',
@@ -170,6 +174,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   needsArea: 'Click the area on the photo first.',
   confirmSubject: 'Click the product you want to keep.',
   /** A correction names the subject (“keep the lockers, not the woman”); Ask asks for exactly that click. */
+  pickNamedObject: (noun: string) => `Click the ${noun} you want to change.`,
   confirmNamedSubject: (subject: string) => `Click ${subject} to keep.`,
   protectLettering: 'Brush over the lettering to protect, then ask again.',
   markPartToRecolor: 'Click or brush the part to recolor, then ask again.',
@@ -370,6 +375,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   overflow?: readonly string[];
   requestedScope?: CreativeAssignmentScopeV1;
   targetForRegion?: (region: CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
+  /** True for an object the person marked, which is the one their words name. */
+  markedRegion?: (region: CreativeAssignmentRegionV1) => boolean;
   backgroundAlreadySoft?: boolean;
 }>): CreativeAssignmentReplyV1 | null {
   const before = parseCreativeAssignmentGraphV1(input.before), after = parseCreativeAssignmentGraphV1(input.after);
@@ -416,7 +423,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   // A recolour drafted from a marked object's “make it green” (see readMarkedSubjectRecolorWordingV1) is described as one.
   const markedRecolor = changes.length > 0 && changes.every(change => change.kind === 'color-range' || change.kind === 'recolor')
     ? readMarkedSubjectRecolorWordingV1(input.text) : null;
-  const requests = readSubjectBackgroundRequest(input.text, 'local') ?? (markedRecolor ? readSubjectBackgroundRequest(markedRecolor, 'local') : null);
+  const namedObject = readNamedObjectRequestV1(input.text);
+  const requests = readSubjectBackgroundRequest(namedObject?.wording ?? input.text, 'local') ?? (markedRecolor ? readSubjectBackgroundRequest(markedRecolor, 'local') : null);
   const scope = changes[0]?.scope;
   const region = scope?.kind === 'region' ? after.regions.find(item => item.regionId === scope.regionId)
     ?? before.regions.find(item => item.regionId === scope.regionId) : undefined;
@@ -424,8 +432,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     && changes.every(change => change.scope.kind === 'region' && change.scope.regionId === scope.regionId)
     && region?.provenance === 'local-match'
     ? retainedReplyTargetV1(before, after, input.targetForRegion) ?? (requests?.length === 1 ? requests[0]!.target : null) : null;
+  const ofMainProduct = namedObject !== null && target === 'subject' && !(region && input.markedRegion?.(region));
   const reply = (description: string, scoped = true, replyParts: readonly CreativeAssignmentReplyPartV1[] = parts): CreativeAssignmentReplyV1 => {
-    const scopedText = target && scoped ? copy.scoped(target, description) : description;
+    const scopedText = !target || !scoped ? description : ofMainProduct ? copy.scoped(target, description).replace(TARGET_LABEL.subject, copy.mainProduct) : copy.scoped(target, description);
     const repairedText = input.undone === true ? scopedText : withSpellingRepairs(scopedText, repairedInput.repairs);
     const text = overflow.length > 0 ? copy.appliedPartialBudget(repairedText, overflow) : repairedText;
     if (skipped.length === 0) return Object.freeze({ kind: 'draft' as const, text, parts: replyParts });
@@ -461,7 +470,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   }
   if (target === 'subject' && changes.every(change => change.kind === 'color-range' || change.kind === 'recolor')) {
     const recolor = requests?.[0]?.recolor ?? readSubjectRecolorFollowUp(input.text);
-    if (recolor) return reply(copy.surfaceRecolored(recolor.destinationText), false);
+    if (recolor) return reply(ofMainProduct ? copy.mainProductRecolored(recolor.destinationText) : copy.surfaceRecolored(recolor.destinationText), false);
   }
   const cast = readColourCastRequest(repairedInput.text);
   if (cast) {
@@ -796,6 +805,8 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
   }
   const correction = typeof targetClause?.wording === 'string' ? readSubjectCorrectionV1(targetClause.wording) : null;
   if (correction) return hintOf('needs-area', copy.confirmNamedSubject(correction.subject));
+  const thing = typeof targetClause?.wording === 'string' ? namedThingV1(targetClause.wording) : null;
+  if (thing) return hintOf('needs-area', copy.pickNamedObject(thing));
   if (targetClause && typeof targetClause.wording === 'string'
     && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.target === 'subject' || request.target === 'background')) {
     return hintOf('needs-area', copy.confirmSubject);
