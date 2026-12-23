@@ -18,7 +18,6 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import { useOversizedFileStore } from '@/ui/dialogs/oversizedFileStore';
-import type { EditorNotification, ShowNotification } from '@/lib/platform/notifications';
 import { useNoticesOnScreen } from '@/test/noticesOnScreen';
 
 import { openOversizedCopy, type OversizedOpenPorts } from './oversizedOpen';
@@ -65,14 +64,13 @@ function engine() {
     resources: {
       createLayerSourceTexture: vi.fn(), uploadMaskDataTopDown: vi.fn(), disposeAll: vi.fn(),
       documentResourceIds: () => null, hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false,
-      residentLayerResourceIds: () => [], rememberDocumentResourceIds: vi.fn(),
     },
   } as unknown as Compositor;
   return { calls, compositor };
 }
 
 function lifecycle(compositor: Compositor) {
-  const showToast = vi.fn<ShowNotification>();
+  const showToast = vi.fn();
   const handles = new Map<string, FileSystemFileHandle>();
   const ports = {
     document: null,
@@ -95,14 +93,7 @@ function lifecycle(compositor: Compositor) {
     setCloseDocumentRequest: vi.fn(), showToast, sourceDocumentDraftIsActive: () => false, sourceDocumentEditIsActive: () => false,
     strokeRef: { current: null }, tabOperationBusyRef: { current: false }, tabTransitionRef: { current: false },
   } as unknown as DocumentLifecyclePorts;
-  let cards: EditorNotification[] = [];
-  const mounted = renderHook(() => {
-    const notices = useNoticesOnScreen();
-    ({ cards } = notices);
-    // As in the editor, an open under way keeps the notice function of the document it started from.
-    return useDocumentLifecycle({ ...ports, showToast: (...notice) => { showToast(...notice); notices.showToast(...notice); } });
-  });
-  return { showToast, handles, cards: () => cards, ...mounted };
+  return { showToast, handles, ...renderHook(() => useDocumentLifecycle(ports)) };
 }
 
 const review = () => useOversizedFileStore.getState().review;
@@ -150,24 +141,6 @@ describe('opening a project file over the size limit', () => {
     expect(review()).toMatchObject({ mode: 'details' });
   });
 
-  it('says so when an adjustment opens switched off for want of its area', async () => {
-    const layers = [createRasterLayer({ id: 'a', name: 'Layer a', width: SIDE, height: SIDE })];
-    const document = { ...createDocument({ id: 'doc', name: 'Poster', width: SIDE, height: SIDE, layers, activeLayerId: 'a' }),
-      selection: rasterizeRectangle({ x: 1, y: 1, w: 4, h: 4 }, { width: SIDE, height: SIDE, antialias: false }) };
-    const added = addAdjustments(document, 'a', [createNewAdjustmentNode('exposure')]);
-    if (!added.ok) throw new Error(added.message);
-    const files = unzipSync(await createGimpshopArchive({ document: { ...added.document, selection: null }, viewport: { zoom: 1, panX: 0, panY: 0 },
-      readLayerPixels: () => noise(SIDE, SIDE), readMaskPixels: () => null }));
-    for (const name of Object.keys(files)) if (name.startsWith('areas/')) files[name] = files[name]!.slice(1);
-    useEditorStore.getState().setDocument(createDocument({ id: 'before', name: 'Before', width: SIDE, height: SIDE, layers: [] }));
-    const { result, cards } = lifecycle(engine().compositor);
-    const opening = result.current.openProjectInDocumentTab(new NodeFile([zipSync(files) as Uint8Array<ArrayBuffer>], 'poster.gimpshop') as unknown as File);
-    await answer(true);
-    await act(async () => { await opening; });
-    expect(useEditorStore.getState().document!.layers[0]!.effects[0]).toMatchObject({ enabled: false, disabledReason: 'missing-area' });
-    expect(cards().filter(({ tone }) => tone === 'error')).toHaveLength(1);
-  });
-
   it('changes nothing when the person cancels', async () => {
     const { calls, compositor } = engine();
     const { result, showToast } = lifecycle(compositor);
@@ -210,14 +183,14 @@ describe('opening a project file over the size limit', () => {
 
 describe('openOversizedCopy', () => {
   const refusal = { code: 'total-expanded-limit', actual: 2e9, limit: 1024 ** 3 } as const;
-  const run = async (budget: Partial<OversizedBudget>, file?: File) => {
+  const run = async (budget: Partial<OversizedBudget>, file?: File, editor: Partial<OversizedOpenPorts> = {}) => {
     const { calls, compositor } = engine();
     const setLoadedDocument = vi.fn();
     const ports = {
       compositorRef: { current: compositor }, setLoadedDocument, setViewport: vi.fn(), showToast: vi.fn(),
       runAsNewDocumentTab: async (_title: string, operation: (token: never) => Promise<unknown>) => { await operation({} as never); return true; },
     } satisfies OversizedOpenPorts;
-    const opening = openOversizedCopy(file ?? await projectFile(), 'project', refusal, ports, { pictureBytes: 1e6, totalBytes: 1e6, fileBytes: 1e6, ...budget });
+    const opening = openOversizedCopy(file ?? await projectFile(), 'project', refusal, { ...ports, ...editor }, { pictureBytes: 1e6, totalBytes: 1e6, fileBytes: 1e6, ...budget });
     return { calls, opening, setLoadedDocument, showToast: ports.showToast };
   };
 
@@ -235,6 +208,29 @@ describe('openOversizedCopy', () => {
     expect(calls.pixels).toHaveBeenCalledExactlyOnceWith(expect.any(String), 8, 8, expect.any(Uint8Array));
     expect(calls.bitmaps).toHaveBeenCalledTimes(1);
     expect(showToast.mock.calls[0]![0]).toBe('Opened “poster copy”: 1 layer unchanged, 1 smaller. It isn’t saved yet.');
+  });
+
+  it('says so when an adjustment opens switched off for want of its area', async () => {
+    const layers = [createRasterLayer({ id: 'a', name: 'Layer a', width: SIDE, height: SIDE })];
+    const document = { ...createDocument({ id: 'doc', name: 'Poster', width: SIDE, height: SIDE, layers, activeLayerId: 'a' }),
+      selection: rasterizeRectangle({ x: 1, y: 1, w: 4, h: 4 }, { width: SIDE, height: SIDE, antialias: false }) };
+    const added = addAdjustments(document, 'a', [createNewAdjustmentNode('exposure')]);
+    if (!added.ok) throw new Error(added.message);
+    const files = unzipSync(await createGimpshopArchive({ document: { ...added.document, selection: null }, viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => noise(SIDE, SIDE), readMaskPixels: () => null }));
+    for (const name of Object.keys(files)) if (name.startsWith('areas/')) files[name] = files[name]!.slice(1);
+    useEditorStore.getState().setDocument(createDocument({ id: 'before', name: 'Before', width: SIDE, height: SIDE, layers: [] }));
+    const { result: screen } = renderHook(() => useNoticesOnScreen());
+    // As in the editor, an open under way keeps the notice function of the document it started from.
+    const { showToast } = screen.current;
+    const setLoadedDocument: OversizedOpenPorts['setLoadedDocument'] = (loaded) => { useEditorStore.getState().setDocument(loaded); };
+    await act(async () => {
+      const { opening } = await run({}, new NodeFile([zipSync(files) as Uint8Array<ArrayBuffer>], 'poster.gimpshop') as unknown as File, { showToast, setLoadedDocument });
+      await answer(true);
+      await opening;
+    });
+    expect(useEditorStore.getState().document!.layers[0]!.effects[0]).toMatchObject({ enabled: false, disabledReason: 'missing-area' });
+    expect(screen.current.cards.filter(({ tone }) => tone === 'error')).toHaveLength(1);
   });
 
   it('refuses in plain words when no layer fits', async () => {
