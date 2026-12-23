@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
 import { askWordsNeedPicture } from '@/ui/automation/agentRun/creative/partner/askReferenceWords';
 import { carryAskReference, handBackAskReference, peekAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
-import { hasProjectReferences } from '@/ui/automation/agentRun/generalImage/generalImageProjectReferenceMemory';
+import { hasProjectReferences } from '@/ui/automation/agentRun/creative/partner/askProjectReferenceMemory';
 import type { GeneralImageUnsentRequest } from '@/ui/automation/agentRun/generalImage/generalImageUnsentRequest';
 
 /**

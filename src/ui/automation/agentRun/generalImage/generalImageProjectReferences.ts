@@ -5,7 +5,7 @@ import {
 } from '@/lib/automation/generalImage/approvedReferences';
 import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
 import { loadProjectStrict, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
-import { hasProjectReferences, rememberedByProject } from './generalImageProjectReferenceMemory';
+import { hasProjectReferences, rememberedByProject } from '@/ui/automation/agentRun/creative/partner/askProjectReferenceMemory';
 
 export interface GeneralImageProjectReferencePhoto {
   readonly id: string;
