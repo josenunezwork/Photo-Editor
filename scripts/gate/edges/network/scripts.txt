@@ -1,0 +1,26 @@
+scripts/agent-invariant-gemini-canary.ts | key | Live check run by hand: reads the key the person supplies.
+scripts/agent-run-gemini-canary.ts | key | Live check run by hand: reads the key the person supplies.
+scripts/agent-run-gemini-eval.ts | key | Live check run by hand: reads the key the person supplies.
+scripts/agent-run-gemini-replay-canary.ts | key fetch | Live check run by hand: reads the key the person supplies.
+scripts/ai-treatment-run.ts | package:net key fetch | Live check run by hand, with a guard on what it may contact.
+scripts/automation-project.ts | host:huggingface.co host:us.aws.cdn.hf.co | Tells the person where the on-device object model is downloaded from.
+scripts/capability-author.ts | fetch | Talks to the local engine on loopback.
+scripts/check-bundle-budget.ts | host:generativelanguage.googleapis.com host:api.anthropic.com | Names provider hosts to prove a build does not contain them.
+scripts/check-chunk-evaluation.ts | package:http | Serves a local build on loopback.
+scripts/check-hosted-readiness.ts | host:supabase.co key | Checks that hosted configuration names the right host and holds no secret.
+scripts/check-isolation-ready.ts | fetch | Reads the headers of the deployment address given on the command line.
+scripts/check-startup-timing.ts | fetch | Reads the start-up files of a build under test.
+scripts/gemini-work-judge.ts | key | Live check run by hand: reads the key the person supplies.
+scripts/gemini-workflow-canary.ts | key | Live check run by hand: reads the key the person supplies.
+scripts/general-image-worker.ts | key | Engine entry: hands keys to the capability author.
+scripts/inspect-client-privacy-dist.ts | host:api.openai.com host:generativelanguage.googleapis.com host:api.anthropic.com host:storage.googleapis.com host:huggingface.co host:hf.co host:firebaseinstallations.googleapis.com host:firebaselogging-pa.googleapis.com | Names provider hosts to prove a build does not contain them.
+scripts/local-ai-companion-plugin.ts | key | Development server companion, off unless switched on: passes the person's key to a provider.
+scripts/openai-automation-edit.ts | key | Live command run by hand: passes the person's key to the provider they chose.
+scripts/openai-automation-smoke.ts | key | Live command run by hand: passes the person's key to the provider they chose.
+scripts/project-analysis-gemini-canary.ts | key fetch | Live check run by hand: reads the key the person supplies.
+scripts/project-target-criteria-gemini-canary.ts | key fetch | Live check run by hand: reads the key the person supplies.
+scripts/provider-cassette-io.ts | fetch | Records and replays provider answers for the canaries.
+scripts/remote-model-artifacts.ts | host:huggingface.co | The pinned addresses of the on-device model files.
+scripts/smoke-hosted-deployment.ts | fetch | Checks the deployment address given on the command line.
+scripts/smoke-hosted-functions.ts | host:supabase.co fetch | Checks the deployment address given on the command line.
+scripts/smoke-static-deployment.ts | fetch | Checks the deployment address given on the command line.

@@ -1,0 +1,1 @@
+src/lib/security/cspPolicy.ts | host:huggingface.co host:us.aws.cdn.hf.co host:supabase.co host:api.openai.com host:generativelanguage.googleapis.com | The browser policy: the list of addresses a page may reach.

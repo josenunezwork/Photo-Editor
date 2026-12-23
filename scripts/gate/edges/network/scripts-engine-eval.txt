@@ -1,0 +1,9 @@
+scripts/engine-eval/imggenCoreFlowPilot.ts | host:generativelanguage.googleapis.com host:api.openai.com key fetch | Evaluation client for paid images, with its own ledger; production tools still import it.
+scripts/engine-eval/interleavedAbArms.ts | package:net fetch | Evaluation: asks two local engines for their status.
+scripts/engine-eval/judge.ts | host:generativelanguage.googleapis.com key fetch | Evaluation: sends results to a Gemini judge.
+scripts/engine-eval/paidCarrierCassette.ts | fetch | Replaces fetch with a refusal so a replay stays offline.
+scripts/engine-eval/paidNeighbourAttacks.ts | key | Offline: a fixture key and a fake fetcher.
+scripts/engine-eval/paidPipelineDryRun.ts | host:generativelanguage.googleapis.com key fetch | Offline: a dry-run key and a fake fetcher that answers for the provider.
+scripts/engine-eval/rehearseDamageRepair.ts | key | Evaluation: offline by default; its live arm reads the Gemini key.
+scripts/engine-eval/run.ts | package:http fetch key | Evaluation runner: talks to the local engine and passes the judge its key.
+scripts/engine-eval/runtimeGateChecks.ts | key | Offline: a mock key for the runtime gate.

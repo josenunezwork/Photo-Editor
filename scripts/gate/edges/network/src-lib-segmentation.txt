@@ -1,0 +1,3 @@
+src/lib/segmentation/modelStart.ts | fetch | Checks that this app's own model file is reachable.
+src/lib/segmentation/promptObjectModel.ts | host:huggingface.co | The pinned address of an on-device model file.
+src/lib/segmentation/salientObjectModel.ts | host:huggingface.co | The pinned address of an on-device model file.

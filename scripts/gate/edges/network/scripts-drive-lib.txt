@@ -1,0 +1,4 @@
+scripts/drive/lib/egress.ts | package:http package:net host:content-autofill.googleapis.com host:optimizationguide-pa.googleapis.com host:safebrowsing.googleapis.com host:safebrowsingohttpgateway.googleapis.com host:update.googleapis.com | Blocks and names the browser's own background requests.
+scripts/drive/lib/faults.ts | fetch | Drives a local copy of the app on loopback.
+scripts/drive/lib/server.ts | package:net fetch | Drives a local copy of the app on loopback.
+scripts/drive/lib/session.ts | fetch | Drives a local copy of the app on loopback.

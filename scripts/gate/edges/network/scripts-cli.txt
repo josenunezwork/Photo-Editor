@@ -1,0 +1,1 @@
+scripts/cli/loopbackEgress.ts | package:net | Blocks everything but loopback for the batch browser.

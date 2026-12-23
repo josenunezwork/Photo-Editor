@@ -1,0 +1,4 @@
+src/lib/automation/generalImage/client.ts | fetch | Gateway from the page to the paired local engine.
+src/lib/automation/generalImage/imageReceipt.ts | key | Redacts key headers from receipts.
+src/lib/automation/generalImage/statusRequest.ts | fetch | Asks the paired local engine for its status.
+src/lib/automation/generalImage/upscaleLiteRt.ts | fetch | Loads the on-device upscaler model.

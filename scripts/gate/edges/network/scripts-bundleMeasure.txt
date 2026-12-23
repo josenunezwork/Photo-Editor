@@ -1,0 +1,2 @@
+scripts/bundleMeasure/measure-first-use.mjs | fetch | Measures a local build through its own server.
+scripts/bundleMeasure/measure-startup-and-offline.mjs | fetch | Measures a local build through its own server.

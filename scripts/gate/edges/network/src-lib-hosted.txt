@@ -1,0 +1,3 @@
+src/lib/hosted/api.ts | fetch | Gateway from the hosted page to its own functions.
+src/lib/hosted/config.ts | host:supabase.co | Checks that the hosted address is the expected host.
+src/lib/hosted/localPrivacy.ts | key | Erases saved keys on sign-out.

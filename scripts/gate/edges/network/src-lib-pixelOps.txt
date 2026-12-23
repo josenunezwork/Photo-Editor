@@ -1,0 +1,3 @@
+src/lib/pixelOps/filters2Wasm.ts | fetch | Loads this app's own WebAssembly file.
+src/lib/pixelOps/filtersWasm.ts | fetch | Loads this app's own WebAssembly file.
+src/lib/pixelOps/healWasm.ts | fetch | Loads this app's own WebAssembly file.

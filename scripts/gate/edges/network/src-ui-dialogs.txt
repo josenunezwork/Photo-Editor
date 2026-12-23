@@ -1,0 +1,1 @@
+src/ui/dialogs/accounts/useDesktopAccounts.ts | key | Desktop accounts screen: saves or removes the person's own key.

@@ -1,0 +1,2 @@
+scripts/engine-eval/nb3/nameObjectCompare.ts | host:generativelanguage.googleapis.com fetch key | Evaluation: Gemini image trials with their own spend record.
+scripts/engine-eval/nb3/nb3Client.ts | host:generativelanguage.googleapis.com fetch key | Evaluation: Gemini image trials with their own spend record.

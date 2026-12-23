@@ -1,0 +1,7 @@
+type src/lib/automation/agent/canvasPort.ts -> src/lib/automation/generalImage/types.ts
+type src/lib/automation/agent/creativePartner/askSpotlight.ts -> src/lib/automation/generalImage/layerProgramTypes.ts
+type src/lib/automation/agent/creativePartner/assignmentProgram.ts -> src/lib/automation/generalImage/layerProgramTypes.ts
+value src/lib/automation/agent/creativePartner/askSpotlight.ts -> src/lib/automation/generalImage/photoPhysicsProfile.ts
+value src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts -> src/lib/automation/generalImage/perceptualBracket.ts
+value src/lib/automation/agent/creativePartner/regions/subjectRecolor.ts -> src/lib/automation/generalImage/perceptualBracket.ts
+value src/lib/automation/agent/creativePartner/taste/tasteExperiment.ts -> src/lib/automation/generalImage/perceptualBracket.ts

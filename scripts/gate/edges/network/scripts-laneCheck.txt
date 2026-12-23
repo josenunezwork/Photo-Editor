@@ -1,0 +1,2 @@
+scripts/laneCheck/app.mjs | package:http | Serves a local build on loopback.
+scripts/laneCheck/photoWorker.mjs | fetch | Replaces fetch with a refusal.

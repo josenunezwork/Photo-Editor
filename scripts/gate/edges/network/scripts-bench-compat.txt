@@ -1,0 +1,1 @@
+scripts/bench/compat/run.ts | package:net | Benchmark: local servers on loopback.

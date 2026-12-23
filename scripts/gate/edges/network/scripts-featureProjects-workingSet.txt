@@ -1,0 +1,1 @@
+scripts/featureProjects/workingSet/source.ts | package:http | Serves source files on loopback.

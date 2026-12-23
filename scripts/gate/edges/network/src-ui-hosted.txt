@@ -1,0 +1,1 @@
+src/ui/hosted/HostedAccessGateImpl.tsx | package:@supabase/supabase-js | The one place that creates the hosted client.

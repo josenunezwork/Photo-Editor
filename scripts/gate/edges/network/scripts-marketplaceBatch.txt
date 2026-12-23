@@ -1,0 +1,3 @@
+scripts/marketplaceBatch/decode.ts | package:http fetch | Moves photo bytes between the batch tool and its own local browser page.
+scripts/marketplaceBatch/jpegDecodeRgba.ts | XMLHttpRequest | Vendored decoder: a URL loader the batch tool never calls.
+scripts/marketplaceBatch/localObjectModel.ts | fetch | Downloads the on-device object model once and checks its digest.

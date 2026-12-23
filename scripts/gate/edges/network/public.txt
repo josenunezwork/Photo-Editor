@@ -1,0 +1,1 @@
+public/sw.js | fetch | Service worker: serves and stores this app's own build files.

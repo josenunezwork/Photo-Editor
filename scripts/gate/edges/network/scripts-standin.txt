@@ -1,0 +1,3 @@
+scripts/standin/backend.ts | package:net | Loopback only: a stand-in engine for demos and tests.
+scripts/standin/flow.ts | package:net fetch | Loopback only: a stand-in engine for demos and tests.
+scripts/standin/run.ts | package:http fetch | Loopback only: a stand-in engine for demos and tests.

@@ -1,0 +1,2 @@
+src/lib/platform/retryableLazy.ts | fetch | Reloads this app's own files after a failed load.
+src/lib/platform/swPreload.ts | fetch | Reloads this app's own files after a failed load.

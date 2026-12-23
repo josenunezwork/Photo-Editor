@@ -1,0 +1,2 @@
+src/lib/automation/agent/agentKit.ts | key | Help text naming the key variables; sends nothing.
+src/lib/automation/agent/mcp/mcpInboxClient.ts | fetch | Reads the local MCP companion's inbox.

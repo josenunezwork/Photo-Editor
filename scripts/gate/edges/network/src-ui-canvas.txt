@@ -1,0 +1,9 @@
+src/ui/canvas/segmentation-lazy/createLiteRtWorker.ts | fetch | Wraps the model worker's fetch and loads its runtime files.
+src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts | fetch | Loads on-device model files.
+src/ui/canvas/segmentation-lazy/localUpscaleRuntime.ts | fetch | Loads on-device model files.
+src/ui/canvas/segmentation-lazy/miganRuntime.ts | host:huggingface.co fetch | Loads on-device model files.
+src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts | fetch | Loads on-device model files.
+src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts | fetch | Loads on-device model files.
+src/ui/canvas/segmentation-lazy/promptSegmentationRuntime.ts | fetch | Loads on-device model files.
+src/ui/canvas/segmentation-lazy/samSelectionClient.ts | fetch | Sends a selection request to the paired local engine.
+src/ui/canvas/segmentation-lazy/upscale.worker.ts | fetch | Loads on-device model files.

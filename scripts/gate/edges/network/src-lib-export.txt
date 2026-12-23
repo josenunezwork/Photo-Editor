@@ -1,0 +1,3 @@
+src/lib/export/jpegWasmEncode.ts | fetch | Loads this app's own encoder file.
+src/lib/export/mozjpegEncode.ts | fetch | Loads this app's own encoder file.
+src/lib/export/pngWasmEncode.ts | fetch | Loads this app's own encoder file.

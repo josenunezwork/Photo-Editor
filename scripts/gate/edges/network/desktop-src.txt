@@ -1,0 +1,2 @@
+desktop/src/engineSetup.ts | key | Hands the provider keys the person allowed to the bundled engine.
+desktop/src/engineSupervisor.ts | key | Names the two provider keys the bundled engine may be started with.

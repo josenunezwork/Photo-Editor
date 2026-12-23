@@ -1,0 +1,18 @@
+src/lib/automation/provider/agentBrowserProviderTurn.ts | fetch key | Gateway from the page to a provider with the person's own key; its callers check consent.
+src/lib/automation/provider/agentCompanion.ts | fetch | Talks to the development server's local companion.
+src/lib/automation/provider/aiTreatmentCompanion.ts | fetch | Talks to the development server's local companion.
+src/lib/automation/provider/anthropicNodeTransport.ts | host:api.anthropic.com key fetch | Node only: the Anthropic adapter.
+src/lib/automation/provider/creativeBrowserProviderTurn.ts | key fetch | Reads the person's saved key for a turn they approved.
+src/lib/automation/provider/creativePartnerBrowserTurn.ts | key fetch | Reads the person's saved key for a turn they approved.
+src/lib/automation/provider/geminiNodeTransport.ts | host:generativelanguage.googleapis.com key fetch | The Gemini adapter and its address.
+src/lib/automation/provider/hostedAgentTransport.ts | host:supabase.co fetch | Gateway from the hosted page to the metered hosted function.
+src/lib/automation/provider/hostedAgentTurnCore.ts | key | Hosted function core: receives the server's key.
+src/lib/automation/provider/openaiNodeTransport.ts | host:api.openai.com key fetch | The OpenAI adapter and its address.
+src/lib/automation/provider/procedureSkillCompanion.ts | fetch | Talks to the development server's local companion.
+src/lib/automation/provider/projectAnalysisCompanion.ts | fetch | Talks to the development server's local companion.
+src/lib/automation/provider/projectIntentCompanion.ts | fetch | Talks to the development server's local companion.
+src/lib/automation/provider/projectTargetCriteriaCompanion.ts | fetch | Talks to the development server's local companion.
+src/lib/automation/provider/providerCassette.ts | key | Redacts key headers from recorded answers.
+src/lib/automation/provider/providerResponderFactory.ts | key | Node only: picks the adapter for the key supplied.
+src/lib/automation/provider/recordedBrowserProviderTurn.ts | key | Reads the person's saved key for a turn they approved.
+src/lib/automation/provider/regionSuggestionCompanion.ts | fetch | Talks to the development server's local companion.

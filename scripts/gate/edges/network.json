@@ -1,0 +1,13 @@
+{
+  "hosts": ["api.openai.com", "googleapis.com", "api.anthropic.com", "huggingface.co", "hf.co", "supabase.co", "openrouter.ai", "api.x.ai", "api.mistral.ai", "api.groq.com", "api.deepseek.com", "api.replicate.com", "fal.run", "api.stability.ai"],
+  "packages": ["http", "https", "http2", "net", "tls", "dgram", "undici", "ws", "openai", "@google/genai", "@google/generative-ai", "@anthropic-ai/sdk", "@supabase/supabase-js"],
+  "keyNames": ["[A-Z][A-Z0-9_]*_(?:API_KEY|ACCESS_TOKEN|SECRET_KEY|SERVICE_ROLE_KEY)", "x-goog-api-key", "x-api-key", "apiKey", "getProviderKey", "runProviderKeyStore"],
+  "keyModules": ["src/lib/library/providerKeyStore"],
+  "gateways": [
+    "from the page to the local engine, src/lib/automation/generalImage/client.ts",
+    "from the page to a provider, src/lib/automation/provider/agentBrowserProviderTurn.ts",
+    "from the hosted page, src/lib/hosted/api.ts",
+    "from the engine to a provider, the adapters scripts/generalImageWorker/service.ts already wraps in the spend ledger",
+    "for a file of this app, the existing loader beside it"
+  ]
+}

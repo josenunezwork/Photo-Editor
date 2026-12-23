@@ -1,0 +1,1 @@
+src/lib/fill/textureFillWasm.ts | fetch | Loads this app's own WebAssembly file.
