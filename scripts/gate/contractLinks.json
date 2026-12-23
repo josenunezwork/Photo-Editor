@@ -298,6 +298,10 @@
   ],
   "nonScanners": [
     {
+      "test": "scripts/marketplaceBatch/batch.test.ts",
+      "reason": "Lists the temporary output folders its own runs write."
+    },
+    {
       "test": "scripts/build-cache.test.ts",
       "reason": "Lists a temporary cache folder created inside the test."
     },

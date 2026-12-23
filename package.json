@@ -12,6 +12,7 @@
     "readme:film": "vite-node scripts/readme-film/film.ts",
     "catalogue:consistency": "vite-node scripts/catalogue/consistencyCli.ts",
     "catalogue:fix": "vite-node scripts/catalogue/consistencyCli.ts",
+    "catalogue:one-shape": "vite-node scripts/catalogue/oneShapeCli.ts",
     "method": "vite-node scripts/method.ts",
     "automation:run": "vite-node scripts/automation/recordedRun.ts",
     "catalogue:release": "vite-node scripts/catalogue/releaseCli.ts",
