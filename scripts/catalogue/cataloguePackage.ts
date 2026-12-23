@@ -667,10 +667,12 @@ export function formatCataloguePackageSummary(result: CataloguePackageResult): s
     .map(([format, count]) => `${count} ${format}`)
     .join(', ');
   const sidecars = result.includeGimpshop ? result.files.filter(file => file.kind === 'gimpshop').length : 0;
+  const held = result.leftOut.filter(item => item.why === 'held').length;
   const extras = [
     routes,
     formats,
     ...(sidecars ? [`${sidecars} gimpshop`] : []),
+    ...(held ? [`${held} held`] : []),
     ...(result.skippedPhotos ? [`${result.skippedPhotos} not read`] : []),
   ].filter(Boolean).join('; ');
   const undecided = result.leftOut.some(item => item.why !== 'rejected');
