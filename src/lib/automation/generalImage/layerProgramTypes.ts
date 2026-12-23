@@ -401,6 +401,9 @@ export interface PartAtlas {
   getGridCell?(row: number, col: number, gridId?: string): PartGridCell | null;
 }
 
+/** An atlas that wraps another by writing each method out: a method it leaves out must be named as `undefined`. */
+export type EveryPartAtlasMethod = PartAtlas & { readonly [K in keyof Required<PartAtlas>]: PartAtlas[K] };
+
 export interface SurfaceAssetMarkReplaceReplay {
   readonly localMethod: 'donor' | 'match-ring';
   readonly finish?: 'print' | 'decal';

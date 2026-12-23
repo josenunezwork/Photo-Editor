@@ -1231,8 +1231,9 @@ it('keeps each grounded mark aligned with the mark core after a literal resize',
       id: `marks:${index}`, roi, alpha: new Uint8Array(roi.width * roi.height).fill(255),
     })),
   };
-  const reframed = reframeLayerProgramAtlas(atlas, frame, 'working');
+  const reframed = reframeLayerProgramAtlas({ ...atlas, getFoundMask: () => core }, frame, 'working');
   const ref = { part: 'marks' } as const;
+  expect(reframed.getFoundMask?.(ref)).toEqual(reframed.getMarkCore?.(ref, 'working'));
   const targets = reframed.getGroundedMarkTargets?.(ref);
   expect(targets).toEqual([
     { id: 'marks:0', roi: { x: 0, y: 0, width: 1, height: 1 }, alpha: Uint8Array.of(255) },

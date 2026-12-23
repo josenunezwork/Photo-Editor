@@ -532,6 +532,19 @@ describe('SceneModel ordinary grounding and uncertain grids', () => {
     expect(sceneAnalysis.settleFoundOutline(mask, { width, height, data: new Uint8Array(data.length).fill(120) })).toEqual(mask);
   });
 
+  it('tells a thing standing free inside an open frame from what is printed on a box or crosses it', () => {
+    const width = 80, height = 60, found = new Uint8Array(width * height);
+    for (let y = 10; y < 50; y++) found.fill(255, y * width + 10, y * width + 70);
+    const picture = (ink: (x: number, y: number) => boolean, face = 230) => {
+      const data = new Uint8Array(width * height * 4).fill(230);
+      for (let y = 10; y < 50; y++) for (let x = 10; x < 70; x++) data.fill(ink(x, y) ? 60 : face, (y * width + x) * 4, (y * width + x) * 4 + 3);
+      return sceneAnalysis.holdsFreeStandingThing(found, { width, height, data });
+    };
+    const rail = (x: number, y: number) => x < 14 || x >= 66 || y < 14 || y >= 46, thing = (x: number, y: number) => x >= 30 && x < 50 && y >= 24 && y < 38;
+    expect(picture((x, y) => rail(x, y) || thing(x, y))).toBe(true);
+    expect([picture(rail), picture((x, y) => rail(x, y) || thing(x, y), 150), picture((x, y) => rail(x, y) || x % 12 < 3), picture(() => false)]).toEqual([false, false, false, false]);
+  });
+
   it('joins touching detections of one named assembly and keeps preview and native writes inside the merged matte', async () => {
     const { scene, raster, native } = assemblyScene([[45, 80], [80, 115]]);
     const merge = vi.spyOn(sceneAnalysis, 'mergeWholeProductMasks');

@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest';
 import type { Layer, PartAtlas, PartQuery, Raster, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImageCanvasPort, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { createGeneralImageTaskController } from './generalImageTaskController';
 import { runLayerProgramFlow } from './layerProgramFlow';
 import { createFixture, rect, size, solid } from './layerProgramFlow.unionPaid.fixture';
 
@@ -100,4 +105,53 @@ it('keeps the product, and says it could not, when a search for a barcode answer
   if (result.status !== 'cannot-meet') throw new Error(`Expected cannot-meet, got ${result.status}`);
   expect(tone(result.execution!.raster, 48, 46)).toBe(240);
   expect(result.reason).toBe('The barcode is still in the picture.');
+});
+
+/** The whole Ask task, with the scene it builds itself: a finder that stops one pixel past the box, and a fill of the floor's colour. */
+async function removeBoxInTask(noun: string) {
+  const width = 160, height = 120, floor = [200, 200, 200, 255], data = new Uint8Array(width * height * 4), alpha = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    data.set(x >= 50 && x < 110 && y >= 35 && y < 85 ? [40, 60, 120, 255] : floor, (y * width + x) * 4);
+    if (x >= 49 && x < 111 && y >= 34 && y < 86) alpha[y * width + x] = 255;
+  }
+  const photo = encodeGeneralImagePixels(width, height, data)!;
+  const worker = {
+    status: async () => ({ ...candidateFixtureStatus, layerProgram: true, imageService: null, layerSources: ['lama'],
+      regionCapabilities: [{}] as unknown as Awaited<ReturnType<GeneralImageWorkerPort['status']>>['regionCapabilities'] }),
+    propose: async request => generalImageTestTurn(request, request.layerProgram?.mode === 'plan' ? {
+      kind: 'layer-program-plan', reframe: null, post: [], summary: 'Remove.', queries: [{ id: 's1', query: { kind: 'find', noun, count: 'one' } }],
+      pre: [{ id: 's1', kind: 'patch', where: { part: 's1' }, detail: 'none', source: { inpaint: 'lama' } }],
+      intent: [{ id: 'i-s1', layerId: 's1', say: `Remove the ${noun}.` }],
+    } : request.layerProgram?.mode === 'review' ? { kind: 'layer-program-review', findings: [], summary: 'Clean.' }
+      : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain.', deliverBestDraft: true, summary: 'Retain.' }),
+    sceneSamQuery: async query => query.kind === 'count-glass-panes' ? { kind: 'glass-panes', panes: null }
+      : query.kind === 'segment-text' && query.text === noun
+        ? { kind: 'masks', masks: [{ alpha8Base64: Buffer.from(alpha).toString('base64'), width, height, score: 0.9, scoreKind: 'predicted-iou' }] }
+        : { kind: 'masks', masks: [], confirmedEmpty: true },
+    runLayerSource: async request => {
+      if (request.kind !== 'lama') return { kind: 'refused', sourceKind: `worker:${request.kind}`, reason: 'Not used here.' };
+      const fill = new Uint8Array(request.crop.width * request.crop.height * 4);
+      for (let i = 0; i < fill.length; i += 4) fill.set(floor, i);
+      return { kind: 'pixels', pixels: encodeGeneralImagePixels(request.crop.width, request.crop.height, fill)!, summary: 'Filled.', measurements: {} };
+    },
+    experiment: async () => { throw new Error('unused'); }, imageEdit: async () => { throw new Error('unused'); }, cancel: async () => {},
+  } satisfies GeneralImageWorkerPort;
+  const controller = createGeneralImageTaskController(worker, { capture: async () => null, publish: async () => { throw new Error('unused'); } } as GeneralImageCanvasPort);
+  try {
+    await controller.start({ goal: `Remove the ${noun}.`, assets: [{ id: 'source', name: 'Photo', role: 'source', ...photo }],
+      binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'source', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 1_200_000 });
+    const view = controller.getSnapshot(), draft = view.candidates.find(entry => entry.id === view.selectedCandidateId) ?? view.candidates.at(-1);
+    const pixels = draft ? decodeGeneralImagePixels(draft.pixels)! : data;
+    return { phase: view.phase, centre: [...pixels.subarray((60 * width + 80) * 4, (60 * width + 80) * 4 + 3)] };
+  } finally { controller.dispose(); }
+}
+
+it('takes the box out in a whole Ask task, where the scene finds it as the product too', async () => {
+  expect(await removeBoxInTask('blue box')).toEqual({ phase: 'ready', centre: [200, 200, 200] });
+});
+
+it('keeps the product in a whole Ask task when a search for its handle answered with all of it', async () => {
+  const result = await removeBoxInTask('handle');
+  expect(result.centre).toEqual([40, 60, 120]);
+  expect(result.phase).not.toBe('ready');
 });

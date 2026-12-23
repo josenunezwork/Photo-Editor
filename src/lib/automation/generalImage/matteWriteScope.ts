@@ -185,7 +185,7 @@ const PART_ANSWER_IS_PRODUCT = 0.5;
  * Names of parts of a thing, of what is on it, and of what carries it. A finder often answers them with the whole
  * thing, so an answer that takes in most of a found product is not trusted to be the part.
  */
-const PART_OR_CARRIER_NOUN = /(?:^|[\s-])(?:back|bar ?codes?|bases?|bolts?|bottoms?|brackets?|buttons?|caps?|casters?|codes?|corners?|designs?|dirt|doors?|drawers?|edges?|f(?:oo|ee)t|fronts?|glare|graphics?|grilles?|handles?|hangers?|hinges?|holders?|holes?|hooks?|keyholes?|knobs?|latch(?:es)?|legs?|lids?|lines?|locks?|markings?|mounts?|nameplates?|pallets?|panels?|panes?|patterns?|pedestals?|pictures?|platforms?|plinths?|prices?|pricing|prints?|printing|racks?|reflections?|rims?|risers?|rust|screens?|screws?|shadows?|shel(?:f|ves)|sides?|slots?|spouts?|stands?|straps?|stripes?|surfaces?|tables?|tops?|trays?|vents?|wheels?|windows?|writing)$/i;
+const PART_OR_CARRIER_NOUN = /(?:^|[\s-])(?:back|bar ?codes?|bases?|bolts?|borders?|bottoms?|brackets?|buttons?|caps?|cases?|casings?|casters?|codes?|corners?|designs?|dirt|doors?|drawers?|edges?|f(?:oo|ee)t|frames?|framing|fronts?|glare|graphics?|grilles?|handles?|hangers?|hinges?|holders?|holes?|hooks?|keyholes?|knobs?|latch(?:es)?|legs?|lids?|lines?|locks?|markings?|mounts?|nameplates?|pallets?|panels?|panes?|patterns?|pedestals?|pictures?|platforms?|plinths?|prices?|pricing|prints?|printing|racks?|reflections?|rims?|risers?|rust|screens?|screws?|shadows?|shel(?:f|ves)|sides?|slots?|spouts?|stands?|straps?|stripes?|surfaces?|surrounds?|tables?|tops?|trays?|vents?|wheels?|windows?|writing)$/i;
 
 function namesPartOrCarrier(noun: string): boolean {
   const [head, ...rest] = noun.trim().split(/\s+(?=(?:on|of|from|in|over|under|near|at|with)\s)/i);

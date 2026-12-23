@@ -89,6 +89,7 @@ import {
   measureSceneGeometry,
   mergeWholeProductMasks,
   settleFoundOutline,
+  holdsFreeStandingThing,
   normalizedBoxToPixelBox,
   refineMaskToNativeRoi,
 } from './sceneModelAnalysis';
@@ -2327,7 +2328,8 @@ class SceneModelImpl implements SceneModel {
   private growRemovalFringe(id: PartId, result: PartGroundingResult): PartGroundingResult {
     if (result.status !== 'resolved' || result.parts.length < 1) return result;
     const part = result.parts[0]!;
-    this.foundMasks.set(id, settleFoundOutline(part.markCore ?? part.mask.resolveWorkingMask(), this.source));
+    const found = this.objectFinds.has(id) ? settleFoundOutline(part.markCore ?? part.mask.resolveWorkingMask(), this.source) : null;
+    if (found && !holdsFreeStandingThing(found, this.source)) this.foundMasks.set(id, found);
     if (part.name !== id || part.unreliable
       || (part.provenance !== 'tier1-sam' && part.provenance !== 'tier1-person-selection')) return result;
     if (result.parts.slice(1).some(other => other.parentName !== id)) return result;

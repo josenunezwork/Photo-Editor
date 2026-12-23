@@ -4,13 +4,12 @@ import { localRemovalTarget, type LayerProgramExecutionResult } from '@/lib/auto
 import type { Doubt, LayerProgram, PartAtlas, Raster, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { projectWriteScope, resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { removedObjectRefs } from '@/lib/automation/generalImage/matteWriteScope';
+import { pixelsUnlikeSurface } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import type { Size } from '@/lib/marketplace/types';
 import type { LayerProgramFlowOutcome } from './layerProgramFlow';
 
 /** Share of an object's visible pixels that are exactly the photo's own at which the object counts as still in the picture. */
 const STANDING_MIN_UNCHANGED = 0.8;
-/** Levels by which a pixel differs from the surface around the object before it shows as the object. */
-const VISIBLE_MIN_DIFFERENCE = 12;
 /** Fewer visible pixels than this, or than this share of the object, cannot say whether the object is still there. */
 const VISIBLE_MIN_PIXELS = 16;
 const VISIBLE_MIN_SHARE = 0.005;
@@ -23,39 +22,6 @@ export interface RemovalStandingContext {
   readonly goal?: string;
   /** Selections that fence the edit: a target's pixels outside one were not asked for. */
   readonly selections: readonly (Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined)[];
-}
-
-/**
- * The pixels of `object` that show against the surface expected there: unlike the nearest surface to the left, right,
- * above and below, and unlike their mix by distance. A white product's own white on a white floor does not show.
- */
-function visiblePixels(object: Uint8Array, covered: Uint8Array, { data, width, height }: Raster): readonly number[] {
-  const count = width * height, nearest = [-1, 1, -width, width].map(step => {
-    const from = new Int32Array(count).fill(-1);
-    for (let k = 0; k < count; k++) {
-      const i = step < 0 ? k : count - 1 - k, x = i % width, next = i + step;
-      if (!covered[i]) from[i] = i;
-      else if (next >= 0 && next < count && (Math.abs(step) !== 1 || x + step >= 0 && x + step < width)) from[i] = from[next]!;
-    }
-    return { from, step: Math.abs(step) };
-  });
-  const visible: number[] = [], unlike = (i: number, colour: readonly number[]) =>
-    colour.some((value, c) => Math.abs(value - data[i * 4 + c]!) > VISIBLE_MIN_DIFFERENCE);
-  for (let i = 0; i < count; i++) {
-    if (!object[i]) continue;
-    const mix = [0, 0, 0];
-    let weight = 0, shows = true;
-    for (const { from, step } of nearest) {
-      const at = from[i]!;
-      if (at < 0) continue;
-      const colour = [data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!], w = step / Math.max(step, Math.abs(at - i));
-      shows &&= unlike(i, colour);
-      weight += w;
-      for (let c = 0; c < 3; c++) mix[c]! += colour[c]! * w;
-    }
-    if (weight && shows && unlike(i, mix.map(value => value / weight))) visible.push(i);
-  }
-  return visible;
 }
 
 /**
@@ -98,7 +64,7 @@ export function removalsLeftStanding(
       const mask = atlas.isReliable(ref) ? atlas.getFoundMask?.(ref) ?? atlas.getMask(ref, 'working') : null;
       if (mask?.length !== count) continue;
       const object = mask.map((value, i) => value >= 128 && asked[i] && selections.every(selection => selection[i]) ? 1 : 0);
-      const visible = visiblePixels(object, covered, source), pixels = object.reduce((sum, value) => sum + value, 0);
+      const visible = pixelsUnlikeSurface(object, covered, source), pixels = object.reduce((sum, value) => sum + value, 0);
       if (visible.length < Math.max(VISIBLE_MIN_PIXELS, VISIBLE_MIN_SHARE * pixels)
         || visible.filter(unchanged).length < STANDING_MIN_UNCHANGED * visible.length) continue;
       const id = atlas.getPartMeta?.(ref)?.id ?? ('part' in ref ? ref.part : undefined);
