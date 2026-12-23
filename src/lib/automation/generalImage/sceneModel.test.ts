@@ -532,6 +532,11 @@ describe('SceneModel ordinary grounding and uncertain grids', () => {
     // Two things of one colour that touch: the outline cannot be trusted there, so it draws back.
     const alike = sceneAnalysis.settleFoundOutline(mask, { width, height, data: new Uint8Array(data.length).fill(120) });
     expect(Array.from({ length: width }, (_, x) => alike[15 * width + x] ? x : -1).filter(x => x >= 0)).toEqual(Array.from({ length: 16 }, (_, k) => k + 11));
+    // A box whose face is the floor's colour shows by its thin outline, which stays in the mask.
+    const lined = new Uint8Array(data.length).fill(120);
+    for (let y = 0; y < height; y++) for (const x of [9, 28]) lined.fill(30, (y * width + x) * 4, (y * width + x) * 4 + 3);
+    const outlined = sceneAnalysis.settleFoundOutline(mask, { width, height, data: lined });
+    expect([9, 28].map(x => outlined[15 * width + x])).toEqual([255, 255]);
   });
 
   it('tells a thing standing free inside an open frame from what is printed on a box or crosses it', () => {

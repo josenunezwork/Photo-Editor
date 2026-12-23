@@ -833,7 +833,8 @@ const OUTLINE_MIN_CONTRAST = 12;
  * A finder's mask with its outline moved onto the object's own, by at most `outlineReach` pixels. A pixel inside that
  * looks like the picture past the outline and not like the object is a spill over a neighbour, and goes; a pixel outside
  * that is the object's colour, or a blend with what lies past it that is mostly the object, is its rim, and is taken in
- * (a third colour is a neighbour). Where nothing tells the object from what lies past it, the outline draws back.
+ * (a third colour is a neighbour). Where nothing tells the object from what lies past it, the outline draws back, but
+ * keeps a line drawn there: a box with the floor's colour shows by its edge alone.
  */
 export function settleFoundOutline(mask: Uint8Array, { data, width, height }: OutlineSource): Uint8Array {
   const reach = outlineReach({ width, height });
@@ -861,7 +862,7 @@ export function settleFoundOutline(mask: Uint8Array, { data, width, height }: Ou
     const contrast = difference(outer, inner), toOuter = difference(i, outer), toInner = difference(i, inner);
     if (contrast <= OUTLINE_MIN_CONTRAST) {
       const far = first + reach + 1, fx = x + dx * far, fy = y + dy * far;
-      if (!own || !within(fx, fy) || difference(fy * width + fx, inner) > OUTLINE_MIN_CONTRAST) continue;
+      if (!own || toInner > OUTLINE_MIN_CONTRAST || !within(fx, fy) || difference(fy * width + fx, inner) > OUTLINE_MIN_CONTRAST) continue;
       out[i] = 0;
       break;
     }
