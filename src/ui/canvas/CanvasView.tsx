@@ -8,7 +8,7 @@ import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
-import { commitInlineTextPlacement, rebasedInlineText, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication } from './hooks/useInlineTextBox';
+import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { useMaskTintStore } from '@/lib/layer/maskTint';
@@ -102,7 +102,7 @@ import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSessi
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { inlineTextDraftBounds, textSourceInkBounds } from './inlineTextDraftBounds';
-import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textLayerGoneMessage, textInputRefusalMessage, textPlacementCopy, textStyleRefusalMessage } from './textEditCopy';
+import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textPlacementCopy, textStyleRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import { geometryEditCanvasLimitMessage, geometryEditDocumentChangedMessage, geometryEditNotReadyMessage, geometryEditResourceLimitMessage, geometryEditUnrepresentableMessage } from './geometryEditCopy';
 import {
@@ -2377,25 +2377,8 @@ export function CanvasView() {
     if (resolved === null) inlineTextDraftSessionRef.current = null;
     setInlineTextEditState(resolved);
   }, []);
-  /** Carries an open edit onto the document as it is now, and returns the edit that stands. */
-  const settleInlineTextOnDocument = useCallback((live: EditorDocument | null): InlineTextEditState | null => {
-    const edit = inlineTextEditRef.current;
-    const session = inlineTextDraftSessionRef.current;
-    if (!edit || !live || !session) return edit;
-    const next = rebasedInlineText(edit, live);
-    if (next === edit) return edit;
-    if (!next.newLayer) { setInlineTextEdit(next); return next; }
-    // An edit nobody typed in has no words to keep, so it closes with its layer.
-    if (session.past.length === 0 && !session.composition) return edit;
-    inlineTextVisibilityTargetRef.current = null;
-    // The native input mounts again for the new layer; without its selection it would select every word.
-    const placed = { ...next, initialSelection: session.current.selection };
-    inlineTextComposingRef.current = false;
-    inlineTextDraftSessionRef.current = createTextDraftSession(next.currentText, session.current.selection);
-    inlineTextToastRef.current(textLayerGoneMessage, 'info');
-    setInlineTextEdit(placed);
-    return placed;
-  }, [setInlineTextEdit]);
+  const settleInlineTextOnDocument = useSettledInlineText({ composingRef: inlineTextComposingRef, editRef: inlineTextEditRef,
+    sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit, toastRef: inlineTextToastRef, visibilityTargetRef: inlineTextVisibilityTargetRef });
   const readUnderNewText = useCallback((target: EditorDocument, rect: RectShape) =>
     compositorRef.current?.readCompositeRegionPixelsSrgb(target, rect) ?? null, [compositorRef]);
   const inlineTextBox = useInlineTextBox({

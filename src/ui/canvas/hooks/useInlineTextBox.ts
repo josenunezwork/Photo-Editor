@@ -17,6 +17,7 @@ import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR } from '@/state/edit
 import { useEditorStore, type TextSpliceCommitStatus } from '@/state/editorStore';
 import type { CanvasActions, InlineTextStyleScope } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
+import { textLayerGoneMessage } from '@/ui/canvas/textEditCopy';
 
 import type { InlineTextEditState } from './interactionTypes';
 
@@ -305,6 +306,35 @@ export function rebasedInlineText(edit: InlineTextEditState, document: Document)
   const newLayer = createRasterLayer({ name: 'Text', width: document.width, height: document.height });
   newLayer.text = { ...edit.currentText, x, y };
   return { ...edit, baseRevision: document.revision, baseText: undefined, currentText: newLayer.text, expectedDocument: document, layerId: newLayer.id, newLayer };
+}
+
+/** Carries the open edit onto the document as it is now, and returns the edit that stands. */
+export function useSettledInlineText({ composingRef, editRef, sessionRef, setEdit, toastRef, visibilityTargetRef }: {
+  composingRef: MutableRefObject<boolean>;
+  editRef: MutableRefObject<InlineTextEditState | null>;
+  sessionRef: MutableRefObject<TextDraftSession | null>;
+  setEdit: (edit: InlineTextEditState) => void;
+  toastRef: MutableRefObject<(message: string, tone: 'info') => void>;
+  visibilityTargetRef: MutableRefObject<unknown>;
+}) {
+  return useCallback((live: Document | null): InlineTextEditState | null => {
+    const edit = editRef.current;
+    const session = sessionRef.current;
+    if (!edit || !live || !session) return edit;
+    const next = rebasedInlineText(edit, live);
+    if (next === edit) return edit;
+    if (!next.newLayer) { setEdit(next); return next; }
+    // An edit nobody typed in has no words to keep, so it closes with its layer.
+    if (session.past.length === 0 && !session.composition) return edit;
+    visibilityTargetRef.current = null;
+    composingRef.current = false;
+    // The native input mounts again for the new layer; without its selection it would select every word.
+    const placed = { ...next, initialSelection: session.current.selection };
+    sessionRef.current = createTextDraftSession(next.currentText, session.current.selection);
+    toastRef.current(textLayerGoneMessage, 'info');
+    setEdit(placed);
+    return placed;
+  }, [composingRef, editRef, sessionRef, setEdit, toastRef, visibilityTargetRef]);
 }
 
 /** A new layer is published only by Commit, so Cancel and typing have no History. */

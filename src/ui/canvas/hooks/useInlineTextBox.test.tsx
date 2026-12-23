@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditorStore } from '@/state/editorStore';
 import { InlineTextInput } from '@/ui/canvas/overlay/InlineTextInput';
-import { applyTextDraftMutation, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
+import { applyTextDraftMutation, createTextDraftSession, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 
 import type { InlineTextEditState } from './interactionTypes';
-import { commitInlineTextPlacement, rebasedInlineText, useInlineTextBox, useInlineTextFocus, useInlineTextStylePublication } from './useInlineTextBox';
+import { commitInlineTextPlacement, rebasedInlineText, useInlineTextBox, useInlineTextFocus, useInlineTextStylePublication, useSettledInlineText } from './useInlineTextBox';
 
 beforeEach(() => {
   useEditorStore.setState({ resourceBridge: null });
@@ -76,6 +76,18 @@ it('carries an open edit of a text layer past other changes, but not past a chan
   const without = rebasedInlineText(edit, { ...later, layers: later.layers.filter(candidate => candidate.id !== layer.id) });
   expect(without.newLayer?.text?.content).toBe('Sale today');
   expect(commitInlineTextPlacement(without, without.currentText)).toBe('committed');
+
+  const editRef = { current: edit as InlineTextEditState | null };
+  const opened = createTextDraftSession(layer.text!, { start: 4, end: 4, direction: 'forward' });
+  const typed = applyTextDraftMutation(opened, { afterValue: 'Sale today', inputType: 'insertText', isComposing: false,
+    selectionAfter: { start: 10, end: 10, direction: 'none' }, selectionBefore: { start: 4, end: 4, direction: 'none' }, splice: { start: 4, end: 4, insert: ' today' } });
+  const sessionRef = { current: (typed.ok ? typed.session : null) as TextDraftSession | null };
+  const { result } = renderHook(() => useSettledInlineText({ composingRef: { current: false }, editRef, sessionRef, setEdit: next => { editRef.current = next; },
+    toastRef: { current: vi.fn() }, visibilityTargetRef: { current: {} } }));
+  const settled = result.current({ ...later, layers: [] });
+  expect(settled?.newLayer).toBeDefined();
+  expect(settled?.initialSelection).toMatchObject({ start: 10, end: 10 });
+  expect(sessionRef.current?.current.currentText.content).toBe('Sale today');
 });
 
 it('updates a live draft immediately when the Text tool font size changes', () => {
