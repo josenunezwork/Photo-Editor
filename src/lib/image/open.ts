@@ -61,6 +61,8 @@ export interface OpenedFullResolutionImage {
 }
 
 const PROGRESSIVE_PREVIEW_MAX_EDGE = 2_048;
+/** Two gigabytes of pixels, where Chromium itself refuses. A header of a few bytes can ask for eight times that. */
+const MAX_BROWSER_DECODE_PIXELS = 2 ** 29;
 /** The browser applies the embedded profile and EXIF orientation and hands back straight alpha. */
 const BROWSER_DECODE = { colorSpaceConversion: 'default', imageOrientation: 'from-image', premultiplyAlpha: 'none' } as const;
 
@@ -882,6 +884,7 @@ function fitWithinTextureLimit(
   maxTextureSize: number | undefined,
   allowResize = true,
 ): FittedTarget {
+  if (width * height > MAX_BROWSER_DECODE_PIXELS) throw new Error('This image has more pixels than a browser can decode.');
   if (!maxTextureSize || width <= maxTextureSize && height <= maxTextureSize) {
     return { width, height, resized: false };
   }

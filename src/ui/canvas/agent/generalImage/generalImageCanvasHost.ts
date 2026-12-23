@@ -1136,7 +1136,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           const asset = Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels });
           copyGeneralImagePreviewMemo(pixels, asset);
           capturePixels.set(binding, asset);
-          return Object.freeze({
+          const areaCapture: GeneralImageCapture = Object.freeze({
             binding,
             sourceKey,
             asset,
@@ -1146,6 +1146,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             areaOrigin: canonicalRegionOrigin,
             areaEdit: frozenPlan,
           });
+          rememberGeneralImageInspectionCapture(areaCapture);
+          return areaCapture;
         }
         // An explicit empty/full area mask fails closed rather than widening permission.
         if (explicitMask !== null) return null;

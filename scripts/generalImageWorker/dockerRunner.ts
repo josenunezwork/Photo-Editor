@@ -17,7 +17,14 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentOutcome, type GeneralI
 export const GENERAL_IMAGE_DOCKER_IMAGE = 'gimpshop/general-image-worker:1' as const;
 export const GENERAL_IMAGE_DOCKER_SOCKET = '/var/run/docker.sock' as const;
 export const GENERAL_IMAGE_DOCKER_LIMITS = Object.freeze({ cpuCount: 1, memoryBytes: 512 * 1024 * 1024, outputBytes: 24 * 1024 * 1024, pids: 32, scratchBytes: 64 * 1024 * 1024 });
+/** A program's frame from this size can need more than the standard limit (measured: 481 MiB at 2.1 MP, killed at 2.7 MP). */
+export const LARGE_PROGRAM_PIXELS = 2_000_000;
+const HEAVY_MEMORY_BYTES = 1024 * 1024 * 1024;
+/** Memory of the Docker machine left to its own system when one large program is admitted. */
+const DAEMON_RESERVE_BYTES = 512 * 1024 * 1024;
 const LABEL_KEY = 'gimpshop.general-image-worker';
+/** Names the one runner that created a container; the namespace label is shared with an earlier or later engine. */
+const OWNER_LABEL_KEY = 'gimpshop.general-image-runner';
 const CLI_TIMEOUT = 10_000;
 const LAYER_SOURCE_FRAME_TIMEOUT = 90_000;
 const MAX_LAYER_SOURCE_FRAMES = 32;
@@ -30,6 +37,17 @@ export const LAYER_SOURCE_STANDBY_IDLE_MS = 300_000;
 export const MAX_LAYER_SOURCE_CPUS = 4;
 /** A warm container whose cgroup peak passed this share of its memory limit is recycled instead of parked. */
 const LAYER_SOURCE_RECYCLE_MEMORY_SHARE = 0.75;
+/** Wait before the runner checks whether its containers are gone; doubled after each repeat, up to the maximum. */
+export const SANDBOX_RECOVERY_COOLDOWN_MS = 60_000;
+/** The check is a local container listing, so the wait stays short enough to notice Docker coming back. */
+const MAX_SANDBOX_RECOVERY_COOLDOWN_MS = 300_000;
+/** After a clean listing, how long an interrupted create may still land before the second listing decides. */
+export const SANDBOX_LATE_CREATE_MS = CLI_TIMEOUT;
+const MAX_SANDBOX_RECOVERY_SWEEPS = 3;
+/** A person who sends after a failed check starts the next one at once, but not more often than this. */
+const SANDBOX_CHECK_INTERVAL_MS = 10_000;
+/** How long that send waits to learn whether Docker is back. */
+const SANDBOX_CHECK_ANSWER_MS = 3_000;
 const BOOTSTRAP = '/opt/gimpshop/bootstrap.py';
 // Locate the feature inside the pinned image so already-installed images can keep serving.
 // A warm container serves later requests of the same task, so each frame clears its scratch
@@ -163,7 +181,10 @@ export interface GeneralImageDockerRunnerOptions { readonly dockerCommand?: stri
   readonly namespace?: string;
   /** Standalone runners default to three jobs. The worker sets this to its share of the host pool. */
   readonly maxConcurrentJobs?: number;
+  /** The start-up sweep has proved that no container of this namespace is left. */
   readonly onReconciled?: () => void;
+  /** A recovery has proved that no container this runner created is left; it says nothing about another engine's. */
+  readonly onRecovered?: () => void;
   /** CPUs for trusted layer-source containers; by default the daemon's CPUs shared across the warm pool (1 to 4). */
   readonly layerSourceCpus?: number;
   /**
@@ -233,13 +254,29 @@ export class GeneralImageDockerRunner {
   private initialization: Promise<void> | null = null;
   private resolvedImage: string | null = null;
   private quarantined = false;
+  /** Tasks whose own container was not proved gone; their Stop and release fail until recovery proves it. */
+  private readonly uncertainTasks = new Set<string>();
+  private recoveryTimer = null as ReturnType<typeof setTimeout> | null;
+  private recovery = null as Promise<void> | null;
+  private endRecoveryWait = null as (() => void) | null;
+  /** Quarantines and failed checks since the last proved cleanup; each doubles the next wait. */
+  private recoveryAttempts = 0;
+  private recoveryFailed = false;
+  private lastRecoveryEnd = 0;
+  /** Settles once the running check knows whether Docker, the image and removal work. */
+  private recoveryAnswer: Promise<void> = Promise.resolve();
+  private answerRecovery: () => void = () => undefined;
   private legacyImage = false;
   private heavyMemoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
+  private daemonMemoryBytes = 0;
+  private largeProgramRunning = false;
   private readonly pythonToolQualification: GeneralImagePythonToolQualification | null;
   private readonly label: string;
+  private readonly ownLabel = `${OWNER_LABEL_KEY}=${randomBytes(16).toString('hex')}`;
   private readonly maxIdleContainers: number;
   readonly maxConcurrentJobs: number;
   private readonly onReconciled: (() => void) | undefined;
+  private readonly onRecovered: (() => void) | undefined;
   private readonly requestedLayerSourceCpus: number | undefined;
   private layerSourceCpus = 1;
   private readonly standbyEnabled: boolean;
@@ -251,6 +288,8 @@ export class GeneralImageDockerRunner {
    * starts or parks one only if it is unchanged, so nothing that overlapped a drain leaves a standby behind.
    */
   private standbyGeneration = 0;
+  /** Set for good when a drain begins: a replacement engine may own the namespace next, so this runner never recovers. */
+  private drained = false;
   /** Drains in progress; no standby starts or parks while one runs. */
   private draining = 0;
   private readonly standbyCounts = { started: 0, leased: 0, expired: 0, mismatched: 0, heavySkipped: 0 };
@@ -265,6 +304,7 @@ export class GeneralImageDockerRunner {
     this.maxConcurrentJobs = maxConcurrentJobs;
     this.maxIdleContainers = Math.min(GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY, maxConcurrentJobs);
     this.onReconciled = options.onReconciled;
+    this.onRecovered = options.onRecovered;
     const cpus = options.layerSourceCpus;
     if (cpus !== undefined && (!Number.isSafeInteger(cpus) || cpus < 1 || cpus > MAX_LAYER_SOURCE_CPUS)) throw new RangeError('Invalid layer-source CPU limit.');
     this.requestedLayerSourceCpus = cpus;
@@ -281,7 +321,7 @@ export class GeneralImageDockerRunner {
     this.spawn = options.spawn ?? ((command, args) => nodeSpawn(command, [...args], { stdio: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME, DOCKER_CONFIG: '/dev/null', LANG: 'C' } }));
   }
   async available(): Promise<boolean> {
-    if (this.quarantined) return false;
+    if (this.quarantined) { await this.checkOnRequest(); return !this.quarantined && this.resolvedImage !== null; }
     const initialization = this.initialization ??= this.initialize();
     try {
       await initialization;
@@ -295,27 +335,158 @@ export class GeneralImageDockerRunner {
     const qualification = this.pythonToolQualification;
     return !this.quarantined && qualification && this.resolvedImage === qualification.imageId ? qualifiedGeneralImagePythonTools(qualification) : null;
   }
-  private async initialize(): Promise<void> {
-    const since = this.standbyGeneration;
+  /** Null while usable; `blocked` from a failed check until Docker, the image and removal work again; else `recovering`. */
+  quarantineState(): 'recovering' | 'blocked' | null {
+    return !this.quarantined ? null : this.recoveryFailed ? 'blocked' : 'recovering';
+  }
+
+  /** Refuses all sandbox work until `recover` has proved that no container of this runner is left. */
+  private quarantine(taskId: string): void {
+    this.quarantined = true;
+    if (taskId) this.uncertainTasks.add(taskId);
+    this.scheduleRecovery();
+  }
+
+  private scheduleRecovery(): void {
+    if (!this.quarantined || this.recoveryTimer || this.recovery || this.drained) return;
+    const wait = Math.min(MAX_SANDBOX_RECOVERY_COOLDOWN_MS, SANDBOX_RECOVERY_COOLDOWN_MS * 2 ** Math.min(this.recoveryAttempts++, 8));
+    this.recoveryTimer = setTimeout(() => this.startRecovery(), wait);
+    this.recoveryTimer.unref();
+  }
+
+  private startRecovery(): void {
+    if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = null;
+    this.recoveryAnswer = new Promise(resolve => { this.answerRecovery = resolve; });
+    this.recovery = this.recover().catch(() => { this.recoveryFailed = true; }).finally(() => {
+      this.recovery = null;
+      this.lastRecoveryEnd = Date.now();
+      this.answerRecovery();
+      this.scheduleRecovery();
+    });
+  }
+
+  /** After a failed check the person was told to start Docker and send again, so that send must look at once. */
+  private async checkOnRequest(): Promise<void> {
+    if (!this.recoveryFailed || this.drained) return;
+    if (!this.recovery && Date.now() - this.lastRecoveryEnd >= SANDBOX_CHECK_INTERVAL_MS) {
+      // It takes the place of the scheduled check, so sending does not lengthen the wait for the next one.
+      if (this.recoveryAttempts > 0) this.recoveryAttempts--;
+      this.startRecovery();
+    }
+    if (!this.recovery) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([this.recoveryAnswer, new Promise<void>(resolve => { timer = setTimeout(resolve, SANDBOX_CHECK_ANSWER_MS); })]);
+    clearTimeout(timer);
+  }
+
+  /**
+   * Proves, in place, that nothing of this runner is left: every live job ends, every container this runner created is
+   * removed and proved absent, and a second listing after the late-create window must be empty. Anything else keeps the
+   * refusal. A create that lands even later was never started and its id was never read, so nothing can run in it.
+   * It works only on containers with this runner's own id, and `proceed` stops it at every await once a drain begins.
+   */
+  private async recover(): Promise<void> {
+    const proceed = () => { if (this.drained) throw new Error('The runner is shutting down.'); };
+    await this.standbyStart;
+    proceed();
+    this.retireStandby();
+    for (const name of [...this.idle.keys()]) this.recycleIdle(this.takeIdle(name)!);
+    await Promise.allSettled([...this.recycling.values()]);
+    proceed();
+    // New work is refused while quarantined, so this set only shrinks. Its jobs end at their own deadlines.
+    await Promise.all([...this.jobs.values()].map(job => job.settled));
+    proceed();
+    await this.readMachine(proceed);
+    proceed();
+    await this.removeLabelled(this.ownLabel, proceed);
+    proceed();
+    this.recoveryFailed = false;
+    this.answerRecovery();
+    for (let sweep = 0; sweep < MAX_SANDBOX_RECOVERY_SWEEPS; sweep++) {
+      await this.lateCreateWindow();
+      proceed();
+      if (await this.removeLabelled(this.ownLabel, proceed) > 0) continue;
+      proceed();
+      // Docker may have come back as a different machine: without the image, or with less memory.
+      const machine = await this.readMachine(proceed);
+      proceed();
+      // Returns this worker's own compute slots; a failure here keeps the quarantine.
+      this.onRecovered?.();
+      this.adoptMachine(machine);
+      for (const job of [...this.jobs.values()]) if (job.created) this.jobs.delete(job.name);
+      this.uncertainTasks.clear();
+      // The pause was proved needless, so a later slow step waits the short time again.
+      this.recoveryAttempts = 0;
+      this.recoveryFailed = false;
+      this.quarantined = false;
+      this.replenishStandby(this.standbyGeneration);
+      return;
+    }
+    throw new Error('Containers kept appearing during recovery.');
+  }
+
+  /** Waits out the late-create window; a drain ends it early. */
+  private async lateCreateWindow(): Promise<void> {
+    if (this.drained) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await new Promise<void>(resolve => {
+      this.endRecoveryWait = resolve;
+      timer = setTimeout(resolve, SANDBOX_LATE_CREATE_MS);
+      timer.unref();
+    });
+    clearTimeout(timer);
+    this.endRecoveryWait = null;
+  }
+
+  /** What this runner depends on: a Linux daemon with every limit it enforces, and the pinned image. */
+  private async readMachine(proceed: () => void = () => undefined): Promise<{ image: string; cpus: unknown; memoryBytes: number }> {
     if (!(await stat(this.dockerSocket)).isSocket()) throw new GeneralImageRuntimeUnavailableError();
+    proceed();
     const info = await this.command(['info', '--format', '{{json .}}']);
+    proceed();
     const daemon: unknown = JSON.parse(info.stdout);
     if (!isRecord(daemon) || daemon.OSType !== 'linux' || daemon.MemoryLimit !== true || daemon.PidsLimit !== true || daemon.CpuCfsQuota !== true) throw new GeneralImageRuntimeUnavailableError();
     const image = (await this.command(['image', 'inspect', '--format', '{{.Id}}', this.image])).stdout.trim();
     if (!/^sha256:[a-f0-9]{64}$/.test(image)) throw new GeneralImageRuntimeUnavailableError();
-    // The CLI claims its fixed listening port before initialization; only this worker namespace is reconciled.
-    const orphans = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', `label=${this.label}`]);
-    for (const id of orphans.stdout.trim().split(/\s+/).filter(Boolean)) {
+    return { image, cpus: daemon.NCPU, memoryBytes: typeof daemon.MemTotal === 'number' ? daemon.MemTotal : 0 };
+  }
+
+  private adoptMachine(machine: { image: string; cpus: unknown; memoryBytes: number }): void {
+    this.resolvedImage = machine.image;
+    this.layerSourceCpus = this.requestedLayerSourceCpus ?? layerSourceCpuShare(machine.cpus, this.maxIdleContainers);
+    this.daemonMemoryBytes = machine.memoryBytes;
+    this.heavyMemoryBytes = machine.memoryBytes >= (this.maxConcurrentJobs + 1) * HEAVY_MEMORY_BYTES ? HEAVY_MEMORY_BYTES : GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
+  }
+
+  /** Removes every container with this label, proving each gone, and returns how many there were. */
+  private async removeLabelled(label: string, proceed: () => void = () => undefined): Promise<number> {
+    const listed = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', `label=${label}`]);
+    const ids = listed.stdout.trim().split(/\s+/).filter(Boolean);
+    for (const id of ids) {
+      proceed();
       if (!/^[a-f0-9]{64}$/.test(id)) throw new GeneralImageRuntimeUnavailableError();
-      await this.remove(id);
+      await this.remove(id, undefined, proceed);
     }
-    this.onReconciled?.();
-    this.resolvedImage = image;
-    this.layerSourceCpus = this.requestedLayerSourceCpus ?? layerSourceCpuShare(daemon.NCPU, this.maxIdleContainers);
-    const heavyBytes = 1024 * 1024 * 1024;
-    if (typeof daemon.MemTotal === 'number' && daemon.MemTotal >= (this.maxConcurrentJobs + 1) * heavyBytes) {
-      this.heavyMemoryBytes = heavyBytes;
+    return ids.length;
+  }
+
+  private async initialize(): Promise<void> {
+    const since = this.standbyGeneration;
+    // A runner used again after a drain may read the machine, but the namespace may be another engine's by now.
+    const sweeps = !this.drained;
+    const proceed = () => { if (sweeps && this.drained) throw new Error('The runner is shutting down.'); };
+    const machine = await this.readMachine(proceed);
+    proceed();
+    if (sweeps) {
+      // The one sweep that removes containers this runner did not create: a crashed engine's leftovers. It is safe only
+      // here: the CLI holds its fixed listening port before initialization and until a drain has waited for the command in
+      // flight, and this runner has started nothing.
+      await this.removeLabelled(this.label, proceed);
+      proceed();
+      this.onReconciled?.();
     }
+    this.adoptMachine(machine);
     // The first standby starts now, in the background, so the process's first task finds it (ADR 0264).
     this.replenishStandby(since);
   }
@@ -366,11 +537,11 @@ export class GeneralImageDockerRunner {
         // A standby is not created for a request, so it carries no request id; every confinement flag is the cold one.
         created = await this.command(this.createArguments(job.name, image, limit, entrypoint, cpus, null));
       } catch (error) {
-        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantined = true;
+        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantine('');
         throw error;
       }
       job.containerId = created.stdout.trim();
-      if (!/^[a-f0-9]{64}$/.test(job.containerId)) { this.quarantined = true; throw new Error('Docker did not return a valid container identity.'); }
+      if (!/^[a-f0-9]{64}$/.test(job.containerId)) { this.quarantine(job.taskId); throw new Error('Docker did not return a valid container identity.'); }
       await this.verifyContainer(job.containerId, image, limit, entrypoint, cpus);
       const child = this.spawn(this.dockerCommand, ['--host', `unix://${this.dockerSocket}`, 'start', '--attach', '--interactive', job.containerId]);
       const opened = openFramedChannel(child, () => { job.cancelled = true; opened.kill(); });
@@ -598,7 +769,7 @@ export class GeneralImageDockerRunner {
         trial.containerId = created.stdout.trim();
         if (!/^[a-f0-9]{64}$/.test(trial.containerId)) throw new Error('Docker did not return a valid container identity.');
       } catch (error) {
-        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantined = true;
+        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantine(taskId);
         throw new GeneralImageRuntimeUnavailableError();
       }
       checkActive();
@@ -746,6 +917,19 @@ export class GeneralImageDockerRunner {
     this.jobs.set(job.name, job);
     return job;
   }
+  /**
+   * The heavy limit for a large frame's program. A Docker machine too small to give every job that much admits one such
+   * program at a time, and only while all containers' limits still fit; otherwise the program gets the standard limit.
+   */
+  private programMemory(request: GeneralImageExperimentRequest): number {
+    const standard = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
+    if (!request.assets.some(asset => asset.width * asset.height >= LARGE_PROGRAM_PIXELS)) return standard;
+    if (this.heavyMemoryBytes === HEAVY_MEMORY_BYTES) return HEAVY_MEMORY_BYTES;
+    // This job is already listed, so it is taken out of the count of the others.
+    const others = this.jobs.size - 1 + this.idle.size + this.recycling.size + Number(this.standby !== null || this.standbyStart !== null);
+    const fits = others * standard + HEAVY_MEMORY_BYTES <= this.daemonMemoryBytes - DAEMON_RESERVE_BYTES;
+    return fits && !this.largeProgramRunning ? HEAVY_MEMORY_BYTES : standard;
+  }
   async experiment(value: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome> {
     const request = parseGeneralImageExperimentRequest(value);
     if (!request || !await validMethodExecution(request) || this.jobs.size >= this.maxConcurrentJobs || signal.aborted) throw new GeneralImageRuntimeUnavailableError();
@@ -761,6 +945,7 @@ export class GeneralImageDockerRunner {
     let peakMemoryBytes: number | null = null;
     let stderrBytes = 0;
     let dockerProcesses = 0;
+    let largeProgram = false;
     const deadline = setTimeout(() => { timedOut = true; revoke(); }, GENERAL_IMAGE_LIMITS.experimentTimeoutMs);
     const active = (): GeneralImageExperimentOutcome | null => {
       if (!job.cancelled) return null;
@@ -774,22 +959,25 @@ export class GeneralImageDockerRunner {
       const prepared = prepareGeneralImageProgram(request.program);
       if (!prepared) return { kind: 'refused', diagnostic: { stage: 'compile', code: 'resource-limit', exceptionClass: null, programLine: null } };
       const image = this.resolvedImage!;
+      const memoryBytes = this.programMemory(request);
+      largeProgram = memoryBytes > GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
+      if (largeProgram) this.largeProgramRunning = true;
       job.created = true;
       let created: CommandResult;
       try {
         dockerProcesses++;
-        created = await timeImageWorkerPhase('docker-create', () => this.command(this.createArguments(job.name, image)));
+        created = await timeImageWorkerPhase('docker-create', () => this.command(this.createArguments(job.name, image, memoryBytes)));
       } catch (error) {
         // An explicit CLI error can recover once the name is confirmed absent. An interrupted
         // create could still execute at the daemon after that check, so it retains quarantine.
-        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantined = true;
+        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantine(job.taskId);
         return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'runtime-unavailable', exceptionClass: 'other', programLine: null } };
       }
       job.containerId = created.stdout.trim();
-      if (!/^[a-f0-9]{64}$/.test(job.containerId)) { this.quarantined = true; throw new Error('Docker did not return a valid container identity.'); }
+      if (!/^[a-f0-9]{64}$/.test(job.containerId)) { this.quarantine(job.taskId); throw new Error('Docker did not return a valid container identity.'); }
       const createdCancelled = active(); if (createdCancelled) return createdCancelled;
       dockerProcesses++;
-      await this.verifyContainer(job.containerId, image);
+      await this.verifyContainer(job.containerId, image, memoryBytes);
       const verifiedCancelled = active(); if (verifiedCancelled) return verifiedCancelled;
       let result: CommandResult;
       try {
@@ -845,9 +1033,11 @@ export class GeneralImageDockerRunner {
       clearTimeout(deadline); signal.removeEventListener('abort', revoke);
       try { await timeImageWorkerPhase('docker-cleanup', () => this.cleanup(job)); }
       finally {
+        if (largeProgram) this.largeProgramRunning = false;
         recordWorkerSandbox({ cause: job.cleanupError ? 'cleanup-uncertain' : cause, exitCode, peakMemoryBytes, stderrBytes,
           dockerProcesses: dockerProcesses + job.cleanupProcesses });
-        if (!job.cleanupError && !this.quarantined) this.jobs.delete(job.name);
+        // While quarantined a job that may have a container stays listed for recovery; one that never made any does not.
+        if (!job.cleanupError && (!this.quarantined || !job.created)) this.jobs.delete(job.name);
         job.settle();
       }
     }
@@ -858,8 +1048,8 @@ export class GeneralImageDockerRunner {
     }
     const pending = [...this.recycling].filter(([job]) => job.taskId === taskId).map(([, done]) => done);
     const results = await Promise.allSettled(pending);
-    if (results.some(result => result.status === 'rejected') || this.quarantined) {
-      throw new WorkerComputeCleanupUncertainError('Container cleanup is uncertain; restart the worker to reconcile it.');
+    if (results.some(result => result.status === 'rejected') || this.uncertainTasks.has(taskId)) {
+      throw new WorkerComputeCleanupUncertainError('Container cleanup is uncertain; the sandbox stays off until it is proved.');
     }
   }
   async cancel(taskId: string): Promise<void> {
@@ -869,13 +1059,17 @@ export class GeneralImageDockerRunner {
       if (job.containerId) void this.cleanup(job).catch(() => undefined);
     }
     const results = await Promise.allSettled([...matching.map(job => job.settled), this.releaseTask(taskId)]);
-    if (results.some(result => result.status === 'rejected') || matching.some(job => job.cleanupError !== null) || this.quarantined) {
-      throw new Error('Container cleanup is uncertain; restart the worker to reconcile it.');
+    if (results.some(result => result.status === 'rejected') || matching.some(job => job.cleanupError !== null) || this.uncertainTasks.has(taskId)) {
+      throw new WorkerComputeCleanupUncertainError('Container cleanup is uncertain; the sandbox stays off until it is proved.');
     }
   }
   async drain(): Promise<void> {
+    this.drained = true;
     this.standbyGeneration++;
     this.draining++;
+    if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = null;
+    this.endRecoveryWait?.();
     try {
       await this.standbyStart;
       this.retireStandby();
@@ -885,6 +1079,9 @@ export class GeneralImageDockerRunner {
         ...[...this.recycling.keys()].map(job => job.taskId),
       ]);
       const results = await Promise.allSettled([...taskIds].map(id => this.cancel(id)));
+      await this.recovery;
+      // The caller frees the port next, so a start-up command already sent must have ended; the rest are not sent.
+      await this.initialization?.catch(() => undefined);
       if (results.some(result => result.status === 'rejected') || this.quarantined) throw new Error('Container cleanup requires reconciliation.');
     } finally {
       this.draining--;
@@ -896,20 +1093,22 @@ export class GeneralImageDockerRunner {
     if (!job.created) return Promise.resolve();
     const identity = job.containerId && /^[a-f0-9]{64}$/.test(job.containerId) ? job.containerId : job.name;
     job.cleanup = this.remove(identity, job).catch((error: unknown) => {
-      this.quarantined = true;
+      this.quarantine(job.taskId);
       job.cleanupError = new WorkerComputeCleanupUncertainError(error instanceof Error ? error.message : 'Container cleanup failed.');
       throw job.cleanupError;
     });
     return job.cleanup;
   }
-  private async remove(identity: string, job?: RunningJob): Promise<void> {
+  private async remove(identity: string, job?: RunningJob, proceed: () => void = () => undefined): Promise<void> {
     const filter = /^[a-f0-9]{64}$/.test(identity) ? `id=${identity}` : `name=^/${identity}$`;
     for (let attempt = 0; attempt < 2; attempt++) {
+      proceed();
       if (job) job.cleanupProcesses++;
       await this.command(['rm', '--force', identity], { allowFailure: true }).catch(() => {
         // The daemon can finish removal after its CLI times out. Only the independent
         // absence check has authority to return the compute permit.
       });
+      proceed();
       if (job) job.cleanupProcesses++;
       try {
         const remaining = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', filter]);
@@ -922,7 +1121,7 @@ export class GeneralImageDockerRunner {
   }
   private createArguments(name: string, image: string, memoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes, entrypoint: readonly string[] = [BOOTSTRAP], cpus: number = GENERAL_IMAGE_DOCKER_LIMITS.cpuCount, requestId: string | null | undefined = currentWorkerRequestId()): readonly string[] {
     const threads = String(cpus);
-    return ['create', '--name', name, '--pull', 'never', '--label', this.label, '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--security-opt', 'seccomp=builtin', '--pids-limit', String(GENERAL_IMAGE_DOCKER_LIMITS.pids), '--memory', String(memoryBytes), '--memory-swap', String(memoryBytes), '--cpus', String(cpus), '--user', '65534:65534', '--tmpfs', `/tmp:rw,noexec,nosuid,size=${GENERAL_IMAGE_DOCKER_LIMITS.scratchBytes}`, '--ulimit', 'nofile=64:64', '--ulimit', 'fsize=67108864:67108864', '--env', `OPENBLAS_NUM_THREADS=${threads}`, '--env', `OMP_NUM_THREADS=${threads}`, '--env', `MKL_NUM_THREADS=${threads}`, '--env', `NUMEXPR_NUM_THREADS=${threads}`, ...(requestId ? ['--env', `GIMPSHOP_REQUEST_ID=${requestId}`] : []), '--entrypoint', 'python', '--interactive', image, ...entrypoint];
+    return ['create', '--name', name, '--pull', 'never', '--label', this.label, '--label', this.ownLabel, '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--security-opt', 'seccomp=builtin', '--pids-limit', String(GENERAL_IMAGE_DOCKER_LIMITS.pids), '--memory', String(memoryBytes), '--memory-swap', String(memoryBytes), '--cpus', String(cpus), '--user', '65534:65534', '--tmpfs', `/tmp:rw,noexec,nosuid,size=${GENERAL_IMAGE_DOCKER_LIMITS.scratchBytes}`, '--ulimit', 'nofile=64:64', '--ulimit', 'fsize=67108864:67108864', '--env', `OPENBLAS_NUM_THREADS=${threads}`, '--env', `OMP_NUM_THREADS=${threads}`, '--env', `MKL_NUM_THREADS=${threads}`, '--env', `NUMEXPR_NUM_THREADS=${threads}`, ...(requestId ? ['--env', `GIMPSHOP_REQUEST_ID=${requestId}`] : []), '--entrypoint', 'python', '--interactive', image, ...entrypoint];
   }
   private async containerExit(id: string): Promise<{ oom: boolean; code: number } | null> {
     try {
