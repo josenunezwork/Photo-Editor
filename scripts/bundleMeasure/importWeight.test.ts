@@ -70,6 +70,14 @@ describe('import weight', () => {
       .added.map(entry => entry.chunk).sort()).toEqual(['extra', 'sheet']);
   });
 
+  it('ignores a file of constants the bundler folded away, whatever its pin says', () => {
+    const limits = "import { rows } from './sheetRows';\nexport const LIMIT = rows.length;\n";
+    const panel = `import { LIMIT } from './limits';\n${main['src/panel.ts']!}`;
+    const read = (path: string) => ({ ...main, 'src/limits.ts': limits, 'src/panel.ts': panel })[path] ?? null;
+    const report = compareImportWeight({ chunks, changed: [], before: read, after: read, movedTo: path => (path === 'src/limits.ts' ? { name: 'sheet', installed: false } : undefined) });
+    expect(use(report, 'panel')).toMatchObject({ growthBytes: 0, added: [] });
+  });
+
   it('sees a pin that moves installed code out, and code that moves in', () => {
     const out = compare({}, path => (path === 'src/kit.ts' ? { name: 'later', installed: false } : undefined));
     expect(out.installedGrowthBytes).toBe(-30 * KB);

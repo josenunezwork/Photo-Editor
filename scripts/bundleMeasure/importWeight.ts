@@ -120,6 +120,8 @@ class SourceGraph {
     return facts;
   }
 
+  hasOwnCode(path: string): boolean { return this.factsOf(path)?.ownCode ?? false; }
+
   private resolve(from: string, specifier: string): string | null {
     if (specifier.includes('?')) return null;
     const base = specifier.startsWith('@/') ? `src/${specifier.slice(2)}`
@@ -213,6 +215,8 @@ function describeSide(input: WeightInput, side: 'before' | 'after'): Side {
     for (const target of graph.loads(path)) {
       // Main's build does not hold it: a pin decides, else it is taken to land beside the first file that loads it.
       if (!home.has(target)) {
+        // Code main already has but its build left out: the bundler folded its constants into their readers, so nothing loads it.
+        if (!changed.has(target) && graph.hasOwnCode(target)) continue;
         home.set(target, place(target, chunk));
         add(home.get(target)!, gzipOf(target, read(target) ?? '') * NEW_FILE_SHARE);
         queue.push(target);
