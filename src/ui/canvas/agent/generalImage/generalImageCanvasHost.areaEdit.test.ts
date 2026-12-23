@@ -97,7 +97,8 @@ describe('generalImageCanvasHost area edits', () => {
     }));
     useEditorStore.setState({ resourceBridge: host.bridge });
     const mask = Float32Array.from({ length: width * height }, (_, at) => at % width >= 40 && at % width < 100 && at >= 40 * width && at < 100 * width ? 1 : 0);
-    const port = createGeneralImageCanvasPort({ compositor: () => ({ ...host.compositor, ...(known ? { captureCompositeSample } : {}) }) as never, generation: () => 1 });
+    const compositor = { ...host.compositor, ...(known ? { captureCompositeSample } : {}) };
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
     const capture = await port.capture(new AbortController().signal, {
       selection: 'editable', areaMask: ensureFeatheredAreaMask(mask, width, height, { featherRadiusPx: 4 }), providerTarget: { provider: 'openai' }, areaEdit: true,
     });
