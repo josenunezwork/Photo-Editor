@@ -132,6 +132,8 @@ export type CreativeAssignmentConversationV1<Snapshot = CreativeAssignmentGraphV
   lastChange: Readonly<{ before: Snapshot; after: Snapshot; wordings: readonly string[] }> | null;
   lastStep: Readonly<{ before: Snapshot; after: Snapshot }> | null;
   firstStep?: Readonly<{ before: Snapshot; after: Snapshot }> | null;
+  /** Every unkept change in the draft, oldest first: an undo list steps back through them. */
+  draftSteps?: readonly Readonly<{ before: Snapshot; after: Snapshot }>[];
   baselineGraph?: Snapshot | null;
   triedDirections?: readonly string[];
   steeringTrail?: readonly Readonly<{ text: string; before: Snapshot; after: Snapshot }>[];
@@ -188,6 +190,7 @@ function readProgramConversation(conversation: CreativeAssignmentConversationV1 
     lastChange: last ? { ...last, wordings: conversation.lastChange!.wordings } : null,
     lastStep: readStep(conversation.lastStep),
     firstStep: readStep(conversation.firstStep),
+    draftSteps: conversation.draftSteps?.flatMap(step => readStep(step) ?? []),
     steeringTrail: conversation.steeringTrail?.flatMap(step => {
       const graphs = readStep(step);
       return graphs ? [{ ...graphs, text: step.text }] : [];
@@ -690,62 +693,29 @@ function clearsDraft(wording: string, conversation: ProgramConversation | null |
 const NAMED_CHANGE_RE = /^(undo|revert|reverse|cancel|remove|drop|lose|take off|get rid of) (?:(?:the|that|my|this) )?([a-z]+(?: [a-z]+){0,2}?)( (?:look|edit|change|effect|filter|adjustment|grade))?$/u;
 /** Names of an effect rather than of something in the photo: "remove the shadow", "the glare" or "the yellow" stay removals. */
 const EFFECT_NAMES: ReadonlySet<string> = new Set('warmth|coolness|brightness|darkness|contrast|saturation|vibrance|clarity|sharpness|sharpening|grain|film grain|vignette|sepia|glow|blur'.split('|'));
-const UNDO_VERB_RE = /^(?:undo|revert|reverse|cancel|remove|drop|lose|take off|get rid of)\b/u;
-const BARE_EFFECT_RE = /^((?:the|that|my|this) )?([a-z]+(?: [a-z]+)?)( (?:look|edit|change|effect|filter|adjustment|grade))?$/u;
-const LIST_JOIN_RE = /^(?:\s*,\s*(?:and\s+)?|\s+and\s+)$/iu;
 const CHANGE_NAMES: Readonly<Record<string, string>> = Object.freeze({ coolness: 'cool', darkness: 'dark', brightening: 'bright', darkening: 'dark',
   sharpening: 'sharpen', blurring: 'blur', whitening: 'whiten' });
 
-/** Bare effect name joined to an undo list ("the brightness", "vignette"); refuses leading/trailing qualifiers ("add", "try", "instead"). */
-function bareUndoEffect(wording: string): Readonly<{ text: string; definite: boolean }> | null {
-  const cleaned = wording.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ')
-    .replace(/^[\s,.!?;:]+|[\s,.!?;:]+$/gu, '')
-    .replace(/(?:[\s,]+(?:please|thanks|thank you|thx|too|as well))+$/u, '')
-    .replace(/[\s,.!?;:]+$/gu, '');
-  const match = BARE_EFFECT_RE.exec(cleaned);
-  if (!match || !EFFECT_NAMES.has(match[2]!)) return null;
-  // "Blur" with no article is as likely a request to blur.
-  if (!match[1] && match[2] === 'blur') return null;
-  return { text: cleaned, definite: Boolean(match[1] || match[3]) };
-}
+const UNDO_VERB = '(undo|revert|reverse|cancel|remove|drop|lose|take off|get rid of)';
+const UNDO_ITEM = `(?:(?:the|that|my|this) )?(?:${[...EFFECT_NAMES].join('|')})(?: (?:look|edit|change|effect|filter|adjustment|grade)s?)?|(?:the|that|my|this) [a-z]+(?: [a-z]+)? (?:look|edit|effect|filter|grade)`;
+const UNDO_ITEM_RE = new RegExp(`^(?:${UNDO_ITEM})$`, 'u');
+const UNDO_SENTENCE_RE = new RegExp(`^${UNDO_VERB} (?:that|it|${UNDO_ITEM})$`, 'u');
+const undoVerbOf = (words: string): string | null =>
+  UNDO_SENTENCE_RE.exec(stripClauseEdges(repairAskSpellingV1(words).text))?.[1] ?? null;
 
-/** Whether `named` is currently kept on the photo (even if not changed in the unkept draft). */
-function effectPresentAsKept(named: Readonly<{ property: CreativeAssignmentPropertyV1; implied: Implied }>, request: ProgramInput): boolean {
-  const steps = named.property === 'exposure' || named.property === 'brightness'
-    ? [...CREATIVE_ASSIGNMENT_STEPS_V1.exposure.steps, ...CREATIVE_ASSIGNMENT_STEPS_V1.brightness.steps]
-    : CREATIVE_ASSIGNMENT_STEPS_V1[named.property].steps;
-  const ops: readonly CreativeAssignmentOperationValueV1[] = [
-    ...operationsOf(request.program),
-    ...(request.conversation?.baselineGraph ? operationsOf(request.conversation.baselineGraph) : []),
-    ...(request.conversation?.earlierKeep ? earlierKeptOperations(request.conversation.earlierKeep) : []),
-  ];
-  return ops.some(op => {
-    const vals = valuesOf(op);
-    if (!vals) return false;
-    return steps.some(([kind, field, step]) => {
-      if (op.kind !== kind) return false;
-      const value = vals[field] ?? 0;
-      return value !== 0 && (named.implied === 0 || step === 0 || value * step * named.implied > 0);
-    });
-  });
-}
-
-/** Marks clauses joined directly to the previous clause as a list ("and" or ",") in the raw text. */
-function listJoinedClauses(words: readonly string[], rawText: string | undefined): readonly boolean[] {
-  const joined = words.map(() => false);
-  if (!rawText || words.length < 2) return joined;
-  const lower = rawText.toLowerCase();
-  let cursor = 0;
-  let prevEnd = -1;
-  for (let i = 0; i < words.length; i += 1) {
-    const piece = words[i]!.toLowerCase();
-    const at = lower.indexOf(piece, cursor);
-    if (at < 0) { prevEnd = -1; continue; }
-    if (i > 0 && prevEnd >= 0 && LIST_JOIN_RE.test(rawText.slice(prevEnd, at))) joined[i] = true;
-    prevEnd = at + piece.length;
-    cursor = prevEnd;
+/** "Undo A, B and C" is "undo A", "undo B" and "undo C": each item gets the verb, until words that are not an item. */
+function expandUndoList(text: string): string {
+  const parts = text.split(/(\s*[,;&\n][\s,;&]*(?:(?:and|as well as)\s+)?|\s+(?:and|as well as)\s+)/iu);
+  let verb = undoVerbOf(parts[0]!);
+  for (let index = 2; index < parts.length; index += 2) {
+    const item = parts[index]!;
+    // "Then sepia" and "try sepia" ask for something new, though both words are filler elsewhere.
+    if (verb && !/^(?:then|but|so|with|just|try)\b/iu.test(item) && UNDO_ITEM_RE.test(stripClauseEdges(repairAskSpellingV1(item).text))) {
+      parts[index - 1] = ', ';
+      parts[index] = `${verb} ${item.replace(/^(?:also|please)\s+/iu, '')}`;
+    } else verb = undoVerbOf(item);
   }
-  return joined;
+  return parts.join('');
 }
 
 /** The quality a clause asks to take back out ("undo the warmth" is temperature), or null when it names none. */
@@ -760,8 +730,16 @@ function readNamedChange(wording: string): Readonly<{ property: CreativeAssignme
   // A noun such as "contrast" names the change whichever way it went.
   return known ? { property: known[0], implied: vocabulary.adjectives[tokens[0]!] ? known[1] : 0 } : null;
 }
-/** Whether the words name one change to take out of a draft, for the reply that says it was undone. */
-export const namesCreativeAssignmentChangeToUndoV1 = (wording: string): boolean => readNamedChange(wording) !== null;
+/** Whether the words name one change to take out of a draft, or a list of them, for the reply that says it was undone. */
+export const namesCreativeAssignmentChangeToUndoV1 = (wording: string): boolean => readNamedChange(wording) !== null
+  || splitLocalCreativeAssignmentSubmissionV1(wording, true).every(item => undoVerbOf(item) !== null && readNamedChange(item) !== null);
+
+/** A treatment a named undo left at zero is off the photo: asking for it again is a first request. */
+function draftedOperation(request: ProgramInput, kind: OperationKind, scope: CreativeAssignmentScopeV1) {
+  const held = findOperation(request.program, kind, scope);
+  return held && isNeutralOperationValue(held) && request.brief.clauses.some(clause => clause.operation?.kind === kind
+    && sameScope(clause.scope, scope) && readNamedChange(clause.wording) !== null) ? undefined : held;
+}
 
 /**
  * "Undo the warmth": takes the named change out of the open draft, back to what is kept beneath it, and leaves the
@@ -1680,11 +1658,8 @@ function steerComparativeDraft(wording: string, request: ProgramInput): ParsedIt
   const allowed = kind === 'floor-shadow'
     ? field === 'softnessPermille' ? [field, 500, 2200] as const : [field, 100, 1000] as const
     : creativeAssignmentFieldRangesV1('local')[kind]?.find(([name]) => name === field);
-  const values = valuesOf(findOperation(request.program, kind, scope));
+  const values = valuesOf(draftedOperation(request, kind, scope));
   const current = values?.[field];
-  // "Undo the warmth" can leave the look at zero. It is off the photo, so asking for it again is a first request.
-  if (current === 0 && request.brief.clauses.some(clause => clause.operation?.kind === kind && sameScope(clause.scope, scope)
-    && isNeutralOperationValue(clause.operation) && readNamedChange(clause.wording) !== null)) return null;
   if (!allowed || !values || current === undefined || current < allowed[1] || current > allowed[2]) return null;
   const fallback = (phrase.axis === 'reverse' || phrase.axis === 'intensity')
     ? { operation: null, scope, support: 'needs-clarification' as const } : null;
@@ -2185,19 +2160,11 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     }
     return items;
   }
-  // A neutral zeroed operation left by a named undo is off the photo, so photo-aware limits still apply when asked again.
-  const activeOperation = (kind: OperationKind): boolean => {
-    const existing = findOperation(request.program, kind, targetScope);
-    if (!existing) return false;
-    return !(isNeutralOperationValue(existing) && request.brief.clauses.some(clause =>
-      clause.operation?.kind === kind && sameScope(clause.scope, targetScope)
-      && isNeutralOperationValue(clause.operation) && readNamedChange(clause.wording) !== null));
-  };
   if (request.attempt.origin === 'local' && targetScope.kind === 'whole-photo' && request.photoStatistics
-    && steps.every(([kind]) => !activeOperation(kind))) {
+    && steps.every(([kind]) => !draftedOperation(request, kind, targetScope))) {
     const planned = planPhotoAwareValues(property, direction, { small, complaint, strong: strong || emphatic && !small, large, singleClause }, request.photoStatistics);
     if (planned === 'already-satisfied') return one({ operation: null, scope: targetScope, support: 'already-satisfied' });
-    if (planned && planned.every(([kind]) => !activeOperation(kind))) {
+    if (planned && planned.every(([kind]) => !draftedOperation(request, kind, targetScope))) {
       const items: ParsedItem[] = [];
       for (const [kind, override] of planned) {
         const operation = operationOf(request.attempt.origin, kind, { ...NEUTRAL[kind], ...override });
@@ -2291,7 +2258,7 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
   // A leading amount governs bare comparative siblings. An explicit amount, new target, or "then" starts its own step.
   const qualified = text.replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
     phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));
-  const pieces = splitCreativeAssignmentSubmissionV1(qualified, hasDraftContext);
+  const pieces = splitCreativeAssignmentSubmissionV1(expandUndoList(qualified), hasDraftContext);
   // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first.
   return pieces.map((piece, index) => index > 0 && readPhotoComplaint(pieces[0]!) && !readPhotoComplaint(piece) && readPhotoComplaint(`it's ${piece}`)
     ? `it's ${piece}` : piece);
@@ -2382,7 +2349,7 @@ function zeroedTreatment(parsed: readonly ParsedItem[], program: PlanSnapshot): 
 }
 
 /** Combine independent fields in a native slot, but never guess between opposite directions. */
-function combineClauses(words: readonly string[], request: ProgramInput, allowOverBudget = false, rawText?: string): readonly WordedItem[] {
+function combineClauses(words: readonly string[], request: ProgramInput, allowOverBudget = false): readonly WordedItem[] {
   const singleClause = words.length === 1;
   const siblingAddsGrain = !singleClause && words.some(w => readDenoiseIntentV1(w) === null && !isNoiseReductionRequest(w) && /\b(?:grain|grainy|film)\b/iu.test(w));
   // Sequential compound step ("undo that and try warmer"): pop the prior step first, then compile the
@@ -2432,7 +2399,7 @@ function combineClauses(words: readonly string[], request: ProgramInput, allowOv
           program: steppedProgram,
           conversation: steppedConversation,
         };
-        const restItems = combineClauses(words.slice(1), steppedRequest, allowOverBudget, rawText);
+        const restItems = combineClauses(words.slice(1), steppedRequest, allowOverBudget);
         const replacedSlots = new Set(
           restItems
             .filter(item => item.support === 'executable' && item.operation !== null)
@@ -2443,55 +2410,12 @@ function combineClauses(words: readonly string[], request: ProgramInput, allowOv
       }
     }
   }
-  // Every item in an undo list ("undo the warmth and the brightness") carries the undo verb until a new verb appears
-  // or the list ends, and stores that undo wording on its clause. An unarticled bare name absent from the draft and
-  // kept layers with no later undo item ("undo the warmth and sepia") stays a new request so it still adds.
-  const listJoined = request.attempt.origin === 'local' ? listJoinedClauses(words, rawText) : [];
-  const listContinuesUndo = (from: number, verb: string): boolean => {
-    for (let j = from + 1; j < words.length; j += 1) {
-      if (!listJoined[j]) return false;
-      const nextBare = bareUndoEffect(words[j]!);
-      if (!nextBare) return false;
-      if (nextBare.definite) return true;
-      const nextCandidate = `${verb} ${nextBare.text}`;
-      if (namedChangeRemoval(nextCandidate, request)) return true;
-      const nextNamed = readNamedChange(nextCandidate);
-      if (nextNamed && effectPresentAsKept(nextNamed, request)) return true;
-    }
-    return false;
-  };
-  let undoVerb = null as string | null;
-  const parsed: WordedItem[] = [];
-  for (let i = 0; i < words.length; i += 1) {
-    const wording = words[i]!;
-    const bare = request.attempt.origin === 'local' && undoVerb && listJoined[i] ? bareUndoEffect(wording) : null;
-    let items: readonly ParsedItem[] | null = null;
-    let clauseWording = wording;
-    if (bare && undoVerb) {
-      const candidate = `${undoVerb} ${bare.text}`;
-      const undone = namedChangeRemoval(candidate, request);
-      if (undone) {
-        items = undone;
-        clauseWording = candidate;
-      } else {
-        const named = readNamedChange(candidate);
-        if (bare.definite || (named && effectPresentAsKept(named, request)) || listContinuesUndo(i, undoVerb)) {
-          items = parseClause(candidate, request, singleClause, siblingAddsGrain);
-          clauseWording = candidate;
-        }
-      }
-    }
-    if (items === null) {
-      items = parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request, singleClause, siblingAddsGrain);
-      undoVerb = request.attempt.origin === 'local' && readNamedChange(wording) !== null
-        ? UNDO_VERB_RE.exec(stripClauseEdges(wording.toLowerCase()))?.[0] ?? null
-        : null;
-    }
+  const parsed = words.flatMap(wording => {
+    const items = parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request, singleClause, siblingAddsGrain);
     // Keep a recipe's own native order inside its step, even when several steps are requested.
-    for (const item of [...items].sort((a, b) => order.indexOf(a.operation?.kind ?? '') - order.indexOf(b.operation?.kind ?? ''))) {
-      parsed.push({ wording: clauseWording, ...item });
-    }
-  }
+    return [...items].sort((a, b) => order.indexOf(a.operation?.kind ?? '') - order.indexOf(b.operation?.kind ?? ''))
+      .map(item => ({ wording, ...item }));
+  });
   if (!allowOverBudget && parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return parsed;
   const groups = new Map<string, WordedItem[]>();
   for (const item of parsed) {
@@ -2551,6 +2475,57 @@ function combineClauses(words: readonly string[], request: ProgramInput, allowOv
 
 const refuse = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
 
+/**
+ * An undo list, read as the person saying one undo after another: each is interpreted on what the one before it left, as
+ * the coordinator would record it. The words before the list, and those after it, are one step each.
+ */
+function interpretUndoList(input: ProgramInput, words: readonly string[], from: number): ProgramInterpretation | CreativeAssignmentRefusedV1 {
+  let end = from;
+  while (end < words.length && undoVerbOf(words[end]!) !== null) end += 1;
+  // "Then" joins them because no undo list runs across it.
+  const texts = [words.slice(0, from).join(' then '), ...words.slice(from, end), words.slice(end).join(' then ')].filter(Boolean);
+  let { program, brief } = input;
+  let lastChange = input.conversation?.lastChange ?? null;
+  const steps = [...input.conversation?.draftSteps ?? []];
+  const submitted = new Set<string>();
+  // A step that did nothing is added at the end: a later step must not build on it, or drop the proof of an undo before it.
+  const unmet: { text: string; clauses: readonly CreativeAssignmentClauseV1[] }[] = [];
+  for (const [index, text] of texts.entries()) {
+    const request: ProgramInput = { ...input, text, program, brief,
+      stepOffset: (input.stepOffset ?? 0) + index * CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1,
+      conversation: input.conversation ? { ...input.conversation, lastChange, lastStep: steps.at(-1) ?? null, firstStep: steps[0] ?? null,
+        draftSteps: steps, steeringTrail: index === 0 ? input.conversation.steeringTrail : [] } : null };
+    const result = interpretCreativeAssignmentV1(request, 'local');
+    if (result.code === 'refused') return result;
+    const own = result.brief.clauses.filter(clause => result.submittedClauseIds.includes(clause.clauseId));
+    if (!own.some(clause => clause.support === 'executable')) {
+      unmet.push({ text, clauses: own });
+      continue;
+    }
+    const step = { before: program, after: result.program };
+    if (contextualFollowUp(text, request)?.kind === 'undo') {
+      steps.pop();
+      lastChange = steps.length > 0 ? { ...steps.at(-1)!, wordings: [] } : null;
+    } else if (creativeAssignmentFieldChangesV1(step.before, step.after).length > 0) {
+      steps.push(step);
+      lastChange = { ...step, wordings: [text] };
+    }
+    ({ program, brief } = result);
+    for (const { clauseId } of own) submitted.add(clauseId);
+  }
+  const live = brief.clauses.filter(clause => submitted.has(clause.clauseId)).map(clause => clause.clauseId);
+  const room = Math.max(0, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1 - live.length);
+  const named = unmet.slice(0, room).flatMap(item => item.clauses);
+  const overflow = unmet.slice(room).map(item => item.text);
+  const ids = [...live, ...named.map(clause => clause.clauseId)];
+  const nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses: consolidateCreativeAssignmentClausesV1({
+    clauses: [...brief.clauses.filter(clause => !named.some(item => item.clauseId === clause.clauseId)), ...named],
+    operations: [...operationsOf(program)], submittedIds: new Set(ids) }) });
+  if (!nextBrief) return refuse('invalid-input');
+  return { code: 'interpreted', program, brief: nextBrief, submittedClauseIds: Object.freeze(ids),
+    ...(overflow.length > 0 ? { clauseBudgetExceeded: true, appliedWordings: texts.filter(text => !overflow.includes(text)), overflowWordings: overflow } : {}) };
+}
+
 /** Pure interpretation only; no renderer, provider, resource, publication, or mask authority. */
 function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'model'): ProgramInterpretation | CreativeAssignmentRefusedV1 {
   const attempt = parseCreativeAssignmentAttemptV1(input.attempt), brief = parseCreativeAssignmentBriefV1(input.brief);
@@ -2573,9 +2548,8 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
   const readyMarkedRemoval = route === 'local' && input.markRemovalReady && input.markRemovalInMarkedArea
     && readMarkRemovalRequest(input.text, { markedArea: true })?.supported;
   const comparative = route === 'local' && input.conversation?.steeringTrail && readComparativeSteeringV1(input.text);
-  const sourceText = route === 'local' ? readWholeFrameLook(input.text).text : input.text;
   const words = readyMarkedRemoval || comparative ? [input.text.trim()] : route === 'local'
-    ? splitLocalCreativeAssignmentSubmissionV1(sourceText, true)
+    ? splitLocalCreativeAssignmentSubmissionV1(readWholeFrameLook(input.text).text, true)
     : splitCreativeAssignmentSubmissionV1(input.text);
   if (route === 'local' && attempt.origin === 'local' && words[0]) {
     const direction = clearsDraft(words[0], input.conversation) ? 'reset' : creativeAssignmentFollowUpV1(words[0])?.kind;
@@ -2602,12 +2576,15 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
       ...input, text: direction, program: baseProgram, brief: { ...brief, clauses: baseClauses }, scope: { kind: 'whole-photo' },
     }, 'local');
   }
+  const listAt = route === 'local' && attempt.origin === 'local'
+    ? words.findIndex((word, index) => index > 0 && undoVerbOf(words[index - 1]!) !== null && undoVerbOf(word) !== null) - 1 : -1;
+  if (listAt >= 0) return interpretUndoList(request, words, listAt);
   // Wording that splits into nothing at all is not a request this grammar can read; it was never
   // a budget question, so it does not borrow a budget's answer either.
   if (words.length === 0) return refuse('invalid-input');
   const isSteeringFollowUp = route === 'local' && words.length === 1 && contextualFollowUp(words[0]!, request) !== null;
   let activeWords = words;
-  let parsed = combineClauses(activeWords, request, isSteeringFollowUp, sourceText);
+  let parsed = combineClauses(activeWords, request, isSteeringFollowUp);
   if (isCompositeIntegrationRequestV1(input.text) && parsed.every(item => item.operation === null)) {
     // Pure compositing requests (matching elements to a scene, adding shadows, or blending cut-out edges)
     // collapse to one clean unsupported clause so the refusal names the whole request and points to the engine.
@@ -2660,7 +2637,7 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
         skippedWords.push(candidateWord);
         continue;
       }
-      const candidateParsed = combineClauses(candidateSet, request, false, sourceText);
+      const candidateParsed = combineClauses(candidateSet, request);
       if (
         candidateParsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1
         || !candidateParsed.every(item => item.support === 'executable' && item.operation !== null)
@@ -2691,7 +2668,7 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
     }
     if (chosenWords.length === 0) return refuse('clause-budget');
     activeWords = chosenWords;
-    parsed = combineClauses(activeWords, request, false, sourceText);
+    parsed = combineClauses(activeWords, request);
     clauseBudgetExceeded = true;
     appliedWordings = Object.freeze(chosenWords);
     overflowWordings = Object.freeze(skippedWords);
@@ -2813,7 +2790,7 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
       r => r.provenance !== 'local-match' || !preFoldRegionIds.has(r.regionId) || postFoldRegionIds.has(r.regionId),
     );
   }
-  const ordered = route === 'local' && (program.operationOrder === 'request' || request.stepOffset !== undefined
+  const ordered = route === 'local' && (program.operationOrder === 'request' || request.stepOffset !== undefined && undoVerbOf(input.text) === null
     || (words.length > 1 && operations.length > 1));
   if (!ordered) sortOperations({ regions: nextRegions }, operations);
   const nextProgram = updateCreativeAssignmentProgramV1(program, operations, nextRegions, ordered ? 'request' : undefined);

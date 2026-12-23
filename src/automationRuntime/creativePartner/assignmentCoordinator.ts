@@ -339,6 +339,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }) : null,
       lastStep: unkept ? snapshot(unkept) : null,
       firstStep: first ? snapshot(first) : null,
+      draftSteps: steps.slice(keptDepth).map(snapshot),
       baselineGraph: baselineGraph && state.graph ? withKeptLooks(baselineGraph, state.graph) : baselineGraph,
       triedDirections: Object.freeze([...triedDirections]),
       earlierKeep: last ? null : earlierKeep(),

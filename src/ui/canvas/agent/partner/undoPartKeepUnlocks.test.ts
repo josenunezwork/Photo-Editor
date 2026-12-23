@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
-import { splitLocalCreativeAssignmentSubmissionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -251,137 +250,86 @@ describe('Keep after taking one change out of a draft', () => {
     });
   });
 
-  describe('effect after an undo is undone only in a plain undo list when present', () => {
-    const EFFECTS = [
-      { name: 'sepia', setup: 'sepia', kinds: ['sepia'] as readonly string[] },
-      { name: 'film grain', setup: 'add film grain', kinds: ['film-grain'] as readonly string[] },
-      { name: 'vignette', setup: 'add a vignette', kinds: ['vignette'] as readonly string[] },
-      { name: 'glow', setup: 'add glow', kinds: ['glow'] as readonly string[] },
-      { name: 'sharpness', setup: 'add sharpness', kinds: ['sharpen'] as readonly string[] },
-      { name: 'contrast', setup: 'add contrast', kinds: ['brightness-contrast'] as readonly string[] },
-      { name: 'brightness', setup: 'make it brighter', kinds: ['exposure', 'brightness-contrast'] as readonly string[] },
-    ] as const;
-    const JOINERS = [
-      { label: 'and', build: (e: string) => `undo the warmth and ${e}`, list: true },
-      { label: ',', build: (e: string) => `undo the warmth, ${e}`, list: true },
-      { label: 'then', build: (e: string) => `undo the warmth, then ${e}`, list: false },
-      { label: 'plus', build: (e: string) => `undo the warmth plus ${e}`, list: false },
-      { label: 'and add', build: (e: string) => `undo the warmth and add ${e}`, list: false },
-      { label: 'instead', build: (e: string) => `undo the warmth, ${e} instead`, list: false },
-    ] as const;
+  describe('an undo list does what undoing each item does', () => {
+    type Ask = Awaited<ReturnType<typeof openAsk>>;
+    const ASKED: Readonly<Record<string, string>> = { warmth: 'make it warmer', coolness: 'make it cooler', brightness: 'make it brighter', darkness: 'make it darker',
+      contrast: 'more contrast', saturation: 'more saturation', vibrance: 'more vibrance', clarity: 'more clarity', sharpness: 'make it sharper', sharpening: 'sharpen it',
+      grain: 'add grain', 'film grain': 'add film grain', vignette: 'add a vignette', sepia: 'sepia', glow: 'add glow', blur: 'blur it' };
+    const NAMES = Object.keys(ASKED);
+    const FORMS = [(name: string) => `the ${name}`, (name: string) => name, (name: string) => `the ${name} look`, (name: string) => `the ${name} edit`];
+    const JOINS = [(items: string[]) => items.join(' and '), (items: string[]) => items.join(', '), (items: string[]) => `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`];
+    const draft = (ask: Ask) => {
+      const graph = ask.view().currentDraft?.graph;
+      return graph && { operations: graph.operations.map(({ instanceId: _id, scope, ...operation }) => ({ ...operation, scope: scope.kind })),
+        regions: graph.regions.length, order: graph.operationOrder };
+    };
+    const notDone = (ask: Ask) => ask.view().brief!.clauses.filter(clause => clause.support !== 'executable' && clause.wording.startsWith('undo '))
+      .map(clause => clause.wording).sort();
 
-    it('never rewrites post-undo clauses into fabricated undo wording when splitting', () => {
-      for (const { name } of EFFECTS) {
-        for (const { build } of JOINERS) {
-          const parts = splitLocalCreativeAssignmentSubmissionV1(build(name), true);
-          expect(parts[1]).not.toMatch(/^undo /u);
+    // Of the 800 pairs and triples, a spread that meets every name, form and join, with and without an absent effect.
+    const lists = NAMES.flatMap((a, i) => NAMES.slice(i + 1).flatMap((b, j) => [[b, a], ...NAMES.slice(i + j + 2).map(c => [b, c, a])]))
+      .flatMap((names, at) => at % 23 === 0 ? [{ names, at: at / 23 }] : []);
+    it.each([['plain', drawnPhoto], ['light', lightPhoto], ['pale-backdrop', productPhoto]] as const)('on a %s photo', async (_name, photo) => {
+      for (const { names, at } of lists) {
+        const items = names.map((name, place) => FORMS[(at + (at % 3 === 0 ? place : 0)) % FORMS.length]!(name));
+        const asked = names.filter((_, place) => at % 4 === 0 || place !== at % names.length).map(name => ASKED[name]!);
+        const setup = at % 2 === 0 ? asked : [asked.join(' and ')];
+        const command = `undo ${JOINS[at % JOINS.length]!(items)}`;
+        const listed = await openAsk(photo());
+        for (const text of [...setup, command]) await listed.send(text);
+        const got = { command, draft: draft(listed), notDone: notDone(listed) };
+        const separate = await openAsk(photo());
+        for (const text of setup) await separate.send(text);
+        const missed: string[] = [];
+        for (const item of items) {
+          await separate.send(`undo ${item}`);
+          if (notDone(separate).includes(`undo ${item}`)) missed.push(`undo ${item}`);
         }
+        expect(got).toEqual({ command, draft: draft(separate), notDone: missed.sort() });
       }
-    });
+    }, 120_000);
 
-    const rows = EFFECTS.flatMap(effect => JOINERS.flatMap(joiner => ([true, false] as const).map(present => ({ effect, joiner, present }))));
-    it.each(rows)('$effect.name × "$joiner.label" × present=$present', async ({ effect, joiner, present }) => {
+    it.each([
+      ['undo the warmth and make it brighter', ['vignette', 'exposure'], []],
+      ['undo the warmth, the contrast, and make it brighter', ['vignette', 'exposure'], ['undo the contrast']],
+      ['undo the warmth, then sepia', ['vignette', 'sepia'], []],
+      ['undo the warmth and add sepia', ['vignette', 'sepia'], []],
+    ])('ends at a new request: %s', async (command, kinds, skipped) => {
       const ask = await openAsk();
-      await ask.send('make it warmer');
-      if (present) await ask.send(effect.setup);
-      const command = joiner.build(effect.name);
+      await ask.send('add a vignette and make it warmer');
       await ask.send(command);
-      const active = (ask.view().currentDraft?.graph.operations ?? []).filter(op => !askOperationChangesNothing(op));
-      const activeKinds = active.map(op => op.kind);
-      const reply = ask.view().reply;
-      const skipped = reply?.kind === 'draft' ? (reply.skipped ?? []) : [];
-      // Never quote fabricated words the person did not write.
-      for (const item of skipped) expect(item).not.toMatch(/^undo /u);
-      expect(activeKinds).not.toContain('temperature');
-      if (joiner.list && present) {
-        // Plain undo list and effect is in the draft: both are undone.
-        for (const kind of effect.kinds) expect(activeKinds).not.toContain(kind);
-        expect(skipped).toEqual([]);
-      } else {
-        // Not a plain undo list (or effect is absent): match main's result, where the second clause is read as a new request.
-        const baseline = await openAsk();
-        await baseline.send('make it warmer');
-        if (present) await baseline.send(effect.setup);
-        await baseline.send('undo the warmth');
-        const secondClause = splitLocalCreativeAssignmentSubmissionV1(command, true)[1]!;
-        await baseline.send(secondClause);
-        const expectedKinds = (baseline.view().currentDraft?.graph.operations ?? [])
-          .filter(op => !askOperationChangesNothing(op)).map(op => op.kind);
-        expect(activeKinds).toEqual(expectedKinds);
-        if (joiner.label === 'instead') {
-          expect(skipped).toEqual([`${effect.name} instead`]);
-        } else {
-          expect(activeKinds.some(kind => effect.kinds.includes(kind))).toBe(true);
-          expect(skipped).toEqual([]);
-        }
-      }
+      expect(ask.view().currentDraft!.graph.operations.filter(op => !askOperationChangesNothing(op)).map(op => op.kind).sort()).toEqual([...kinds].sort());
+      expect(notDone(ask)).toEqual(skipped);
     });
 
-    it('treats a list-joined effect that is already kept as an undo rather than adding it again, with the undo verb stored', async () => {
+    it('takes the list off before it fills the background', async () => {
+      const ask = await openAsk();
+      await ask.send('make it warmer and brighter');
+      await ask.send('undo the warmth and the brightness and make the background white');
+      expect(ask.view().currentDraft!.graph.operations.map(op => op.kind)).toEqual(['color-fill']);
+    });
+
+    it('leaves a kept effect on the photo and says it was not undone', async () => {
       const ask = await openAsk();
       await ask.send('make it brighter');
       expect(await ask.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
-      const keptExposure = ask.view().currentDraft?.graph.operations.find(op => op.kind === 'exposure');
+      const kept = draft(ask);
       await ask.send('make it warmer');
       await ask.send('undo the warmth and the brightness');
-      const active = (ask.view().currentDraft?.graph.operations ?? []).filter(op => !askOperationChangesNothing(op));
-      expect(active.map(op => op.kind)).not.toContain('temperature');
-      // Kept brightness was not doubled or added as a second brightness-contrast operation.
-      expect(active.map(op => op.kind)).not.toContain('brightness-contrast');
-      if (keptExposure) expect(active.find(op => op.kind === 'exposure')).toEqual(keptExposure);
-      const skipped = ask.view().reply?.kind === 'draft' ? (ask.view().reply as { skipped?: readonly string[] }).skipped ?? [] : [];
-      expect(skipped).toEqual(['undo the brightness']);
-    });
-
-    it('re-asking an effect undone via a list-joined undo beside a vignette gives full brightness and stores the undo verb', async () => {
-      const first = await openAsk();
-      await first.send('make it warmer');
-      expect(await first.session.keep(first.view().publicationReview!)).toMatchObject({ code: 'committed' });
-      await first.send('add a vignette');
-      await first.send('make it brighter');
-      const wanted = first.view().currentDraft!.graph.operations.find(op => op.kind === 'exposure')!;
-
-      const ask = await openAsk();
-      await ask.send('make it warmer');
-      expect(await ask.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
-      await ask.send('add a vignette and make it brighter');
-      await ask.send('undo the warmth and the brightness');
-      expect(ask.view().brief!.clauses.some(c => c.operation?.kind === 'exposure' && c.wording === 'undo the brightness')).toBe(true);
-      await ask.send('make it brighter');
-      const got = ask.view().currentDraft!.graph.operations.find(op => op.kind === 'exposure')!;
-      expect(got).toMatchObject({ kind: 'exposure', exposureMilliEv: wanted.kind === 'exposure' ? wanted.exposureMilliEv : -1 });
+      expect(draft(ask)?.operations).toEqual(kept?.operations);
+      expect(notDone(ask)).toEqual(['undo the brightness']);
     });
 
     it.each([
-      ['2-item, missing first (and)', 'make it warmer', 'undo the contrast and the warmth', [], ['undo the contrast']],
-      ['2-item, missing first (comma)', 'make it warmer', 'undo the contrast, the warmth', [], ['undo the contrast']],
-      ['2-item, missing last (and)', 'make it warmer', 'undo the warmth and the contrast', [], ['undo the contrast']],
-      ['2-item, missing last (comma)', 'make it warmer', 'undo the warmth, the contrast', [], ['undo the contrast']],
-      ['3-item, missing first (and)', 'make it warmer and brighter', 'undo the contrast and the warmth and the brightness', [], ['undo the contrast']],
-      ['3-item, missing first (comma)', 'make it warmer and brighter', 'undo the contrast, the warmth, and the brightness', [], ['undo the contrast']],
-      ['3-item, missing middle (and)', 'make it warmer and brighter', 'undo the warmth and the contrast and the brightness', [], ['undo the contrast']],
-      ['3-item, missing middle (comma)', 'make it warmer and brighter', 'undo the warmth, the contrast, and the brightness', [], ['undo the contrast']],
-      ['3-item, missing middle bare (and)', 'make it warmer and brighter', 'undo the warmth and contrast and brightness', [], ['undo contrast']],
-      ['3-item, missing middle bare (comma)', 'make it warmer and brighter', 'undo the warmth, contrast, and brightness', [], ['undo contrast']],
-      ['3-item, missing last (and)', 'make it warmer and brighter', 'undo the warmth and the brightness and the contrast', [], ['undo the contrast']],
-      ['3-item, missing last (comma)', 'make it warmer and brighter', 'undo the warmth, the brightness, and the contrast', [], ['undo the contrast']],
-      ['list followed by new verb (and)', 'add a vignette and make it warmer', 'undo the warmth and make it brighter', ['vignette', 'exposure'], []],
-      ['list with missing item followed by new verb (and)', 'add a vignette and make it warmer', 'undo the warmth and the contrast and make it brighter', ['vignette', 'exposure'], ['undo the contrast']],
-      ['list with missing item followed by new verb (comma)', 'add a vignette and make it warmer', 'undo the warmth, the contrast, and make it brighter', ['vignette', 'exposure'], ['undo the contrast']],
-    ] as const)('undo list carries the verb across missing items until a new verb: %s', async (_label, setup, command, expectedKinds, expectedSkipped) => {
-      const ask = await openAsk();
-      await ask.send(setup);
-      await ask.send(command);
-      const activeKinds = (ask.view().currentDraft?.graph.operations ?? [])
-        .filter(op => !askOperationChangesNothing(op))
-        .map(op => op.kind);
-      expect(activeKinds).toEqual(expectedKinds);
-      const reply = ask.view().reply;
-      const skipped = reply?.kind === 'draft' ? (reply.skipped ?? []) : [];
-      expect(skipped).toEqual(expectedSkipped);
-      for (const expectedClause of expectedSkipped) {
-        expect(ask.view().brief!.clauses.some(c => c.wording === expectedClause)).toBe(true);
-      }
+      [['more brightness and more contrast', 'undo the brightness and the contrast'], 'more contrast'],
+      [['make it warmer', 'make it brighter', 'undo the warmth look and the brightness'], 'make it brighter'],
+    ])('plans the same words as on a draft that never had them: %j, %s', async (words, again) => {
+      const first = await openAsk(lightPhoto());
+      for (const text of ['add a vignette', again]) await first.send(text);
+      const wanted = draft(first)!.operations;
+      const ask = await openAsk(lightPhoto());
+      for (const text of ['add a vignette', ...words, again]) await ask.send(text);
+      expect(draft(ask)!.operations).toEqual(wanted);
     });
   });
 });
