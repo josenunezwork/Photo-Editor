@@ -15,6 +15,7 @@ import { compileRecordedForReplayV1 } from '@/lib/automation/recorded/recordedRe
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { recordedAutomationFromDraftV1 } from '@/ui/panels/recorded-lazy/recordedSheetModel';
 import { decodeSource } from '../marketplaceBatch/decode';
+import { ROLE_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
 import { recordedCatalogueHold, recordedRunReport, runRecordedAutomation, type RecordedRunReport } from './recordedRun';
 
 let dir = '';
@@ -132,6 +133,7 @@ describe('automation:run', () => {
       { input: 'a', sha256: null, status: 'held', output: null, reason: 'has-a-person', notes: [] },
       { input: 'b', sha256: null, status: 'released', output: 'b-result.png', reason: null, notes: [] },
     ]);
+    expect(report.code).toBe(ROLE_RUN_CODE_DIGEST);
     expect(report.heldByReason).toEqual({ 'has-a-person': 1 });
     expect(report.counts).toEqual({ photos: 2, released: 1, held: 1 });
   });
