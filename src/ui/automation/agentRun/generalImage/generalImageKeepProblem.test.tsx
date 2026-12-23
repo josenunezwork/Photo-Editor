@@ -10,7 +10,7 @@ import type { PartRef } from '@/lib/automation/generalImage/layerProgramTypes';
 import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageCanvasPort, type GeneralImagePublication, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImagePublication, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { initialGeneralImageTaskView } from '@/automationRuntime/generalImage/generalImageTaskView';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createBlankDocument } from '@/model/Document';
