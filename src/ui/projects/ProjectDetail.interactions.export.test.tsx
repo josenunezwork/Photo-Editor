@@ -22,6 +22,7 @@ import { sortDocuments } from './browserModel';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { BATCH_EXPORT_REVIEW_COPY } from './batch-export-review-lazy/batchExportReviewCopy';
 import * as batchExportDelivery from './batch-export-review-lazy/batchExportDelivery';
+import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
 import { recordFix } from './projectMethodFixRecords';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
@@ -112,15 +113,15 @@ const headerLooks = () => {
   return header;
 };
 
+beforeEach(() => {
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.releasePointerCapture ??= () => undefined;
+});
+
 describe('Project Detail export naming snapshot', () => {
   const selectedIds = ['041-7', '042-7', 'unmatched'];
   const expectedNames = ['SKU-041_7.jpg', 'SKU-042_7.jpg', 'unmatched.jpg'];
   const copy = BATCH_EXPORT_REVIEW_COPY;
-
-  beforeEach(() => {
-    Element.prototype.hasPointerCapture ??= () => false;
-    Element.prototype.releasePointerCapture ??= () => undefined;
-  });
 
   function catalogue() {
     const skuDocs: LibraryDocumentRef[] = ['041', '042'].flatMap(code => Array.from({ length: 7 }, (_, index) => ({
@@ -503,8 +504,8 @@ describe('Project Detail reviewed selection export', () => {
     return run;
   }
 
-  async function reviewedCatalogue() {
-    const ids = ['kept', 'original', 'omit', 'unresolved'];
+  /** One finished run: `kept` was kept, every other photo is held for the person. */
+  async function catalogueFixture(ids: readonly string[]) {
     const readOldOriginal = vi.fn().mockRejectedValue(new Error('Old original handle was read'));
     const docs = ids.map((id): LibraryDocumentRef => ({
       ...versionedDocument(), id, title: id + '.png',
@@ -542,6 +543,11 @@ describe('Project Detail reviewed selection export', () => {
     vi.spyOn(automationJobsDatabase, 'listItems').mockResolvedValue({ items, corruptCount: 0 });
     useLibraryStore.setState({ projects: [shown], hubProjectId: shown.id });
     useAutomationJobsStore.setState({ jobs: [job], hydrationState: 'ready' });
+    return { shown, job, items, readOldOriginal };
+  }
+
+  async function reviewedCatalogue() {
+    const { shown, job, items, readOldOriginal } = await catalogueFixture(['kept', 'original', 'omit', 'unresolved']);
     const showToast = vi.fn();
     renderDetail(shown, { showToast } as unknown as CanvasActions);
     act(() => requestProjectMethodReview(shown.id, job.id));
@@ -654,6 +660,30 @@ describe('Project Detail reviewed selection export', () => {
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
     expect(JSON.stringify(run.mock.calls[0])).toContain('input-unresolved');
     expect(JSON.stringify(run.mock.calls[0])).not.toContain('input-original');
+  });
+
+  it('sends the originals the person chose and never a photo they left out, in one click and as All photos', async () => {
+    const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
+    const { shown, job, items } = await catalogueFixture(['kept', 'original', 'omit']);
+    const head = (id: string) => ({ tileDocumentId: `input-${id}`, revisionAtAdd: 1, versionCount: 0 });
+    expect(recordFix(shown, { jobId: job.id, ordinal: 1, kind: 'original', recordedHead: head('original') }, shown.documents[1]!)).toBe(true);
+    expect(recordFix(shown, { jobId: job.id, ordinal: 2, kind: 'left-out', recordedHead: head('omit') }, shown.documents[2]!)).toBe(true);
+    expect(items).toHaveLength(3);
+    const user = userEvent.setup();
+    renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+    const quick = await waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-catalogue-band-quick-export]');
+      expect(button?.textContent).toBe(CATALOGUE_BAND_COPY.exportNow(2));
+      return button!;
+    }, { timeout: 10_000 });
+    expect(quick.getAttribute('aria-label')).not.toContain('need');
+    await user.click(document.querySelector<HTMLButtonElement>('[data-catalogue-band-export-change]')!);
+    const dialog = within(await screen.findByRole('dialog', { name: copy.projectTitle }));
+    await user.click(dialog.getByRole('combobox', { name: copy.scopeLabel }));
+    await user.click(await screen.findByRole('option', { name: copy.scopeOption(PROJECT_BATCH_EXPORT_COPY.photoScopes.all, 2) }));
+    await user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run.mock.calls[0]![0].refs.map(ref => ref.id)).toEqual(['kept', 'original']);
   });
 
   it.each(['omit', 'unresolved'])('refuses an injected %s export claim', async id => {

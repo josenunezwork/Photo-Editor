@@ -16,6 +16,7 @@ import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
+import { bandExport, exportSplit, finishedPhotos, withoutLeftOut } from './projectExportPlan';
 import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, catalogueStatusCounts, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
@@ -912,15 +913,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // The grid, its filters and the search-hit check show a fix as `fixed`; exports keep the recorded states.
   const photoResolvedStates = photoLookSnapshot.resolvedStates;
   const photoFixKinds = useProjectFixKinds(project);
+  const photoDecisions = useMemo(() => ({ lookStates: photoLookStates, fixKinds: photoFixKinds }), [photoFixKinds, photoLookStates]);
   /** The photo's look state in the grid's own word, or null when it has none. */
   const photoStatusWord = (id: string): string | null => {
     const state = photoResolvedStates.get(id) ?? 'none';
     return state === 'none' ? null : projectLookStateWord(state, photoFixKinds.get(id));
   };
   const exportFixedPhotoIds = useProjectFixedPhotoIds(project, PROJECT_METHOD_EXPORTED_FIX_KINDS);
-  // A photo without a kept look goes out as the original only while it has no edits of its own: no saved version and
-  // no fix by hand or with Ask. Otherwise the band and Ask say it goes "without the look".
-  const isUneditedPhoto = (ref: LibraryDocumentRef) => (ref.versions?.length ?? 0) === 0 && !exportFixedPhotoIds.has(ref.id);
   // The newest look run on this project: its record, its full-size pass and the photos left out of its look.
   const resultRunJob = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id));
   // Remember this: offers, asked-again lines, active choices and the results they made (all from the record).
@@ -998,7 +997,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     () => sortDocuments(project.documents, docSort).filter(ref => ref.source.kind !== 'placeholder'),
     [project.documents, docSort],
   );
-  const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
+  const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoDecisions);
   const changedPhotoIds = useMemo(() => new Set((delivery?.changed ?? []).map(ref => ref.id)), [delivery?.changed]);
   const [destinationsOpen, setDestinationsOpen] = useState(false);
   const [destinationShownIds, setDestinationShownIds] = useState<ReadonlySet<string> | null>(null);
@@ -2343,8 +2342,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       progress,
     });
   };
-  const reviewExport = (request: BatchExportReviewRequest, guard?: ReviewedExportGuard) => {
-    if (!actions || documentWorkRef.current || (request.documents.length === 0 && !request.scopeOptions)) return false;
+  const reviewExport = (asked: BatchExportReviewRequest, guard?: ReviewedExportGuard) => {
+    // Every export sheet opens here, so a photo left out is in none of its choices.
+    const request = withoutLeftOut({ ...asked, fixKinds: photoFixKinds });
+    if (!actions || documentWorkRef.current) return false;
+    if (request.documents.length === 0 && !request.scopeOptions) {
+      if (asked.documents.length > 0) actions.showToast(PROJECT_BATCH_EXPORT_COPY.onlyLeftOut(asked.documents.length), 'info');
+      return false;
+    }
     const namingUniverse = guard?.namingUniverse ?? exportableProjectDocuments;
     const tabs = useDocumentTabsStore.getState();
     const editor = useEditorStore.getState();
@@ -2402,7 +2407,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   ) => reviewExport({
     documents: refs.filter(ref => ref.source.kind !== 'placeholder'),
     namingUniverse: exportableProjectDocuments,
-    lookStates: photoLookStates, fixKinds: photoFixKinds, initialSettings, lookName, scope,
+    lookStates: photoLookStates, initialSettings, lookName, scope,
     ...(lookName && exportFixedPhotoIds.size ? { fixedPhotoIds: exportFixedPhotoIds } : {}),
   }, guard);
 
@@ -2512,9 +2517,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     // Re-read against the live list so a photo removed since the bar rendered is not exported.
     const changedExportable = changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
     if (changedIds && changedExportable.length === 0) return;
-    const editedKept = exportableProjectDocuments.filter(
-      ref => photoLookStates.get(ref.id) === 'kept' || earlierVersionCount(ref) > 0,
-    );
     const selectedExportable = captureSelectedDocuments().filter(ref => ref.source.kind !== 'placeholder');
     const scopeOptions = [
       ...(changedIds ? [{ id: 'changed' as const, documents: changedExportable }] : []),
@@ -2524,7 +2526,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         label: photoQuery.query.flag === 'pick' ? PROJECT_BATCH_EXPORT_COPY.shownPicks : PROJECT_BATCH_EXPORT_COPY.photoScopes.shown,
       }] : []),
       { id: 'all' as const, documents: exportableProjectDocuments },
-      { id: 'edited-kept' as const, documents: editedKept },
+      { id: 'edited-kept' as const, documents: finishedPhotos(exportableProjectDocuments, photoDecisions) },
       ...(selectedExportable.length > 0
         ? [{ id: 'selected' as const, documents: selectedExportable }]
         : []),
@@ -3173,8 +3175,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     return resultRunTargetIds.some((id, ordinal) => photoResolvedStates.get(id) === 'ready' && !view.lookedResultIds.has(resultIdOf(ordinal)));
   }, [spotChecks.view, resultRunId, firstRow.plan, setAside.count, setAside.ids, resultRunTargetIds, photoResolvedStates]);
   // What the band's one-click Export sends, kept photos and photos left alone alike: the band and Ask both name this count.
-  const deliverableExport = useMemo(() => withoutCulledRejects(projectDeliverableDocuments(exportableProjectDocuments, photoLookStates)),
-    [exportableProjectDocuments, photoLookStates]);
+  const deliverableExport = useMemo(() => withoutCulledRejects(projectDeliverableDocuments(exportableProjectDocuments, photoDecisions)),
+    [exportableProjectDocuments, photoDecisions]);
   const exportCanRetryRemaining = selection.result?.operation.kind === 'export' && retrySelectedAvailable;
   const retryRemainingExport = () => {
     const operation = selection.result?.operation;
@@ -3218,16 +3220,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     cullWaiting,
     withLook: [...photoLookStates.values()].filter(state => state === 'kept').length,
     keptCount: statusCounts.kept,
-    leftAsTheyWere: statusCounts.leftAsTheyWere,
-    exportCount: deliverableExport.documents.length,
-    exportWithoutLook: deliverableExport.documents.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
-    ...(deliverableExport.documents.some(ref => photoLookStates.get(ref.id) !== 'kept' && !isUneditedPhoto(ref)) ? { exportWithoutLookEdited: true } : {}),
-    ...(leftAloneCount > 0 ? { leftAloneInExport: deliverableExport.documents.filter(ref => leftAloneIds.has(ref.id)).length } : {}),
-    ...(deliverableExport.documents.some(ref => leftAloneIds.has(ref.id) && !isUneditedPhoto(ref)) ? { leftAloneEdited: true } : {}),
+    originals: statusCounts.originals,
+    leftOut: statusCounts.leftOut,
+    ...bandExport(deliverableExport.documents, photoDecisions, leftAloneIds),
     delivery: hasPhotos && delivery ? {
       when: formatRecentRelativeTime(delivery.receipt.at),
       summary: projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
       changed: delivery.changed?.length ?? null,
+      originalsToSend: delivery.originalsToSend,
     } : null,
     canChooseLook: methodsRefusal === null,
     firstRun: shouldShowFirstRunHint(project.documents.length),
@@ -3337,9 +3337,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // What one click would leave behind, said beside the button and again on the receipt.
   const quickExportLeftOut = useMemo(() => quickExportCode && quickExportKind && photoLookSnapshot.status === 'ready'
     ? quickExportCode.catalogueExportLeftOut({
-      documents: quickExportDocuments, project: project.documents, lookStates: photoLookStates,
-      fixedPhotoIds: new Set([...exportFixedPhotoIds, ...photoFixKinds.keys()]), changedOnly: quickExportKind === 'export-changed',
-    }) : null, [exportFixedPhotoIds, photoFixKinds, photoLookSnapshot.status, photoLookStates, project.documents, quickExportCode, quickExportDocuments, quickExportKind]);
+      documents: quickExportDocuments, project: project.documents, decisions: photoDecisions, changedOnly: quickExportKind === 'export-changed',
+    }) : null, [photoDecisions, photoLookSnapshot.status, project.documents, quickExportCode, quickExportDocuments, quickExportKind]);
   // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
   const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
@@ -3348,10 +3347,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       quickExportDocuments.length,
       quickExportCode.catalogueExportPresets(project.id),
     )].filter(Boolean).join(' · '),
-    withoutLook: quickExportDocuments.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
-    // Only a plain Export of photos with no edits sends "originals"; Export Changed sends photos changed by definition.
-    asOriginals: quickExportKind === 'export'
-      && quickExportDocuments.every(ref => photoLookStates.get(ref.id) === 'kept' || isUneditedPhoto(ref)),
+    split: CATALOGUE_BAND_COPY.exportSplit(exportSplit(quickExportDocuments, photoDecisions)),
   } : null;
   const unsavedPhotoIdsNow = () => {
     const tabs = useDocumentTabsStore.getState();
@@ -4517,7 +4513,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onDone={() => selection.clearMarkNotice(selection.markNoticeId)} srOnly />
       ) : null}
 
-      {hasPhotos ? <Suspense fallback={null}><ProjectDeliverables project={project} lookStates={photoLookStates} lookReady={photoLookSnapshot.status === 'ready'}
+      {hasPhotos ? <Suspense fallback={null}><ProjectDeliverables project={project} decisions={photoDecisions} lookReady={photoLookSnapshot.status === 'ready'}
         open={destinationsOpen} onOpenChange={setDestinationsOpen} showing={showingDestination}
         onShow={ids => { setDestinationShownIds(ids); photoQuery.change({ lookState: ids ? 'destination' : 'any' }); }}
         selectedIds={selection.ids} unsavedIds={unsavedPhotoIdsNow} refusal={exportPhotosRefusal} onExport={exportToDestinations} /></Suspense> : null}

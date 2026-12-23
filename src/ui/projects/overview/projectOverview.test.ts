@@ -93,6 +93,21 @@ describe('projectOverview', () => {
     expect(counts(overview)).toEqual([1, 1, 0, 1, 0]);
   });
 
+  it('delivers every settled photo: the originals the person chose go out, the ones left out never do', () => {
+    const documents = photos(40);
+    const states = Object.fromEntries(documents.map((ref, index) => [ref.id, index < 30 ? 'kept' : 'needs-check'] as const));
+    const fixes = Object.fromEntries(documents.slice(30).map((ref, index) => [ref.id, index < 6 ? 'original' : 'left-out'] as const));
+    const resolved = Object.fromEntries(documents.slice(30).map(ref => [ref.id, 'fixed'] as const));
+    const before = overviewOf({ documents, states, resolved, fixes });
+    expect(before.toDeliver).toBe(36);
+    // An export from before the originals went out: they are still to send, and the photos left out are not "changed".
+    const older = overviewOf({ documents, states, resolved, fixes, heads: heads(documents.slice(0, 30)), receipt: receipt({ total: 30, requested: 30 }) });
+    expect(projectNextStep({ overview: older, waiting: null, cull: null })).toEqual({ kind: 'export-changed', count: 6 });
+    const after = overviewOf({ documents, states, resolved, fixes, heads: heads(documents.slice(0, 36)), receipt: receipt({ total: 36, requested: 36 }) });
+    expect(projectProgress(after)).toEqual({ done: 36, of: 36 });
+    expect(projectNextStep({ overview: after, waiting: null, cull: null })).toEqual({ kind: 'done' });
+  });
+
   it('a photo changed after its export is no longer delivered, unless its file would come out the same', () => {
     const before = photos(3);
     const documents = before.map((ref, index) => index < 2 ? { ...ref, revisionAtAdd: 9 } : ref);

@@ -67,6 +67,7 @@ import {
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { NO_PHOTO_DECISIONS, photoStanding } from '@/lib/library/deliverables/photoStanding';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { ChevronRight, Download } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -84,7 +85,9 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialo
 import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
+import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
+import { exportSplit, leftOutPhotoIds } from '@/ui/projects/projectExportPlan';
 import { projectExportOriginalSource } from '@/ui/projects/projectEditExport';
 import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookStates';
@@ -656,6 +659,8 @@ export function ProjectBatchExportReviewDialog({
   const fallbackWhere: WhereKind = (severalActive || usesFolderTemplate) && defaultWhere === 'downloads' ? 'zip' : defaultWhere;
   const where: WhereKind = whereChoice === 'downloads' && (!individual || severalActive || usesFolderTemplate) || whereChoice === 'folder' && !canPickFolder
     ? fallbackWhere : whereChoice ?? fallbackWhere;
+  // Every valid fix settles its photo, as on the status band, whichever of the two fix inputs the caller passed.
+  const settledIds = useMemo(() => fixKinds?.size ? new Set([...(fixedPhotoIds ?? []), ...fixKinds.keys()]) : fixedPhotoIds, [fixKinds, fixedPhotoIds]);
   const appearance = useMemo(() => {
     let kept = 0;
     let needsCheck = 0;
@@ -666,14 +671,13 @@ export function ProjectBatchExportReviewDialog({
       if (unsavedPhotoIds?.has(photo.id)) unsavedPhotos.push(photo);
       const state = lookStates.get(photo.id);
       if (state === 'kept') kept += 1;
-      // A photo the person fixed by hand is settled: the status band does not count it either.
-      if (state === 'needs-check' && !fixedPhotoIds?.has(photo.id)) needsCheck += 1;
+      if (state === 'needs-check' && !settledIds?.has(photo.id)) needsCheck += 1;
       const original = projectExportOriginalSource(photo);
       if (!original) withoutOriginal += 1;
       else if (photo.source.kind === 'snapshot') distinctOriginal = true;
     }
     return { kept, needsCheck, withoutOriginal, distinctOriginal, unsavedPhotos };
-  }, [activeDocuments, fixedPhotoIds, lookStates, unsavedPhotoIds]);
+  }, [activeDocuments, lookStates, settledIds, unsavedPhotoIds]);
   const canChooseSource = !lookName && activeScope?.id !== 'kept' && appearance.distinctOriginal;
   const usesSavedAppearance = !canChooseSource || draft.sourceChoice === 'edited';
   const showDimensions = draft.longEdgePreset === 'full' && usesSavedAppearance;
@@ -699,16 +703,15 @@ export function ProjectBatchExportReviewDialog({
     const project = namingUniverse ?? scopeOptions?.find(option => option.id === 'all')?.documents ?? documents;
     const listed = new Set(project.map(photo => photo.id));
     const strays = activeDocuments.filter(photo => !listed.has(photo.id));
-    // Every valid fix settles its photo, as on the status band, whichever of the two fix inputs the caller passed.
-    const settled = fixKinds?.size ? new Set([...(fixedPhotoIds ?? []), ...fixKinds.keys()]) : fixedPhotoIds;
     // An export of only what changed leaves the rest because the last export has it.
     const changedOnly = activeScope?.id === 'changed' ? new Set(scopeDocuments.map(photo => photo.id)) : null;
     return exportGap({
       elsewhere, ...(changedOnly ? { unchangedIds: new Set(project.filter(photo => !changedOnly.has(photo.id)).map(photo => photo.id)) } : {}),
-      universe: strays.length ? [...project, ...strays] : project, included: activeDocuments, lookStates, fixedPhotoIds: settled,
+      universe: strays.length ? [...project, ...strays] : project, included: activeDocuments, lookStates, fixedPhotoIds: settledIds,
+      ...(fixKinds?.size ? { leftOutIds: leftOutPhotoIds(fixKinds) } : {}),
       lookStatusReady: lookStatus === 'ready',
     });
-  }, [activeDocuments, activeScope?.id, documents, elsewhere, fixKinds, fixedPhotoIds, lookStates, lookStatus, namingUniverse, scopeDocuments, scopeOptions]);
+  }, [activeDocuments, activeScope?.id, documents, elsewhere, fixKinds, lookStates, lookStatus, namingUniverse, scopeDocuments, scopeOptions, settledIds]);
   // Nothing is said until the look states are known. "Not finished" is left unsaid where it would be false: a Look
   // export's photos were settled where it was asked for (kept, or decided in Review, and its caller refuses a
   // narrowed list), and linked originals go out without any look.
@@ -734,10 +737,16 @@ export function ProjectBatchExportReviewDialog({
   };
   // With a scope menu the line under it says the whole export; otherwise the count is already beside the scope's name.
   const summaryCount = scopeOptions?.length && lookStatus === 'ready' ? count : 0;
+  // Said only when an original the person chose goes out: those are not results, and nothing else on the sheet says so.
+  const split = useMemo(() => {
+    const decisions = { lookStates, fixKinds: fixKinds ?? NO_PHOTO_DECISIONS.fixKinds };
+    return usesSavedAppearance && activeDocuments.some(photo => photoStanding(photo.id, decisions) === 'original')
+      ? CATALOGUE_BAND_COPY.exportSplit(exportSplit(activeDocuments, decisions)) : null;
+  }, [activeDocuments, fixKinds, lookStates, usesSavedAppearance]);
   const scopeNotice = checkingLookStatus ? COPY.lookStatus[lookStatus]
     : noFinishedPhotos && count === 0 ? COPY.noFinishedPhotos
       // "38 photos with a kept look" beside "38 photos" would only repeat the count.
-      : appearance.kept + appearance.needsCheck > 0 && !(summaryCount > 0 && appearance.kept === count) ? COPY.scopeAppearance(appearance.kept, appearance.needsCheck) : '';
+      : appearance.kept + appearance.needsCheck > 0 && !(summaryCount > 0 && (appearance.kept === count || (split && appearance.needsCheck === 0))) ? COPY.scopeAppearance(appearance.kept, appearance.needsCheck) : '';
   const savedLine = usesSavedAppearance ? COPY.savedAppearanceHelp
     : appearance.withoutOriginal > 0 ? COPY.originalFallback(appearance.withoutOriginal) : '';
   const showScopeNotice = checkingLookStatus || (noFinishedPhotos && count === 0);
@@ -1251,7 +1260,7 @@ export function ProjectBatchExportReviewDialog({
             {showScopeNotice ? <span>{scopeNotice}</span> : scopeNotice ? <span className="block text-[13px] leading-5 text-primary">{scopeNotice}</span> : null}
           </p>
         </div>
-        <ExportGapLines count={summaryCount} gap={shownGap} onLeaveOut={leaveOut} />
+        <ExportGapLines count={summaryCount} gap={shownGap} onLeaveOut={leaveOut} split={split} />
         {fixedExtras.length ? (
           <Checkbox
               aria-describedby={`${formId}-fixed-help`}

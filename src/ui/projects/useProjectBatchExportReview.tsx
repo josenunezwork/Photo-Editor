@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import type { PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
 import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -8,8 +8,8 @@ import type {
   BatchExportReviewRequest,
   ConfirmedBatchExportReview,
 } from '@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog';
-import { earlierVersionCount } from './projectPhotoCardMeta';
-import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
+import { finishedPhotos, withoutLeftOut } from './projectExportPlan';
+import { useProjectFixKinds, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 
 // Export Selected's settings review loads when an export is requested, not with Projects (ADR 0148).
 const ProjectBatchExportReviewDialog = retryableSurface(async () => {
@@ -19,14 +19,14 @@ const ProjectBatchExportReviewDialog = retryableSurface(async () => {
 
 function refreshedScopeOptions(
   options: BatchExportReviewRequest['scopeOptions'],
-  lookStates: ReadonlyMap<string, ProjectPhotoLookState>,
+  decisions: PhotoDecisions,
 ): BatchExportReviewRequest['scopeOptions'] {
   const all = options?.find(option => option.id === 'all');
   if (!all || !options) return options;
   // The menu and appearance must use the same ledger while retaining the export's captured photos and order.
   return options.map(option => option.id === 'edited-kept' ? {
     ...option,
-    documents: all.documents.filter(photo => lookStates.get(photo.id) === 'kept' || earlierVersionCount(photo) > 0),
+    documents: finishedPhotos(all.documents, decisions),
   } : option);
 }
 
@@ -56,8 +56,12 @@ function Review({ request, projectId, projectName, onSettle }: ReviewProps) {
 function LiveProjectReview({ project, request, ...props }: ReviewProps & { project: LibraryProject }) {
   const { states, status } = useProjectPhotoLookSnapshot(project);
   const lookStates = status === 'loading' && states.size === 0 ? request.lookStates : states;
-  const scopeOptions = useMemo(() => refreshedScopeOptions(request.scopeOptions, lookStates), [request.scopeOptions, lookStates]);
-  return <Review {...props} request={{ ...request, scopeOptions, lookStates, lookStatus: status }} />;
+  const fixKinds = useProjectFixKinds(project);
+  const current = useMemo(() => {
+    const live = withoutLeftOut({ ...request, lookStates, fixKinds });
+    return { ...live, scopeOptions: refreshedScopeOptions(live.scopeOptions, { lookStates, fixKinds }) };
+  }, [fixKinds, lookStates, request]);
+  return <Review {...props} request={{ ...current, lookStatus: status }} />;
 }
 
 function ProjectReview(props: ReviewProps) {

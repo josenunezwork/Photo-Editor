@@ -2,6 +2,7 @@ import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { timeLeftText } from '@/lib/shell/timeFormat';
 import { BEFORE_COPY } from '@/ui/primitives/beforeCompare';
 import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
+import type { ExportSplit } from '@/ui/projects/projectExportPlan';
 import { PROJECT_LOOKS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 
 const paceText = (pace: ExportPace | null) => pace
@@ -58,6 +59,8 @@ export const CATALOGUE_BAND_COPY = {
   /** The band's line after a clean export when the page has no result line to show. */
   exportFinished: 'Export finished',
   changedSince: (count: number) => `${countNoun(count, 'photo')} changed or new since the last export`,
+  /** After it, why photos nobody touched are in that count: originals the person chose that no export has sent yet. */
+  originalsToSend: (count: number) => `${countNoun(count, 'original')} you chose ${count === 1 ? 'has' : 'have'} not been exported yet`,
   lastExport: (when: string, summary: string) => `Last export · ${when} · ${summary}`,
   /** Beside the last-export line: opens the list of files that export wrote, kept on this device. */
   showFiles: 'Show Files',
@@ -89,21 +92,25 @@ export const CATALOGUE_BAND_COPY = {
   leftAloneExported: (count: number, asOriginals: boolean) => `${countText(count)} left as they were, exported ${
     asOriginals ? `as ${count === 1 ? 'the original' : 'originals'}` : 'without the look'}`,
   /**
-   * What one Export sends when some photos have no kept look: the button's hint and Ask's line say it in these words.
-   * `asOriginals` only for a plain Export whose other photos have no edits of their own.
+   * What one Export sends when it is not only results: the band, Ask and the export sheet say it in these words.
+   * Null when there is nothing to tell apart.
    */
-  exportSplit: (kept: number, other: number, asOriginals: boolean) => `${countText(kept)} kept and ${
-    asOriginals ? countNoun(other, 'original') : `${countText(other)} without the look`}`,
+  exportSplit: ({ results, originals, withoutLook }: ExportSplit): string | null => {
+    const parts = [countNoun(results, 'result'), originals > 0 ? countNoun(originals, 'original') : '',
+      withoutLook > 0 ? `${countText(withoutLook)} without the look` : ''].filter(Boolean);
+    return results > 0 && parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}` : null;
+  },
   /** Muted beside the results line: the results are drafts until Keep. */
   nothingChangedYet: 'nothing kept yet',
   /** Muted beside ready / need-you counts once at least one photo has been kept. */
   keptSoFar: (count: number) => `${countText(count)} kept so far`,
-  /** Headline when every photo in the project is settled (kept or left as it was). */
+  /** Headline when every photo in the project is settled (kept, sent as the original, or left out). */
   allSettled: (total: number) => `All ${countText(total)} settled`,
   /** Breakdown after "All N settled · ": drops any clause whose count is 0. */
-  allSettledBreakdown: (kept: number, leftAsTheyWere: number) => [
+  allSettledBreakdown: ({ kept, originals, leftOut }: { readonly kept: number; readonly originals: number; readonly leftOut: number }) => [
     kept > 0 ? `${countText(kept)} kept` : null,
-    leftAsTheyWere > 0 ? `${countText(leftAsTheyWere)} left as they were` : null,
+    originals > 0 ? countNoun(originals, 'original') : null,
+    leftOut > 0 ? `${countText(leftOut)} left out` : null,
   ].filter(Boolean).join(', '),
   /** The Keep button's tooltip when the full-size pass could not load on this page: Keep measures each draft itself. */
   checkedWhenKept: 'Keep measures each one at full size',
