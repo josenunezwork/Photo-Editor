@@ -730,6 +730,8 @@ export const IMAGE_ENGINE_CORE_SOURCE_PATHS = Object.freeze([
   'src/automationRuntime/generalImage/generalImagePreparedReference.ts',
   'src/automationRuntime/generalImage/generalImageProgramDrafts.ts',
   'src/automationRuntime/generalImage/generalImageQualityReviewCopy.ts',
+  // The program's second paid try reads the ledger; beside the panel it made every engine run load all of Ask.
+  'src/automationRuntime/generalImage/generalImageSpendLedger.ts',
   'src/automationRuntime/generalImage/generalImageTaskAdmission.ts',
   'src/automationRuntime/generalImage/generalImageWorkerDeliveryGate.ts',
   'src/ui/automation/agentRun/generalImage/GeneralImageMethodLocalization.tsx',
