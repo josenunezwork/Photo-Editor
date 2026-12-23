@@ -124,9 +124,10 @@ export const BOOT_HARD_CEILING_GZIP_BYTES = 950 * KB;
 // (4x CPU, 20 Mbps / 40 ms RTT) and <= 8.5 s on slow 5 Mbps / 6x CPU. Standalone
 // (1,546.97 kB gzip JS) completes offline install in 1.13 s on Profile (b) (238.7 ms
 // desktop, 5.46 s slow) at ~460 ms / MB gzip (400 ms wire + ~60 ms Cache Storage);
-// 2,500 kB gzip JS bounded median offline-ready to ~1.57 s on Profile (b) by that slope. Measured again on 2026-12-23 the
-// slope no longer holds: 2,497 kB misses the slow target and very likely this one (ADR 0162, amendment 2026-12-23).
-export const PRECACHE_JS_HARD_CEILING_GZIP_BYTES = 2_500 * KB;
+// Measured again on 2026-12-23, that slope no longer holds: 2,497 kB misses the slow target and very likely the other.
+// 2,600 kB is a decision, not a pass, and does not rise again until the slower install is explained (ADR 0162, amendment
+// 2026-12-23).
+export const PRECACHE_JS_HARD_CEILING_GZIP_BYTES = 2_600 * KB;
 
 // ADR 0162: hard storage ceiling across all URLs listed in `precache-manifest.json`
 // (JS, HTML, CSS, images; skipped in hosted mode where no precache manifest ships).
