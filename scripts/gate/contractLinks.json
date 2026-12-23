@@ -304,6 +304,10 @@
   ],
   "nonScanners": [
     {
+      "test": "scripts/run/runContract.test.ts",
+      "reason": "Lists the temporary output folders its own cases write."
+    },
+    {
       "test": "scripts/marketplaceBatch/batch.test.ts",
       "reason": "Lists the temporary output folders its own runs write."
     },

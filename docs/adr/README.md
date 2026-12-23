@@ -367,3 +367,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2042 | [Draft ADR: a batch run draws the adjustment the editor showed](2042-draft-adr-a-batch-run-draws-the-adjustment-the-editor-showed.md) |
 | 2043 | [Draft ADR: adjustments in a row keep the range the editor keeps](2043-draft-adr-adjustments-in-a-row-keep-the-range-the-editor.md) |
 | 2044 | [Draft ADR: Erase works from a list of every local store, and a deleted project takes its leftovers with it](2044-draft-adr-erase-works-from-a-list-of-every-local-store-and-a.md) |
+| 2045 | [Draft ADR — Five batch commands answer photo by photo in one form, and keep every picture they replace](2045-draft-adr-five-batch-commands-answer-photo-by-photo-in-one.md) |
