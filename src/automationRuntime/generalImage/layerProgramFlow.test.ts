@@ -481,6 +481,75 @@ describe('runLayerProgramFlow', () => {
     }
   });
 
+  it('ranks a later layer on the pixels the render draws when tone steps before it reach past white', async () => {
+    const source = makeSolidRaster(100, 99, 230, 210, 190);
+    const targetMask = makeBoxMask(100, 99, 30, 15, 59, 60);
+    const whole = makeBoxMask(100, 99, 0, 0, 100, 99);
+    const tone = (id: string, exposure: number) =>
+      ({ id, kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure } } }) as const;
+    const arrived: Awaited<ReturnType<typeof executeLayerProgram>>[] = [];
+    await runLayerProgramFlow({
+      programId: 'tone-competition', sourceSha256: 'a'.repeat(64), workingSource: source,
+      scene: { ...baseScene, working: source, native: source },
+      atlas: makeAtlas(100, 99, { badge: targetMask }, { 1: whole, 2: targetMask }),
+      pace: 'until-accepted', sharePreviews: false, imageServicesAllowed: false, steerEpoch: 0,
+      isSteerEpochCurrent: () => true, signal: new AbortController().signal, groundQuery: okGroundQuery, resolveMatte,
+      runSource: (src, crop) => ({ ...crop, data: makeSolidRaster(crop.width, crop.height, 'fill' in src ? 200 : 180, 170, 150).data }),
+      competitionConfig: { enabledKinds: { removal: true }, maxCandidates: 2 },
+      onDraftArrived: ({ execution }) => { arrived.push(execution); },
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async ({ mode }) => mode === 'plan' ? {
+        kind: 'layer-program-plan', queries: [], summary: 'Fill the strip.', reframe: null,
+        intent: [{ id: 'fill', say: 'Fill the strip.', layerId: 'patch' }], pre: [tone('up', 1)],
+        post: [tone('down', -1), { id: 'patch', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      } : { kind: 'layer-program-cannot-meet', layerId: 'patch', reason: 'Done.', deliverBestDraft: true, summary: 'Done.' },
+    });
+    // The two tone steps cancel, so the photo comes back; from bytes it would come back clipped.
+    expect([...arrived[0]!.raster.data.subarray(0, 4)]).toEqual([230, 210, 190, 255]);
+    expect(arrived[0]!.traces.map(trace => [trace.layerId, trace.fromCache])).toEqual([['up', true], ['down', true], ['patch', true]]);
+  });
+
+  it('ranks a later layer on a sticker removal drawn with its rim, as the render draws it', async () => {
+    const width = 140, height = 160;
+    // A white sticker on ribbed metal; its edge darkens the two pixels around it.
+    const data = Uint8Array.from({ length: width * height * 4 }, (_, i) => {
+      if (i % 4 === 3) return 255;
+      const x = (i >> 2) % width, y = Math.floor((i >> 2) / width);
+      const out = Math.max(36 - x, x - 103, 30 - y, y - 69);
+      return out <= 0 ? 244 : 172 + Math.round(34 * Math.sin((x * Math.PI) / 2)) - (out === 1 ? 62 : out === 2 ? 32 : 0);
+    });
+    const source: Raster = { width, height, data };
+    const sticker = makeBoxMask(width, height, 36, 30, 104, 70);
+    const strip = makeBoxMask(width, height, 40, 110, 100, 140);
+    const atlas = makeAtlas(width, height, { badge: sticker }, { 1: makeBoxMask(width, height, 0, 0, width, height), 2: strip });
+    const arrived: Awaited<ReturnType<typeof executeLayerProgram>>[] = [];
+    await runLayerProgramFlow({
+      programId: 'rim-competition', sourceSha256: 'a'.repeat(64), workingSource: source, goal: 'Remove the sticker.',
+      scene: { ...baseScene, working: source, native: source, inpaintLamaAvailable: undefined },
+      atlas: { ...atlas, getMarkCore: (ref, grid, roi) => projectWriteScope(atlas.getMask(ref, grid)!, source, source, roi ?? { x: 0, y: 0, width, height }) },
+      pace: 'until-accepted', sharePreviews: false, imageServicesAllowed: false, steerEpoch: 0,
+      isSteerEpochCurrent: () => true, signal: new AbortController().signal, groundQuery: okGroundQuery, resolveMatte: adaptResolveMatteForRunner(),
+      runSource: Object.assign<RunSourceFn, Pick<RunSourceFn, 'workerDonorAvailable'>>((_source, crop, alpha) => {
+        const filled = crop.data.slice();
+        for (let i = 0; i < alpha.length; i += 1) if (alpha[i]) filled.set([171, 171, 171, 255], i * 4);
+        return { ...crop, data: filled };
+      }, { workerDonorAvailable: true }),
+      competitionConfig: { enabledKinds: { removal: true }, maxCandidates: 2 },
+      onDraftArrived: ({ execution }) => { arrived.push(execution); },
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async ({ mode }) => mode === 'plan' ? {
+        kind: 'layer-program-plan', queries: [], summary: 'Remove the sticker.', reframe: null,
+        intent: [{ id: 'i-remove', say: 'Remove the sticker.', layerId: 'remove' }],
+        pre: [{ id: 'remove', kind: 'patch', where: { part: 'badge' }, source: { inpaint: 'donor' }, detail: 'none' }],
+        post: [{ id: 'tone', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.1 } } },
+          { id: 'fill', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      } : { kind: 'layer-program-cannot-meet', layerId: 'fill', reason: 'Done.', deliverBestDraft: true, summary: 'Done.' },
+    });
+    // More than the 68 by 40 sticker: the rim around it went too.
+    expect(arrived[0]!.traces[0]!.changedPixels).toBeGreaterThan(68 * 40);
+    expect(arrived[0]!.traces.slice(0, 3).map(trace => [trace.layerId, trace.fromCache])).toEqual([['remove', true], ['tone', true], ['fill', true]]);
+  });
+
   it.each([true, false])('overlaps warmup with planning only with preview sharing (%s)', async sharePreviews => {
     let finishPlanning!: (value: null) => void;
     let failWarmup!: (error: Error) => void;

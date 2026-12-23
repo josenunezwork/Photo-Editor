@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { failedHeavyFiles, onlyReportTimeouts, relatedHeavyTests } from '../test-heavy.mjs';
 import { pythonImports, referencedFiles, relatedScriptTests } from './relatedTests.mjs';
 
 const roots: string[] = [];
@@ -51,6 +52,40 @@ describe('type-only edges', () => {
     expect(result.selected).toEqual(['scripts/catalogue/valueUser.test.ts']);
     expect(result.reasons.get('scripts/catalogue/valueUser.test.ts')).toBe('references scripts/catalogue/deep.ts');
   });
+});
+
+it('runs a heavy test for the files it names and what those import, and no further', () => {
+  const root = fixtureGraph({
+    'scripts/catalogue/run.heavy.test.ts': "import { run } from './run';\nconst helper = 'scripts/catalogue/mask.py';",
+    'scripts/catalogue/run.ts': "import './step';",
+    'scripts/catalogue/step.ts': "import './deep';",
+    'scripts/catalogue/deep.ts': 'export {};',
+    'scripts/catalogue/mask.py': 'import cohort',
+    'scripts/catalogue/cohort.py': '',
+  });
+  const test = 'scripts/catalogue/run.heavy.test.ts';
+  const picks = (file: string) => relatedHeavyTests({ tests: [test], changed: [file], root }).length === 1;
+  for (const file of [test, 'scripts/catalogue/run.ts', 'scripts/catalogue/step.ts', 'scripts/catalogue/mask.py', 'scripts/catalogue/cohort.py']) expect(picks(file), file).toBe(true);
+  for (const file of ['scripts/catalogue/deep.ts', 'docs/example.md']) expect(picks(file), file).toBe(false);
+});
+
+it('forgives a heavy run only when nothing but the report timeout went wrong', () => {
+  const run = (files: string, ...errors: string[]) => [`Vitest caught ${errors.length} unhandled errors during the test run.`,
+    ...errors.map(error => `Error: ${error}`), ` Test Files  ${files}`].join('\n');
+  const timeout = '[vitest-worker]: Timeout calling "onTaskUpdate"';
+  expect(onlyReportTimeouts(run('3 passed (3)', timeout, timeout))).toBe(true);
+  expect(onlyReportTimeouts(run('3 passed (3)', timeout, 'self is not defined'))).toBe(false);
+  expect(onlyReportTimeouts(run('1 failed | 2 passed (3)', timeout))).toBe(false);
+  expect(onlyReportTimeouts(run('2 passed | 1 skipped (3)', timeout))).toBe(true);
+  expect(onlyReportTimeouts(run('2 passed (3)', timeout)), 'a file never reported').toBe(false);
+  expect(onlyReportTimeouts('killed')).toBe(false);
+});
+
+it('blames the heavy files that failed or never reported', () => {
+  const report = JSON.stringify({ testResults: [{ name: '/repo/a.heavy.test.ts', status: 'passed' }, { name: '/repo/b.heavy.test.ts', status: 'failed' }] });
+  const files = ['a.heavy.test.ts', 'b.heavy.test.ts', 'c.heavy.test.ts'];
+  expect(failedHeavyFiles(files, report, '/repo')).toEqual(['b.heavy.test.ts', 'c.heavy.test.ts']);
+  expect(failedHeavyFiles(files, '', '/repo')).toEqual(files);
 });
 
 describe('Python imports', () => {

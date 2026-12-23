@@ -5784,17 +5784,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             if (hasLaterCompete) {
               try {
                 const stepExec = await executeLayerProgram({
-                  bevelRimExclusion: section === 'pre' ? getBevelRimExclusion() : undefined,
+                  bevelRimExclusion: frame ? undefined : getBevelRimExclusion(),
                   program: section === 'pre'
                     ? Object.freeze({ ...activeProgram, pre: Object.freeze([...prefixLayers]), reframe: null, post: Object.freeze([]) })
-                    : Object.freeze({ ...activeProgram, pre: Object.freeze([]), reframe: null, post: Object.freeze([...prefixLayers]) }),
+                    // Unframed, the later layers draw on what the earlier ones hold between them, past white: a run from
+                    // their bytes would rank other pixels than the render draws, and cache the winner where it never looks.
+                    : Object.freeze({ ...activeProgram, ...(frame ? { pre: Object.freeze([]) } : {}), reframe: null, post: Object.freeze([...prefixLayers]) }),
                   atlas: shadowAtlas(activeProgram, sectionAtlas),
                   cache,
                   target: 'preview',
                   goal: input.goal,
                   steerDirection: input.steerDirection,
                   recolorTargets,
-                  workingSource: section === 'pre' ? workingSource : initialBase,
+                  workingSource: frame ? initialBase : workingSource,
                   ...(!activeProgram.reframe && !grounding ? { nativeSource, readNativeRoi } : {}),
                   resolveMatte: shadowResolve(activeProgram, resolveMatte),
                   // Prefix replay has no reframe step, so carry the section transform into its Sources.
