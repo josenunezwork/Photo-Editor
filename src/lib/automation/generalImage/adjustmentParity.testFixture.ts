@@ -71,6 +71,24 @@ const IMAGES = {
     const alpha = Math.max(0, Math.min(1, (x + y - 16) / 6));
     return alpha === 0 ? [255, 0, 255, 0] : [...scene(x, y), alpha * 255];
   }),
+  /** A portrait cut-out of odd size. */
+  tall: () => image(17, 45, (x, y) => (x + y < 9 ? [0, 255, 0, 0] : [...scene(x * 2, y % 26), y > 40 ? 90 : 255])),
+  /** One pixel wide: every blur meets the edge on both sides. */
+  line: () => image(1, 29, (_x, y) => [...scene(y, y % 26), 255]),
+  /** Longer than the widest blur, with a hard step out of near-black, where a sharpen magnifies the blur's error most. */
+  long: () => image(400, 3, (x, y) => {
+    const dark = x < 170;
+    const texture = hash(x, y, 4) * 8;
+    return [(dark ? 6 : 225) + texture, (dark ? 9 : 190) + texture, (dark ? 12 : 160) + texture, 255];
+  }),
+  /**
+   * Large enough that the editor's full-size blur at a sigma of 100 runs on its pyramid (`exactGaussianDirectFits`).
+   * Bands only, so the recording stays small.
+   */
+  large: () => image(1601, 243, (x, y) => {
+    const band = (Math.floor(x / 97) + (y > 101 ? 1 : 0)) % 3;
+    return band === 0 ? [30, 36, 44, 255] : band === 1 ? [226, 214, 190, 255] : [120, 90, 60, 255];
+  }),
 } as const;
 export type ParityImageName = keyof typeof IMAGES;
 export function parityImage(name: ParityImageName): Raster {
@@ -106,7 +124,7 @@ const only = (index: number, value: number, length = 7) => Array.from({ length }
 
 add('brightness-contrast', 'patches', {
   default: {}, brighter: { brightness: 0.4 }, darker: { brightness: -0.4 }, brightest: { brightness: 1 }, darkest: { brightness: -1 },
-  'more contrast': { contrast: 0.5 }, 'less contrast': { contrast: -0.5 }, flat: { contrast: -1 }, 'strong contrast': { contrast: 0.95 },
+  'more contrast': { contrast: 0.5 }, 'less contrast': { contrast: -0.5 }, flat: { contrast: -1 }, 'strong contrast': { contrast: 0.95 }, 'full contrast': { contrast: 1 },
   both: { brightness: 0.2, contrast: 0.25 },
 });
 add('brightness-contrast', 'patches', { both: { brightness: -0.3, contrast: 0.6 } }, 0.5);
@@ -123,6 +141,8 @@ add('levels', 'patches', {
   'equal input': { levels: levels({ value: { lowInput: 0.4, highInput: 0.4 } }) },
   'swapped input': { levels: levels({ value: { lowInput: 0.8, highInput: 0.2 } }) },
   'low gamma': { levels: levels({ green: { gamma: 0.1 } }) },
+  // The cut sits just under a grey of the image, where a high gamma is steepest.
+  'high gamma at the cut': { levels: levels({ value: { lowInput: 0.555, gamma: 5 } }) },
   'linear light': { space: 'linear', levels: levels({ value: { lowInput: 0.02, highInput: 0.8, gamma: 1.3 }, blue: { gamma: 0.8 } }) },
   'linear open clamps': { space: 'linear', levels: levels({ value: { highInput: 0.5, clampInput: false, clampOutput: false } }) },
 });
@@ -165,7 +185,7 @@ add('exposure', 'scene', {
   'light field with black': { studioLightField: field, exposure: 0.5, blackLevel: 0.04, studioLightFieldBounds: [0.1, 0.2, 0.6, 0.5] },
 });
 
-add('threshold', 'patches', { default: {}, low: { low: 0.2 }, band: { low: 0.3, high: 0.6 }, 'swapped band': { low: 0.7, high: 0.3 }, full: { low: 0, high: 1 } });
+add('threshold', 'patches', { default: {}, low: { low: 0.2 }, 'above white': { low: 1 }, band: { low: 0.3, high: 0.6 }, 'swapped band': { low: 0.7, high: 0.3 }, full: { low: 0, high: 1 } });
 add('threshold', 'patches', { default: {} }, 0.5);
 add('invert-perceptual', 'patches', { default: {} });
 add('invert-perceptual', 'patches', { default: {} }, 0.3);
@@ -251,6 +271,18 @@ add('split-toning', 'patches', {
   'own colours': { shadowColor: '#1d4ed8', highlightColor: '#f59e0b', balance: 0.1, amount: 0.6 }, 'black shadow': { shadowColor: '#000000', amount: 0.5 },
 });
 add('split-toning', 'patches', { full: { amount: 1 } }, 0.5);
+
+add('shadows-highlights', ['tall', 'line'], { 'small radius': { shadows: 0.6, highlights: -0.4, radius: 3 }, extremes: { shadows: 1, highlights: -1 } });
+add('gaussian-blur', ['tall', 'line'], { medium: { stdDevX: 5, stdDevY: 2 } });
+add('unsharp-mask', ['tall', 'line'], { strong: { stdDev: 2, scale: 3 } });
+add('sharpen', ['tall', 'line'], { strong: { edgeSafe: 1, stdDev: 2, scale: 3 } });
+add('clarity', ['tall', 'line'], { strong: { edgeSafe: 1, amount: 1, radius: 12 } });
+add('vignette', ['tall', 'line'], { all: { amount: -0.7, midpoint: 0.3, roundness: 0.4, feather: 0.6, centerX: 0.6, centerY: 0.35, radiusX: 0.8, radiusY: 0.7 } });
+add('gaussian-blur', 'long', { wide: { stdDevX: 40, stdDevY: 0 } });
+add('unsharp-mask', 'long', { 'wide, strong': { stdDev: 40, scale: 3 } });
+add('clarity', 'long', { 'older rule, wide': { amount: 1, radius: 100 }, wide: { edgeSafe: 1, amount: 1, radius: 100 } });
+add('shadows-highlights', 'long', { wide: { shadows: 1, highlights: -1, radius: 40 } });
+add('clarity', 'large', { 'older rule, wide': { amount: 1, radius: 100 } });
 
 export const PARITY_CASES: readonly ParityCase[] = cases;
 

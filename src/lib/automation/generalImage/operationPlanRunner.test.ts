@@ -43,10 +43,10 @@ describe('measured image operations', () => {
     // Keep stays on the node's native-pixel radii. Recorded again when the kernels took the editor shaders' blur;
     // layerProgramAdjustments.parity.test.ts proves the pixels.
     expect(digests).toStrictEqual({
-      'gaussian-blur': 'd78116855ff738fdf1da3d33ef65b9136e4a10278748343913aafed7fdb345ba',
+      'gaussian-blur': '734b861eb06db3f5b52b47b05225e0f46c0baa29c9ab7218fe37f7f5624418a7',
       'unsharp-mask': '4eb8253ddfa133436be78c3d67216cb7d4be5a1a204217e98a7af724508f2cd5',
       sharpen: 'baf4539839c43c6245e6b0dbe1bb35edc4c42a305a002ca08eb61f85a2d5b927',
-      clarity: 'e0547b3d9b0c65390beac7e685c6def02a66022b12a9dd0fca9b32eb62bb10f0',
+      clarity: 'cb6253d8d7a8121f330b3ce259bc7191430d353c343dc776c1f8d6745f8909a1',
     });
   });
 

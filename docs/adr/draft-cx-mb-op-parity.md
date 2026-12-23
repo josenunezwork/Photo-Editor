@@ -34,13 +34,19 @@ roundness.
   compared, so where its pixels moved it is not exported until it is run again.
 - The saved-Look identity moves, so each saved Look asks once to be tried on samples. Looks carry no adjustment step
   except exposure. There the change is rounding, and highlights that no longer clip before a soft mask is mixed in.
-- Every parity case is within 1 level, except three blurs wider than 24 px (older-rule clarity, and unsharp mask at
-  30 px), which reach 2: both sides approximate those on different coarse grids.
-- On real photos the other 17 operations measured are within 1 level. Clarity still reaches 5 on isolated pixels (mean
-  0.03), as before: its rule amplifies the last bits of the half floats the GPU stores.
+- Every parity case is within 1 level, except two sharpens whose blur is wider than the photo (2). So is every
+  operation at ordinary settings on six real photos of 1 to 2.7 MP.
+- Above 250 million kernel reads (an ordinary Clarity from about 1.9 MP), the editor's own full-size result blurs on
+  a pyramid. The CPU now runs the same pyramid, pass for pass. An exact blur left default Clarity up to 6 levels off
+  on photos of 2 MP, and strong Clarity up to 10 levels off over a third of a 12 MP photo.
+- Contrast at its maximum drew a negative in the editor, because 32-bit floats step over the pole of the tangent. The
+  shader is fixed, so a saved document with Contrast exactly 1 now opens as the CPU always drew it.
 - The recording was made on an Apple GPU. Others round half floats differently, so dark sharpened pixels may differ
   more there.
-- Shadows-Highlights takes about 1.5 times as long, because it now blurs and corrects in Lab as the editor does. The
-  others measured take between a fifth and 1.25 times their old time.
+- No operation takes more than 1.25 times its old time on 12 MP. Wide blurs and Clarity take less than two thirds.
+- **Still different: several adjustments in a row.** The editor keeps values above white and below black between steps;
+  the CPU rounds to 8 bits after each one. Exposure followed by a step that darkens (Vignette, a negative Exposure,
+  Shadows-Highlights) therefore loses highlights the editor keeps: up to 67 levels on a white backdrop. This is as it
+  was before this change and needs its own.
 - 38 operations are still refused.
 - This replaces the last two points of `draft-mb-op-refuse.md`.

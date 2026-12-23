@@ -4,8 +4,8 @@ import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { decodeGoldens, PARITY_CASES, parityDifference, parityImage } from './adjustmentParity.testFixture';
 import goldens from './adjustmentParity.goldens.json';
 
-/** Sigmas past 24 px: each side approximates the blur on its own coarser grid. */
-const WIDE_BLUR = /^(unsharp-mask: wide|clarity: older rule) \(/;
+/** Sigmas past 24 px wider than the photo itself: the CPU's block grid is off by a last bit that the sharpen multiplies. */
+const WIDE_BLUR = /^(unsharp-mask: wide|clarity: older rule) \(scene\)/;
 
 it('draws what the editor shaders drew, for every operation and parameter', () => {
   const editor = decodeGoldens(goldens);

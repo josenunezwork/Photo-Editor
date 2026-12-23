@@ -1,6 +1,7 @@
 import { usesEdgeSafeDetail } from '@/engine/ops/registry';
 import { CLARITY_EPS, clarityGuideSigma, edgeSafeDetailLinear, linearLightness } from '@/engine/ops/edgeSafeDetail';
 import { buildCurveLut, colorParam, curveParam, gaussianHalfUnbounded, levelsParam } from '@/engine/ops/curveMath';
+import { exactGaussianDirectFits, gaussianPyramidPlan } from '@/engine/ops/gaussianPyramid';
 import { readStudioLightField, studioLightFieldBounds } from '@/engine/ops/studioLightField';
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import type { LevelsChannelState } from '@/model/AdjustmentNode';
@@ -102,14 +103,17 @@ function gaussianSupport(sigma: number): number {
   return gaussianHalfUnbounded(Math.max(0, Math.min(DIRECT_GAUSSIAN_SIGMA_MAX, sigma)));
 }
 
-/** Block size for the wide path: the blur on the block grid has sigma near 8. */
+/**
+ * Block size for the wide path. The blur on the block grid has a sigma of 12 or more: a sharpen or Clarity multiplies
+ * the blur's error, and in shadows 0.0006 linear, which a grid twice as coarse gives, already shows as several levels.
+ */
 function wideGaussianFactor(sigma: number): number {
-  return Math.max(2, Math.floor(sigma / 8));
+  return Math.max(2, Math.floor(sigma / 16));
 }
 
 function wideGaussianSmallSigma(sigma: number, factor: number): number {
-  // The block average adds factor^2 / 12 of variance on the pixel grid.
-  return Math.sqrt(Math.max(0, sigma * sigma - (factor * factor) / 12)) / factor;
+  // The block average and the linear interpolation back together add factor^2 / 4 of variance on the pixel grid.
+  return Math.sqrt(Math.max(0, sigma * sigma - (factor * factor) / 4)) / factor;
 }
 
 /** Pixels a wide blur reads on each side: the block-grid kernel plus one block for the interpolation. */
@@ -121,8 +125,7 @@ function wideGaussianSupport(sigma: number): number {
 /**
  * Gaussian of `sigma` (above the direct cap) along lines of one axis: average blocks of `factor` pixels aligned
  * to the document grid, blur the block means with a direct kernel, and interpolate back linearly. Against a
- * direct Gaussian of the same sigma it stays within 0.001 linear (2 sRGB levels on a black-to-white step) for any
- * sigma above 24, at about 65 / factor taps per pixel. Every line of the axis has `length` samples starting at
+ * direct Gaussian of the same sigma it stays within 0.00015 linear on a black-to-white step. Every line of the axis has `length` samples starting at
  * document coordinate `origin`, so the kernel and the scratch lines are built once per axis.
  */
 interface WideGaussianAxis {
@@ -314,7 +317,7 @@ function applyEdgeSafeDetailRoi(
  * per ROI pixel.
  */
 function guidedCoefficientsRoi(source: Raster, roi: PixelRect, sigma: number, plane: LightnessPlane): PlaneValues {
-  const reach = gaussianBlurReach(sigma);
+  const reach = editorBlurReach(source, sigma);
   const mid = padPixelRect(roi, source, reach, reach);
   // Like the editor's blurs these count each pixel by its alpha; the third plane carries the weight.
   const covered = !isOpaque(source);
@@ -330,7 +333,7 @@ function guidedCoefficientsRoi(source: Raster, roi: PixelRect, sigma: number, pl
   };
   const planeCount = covered ? 3 : 2;
   const guide = new Float32Array(2);
-  const moments = uncover(gaussianBlurPlanes(source, mid, sigma, sigma, planeCount, (y, x, width, first, second, weights) => {
+  const moments = uncover(editorBlurPlanes(source, mid, sigma, sigma, planeCount, (y, x, width, first, second, weights) => {
     const row = (y - plane.rect.y) * plane.rect.width + x - plane.rect.x;
     const p = (y * source.width + x) * 4 + 3;
     for (let i = 0; i < width; i += 1) {
@@ -353,7 +356,7 @@ function guidedCoefficientsRoi(source: Raster, roi: PixelRect, sigma: number, pl
     coefficients[i + 1] = mean - a * mean;
   }
   storeAsHalfFloats(coefficients);
-  const blurred = uncover(gaussianBlurPlanes(source, roi, sigma, sigma, planeCount, (y, x, width, first, second, weights) => {
+  const blurred = uncover(editorBlurPlanes(source, roi, sigma, sigma, planeCount, (y, x, width, first, second, weights) => {
     const row = ((y - mid.y) * mid.width + (x - mid.x)) * 2;
     const p = (y * source.width + x) * 4 + 3;
     for (let i = 0; i < width; i += 1) {
@@ -387,9 +390,10 @@ function lightnessPlane(source: Raster, rect: PixelRect): LightnessPlane {
 /** Fills each plane with `width` samples of document row `y` starting at column `x`. */
 type BlurRowReader = (y: number, x: number, width: number, ...planes: Float32Array[]) => void;
 
-/** How far a `gaussianBlurPlanes` blur at `sigma` reads past its output rectangle. */
-function gaussianBlurReach(sigma: number, wideAbove = DIRECT_GAUSSIAN_SIGMA_MAX): number {
-  return sigma > wideAbove ? wideGaussianSupport(sigma) : gaussianSupport(sigma);
+/** How far an `editorBlurPlanes` blur of `size` at `sigma` reads past its output rectangle. */
+function editorBlurReach(size: SurfaceSize, sigma: number): number {
+  if (blursOnPyramid(size, sigma, sigma)) return Math.max(size.width, size.height);
+  return sigma > DIRECT_GAUSSIAN_SIGMA_MAX ? wideGaussianSupport(sigma) : gaussianSupport(sigma);
 }
 
 function isOpaque({ data }: Raster): boolean {
@@ -409,7 +413,7 @@ function gaussianBlurRoi(
 ): { readonly colour: Float32Array; readonly coverage: Float32Array | null } {
   const { data } = source;
   if (isOpaque(source)) {
-    const colour = gaussianBlurPlanes(source, roi, stdDevX, stdDevY, 3, (y, x, width, r, g, b) => {
+    const colour = editorBlurPlanes(source, roi, stdDevX, stdDevY, 3, (y, x, width, r, g, b) => {
       for (let i = 0, p = (y * source.width + x) * 4; i < width; i += 1, p += 4) {
         r![i] = EDITOR_LINEAR[data[p]!]!;
         g![i] = EDITOR_LINEAR[data[p + 1]!]!;
@@ -419,7 +423,7 @@ function gaussianBlurRoi(
     storeAsHalfFloats(colour);
     return { colour, coverage: null };
   }
-  const blurred = gaussianBlurPlanes(source, roi, stdDevX, stdDevY, 4, (y, x, width, r, g, b, a) => {
+  const blurred = editorBlurPlanes(source, roi, stdDevX, stdDevY, 4, (y, x, width, r, g, b, a) => {
     for (let i = 0, p = (y * source.width + x) * 4; i < width; i += 1, p += 4) {
       const covered = EDITOR_COVERAGE[data[p + 3]!]!;
       r![i] = EDITOR_LINEAR[data[p]!]! * covered;
@@ -443,17 +447,15 @@ function gaussianBlurRoi(
 
 /**
  * Gaussian blur of `planeCount` planes over `roi` of a `size` surface, interleaved; `readRow` supplies the samples.
- * Only the surface edge extends samples. Sigmas above `wideAbove` run the block-grid blur (within 1/255 of the exact
- * kernel). The result is not yet cut to half floats: the editor divides by the coverage before it stores.
+ * Only the surface edge extends samples. The result is not yet cut to half floats: the editor divides by the coverage before it stores.
  */
 function gaussianBlurPlanes(
-  size: { readonly width: number; readonly height: number },
+  size: SurfaceSize,
   roi: PixelRect,
   stdDevX: number,
   stdDevY: number,
   planeCount: number,
   readRow: BlurRowReader,
-  wideAbove = DIRECT_GAUSSIAN_SIGMA_MAX,
 ): Float32Array {
   // Doubles, so the weights of a flat area sum to its exact value and `storeAsHalfFloats` does not cut it down a step.
   const makeKernel = (sigma: number): Float64Array => {
@@ -473,8 +475,8 @@ function gaussianBlurPlanes(
   };
 
   // Sigmas at or below the cap keep the direct kernel; wider ones run `wideGaussianLine` per line of the axis.
-  const wideX = stdDevX > wideAbove;
-  const wideY = stdDevY > wideAbove;
+  const wideX = stdDevX > DIRECT_GAUSSIAN_SIGMA_MAX;
+  const wideY = stdDevY > DIRECT_GAUSSIAN_SIGMA_MAX;
   const kx = makeKernel(wideX ? 0 : stdDevX);
   const ky = makeKernel(wideY ? 0 : stdDevY);
   const radX = wideX ? wideGaussianSupport(stdDevX) : (kx.length - 1) >> 1;
@@ -534,6 +536,109 @@ function gaussianBlurPlanes(
   return out;
 }
 
+interface SurfaceSize { readonly width: number; readonly height: number }
+
+/** Whether the editor's export blurs this surface on its pyramid: the exact kernel is over its budget there. */
+function blursOnPyramid({ width, height }: SurfaceSize, stdDevX: number, stdDevY: number): boolean {
+  return !exactGaussianDirectFits(width, height, gaussianHalfUnbounded(stdDevX), gaussianHalfUnbounded(stdDevY))
+    && gaussianPyramidPlan(stdDevX, stdDevY, width, height).levels > 0;
+}
+
+/** `gaussianBlurPlanes`, or the editor's pyramid where the editor's full-size result uses it. Same contract. */
+function editorBlurPlanes(size: SurfaceSize, roi: PixelRect, stdDevX: number, stdDevY: number, planeCount: number, readRow: BlurRowReader): Float32Array {
+  return (blursOnPyramid(size, stdDevX, stdDevY) ? pyramidBlurPlanes : gaussianBlurPlanes)(size, roi, stdDevX, stdDevY, planeCount, readRow);
+}
+
+/**
+ * The executor's `applyGaussianBlurPyramid`, pass for pass. Every pass cuts to half floats, and those cuts add up to a
+ * slightly darker blur that Clarity multiplies into several levels over most of a large photo, so an exact Gaussian
+ * does not match it. The pyramid is laid out from the bottom row, as the editor's textures are, over the whole surface.
+ */
+function pyramidBlurPlanes(size: SurfaceSize, roi: PixelRect, stdDevX: number, stdDevY: number, planeCount: number, readRow: BlurRowReader): Float32Array {
+  const { levels, dims, residualSigmaX, residualSigmaY } = gaussianPyramidPlan(stdDevX, stdDevY, size.width, size.height);
+  let planes: Float32Array[] = Array.from({ length: planeCount }, () => new Float32Array(size.width * size.height));
+  for (let y = 0; y < size.height; y += 1) {
+    readRow(size.height - 1 - y, 0, size.width, ...planes.map(plane => plane.subarray(y * size.width, (y + 1) * size.width)));
+  }
+  for (let level = 0; level < levels; level += 1) {
+    planes = planes.map(plane => pyramidDown(plane, dims[level]!, dims[level + 1]!));
+  }
+  const small = dims[levels]!;
+  const blurred = gaussianBlurPlanes(small, { x: 0, y: 0, ...small }, residualSigmaX, residualSigmaY, planeCount, (y, x, width, ...rows) => {
+    rows.forEach((row, c) => { row.set(planes[c]!.subarray(y * small.width + x, y * small.width + x + width)); });
+  });
+  storeAsHalfFloats(blurred);
+  planes = Array.from({ length: planeCount }, (_, c) => Float32Array.from({ length: small.width * small.height }, (_value, i) => blurred[i * planeCount + c]!));
+  for (let level = levels - 1; level > 0; level -= 1) {
+    planes = planes.map(plane => {
+      const up = new Float32Array(dims[level]!.width * dims[level]!.height);
+      pyramidUp(plane, dims[level + 1]!, dims[level]!, { x: 0, y: 0, ...dims[level]! }, up, 0, 1);
+      storeAsHalfFloats(up);
+      return up;
+    });
+  }
+  const out = new Float32Array(roi.width * roi.height * planeCount);
+  const fromBottom = { ...roi, y: size.height - roi.y - roi.height };
+  const rowStep = roi.width * planeCount;
+  planes.forEach((plane, c) => { pyramidUp(plane, dims[1]!, size, fromBottom, out, (roi.height - 1) * rowStep + c, planeCount, -rowStep); });
+  return out;
+}
+
+/** `downsampleFragmentShader`: [1, 3, 3, 1] / 8 along each axis that shrinks, with one repeated edge sample. */
+function pyramidDown(from: Float32Array, src: SurfaceSize, dst: SurfaceSize): Float32Array {
+  const rows = dst.width === src.width ? from : new Float32Array(dst.width * src.height);
+  if (rows !== from) {
+    for (let y = 0; y < src.height; y += 1) {
+      const row = y * src.width;
+      const last = row + src.width - 1;
+      for (let x = 0, at = y * dst.width; x < dst.width; x += 1, at += 1) {
+        const i = row + 2 * x - 3;
+        rows[at] = 0.125 * (from[i < row ? row : i > last ? last : i]! + from[i + 3 < row ? row : i + 3 > last ? last : i + 3]!)
+          + 0.375 * (from[i + 1 < row ? row : i + 1 > last ? last : i + 1]! + from[i + 2 < row ? row : i + 2 > last ? last : i + 2]!);
+      }
+    }
+  }
+  const out = dst.height === src.height ? (rows === from ? from.slice() : rows) : new Float32Array(dst.width * dst.height);
+  if (dst.height !== src.height) {
+    const rowOf = (y: number) => Math.max(0, Math.min(src.height - 1, y)) * dst.width;
+    for (let y = 0; y < dst.height; y += 1) {
+      const [a, b, c, d] = [rowOf(2 * y - 3), rowOf(2 * y - 2), rowOf(2 * y - 1), rowOf(2 * y)];
+      for (let x = 0, at = y * dst.width; x < dst.width; x += 1, at += 1) {
+        out[at] = 0.125 * (rows[a + x]! + rows[d + x]!) + 0.375 * (rows[b + x]! + rows[c + x]!);
+      }
+    }
+  }
+  storeAsHalfFloats(out);
+  return out;
+}
+
+/** `upsampleFragmentShader` over `rect` of `dst`: 3/4 and 1/4 of the two nearest samples along each axis that grows. */
+function pyramidUp(from: Float32Array, src: SurfaceSize, dst: SurfaceSize, rect: PixelRect, out: Float32Array,
+  offset: number, stride: number, rowStep = rect.width * stride): void {
+  const place = (at: number, grows: boolean, extent: number) => {
+    const position = grows ? at * 0.5 + 0.75 : at;
+    const base = Math.floor(position);
+    return { a: Math.min(extent - 1, base), b: Math.min(extent - 1, base + 1), t: position - base };
+  };
+  const columns = Array.from({ length: rect.width }, (_, i) => place(rect.x + i, dst.width !== src.width, src.width));
+  const left = Int32Array.from(columns, column => column.a);
+  const right = Int32Array.from(columns, column => column.b);
+  const share = Float64Array.from(columns, column => column.t);
+  for (let y = 0; y < rect.height; y += 1) {
+    const { a, b, t } = place(rect.y + y, dst.height !== src.height, src.height);
+    const low = a * src.width;
+    const high = b * src.width;
+    for (let x = 0, at = offset + y * rowStep; x < rect.width; x += 1, at += stride) {
+      const l = left[x]!;
+      const r = right[x]!;
+      const s = share[x]!;
+      const first = from[low + l]! + (from[low + r]! - from[low + l]!) * s;
+      const second = from[high + l]! + (from[high + r]! - from[high + l]!) * s;
+      out[at] = first + (second - first) * t;
+    }
+  }
+}
+
 /** Linear results per source byte, not clamped: the fade by matte and opacity comes first, as in the editor. */
 interface ChannelLuts {
   readonly r: Float64Array;
@@ -544,7 +649,7 @@ interface ChannelLuts {
 function buildSharedChannelLuts(mapLinear: (lin: number) => number): ChannelLuts {
   const lut = new Float64Array(256);
   for (let i = 0; i < 256; i += 1) {
-    lut[i] = mapLinear(SRGB8_TO_LINEAR[i]!);
+    lut[i] = mapLinear(EDITOR_LINEAR[i]!);
   }
   return { r: lut, g: lut, b: lut };
 }
@@ -552,7 +657,7 @@ function buildSharedChannelLuts(mapLinear: (lin: number) => number): ChannelLuts
 /** One table per channel from an sRGB-domain or linear-domain map. */
 function buildChannelLuts(linear: boolean, map: (value: number, channel: 0 | 1 | 2) => number): ChannelLuts {
   const table = (channel: 0 | 1 | 2) => Float64Array.from({ length: 256 }, (_, i) =>
-    linear ? map(SRGB8_TO_LINEAR[i]!, channel) : srgb01ToLinear(map(SRGB8_ROUNDTRIP[i]!, channel)));
+    linear ? map(EDITOR_LINEAR[i]!, channel) : srgb01ToLinear(map(EDITOR_SRGB[i]!, channel)));
   return { r: table(0), g: table(1), b: table(2) };
 }
 
@@ -918,7 +1023,7 @@ function shadowsHighlightsKernel(node: AdjustmentNodeValue, source: Raster, roi:
   const sigma = Math.max(0.1, Math.min(1500, radius <= 0 ? Math.min(source.width, source.height) * 0.05 : radius * spatialScale));
   const covered = !isOpaque(source);
   const planes = covered ? 2 : 1;
-  const blurred = gaussianBlurPlanes(source, roi, sigma, sigma, planes, (y, x, width, plane, coverage) => {
+  const blurred = editorBlurPlanes(source, roi, sigma, sigma, planes, (y, x, width, plane, coverage) => {
     let p = (y * source.width + x) * 4;
     for (let i = 0; i < width; i += 1, p += 4) {
       const luminance = 0.22248840332 * LIN[source.data[p]!]! + 0.71690368652 * LIN[source.data[p + 1]!]! + 0.06060791016 * LIN[source.data[p + 2]!]!;
@@ -926,7 +1031,7 @@ function shadowsHighlightsKernel(node: AdjustmentNodeValue, source: Raster, roi:
       plane![i] = luminance * a;
       if (coverage) coverage[i] = a;
     }
-  }, 8); // Only a soft lightness mask: the faster grid blur is close enough.
+  });
   const lab = new Float64Array(3);
   let row = 0;
   return {
@@ -1180,7 +1285,8 @@ function buildPixelKernel(
       return {
         srgb: false,
         run: (r, g, b, _rx, t) => {
-          const luma = Math.fround(0.2126 * EDITOR_SRGB[r]! + 0.7152 * EDITOR_SRGB[g]! + 0.0722 * EDITOR_SRGB[b]!);
+          // In the shader's 32-bit floats sRGB white comes out one step below 1, so a Low of 1 leaves white out.
+          const luma = Math.min(1 - 2 ** -24, Math.fround(0.2126 * EDITOR_SRGB[r]! + 0.7152 * EDITOR_SRGB[g]! + 0.0722 * EDITOR_SRGB[b]!));
           const bin = luma >= low && luma <= high ? 1 : 0;
           t[0] = bin;
           t[1] = bin;
@@ -1377,7 +1483,7 @@ export function applyAdjustmentNodeToRaster(
       if (node.type === 'clarity') {
         const sigma = clarityGuideSigma(numParam(node, 'radius', 40)) * gridScale;
         // One lightness plane covers both guided blurs (two reaches) and the 3x3 ring.
-        const reach = Math.max(1, 2 * gaussianBlurReach(sigma));
+        const reach = Math.max(1, 2 * editorBlurReach(source, sigma));
         const plane = lightnessPlane(source, padPixelRect(roi, source, reach, reach));
         const guided = guidedCoefficientsRoi(source, roi, sigma, plane);
         return applyEdgeSafeDetailRoi(source, out, roi, alpha, opacity, guided, plane, clarityAmount, 0, true);
