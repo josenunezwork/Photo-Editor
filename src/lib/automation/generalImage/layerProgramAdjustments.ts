@@ -1,16 +1,49 @@
 import { usesEdgeSafeDetail } from '@/engine/ops/registry';
 import { CLARITY_EPS, clarityGuideSigma, edgeSafeDetailLinear, linearLightness } from '@/engine/ops/edgeSafeDetail';
-import { buildCurveLut } from '@/engine/ops/curveMath';
+import { buildCurveLut, colorParam, curveParam, gaussianHalfUnbounded, levelsParam } from '@/engine/ops/curveMath';
+import { exactGaussianDirectFits, gaussianPyramidPlan } from '@/engine/ops/gaussianPyramid';
 import { readStudioLightField, studioLightFieldBounds } from '@/engine/ops/studioLightField';
-import { hexToRgba } from '@/lib/color/color';
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
-import type { CurveControlPoint, CurveMap, LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
+import type { LevelsChannelState } from '@/model/AdjustmentNode';
 import { AdjustmentUnavailableOnDeviceError, cpuDrawsAdjustment, type CpuAdjustmentOpType } from './cpuAdjustmentOps';
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
 import { padPixelRect } from './nativeRoiExecution';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Half floats, sRGB and parameters — Values as the editor stores them, sRGB conversion, node parameters, curve and level reads.
+//   2. Wide Gaussian — The block-grid blur along one axis for sigmas past the direct kernel.
+//   3. Edge-safe detail — Sharpen and Clarity on Oklab lightness, and the guided filter coefficients.
+//   4. Blurs and the pyramid — Direct and wide blurs over the ROI, and the pyramid the editor uses on large surfaces.
+//   5. Channel tables — Operations that map each channel alone, as one table per channel.
+//   6. sRGB byte steps — sRGB value of every byte, and the quick lookup from an sRGB result to its byte.
+//   7. Pixel kernels — HSL, Lab, shadows-highlights and the other operations that mix channels.
+//   8. Entry point — Picks the path for one adjustment node and draws it.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Half floats, sRGB and parameters ────────────────────────────────
+
 const LINEAR_BUCKETS = 4096;
 const LINEAR_TO_SRGB8 = Uint8Array.from({ length: LINEAR_BUCKETS + 1 }, (_, i) => encodeLinear(i / LINEAR_BUCKETS));
+
+/**
+ * Cuts values to half floats in place, as the editor does when it stores a layer or the result of a blur pass. A sharpen or
+ * a guided filter subtracts two nearly equal values, so without this dark results drift by several levels. GPUs differ
+ * in the last bit; this is the rounding towards zero of Apple's, where the recorded shader output was made.
+ */
+function storeAsHalfFloats(values: Float32Array): void {
+  const bits = new Int32Array(values.buffer, values.byteOffset, values.length);
+  for (let i = 0; i < bits.length; i += 1) bits[i] = bits[i]! & -8192;
+}
+
+function halfFloatTable(value: (byte: number) => number): Float32Array {
+  const table = Float32Array.from({ length: 256 }, (_, i) => value(i));
+  storeAsHalfFloats(table);
+  return table;
+}
+
+/** Linear light and coverage of every byte as the editor's layer texture holds them. */
+const EDITOR_LINEAR = halfFloatTable(i => SRGB8_TO_LINEAR[i]!);
+const EDITOR_COVERAGE = halfFloatTable(i => i / 255);
 
 function clamp01(v: number): number {
   return v <= 0 ? 0 : v >= 1 ? 1 : v;
@@ -37,12 +70,14 @@ function numParam(node: AdjustmentNodeValue, key: string, fallback: number): num
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
-function numArrayParam(node: AdjustmentNodeValue, key: string, length: number, fallback = 0): readonly number[] {
-  const value = node.params[key];
-  if (Array.isArray(value) && value.length === length && value.every(item => typeof item === 'number' && Number.isFinite(item))) {
-    return value;
-  }
-  return Array.from({ length }, () => fallback);
+/** Missing or non-numeric entries read as 0, as the editor's uniforms do. */
+function numArrayParam(node: AdjustmentNodeValue, key: string, length: number): readonly number[] {
+  const value: unknown = node.params[key];
+  const list: readonly unknown[] = Array.isArray(value) ? value : [];
+  return Array.from({ length }, (_, i) => {
+    const item = list[i];
+    return typeof item === 'number' && Number.isFinite(item) ? item : 0;
+  });
 }
 
 function strParam(node: AdjustmentNodeValue, key: string, fallback: string): string {
@@ -55,25 +90,7 @@ function boolParam(node: AdjustmentNodeValue, key: string, fallback: boolean): b
   return typeof value === 'boolean' ? value : fallback;
 }
 
-function evaluateCurvePoints(points: readonly CurveControlPoint[], x: number): number {
-  if (points.length === 0) return clamp01(x);
-  const sorted = points.slice().sort((a, b) => a.x - b.x);
-  const cx = clamp01(x);
-  if (cx <= sorted[0]!.x) return clamp01(sorted[0]!.y);
-  const last = sorted[sorted.length - 1]!;
-  if (cx >= last.x) return clamp01(last.y);
-  for (let i = 0; i < sorted.length - 1; i += 1) {
-    const a = sorted[i]!;
-    const b = sorted[i + 1]!;
-    if (cx <= b.x) {
-      const span = b.x - a.x;
-      const t = span > 1e-6 ? (cx - a.x) / span : 0;
-      return clamp01(a.y + t * (b.y - a.y));
-    }
-  }
-  return clamp01(last.y);
-}
-
+/** One channel of `buildCurveLut`'s table, read as `curveMap` in the curves shader reads it. */
 function sampleEditorCurve(table: Float32Array, channel: number, value: number): number {
   const position = clamp01(value) * 255;
   const index = Math.floor(Math.min(position, 254));
@@ -81,47 +98,49 @@ function sampleEditorCurve(table: Float32Array, channel: number, value: number):
   return first + (table[(index + 1) * 4 + channel]! - first) * (position - index);
 }
 
-function evaluateLevelsChannel(ch: LevelsChannelState | undefined, v: number): number {
-  if (!ch) return clamp01(v);
-  const range = Math.max(1e-5, ch.highInput - ch.lowInput);
-  let t = (v - ch.lowInput) / range;
-  if (ch.clampInput) t = clamp01(t);
-  else t = Math.max(0, t);
-  const gamma = Math.max(0.05, ch.gamma || 1);
-  t = t > 0 ? t ** (1 / gamma) : 0;
-  let out = ch.lowOutput + t * (ch.highOutput - ch.lowOutput);
-  if (ch.clampOutput) out = clamp01(out);
-  return clamp01(out);
+/** `mapLevel` of the levels shader, branch for branch. */
+function mapLevel(ch: LevelsChannelState, value: number): number {
+  let v = value;
+  if (ch.highInput !== ch.lowInput) v = (v - ch.lowInput) / (ch.highInput - ch.lowInput);
+  if (ch.clampInput) v = clamp01(v);
+  const invGamma = 1 / Math.max(ch.gamma, 1e-6);
+  if (invGamma !== 1 && v > 0) v **= invGamma;
+  if (ch.highOutput >= ch.lowOutput) v = v * (ch.highOutput - ch.lowOutput) + ch.lowOutput;
+  return ch.clampOutput ? clamp01(v) : v;
 }
+
+// ── 2. Wide Gaussian ───────────────────────────────────────────────────
 
 /** Largest sigma on the raster grid that runs the direct kernel; wider sigmas run `wideGaussianLine`. */
 const DIRECT_GAUSSIAN_SIGMA_MAX = 24;
 
 function gaussianSupport(sigma: number): number {
-  return Math.ceil(Math.max(0, Math.min(DIRECT_GAUSSIAN_SIGMA_MAX, sigma)) * 3);
+  return gaussianHalfUnbounded(Math.max(0, Math.min(DIRECT_GAUSSIAN_SIGMA_MAX, sigma)));
 }
 
-/** Block size for the wide path: the blur on the block grid has sigma near 8. */
+/**
+ * Block size for the wide path. The blur on the block grid has a sigma of 12 or more: a sharpen or Clarity multiplies
+ * the blur's error, and in shadows 0.0006 linear, which a grid twice as coarse gives, already shows as several levels.
+ */
 function wideGaussianFactor(sigma: number): number {
-  return Math.max(2, Math.floor(sigma / 8));
+  return Math.max(2, Math.floor(sigma / 16));
 }
 
 function wideGaussianSmallSigma(sigma: number, factor: number): number {
-  // The block average adds factor^2 / 12 of variance on the pixel grid.
-  return Math.sqrt(Math.max(0, sigma * sigma - (factor * factor) / 12)) / factor;
+  // The block average and the linear interpolation back together add factor^2 / 4 of variance on the pixel grid.
+  return Math.sqrt(Math.max(0, sigma * sigma - (factor * factor) / 4)) / factor;
 }
 
 /** Pixels a wide blur reads on each side: the block-grid kernel plus one block for the interpolation. */
 function wideGaussianSupport(sigma: number): number {
   const factor = wideGaussianFactor(sigma);
-  return (Math.ceil(wideGaussianSmallSigma(sigma, factor) * 3) + 2) * factor;
+  return (gaussianHalfUnbounded(wideGaussianSmallSigma(sigma, factor)) + 2) * factor;
 }
 
 /**
  * Gaussian of `sigma` (above the direct cap) along lines of one axis: average blocks of `factor` pixels aligned
  * to the document grid, blur the block means with a direct kernel, and interpolate back linearly. Against a
- * direct Gaussian of the same sigma it stays within 0.001 linear (2 sRGB levels on a black-to-white step) for any
- * sigma above 24, at about 65 / factor taps per pixel. Every line of the axis has `length` samples starting at
+ * direct Gaussian of the same sigma it stays within 0.00015 linear on a black-to-white step. Every line of the axis has `length` samples starting at
  * document coordinate `origin`, so the kernel and the scratch lines are built once per axis.
  */
 interface WideGaussianAxis {
@@ -131,7 +150,7 @@ interface WideGaussianAxis {
   readonly radius: number;
   readonly firstBlock: number;
   readonly blockCount: number;
-  readonly kernel: Float32Array;
+  readonly kernel: Float64Array;
   readonly kernelSum: number;
   readonly means: Float32Array;
   readonly blurred: Float32Array;
@@ -140,13 +159,13 @@ interface WideGaussianAxis {
 function wideGaussianAxis(origin: number, length: number, sigma: number): WideGaussianAxis {
   const factor = wideGaussianFactor(sigma);
   const smallSigma = wideGaussianSmallSigma(sigma, factor);
-  const radius = Math.ceil(smallSigma * 3);
+  const radius = gaussianHalfUnbounded(smallSigma);
   const last = length - 1;
   // Blocks run a kernel radius past both ends so the repeated end sample, not a block mean, fills the margin.
   const margin = (radius + 1) * factor;
   const firstBlock = Math.floor((origin - margin) / factor);
   const blockCount = Math.floor((origin + last + margin) / factor) - firstBlock + 1;
-  const kernel = new Float32Array(radius * 2 + 1);
+  const kernel = new Float64Array(radius * 2 + 1);
   let kernelSum = 0;
   for (let k = -radius; k <= radius; k += 1) {
     const weight = Math.exp(-(k * k) / (2 * smallSigma * smallSigma));
@@ -196,6 +215,52 @@ function wideGaussianLine(
   }
 }
 
+/** `wideGaussianLine` down every column of a `width`-wide plane at once: whole rows at a time, as memory is laid out. */
+function wideGaussianRows(
+  axis: WideGaussianAxis,
+  plane: Float32Array,
+  width: number,
+  outStart: number,
+  outCount: number,
+  out: Float32Array,
+  outOffset: number,
+  outStride: number,
+): void {
+  const { origin, last, factor, radius, firstBlock, blockCount, kernel, kernelSum } = axis;
+  const means = new Float32Array(blockCount * width);
+  const blurred = new Float32Array(blockCount * width);
+  const sums = new Float64Array(width);
+  for (let b = 0; b < blockCount; b += 1) {
+    sums.fill(0);
+    for (let j = 0; j < factor; j += 1) {
+      const row = Math.max(0, Math.min(last, (firstBlock + b) * factor - origin + j)) * width;
+      for (let x = 0; x < width; x += 1) sums[x] = sums[x]! + plane[row + x]!;
+    }
+    for (let x = 0; x < width; x += 1) means[b * width + x] = sums[x]! / factor;
+  }
+  for (let b = 0; b < blockCount; b += 1) {
+    sums.fill(0);
+    for (let k = -radius; k <= radius; k += 1) {
+      const weight = kernel[k + radius]!;
+      const row = Math.max(0, Math.min(blockCount - 1, b + k)) * width;
+      for (let x = 0; x < width; x += 1) sums[x] = sums[x]! + means[row + x]! * weight;
+    }
+    for (let x = 0; x < width; x += 1) blurred[b * width + x] = sums[x]! / kernelSum;
+  }
+  for (let n = 0; n < outCount; n += 1) {
+    const position = (origin + outStart + n + 0.5) / factor - 0.5 - firstBlock;
+    const lower = Math.floor(position);
+    const t = position - lower;
+    const a = Math.max(0, Math.min(blockCount - 1, lower)) * width;
+    const c = Math.max(0, Math.min(blockCount - 1, lower + 1)) * width;
+    for (let x = 0, dst = n * width * outStride + outOffset; x < width; x += 1, dst += outStride) {
+      out[dst] = blurred[a + x]! + (blurred[c + x]! - blurred[a + x]!) * t;
+    }
+  }
+}
+
+// ── 3. Edge-safe detail ────────────────────────────────────────────────
+
 /**
  * Sharpen and Clarity nodes with `edgeSafe: 1`, matching `edgeSafeDetailFragmentShader`: Oklab lightness only, kept within
  * a margin of the 3x3 neighbours' lightness range (transparent neighbours left out, edge pixels repeated). `blurred`
@@ -207,7 +272,7 @@ function applyEdgeSafeDetailRoi(
   roi: PixelRect,
   alpha: Uint8Array | null,
   opacity: number,
-  blurred: Float32Array,
+  blurred: PlaneValues,
   plane: LightnessPlane,
   amount: number,
   threshold: number,
@@ -228,6 +293,7 @@ function applyEdgeSafeDetailRoi(
     }
   }
   const pixel = new Float64Array(3);
+  const { values, stride } = blurred;
   for (let ry = 0; ry < roi.height; ry += 1) {
     const matteRow = ry * roi.width;
     const docRow = (roi.y + ry) * W + roi.x;
@@ -237,9 +303,9 @@ function applyEdgeSafeDetailRoi(
       const w = (mByte / 255) * opacity;
       const dst = (docRow + rx) * 4;
       if (out[dst + 3] === 0) continue;
-      const oR = SRGB8_TO_LINEAR[data[dst]!]!;
-      const oG = SRGB8_TO_LINEAR[data[dst + 1]!]!;
-      const oB = SRGB8_TO_LINEAR[data[dst + 2]!]!;
+      const oR = EDITOR_LINEAR[data[dst]!]!;
+      const oG = EDITOR_LINEAR[data[dst + 1]!]!;
+      const oB = EDITOR_LINEAR[data[dst + 2]!]!;
       const centre = lightness[(ry + 1) * lw + rx + 1]!;
       let lMin = centre;
       let lMax = centre;
@@ -250,9 +316,9 @@ function applyEdgeSafeDetailRoi(
           if (l > lMax) lMax = l;
         }
       }
-      const bOff = (matteRow + rx) * 3;
-      const baseL = clarity ? blurred[bOff]! * centre + blurred[bOff + 1]!
-        : linearLightness(blurred[bOff]!, blurred[bOff + 1]!, blurred[bOff + 2]!);
+      const at = (matteRow + rx) * stride;
+      const baseL = clarity ? values[at]! * centre + values[at + 1]!
+        : linearLightness(values[at]!, values[at + 1]!, values[at + 2]!);
       edgeSafeDetailLinear(oR, oG, oB, baseL, lMin, lMax, amount, threshold, clarity, pixel);
       out[dst] = linearToSrgb8Fast(oR + (Math.min(1, Math.max(0, pixel[0]!)) - oR) * w);
       out[dst + 1] = linearToSrgb8Fast(oG + (Math.min(1, Math.max(0, pixel[1]!)) - oG) * w);
@@ -262,45 +328,68 @@ function applyEdgeSafeDetailRoi(
   return { width: W, height: H, data: out };
 }
 
-/** Clarity's guided-filter blurs switch to the block grid above this sigma, as the GPU switches to its pyramid. */
-const GUIDE_WIDE_ABOVE = 8;
-
 /**
  * Clarity's guided filter of lightness over `roi`, matching `applyGuidedCoefficients` in the WebGL executor: blurred
  * (L, L²) over the ROI padded by one blur reach, per-window a and b there, then their blur over the ROI. Returns a, b
- * (and a zero third plane) per ROI pixel.
+ * per ROI pixel.
  */
-function guidedCoefficientsRoi(source: Raster, roi: PixelRect, sigma: number, plane: LightnessPlane): Float32Array {
-  const reach = gaussianBlurReach(sigma, GUIDE_WIDE_ABOVE);
+function guidedCoefficientsRoi(source: Raster, roi: PixelRect, sigma: number, plane: LightnessPlane): PlaneValues {
+  const reach = editorBlurReach(source, sigma);
   const mid = padPixelRect(roi, source, reach, reach);
-  const moments = gaussianBlurPlanes(source, mid, sigma, sigma, (y, x, width, r, g, b) => {
+  // Like the editor's blurs these count each pixel by its alpha; the third plane carries the weight.
+  const covered = !isOpaque(source);
+  const uncover = (planes: Float32Array): Float32Array => {
+    for (let i = 0; covered && i < planes.length; i += 3) {
+      const weight = planes[i + 2]!;
+      if (!(weight > 1e-6)) continue;
+      planes[i] = planes[i]! / weight;
+      planes[i + 1] = planes[i + 1]! / weight;
+    }
+    storeAsHalfFloats(planes);
+    return planes;
+  };
+  const planeCount = covered ? 3 : 2;
+  const guide = new Float32Array(2);
+  const moments = uncover(editorBlurPlanes(source, mid, sigma, sigma, planeCount, (y, x, width, first, second, weights) => {
     const row = (y - plane.rect.y) * plane.rect.width + x - plane.rect.x;
+    const p = (y * source.width + x) * 4 + 3;
     for (let i = 0; i < width; i += 1) {
       const l = plane.values[row + i]!;
-      r[i] = l;
-      g[i] = l * l;
-      b[i] = 0;
+      guide[0] = l;
+      guide[1] = l * l;
+      storeAsHalfFloats(guide);
+      const weight = weights ? EDITOR_COVERAGE[source.data[p + i * 4]!]! : 1;
+      first![i] = guide[0]! * weight;
+      second![i] = guide[1]! * weight;
+      if (weights) weights[i] = weight;
     }
-  }, GUIDE_WIDE_ABOVE);
-  const coefficients = new Float32Array(moments.length);
-  for (let i = 0; i < moments.length; i += 3) {
-    const mean = moments[i]!;
-    const variance = Math.max(0, moments[i + 1]! - mean * mean);
+  }));
+  const coefficients = new Float32Array(mid.width * mid.height * 2);
+  for (let i = 0, m = 0; i < coefficients.length; i += 2, m += planeCount) {
+    const mean = moments[m]!;
+    const variance = Math.max(0, moments[m + 1]! - mean * mean);
     const a = variance / (variance + CLARITY_EPS);
     coefficients[i] = a;
     coefficients[i + 1] = mean - a * mean;
   }
-  return gaussianBlurPlanes(source, roi, sigma, sigma, (y, x, width, r, g, b) => {
-    const row = ((y - mid.y) * mid.width + (x - mid.x)) * 3;
+  storeAsHalfFloats(coefficients);
+  const blurred = uncover(editorBlurPlanes(source, roi, sigma, sigma, planeCount, (y, x, width, first, second, weights) => {
+    const row = ((y - mid.y) * mid.width + (x - mid.x)) * 2;
+    const p = (y * source.width + x) * 4 + 3;
     for (let i = 0; i < width; i += 1) {
-      r[i] = coefficients[row + i * 3]!;
-      g[i] = coefficients[row + i * 3 + 1]!;
-      b[i] = 0;
+      const weight = weights ? EDITOR_COVERAGE[source.data[p + i * 4]!]! : 1;
+      first![i] = coefficients[row + i * 2]! * weight;
+      second![i] = coefficients[row + i * 2 + 1]! * weight;
+      if (weights) weights[i] = weight;
     }
-  }, GUIDE_WIDE_ABOVE);
+  }));
+  return { values: blurred, stride: planeCount };
 }
 
-/** Oklab lightness of every pixel in `rect` (transparent ones too: the CPU blurs do not weight by alpha). */
+/** Interleaved values per ROI pixel: `stride` numbers each. */
+interface PlaneValues { readonly values: Float32Array; readonly stride: number }
+
+/** Oklab lightness of every pixel in `rect`, transparent ones too. */
 interface LightnessPlane { readonly rect: PixelRect; readonly values: Float32Array }
 
 function lightnessPlane(source: Raster, rect: PixelRect): LightnessPlane {
@@ -309,55 +398,90 @@ function lightnessPlane(source: Raster, rect: PixelRect): LightnessPlane {
     const docRow = (rect.y + y) * source.width + rect.x;
     for (let x = 0; x < rect.width; x += 1) {
       const p = (docRow + x) * 4;
-      values[y * rect.width + x] = linearLightness(SRGB8_TO_LINEAR[source.data[p]!]!, SRGB8_TO_LINEAR[source.data[p + 1]!]!, SRGB8_TO_LINEAR[source.data[p + 2]!]!);
+      values[y * rect.width + x] = linearLightness(EDITOR_LINEAR[source.data[p]!]!, EDITOR_LINEAR[source.data[p + 1]!]!, EDITOR_LINEAR[source.data[p + 2]!]!);
     }
   }
   return { rect, values };
 }
 
-/** Fills `r`, `g`, `b` with `width` samples of document row `y` starting at column `x`. */
-type BlurRowReader = (y: number, x: number, width: number, r: Float32Array, g: Float32Array, b: Float32Array) => void;
+// ── 4. Blurs and the pyramid ───────────────────────────────────────────
 
-/** How far a `gaussianBlurPlanes` blur at `sigma` reads past its output rectangle. */
-function gaussianBlurReach(sigma: number, wideAbove = DIRECT_GAUSSIAN_SIGMA_MAX): number {
-  return sigma > wideAbove ? wideGaussianSupport(sigma) : gaussianSupport(sigma);
+/** Fills each plane with `width` samples of document row `y` starting at column `x`. */
+type BlurRowReader = (y: number, x: number, width: number, ...planes: Float32Array[]) => void;
+
+/** How far an `editorBlurPlanes` blur of `size` at `sigma` reads past its output rectangle. */
+function editorBlurReach(size: SurfaceSize, sigma: number): number {
+  if (blursOnPyramid(size, sigma, sigma)) return Math.max(size.width, size.height);
+  return sigma > DIRECT_GAUSSIAN_SIGMA_MAX ? wideGaussianSupport(sigma) : gaussianSupport(sigma);
 }
 
-/** Linear-light Gaussian blur of the raster's colour over `roi` (three planes, interleaved). */
+function isOpaque({ data }: Raster): boolean {
+  for (let p = 3; p < data.length; p += 4) if (data[p] !== 255) return false;
+  return true;
+}
+
+/**
+ * Linear-light Gaussian blur of the raster's colour over `roi` (three planes, interleaved). In a photo with any
+ * transparency each sample counts by its alpha, so hidden colour never bleeds in, and `coverage` is the blurred alpha.
+ */
 function gaussianBlurRoi(
   source: Raster,
   roi: PixelRect,
   stdDevX: number,
   stdDevY: number,
-): Float32Array {
-  return gaussianBlurPlanes(source, roi, stdDevX, stdDevY, (y, x, width, r, g, b) => {
-    const docRow = y * source.width + x;
-    for (let i = 0; i < width; i += 1) {
-      const p = (docRow + i) * 4;
-      r[i] = SRGB8_TO_LINEAR[source.data[p]!]!;
-      g[i] = SRGB8_TO_LINEAR[source.data[p + 1]!]!;
-      b[i] = SRGB8_TO_LINEAR[source.data[p + 2]!]!;
+): { readonly colour: Float32Array; readonly coverage: Float32Array | null } {
+  const { data } = source;
+  if (isOpaque(source)) {
+    const colour = editorBlurPlanes(source, roi, stdDevX, stdDevY, 3, (y, x, width, r, g, b) => {
+      for (let i = 0, p = (y * source.width + x) * 4; i < width; i += 1, p += 4) {
+        r![i] = EDITOR_LINEAR[data[p]!]!;
+        g![i] = EDITOR_LINEAR[data[p + 1]!]!;
+        b![i] = EDITOR_LINEAR[data[p + 2]!]!;
+      }
+    });
+    storeAsHalfFloats(colour);
+    return { colour, coverage: null };
+  }
+  const blurred = editorBlurPlanes(source, roi, stdDevX, stdDevY, 4, (y, x, width, r, g, b, a) => {
+    for (let i = 0, p = (y * source.width + x) * 4; i < width; i += 1, p += 4) {
+      const covered = EDITOR_COVERAGE[data[p + 3]!]!;
+      r![i] = EDITOR_LINEAR[data[p]!]! * covered;
+      g![i] = EDITOR_LINEAR[data[p + 1]!]! * covered;
+      b![i] = EDITOR_LINEAR[data[p + 2]!]! * covered;
+      a![i] = covered;
     }
   });
+  const count = roi.width * roi.height;
+  const colour = new Float32Array(count * 3);
+  const coverage = new Float32Array(count);
+  for (let i = 0; i < count; i += 1) {
+    const covered = blurred[i * 4 + 3]!;
+    const weight = covered > 1e-6 ? 1 / covered : 1;
+    coverage[i] = covered;
+    for (let c = 0; c < 3; c += 1) colour[i * 3 + c] = blurred[i * 4 + c]! * weight;
+  }
+  storeAsHalfFloats(colour);
+  return { colour, coverage };
 }
 
 /**
- * Gaussian blur of three planes over `roi` of a `size` surface; `readRow` supplies the samples. Only the surface edge
- * extends samples. Sigmas above `wideAbove` run the block-grid blur (within 1/255 of the exact kernel).
+ * Gaussian blur of `planeCount` planes over `roi` of a `size` surface, interleaved; `readRow` supplies the samples.
+ * Only the surface edge extends samples. The result is not yet cut to half floats: the editor divides by the coverage before it stores.
  */
 function gaussianBlurPlanes(
-  size: { readonly width: number; readonly height: number },
+  size: SurfaceSize,
   roi: PixelRect,
   stdDevX: number,
   stdDevY: number,
+  planeCount: number,
   readRow: BlurRowReader,
-  wideAbove = DIRECT_GAUSSIAN_SIGMA_MAX,
 ): Float32Array {
-  const makeKernel = (sigma: number): Float32Array => {
-    const clamped = Math.max(0, Math.min(24, sigma));
+  // Doubles, so the weights of a flat area sum to its exact value and `storeAsHalfFloats` does not cut it down a step.
+  const makeKernel = (sigma: number): Float64Array => {
+    const clamped = Math.max(0, Math.min(DIRECT_GAUSSIAN_SIGMA_MAX, sigma));
     const radius = gaussianSupport(clamped);
-    if (radius < 1) return Float32Array.of(1);
-    const kernel = new Float32Array(radius * 2 + 1);
+    if (radius < 1) return Float64Array.of(1);
+    const kernel = new Float64Array(radius * 2 + 1);
     let sum = 0;
     const inv2s2 = 1 / (2 * clamped * clamped);
     for (let k = -radius; k <= radius; k += 1) {
@@ -370,8 +494,8 @@ function gaussianBlurPlanes(
   };
 
   // Sigmas at or below the cap keep the direct kernel; wider ones run `wideGaussianLine` per line of the axis.
-  const wideX = stdDevX > wideAbove;
-  const wideY = stdDevY > wideAbove;
+  const wideX = stdDevX > DIRECT_GAUSSIAN_SIGMA_MAX;
+  const wideY = stdDevY > DIRECT_GAUSSIAN_SIGMA_MAX;
   const kx = makeKernel(wideX ? 0 : stdDevX);
   const ky = makeKernel(wideY ? 0 : stdDevY);
   const radX = wideX ? wideGaussianSupport(stdDevX) : (kx.length - 1) >> 1;
@@ -381,82 +505,162 @@ function gaussianBlurPlanes(
   const { x: readX, y: readY, width: readWidth, height: readHeight } = padPixelRect(roi, size, radX, radY);
   const offsetX = roi.x - readX;
   const offsetY = roi.y - readY;
-  const srcR = new Float32Array(readWidth);
-  const srcG = new Float32Array(readWidth);
-  const srcB = new Float32Array(readWidth);
-  const tmpR = new Float32Array(w * readHeight);
-  const tmpG = new Float32Array(w * readHeight);
-  const tmpB = new Float32Array(w * readHeight);
+  const lines = Array.from({ length: planeCount }, () => new Float32Array(readWidth));
+  const passed = Array.from({ length: planeCount }, () => new Float32Array(w * readHeight));
   const axisX = wideX ? wideGaussianAxis(readX, readWidth, stdDevX) : null;
+  const padded = new Float32Array(axisX ? 0 : w + radX * 2);
+  const sums = new Float64Array(w);
 
   for (let y = 0; y < readHeight; y += 1) {
-    readRow(readY + y, readX, readWidth, srcR, srcG, srcB);
-
+    readRow(readY + y, readX, readWidth, ...lines);
     // The vertical pass uses the extra rows but only needs the original output columns.
     const row = y * w;
-    if (axisX) {
-      wideGaussianLine(axisX, srcR, offsetX, w, tmpR, row, 1);
-      wideGaussianLine(axisX, srcG, offsetX, w, tmpG, row, 1);
-      wideGaussianLine(axisX, srcB, offsetX, w, tmpB, row, 1);
+    for (let c = 0; c < planeCount; c += 1) {
+      const line = lines[c]!;
+      const to = passed[c]!;
+      if (axisX) {
+        wideGaussianLine(axisX, line, offsetX, w, to, row, 1);
+        continue;
+      }
+      for (let i = 0; i < padded.length; i += 1) {
+        padded[i] = line[Math.max(0, Math.min(readWidth - 1, offsetX - radX + i))]!;
+      }
+      sums.fill(0);
+      for (let k = 0; k < kx.length; k += 1) {
+        const weight = kx[k]!;
+        for (let x = 0; x < w; x += 1) sums[x] = sums[x]! + padded[x + k]! * weight;
+      }
+      to.set(sums, row);
+    }
+  }
+  if (!wideX && radX > 0) passed.forEach(storeAsHalfFloats);
+
+  const out = new Float32Array(w * h * planeCount);
+  for (let c = 0; c < planeCount; c += 1) {
+    const from = passed[c]!;
+    if (wideY) {
+      wideGaussianRows(wideGaussianAxis(readY, readHeight, stdDevY), from, w, offsetY, h, out, c, planeCount);
       continue;
     }
-    for (let x = 0; x < w; x += 1) {
-      const centerX = x + offsetX;
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      for (let k = -radX; k <= radX; k += 1) {
-        const sampleX = centerX + k;
-        const sx = sampleX < 0 ? 0 : sampleX >= readWidth ? readWidth - 1 : sampleX;
-        const wt = kx[k + radX]!;
-        r += srcR[sx]! * wt;
-        g += srcG[sx]! * wt;
-        b += srcB[sx]! * wt;
+    for (let y = 0; y < h; y += 1) {
+      sums.fill(0);
+      for (let k = 0; k < ky.length; k += 1) {
+        const weight = ky[k]!;
+        const row = Math.max(0, Math.min(readHeight - 1, y + offsetY - radY + k)) * w;
+        for (let x = 0; x < w; x += 1) sums[x] = sums[x]! + from[row + x]! * weight;
       }
-      tmpR[row + x] = r;
-      tmpG[row + x] = g;
-      tmpB[row + x] = b;
-    }
-  }
-
-  const out = new Float32Array(w * h * 3);
-  if (wideY) {
-    const column = new Float32Array(readHeight);
-    const axisY = wideGaussianAxis(readY, readHeight, stdDevY);
-    const channels = [tmpR, tmpG, tmpB] as const;
-    for (let x = 0; x < w; x += 1) {
-      for (let c = 0; c < 3; c += 1) {
-        const tmp = channels[c]!;
-        for (let y = 0; y < readHeight; y += 1) column[y] = tmp[y * w + x]!;
-        wideGaussianLine(axisY, column, offsetY, h, out, x * 3 + c, w * 3);
-      }
-    }
-    return out;
-  }
-  for (let y = 0; y < h; y += 1) {
-    const centerY = y + offsetY;
-    for (let x = 0; x < w; x += 1) {
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      for (let k = -radY; k <= radY; k += 1) {
-        const sampleY = centerY + k;
-        const sy = sampleY < 0 ? 0 : sampleY >= readHeight ? readHeight - 1 : sampleY;
-        const wt = ky[k + radY]!;
-        const idx = sy * w + x;
-        r += tmpR[idx]! * wt;
-        g += tmpG[idx]! * wt;
-        b += tmpB[idx]! * wt;
-      }
-      const dst = (y * w + x) * 3;
-      out[dst] = r;
-      out[dst + 1] = g;
-      out[dst + 2] = b;
+      for (let x = 0, dst = y * w * planeCount + c; x < w; x += 1, dst += planeCount) out[dst] = sums[x]!;
     }
   }
   return out;
 }
 
+interface SurfaceSize { readonly width: number; readonly height: number }
+
+/** Whether the editor's export blurs this surface on its pyramid: the exact kernel is over its budget there. */
+function blursOnPyramid({ width, height }: SurfaceSize, stdDevX: number, stdDevY: number): boolean {
+  return !exactGaussianDirectFits(width, height, gaussianHalfUnbounded(stdDevX), gaussianHalfUnbounded(stdDevY))
+    && gaussianPyramidPlan(stdDevX, stdDevY, width, height).levels > 0;
+}
+
+/** `gaussianBlurPlanes`, or the editor's pyramid where the editor's full-size result uses it. Same contract. */
+function editorBlurPlanes(size: SurfaceSize, roi: PixelRect, stdDevX: number, stdDevY: number, planeCount: number, readRow: BlurRowReader): Float32Array {
+  return (blursOnPyramid(size, stdDevX, stdDevY) ? pyramidBlurPlanes : gaussianBlurPlanes)(size, roi, stdDevX, stdDevY, planeCount, readRow);
+}
+
+/**
+ * The executor's `applyGaussianBlurPyramid`, pass for pass. Every pass cuts to half floats, and those cuts add up to a
+ * slightly darker blur that Clarity multiplies into several levels over most of a large photo, so an exact Gaussian
+ * does not match it. The pyramid is laid out from the bottom row, as the editor's textures are, over the whole surface.
+ */
+function pyramidBlurPlanes(size: SurfaceSize, roi: PixelRect, stdDevX: number, stdDevY: number, planeCount: number, readRow: BlurRowReader): Float32Array {
+  const { levels, dims, residualSigmaX, residualSigmaY } = gaussianPyramidPlan(stdDevX, stdDevY, size.width, size.height);
+  let planes: Float32Array[] = Array.from({ length: planeCount }, () => new Float32Array(size.width * size.height));
+  for (let y = 0; y < size.height; y += 1) {
+    readRow(size.height - 1 - y, 0, size.width, ...planes.map(plane => plane.subarray(y * size.width, (y + 1) * size.width)));
+  }
+  for (let level = 0; level < levels; level += 1) {
+    planes = planes.map(plane => pyramidDown(plane, dims[level]!, dims[level + 1]!));
+  }
+  const small = dims[levels]!;
+  const blurred = gaussianBlurPlanes(small, { x: 0, y: 0, ...small }, residualSigmaX, residualSigmaY, planeCount, (y, x, width, ...rows) => {
+    rows.forEach((row, c) => { row.set(planes[c]!.subarray(y * small.width + x, y * small.width + x + width)); });
+  });
+  storeAsHalfFloats(blurred);
+  planes = Array.from({ length: planeCount }, (_, c) => Float32Array.from({ length: small.width * small.height }, (_value, i) => blurred[i * planeCount + c]!));
+  for (let level = levels - 1; level > 0; level -= 1) {
+    planes = planes.map(plane => {
+      const up = new Float32Array(dims[level]!.width * dims[level]!.height);
+      pyramidUp(plane, dims[level + 1]!, dims[level]!, { x: 0, y: 0, ...dims[level]! }, up, 0, 1);
+      storeAsHalfFloats(up);
+      return up;
+    });
+  }
+  const out = new Float32Array(roi.width * roi.height * planeCount);
+  const fromBottom = { ...roi, y: size.height - roi.y - roi.height };
+  const rowStep = roi.width * planeCount;
+  planes.forEach((plane, c) => { pyramidUp(plane, dims[1]!, size, fromBottom, out, (roi.height - 1) * rowStep + c, planeCount, -rowStep); });
+  return out;
+}
+
+/** `downsampleFragmentShader`: [1, 3, 3, 1] / 8 along each axis that shrinks, with one repeated edge sample. */
+function pyramidDown(from: Float32Array, src: SurfaceSize, dst: SurfaceSize): Float32Array {
+  const rows = dst.width === src.width ? from : new Float32Array(dst.width * src.height);
+  if (rows !== from) {
+    for (let y = 0; y < src.height; y += 1) {
+      const row = y * src.width;
+      const last = row + src.width - 1;
+      for (let x = 0, at = y * dst.width; x < dst.width; x += 1, at += 1) {
+        const i = row + 2 * x - 3;
+        rows[at] = 0.125 * (from[i < row ? row : i > last ? last : i]! + from[i + 3 < row ? row : i + 3 > last ? last : i + 3]!)
+          + 0.375 * (from[i + 1 < row ? row : i + 1 > last ? last : i + 1]! + from[i + 2 < row ? row : i + 2 > last ? last : i + 2]!);
+      }
+    }
+  }
+  const out = dst.height === src.height ? (rows === from ? from.slice() : rows) : new Float32Array(dst.width * dst.height);
+  if (dst.height !== src.height) {
+    const rowOf = (y: number) => Math.max(0, Math.min(src.height - 1, y)) * dst.width;
+    for (let y = 0; y < dst.height; y += 1) {
+      const [a, b, c, d] = [rowOf(2 * y - 3), rowOf(2 * y - 2), rowOf(2 * y - 1), rowOf(2 * y)];
+      for (let x = 0, at = y * dst.width; x < dst.width; x += 1, at += 1) {
+        out[at] = 0.125 * (rows[a + x]! + rows[d + x]!) + 0.375 * (rows[b + x]! + rows[c + x]!);
+      }
+    }
+  }
+  storeAsHalfFloats(out);
+  return out;
+}
+
+/** `upsampleFragmentShader` over `rect` of `dst`: 3/4 and 1/4 of the two nearest samples along each axis that grows. */
+function pyramidUp(from: Float32Array, src: SurfaceSize, dst: SurfaceSize, rect: PixelRect, out: Float32Array,
+  offset: number, stride: number, rowStep = rect.width * stride): void {
+  const place = (at: number, grows: boolean, extent: number) => {
+    const position = grows ? at * 0.5 + 0.75 : at;
+    const base = Math.floor(position);
+    return { a: Math.min(extent - 1, base), b: Math.min(extent - 1, base + 1), t: position - base };
+  };
+  const columns = Array.from({ length: rect.width }, (_, i) => place(rect.x + i, dst.width !== src.width, src.width));
+  const left = Int32Array.from(columns, column => column.a);
+  const right = Int32Array.from(columns, column => column.b);
+  const share = Float64Array.from(columns, column => column.t);
+  for (let y = 0; y < rect.height; y += 1) {
+    const { a, b, t } = place(rect.y + y, dst.height !== src.height, src.height);
+    const low = a * src.width;
+    const high = b * src.width;
+    for (let x = 0, at = offset + y * rowStep; x < rect.width; x += 1, at += stride) {
+      const l = left[x]!;
+      const r = right[x]!;
+      const s = share[x]!;
+      const first = from[low + l]! + (from[low + r]! - from[low + l]!) * s;
+      const second = from[high + l]! + (from[high + r]! - from[high + l]!) * s;
+      out[at] = first + (second - first) * t;
+    }
+  }
+}
+
+// ── 5. Channel tables ──────────────────────────────────────────────────
+
+/** Linear results per source byte, not clamped: the fade by matte and opacity comes first, as in the editor. */
 interface ChannelLuts {
   readonly r: Float64Array;
   readonly g: Float64Array;
@@ -466,9 +670,16 @@ interface ChannelLuts {
 function buildSharedChannelLuts(mapLinear: (lin: number) => number): ChannelLuts {
   const lut = new Float64Array(256);
   for (let i = 0; i < 256; i += 1) {
-    lut[i] = mapLinear(SRGB8_TO_LINEAR[i]!);
+    lut[i] = mapLinear(EDITOR_LINEAR[i]!);
   }
   return { r: lut, g: lut, b: lut };
+}
+
+/** One table per channel from an sRGB-domain or linear-domain map. */
+function buildChannelLuts(linear: boolean, map: (value: number, channel: 0 | 1 | 2) => number): ChannelLuts {
+  const table = (channel: 0 | 1 | 2) => Float64Array.from({ length: 256 }, (_, i) =>
+    linear ? map(EDITOR_LINEAR[i]!, channel) : srgb01ToLinear(map(EDITOR_SRGB[i]!, channel)));
+  return { r: table(0), g: table(1), b: table(2) };
 }
 
 function buildOpaqueByteLut(lut: Float64Array, opacity: number): Uint8Array {
@@ -485,10 +696,7 @@ function buildOpaqueByteLut(lut: Float64Array, opacity: number): Uint8Array {
  * per-pixel closures and sRGB/linear power calls. Returns null for spatially varying or
  * cross-channel ops (e.g. exposure with a studioLightField, photo-filter with preserveLuminosity).
  */
-function buildChannelLutsForNode(
-  node: AdjustmentNodeValue,
-  curveSampling?: 'editor',
-): ChannelLuts | null {
+function buildChannelLutsForNode(node: AdjustmentNodeValue): ChannelLuts | null {
   switch (node.type) {
     case 'brightness-contrast': {
       const bcBright = numParam(node, 'brightness', 0) * 0.5;
@@ -503,8 +711,9 @@ function buildChannelLutsForNode(
     case 'exposure': {
       if (readStudioLightField(node.params.studioLightField)) return null;
       const exposureBlack = numParam(node, 'blackLevel', 0);
-      const exposureGain = 2 ** numParam(node, 'exposure', 0);
-      return buildSharedChannelLuts(lin => clamp01((lin - exposureBlack) * exposureGain));
+      const exposureGain = exposureNodeGain(node, exposureBlack);
+      const lut = Float64Array.from(EDITOR_LINEAR, value => (value - exposureBlack) * exposureGain);
+      return { r: lut, g: lut, b: lut };
     }
     case 'color-temperature': {
       const temp = numParam(node, 'temperature', 0);
@@ -523,94 +732,83 @@ function buildChannelLutsForNode(
       }
       return { r, g, b };
     }
+    // Curves and Levels: each channel's own map first, then the master map.
     case 'curves': {
-      const curvesParam = node.params.curves as CurveMap | undefined;
-      if (!curvesParam) return null;
-      const trcSpace = strParam(node, 'space', 'perceptual');
-      const editorCurve = curveSampling === 'editor' ? buildCurveLut(curvesParam) : null;
-      const channels = ['red', 'green', 'blue'] as const;
-      const tables = channels.map((channel, index) => {
-        const lut = new Float64Array(256);
-        for (let i = 0; i < 256; i += 1) {
-          const lin = SRGB8_TO_LINEAR[i]!;
-          const input = trcSpace === 'linear' ? lin : linearToSrgb01(lin);
-          // The editor applies each channel curve first and the master curve second.
-          const output = editorCurve
-            ? sampleEditorCurve(editorCurve, 0, sampleEditorCurve(editorCurve, index + 1, input))
-            : evaluateCurvePoints(curvesParam[channel], evaluateCurvePoints(curvesParam.value, input));
-          lut[i] = trcSpace === 'linear' ? clamp01(output) : srgb01ToLinear(output);
-        }
-        return lut;
-      });
-      return { r: tables[0]!, g: tables[1]!, b: tables[2]! };
+      const table = buildCurveLut(curveParam(node.params.curves));
+      return buildChannelLuts(strParam(node, 'space', 'perceptual') === 'linear', (value, channel) =>
+        sampleEditorCurve(table, 0, sampleEditorCurve(table, channel + 1, value)));
     }
     case 'levels': {
-      const levelsParam = node.params.levels as LevelsMap | undefined;
-      if (!levelsParam) return null;
-      const trcSpace = strParam(node, 'space', 'perceptual');
-      const r = new Float64Array(256);
-      const g = new Float64Array(256);
-      const b = new Float64Array(256);
-      for (let i = 0; i < 256; i += 1) {
-        const lin = SRGB8_TO_LINEAR[i]!;
-        const v0 = trcSpace === 'linear' ? lin : linearToSrgb01(lin);
-        const v1 = evaluateLevelsChannel(levelsParam.value, v0);
-        const rOut = evaluateLevelsChannel(levelsParam.red, v1);
-        const gOut = evaluateLevelsChannel(levelsParam.green, v1);
-        const bOut = evaluateLevelsChannel(levelsParam.blue, v1);
-        r[i] = trcSpace === 'linear' ? clamp01(rOut) : srgb01ToLinear(rOut);
-        g[i] = trcSpace === 'linear' ? clamp01(gOut) : srgb01ToLinear(gOut);
-        b[i] = trcSpace === 'linear' ? clamp01(bOut) : srgb01ToLinear(bOut);
-      }
-      return { r, g, b };
+      const levels = levelsParam(node.params.levels);
+      const channels = [levels.red, levels.green, levels.blue] as const;
+      return buildChannelLuts(strParam(node, 'space', 'perceptual') === 'linear', (value, channel) =>
+        mapLevel(levels.value, mapLevel(channels[channel], value)));
     }
     case 'invert-perceptual':
       return buildSharedChannelLuts(lin => srgb01ToLinear(1 - linearToSrgb01(lin)));
     case 'invert-linear':
       return buildSharedChannelLuts(lin => 1 - lin);
     case 'posterize': {
-      const posterizeLevels = Math.max(1, Math.round(numParam(node, 'levels', 8)));
-      return buildSharedChannelLuts(lin =>
-        srgb01ToLinear(Math.round(linearToSrgb01(lin) * posterizeLevels) / posterizeLevels));
+      const posterizeLevels = Math.max(1, numParam(node, 'levels', 8));
+      const lut = Float64Array.from({ length: 256 }, (_, i) =>
+        srgb01ToLinear(Math.floor(EDITOR_SRGB[i]! * posterizeLevels + 0.5) / posterizeLevels));
+      return { r: lut, g: lut, b: lut };
     }
     case 'color-fill': {
-      const fillColor = hexToRgba(strParam(node, 'color', '#3b82f6'));
-      const fillOpacity = clamp01(numParam(node, 'opacity', 0.5));
-      const fR = srgb01ToLinear(fillColor.r);
-      const fG = srgb01ToLinear(fillColor.g);
-      const fB = srgb01ToLinear(fillColor.b);
-      const r = new Float64Array(256);
-      const g = new Float64Array(256);
-      const b = new Float64Array(256);
-      for (let i = 0; i < 256; i += 1) {
-        const lin = SRGB8_TO_LINEAR[i]!;
-        r[i] = lin + (fR - lin) * fillOpacity;
-        g[i] = lin + (fG - lin) * fillOpacity;
-        b[i] = lin + (fB - lin) * fillOpacity;
-      }
-      return { r, g, b };
+      const fill = colorParam(node, 'color', '#3b82f6');
+      const amount = numParam(node, 'opacity', 0.5);
+      return buildChannelLuts(false, (value, channel) => value + (fill[channel] - value) * amount);
     }
     case 'photo-filter': {
       if (boolParam(node, 'preserveLuminosity', true)) return null;
-      const fillColor = hexToRgba(strParam(node, 'color', '#3b82f6'));
-      const filterDensity = clamp01(numParam(node, 'density', 0.25));
-      const mR = 1 - filterDensity + filterDensity * fillColor.r;
-      const mG = 1 - filterDensity + filterDensity * fillColor.g;
-      const mB = 1 - filterDensity + filterDensity * fillColor.b;
-      const r = new Float64Array(256);
-      const g = new Float64Array(256);
-      const b = new Float64Array(256);
-      for (let i = 0; i < 256; i += 1) {
-        const s = linearToSrgb01(SRGB8_TO_LINEAR[i]!);
-        r[i] = srgb01ToLinear(s * mR);
-        g[i] = srgb01ToLinear(s * mG);
-        b[i] = srgb01ToLinear(s * mB);
-      }
-      return { r, g, b };
+      const gains = photoFilterGains(node);
+      return buildChannelLuts(false, (value, channel) => value * gains[channel]);
     }
     default:
       return null;
   }
+}
+
+/** Channel gains of the photo-filter shader: the colour scaled to luma 1, mixed in by density. */
+function photoFilterGains(node: AdjustmentNodeValue): readonly [number, number, number] {
+  const density = numParam(node, 'density', 0.25);
+  const [r, g, b] = unitLumaColour(colorParam(node, 'color', '#ec8a00'));
+  return [1 + (r - 1) * density, 1 + (g - 1) * density, 1 + (b - 1) * density];
+}
+
+function unitLumaColour([r, g, b]: readonly [number, number, number]): [number, number, number] {
+  const luma = Math.max(1e-4, 0.2126 * r + 0.7152 * g + 0.0722 * b);
+  return [r / luma, g / luma, b / luma];
+}
+
+/** GEGL exposure: white (2^-exposure) stays white whatever the black level. */
+function exposureNodeGain(node: AdjustmentNodeValue, black: number): number {
+  return 1 / Math.max(2 ** -numParam(node, 'exposure', 0) - black, 1e-6);
+}
+
+/**
+ * Writes a result that also moves alpha, faded by `w` between straight-alpha pixels as `mix_straight_alpha` does.
+ * The only path that may write a pixel whose source alpha is 0: the node itself makes it visible.
+ */
+function writeWithAlpha(out: Uint8Array, dst: number, r: number, g: number, b: number, a: number, w: number): void {
+  if (w >= 1) {
+    out[dst] = linearToSrgb8Fast(r);
+    out[dst + 1] = linearToSrgb8Fast(g);
+    out[dst + 2] = linearToSrgb8Fast(b);
+    out[dst + 3] = Math.round(clamp01(a) * 255);
+    return;
+  }
+  const from = (out[dst + 3]! / 255) * (1 - w);
+  const to = a * w;
+  const mixed = from + to;
+  if (!(mixed > 1e-6)) {
+    out.fill(0, dst, dst + 4);
+    return;
+  }
+  out[dst] = linearToSrgb8Fast((SRGB8_TO_LINEAR[out[dst]!]! * from + r * to) / mixed);
+  out[dst + 1] = linearToSrgb8Fast((SRGB8_TO_LINEAR[out[dst + 1]!]! * from + g * to) / mixed);
+  out[dst + 2] = linearToSrgb8Fast((SRGB8_TO_LINEAR[out[dst + 2]!]! * from + b * to) / mixed);
+  out[dst + 3] = Math.round(clamp01(mixed) * 255);
 }
 
 function applyChannelLuts(
@@ -674,8 +872,16 @@ function applyChannelLuts(
   return { width: srcWidth, height: source.height, data: out };
 }
 
+// ── 6. sRGB byte steps ─────────────────────────────────────────────────
+
 /** `linearToSrgb01(SRGB8_TO_LINEAR[b])` for every byte: the exact decode-then-encode the per-pixel path used to run. */
 const SRGB8_ROUNDTRIP = Float64Array.from({ length: 256 }, (_, i) => linearToSrgb01(SRGB8_TO_LINEAR[i]!));
+
+/**
+ * sRGB 0..1 of every byte as a shader reads it back from a half-float layer. Operations that cut at a value (Threshold,
+ * Posterize, the hue ranges) use it, so a colour exactly on a cut falls on the editor's side of it.
+ */
+const EDITOR_SRGB = Float64Array.from({ length: 256 }, (_, i) => linearToSrgb01(EDITOR_LINEAR[i]!));
 
 const SRGB_BYTE_CELLS = 16384;
 let srgbByteSteps = null as { readonly cells: Uint8Array; readonly steps: Float64Array } | null;
@@ -723,9 +929,12 @@ function srgbResultByte(x: number): number {
 /** Test seam: the table-driven byte and the reference it must equal. */
 export const srgbResultByteForTest = { fast: srgbResultByte, reference: referenceSrgbByte };
 
+// ── 7. Pixel kernels ───────────────────────────────────────────────────
+
 /**
  * One pixel of a non-LUT op. `r`, `g`, `b` are the source bytes; the result goes to `t` (sRGB 0..1 when the kernel is
- * `srgb`, linear otherwise). Returns false to leave the pixel untouched.
+ * `srgb`, linear otherwise). A linear result is not clamped here: the editor fades by matte and opacity first.
+ * Returns false to leave the pixel untouched.
  */
 interface PixelKernel {
   readonly srgb: boolean;
@@ -733,32 +942,176 @@ interface PixelKernel {
   readonly run: (r: number, g: number, b: number, rx: number, t: Float64Array) => boolean;
 }
 
+/** `rgb2hsl` of the colour shaders, hue 0..1, written to `out` as [h, s, l]. */
+function rgbToHsl(r: number, g: number, b: number, out: Float64Array): void {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  const l = (max + min) * 0.5;
+  out[2] = l;
+  if (!(d > 1e-6)) {
+    out[0] = 0;
+    out[1] = 0;
+    return;
+  }
+  out[1] = d / (l > 0.5 ? 2 - max - min : max + min);
+  out[0] = (max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4) / 6;
+}
+
+function hslChannel(p: number, q: number, hue: number): number {
+  const h = hue < 0 ? hue + 1 : hue > 1 ? hue - 1 : hue;
+  if (h < 1 / 6) return p + (q - p) * 6 * h;
+  if (h < 1 / 2) return q;
+  if (h < 2 / 3) return p + (q - p) * (2 / 3 - h) * 6;
+  return p;
+}
+
+/** `hsl2rgb` of the colour shaders. */
+function hslToRgb(hue: number, s: number, l: number, out: Float64Array): void {
+  if (s < 1e-7) {
+    out[0] = l;
+    out[1] = l;
+    out[2] = l;
+    return;
+  }
+  const h = hue - Math.floor(hue);
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  out[0] = hslChannel(p, q, h + 1 / 3);
+  out[1] = hslChannel(p, q, h);
+  out[2] = hslChannel(p, q, h - 1 / 3);
+}
+
+const LAB_EPSILON = 216 / 24389;
+const LAB_KAPPA = 24389 / 27;
+/** Inverse of the linear RGB to XYZ (D50) matrix written out in `shadowsHighlightsKernel`, by rows. */
+const XYZ_TO_RGB: readonly number[] = [
+  3.13427484544594, -1.6172757316321, -0.49072427693919,
+  -0.97879561107382, 1.91616171337446, 0.03345333264434,
+  0.07197700741693, -0.22898497887461, 1.40571821603061,
+];
+const LAB_WHITE_X = 0.96420288;
+const LAB_WHITE_Z = 0.8249054;
+
+const LAB_F_STEPS = 8192;
+const LAB_F = Float64Array.from({ length: LAB_F_STEPS + 2 }, (_, i) => {
+  const t = i / LAB_F_STEPS;
+  return t > LAB_EPSILON ? Math.cbrt(t) : (LAB_KAPPA * t + 16) / 116;
+});
+
+/** The Lab curve of a linear value, interpolated between table entries: within 2e-6 of a cube root, at a fraction of its time. */
+function labF(t: number): number {
+  if (!(t >= 0 && t <= 1)) return t > 1 ? Math.cbrt(t) : (LAB_KAPPA * t + 16) / 116;
+  const position = t * LAB_F_STEPS;
+  const lower = Math.floor(position);
+  return LAB_F[lower]! + (LAB_F[lower + 1]! - LAB_F[lower]!) * (position - lower);
+}
+
+function labInverse(t: number): number {
+  const cube = t * t * t;
+  return cube > LAB_EPSILON ? cube : (116 * t - 16) / LAB_KAPPA;
+}
+
+/** `correctRegion` of the shadows-highlights shader on `lab` in place. */
+function correctRegion(lab: Float64Array, mask: number, strength: number, weight: number, highlights: boolean): void {
+  let remaining = 4 * strength * strength;
+  const direction = (highlights ? -strength : strength) < 0 ? -1 : 1;
+  const cc = highlights ? 0.5 : direction * 0.5 + 0.5;
+  for (let i = 0; i < 4 && remaining > 0; i += 1) {
+    const t = Math.min(remaining, 1) * weight;
+    remaining -= 1;
+    const l = lab[0]!;
+    const r = (l < 0 ? -1 : 1) / Math.max(Math.abs(l), 0.01);
+    const side = 1 - l < 0 ? -1 : 1;
+    const u = side / Math.max(Math.abs(1 - l), 0.01);
+    const v = (mask - 0.5) * direction * side + 0.5;
+    const blended = l > 0.5 ? 1 - (1 - 2 * (l - 0.5)) * (1 - v) : 2 * l * v;
+    const next = l * (1 - t) + blended * t;
+    const chroma = highlights ? next * r * (1 - cc) + (1 - next) * u * cc : next * r * cc + (1 - next) * u * (1 - cc);
+    const scale = 1 - t + chroma * t;
+    lab[0] = next;
+    lab[1] = lab[1]! * scale;
+    lab[2] = lab[2]! * scale;
+  }
+}
+
+/**
+ * The editor's shadows-highlights shader: a Lab correction steered by the lightness of a blurred copy. Only the
+ * blurred luminance is needed, so one blurred plane (and coverage, for a cut-out) stands in for the blurred photo.
+ */
+function shadowsHighlightsKernel(node: AdjustmentNodeValue, source: Raster, roi: PixelRect, spatialScale: number): PixelKernel {
+  const LIN = SRGB8_TO_LINEAR;
+  const shadows = Math.max(-1, Math.min(1, numParam(node, 'shadows', 0)));
+  const highlights = Math.max(-1, Math.min(1, numParam(node, 'highlights', 0)));
+  if (shadows === 0 && highlights === 0) return { srgb: false, run: () => false };
+  const radius = numParam(node, 'radius', 0);
+  const sigma = Math.max(0.1, Math.min(1500, radius <= 0 ? Math.min(source.width, source.height) * 0.05 : radius * spatialScale));
+  const covered = !isOpaque(source);
+  const planes = covered ? 2 : 1;
+  const blurred = editorBlurPlanes(source, roi, sigma, sigma, planes, (y, x, width, plane, coverage) => {
+    let p = (y * source.width + x) * 4;
+    for (let i = 0; i < width; i += 1, p += 4) {
+      const luminance = 0.22248840332 * LIN[source.data[p]!]! + 0.71690368652 * LIN[source.data[p + 1]!]! + 0.06060791016 * LIN[source.data[p + 2]!]!;
+      const a = covered ? EDITOR_COVERAGE[source.data[p + 3]!]! : 1;
+      plane![i] = luminance * a;
+      if (coverage) coverage[i] = a;
+    }
+  });
+  const lab = new Float64Array(3);
+  let row = 0;
+  return {
+    srgb: false,
+    beginRow: docY => {
+      row = (docY - roi.y) * roi.width;
+    },
+    run: (r, g, b, rx, t) => {
+      const at = (row + rx) * planes;
+      const coverage = covered ? blurred[at + 1]! : 1;
+      const y = coverage > 1e-6 ? blurred[at]! / coverage : blurred[at]!;
+      const mask = 1 - (116 * labF(y) - 16) / 100;
+      const doHighlights = highlights !== 0 && mask < 0.5;
+      const doShadows = shadows !== 0 && mask > 0.5;
+      if (!doHighlights && !doShadows) return false;
+      const lR = LIN[r]!;
+      const lG = LIN[g]!;
+      const lB = LIN[b]!;
+      const fx = labF((0.43603515625 * lR + 0.38511657715 * lG + 0.14305114746 * lB) / LAB_WHITE_X);
+      const fy = labF(0.22248840332 * lR + 0.71690368652 * lG + 0.06060791016 * lB);
+      const fz = labF((0.013916015625 * lR + 0.097061157227 * lG + 0.713928222656 * lB) / LAB_WHITE_Z);
+      lab[0] = (116 * fy - 16) / 100;
+      lab[1] = (500 * (fx - fy)) / 128;
+      lab[2] = (200 * (fy - fz)) / 128;
+      if (doHighlights) correctRegion(lab, mask, highlights, Math.min(1, 1 - mask / 0.5), true);
+      if (doShadows) correctRegion(lab, mask, shadows, Math.min(1, (mask - 0.5) / 0.5), false);
+      const l = lab[0]! * 100;
+      const f = (l + 16) / 116;
+      const X = labInverse(f + (lab[1]! * 128) / 500) * LAB_WHITE_X;
+      const Y = l > 8 ? f * f * f : l / LAB_KAPPA;
+      const Z = labInverse(f - (lab[2]! * 128) / 200) * LAB_WHITE_Z;
+      t[0] = XYZ_TO_RGB[0]! * X + XYZ_TO_RGB[1]! * Y + XYZ_TO_RGB[2]! * Z;
+      t[1] = XYZ_TO_RGB[3]! * X + XYZ_TO_RGB[4]! * Y + XYZ_TO_RGB[5]! * Z;
+      t[2] = XYZ_TO_RGB[6]! * X + XYZ_TO_RGB[7]! * Y + XYZ_TO_RGB[8]! * Z;
+      return true;
+    },
+  };
+}
+
 function buildPixelKernel(
   type: CpuAdjustmentOpType,
   node: AdjustmentNodeValue,
   source: Raster,
   roi: PixelRect,
+  spatialScale: number,
 ): PixelKernel {
   const RT = SRGB8_ROUNDTRIP;
   const LIN = SRGB8_TO_LINEAR;
   switch (type) {
     case 'exposure': {
       const black = numParam(node, 'blackLevel', 0);
-      const gain = 2 ** numParam(node, 'exposure', 0);
       const studio = readStudioLightField(node.params.studioLightField);
-      if (!studio) {
-        return {
-          srgb: false,
-          run: (r, g, b, _rx, t) => {
-            t[0] = clamp01((LIN[r]! - black) * gain);
-            t[1] = clamp01((LIN[g]! - black) * gain);
-            t[2] = clamp01((LIN[b]! - black) * gain);
-            return true;
-          },
-        };
-      }
+      if (!studio) throw new AdjustmentUnavailableOnDeviceError(type);
       const [fieldX, fieldY, fieldWidth, fieldHeight] = studioLightFieldBounds(node.params.studioLightFieldBounds);
-      const studioExposure = 1 / Math.max(1 / gain - black, 1e-6);
+      const studioExposure = exposureNodeGain(node, black);
       const columns = Float64Array.from({ length: roi.width * 3 }, (_, i) => {
         const x = clamp01(((roi.x + Math.floor(i / 3) + 0.5) / source.width - fieldX) / fieldWidth) * 2 - 1;
         return 2 ** (x * studio[i % 3 + 3]!);
@@ -802,109 +1155,69 @@ function buildPixelKernel(
         },
       };
     }
-    case 'shadows-highlights': {
-      const shadows = numParam(node, 'shadows', 0);
-      const highlights = numParam(node, 'highlights', 0);
-      return {
-        srgb: false,
-        run: (r, g, b, _rx, t) => {
-          const oR = LIN[r]!;
-          const oG = LIN[g]!;
-          const oB = LIN[b]!;
-          const yS = linearToSrgb01(0.2126 * oR + 0.7152 * oG + 0.0722 * oB);
-          const gain = 2 ** (shadows * 0.45 * (1 - yS) * (1 - yS) + highlights * 0.45 * yS * yS);
-          t[0] = clamp01(oR * gain);
-          t[1] = clamp01(oG * gain);
-          t[2] = clamp01(oB * gain);
-          return true;
-        },
-      };
-    }
+    case 'shadows-highlights':
+      return shadowsHighlightsKernel(node, source, roi, spatialScale);
     case 'hue-saturation': {
-      const hueRanges = numArrayParam(node, 'hue', 7, 0);
-      const satRanges = numArrayParam(node, 'saturation', 7, 0);
-      const lightRanges = numArrayParam(node, 'lightness', 7, 0);
-      // Index 0 is unused: sectors run 1..6. Same arithmetic as the old per-pixel lookups.
-      const dhBy = Float64Array.from({ length: 7 }, (_, s) => (hueRanges[0]! + (hueRanges[s] ?? 0)) * 180);
-      const dsBy = Float64Array.from({ length: 7 }, (_, s) => satRanges[0]! + (satRanges[s] ?? 0));
-      const dlBy = Float64Array.from({ length: 7 }, (_, s) => lightRanges[0]! + (lightRanges[s] ?? 0));
+      const hue = numArrayParam(node, 'hue', 7);
+      const saturation = numArrayParam(node, 'saturation', 7);
+      const lightness = numArrayParam(node, 'lightness', 7);
+      const overlap = numParam(node, 'overlap', 0);
+      const hsl = new Float64Array(3);
       return {
         srgb: true,
         run: (r, g, b, _rx, t) => {
-          // rgbToHsv, inlined.
-          const cr = clamp01(RT[r]!);
-          const cg = clamp01(RT[g]!);
-          const cb = clamp01(RT[b]!);
-          const max = Math.max(cr, cg, cb);
-          const delta = max - Math.min(cr, cg, cb);
-          let h = 0;
-          if (delta !== 0) {
-            if (max === cr) h = ((cg - cb) / delta) % 6;
-            else if (max === cg) h = (cb - cr) / delta + 2;
-            else h = (cr - cg) / delta + 4;
-            h *= 60;
-            if (h < 0) h += 360;
+          rgbToHsl(EDITOR_SRGB[r]!, EDITOR_SRGB[g]!, EDITOR_SRGB[b]!, hsl);
+          const h6 = hsl[0]! * 6;
+          // The first hue range whose upper edge, widened by the overlap, lies past this hue; near the edge it blends.
+          const range = Math.min(6, Math.max(0, Math.floor(h6 - 0.5 - overlap) + 1));
+          const edge = range + 0.5;
+          const own = (range % 6) + 1;
+          let shift = hue[own]!;
+          if (overlap > 0 && h6 > edge - overlap) {
+            const next = (h6 - edge + overlap) / (2 * overlap);
+            shift = shift * (1 - next) + hue[((range + 1) % 6) + 1]! * next;
           }
-          const hsvS = max === 0 ? 0 : delta / max;
-          const sector = Math.floor(((h + 30) % 360) / 60) + 1;
-          const dl = dlBy[sector] ?? lightRanges[0]!;
-          const nextH = (h + (dhBy[sector] ?? hueRanges[0]! * 180) + 360) % 360;
-          const nextS = clamp01(hsvS * (1 + (dsBy[sector] ?? satRanges[0]!)));
-          const nextV = clamp01(dl >= 0 ? max + (1 - max) * dl : max * (1 + dl));
-          // hsvToRgb, inlined.
-          const hue = ((nextH % 360) + 360) % 360;
-          const chroma = nextV * nextS;
-          const x = chroma * (1 - Math.abs((hue / 60) % 2 - 1));
-          const m = nextV - chroma;
-          let oR = 0;
-          let oG = 0;
-          let oB = 0;
-          if (hue < 60) { oR = chroma; oG = x; }
-          else if (hue < 120) { oR = x; oG = chroma; }
-          else if (hue < 180) { oG = chroma; oB = x; }
-          else if (hue < 240) { oG = x; oB = chroma; }
-          else if (hue < 300) { oR = x; oB = chroma; }
-          else { oR = chroma; oB = x; }
-          t[0] = oR + m;
-          t[1] = oG + m;
-          t[2] = oB + m;
+          const lift = lightness[0]! + lightness[own]!;
+          const l = hsl[2]!;
+          hslToRgb(
+            hsl[0]! + (hue[0]! + shift) * 0.5,
+            clamp01(hsl[1]! * (1 + saturation[0]! + saturation[own]!)),
+            lift < 0 ? l * (lift + 1) : l + lift * (1 - l),
+            t,
+          );
           return true;
         },
       };
     }
     case 'color-balance': {
-      const cyanRed = numArrayParam(node, 'cyanRed', 3, 0);
-      const magGreen = numArrayParam(node, 'magentaGreen', 3, 0);
-      const yelBlue = numArrayParam(node, 'yellowBlue', 3, 0);
-      const preserveLuma = boolParam(node, 'preserveLuminosity', true);
-      const [cr0, cr1, cr2] = [cyanRed[0]!, cyanRed[1]!, cyanRed[2]!];
-      const [mg0, mg1, mg2] = [magGreen[0]!, magGreen[1]!, magGreen[2]!];
-      const [yb0, yb1, yb2] = [yelBlue[0]!, yelBlue[1]!, yelBlue[2]!];
+      const [redLow, redMid, redHigh] = numArrayParam(node, 'cyanRed', 3) as [number, number, number];
+      const [greenLow, greenMid, greenHigh] = numArrayParam(node, 'magentaGreen', 3) as [number, number, number];
+      const [blueLow, blueMid, blueHigh] = numArrayParam(node, 'yellowBlue', 3) as [number, number, number];
+      const preserveLuminosity = boolParam(node, 'preserveLuminosity', true);
       return {
         srgb: true,
         run: (r, g, b, _rx, t) => {
           const rS = RT[r]!;
           const gS = RT[g]!;
           const bS = RT[b]!;
-          const luma = 0.2126 * rS + 0.7152 * gS + 0.0722 * bS;
-          const wSh = clamp01(1 - luma * 2);
-          const wHi = clamp01((luma - 0.5) * 2);
-          const wMid = Math.max(0, 1 - wSh - wHi);
-          let nR = clamp01(rS + (cr0 * wSh + cr1 * wMid + cr2 * wHi) * 0.5);
-          let nG = clamp01(gS + (mg0 * wSh + mg1 * wMid + mg2 * wHi) * 0.5);
-          let nB = clamp01(bS + (yb0 * wSh + yb1 * wMid + yb2 * wHi) * 0.5);
-          if (preserveLuma) {
-            const newLuma = 0.2126 * nR + 0.7152 * nG + 0.0722 * nB;
-            if (newLuma > 1e-5) {
-              const ratio = luma / newLuma;
-              nR = clamp01(nR * ratio);
-              nG = clamp01(nG * ratio);
-              nB = clamp01(nB * ratio);
-            }
+          const l = (Math.max(rS, gS, bS) + Math.min(rS, gS, bS)) * 0.5;
+          const low = clamp01((l - 0.333) / -0.25 + 0.5) * 0.7;
+          const mid = clamp01((l - 0.333) / 0.25 + 0.5) * clamp01((l + 0.333 - 1) / -0.25 + 0.5) * 0.7;
+          const high = clamp01((l + 0.333 - 1) / 0.25 + 0.5) * 0.7;
+          t[0] = clamp01(rS + redLow * low + redMid * mid + redHigh * high);
+          t[1] = clamp01(gS + greenLow * low + greenMid * mid + greenHigh * high);
+          t[2] = clamp01(bS + blueLow * low + blueMid * mid + blueHigh * high);
+          if (preserveLuminosity) {
+            // The shader swaps the old lightness into HSL. With hue and saturation kept, that scales each channel's
+            // distance from the lightness by the ratio of the chroma the two lightnesses allow.
+            const max = Math.max(t[0]!, t[1]!, t[2]!);
+            const min = Math.min(t[0]!, t[1]!, t[2]!);
+            const moved = (max + min) * 0.5;
+            const scale = max - min > 1e-6 ? (1 - Math.abs(2 * l - 1)) / (1 - Math.abs(2 * moved - 1)) : 0;
+            t[0] = l + (t[0]! - moved) * scale;
+            t[1] = l + (t[1]! - moved) * scale;
+            t[2] = l + (t[2]! - moved) * scale;
           }
-          t[0] = nR;
-          t[1] = nG;
-          t[2] = nB;
           return true;
         },
       };
@@ -943,7 +1256,8 @@ function buildPixelKernel(
     }
     case 'desaturate': {
       const mode = strParam(node, 'mode', 'luminance');
-      if (mode === 'luminance') {
+      // Any other word reads as luminance, as in the editor.
+      if (!['luma', 'lightness', 'average', 'value'].includes(mode)) {
         return {
           srgb: false,
           run: (r, g, b, _rx, t) => {
@@ -991,26 +1305,14 @@ function buildPixelKernel(
       };
     }
     case 'threshold': {
-      const low = numParam(node, 'low', 0.5);
-      const high = numParam(node, 'high', 1);
-      // Compare in linear light; only a luma within `GUARD` of an edge (or of black/white, where the sRGB encode
-      // clamps) takes the exact sRGB comparison, so the result equals comparing the encoded luma everywhere.
-      const lowLin = srgb01ToLinear(low);
-      const highLin = srgb01ToLinear(high);
-      const GUARD = 1e-9;
+      const low = Math.fround(numParam(node, 'low', 0.5));
+      const high = Math.fround(numParam(node, 'high', 1));
       return {
         srgb: false,
         run: (r, g, b, _rx, t) => {
-          const yL = 0.2126 * LIN[r]! + 0.7152 * LIN[g]! + 0.0722 * LIN[b]!;
-          let bin: number;
-          if (
-            Math.abs(yL - lowLin) < GUARD || Math.abs(yL - highLin) < GUARD || yL < GUARD || yL > 1 - GUARD
-          ) {
-            const yS = linearToSrgb01(yL);
-            bin = yS >= low && yS <= high ? 1 : 0;
-          } else {
-            bin = yL >= lowLin && yL <= highLin ? 1 : 0;
-          }
+          // In the shader's 32-bit floats sRGB white comes out one step below 1, so a Low of 1 leaves white out.
+          const luma = Math.min(1 - 2 ** -24, Math.fround(0.2126 * EDITOR_SRGB[r]! + 0.7152 * EDITOR_SRGB[g]! + 0.0722 * EDITOR_SRGB[b]!));
+          const bin = luma >= low && luma <= high ? 1 : 0;
           t[0] = bin;
           t[1] = bin;
           t[2] = bin;
@@ -1019,97 +1321,74 @@ function buildPixelKernel(
       };
     }
     case 'photo-filter': {
-      const preserveLuma = boolParam(node, 'preserveLuminosity', true);
-      const fill = hexToRgba(strParam(node, 'color', '#3b82f6'));
-      const density = clamp01(numParam(node, 'density', 0.25));
-      const kR = 1 - density + density * fill.r;
-      const kG = 1 - density + density * fill.g;
-      const kB = 1 - density + density * fill.b;
+      const [gainR, gainG, gainB] = photoFilterGains(node);
       return {
         srgb: true,
         run: (r, g, b, _rx, t) => {
           const rS = RT[r]!;
           const gS = RT[g]!;
           const bS = RT[b]!;
-          let nR = rS * kR;
-          let nG = gS * kG;
-          let nB = bS * kB;
-          if (preserveLuma) {
-            const newY = 0.2126 * nR + 0.7152 * nG + 0.0722 * nB;
-            if (newY > 1e-5) {
-              const s = (0.2126 * rS + 0.7152 * gS + 0.0722 * bS) / newY;
-              nR = clamp01(nR * s);
-              nG = clamp01(nG * s);
-              nB = clamp01(nB * s);
-            }
-          }
-          t[0] = nR;
-          t[1] = nG;
-          t[2] = nB;
+          const nR = rS * gainR;
+          const nG = gS * gainG;
+          const nB = bS * gainB;
+          const keep = (0.2126 * rS + 0.7152 * gS + 0.0722 * bS) / Math.max(1e-4, 0.2126 * nR + 0.7152 * nG + 0.0722 * nB);
+          t[0] = nR * keep;
+          t[1] = nG * keep;
+          t[2] = nB * keep;
           return true;
         },
       };
     }
     case 'split-toning': {
-      const amt = clamp01(numParam(node, 'amount', 0.4));
-      const shadow = hexToRgba(strParam(node, 'shadowColor', '#1f3a5f'));
-      const highlight = hexToRgba(strParam(node, 'highlightColor', '#f0c060'));
-      const balance = numParam(node, 'balance', 0);
+      const amount = numParam(node, 'amount', 0.4);
+      const shift = numParam(node, 'balance', 0) * 0.5;
+      const [sR, sG, sB] = unitLumaColour(colorParam(node, 'shadowColor', '#1f3a5f'));
+      const [hR, hG, hB] = unitLumaColour(colorParam(node, 'highlightColor', '#f0c060'));
       return {
         srgb: true,
         run: (r, g, b, _rx, t) => {
-          const yS = clamp01(linearToSrgb01(0.2126 * LIN[r]! + 0.7152 * LIN[g]! + 0.0722 * LIN[b]!) + balance * 0.25);
-          const tintR = shadow.r * (1 - yS) + highlight.r * yS;
-          const tintG = shadow.g * (1 - yS) + highlight.g * yS;
-          const tintB = shadow.b * (1 - yS) + highlight.b * yS;
           const rS = RT[r]!;
           const gS = RT[g]!;
           const bS = RT[b]!;
-          t[0] = rS + (tintR - rS) * amt * 0.35;
-          t[1] = gS + (tintG - gS) * amt * 0.35;
-          t[2] = bS + (tintB - bS) * amt * 0.35;
+          const tone = clamp01(0.2126 * rS + 0.7152 * gS + 0.0722 * bS + shift);
+          t[0] = rS * (1 + (sR + (hR - sR) * tone - 1) * amount);
+          t[1] = gS * (1 + (sG + (hG - sG) * tone - 1) * amount);
+          t[2] = bS * (1 + (sB + (hB - sB) * tone - 1) * amount);
           return true;
         },
       };
     }
     case 'vignette': {
-      const mid = numParam(node, 'midpoint', 0.5);
-      const feather = Math.max(0.01, numParam(node, 'feather', 0.4));
-      const cx = numParam(node, 'centerX', 0.5);
-      const cy = numParam(node, 'centerY', 0.5);
-      const rxHalf = Math.max(0.001, numParam(node, 'radiusX', 1)) * 0.5;
-      const ryHalf = Math.max(0.001, numParam(node, 'radiusY', 1)) * 0.5;
       const amount = numParam(node, 'amount', -0.5);
-      const dxByColumn = Float64Array.from({ length: roi.width }, (_, i) => ((roi.x + i + 0.5) / source.width - cx) / rxHalf);
-      let dy = 0;
+      const inner = numParam(node, 'midpoint', 0.5);
+      const feather = Math.max(0.001, numParam(node, 'feather', 0.4));
+      const centreX = numParam(node, 'centerX', 0.5);
+      const centreY = numParam(node, 'centerY', 0.5);
+      // Roundness 1 follows the frame's shape; 0 is a circle in pixels.
+      const roundness = clamp01(numParam(node, 'roundness', 0.5));
+      const aspect = source.width / Math.max(1, source.height);
+      const scaleX = (aspect + (1 - aspect) * roundness) / Math.max(0.001, numParam(node, 'radiusX', 1));
+      const scaleY = 1 / Math.max(0.001, numParam(node, 'radiusY', 1));
+      const columns = Float64Array.from({ length: roi.width }, (_, i) => (((roi.x + i + 0.5) / source.width - centreX) * scaleX) ** 2);
+      let row = 0;
       return {
         srgb: false,
         beginRow: docY => {
-          dy = ((docY + 0.5) / source.height - cy) / ryHalf;
+          row = (((docY + 0.5) / source.height - centreY) * scaleY) ** 2;
         },
         run: (r, g, b, rx, t) => {
-          const k = clamp01((Math.hypot(dxByColumn[rx]!, dy) - mid) / feather);
+          const k = clamp01((Math.sqrt(columns[rx]! + row) * 1.41421356 - inner) / feather);
           const factor = Math.max(0, 1 + amount * (k * k * (3 - 2 * k)));
-          t[0] = clamp01(LIN[r]! * factor);
-          t[1] = clamp01(LIN[g]! * factor);
-          t[2] = clamp01(LIN[b]! * factor);
+          t[0] = LIN[r]! * factor;
+          t[1] = LIN[g]! * factor;
+          t[2] = LIN[b]! * factor;
           return true;
         },
       };
     }
-    // With their map these ran as channel tables; without one they are the identity.
+    // Always drawn before the pixel kernels, as channel tables or convolutions.
     case 'curves':
     case 'levels':
-      return {
-        srgb: false,
-        run: (r, g, b, _rx, t) => {
-          t[0] = LIN[r]!;
-          t[1] = LIN[g]!;
-          t[2] = LIN[b]!;
-          return true;
-        },
-      };
-    // Always drawn before the pixel kernels, as channel tables or convolutions.
     case 'brightness-contrast':
     case 'color-temperature':
     case 'invert-perceptual':
@@ -1175,12 +1454,15 @@ function applyPixelKernel(
   return { width: source.width, height: source.height, data: out };
 }
 
+// ── 8. Entry point ─────────────────────────────────────────────────────
+
 /**
- * Evaluates a non-destructive `AdjustmentNodeValue` over `source` strictly inside `roi` and `alpha`
- * in linear light / GIMP math for previews and offscreen verification.
+ * Draws a non-destructive `AdjustmentNodeValue` over `source`, strictly inside `roi` and `alpha`, with the pixels the
+ * editor's shaders draw: change a kernel only with its shader (`layerProgramAdjustments.parity.test.ts`).
  * Pixels outside `roi` or with `alpha === 0` stay byte-identical to `source`.
+ * Older callers still pass `_curveSampling`; every caller now gets the editor's curve.
  * Spatial radii are in source pixels. `spatialScale` is the raster's size over the source's size
- * (working over native for a preview, 1 at native Keep) and multiplies the Gaussian sigmas only.
+ * (working over native for a preview, 1 at native Keep) and multiplies radii given in pixels only.
  * Throws `AdjustmentUnavailableOnDeviceError` for an operation the CPU path cannot draw.
  */
 export function applyAdjustmentNodeToRaster(
@@ -1188,7 +1470,7 @@ export function applyAdjustmentNodeToRaster(
   roi: PixelRect,
   alpha: Uint8Array | null,
   node: AdjustmentNodeValue,
-  curveSampling?: 'editor',
+  _curveSampling?: 'editor',
   spatialScale = 1,
 ): Raster {
   if (!cpuDrawsAdjustment(node)) throw new AdjustmentUnavailableOnDeviceError(String(node.type));
@@ -1208,6 +1490,7 @@ export function applyAdjustmentNodeToRaster(
     throw new RangeError('Adjustment ROI or matte dimensions do not match source raster.');
   }
 
+  const gridScale = Number.isFinite(spatialScale) && spatialScale > 0 ? spatialScale : 1;
   const out = source.data.slice();
 
   // Keep convolution context separate from the matte and opacity that authorize writes.
@@ -1220,7 +1503,6 @@ export function applyAdjustmentNodeToRaster(
         : numParam(node, 'stdDev', node.type === 'sharpen' ? 0.75 : 3);
     const stdDevY = node.type === 'gaussian-blur' ? numParam(node, 'stdDevY', 1.5) : stdDevX;
     // Sigmas past 24 px on this raster's grid, after scaling, run the block-grid blur.
-    const gridScale = Number.isFinite(spatialScale) && spatialScale > 0 ? spatialScale : 1;
     const scale = numParam(node, 'scale', node.type === 'sharpen' ? 0.6 : 0.5);
     const clarityAmount = numParam(node, 'amount', 0.3);
     const threshold = numParam(node, 'threshold', 0);
@@ -1228,16 +1510,18 @@ export function applyAdjustmentNodeToRaster(
       if (node.type === 'clarity') {
         const sigma = clarityGuideSigma(numParam(node, 'radius', 40)) * gridScale;
         // One lightness plane covers both guided blurs (two reaches) and the 3x3 ring.
-        const reach = Math.max(1, 2 * gaussianBlurReach(sigma, GUIDE_WIDE_ABOVE));
+        const reach = Math.max(1, 2 * editorBlurReach(source, sigma));
         const plane = lightnessPlane(source, padPixelRect(roi, source, reach, reach));
         const guided = guidedCoefficientsRoi(source, roi, sigma, plane);
         return applyEdgeSafeDetailRoi(source, out, roi, alpha, opacity, guided, plane, clarityAmount, 0, true);
       }
-      const blurredForSharpen = gaussianBlurRoi(source, roi, stdDevX * gridScale, stdDevY * gridScale);
+      const { colour: blurredForSharpen } = gaussianBlurRoi(source, roi, stdDevX * gridScale, stdDevY * gridScale);
       const plane = lightnessPlane(source, padPixelRect(roi, source, 1, 1));
-      return applyEdgeSafeDetailRoi(source, out, roi, alpha, opacity, blurredForSharpen, plane, scale, threshold, false);
+      return applyEdgeSafeDetailRoi(source, out, roi, alpha, opacity, { values: blurredForSharpen, stride: 3 }, plane, scale, threshold, false);
     }
-    const blurred = gaussianBlurRoi(source, roi, stdDevX * gridScale, stdDevY * gridScale);
+    const { colour: blurred, coverage } = gaussianBlurRoi(source, roi, stdDevX * gridScale, stdDevY * gridScale);
+    // Blurring a cut-out softens its edge too.
+    const softened = node.type === 'gaussian-blur' ? coverage : null;
 
     for (let ry = 0; ry < roi.height; ry += 1) {
       const matteRow = ry * roi.width;
@@ -1247,10 +1531,15 @@ export function applyAdjustmentNodeToRaster(
         if (mByte === 0) continue;
         const w = (mByte / 255) * opacity;
         const dst = (docRow + rx) * 4;
+        if (softened) {
+          const at = (matteRow + rx) * 3;
+          writeWithAlpha(out, dst, blurred[at]!, blurred[at + 1]!, blurred[at + 2]!, softened[matteRow + rx]!, w);
+          continue;
+        }
         if (out[dst + 3] === 0) continue;
-        const oR = SRGB8_TO_LINEAR[source.data[dst]!]!;
-        const oG = SRGB8_TO_LINEAR[source.data[dst + 1]!]!;
-        const oB = SRGB8_TO_LINEAR[source.data[dst + 2]!]!;
+        const oR = EDITOR_LINEAR[source.data[dst]!]!;
+        const oG = EDITOR_LINEAR[source.data[dst + 1]!]!;
+        const oB = EDITOR_LINEAR[source.data[dst + 2]!]!;
         const bOff = (matteRow + rx) * 3;
         let tR = blurred[bOff]!;
         let tG = blurred[bOff + 1]!;
@@ -1263,19 +1552,13 @@ export function applyAdjustmentNodeToRaster(
           tG = Math.max(0, oG + (oG - tG) * gain);
           tB = Math.max(0, oB + (oB - tB) * gain);
         } else if (node.type !== 'gaussian-blur') {
+          // unsharpFragmentShader: each channel passes the threshold by itself.
           const dR = oR - tR;
           const dG = oG - tG;
           const dB = oB - tB;
-          const mag = Math.max(Math.abs(dR), Math.abs(dG), Math.abs(dB));
-          if (mag <= threshold) {
-            tR = oR;
-            tG = oG;
-            tB = oB;
-          } else {
-            tR = clamp01(oR + dR * scale);
-            tG = clamp01(oG + dG * scale);
-            tB = clamp01(oB + dB * scale);
-          }
+          tR = threshold <= 0 || Math.abs(dR) >= threshold ? Math.max(0, oR + dR * scale) : oR;
+          tG = threshold <= 0 || Math.abs(dG) >= threshold ? Math.max(0, oG + dG * scale) : oG;
+          tB = threshold <= 0 || Math.abs(dB) >= threshold ? Math.max(0, oB + dB * scale) : oB;
         }
         out[dst] = linearToSrgb8Fast(oR + (tR - oR) * w);
         out[dst + 1] = linearToSrgb8Fast(oG + (tG - oG) * w);
@@ -1285,10 +1568,10 @@ export function applyAdjustmentNodeToRaster(
     return { width: source.width, height: source.height, data: out };
   }
 
-  const channelLuts = buildChannelLutsForNode(node, curveSampling);
+  const channelLuts = buildChannelLutsForNode(node);
   if (channelLuts) {
     return applyChannelLuts(source, out, roi, alpha, opacity, channelLuts);
   }
 
-  return applyPixelKernel(source, out, roi, alpha, opacity, buildPixelKernel(node.type, node, source, roi));
+  return applyPixelKernel(source, out, roi, alpha, opacity, buildPixelKernel(node.type, node, source, roi, gridScale));
 }
