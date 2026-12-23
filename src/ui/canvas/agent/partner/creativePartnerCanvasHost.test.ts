@@ -835,15 +835,32 @@ describe('source-bound subject proposals through the canvas host', () => {
       expect(cleared.view.reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.mainProductRecolored('green'));
     });
 
-    it.each(['warm the sofa', 'warm the subject'])('does not reuse the area of a mark that was cleared: %s', async text => {
-      const HALF: Box = { at: [18, 8, 30, 34], rgb: [190, 40, 40] };
-      const { again, clearThen } = await ask('make the cap blue', [LONE_CHAIR]);
-      const marked = await again(HALF, 'make the chair brighter');
-      expect(marked.adopted).toHaveLength(1);
-      const cleared = await clearThen(text);
-      expect(cleared.adopted).toHaveLength(2);
-      expect(cleared.adopted[1]!.some((coverage, i) => coverage > 200 && inside(LONE_CHAIR, i) && !inside(HALF, i))).toBe(true);
-      if (text.includes('sofa')) expect(cleared.view.reply!.text).toContain('the main product');
+    it.each([
+      ['darken the background', 'brighten the background', true, 350], ['make the bottle brighter', 'make the bottle darker', true, -350], ['make the bottle brighter', 'make the bottle brighter', true, 350],
+      ['make the chair brighter', 'make the chair darker', true, -350], ['make the chair brighter', 'make the chair darker', false, -350], ['make the bottle brighter', 'make the bottle darker', false, -350],
+    ] as const)('goes on adjusting the draft on screen in its own area after its mark is removed: %s, then %s (product found: %s)', async (first, then, found, exposure) => {
+      // A second object: checking the photo again would ask for the click the person already gave.
+      const s = await ask(null, [BOTTLE, CHAIR], found ? [BOTTLE] : []);
+      const marked = await s.again(CHAIR, first);
+      const cleared = await s.clearThen(then);
+      expect(cleared.operations).toEqual([{ ...marked.operations[0]!, exposureMilliEv: exposure }]);
+      expect(cleared.adopted).toHaveLength(1);
+    });
+
+    it.each(['make the chair blue', 'brighten the chair', 'brighten the bottle'])('refuses a photo whose mask hides part of it before it looks for a product: %s', async text => {
+      const hidden = await ask(null, [LONE_CHAIR]);
+      Object.assign(hidden.adapter, { maskHidesPhoto: true });
+      const { view, operations, adopted } = await hidden.clearThen(text);
+      expect(view.refusal).toBe('mask-hides-photo');
+      expect([operations, adopted]).toEqual([[], []]);
+    });
+
+    it('still looks for a person when the mark covers the whole photo and so points at nothing', async () => {
+      peopleCheck.run.mockResolvedValue('detected');
+      const everything = await ask(null, [LONE_CHAIR]);
+      const covered = await everything.again(new Float32Array(width * height).fill(1), 'make the chair blue');
+      expect(covered.operations).toEqual([]);
+      expect(covered.view.refusal).toBe('needs-target');
     });
 
     it.each(['make the chair red and blue', 'make the chair blue but not the handle', 'make the chair blue and warmer', 'darken it but not the chair'])('answers %s as it answers a name it does not know', async text => {

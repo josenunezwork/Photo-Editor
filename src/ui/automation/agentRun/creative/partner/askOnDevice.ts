@@ -3,6 +3,7 @@ import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/g
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
+import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { SUBJECT_PHRASE_V1 } from '@/lib/automation/agent/creativePartner/regions/subjectPhrase';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
@@ -100,6 +101,10 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
     isAskEditStep(step) && (readSubjectBackgroundRequest(step, 'local', source) !== null
     || generalImageUpscaleRequestForSource(step, source) !== null || autoCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null));
 }
+
+/** Words about the subject or its background: when they need an area, one click on the object gives it. */
+export const askNeedsObjectClickV1 = (words: string): boolean => readSubjectCorrectionV1(words) !== null || readNamedObjectRequestV1(words) !== null
+  || readSubjectBackgroundRequest(words, 'local')?.some(request => request.target === 'subject' || request.target === 'background') === true;
 
 const OBJECT_REFERENCE = new RegExp(`^${SUBJECT_PHRASE_V1}$`, 'u');
 /** Words for the whole photo's look, not for a thing in it. */

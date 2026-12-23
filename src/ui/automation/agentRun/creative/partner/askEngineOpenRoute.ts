@@ -18,6 +18,10 @@ export function askEngineOpenRoute(remembered: boolean, offered: boolean, opensR
   return remembered && !opensReview() ? 'express' : 'review';
 }
 
+/** Whether the remembered engine settings let a run buy images. */
+export const allowsPaidImages = (setup: Readonly<{ allowImageServices: boolean; maxImageCostMicros: number }> | null): boolean =>
+  setup !== null && setup.allowImageServices && setup.maxImageCostMicros > 0;
+
 /**
  * Where the press lands, in the host's own order: beside a project page a person's non-setup hand-off opens the page's
  * photo first (`openHubAskPhotoForEngine`), so neither a send nor the Send card happens there. An express send whose
