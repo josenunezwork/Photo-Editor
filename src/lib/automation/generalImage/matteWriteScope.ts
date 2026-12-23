@@ -207,28 +207,11 @@ function isLocalFillLayer(layer: Layer): boolean {
   return isRemoveMarkLayer(layer) || layer.kind === 'patch' && ('inpaint' in layer.source || 'fill' in layer.source);
 }
 
-/** Every pixel within `reach` of a set one, along rows and columns together. */
-function dilated(mask: Uint8Array, width: number, height: number, reach: number): Uint8Array {
-  const across = new Uint8Array(mask.length), out = new Uint8Array(mask.length);
-  const spread = (from: Uint8Array, to: Uint8Array, start: number, step: number, count: number) => {
-    let last = -Infinity, next = 0;
-    for (let k = 0; k < count; k++) {
-      if (from[start + k * step]) last = k;
-      while (next < count && (next < k || !from[start + next * step])) next++;
-      if (k - last <= reach || next < count && next - k <= reach) to[start + k * step] = 1;
-    }
-  };
-  for (let y = 0; y < height; y++) spread(mask, across, y * width, 1, width);
-  for (let x = 0; x < width; x++) spread(across, out, x, width, height);
-  return out;
-}
-
 /**
- * What a found product gives up to the removal of an object the finder outlined on it: the finder's own pixels, and the
- * rim by which the two outlines of one thing differ. Product that shows further out than such a rim is not the object,
- * and keeps its pixels up to the finder's outline. Null when the product gives up nothing.
+ * What a found product gives up to the removal of an object the finder outlined on it: the finder's own pixels, with
+ * their outline settled on the object's (`settleFoundOutline`). Null when the product gives up nothing.
  */
-function removedObjectOnProduct(found: Uint8Array, noun: string, product: Uint8Array, { width, height }: Size): Uint8Array | null {
+function removedObjectOnProduct(found: Uint8Array, noun: string, product: Uint8Array): Uint8Array | null {
   let objectPixels = 0, productPixels = 0, both = 0;
   const object = found.map(value => value >= 128 ? 1 : 0);
   for (let i = 0; i < object.length; i++) {
@@ -238,9 +221,7 @@ function removedObjectOnProduct(found: Uint8Array, noun: string, product: Uint8A
   }
   if (!both || both < objectPixels * REMOVED_OBJECT_ON_PRODUCT) return null;
   if (both >= productPixels * PART_ANSWER_IS_PRODUCT && namesPartOrCarrier(noun)) return null;
-  const rim = Math.max(3, Math.ceil(Math.max(width, height) / 256)), near = dilated(object, width, height, rim);
-  const showing = dilated(product.map((value, i) => value && !near[i] ? 1 : 0), width, height, rim);
-  return near.map((value, i) => object[i] || value && !showing[i] ? 255 : 0);
+  return object.map(value => value ? 255 : 0);
 }
 
 /** A product can be the mark's surface. An adjacent product or overlapping detail cannot. */
@@ -298,7 +279,7 @@ export function protectedMarkWriteScope(
         continue;
       }
       const outside = exactMatteScope(ref, atlas, true);
-      const own = protectedIds.has(id) ? [] : removed.flatMap(({ found, noun }) => removedObjectOnProduct(found, noun, part, size) ?? []);
+      const own = protectedIds.has(id) ? [] : removed.flatMap(({ found, noun }) => removedObjectOnProduct(found, noun, part) ?? []);
       scopes.push(own.length ? combineScopes([outside, ...own.map((mask): MatteWriteScope => (grid, roi, output) =>
         projectWriteScope(mask, size, output ?? (grid === 'working' ? size : atlas.nativeSize), roi))], true) : outside);
     }

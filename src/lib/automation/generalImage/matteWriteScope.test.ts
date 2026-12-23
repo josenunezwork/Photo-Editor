@@ -629,12 +629,6 @@ describe('layerWriteScope for an object that is also a found product', () => {
     expect([20, 35, 49].map(x => pixelAt(allowed, roi, x, 35))).toEqual([255, 255, 255]);
   });
 
-  it('takes the rim along where the finder stopped short of the outline', () => {
-    const { allowed } = scopeOf([{ ...target, found: { x: 22, y: 22, width: 26, height: 26 } },
-      { id: 'product', kind: 'product', rect: { x: 21, y: 21, width: 28, height: 28 } }]);
-    expect([pixelAt(allowed, roi, 20, 20), pixelAt(allowed, roi, 21, 21), pixelAt(allowed, roi, 35, 35)]).toEqual([255, 255, 255]);
-  });
-
   it('keeps the product when a search for a part, a print or a stand answered with all of it', () => {
     const product = { id: 'product', kind: 'product', rect: { x: 21, y: 21, width: 28, height: 28 } };
     const inside = (label: string, found?: PixelRect) => pixelAt(scopeOf([{ ...target, label, found }, product]).allowed, roi, 25, 45);

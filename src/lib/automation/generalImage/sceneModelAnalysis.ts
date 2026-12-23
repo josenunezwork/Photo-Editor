@@ -825,24 +825,25 @@ export function isolatedSourceProductMask(source: RgbaImage): Uint8Array | null 
 
 type OutlineSource = Readonly<{ data: Uint8Array | Uint8ClampedArray; width: number; height: number }>;
 
-/** How far a finder's outline can lie off the object's own, in pixels. */
-const OUTLINE_REACH = 3;
+/** How far a finder's outline can lie off the object's own: a finder works on a small copy, so more on a large photo. */
+const outlineReach = ({ width, height }: Readonly<{ width: number; height: number }>) => Math.max(3, Math.ceil(Math.max(width, height) / 256));
 const OUTLINE_MIN_CONTRAST = 12;
 
 /**
- * A finder's mask with its outline moved onto the object's own, by at most `OUTLINE_REACH` pixels. A pixel inside that
+ * A finder's mask with its outline moved onto the object's own, by at most `outlineReach` pixels. A pixel inside that
  * looks like the picture past the outline and not like the object is a spill over a neighbour, and goes; a pixel outside
  * that is the object's colour, or a blend with what lies past it that is mostly the object, is its rim, and is taken in
  * (a third colour is a neighbour). Where nothing tells the object from what lies past it, the outline draws back.
  */
 export function settleFoundOutline(mask: Uint8Array, { data, width, height }: OutlineSource): Uint8Array {
+  const reach = outlineReach({ width, height });
   const out = mask.slice(), within = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height;
   const inside = (x: number, y: number) => within(x, y) && mask[y * width + x]! >= 128;
   const difference = (a: number, b: number) => Math.max(...[0, 1, 2].map(c => Math.abs(data[a * 4 + c]! - data[b * 4 + c]!)));
   const nearOutline = new Uint8Array(mask.length);
   const mark = (i: number, step: number, along: number, count: number) => {
     if (along + 1 >= count || (mask[i]! >= 128) === (mask[i + step]! >= 128)) return;
-    for (let k = Math.max(-along, 1 - OUTLINE_REACH); k <= OUTLINE_REACH && along + k < count; k++) nearOutline[i + k * step] = 1;
+    for (let k = Math.max(-along, 1 - reach); k <= reach && along + k < count; k++) nearOutline[i + k * step] = 1;
   };
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     mark(y * width + x, 1, x, width);
@@ -852,19 +853,22 @@ export function settleFoundOutline(mask: Uint8Array, { data, width, height }: Ou
     // (dx, dy) leads out of the object; `first` is the first pixel outside it, `core` lies safely in and `past` safely out.
     const own = inside(x, y);
     let k = 1;
-    while (k <= OUTLINE_REACH && inside(x + dx * k * (own ? 1 : -1), y + dy * k * (own ? 1 : -1)) === own) k++;
-    if (k > OUTLINE_REACH) continue;
-    const first = own ? k : 1 - k, core = first - 1 - OUTLINE_REACH, past = first + (own ? 1 : OUTLINE_REACH + 1);
+    while (k <= reach && inside(x + dx * k * (own ? 1 : -1), y + dy * k * (own ? 1 : -1)) === own) k++;
+    if (k > reach) continue;
+    const first = own ? k : 1 - k, core = first - 1 - reach, past = first + (own ? 1 : reach + 1);
     if (!within(x + dx * past, y + dy * past) || inside(x + dx * past, y + dy * past) || !inside(x + dx * core, y + dy * core)) continue;
     const i = y * width + x, outer = i + (dy * width + dx) * past, inner = i + (dy * width + dx) * core;
     const contrast = difference(outer, inner), toOuter = difference(i, outer), toInner = difference(i, inner);
     if (contrast <= OUTLINE_MIN_CONTRAST) {
-      const far = first + OUTLINE_REACH + 1, fx = x + dx * far, fy = y + dy * far;
+      const far = first + reach + 1, fx = x + dx * far, fy = y + dy * far;
       if (!own || !within(fx, fy) || difference(fy * width + fx, inner) > OUTLINE_MIN_CONTRAST) continue;
       out[i] = 0;
       break;
     }
-    if (own ? toOuter * 2 < toInner : toInner < toOuter && toInner + toOuter <= contrast * 1.15 + OUTLINE_MIN_CONTRAST) { out[i] = own ? 0 : 255; break; }
+    // A blend fades from pixel to pixel; a neighbour between the two in colour stays the same.
+    const rim = toInner <= OUTLINE_MIN_CONTRAST || toInner < toOuter && toInner + toOuter <= contrast * 1.15 + OUTLINE_MIN_CONTRAST
+      && difference(i + dy * width + dx, outer) < toOuter * 0.75;
+    if (own ? toOuter * 2 < toInner : rim) { out[i] = own ? 0 : 255; break; }
   }
   return out;
 }
@@ -919,9 +923,10 @@ export function holdsFreeStandingThing(found: Uint8Array, source: OutlineSource)
   const pixels = object.reduce((sum, value) => sum + value, 0);
   if (pixels - visible.length < OPEN_MIN_SHARE * pixels) return false;
   for (const i of visible) shows[i] = 1;
+  const reach = outlineReach(source);
   const nearEdge = (i: number) => {
     const x = i % width, y = (i - x) / width;
-    for (let k = 1; k <= OUTLINE_REACH + 1; k++) {
+    for (let k = 1; k <= reach + 1; k++) {
       if (x < k || y < k || x + k >= width || y + k >= height || !object[i - k] || !object[i + k] || !object[i - k * width] || !object[i + k * width]) return true;
     }
     return false;
