@@ -1,3 +1,5 @@
+import { composeFollowupGoal } from '@/lib/automation/generalImage/followupGoal';
+
 export const GENERAL_IMAGE_FOLLOWUP_COPY = {
   steps: 'Your steps', original: 'Original', step: (step: number) => `Step ${String(step)}`,
   strength: 'Result strength', followup: 'Refine this result',
@@ -8,7 +10,7 @@ export const GENERAL_IMAGE_FOLLOWUP_COPY = {
   limit: 'There isn’t enough of your remaining limit for another pass; your current result is still here.',
   full: 'This result is already at full strength.',
   nativeUnavailable: 'That editable step needs a new engine pass; the kept photo is still here.',
-  replanFrame: (original: string, reply: string) => `Previous request: ${original}\nFollow-up: ${reply}\nThe input is the original photo. Recreate the requested draft with the follow-up changes applied. Preserve previous requirements unless the follow-up changes them.`,
+  replanFrame: (original: string, reply: string) => composeFollowupGoal(original, reply, 'original'),
   native: 'This editable result can be kept as it is; strength changes need a pixel result.',
   workerChanged: 'The engine or its prices changed; review the connection before sending another request.',
   uncertain: 'Keep may have completed; check History before starting another request.',

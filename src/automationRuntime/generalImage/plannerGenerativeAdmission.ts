@@ -29,29 +29,17 @@ export function admitsInitialGenerativeSource(goal: string): boolean {
     || /^replace\b[^.!?]*\b(?:badge|label|logo|watermark|attached|provided)\b/iu.test(request));
 }
 
-/**
- * The person's own words in a plan goal. A post-Keep follow-up goal (generalImageFollowupGoal, or the follow-up re-plan
- * frame) carries the latest words on its `Follow-up:` line; any other goal is the person's instruction as given. A later
- * follow-up nests the earlier composed goal as its `Previous request:` (generalImageFollowupController.ts), so the
- * latest words are on the LAST `Follow-up:` line, not the first.
- */
-export function plannerGoalPersonWords(goal: string): string {
-  if (!goal.startsWith('Previous request: ')) return goal;
-  const lines = [...goal.matchAll(/^Follow-up: ([^\n]*)$/gmu)];
-  return lines.at(-1)?.[1] ?? goal;
-}
-
 export type PlannerGenerativeNeedDecision =
   | Readonly<{ admitted: true }>
-  | Readonly<{ admitted: false; refusal: 'no-need' | 'already-asked' | 'starting-program' | 'service' | 'on-device-request' | 'scene-staging' }>;
+  | Readonly<{ admitted: false; refusal: 'no-need' | 'already-asked' | 'starting-program' | 'service' | 'unreadable-request' | 'on-device-request' | 'scene-staging' }>;
 
 /**
  * Whether the planner's `needsNewPixels` judgement opens the generative Source for one re-plan. `goal` is the person's own
- * instruction (steer direction, or the goal's person words via plannerGoalPersonWords), never planner text or a composed
- * follow-up frame.
+ * newest instruction (steer direction, or newestPersonWords), never planner text or a composed follow-up frame; null when
+ * it could not be read for certain, which opens nothing.
  */
 export function decidePlannerGenerativeNeed(input: Readonly<{
-  goal: string;
+  goal: string | null;
   needsNewPixels: Readonly<{ reason: string }> | null | undefined;
   /** The flow's own image-service state now: service allowed, scene offers generation, capacity left. */
   serviceUsable: boolean;
@@ -66,6 +54,7 @@ export function decidePlannerGenerativeNeed(input: Readonly<{
   if (input.alreadyAsked) return refuse('already-asked');
   if (input.startingProgram) return refuse('starting-program');
   if (!input.serviceUsable) return refuse('service');
+  if (input.goal === null) return refuse('unreadable-request');
   if (!admitsInitialGenerativeSource(input.goal)) return refuse('on-device-request');
   // Scene staging is shelved (2026-12-02): one rule for both routes. planLocalGeometry refuses it at 0 s; a planner flag
   // must not reopen it as a paid whole-scene generation until it is un-shelved (ag-stagingone, 2026-12-11).

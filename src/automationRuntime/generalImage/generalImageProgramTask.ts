@@ -185,7 +185,7 @@ import { maskAsset, sourceAsset } from './generalImageTaskAdmission';
 import { createGeneralImageProgramWorkerSources, resolveProgramUpscaler } from './generalImageProgramWorkerSources';
 import type { createGeneralImageClickScope } from './generalImageClickScope';
 import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
-import { plannerGoalPersonWords } from './plannerGenerativeAdmission';
+import { newestPersonWords } from '@/lib/automation/generalImage/followupGoal';
 import { carryNotAddressed, checkGoalCoverage, goalPartsForReview, planDoesPart } from '@/lib/automation/generalImage/goalCoverage';
 import { createPaidPatchCache, type PaidPatchCache } from './paidPatchCache';
 import {
@@ -848,11 +848,6 @@ function generativeLayerIds(program: LayerProgram): Set<string> {
     .map(layer => layer.id));
 }
 
-/** A post-Keep follow-up goal (generalImageFollowupGoal) carries the person's latest words on its `Follow-up:` line. */
-function personInstruction(goal: string): string {
-  return /^Previous request: [^\n]*\nFollow-up: ([^\n]*)\n/u.exec(goal)?.[1] ?? goal;
-}
-
 /**
  * The whole-photo stop's choices and what its second one does. The second choice never sends: it keeps the draft the
  * task still holds, by that draft's id, or leaves the photo when there is none or the draft cannot be delivered.
@@ -1448,6 +1443,8 @@ export function createGeneralImageProgramTask<RequestToken>(
     activeSession.pendingGrounding = undefined;
     const steerDirection = activeSession.pendingSteerDirection;
     activeSession.pendingSteerDirection = null;
+    // Only these words may ask for a paid picture; null (not readable for certain) sends none.
+    const newestWords = steerDirection ?? newestPersonWords(ports.view().goal);
     const forcedRepairDoubt = activeSession.pendingForcedRepairDoubt ?? null;
     activeSession.pendingForcedRepairDoubt = null;
     const resolveMatteFn = options.layerProgramHooks?.resolveMatte ?? resolveMatte;
@@ -1476,7 +1473,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     const canDispatchInitialGenerative = canUseConfiguredImageService && (
       ports.clickScope.currentWholePhotoScope() !== null
       || ports.approvedReferences().length > 0 && imageServiceSupportsApprovedReferences(status.imageService)
-      || explicitlyRequestsImageSynthesis(steerDirection ?? personInstruction(ports.view().goal))
+      || (newestWords !== null && explicitlyRequestsImageSynthesis(newestWords))
     );
     const generativeRegionRequiresGrant = (alpha: Uint8Array): boolean => {
       if (isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(alpha, source.width * source.height))) return true;
@@ -1519,13 +1516,13 @@ export function createGeneralImageProgramTask<RequestToken>(
       const ledger = readsLedger ? await ledgerBeforeSecondTry(ports.spend.syncFromWorkerLedger(), signal) : null;
       if (!ports.live(runEpoch) || signal.aborted) throw new Error('Generative source stopped before dispatch.');
       const isRemovalRepairKind = patchKind === 'remove' || patchKind === 'clean-plate' || patchKind === 'surgical-repair';
-      const activeGoal = steerDirection ?? personInstruction(ports.view().goal);
+      if (newestWords === null) throw new SourceUnavailableError('source:generative', 'The newest request could not be read, so no paid image was sent.');
       // An explicit request to use the image model is the person's authority for a whole-frame call; host-typed
       // removal repairs (remove, clean-plate, surgical-repair) stay crop-only regardless.
       const explicitImageModel = /^(?:(?:can|could|would) you\s+)?(?:please\s+)?use\s+(?:the\s+)?(?:image (?:service|model)|generative (?:AI|fill))\b/iu
-        .test(activeGoal.trim());
+        .test(newestWords.trim());
       const isUntypedRemoval = patchKind === undefined && !explicitImageModel
-        && (isRemovalRequest(prompt) || isRemovalRequest(activeGoal));
+        && (isRemovalRequest(prompt) || isRemovalRequest(newestWords));
       if (!cropOnly && (isRemovalRepairKind || isUntypedRemoval)) {
         throw new SourceUnavailableError(
           'source:generative',
@@ -2654,7 +2651,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     /** The person's words this task's plan answers for. A kept photo already holds the goal and the directions before its Keep. */
     const requestWords = (): string => {
       const kept = captured.earlierRequest?.keptDirections;
-      return kept === undefined ? [plannerGoalPersonWords(ports.view().goal), ...ports.userDirections()].join('\n')
+      return kept === undefined ? [newestPersonWords(ports.view().goal) ?? ports.view().goal, ...ports.userDirections()].join('\n')
         : ports.userDirections().slice(kept).join('\n');
     };
     const carryLeftOut = (direction: string, own: readonly string[], state: 'accounted' | 'unknown') => {
@@ -2975,7 +2972,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             programMemory.recordFailure(entryId, reason, ports.now());
           }
         },
-        steerDirection,
+        steerDirection, newestWords,
         forcedRepairDoubt,
         steerEpoch: flowEpoch,
         isSteerEpochCurrent: ep => current() && activeSession.steerEpoch === ep,

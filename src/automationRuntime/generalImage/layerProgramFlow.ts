@@ -180,7 +180,8 @@ import { ablateLayerBlame, blameAblationEligible, describeLayerBlame } from './l
 import { measureRecolorResidueMatte } from '@/lib/automation/generalImage/residueMatte';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
-import { admitsInitialGenerativeSource, decidePlannerGenerativeNeed, plannerGoalPersonWords } from './plannerGenerativeAdmission';
+import { newestPersonWords } from '@/lib/automation/generalImage/followupGoal';
+import { admitsInitialGenerativeSource, decidePlannerGenerativeNeed } from './plannerGenerativeAdmission';
 import { measureAttachedShadowConfidence } from '@/lib/automation/generalImage/objectShadowGrounding';
 import type { NativeMarkRead } from '@/lib/automation/generalImage/nativeMarkGrounding';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
@@ -769,6 +770,8 @@ export interface LayerProgramFlowInput extends SecondDraftHost {
   readonly prewarm?: (signal: AbortSignal) => Promise<void>;
   readonly imageServicesAllowed: boolean;
   readonly initialGenerativeAdmission?: boolean;
+  /** The person's newest words, the only ones that may open a paid picture; null when unreadable. Left out: read from `goal`. */
+  readonly newestWords?: string | null;
   readonly paidPatchCache?: PaidPatchCache;
   readonly paidPatchRecipient?: string;
   readonly allowPaidRemoval?: (target: Readonly<{
@@ -3090,9 +3093,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     return layer => resolve(layer.where, layer.protect, baseAtlas, 'working');
   };
   const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true;
+  const newestWords = input.steerDirection ?? (input.newestWords === undefined ? newestPersonWords(goal) : input.newestWords);
   // `let`: the planner's needsNewPixels judgement may open it for one re-plan (decidePlannerGenerativeNeed).
   let initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true
-    && admitsInitialGenerativeSource(input.steerDirection ?? goal);
+    && newestWords !== null && admitsInitialGenerativeSource(newestWords);
   let plannerNeedAsked = false;
   const sourcePort = input.runSource ?? defaultRunSource;
   const paidCache = input.paidPatchCache ?? createPaidPatchCache();
@@ -3263,7 +3267,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
     if (parsed.kind === 'layer-program-cannot-meet') {
       const need = parsed.needsNewPixels ? decidePlannerGenerativeNeed({
-        goal: input.steerDirection ?? plannerGoalPersonWords(goal),
+        goal: newestWords,
         needsNewPixels: parsed.needsNewPixels,
         serviceUsable: imageServicesAllowed && scene.generativeEditAvailable === true && input.hasImageServiceCapacity?.() !== false,
         alreadyAsked: plannerNeedAsked,
