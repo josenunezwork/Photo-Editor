@@ -1,7 +1,7 @@
 /** Deferred local maintenance. The Library opener owns and injects every storage capability. */
 import { askPhotoConversationKey, clearAskPhotoConversation } from './askPhotoConversations';
 import { clearAskPhotoEditMemory } from './askPhotoEditMemory';
-import { finishProjectRemovals, queueProjectRemoval, removePhotoLeftovers, removeProjectLeftovers } from './projectLeftovers';
+import { finishProjectRemovals, journalProjectRemoval, rememberRemovedOriginals, removePhotoPrep } from './projectLeftovers';
 import { clearDeletedProjectProgramMemory } from '@/lib/automation/generalImage/programMemoryStorage';
 import { isRecord } from '@/lib/guards';
 import type { LibraryProject } from './types';
@@ -224,7 +224,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       const referencedAfter = collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds);
       journalProjectSeriesCleanup(rows, store, id, incarnation, capture);
       store.delete(id);
-      queueProjectRemoval(project);
+      journalProjectRemoval(store, rows.values, project);
       const claims = claimDroppedProjectTiles(
         store,
         rows,
@@ -252,7 +252,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
       journalProjectSeriesCleanup(rows, store, id, incarnation, capture);
       store.delete(id);
-      queueProjectRemoval(project);
+      journalProjectRemoval(store, rows.values, project);
       port.journalDroppedTiles(
         store,
         rows,
@@ -295,30 +295,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       if (!deferred) await automationJobsDatabase.cancelSeriesDraftCleanupV1(capture);
       return null;
     }
-    await removeProjectLeftovers(port.openLibrary, project);
-    // Its destinations and what each was sent go with it; a removal that fails is queued by the store.
-    try {
-      await (await import('./deliverables/deliveryStore')).removeProjectDeliveries({ projectId: project.id, projectCreatedAt: project.createdAt });
-    } catch {
-      // The store did not load: queue under the key it drains, without importing it.
-      try {
-        const pendingKey = 'gimpshop.projectDeliveriesRemovalPending.v1';
-        const pending: unknown = JSON.parse(globalThis.localStorage.getItem(pendingKey) ?? '[]');
-        globalThis.localStorage.setItem(pendingKey, JSON.stringify([...(Array.isArray(pending) ? pending : []), { projectId: project.id, projectCreatedAt: project.createdAt }]));
-      } catch { /* Storage refused too: the rows hold no picture or file name and stay until a later removal. */ }
-    }
-    // The project's record goes with it (never at the soft delete, which can be restored). It retries once, then queues.
-    try {
-      const { removeProjectRecordOrQueue } = await import('@/lib/automation/project/record/deleteProjectRecord');
-      await removeProjectRecordOrQueue(automationJobsDatabase, { projectId: project.id, projectCreatedAt: project.createdAt });
-    } catch {
-      // The record code did not load: queue the removal under the key `deleteProjectRecord.ts` drains, without importing it.
-      try {
-        const pendingKey = 'gimpshop.recordRemovalPending.v1';
-        const pending: unknown = JSON.parse(globalThis.localStorage.getItem(pendingKey) ?? '[]');
-        globalThis.localStorage.setItem(pendingKey, JSON.stringify([...(Array.isArray(pending) ? pending : []), { projectId: project.id, projectCreatedAt: project.createdAt }]));
-      } catch { /* Storage refused too: the rows hold no pictures and stay until a later removal. */ }
-    }
+    await finishProjectRemovals(port.openLibrary);
     for (const photo of project.documents) {
       const key = askPhotoConversationKey(project.id, project.createdAt, photo.id);
       clearAskPhotoConversation(key);
@@ -393,10 +370,9 @@ export function createLibraryMaintenance(port: MaintenancePort) {
   async function removeProjectDocumentWithTileIntegrity(
     projectId: string, documentId: string, updatedAt: number, now = Date.now(), guard?: ProjectDocumentRemovalGuard,
   ): Promise<ProjectMutationResult> {
-    let before = null as LibraryProject | null;
-    const result = await removeProjectDocument(projectId, documentId, updatedAt, now, project => { before = project; guard?.(project); });
+    const result = await removeProjectDocument(projectId, documentId, updatedAt, now, guard);
     if (result.status === 'changed') {
-      if (before) await removePhotoLeftovers(port.openLibrary, before, [documentId]);
+      await removePhotoPrep(result.project, [documentId]);
       const key = askPhotoConversationKey(projectId, result.project.createdAt, documentId);
       clearAskPhotoConversation(key);
       clearAskPhotoEditMemory(key);
@@ -416,13 +392,9 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     now = Date.now(),
     guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
   ): Promise<ProjectBatchRemovalResult> {
-    let before = null as LibraryProject | null;
-    const result = await removeProjectDocuments(projectId, documentIds, updatedAt, now, project => {
-      before = project;
-      runRemovalGuards(project, project.documents.filter(photo => documentIds.includes(photo.id)), guards);
-    });
+    const result = await removeProjectDocuments(projectId, documentIds, updatedAt, now, guards);
     if (result.status === 'changed') {
-      if (before) await removePhotoLeftovers(port.openLibrary, before, result.removedIds);
+      await removePhotoPrep(result.project, result.removedIds);
       for (const documentId of result.removedIds) {
         const key = askPhotoConversationKey(projectId, result.project.createdAt, documentId);
         clearAskPhotoConversation(key);
@@ -473,6 +445,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         port.assertProjectStorable(next);
         const projectsAfter = replaceProjectRow(rows.projects, next);
         store.put(next);
+        rememberRemovedOriginals(store, rows.values, project, removed);
         port.journalDroppedTiles(
           store,
           rows,
@@ -506,6 +479,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
           port.assertProjectStorable(next);
           const projectsAfter = replaceProjectRow(rows.projects, next);
           store.put(next);
+          rememberRemovedOriginals(store, rows.values, project, removed);
           const claims = claimDroppedProjectTiles(
             store,
             rows,
@@ -552,6 +526,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         port.assertProjectStorable(next);
         const projectsAfter = replaceProjectRow(rows.projects, next);
         store.put(next);
+        rememberRemovedOriginals(store, rows.values, project, [removed]);
         port.journalDroppedTiles(
           store,
           rows,
@@ -583,6 +558,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
           port.assertProjectStorable(next);
           const projectsAfter = replaceProjectRow(rows.projects, next);
           store.put(next);
+          rememberRemovedOriginals(store, rows.values, project, [removed]);
           const claims = claimDroppedProjectTiles(
             store,
             rows,

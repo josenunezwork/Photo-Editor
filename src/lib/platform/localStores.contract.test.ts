@@ -12,7 +12,6 @@ const NAME_FROM_CALLER: Readonly<Record<string, string>> = {
   'src/lib/platform/indexedDb.ts: .open(name': 'the shared opener; `databaseName` is scanned at each caller',
   'src/lib/platform/tileStore.ts: .open(databaseName': 'the tile store opener; its default and callers are scanned',
   'src/lib/platform/tileStore.ts: databaseName = this.databaseName': 'as above',
-  'src/lib/library/projectLeftovers.ts: .open(name': 'opens only a database that exists, to delete a project’s rows',
   'src/lib/hosted/localPrivacy.ts: .getDirectoryHandle(store.name': 'the erase, from the registry',
   'src/lib/image/libheifWasm.ts: caches.open(name': 'drops one bad file from caches that exist',
   'src/lib/automation/generalImage/collection/collectionEditionDelivery.ts: .getDirectoryHandle(write.groupDirectoryName': 'a folder the person picked on disk',

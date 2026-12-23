@@ -42,6 +42,20 @@ export function idbRequestResult<T>(request: IDBRequest<T>, failureMessage: stri
   });
 }
 
+/** Opens a database at whatever version it has. Null, with nothing created, when it does not exist. The caller closes it. */
+export function openExistingDatabase(name: string): Promise<IDBDatabase | null> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(name);
+    let absent = false;
+    request.onupgradeneeded = () => { absent = true; request.transaction?.abort(); };
+    request.onsuccess = () => {
+      request.result.onversionchange = () => request.result.close();
+      resolve(request.result);
+    };
+    request.onerror = () => absent ? resolve(null) : reject(request.error ?? new Error('The database could not be opened.'));
+  });
+}
+
 function requestError(event: Event | undefined): DOMException | null {
   const target = event?.target as { error?: unknown } | null | undefined;
   return target?.error instanceof DOMException ? target.error : null;

@@ -7,6 +7,8 @@ export interface FakeOpfs {
   readonly files: () => string[];
   /** Files whose removal the browser refuses, as `folder/name`. */
   readonly locked: Set<string>;
+  /** Called before each removal. */
+  onRemove?: () => void;
 }
 
 export function createFakeOpfs(): FakeOpfs {
@@ -23,6 +25,7 @@ export function createFakeOpfs(): FakeOpfs {
         return { kind: 'file', name, getFile: async () => new File(['x'], name, { lastModified: files.get(name)! }) };
       },
       async removeEntry(name: string) {
+        opfs.onRemove?.();
         if (!files.has(name)) throw missing();
         if (locked.has(`${folder}/${name}`)) throw new DOMException('In use.', 'NoModificationAllowedError');
         files.delete(name);
@@ -36,7 +39,7 @@ export function createFakeOpfs(): FakeOpfs {
       return directory(name);
     },
   };
-  return {
+  const opfs: FakeOpfs = {
     getDirectory: async () => root as unknown as FileSystemDirectoryHandle,
     write(folder, name, lastModified = 1_000) {
       if (!folders.has(folder)) folders.set(folder, new Map());
@@ -45,4 +48,5 @@ export function createFakeOpfs(): FakeOpfs {
     files: () => [...folders].flatMap(([folder, files]) => [...files.keys()].map(name => `${folder}/${name}`)).sort(),
     locked,
   };
+  return opfs;
 }

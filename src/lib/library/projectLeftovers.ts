@@ -1,23 +1,27 @@
 /**
  * What a project deleted for good leaves outside its Library row: imported originals, photo preparation, Check
  * Consistency rows, runs with their prepared photos and previews, and this device's records about it. The removal is
- * queued before the project's row is gone and leaves the queue only when every step worked, so a closed tab or a
- * refused store is finished at the next deletion or Library check. Rows are matched by project id and creation time, so nothing of
+ * journaled in the transaction that deletes the project's row and leaves the journal only when every step worked, so a
+ * closed tab or a refused store is finished at the next deletion or Library check. Rows are matched by project id and creation time, so nothing of
  * another project, or of this one restored later under the same id, is touched. Per-key formats live with their
  * writers; `projectLeftovers.test.ts` fails when a listed one is left behind.
  */
 import { isRecord } from '@/lib/guards';
-import { idbRequestResult } from '@/lib/platform/indexedDb';
+import { idbRequestResult, openExistingDatabase } from '@/lib/platform/indexedDb';
+import { programMemoryStorageKeyForProject } from '@/lib/automation/generalImage/programMemoryStorage';
 import { fileHandleNames, removeUnusedImportedOriginals, type OpenLibrary } from './importedOriginals';
 import { publishLibraryChange } from './libraryNotifications';
 import type { LibraryProject } from './types';
 
-const PENDING_KEY = 'gimpshop.projectRemovalPending.v1';
 const FAILED = 'What the deleted project left on this device could not be removed.';
 const JOBS_DATABASE = 'gimpshop-automation-jobs';
 const PREP_DATABASE = 'gimpshop-project-prep';
 /** The running total beside the prepared photos (`projectMethodStorage.ts`). */
 const CANDIDATE_TOTAL_ID = 'method-candidate-storage-total-v1';
+
+/** Rows beside the projects in the Library, keyed `[kind, project id, creation time]` like its other companion rows. */
+export const PROJECT_REMOVAL_ROW = 'project-removal-v1';
+const REMOVED_ORIGINALS_ROW = 'removed-photo-originals-v1';
 
 interface Removal {
   readonly projectId: string;
@@ -25,46 +29,74 @@ interface Removal {
   readonly deletedAt: number;
   /** File names of the imported originals its photos used; the project row that named them is gone. */
   readonly originals: readonly string[];
+  /** Runs found at an earlier attempt. Their rows may be gone while something keyed by them is left. */
+  readonly jobIds: readonly string[];
 }
 
 const ask = <T>(request: IDBRequest<T>): Promise<T> => idbRequestResult(request, FAILED);
 
-function pendingRemovals(): Removal[] {
-  try {
-    const list: unknown = JSON.parse(globalThis.localStorage.getItem(PENDING_KEY) ?? '[]');
-    return Array.isArray(list) ? list.filter((entry): entry is Removal => isRecord(entry)
-      && typeof entry.projectId === 'string' && typeof entry.projectCreatedAt === 'number' && typeof entry.deletedAt === 'number'
-      && Array.isArray(entry.originals) && entry.originals.every(name => typeof name === 'string')) : [];
-  } catch { return []; }
+/** An imported copy's name is random (`automationProjectOriginal.ts`). A linked file's own name is never written down. */
+const IMPORTED_NAME = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\./;
+const importedNames = (value: unknown) => [...fileHandleNames(value)].filter(name => IMPORTED_NAME.test(name));
+const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter(item => typeof item === 'string') : [];
+
+function rememberedOriginals(rows: readonly unknown[], project: LibraryProject): string[] {
+  const row = rows.find(value => isRecord(value) && Array.isArray(value.id) && value.id[0] === REMOVED_ORIGINALS_ROW
+    && value.id[1] === project.id && value.id[2] === project.createdAt);
+  return isRecord(row) ? strings(row.originals) : [];
 }
 
-function writePending(list: readonly Removal[]): void {
-  try {
-    if (list.length) globalThis.localStorage.setItem(PENDING_KEY, JSON.stringify(list));
-    else globalThis.localStorage.removeItem(PENDING_KEY);
-  } catch { /* Storage refused: the removal still runs now, once. */ }
+/**
+ * Call in the transaction that takes photos out of a project. Their imported originals stay, because each may be the
+ * only copy; the names are kept so that deleting the project for good can still find them.
+ */
+export function rememberRemovedOriginals(store: IDBObjectStore, rows: readonly unknown[], project: LibraryProject, removed: LibraryProject['documents']): void {
+  const names = importedNames(removed);
+  if (names.length) store.put({ id: [REMOVED_ORIGINALS_ROW, project.id, project.createdAt], originals: [...new Set([...rememberedOriginals(rows, project), ...names])] });
 }
 
-const same = (a: Removal, b: Removal) => a.projectId === b.projectId && a.projectCreatedAt === b.projectCreatedAt;
+/** Call in the transaction that deletes the project's row, so the two commit together and a closed tab loses nothing. */
+export function journalProjectRemoval(store: IDBObjectStore, rows: readonly unknown[], project: LibraryProject): void {
+  store.delete([REMOVED_ORIGINALS_ROW, project.id, project.createdAt]);
+  store.put({ id: [PROJECT_REMOVAL_ROW, project.id, project.createdAt], deletedAt: Date.now(),
+    originals: [...new Set([...importedNames(project.documents), ...rememberedOriginals(rows, project)])] });
+}
 
-/** Opens a database only if it exists, at whatever version it has. */
-async function openExisting(name: string): Promise<IDBDatabase | null> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(name);
-    let absent = false;
-    request.onupgradeneeded = () => { absent = true; request.transaction?.abort(); };
-    request.onsuccess = () => {
-      request.result.onversionchange = () => request.result.close();
-      resolve(request.result);
-    };
-    request.onerror = () => absent ? resolve(null) : reject(request.error ?? new Error(FAILED));
-  });
+async function pendingRemovals(openLibrary: OpenLibrary): Promise<Removal[]> {
+  const db = await openLibrary();
+  try {
+    const range = IDBKeyRange.bound([PROJECT_REMOVAL_ROW], [PROJECT_REMOVAL_ROW, []]);
+    const rows = await ask<unknown[]>(db.transaction('projects', 'readonly').objectStore('projects').getAll(range));
+    return rows.flatMap(row => {
+      if (!isRecord(row) || !Array.isArray(row.id) || typeof row.deletedAt !== 'number') return [];
+      const [, projectId, projectCreatedAt] = row.id as unknown[];
+      return typeof projectId === 'string' && typeof projectCreatedAt === 'number'
+        ? [{ projectId, projectCreatedAt, deletedAt: row.deletedAt, originals: strings(row.originals), jobIds: strings(row.jobIds) }] : [];
+    });
+  } finally { db.close(); }
+}
+
+/** Writes the runs into the journal before any of them goes, so a later attempt still knows their names. */
+async function journalJobs(openLibrary: OpenLibrary, removal: Removal, jobIds: readonly string[]): Promise<void> {
+  if (jobIds.every(id => removal.jobIds.includes(id))) return;
+  const db = await openLibrary();
+  try {
+    const { projectId, projectCreatedAt, deletedAt, originals } = removal;
+    await ask(db.transaction('projects', 'readwrite').objectStore('projects')
+      .put({ id: [PROJECT_REMOVAL_ROW, projectId, projectCreatedAt], deletedAt, originals, jobIds }));
+  } finally { db.close(); }
+}
+
+async function dropRemoval(openLibrary: OpenLibrary, { projectId, projectCreatedAt }: Removal): Promise<void> {
+  const db = await openLibrary();
+  try { await ask(db.transaction('projects', 'readwrite').objectStore('projects').delete([PROJECT_REMOVAL_ROW, projectId, projectCreatedAt])); }
+  finally { db.close(); }
 }
 
 /** Runs `work` in one transaction over the stores that exist, resolving after it commits. */
 async function inStores<T>(name: string, wanted: readonly string[], mode: IDBTransactionMode, empty: T,
   work: (store: (name: string) => IDBObjectStore | null) => Promise<T>): Promise<T> {
-  const db = await openExisting(name);
+  const db = await openExistingDatabase(name);
   if (!db) return empty;
   try {
     const present = wanted.filter(store => db.objectStoreNames.contains(store));
@@ -162,7 +194,8 @@ async function removePrep(removal: Removal): Promise<void> {
 }
 
 /** Keys that name the project by id alone, so they are left when a project with this id is in the Library again. */
-const ID_KEYS = ['gimpshop.hotFolder.v1:', 'gimpshop.projectMethodAuthoring.v1:', 'gimpshop.projectCapabilityAuthoring.v1:'] as const;
+const ID_KEYS = ['gimpshop.hotFolder.v1:', 'gimpshop.reshot.v1:', 'gimpshop.keptFiles.v1:', 'gimpshop.projectLeftAt.v1:',
+  'gimpshop.projectBackupLooks.v1:', 'gimpshop.projectGrid.v1:', 'gimpshop.projectMethodAuthoring.v1:', 'gimpshop.projectCapabilityAuthoring.v1:'] as const;
 /** `<prefix>["<project id>",…]`: one key per look, job or reason. */
 const LIST_KEYS = ['gimpshop.projectContextForget.v1:', 'gimpshop.projectContextNotes.v1:', 'gimpshop.projectContextPreselect.v1:',
   'gimpshop.photoSceneLog.v1:', 'gimpshop.projectMethodReviewLedger.v1:'] as const;
@@ -186,7 +219,8 @@ function removeKeys(removal: Removal, jobIds: readonly string[], idInUse: boolea
   const scoped = new Set([
     `gimpshop.projectMethodGroupDecisions:${JSON.stringify([id, createdAt])}`,
     `gimpshop.projectMethodGroupDecisionReasons:${JSON.stringify([id, createdAt])}`,
-    `gimpshop.projectMethodFixes.v1:${id}:${createdAt}`,
+    ...['projectMethodFixes', 'projectMethodReview.holds', 'projectMethodReview.asides', 'projectStart'].map(name => `gimpshop.${name}.v1:${id}:${createdAt}`),
+    programMemoryStorageKeyForProject(id, createdAt),
     `gimpshop:ask-project-conversation:v1:${encodeURIComponent(id)}:${createdAt}`,
     `gimpshop.lookScope.pending.v1:${id}\u0000${createdAt}`,
     ...idInUse ? [] : ID_KEYS.map(prefix => prefix + id),
@@ -203,6 +237,10 @@ function removeKeys(removal: Removal, jobIds: readonly string[], idInUse: boolea
   rewriteList(storage, 'gimpshop.projectExportActivity.v1', 'receipts', thisProject);
   rewriteList(storage, 'gimpshop.projectExportsInFlight.v1', 'exports', thisProject);
   rewriteList(storage, 'gimpshop.projectDeliveryLedger.v1', 'projects', thisProject);
+  rewriteList(storage, 'gimpshop.projectPins.v1', 'pins', thisProject);
+  const ofPhoto = (row: unknown) => isRecord(row) && typeof row.key === 'string' && row.key.startsWith(`[${JSON.stringify(id)},${createdAt},`);
+  rewriteList(storage, 'gimpshop:ask-photo-conversations:v1', null, ofPhoto);
+  rewriteList(storage, 'gimpshop:ask-photo-edit-memory:v1', 'photos', ofPhoto);
   rewriteList(storage, 'gimpshop.runStoppedByQuit.v1', null, row => jobIds.includes(row as string));
   if (idInUse) return;
   rewriteList(storage, 'gimpshop.runSchedule.v1', null, row => isRecord(row) && row.projectId === id);
@@ -223,70 +261,53 @@ async function projectNow(openLibrary: OpenLibrary, projectId: string): Promise<
 
 async function removeOne(openLibrary: OpenLibrary, removal: Removal): Promise<boolean> {
   const current = await projectNow(openLibrary, removal.projectId);
-  // The project is in the Library: its deletion never committed, or it was put back. What is stored for it is in use.
+  // The journal commits with the deletion, so a project found here was put back later. What is stored for it is in use.
   if (current === removal.projectCreatedAt) return true;
   // A project this build cannot read may be the same one, so everything is kept and looked at again later.
   if (current === 'other') return false;
-  const jobIds = await projectJobIds(removal);
+  const jobIds = [...new Set([...removal.jobIds, ...await projectJobIds(removal)])];
+  const { projectId, projectCreatedAt } = removal;
+  await journalJobs(openLibrary, removal, jobIds);
+  const removePreviews = async () => {
+    if (!jobIds.length) return;
+    const { deleteBatchResultPreviewsForJob } = await import('@/lib/automation/project/jobs/batchResultPreviews');
+    for (const id of jobIds) if (!await deleteBatchResultPreviewsForJob(id)) throw new Error(FAILED);
+  };
+  const removeRuns = async () => {
+    await removePreviews();
+    await removeJobs(removal, jobIds);
+    // Another tab that saw the run a moment ago may have written a preview since; now that the run is gone it takes back its own.
+    await removePreviews();
+    if (jobIds[0]) publishLibraryChange({ kind: 'look-results-changed', jobId: jobIds[0] });
+  };
   const steps = await Promise.allSettled([
-    // Previews first: once the jobs are gone nothing names them.
-    (async () => {
-      if (jobIds.length) {
-        const { deleteBatchResultPreviewsForJob } = await import('@/lib/automation/project/jobs/batchResultPreviews');
-        for (const id of jobIds) if (!await deleteBatchResultPreviewsForJob(id)) throw new Error(FAILED);
-      }
-      await removeJobs(removal, jobIds);
-      if (jobIds[0]) publishLibraryChange({ kind: 'look-results-changed', jobId: jobIds[0] });
-    })(),
+    removeRuns(),
+    (async () => removeKeys(removal, jobIds, current !== null))(),
     removeUnusedImportedOriginals(openLibrary, removal.originals).then(done => { if (!done) throw new Error(FAILED); }),
     removePrep(removal),
-    import('./projectConsistencyDatabase').then(({ deleteProjectConsistency }) =>
-      deleteProjectConsistency({ id: removal.projectId, createdAt: removal.projectCreatedAt })),
-    (async () => removeKeys(removal, jobIds, current !== null))(),
+    import('./projectConsistencyDatabase').then(({ deleteProjectConsistency }) => deleteProjectConsistency({ id: projectId, createdAt: projectCreatedAt })),
+    import('./deliverables/deliveryStore').then(({ removeProjectDeliveries }) => removeProjectDeliveries({ projectId, projectCreatedAt })),
+    Promise.all([import('@/lib/automation/project/jobs/database'), import('@/lib/automation/project/record/deleteProjectRecord')])
+      .then(([{ automationJobsDatabase }, { removeProjectRecordOrQueue }]) => removeProjectRecordOrQueue(automationJobsDatabase, { projectId, projectCreatedAt })),
   ]);
   return steps.every(step => step.status === 'fulfilled');
 }
 
 let running: Promise<void> = Promise.resolve();
 
-/** Finishes every queued removal it can. Never throws. */
+/** Finishes every journaled removal it can. Never throws; what fails is tried again at the next call. */
 export function finishProjectRemovals(openLibrary: OpenLibrary): Promise<void> {
   return running = running.then(async () => {
-    for (const removal of pendingRemovals()) {
-      if (await removeOne(openLibrary, removal).catch(() => false)) writePending(pendingRemovals().filter(entry => !same(entry, removal)));
+    for (const removal of await pendingRemovals(openLibrary)) {
+      if (await removeOne(openLibrary, removal).catch(() => false)) await dropRemoval(openLibrary, removal);
     }
-  });
+  }).catch(() => undefined);
 }
 
-function queueRemoval(project: LibraryProject, deletedAt: number): Removal {
-  const removal: Removal = { projectId: project.id, projectCreatedAt: project.createdAt, deletedAt,
-    originals: [...fileHandleNames(project.documents)] };
-  writePending([...pendingRemovals().filter(entry => !same(entry, removal)), removal]);
-  return removal;
-}
-
-/**
- * Call inside the transaction that deletes the row, so a tab closed right after the commit still leaves the removal
- * queued. If the deletion does not commit, the project is found in the Library and the entry is dropped unused.
- */
-export function queueProjectRemoval(project: LibraryProject): void { queueRemoval(project, Date.now()); }
-
-/** Call only after the project's row is gone, with the row as it was. Never throws; what fails is tried again later. */
-export async function removeProjectLeftovers(openLibrary: OpenLibrary, project: LibraryProject, deletedAt = Date.now()): Promise<void> {
-  // Queued again: another tab may have dropped the first entry before the deletion committed.
-  const removal = queueRemoval(project, deletedAt);
-  const queued = pendingRemovals().some(entry => same(entry, removal));
-  if (!queued) await removeOne(openLibrary, removal).catch(() => false);
-  await finishProjectRemovals(openLibrary);
-}
-
-/** The same for photos taken out of a project that stays. Best effort: a missed file goes when its project does not name it and the workspace is erased. */
-export async function removePhotoLeftovers(openLibrary: OpenLibrary, before: LibraryProject, photoIds: readonly string[]): Promise<void> {
-  const removed = before.documents.filter(photo => photoIds.includes(photo.id));
-  await Promise.allSettled([
-    removeUnusedImportedOriginals(openLibrary, [...fileHandleNames(removed)]),
-    import('./projectPhotoPrepStore').then(async ({ invalidateProjectPhotoPrep }) => {
-      for (const { id } of removed) await invalidateProjectPhotoPrep(before.id, before.createdAt, id);
-    }),
-  ]);
+/** A removed photo's preparation is worked out from its pixels, so it goes at once. Best effort. */
+export async function removePhotoPrep(project: LibraryProject, photoIds: readonly string[]): Promise<void> {
+  try {
+    const { invalidateProjectPhotoPrep } = await import('./projectPhotoPrepStore');
+    for (const id of photoIds) await invalidateProjectPhotoPrep(project.id, project.createdAt, id);
+  } catch { /* The preparation store's own limit reclaims what is left. */ }
 }

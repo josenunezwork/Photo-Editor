@@ -2540,9 +2540,7 @@ export async function failTileDeletion(tileDocumentId: string, fence: number, no
 }
 
 /** A deleted project's leftovers wait to be removed (`projectLeftovers.ts`), which only the full check finishes. */
-function projectRemovalPending(): boolean {
-  try { return localStorage.getItem('gimpshop.projectRemovalPending.v1') !== null; } catch { return false; }
-}
+const isProjectRemoval = (value: unknown) => isRecord(value) && Array.isArray(value.id) && value.id[0] === 'project-removal-v1';
 
 /**
  * Reconciles physical inventory against authoritative metadata. Missing
@@ -2551,8 +2549,8 @@ function projectRemovalPending(): boolean {
  */
 export async function reconcileTileIntegrity(physicalTileIds: readonly string[], now = Date.now()): Promise<TileIntegrityReconcileReport> {
   // The fast path observes the same authoritative row transaction as a full reconciliation.
-  if (!libraryMaintenance && physicalTileIds.length === 0 && !projectRemovalPending()) {
-    const empty = await withTileIntegrityLock(() => transactProjectRows(rows => rows.maintenance.size === 0 && collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds).size === 0
+  if (!libraryMaintenance && physicalTileIds.length === 0) {
+    const empty = await withTileIntegrityLock(() => transactProjectRows(rows => rows.maintenance.size === 0 && collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds).size === 0 && !rows.values.some(isProjectRemoval)
       ? { referencedTileIds: [], missingReferencedTileIds: [], orphanTileIds: [], corruptMaintenanceRecords: rows.corruptMaintenanceCount } : null));
     if (empty) return empty;
   }

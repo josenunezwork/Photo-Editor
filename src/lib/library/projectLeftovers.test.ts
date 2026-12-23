@@ -6,7 +6,8 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createFakeOpfs, type FakeOpfs } from '@/test/fakeOpfs';
 import { removeUnusedImportedOriginals } from './importedOriginals';
 import {
-  deleteProjectWithTileIntegrity, loadProject, openCreativeExampleDatabaseV1, reconcileTileIntegrity, removeProjectDocumentWithTileIntegrity, saveProject,
+  deleteProjectWithTileIntegrity, loadProject, openCreativeExampleDatabaseV1, reconcileTileIntegrity, removeProjectDocumentWithTileIntegrity,
+  removeProjectDocumentsWithTileIntegrity, saveProject,
 } from './libraryDb';
 import { deleteProjectConsistency } from './projectConsistencyDatabase';
 import { deleteProjectPrep } from './projectPhotoPrepStore';
@@ -18,8 +19,10 @@ vi.mock('./projectDocuments', async importOriginal => ({ ...await importOriginal
   withProjectSnapshotDeletionQueue: (work: (deleteNow: () => Promise<void>) => Promise<unknown>) =>
     work(() => tab.closed ? new Promise(() => {}) : Promise.resolve()) }));
 
-const PENDING = 'gimpshop.projectRemovalPending.v1';
 const ORIGINALS = 'gimpshop-imported-originals';
+/** As an import names its copies. */
+const original = (tag: string) => `${tag.padEnd(8, '0').replace(/[^0-9a-f]/g, '1')}-0000-4000-8000-000000000000.jpg`;
+const SHARED = original('5');
 const A = { id: 'a', createdAt: 1_000 };
 /** The same id made at another time, and an id that starts with A's. */
 const A_AGAIN = { id: 'a', createdAt: 5_000_000_000_000 };
@@ -66,7 +69,7 @@ function rowsOf({ id: projectId, createdAt: projectCreatedAt }: Key, tag: string
 
 function keysOf({ id, createdAt }: Key): string[] {
   const scoped = JSON.stringify([id, createdAt]);
-  return [`gimpshop.projectMethodGroupDecisions:${scoped}`, `gimpshop.projectMethodGroupDecisionReasons:${scoped}`,
+  return [`gimpshop.projectMethodReview.holds.v1:${id}:${createdAt}`, `gimpshop.projectMethodGroupDecisions:${scoped}`, `gimpshop.projectMethodGroupDecisionReasons:${scoped}`,
     `gimpshop.projectMethodFixes.v1:${id}:${createdAt}`, `gimpshop:ask-project-conversation:v1:${id}:${createdAt}`];
 }
 const idKeysOf = (id: string) => [`gimpshop.hotFolder.v1:${id}`, `gimpshop.projectContextPreselect.v1:${JSON.stringify([id])}`,
@@ -90,7 +93,26 @@ async function put(databases: Record<string, Rows>): Promise<void> {
   }
 }
 
-/** Every row, file and key outside the Library, except the clean-up's own queue. */
+/** The clean-up's journal, kept beside the projects. */
+async function journal(): Promise<unknown[]> {
+  const db = await openCreativeExampleDatabaseV1();
+  try {
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction('projects').objectStore('projects').getAll(IDBKeyRange.bound(['project-removal-v1'], ['project-removal-v1', []]));
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  } finally { db.close(); }
+}
+async function putInLibrary(row: unknown): Promise<void> {
+  const db = await openCreativeExampleDatabaseV1();
+  const tx = db.transaction('projects', 'readwrite');
+  tx.objectStore('projects').put(row);
+  await new Promise(resolve => { tx.oncomplete = resolve; });
+  db.close();
+}
+
+/** Every row, file and key outside the Library. */
 async function everything() {
   const databases: Record<string, unknown[]> = {};
   for (const { name } of await indexedDB.databases()) {
@@ -107,7 +129,7 @@ async function everything() {
     db.close();
   }
   const keys = Object.fromEntries([localStorage, session].flatMap(storage =>
-    Array.from({ length: storage.length }, (_, index) => storage.key(index)!).filter(key => key !== PENDING).map(key => [key, storage.getItem(key)])).sort());
+    Array.from({ length: storage.length }, (_, index) => storage.key(index)!).map(key => [key, storage.getItem(key)])).sort());
   return { databases, files: opfs.files(), keys };
 }
 
@@ -124,13 +146,14 @@ async function fill(projects: readonly (readonly [Key, string])[]): Promise<void
     await put(rowsOf(key, tag, key === A_AGAIN ? A_AGAIN.createdAt : 2_000));
     for (const name of keysOf(key)) localStorage.setItem(name, 'x');
     if (key !== A_AGAIN) for (const name of idKeysOf(key.id)) localStorage.setItem(name, 'x');
-    opfs.write(ORIGINALS, `${tag}.jpg`);
+    opfs.write(ORIGINALS, original(tag));
   }
   await put(total(projects.length * 200));
-  opfs.write(ORIGINALS, 'shared.jpg');
+  opfs.write(ORIGINALS, SHARED);
   const row = ([key]: readonly [Key, string]) => ({ projectId: key.id, projectCreatedAt: key.createdAt });
   localStorage.setItem('gimpshop.projectExportActivity.v1', JSON.stringify({ v: 1, receipts: projects.map(row) }));
   localStorage.setItem('gimpshop.projectDeliveryLedger.v1', JSON.stringify({ v: 1, projects: projects.map(row) }));
+  localStorage.setItem('gimpshop:ask-photo-conversations:v1', JSON.stringify(projects.map(([key]) => ({ key: JSON.stringify([key.id, key.createdAt, 'p']), messages: [] }))));
   localStorage.setItem('gimpshop.runStoppedByQuit.v1', JSON.stringify(projects.map(([, tag]) => `job-${tag}`)));
   localStorage.setItem('gimpshop.runSchedule.v1', JSON.stringify(projects.filter(([key]) => key !== A_AGAIN).map(([key]) => ({ projectId: key.id }))));
 }
@@ -162,23 +185,23 @@ it('removes everything of the deleted project and leaves the rest of the device 
   const others = [[A_AGAIN, 'again'], [B, 'b']] as const;
   const expected = await withoutA(others);
   await fill([[A, 'a'], ...others]);
-  await saveProject(library(A, photo('p', 'a.jpg'), photo('q', 'shared.jpg')));
-  const kept = await saveProject(library(B, photo('p', 'b.jpg'), photo('q', 'shared.jpg')));
+  await saveProject(library(A, photo('p', original('a')), photo('q', SHARED)));
+  const kept = await saveProject(library(B, photo('p', original('b')), photo('q', SHARED)));
 
   await deleteProjectWithTileIntegrity(A.id);
 
   expect(await loadProject(A.id)).toBeNull();
   expect(await loadProject(B.id)).toEqual(kept);
   expect(await everything()).toEqual(expected);
-  expect(localStorage.getItem(PENDING)).toBeNull();
+  expect(await journal()).toEqual([]);
 });
 
 it('keeps a step that failed queued, and finishes it at the next Library check', async () => {
   const expected = await withoutA([[B, 'b']]);
   await fill([[A, 'a'], [B, 'b']]);
-  await saveProject(library(A, photo('p', 'a.jpg')));
-  await saveProject(library(B, photo('p', 'b.jpg')));
-  opfs.locked.add(`${ORIGINALS}/a.jpg`);
+  await saveProject(library(A, photo('p', original('a'))));
+  await saveProject(library(B, photo('p', original('b'))));
+  opfs.locked.add(`${ORIGINALS}/${original('a')}`);
   const remove = FakeObjectStore.prototype.delete;
   const refused = vi.spyOn(FakeObjectStore.prototype, 'delete').mockImplementation(function (this: IDBObjectStore, key) {
     if (this.name === 'methodCandidates') throw new Error('Refused.');
@@ -189,65 +212,85 @@ it('keeps a step that failed queued, and finishes it at the next Library check',
   // The run's rows go together or not at all, so what still has to go can be found again.
   const jobs = (await everything()).databases['gimpshop-automation-jobs/jobs'];
   expect(jobs).toHaveLength(4);
-  expect(JSON.parse(localStorage.getItem(PENDING)!)).toMatchObject([{ projectId: 'a', originals: ['a.jpg'] }]);
+  expect(await journal()).toMatchObject([{ id: ['project-removal-v1', 'a', 1_000], originals: [original('a')] }]);
 
   refused.mockRestore();
   opfs.locked.clear();
   await reconcileTileIntegrity([]);
-  await vi.waitFor(() => expect(localStorage.getItem(PENDING)).toBeNull());
+  await vi.waitFor(async () => expect(await journal()).toEqual([]));
   expect(await everything()).toEqual(expected);
 });
 
-it('finishes after the tab closed between the deletion and its clean-up, even with no project left', async () => {
-  const expected = await withoutA([]);
-  await fill([[A, 'a']]);
-  await saveProject(library(A, photo('p', 'a.jpg')));
-  tab.closed = true;
-  void deleteProjectWithTileIntegrity(A.id);
-  await vi.waitFor(async () => expect(await loadProject(A.id)).toBeNull());
-  expect(opfs.files()).toContain(`${ORIGINALS}/a.jpg`);
+/** Stops everything the moment the clean-up reaches `step`, as a closed tab does: nothing more is stored until a reload. */
+function closeTabAt(step: string): () => void {
+  let dead = false;
+  const reach = (at: string) => { if (dead || at === step) { dead = true; throw new Error('The tab is gone.'); } };
+  const remove = FakeObjectStore.prototype.delete;
+  vi.spyOn(FakeObjectStore.prototype, 'delete').mockImplementation(function (this: IDBObjectStore, key) {
+    reach(Array.isArray(key) && key[0] === 'project-removal-v1' ? 'journal' : this.name);
+    return remove.call(this as never, key as never) as never;
+  });
+  const openDatabase = indexedDB.open.bind(indexedDB);
+  vi.spyOn(indexedDB, 'open').mockImplementation((...args) => { reach('open'); return openDatabase(...args); });
+  const removeItem = localStorage.removeItem.bind(localStorage);
+  vi.spyOn(localStorage, 'removeItem').mockImplementation(key => { reach('keys'); removeItem(key); });
+  if (step === 'originals') opfs.onRemove = () => reach('originals');
+  return () => { vi.restoreAllMocks(); opfs.onRemove = undefined; };
+}
 
-  vi.resetModules();
-  tab.closed = false;
-  await (await import('./libraryDb')).reconcileTileIntegrity([]);
-  await vi.waitFor(() => expect(localStorage.getItem(PENDING)).toBeNull());
-  expect(await everything()).toEqual(expected);
-});
+it.each(['drain', 'targetPreviews', 'jobs', 'methodCandidates', 'originals', 'keys', 'journal'])(
+  'finishes after a reload when the tab closed at the step "%s", even with no project left', async step => {
+    const expected = await withoutA([]);
+    await fill([[A, 'a']]);
+    await saveProject(library(A, photo('p', original('a'))));
+    tab.closed = step === 'drain';
+    const reload = closeTabAt(step);
+    const deletion = deleteProjectWithTileIntegrity(A.id).catch(() => null);
+    await (tab.closed ? new Promise(resolve => setTimeout(resolve, 200)) : deletion);
+    reload();
+    tab.closed = false;
+    expect(await loadProject(A.id)).toBeNull();
+    expect(await journal()).toHaveLength(1);
+
+    vi.resetModules();
+    await (await import('./libraryDb')).reconcileTileIntegrity([]);
+    await vi.waitFor(async () => expect(await journal()).toEqual([]));
+    expect(await everything()).toEqual(expected);
+  });
 
 it('touches nothing of a project that is back in the Library, or that this version cannot read', async () => {
   await fill([[A, 'a']]);
   const before = await everything();
-  const removal = JSON.stringify([{ projectId: 'a', projectCreatedAt: A.createdAt, deletedAt: 3_000, originals: ['a.jpg'] }]);
+  const removal = { id: ['project-removal-v1', 'a', A.createdAt], deletedAt: 3_000, originals: [original('a')] };
   const check = async () => { await reconcileTileIntegrity([]); await new Promise(resolve => setTimeout(resolve, 100)); };
 
-  const db = await openCreativeExampleDatabaseV1();
-  const tx = db.transaction('projects', 'readwrite');
-  tx.objectStore('projects').put({ id: 'a', made: 'by a newer version' });
-  await new Promise(resolve => { tx.oncomplete = resolve; });
-  db.close();
-  localStorage.setItem(PENDING, removal);
+  await putInLibrary({ id: 'a', name: 'By a newer version', documents: 'elsewhere' });
+  await putInLibrary(removal);
   await check();
   expect(await everything()).toEqual(before);
-  expect(localStorage.getItem(PENDING)).toBe(removal);
+  expect(await journal()).toEqual([removal]);
 
-  vi.stubGlobal('indexedDB', new IDBFactory());
-  localStorage.clear();
   freshDevice();
   await fill([[A, 'a']]);
   // Restored without naming the original: its clean-up must still not run.
   await saveProject(library(A));
-  localStorage.setItem(PENDING, removal);
+  await putInLibrary(removal);
   await check();
   expect(await everything()).toEqual(before);
-  expect(localStorage.getItem(PENDING)).toBeNull();
+  expect(await journal()).toEqual([]);
 });
 
-it('removing one photo takes its original, unless another project uses it or the Library cannot be read', async () => {
-  for (const name of ['a.jpg', 'shared.jpg', 'other.jpg']) opfs.write(ORIGINALS, name);
-  await saveProject(library(A, photo('p', 'a.jpg'), photo('q', 'shared.jpg')));
-  await saveProject(library(B, photo('p', 'shared.jpg')));
-  await expect(removeUnusedImportedOriginals(() => Promise.reject(new Error('Unreadable.')), ['other.jpg'])).rejects.toThrow('Unreadable.');
+it('keeps the original of a removed photo until its project is deleted for good, and never one that another project uses', async () => {
+  for (const name of [original('a'), SHARED, original('c')]) opfs.write(ORIGINALS, name);
+  await saveProject(library(A, photo('p', original('a')), photo('q', SHARED), photo('r', original('c'))));
+  await saveProject(library(B, photo('p', SHARED)));
   await removeProjectDocumentWithTileIntegrity(A.id, 'p', 2);
-  await removeProjectDocumentWithTileIntegrity(A.id, 'q', 3);
-  expect(opfs.files()).toEqual([`${ORIGINALS}/other.jpg`, `${ORIGINALS}/shared.jpg`]);
+  await removeProjectDocumentsWithTileIntegrity(A.id, ['q', 'r'], 3);
+  const all = [original('a'), SHARED, original('c')].map(name => `${ORIGINALS}/${name}`).sort();
+  expect(opfs.files()).toEqual(all);
+
+  await expect(removeUnusedImportedOriginals(() => Promise.reject(new Error('Unreadable.')), [original('a')])).rejects.toThrow('Unreadable.');
+  expect(opfs.files()).toEqual(all);
+  await deleteProjectWithTileIntegrity(A.id);
+  expect(opfs.files()).toEqual([`${ORIGINALS}/${SHARED}`]);
 });

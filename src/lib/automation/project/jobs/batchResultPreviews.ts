@@ -5,6 +5,7 @@ import type {
   AutomationRuntime,
   AutomationTransientLeaseObserverV1,
 } from '@/lib/automation/recipe/runtime';
+import { openExistingDatabase } from '@/lib/platform/indexedDb';
 
 /**
  * Advisory before/after visual previews for completed batch targets, stored in
@@ -38,6 +39,16 @@ const sessionPreviews = new Map<string, BatchResultPreviewRecord>();
 const MAX_SESSION_PREVIEW_ENTRIES = 64;
 /** Jobs whose previews were deleted here; a capture still finishing must not write one back. */
 const deletedJobs = new Set<string>();
+
+/** True only when the jobs can be read and this one is not among them. */
+async function jobIsGone(jobId: string): Promise<boolean> {
+  try {
+    const db = await openExistingDatabase('gimpshop-automation-jobs');
+    if (!db) return false;
+    try { return await idbRequestResult(db.transaction('jobs').objectStore('jobs').getKey(jobId), 'The run could not be read.') === undefined; }
+    finally { db.close(); }
+  } catch { return false; }
+}
 
 function previewKey(jobId: string, ordinal: number): string {
   return `${jobId}:${ordinal.toString()}`;
@@ -192,6 +203,8 @@ export async function saveBatchResultPreview(input: {
   } finally {
     db.close();
   }
+  // Another tab may have deleted the project, and this run with it, while the pictures were taken.
+  if (await jobIsGone(input.jobId)) await deleteBatchResultPreviewsForJob(input.jobId);
 }
 
 export async function readBatchResultPreviewsForJob(

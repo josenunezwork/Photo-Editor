@@ -137,13 +137,41 @@ describe('Erase local workspace', () => {
     const before = opfs.files().filter(name => name.startsWith(ORIGINALS));
     const { IDBObjectStore } = await import('fake-indexeddb');
     const getAll = IDBObjectStore.prototype.getAll;
-    vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(function (this: IDBObjectStore, ...args: never[]) {
+    vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(function (this: IDBObjectStore, ...args) {
       if (this.name === 'projectFileHandles') throw new Error('Unreadable.');
-      return getAll.apply(this as never, args) as never;
+      return getAll.apply(this as never, args as never) as never;
     });
 
     await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: false, remaining: ['imported original photos'] });
     expect(opfs.files().filter(name => name.startsWith(ORIGINALS))).toEqual(before);
+  });
+
+  it('is never complete while another window is open, tells it to stop storing, and what it then tries to store stays gone', async () => {
+    const { announceOpenWindow } = await import('@/lib/platform/openWindows');
+    const { PROCESS_RESOURCE_NAMES, scopedResourceName } = await import('@/lib/platform/resourceScope');
+    held.push({ name: scopedResourceName(PROCESS_RESOURCE_NAMES.openWindow), clientId: 'other-window' });
+    announceOpenWindow();
+    const heard = vi.fn();
+    const peer = new BroadcastChannel(scopedResourceName(PROCESS_RESOURCE_NAMES.workspaceErase));
+    peer.onmessage = heard;
+    await fillBrowser();
+
+    await expect(eraseLocalWorkspaceData()).resolves.toMatchObject({ complete: false, remaining: expect.arrayContaining(['work in other open GIMPshop tabs']) as string[] });
+    expect(heard).toHaveBeenCalledTimes(1);
+    peer.close();
+
+    // The other window, once told.
+    class Storage { setItem(key: string, value: string) { localStorage.setItem(key, value); } }
+    vi.stubGlobal('Storage', Storage);
+    vi.stubGlobal('window', new EventTarget());
+    (await import('@/lib/platform/workspaceErasedElsewhere')).stopStoringWork();
+    expect(() => indexedDB.open('gimpshop-recovery', 1)).toThrow('erased in another tab');
+    expect(() => indexedDB.open('gimpshop-automation-jobs')).toThrow('erased in another tab');
+    new Storage().setItem('gimpshop:ask', 'words');
+    expect(localStorage.getItem('gimpshop:ask')).toBeNull();
+    // Saving to a project, and the pixels of what is on its screen, go on.
+    await expect(loadProjectsStrict()).resolves.toHaveLength(3);
+    (await seedDatabase('gimpshop-undo-spill')).close();
   });
 
   it('keeps and reports an original written a moment ago, whose project may not name it yet', async () => {
@@ -160,7 +188,7 @@ describe('Erase local workspace', () => {
     for (const name of [`${OWNER.mine}--a.bin`, `${OWNER.other}--b.bin`, 'unowned.bin']) opfs.write('gimpshop-photo-pages', name);
     held.push({ name: `gimpshop-photo-pages-session:${OWNER.other}`, clientId: 'other-window' });
 
-    await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: false, remaining: ['open photos', 'undo history'] });
+    await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: false, remaining: ['open photos', 'undo history', 'work in other open GIMPshop tabs'] });
     expect((await databases()).filter(name => !KEPT_DATABASES.includes(name))).toEqual([pages + OWNER.other, 'gimpshop-undo-spill']);
     expect(opfs.files()).toEqual([`gimpshop-photo-pages/${OWNER.other}--b.bin`, 'gimpshop-photo-pages/unowned.bin']);
   });

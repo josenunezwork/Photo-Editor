@@ -1,4 +1,4 @@
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, expect, it, vi, afterEach, describe } from 'vitest';
 import {
   deleteProjectWithTileIntegrity,
@@ -179,6 +179,7 @@ function createMemoryStorage(): Storage {
 
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
   vi.stubGlobal('localStorage', createMemoryStorage());
   useLibraryStore.setState({
     hydrated: true,
