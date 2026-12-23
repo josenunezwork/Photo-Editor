@@ -22,9 +22,11 @@ import { createRequire } from 'node:module';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-/** @typedef {'value' | 'dynamic' | 'type'} ImportKind */
-/** @typedef {{ rule: 'imports' | 'network' | 'size', line: number, message: string }} Problem */
-/** @typedef {{ imports: Map<string, Map<string, ImportKind>>, network: Map<string, { uses: Set<string>, reason: string }>, size: Map<string, number> }} Records */
+/**
+ * @typedef {'value' | 'dynamic' | 'type'} ImportKind
+ * @typedef {{ rule: 'imports' | 'network' | 'size', line: number, message: string }} Problem
+ * @typedef {{ imports: Map<string, Map<string, ImportKind>>, network: Map<string, { uses: Set<string>, reason: string }>, size: Map<string, number> }} Records
+ */
 
 const require = createRequire(import.meta.url);
 const HERE = dirname(fileURLToPath(import.meta.url));
