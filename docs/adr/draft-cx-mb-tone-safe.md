@@ -17,9 +17,11 @@ pixels moved by more than 4 steps, up to 90. White lettering, labels, cream clot
 - By default, only areas with damage well inside the product get their own tone back. A photo without any keeps every byte.
   The band of a few pixels beside the outline, firm shadows and shaded gaps stay as the backdrop's cleaning left them:
   they show backdrop, and in the photo's own tone they read as a gray rim on white.
-- An area that may be product or backdrop is not repaired. When such areas cover more than 0.3% of the photo, a person is
-  asked to look. On 305 real photos 21 that passed now ask, and 11 of those looked fine by eye. The share stays: a photo
-  with a visible blocky patch in glass sits at 0.35%, below nearly all of the 11, so no other share parts them.
+- One darker opening with most of the damage, up to 1% of the photo, is a gap, as between two legs, and stays white.
+- An area that may be product or backdrop is not repaired. When more than 0.2% of the photo lies in such areas and was
+  lightened by more than 10 steps, a person is asked to look. Counting every lift over 4 steps asked for too many photos:
+  15 of 57 that had passed in a set not used for tuning, most without a visible fault. Now 9 of those 57 ask, and 16 of
+  106 in the three sets above.
 - With `--keep-tone` the whole product keeps its tone, exactly, past a band of a few pixels at its edge that blends into
   the cleaned backdrop. The band is narrower than the default's: a wider one moved solid product, against what the manual
   promises, and a narrower one brought the gray rim back. `corrected-fully` then means that no pixel inside the product's
@@ -30,6 +32,6 @@ pixels moved by more than 4 steps, up to 90. White lettering, labels, cream clot
 ## Consequences
 
 `CONSISTENCY_PHOTO_RULES` changes once, so the next plain run makes earlier outputs again. Some photos that passed
-now ask for a look, about half of them without a fault. A white product whose edge fades into the backdrop, and the last few
+now ask for a look, several of them without a visible fault. A white product whose edge fades into the backdrop, and the last few
 pixels of a pale product, can still be lightened. With `--keep-tone` a shaded gap may stay gray; the damage check then
 holds the photo.
