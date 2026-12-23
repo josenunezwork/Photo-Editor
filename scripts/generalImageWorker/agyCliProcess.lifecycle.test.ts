@@ -222,9 +222,19 @@ describe('one owner starts, replaces, cleans up and closes the planner process',
     const agy = await fakeAgy({ initializeDelayMs: pick(60), warmDelayMs: pick(80), closeDelayMs: pick(120), promptDelayMs: pick(80) });
     const backend = engine(agy);
     const steps: string[] = [], pending: Promise<unknown>[] = [];
+    let sent = 0;
+    // Two in ten orders open with steps that wait for each other, so that on a slow machine too some order has a second
+    // process, two answered requests and an unproved cleanup. Everywhere else the order is left to the clock.
+    if (seed % 10 === 1) {
+      await agy.refuseNext(); await backend.warmup!();
+      for (const name of ['first', 'second']) await backend.propose(request(`${String(seed)}-${name}`), signal());
+      steps.push('refused warm-up, two requests');
+    } else if (seed % 10 === 2) {
+      await agy.loseNext(); await agy.refuseNext(); await backend.warmup!();
+      steps.push('refused warm-up that is not proved gone');
+    }
     if (pick(3) === 0) { await agy.loseNext(); steps.push('lose'); }
     if (pick(2) === 0) { await agy.refuseNext(); steps.push('refuse'); }
-    let sent = 0;
     const act: Record<string, () => unknown> = {
       request: () => { pending.push(outcome(backend.propose(request(`${String(seed)}-${String(sent += 1)}`), signal()))); },
       warmup: () => { pending.push(outcome(backend.warmup!())); },

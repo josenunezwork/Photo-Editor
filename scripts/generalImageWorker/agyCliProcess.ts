@@ -116,10 +116,10 @@ function killGroup(pid: number, signal: NodeJS.Signals): void {
  * Allow-listed environment: no provider API keys, no NODE_OPTIONS, no terminal colour codes,
  * and background auto-updates frozen so the pinned executable cannot mutate mid-run.
  */
-function environment(): NodeJS.ProcessEnv {
+export function agyCliEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const value: NodeJS.ProcessEnv = {};
   for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']) {
-    if (process.env[key] !== undefined) value[key] = process.env[key];
+    if (source[key] !== undefined) value[key] = source[key];
   }
   return { ...value, NO_COLOR: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
 }
@@ -145,7 +145,7 @@ export async function verifyAgyExecutable(
   const remaining = probeDeadline - now;
   if (signal.aborted || remaining < 100) throw new Error('The planner operation was cancelled.');
   const workEnd = Math.min(now + 4500, probeDeadline - Math.min(500, remaining / 2));
-  const child = spawn(verified.path, ['--version'], { env: environment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(verified.path, ['--version'], { env: agyCliEnvironment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   let size = 0;
   let closed = false;
@@ -439,7 +439,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
     input.beforeDispatch?.();
     active(signal, workEnd);
 
-    child = spawn(input.executable.path, args, { cwd: workspace, env: environment(), detached: true, stdio: 'pipe' });
+    child = spawn(input.executable.path, args, { cwd: workspace, env: agyCliEnvironment(), detached: true, stdio: 'pipe' });
     pid = child.pid ?? null;
     absent = false;
     if (pid !== null) try { void Promise.resolve(input.onStart?.(pid)).catch(() => undefined); } catch { /* Observers do not control the child. */ }
@@ -923,7 +923,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     }
     const child = spawn(executable.path, [...args], {
       cwd: serverWorkspace,
-      env: environment(),
+      env: agyCliEnvironment(),
       detached: true,
       stdio: 'pipe',
     });

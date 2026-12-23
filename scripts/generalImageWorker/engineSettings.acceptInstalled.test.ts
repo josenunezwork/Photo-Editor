@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +14,7 @@ import { engineProblemFix } from '@/ui/automation/agentRun/generalImage/enginePr
 import { engineDoorView } from '@/ui/automation/agentRun/generalImage/engineDoorView';
 import { engineProblemSentence, engineRestartNote } from '@/ui/automation/agentRun/generalImage/engineProblemCopy';
 import {
-  acceptInstalledSides, compareResolvedSetups, mergeEngineSettings, prepareEngineLaunch,
+  acceptInstalledSides, compareResolvedSetups, installedPlannerProfile, mergeEngineSettings, prepareEngineLaunch, recordEngineLaunch,
   RESOLVED_SETUP_RULES, resolveEngineSetup, resolveInstalledProfiles, restartFlags,
   type EngineDoctorPorts, type EngineSettings,
 } from './engineSettings';
@@ -53,6 +52,26 @@ function testPorts(keys: Readonly<{ hasGeminiKey: boolean; hasOpenAIKey: boolean
   };
 }
 
+/** What a start hands the restart comparison. Once it is handed over, the live ports refuse to answer: only the record may be read. */
+async function launched(typed: readonly string[], activeSaved: EngineSettings, usualSaved: EngineSettings, live: EngineDoctorPorts, resolveProfile = installedPlannerProfile) {
+  let over = false;
+  const late: string[] = [];
+  const guard = <A extends unknown[], T>(name: string, probe: (...args: A) => Promise<T>) => (...args: A): Promise<T> => {
+    if (over) { late.push(name); return Promise.reject(new Error(`${name} after the start`)); }
+    return probe(...args);
+  };
+  const launch = recordEngineLaunch({
+    ...live,
+    exists: guard('exists', live.exists), command: guard('command', live.command),
+    ...(live.sessionInstalled ? { sessionInstalled: guard('sessionInstalled', live.sessionInstalled) } : {}),
+    ...(live.loadSessionClient ? { loadSessionClient: guard('loadSessionClient', live.loadSessionClient) } : {}),
+  });
+  const prepared = await prepareEngineLaunch(mergeEngineSettings(typed, activeSaved), launch.ports, typed);
+  const { args } = await resolveInstalledProfiles(prepared.args, resolveProfile);
+  over = true;
+  return { late, args, input: { commandLine: typed, activeSaved, usualSaved, launch, runningArgs: args } };
+}
+
 async function startWith(
   typed: readonly string[],
   activeSaved: EngineSettings,
@@ -60,11 +79,9 @@ async function startWith(
   keys: Readonly<{ hasGeminiKey: boolean; hasOpenAIKey: boolean }> = { hasGeminiKey: true, hasOpenAIKey: true },
   whileRunning?: () => Promise<void>,
 ) {
-  const ports = testPorts(keys);
-  const merged = mergeEngineSettings(typed, activeSaved);
-  const prepared = await prepareEngineLaunch(merged, ports, typed);
-  const { args } = await resolveInstalledProfiles(prepared.args);
-  const flags = await restartFlags({ commandLine: typed, activeSaved, usualSaved, ports, runningArgs: args });
+  const { args, input, late } = await launched(typed, activeSaved, usualSaved, testPorts(keys));
+  const flags = await restartFlags(input);
+  expect(late).toEqual([]);
   const started = [...args, ...flags], configuration = generalImageLauncherBackendConfiguration(started);
   const backend = createGeneralImageLauncherBackend(
     configuration,
@@ -124,7 +141,7 @@ describe('the start command copied for an engine set to one fixed version', () =
     expect((await start([], both)).status.engineProblem).toEqual({ kind: 'cli-not-accepted', tool: 'agy-cli' });
     // With its own pin it does not.
     const pinnedBoth = { ...both, 'critic-executable-profile': OLD };
-    expect(await acceptInstalledSides({ commandLine: [], activeSaved: pinnedBoth, usualSaved: pinnedBoth, ports: testPorts() })).toEqual(['planner', 'critic']);
+    expect(await acceptInstalledSides((await launched([], pinnedBoth, pinnedBoth, testPorts())).input)).toEqual(['planner', 'critic']);
     // Typed once and never saved: the copied command would start another engine.
     const typed = ['--planner-provider', 'gemini', '--critic-provider', 'agy-cli', '--critic-executable', tool('agy')];
     const unsaved = await start(typed, {});
@@ -246,7 +263,7 @@ describe('the start command copied for an engine set to one fixed version', () =
 
   it('a restart repeats a typed "installed" version, but no effort or time limit meant for a planner it does not start', async () => {
     const restart = async (typed: string[], saved: EngineSettings) => generalImageLauncherRestart(
-      await restartFlags({ commandLine: typed, activeSaved: saved, usualSaved: saved, ports: testPorts() }),
+      await restartFlags((await launched(typed, saved, saved, testPorts())).input),
     );
     const agy = { 'planner-provider': 'agy-cli', 'planner-executable': tool('agy') } as const;
     expect(await restart([], agy)).toEqual({});
@@ -308,7 +325,7 @@ describe('the start command copied for an engine set to one fixed version', () =
   it('review-3b #3: alternate settings file on reviewed pin refuses silent switch to usual-file installed profile', async () => {
     const usualSaved: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': tool('agy'), 'planner-executable-profile': 'installed' };
     const altSaved: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': tool('agy') };
-    const flags = await restartFlags({ commandLine: [], activeSaved: altSaved, usualSaved, ports: testPorts() });
+    const flags = await restartFlags((await launched([], altSaved, usualSaved, testPorts())).input);
     const problem = { kind: 'key-missing', tool: 'gemini', ...generalImageLauncherRestart(flags) } as const;
     expect(engineProblemSentence(problem, { desktop: false })).toMatch(/command you used/);
     expect(copied(problem)).toBeNull();
@@ -457,7 +474,9 @@ describe('the start command copied for an engine set to one fixed version', () =
       const ports = fakePorts(spec.keys, spec.sessionInstalled);
       const allKeyPorts = fakePorts(bothKeys, spec.sessionInstalled);
       const running = await resolveEngineSetup(spec.typed, spec.activeSaved, ports, fakeProfile);
-      const flags = await restartFlags({ commandLine: spec.typed, activeSaved: spec.activeSaved, usualSaved: spec.usualSaved, ports });
+      const { input, late } = await launched(spec.typed, spec.activeSaved, spec.usualSaved, ports, fakeProfile);
+      const flags = await restartFlags(input);
+      expect(late, spec.label).toEqual([]);
       const restart = generalImageLauncherRestart(flags);
       const acceptAt = flags.indexOf('--accept-installed');
       const acceptSides = acceptAt >= 0 ? flags[acceptAt + 1]!.split(',') as ('planner' | 'critic')[] : [];
@@ -522,114 +541,23 @@ describe('the start command copied for an engine set to one fixed version', () =
     expect(Object.values(RESOLVED_SETUP_RULES).every(rule => rule === 'same' || rule === 'may-differ' || rule === 'ignore')).toBe(true);
   }, 60_000);
 
-  // Round-3c adversarial attacks (review-3-agy-neon.report.md)
-  async function startEngineWithMarker(
-    port: number,
-    usualSettings: (markerBin: string) => EngineSettings,
-    altSettings?: EngineSettings,
-  ): Promise<{ marker: string; records: ReadonlyArray<Readonly<{ argv: string[]; env: Record<string, string | null> }>> }> {
-    const dir = await mkdtemp(join(await realpath(tmpdir()), 'gia-r4-marker-'));
-    const marker = join(dir, 'ran.jsonl');
-    const markerBin = join(dir, 'marker-agy');
-    await writeFile(markerBin, `#!${process.execPath}
-const fs = require('node:fs');
-fs.appendFileSync(${JSON.stringify(marker)}, JSON.stringify({
-  argv: process.argv.slice(2),
-  env: {
-    PATH: process.env.PATH ?? null,
-    HOME: process.env.HOME ?? null,
-    NO_COLOR: process.env.NO_COLOR ?? null,
-    AGY_CLI_DISABLE_AUTO_UPDATE: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null,
-    OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? null,
-    GEMINI_API_KEY: process.env.GEMINI_API_KEY ?? null,
-    GOOGLE_API_KEY: process.env.GOOGLE_API_KEY ?? null,
-    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? null,
-    NODE_OPTIONS: process.env.NODE_OPTIONS ?? null,
-  },
-}) + '\\n');
-console.log('1.0.0-marker');
-`);
-    await chmod(markerBin, 0o700);
-    const fakeHome = join(dir, 'home');
-    const cfgDir = join(fakeHome, '.config', 'gimpshop');
-    await mkdir(cfgDir, { recursive: true });
-    await writeFile(join(cfgDir, 'engine.json'), JSON.stringify(usualSettings(markerBin)));
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      HOME: fakeHome,
-      OPENAI_API_KEY: 'SENTINEL_OPENAI_TEST_KEY',
-      GEMINI_API_KEY: 'SENTINEL_GEMINI_TEST_KEY',
-      GOOGLE_API_KEY: 'SENTINEL_GOOGLE_TEST_KEY',
-      ANTHROPIC_API_KEY: 'SENTINEL_ANTHROPIC_TEST_KEY',
-      NODE_OPTIONS: '--max-old-space-size=4096',
+  it('keeps of a key only that it was there, and offers no command from something the start never found out', async () => {
+    const session = {
+      sessionInstalled: async () => true,
+      loadSessionClient: async () => ({ SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1', getCachedSessionCredentials: ({ aliases }: { aliases: readonly string[] }) => Object.fromEntries(aliases.map(alias => [alias, 'fake-session-key'])) }),
     };
-    if (altSettings) {
-      const altPath = join(dir, 'alt-engine.json');
-      await writeFile(altPath, JSON.stringify(altSettings));
-      env.GIMPSHOP_ENGINE_SETTINGS = altPath;
-    } else {
-      delete env.GIMPSHOP_ENGINE_SETTINGS;
+    const saved: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': tool('agy') };
+    for (const live of [testPorts(), testPorts(undefined, session)]) {
+      const { input } = await launched([], saved, saved, live);
+      const { ports } = input.launch.replay();
+      const client = await ports.loadSessionClient!() as { getCachedSessionCredentials: (request: { aliases: string[] }) => object };
+      expect([...Object.values(ports.environment), ...Object.values(client.getCachedSessionCredentials({ aliases: ['openai', 'gemini'] }))].every(value => value === 'present')).toBe(true);
+      expect(await restartFlags(input)).toEqual(['--accept-installed', 'planner', '--restart-settings', 'none']);
     }
-    const viteNodeBin = join(process.cwd(), 'node_modules', '.bin', 'vite-node');
-    const child = spawn(viteNodeBin, ['scripts/generalImageWorker/engine.ts', '--port', String(port)], {
-      cwd: process.cwd(),
-      env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    try {
-      let stdout = '';
-      let stderr = '';
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`engine.ts did not pair in time.\nstdout:\n${stdout}\nstderr:\n${stderr}`)), 90_000);
-        child.stdout.on('data', (chunk: Buffer) => {
-          stdout += chunk.toString('utf8');
-          if (stdout.includes('General Image worker paired at')) { clearTimeout(timer); resolve(); }
-        });
-        child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
-        child.once('exit', code => { clearTimeout(timer); reject(new Error(`engine.ts exited ${String(code)}.\nstdout:\n${stdout}\nstderr:\n${stderr}`)); });
-      });
-      const raw = await readFile(marker, 'utf8').catch(() => '');
-      return { marker, records: raw.trim() ? raw.trim().split('\n').map(line => JSON.parse(line)) : [] };
-    } finally {
-      if (child.exitCode === null && !child.killed) {
-        child.kill('SIGKILL');
-        await new Promise<void>(resolve => { child.once('close', () => resolve()); setTimeout(resolve, 2000); });
-      }
-      await rm(join(process.cwd(), '.artifacts', 'image-engine', String(port)), { recursive: true, force: true });
-      await rm(dir, { recursive: true, force: true });
-    }
-  }
-
-  it.each([
-    ['fixed pin', 48971, (bin: string) => ({ 'planner-provider': 'agy-cli', 'planner-executable': bin, 'planner-executable-profile': OLD, sandbox: 'optional', 'image-provider': 'none' } as EngineSettings), undefined],
-    ['built-in pin', 48972, (bin: string) => ({ 'planner-provider': 'agy-cli', 'planner-executable': bin, sandbox: 'optional', 'image-provider': 'none' } as EngineSettings), undefined],
-    ['GIMPSHOP_ENGINE_SETTINGS', 48973, (bin: string) => ({ 'planner-provider': 'agy-cli', 'planner-executable': bin, 'planner-executable-profile': 'installed' } as EngineSettings), { 'planner-provider': 'openai', sandbox: 'optional', 'image-provider': 'none' } as EngineSettings],
-  ])('review-3c #1: starting engine.ts under %s never executes the marker program', async (_label, port, usualSettings, altSettings) => {
-    const result = await startEngineWithMarker(port, usualSettings, altSettings);
-    expect(result.records).toEqual([]);
-  }, 120_000);
-
-  it('review-3c #1: accepted installed --version probe receives a minimal environment with no API keys', async () => {
-    const result = await startEngineWithMarker(48974, bin => ({
-      'planner-provider': 'agy-cli',
-      'planner-executable': bin,
-      'planner-executable-profile': 'installed',
-      sandbox: 'optional',
-      'image-provider': 'none',
-    }));
-    expect(result.records).toHaveLength(1);
-    const [first] = result.records;
-    expect(first!.argv).toEqual(['--version']);
-    expect(first!.env.OPENAI_API_KEY).toBeNull();
-    expect(first!.env.GEMINI_API_KEY).toBeNull();
-    expect(first!.env.GOOGLE_API_KEY).toBeNull();
-    expect(first!.env.ANTHROPIC_API_KEY).toBeNull();
-    expect(first!.env.NODE_OPTIONS).toBeNull();
-    expect(first!.env.HOME).toBeTruthy();
-    expect(first!.env.PATH).toBeTruthy();
-    expect(first!.env.NO_COLOR).toBe('1');
-    expect(first!.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('true');
-  }, 120_000);
+    // The key source was typed, so this start never asked whether the session a restart would use is there.
+    const typed = await launched(['--credential-source', 'environment'], saved, saved, testPorts(undefined, session));
+    expect(await restartFlags(typed.input)).toEqual(['--restart-settings', 'omits=models']);
+  });
 
   it('review-3c #2: non-CLI planner skips resolveProfile in resolveInstalledProfiles and never executes an unpinned CLI critic in restartFlags', async () => {
     const dir = await mkdtemp(join(await realpath(tmpdir()), 'gia-r4-noncli-'));
@@ -655,10 +583,7 @@ console.log('1.0.0-marker');
         sandbox: 'optional',
         'image-provider': 'none',
       };
-      const ports = testPorts({ hasGeminiKey: true, hasOpenAIKey: false });
-      const prepared = await prepareEngineLaunch(mergeEngineSettings([], saved), ports, []);
-      const installed = await resolveInstalledProfiles(prepared.args);
-      const flags = await restartFlags({ commandLine: [], activeSaved: saved, usualSaved: saved, ports, runningArgs: installed.args });
+      const flags = await restartFlags((await launched([], saved, saved, testPorts({ hasGeminiKey: true, hasOpenAIKey: false }))).input);
       expect(flags).toEqual(['--accept-installed', 'critic', '--restart-settings', 'none']);
       expect(await readFile(marker, 'utf8').catch(() => null)).toBeNull();
     } finally {

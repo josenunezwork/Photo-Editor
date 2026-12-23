@@ -18,7 +18,7 @@ const MAX_STDERR = 65_536;
 const MAX_ARGUMENT_BYTES = 262_144;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 function active(signal: AbortSignal, deadline: number): void { if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.'); }
-function identity(value: Awaited<ReturnType<typeof stat>>): string { if (value === undefined) throw new Error('The planner executable identity is unavailable.'); return [value.dev, value.ino, value.size, value.mtimeMs, value.ctimeMs, value.mode].join(':'); }
+export function executableIdentity(value: Awaited<ReturnType<typeof stat>>): string { if (value === undefined) throw new Error('The planner executable identity is unavailable.'); return [value.dev, value.ino, value.size, value.mtimeMs, value.ctimeMs, value.mode].join(':'); }
 export interface VerifiedClaudeExecutable {
   readonly path: string;
   readonly requestedPath: string;
@@ -64,15 +64,15 @@ export async function verifyClaudeExecutable(path: string, signal: AbortSignal, 
       digest.update(buffer.subarray(0, next.bytesRead));
     }
     const after = await file.stat(), observed = digest.digest('hex');
-    if (bytes !== profile.bytes || identity(before) !== identity(after)) throw new Error('The planner executable differs from its approved profile.');
+    if (bytes !== profile.bytes || executableIdentity(before) !== executableIdentity(after)) throw new Error('The planner executable differs from its approved profile.');
     if (observed !== profile.sha256) throw new PlannerExecutableProfileError('The planner executable differs from its approved profile.', target, bytes, observed);
-    return Object.freeze({ path: target, requestedPath: path, identity: identity(after) });
+    return Object.freeze({ path: target, requestedPath: path, identity: executableIdentity(after) });
   } finally { await file.close(); }
 }
 export async function recheckClaudeExecutable(value: VerifiedClaudeExecutable, signal: AbortSignal, deadline: number): Promise<void> {
   active(signal, deadline);
   let same = false;
-  try { same = await realpath(value.requestedPath) === value.path && identity(await stat(value.path)) === value.identity; }
+  try { same = await realpath(value.requestedPath) === value.path && executableIdentity(await stat(value.path)) === value.identity; }
   catch (error) { if (!isRecord(error) || error.code !== 'ENOENT') throw error; }
   if (!same) throw new PlannerExecutableChangedError();
   active(signal, deadline);

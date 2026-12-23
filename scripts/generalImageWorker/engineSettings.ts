@@ -15,11 +15,11 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { isGeneralImageEngineCarry, type GeneralImageEnginePinSide, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
-import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_EFFORTS } from './agyCliProcess';
+import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_EFFORTS, agyCliEnvironment } from './agyCliProcess';
 import { AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT, resolveAgyCliRoutes } from './agyCliProvider';
-import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
+import { CLAUDE_CLI_EFFORTS, executableIdentity, PlannerExecutableChangedError } from './claudeCliProcess';
 import { resolveClaudeCliRoutes } from './claudeCliProvider';
-import { CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_EFFORTS, CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
+import { CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_EFFORTS, CODEX_CLI_FAST_SERVICE_TIER, codexCliEnvironment } from './codexCliProcess';
 import { resolveCodexCliRoutes } from './codexCliProvider';
 import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
 import { chooseToolkitImage, FILL_MODEL_DOWNLOAD, imageHoldsHelpers, localToolkitImages } from './toolkitImageChoice';
@@ -200,29 +200,19 @@ async function sha256(path: string): Promise<string> {
   return hash.digest('hex');
 }
 
-const VERSION_PROBE_ENV_KEYS = ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS'] as const;
-
-/** Minimal environment for `--version` probes so API keys and Node diagnostic overrides never reach CLI binaries. */
-function versionProbeEnvironment(provider: string, source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const value: NodeJS.ProcessEnv = {};
-  for (const key of VERSION_PROBE_ENV_KEYS) {
-    if (source[key] !== undefined) value[key] = source[key];
-  }
-  if (provider === 'codex-cli' && source.CODEX_HOME !== undefined) value.CODEX_HOME = source.CODEX_HOME;
-  value.NO_COLOR = '1';
-  if (provider === 'agy-cli') value.AGY_CLI_DISABLE_AUTO_UPDATE = 'true';
-  return value;
-}
-
 /**
  * The profile of the planner build that is installed right now, in the `--planner-executable-profile` form. The worker
  * still pins that exact build for the run and refuses it if it changes; what this skips is the reviewed-version pin.
+ * Only the bytes just measured are asked for their version line, without any provider key.
  */
 export async function installedPlannerProfile(provider: string, executable: string, env?: NodeJS.ProcessEnv): Promise<string> {
   const target = await realpath(executable);
-  const { size } = await stat(target), digest = await sha256(target);
+  const measured = await stat(target), { size } = measured, digest = await sha256(target);
+  const unchanged = async () => { if (executableIdentity(await stat(target)) !== executableIdentity(measured)) throw new PlannerExecutableChangedError(); };
+  await unchanged();
   if (provider !== 'codex-cli' && provider !== 'agy-cli') return `${String(size)}:${digest}`;
-  const { stdout } = await run(target, ['--version'], { timeout: 15_000, env: versionProbeEnvironment(provider, env ?? process.env) });
+  const { stdout } = await run(target, ['--version'], { timeout: 15_000, env: provider === 'codex-cli' ? codexCliEnvironment(env) : agyCliEnvironment(env) });
+  await unchanged();
   return `${String(size)}:${digest}:${stdout.trim().split('\n')[0] ?? ''}`;
 }
 
@@ -512,42 +502,68 @@ export function compareResolvedSetups(
   return { sameDiffer, mayDiffer };
 }
 
-/** Memoizes filesystem, Docker, and session-install probes across the launch + restart-comparison calls of one startup. */
-export function memoizeEngineDoctorPorts(ports: EngineDoctorPorts): EngineDoctorPorts {
-  const existsCache = new Map<string, Promise<boolean>>();
-  const commandCache = new Map<string, Promise<string>>();
-  let sessionCache: Promise<boolean> | null = null;
+/** What one start found out: its probes, each run once, and a replay of their answers for the restart comparison. */
+export interface EngineLaunchRecord {
+  readonly ports: EngineDoctorPorts;
+  /** Ports that only repeat recorded answers. `complete` turns false once something was asked that this start never found out. */
+  readonly replay: () => Readonly<{ ports: EngineDoctorPorts; complete: () => boolean }>;
+}
+
+/** Records the probes of one start. Of a key only its presence is kept, so nothing read from the record can hold one. */
+export function recordEngineLaunch(live: EngineDoctorPorts): EngineLaunchRecord {
+  const files = new Map<string, Promise<boolean>>(), commands = new Map<string, Promise<string>>();
+  const commandKey = (file: string, args: readonly string[]) => JSON.stringify([file, args]);
+  const { OPENAI_API_KEY, GEMINI_API_KEY, GOOGLE_API_KEY, NODE_DEBUG, NODE_DEBUG_NATIVE, NODE_OPTIONS } = live.environment;
+  const environment: NodeJS.ProcessEnv = {
+    ...(OPENAI_API_KEY?.trim() ? { OPENAI_API_KEY: 'present' } : {}),
+    ...(GEMINI_API_KEY?.trim() || GOOGLE_API_KEY?.trim() ? { GEMINI_API_KEY: 'present' } : {}),
+    ...((NODE_DEBUG ?? NODE_DEBUG_NATIVE ?? NODE_OPTIONS) === undefined ? {} : { NODE_OPTIONS: 'present' }),
+  };
+  const sessionKeys = new Set<string>();
+  let session: Promise<boolean> | null = null;
   return {
-    ...ports,
-    exists: path => {
-      let cached = existsCache.get(path);
-      if (!cached) { cached = ports.exists(path); existsCache.set(path, cached); }
-      return cached;
+    ports: {
+      ...live,
+      exists: path => {
+        let known = files.get(path);
+        if (!known) { known = live.exists(path); files.set(path, known); }
+        return known;
+      },
+      command: (file, args) => {
+        const key = commandKey(file, args);
+        let known = commands.get(key);
+        if (!known) { known = live.command(file, args); commands.set(key, known); }
+        return known;
+      },
+      sessionInstalled: () => (session ??= live.sessionInstalled?.() ?? Promise.resolve(false)),
+      sessionKeysFound: aliases => { for (const alias of aliases) sessionKeys.add(alias); },
     },
-    command: (file, args) => {
-      const key = JSON.stringify([file, args]);
-      let cached = commandCache.get(key);
-      if (!cached) { cached = ports.command(file, args); commandCache.set(key, cached); }
-      return cached;
+    replay: () => {
+      let complete = true;
+      const unknown = <T>(answer: T): T => { complete = false; return answer; };
+      return {
+        complete: () => complete,
+        ports: {
+          environment,
+          defaultCodexExecutable: live.defaultCodexExecutable,
+          defaultAgyExecutable: live.defaultAgyExecutable,
+          exists: path => files.get(path) ?? unknown(Promise.resolve(false)),
+          command: (file, args) => commands.get(commandKey(file, args)) ?? unknown(Promise.reject(new Error('Not recorded at this start.'))),
+          sessionInstalled: () => session ?? unknown(Promise.resolve(false)),
+          // A key this start never asked for reads as absent; imageSpendingSafe also compares with every key present.
+          loadSessionClient: presentKeysClient(alias => sessionKeys.has(alias)),
+        },
+      };
     },
-    ...(ports.sessionInstalled ? {
-      sessionInstalled: () => (sessionCache ??= ports.sessionInstalled!()),
-    } : {}),
   };
 }
 
-/** Memoizes executable profile hashing and `--version` runs for one launch. */
-export function memoizeProfileResolver(
-  resolveProfile: (provider: string, executable: string) => Promise<string> = installedPlannerProfile,
-): (provider: string, executable: string) => Promise<string> {
-  const cache = new Map<string, Promise<string>>();
-  return (provider, executable) => {
-    const key = `${provider}\0${executable}`;
-    let cached = cache.get(key);
-    if (!cached) { cached = resolveProfile(provider, executable); cache.set(key, cached); }
-    return cached;
-  };
-}
+/** A session client that says which keys are there and holds none. */
+const presentKeysClient = (present: (alias: string) => boolean) => async () => ({
+  SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1',
+  getCachedSessionCredentials: ({ aliases }: { aliases: readonly string[] }) =>
+    Object.fromEntries(aliases.filter(present).map(alias => [alias, 'present'])),
+});
 
 /**
  * Simulated ports where both image provider keys are available, used only to prove a copied command can never turn paid
@@ -556,11 +572,7 @@ export function memoizeProfileResolver(
 const withAvailableImageKeys = (ports: EngineDoctorPorts): EngineDoctorPorts => ({
   ...ports,
   environment: { ...ports.environment, OPENAI_API_KEY: 'present', GEMINI_API_KEY: 'present' },
-  loadSessionClient: async () => ({
-    SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1',
-    getCachedSessionCredentials: ({ aliases }: { aliases: readonly string[] }) =>
-      Object.fromEntries(aliases.map(alias => [alias, 'present'])),
-  }),
+  loadSessionClient: presentKeysClient(() => true),
 });
 
 const carryToArgs = (entries: readonly string[]): string[] => entries.flatMap(entry => {
@@ -619,10 +631,10 @@ export interface RestartComparisonInput {
   readonly activeSaved: EngineSettings;
   /** The usual settings file that a copied `npm run engine` command will read. */
   readonly usualSaved: EngineSettings;
-  /** Launcher ports used to resolve `prepareEngineLaunch`. */
-  readonly ports: EngineDoctorPorts;
-  /** Already-prepared, profile-resolved args of the running engine; resolved from `commandLine` + `activeSaved` if omitted. */
-  readonly runningArgs?: readonly string[];
+  /** What this start found out while preparing `runningArgs`. The comparison reads this and nothing else. */
+  readonly launch: Pick<EngineLaunchRecord, 'replay'>;
+  /** The prepared, profile-resolved args of the running engine. */
+  readonly runningArgs: readonly string[];
 }
 
 const UNKNOWN_INSTALLED_PROFILE_HASH = '0'.repeat(64);
@@ -638,7 +650,7 @@ function formatResolvedProfile(profile: NonNullable<ResolvedEngineSetup['planner
 }
 
 /**
- * Pure in-memory resolver for restart comparison: never reads a program file, starts a process, or sees an env key.
+ * Pure in-memory resolver for the restart comparison: never reads a program file or starts one.
  * Reuses a running `followsInstall` profile when `(provider, executable)` matches; otherwise returns a fixed synthetic
  * profile that cannot equal any real build so unknown versions resolve to "no command".
  */
@@ -659,30 +671,29 @@ function inMemoryProfileResolver(running: ResolvedEngineSetup): (provider: strin
 /**
  * Evaluates what a copied start or restart command would actually start by running its flags through the launcher's own
  * merge, `prepareEngineLaunch`, and `resolveInstalledProfiles` steps against the usual settings file, then comparing
- * the resolved setup field-by-field in both directions against the running engine.
+ * the resolved setup field-by-field in both directions against the running engine. It replays what this start recorded:
+ * no program runs, no file is read and no key is seen. Anything this start did not find out means no command.
  */
 export async function evaluateEngineRestart(
   input: RestartComparisonInput,
 ): Promise<Readonly<{ acceptInstalled: GeneralImageEnginePinSide[]; restart: GeneralImageEngineRestart }>> {
-  const ports = memoizeEngineDoctorPorts(input.ports);
-  const keyPorts = withAvailableImageKeys(ports);
-  const runningMerged = mergeEngineSettings(input.commandLine, input.activeSaved);
-  const running = input.runningArgs
-    ? await parseResolvedEngineSetup(input.runningArgs, sandboxMode(runningMerged), ports)
-    : await resolveEngineSetup(input.commandLine, input.activeSaved, ports, async provider => unknownInstalledProfile(provider));
+  const running = await parseResolvedEngineSetup(input.runningArgs, sandboxMode(mergeEngineSettings(input.commandLine, input.activeSaved)), input.launch.replay().ports);
   const resolveProfile = inMemoryProfileResolver(running);
-  const runningWithKeys = running.imageCost === null
-    ? null
-    : await resolveEngineSetup(input.commandLine, input.activeSaved, keyPorts, resolveProfile).catch(() => null);
-  const baseline = await resolveEngineSetup([], input.usualSaved, ports, resolveProfile).catch(() => null);
-  const baselineWithKeys = await resolveEngineSetup([], input.usualSaved, keyPorts, resolveProfile).catch(() => null);
+  const replayed = async (commandLine: readonly string[], saved: EngineSettings, withKeys = false) => {
+    const { ports, complete } = input.launch.replay();
+    const setup = await resolveEngineSetup(commandLine, saved, withKeys ? withAvailableImageKeys(ports) : ports, resolveProfile).catch(() => null);
+    return complete() ? setup : null;
+  };
+  const runningWithKeys = running.imageCost === null ? null : await replayed(input.commandLine, input.activeSaved, true);
+  const baseline = await replayed([], input.usualSaved);
+  const baselineWithKeys = await replayed([], input.usualSaved, true);
 
   const carryEntries = buildCarryEntries(running, baseline, baselineWithKeys, input.usualSaved);
   const carry = carryEntries.join(',');
   if (carry !== '' && !isGeneralImageEngineCarry(carry)) return { acceptInstalled: [], restart: { omits: 'models' } };
   const carryArgs = carryToArgs(carryEntries);
-  const candidate = carryEntries.length === 0 ? baseline : await resolveEngineSetup(carryArgs, input.usualSaved, ports, resolveProfile).catch(() => null);
-  const candidateWithKeys = carryEntries.length === 0 ? baselineWithKeys : await resolveEngineSetup(carryArgs, input.usualSaved, keyPorts, resolveProfile).catch(() => null);
+  const candidate = carryEntries.length === 0 ? baseline : await replayed(carryArgs, input.usualSaved);
+  const candidateWithKeys = carryEntries.length === 0 ? baselineWithKeys : await replayed(carryArgs, input.usualSaved, true);
   if (candidate === null || candidateWithKeys === null) return { acceptInstalled: [], restart: { omits: 'models' } };
 
   const diff = compareResolvedSetups(running, candidate);
@@ -703,8 +714,8 @@ export async function evaluateEngineRestart(
     const profileKey = side === 'planner' ? 'plannerExecutableProfile' : 'criticExecutableProfile';
     if (running[profileKey]?.followsInstall === true) continue;
     const sideArgs = [`--${side}-executable-profile`, INSTALLED_PROFILE, ...carryArgs];
-    const sideCandidate = await resolveEngineSetup(sideArgs, input.usualSaved, ports, resolveProfile).catch(() => null);
-    const sideCandidateWithKeys = await resolveEngineSetup(sideArgs, input.usualSaved, keyPorts, resolveProfile).catch(() => null);
+    const sideCandidate = await replayed(sideArgs, input.usualSaved);
+    const sideCandidateWithKeys = await replayed(sideArgs, input.usualSaved, true);
     if (sideCandidate === null || sideCandidateWithKeys === null) continue;
     if (sideCandidate[profileKey]?.followsInstall !== true) continue;
     const sideDiff = compareResolvedSetups(running, sideCandidate, new Set([profileKey]));
@@ -745,6 +756,8 @@ export interface EngineDoctorPorts {
    * credential-source is given. `engineDoctorPorts` supplies the real check; omitted, the default is the environment.
    */
   readonly sessionInstalled?: () => Promise<boolean>;
+  /** Told which session keys a start found, by name; set by `recordEngineLaunch`. */
+  readonly sessionKeysFound?: (aliases: readonly ('openai' | 'gemini')[]) => void;
   /** Optional recorded actual charges (in micro-dollars) from the engine's own receipts, per provider; omitted when none exist. */
   readonly recordedImageChargesMicros?: Readonly<Partial<Record<'openai' | 'gemini', readonly number[]>>>;
 }
@@ -876,12 +889,10 @@ async function resolveDoctorCredentials(
   };
   try {
     const resolved = await generalImageLauncherCredentials(source, configuration, ports.environment, ports.loadSessionClient);
-    return {
-      source,
-      hasOpenAIKey: Boolean(resolved.OPENAI_API_KEY?.trim()),
-      hasGeminiKey: Boolean(resolved.GEMINI_API_KEY?.trim() || resolved.GOOGLE_API_KEY?.trim()),
-      failure: null,
-    };
+    const hasOpenAIKey = Boolean(resolved.OPENAI_API_KEY?.trim());
+    const hasGeminiKey = Boolean(resolved.GEMINI_API_KEY?.trim() || resolved.GOOGLE_API_KEY?.trim());
+    if (source === 'photo-editor-session') ports.sessionKeysFound?.([...(hasOpenAIKey ? ['openai' as const] : []), ...(hasGeminiKey ? ['gemini' as const] : [])]);
+    return { source, hasOpenAIKey, hasGeminiKey, failure: null };
   } catch (error) {
     return { source, hasOpenAIKey: false, hasGeminiKey: false, failure: credentialFailure(error) };
   }

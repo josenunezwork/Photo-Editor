@@ -163,6 +163,9 @@ describe('engine settings', () => {
     expect(recorded.OPENAI_API_KEY).toBeUndefined();
     expect(recorded.CODEX_HOME).toBe(join(folder, 'codex-home'));
     expect(recorded.NO_COLOR).toBe('1');
+    // A tool that is replaced while it is being asked is not accepted as the build that was measured.
+    await writeFile(codex, `#!${process.execPath}\nrequire('node:fs').appendFileSync(__filename, '//');\nconsole.log('codex-cli 0.0.0');\n`);
+    await expect(installedPlannerProfile('codex-cli', codex, { PATH: process.env.PATH })).rejects.toThrow('changed');
   });
 
   it('persists planner-model and avoids leaking provider-specific executable/model overrides across providers', () => {
