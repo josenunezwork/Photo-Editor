@@ -371,3 +371,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2046 | [Whitening the backdrop leaves the product alone](2046-whitening-the-backdrop-leaves-the-product-alone.md) |
 | 2047 | [Draft ADR: a background change paints over only what the backdrop reaches](2047-draft-adr-a-background-change-paints-over-only-what-the.md) |
 | 2048 | [Draft: package order, network doors and giant files are held by a check](2048-draft-package-order-network-doors-and-giant-files-are-held.md) |
+| 2049 | [Draft ADR eng-secondtry: a removal's second try goes to whichever call needs it first](2049-draft-adr-eng-secondtry-a-removal-s-second-try-goes-to.md) |

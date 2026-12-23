@@ -208,9 +208,9 @@ it('no near-miss slot from the host means no second call; the first result is ke
   }
 });
 
-it('a paid draft that loses its comparison (not a near-miss) makes exactly one paid call while the near-miss slot is free', async () => {
-  // The host has the near-miss slot free and no ordinary slot (a Start turn with the near-miss call on): the second
-  // draft asks the ordinary port, which says no, so the loss stays at one call, as on main.
+it('a paid draft that loses its comparison takes the free second-try slot once as a wider second draft, never as a near-miss call', async () => {
+  // The host has the second-try slot free and no ordinary slot (a Start turn shown as two tries, draft ADR
+  // eng-secondtry): the second draft asks the ordinary port first, then takes that slot, and there is no third call.
   const asks: string[] = [];
   const { outcome: pending, dispatches } = run({ overrides: {
     mayRefineNearMiss: () => { asks.push('near-miss'); return true; },
@@ -218,10 +218,9 @@ it('a paid draft that loses its comparison (not a near-miss) makes exactly one p
   } });
   vi.mocked(paidPatchCompetition.paidPatchWins).mockResolvedValue({ winner: 'local', rankCalls: 0, reason: 'paid-worse-residual' });
   const outcome = await pending;
-  expect(dispatches, attemptsOf(outcome)).toHaveLength(1);
+  expect(dispatches, attemptsOf(outcome)).toHaveLength(2);
   expect(nearMissAttempts(outcome)).toEqual([]);
-  // The loss reached the second-draft gate, which asked only the ordinary port.
-  expect(asks).toEqual(['second-draft']);
+  expect(asks).toEqual(['second-draft', 'near-miss']);
 });
 
 it('a second call over the task ceiling is refused before it is sent; the first result is kept', async () => {

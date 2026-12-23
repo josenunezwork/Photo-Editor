@@ -5,6 +5,7 @@ import {
   PAID_REGIONAL_SLOT_HOLD_MICROS,
   declaredExtraPaidSlots,
   mayDispatchPaidCallThisTurn,
+  nearMissSlotFits,
   paidSlotHoldMicros,
   paidTurnSlotFor,
   plannedExtraSlotHolds,
@@ -80,6 +81,17 @@ describe('paid image call slots per turn', () => {
     expect(mayDispatchPaidCallThisTurn({ firstFree: false, freeExtraHolds: [] }, 1)).toBe(false);
     expect(mayDispatchPaidCallThisTurn({ firstFree: true, freeExtraHolds: [] }, 0)).toBe(false);
     expect(mayDispatchPaidCallThisTurn({ firstFree: true, freeExtraHolds: [] }, Number.NaN)).toBe(false);
+  });
+
+  it("opens a removal's second try only after the first call brought back a picture, within the hold shown", () => {
+    const turn = { firstFree: false, freeExtraHolds: [], nearMissHoldMicros: 200_000, lastReplyArrived: true };
+    expect(nearMissSlotFits(turn, 200_000)).toBe(true);
+    expect(nearMissSlotFits(turn, 200_001)).toBe(false);
+    expect(nearMissSlotFits({ ...turn, lastReplyArrived: false }, 200_000)).toBe(false);
+    expect(nearMissSlotFits({ ...turn, firstFree: true }, 200_000)).toBe(false);
+    expect(nearMissSlotFits({ ...turn, nearMissHoldMicros: null }, 200_000)).toBe(false);
+    // An unmarked call never sees the slot.
+    expect(paidTurnSlotFor(turn, 200_000)).toBeNull();
   });
 
   it('holds the first call to the amount shown for it, and never lets it take an extra slot instead', () => {

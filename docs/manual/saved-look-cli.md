@@ -86,9 +86,10 @@ the actual dimensions and `smaller-frame` or `keep-size`. A `keep-size` row also
 `exceptions.json` groups holds by reason and suggests the next action. Open `needs-check.html`
 to inspect each held photo. `--escalate --image-cost-micros N` plans requests for possible or
 confirmed on-product text overlays. Adding `--yes` writes `engine-queue.json` locally. Each request
-asks only for removal and carries the saved method's absolute path and digest, any failure boxes
-from the receipt, and a `then` entry with `command: "method run"` and an exact
-`sources` list. The queue records a plan locally. When you have a cleaned photo,
+asks only for removal and carries the saved method's absolute path and digest, `failureBoxes` where the
+lettering was found (pixels of the upright original, found again on this device; absent when it was not found
+or the original changed since the run), and a `then` entry with `command: "method run"` and an exact
+`sources` list. The queue is a list on this computer and nothing sends it. When you have a cleaned photo,
 put it under the same relative path in a separate input folder and run the Look
 with the listed sources and a fresh output folder. If the full set shares corner
 marks or captions, pass `--witness-sources` with the full set, or save corner marks

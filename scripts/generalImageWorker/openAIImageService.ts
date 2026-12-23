@@ -24,6 +24,7 @@ import { boundedOpenAIJson } from './openAIResponseBody';
 import { attachAdapterBatchSettlementEvidence, attachAdapterSettlementEvidence, splitQuoteMicros, type AdapterSettlementEvidence } from './paidImageCall';
 import { auditsImageEscalation, IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 import { reportImageDispatchSize, reportImageUploadStarting } from './imageDispatchSize';
+import { admitImageRequest } from './postedImageRequests';
 
 const OPENAI_IMAGES_EDITS_ENDPOINT = IMAGE_ESCALATION_RECIPIENTS.openai;
 export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v5' as const;
@@ -386,6 +387,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     // Give the edit socket's disconnect a turn before starting a billable POST after synchronous raster work.
     await setImmediate();
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+    const markPosted = await admitImageRequest(OPENAI_IMAGES_EDITS_ENDPOINT, form);
     const headers: Record<string, string> = { Authorization: 'Bearer ' + key };
     let body: FormData | Blob = form;
     if (auditsImageEscalation()) {
@@ -405,6 +407,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     try { await archivePaidProviderInputs(form); }
     catch { throw new ImageServiceFailure('input', 'notSent', 'The evaluator could not archive the image input.'); }
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+    markPosted();
     reportImageUploadStarting();
     const upstreamAbort = new AbortController();
     const upstreamTimer = setTimeout(() => upstreamAbort.abort(), Math.min(options.requestTimeoutMs ?? 300_000, request.cropOnly ? 90_000 : Infinity));
