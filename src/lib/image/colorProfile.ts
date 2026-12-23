@@ -1,5 +1,5 @@
 import { concatenateBytes as concatBytes } from '@/lib/bytes';
-import { unzlibSync } from 'fflate';
+import { Inflate, inflateSync, Unzlib, unzlibSync } from 'fflate';
 import { MAX_EMBEDDED_ICC_PROFILE_BYTES, SRGB_PROFILE, UNMANAGED_PROFILE, type ColorProfileSummary, type ExtractedColorProfile, type ImageContainer } from './documentColorSettings';
 import { extractIsobmffColorProfile, isAvifContainer } from './isobmffColorProfile';
 import { resolveTiffProfile, tiffProfileChannels } from './tiffIcc';
@@ -139,20 +139,15 @@ function extractPngProfile(bytes: Uint8Array): { data: Uint8Array | null; declar
           throw new Error('PNG iCCP compressed profile exceeds the supported size limit.');
         }
 
-        const profile = unzlibSync(compressedProfile, {
-          // fflate truncates to a caller-provided output buffer. The sentinel
-          // byte distinguishes an accepted 16 MiB profile from any larger
-          // expansion without ever allocating the attacker-declared output.
-          out: new Uint8Array(MAX_EMBEDDED_ICC_PROFILE_BYTES + 1),
-        });
+        const profile = inflateWithin(compressedProfile, MAX_EMBEDDED_ICC_PROFILE_BYTES, true);
 
         if (profile.byteLength > MAX_EMBEDDED_ICC_PROFILE_BYTES) {
           throw new Error('PNG iCCP profile expands beyond the supported size limit.');
         }
 
         return {
-          // fflate hands back a short view over the sentinel-sized output
-          // buffer above, so returning it uncopied would retain
+          // `inflateWithin` hands back a short view over a limit-sized
+          // buffer, so returning it uncopied would retain
           // MAX_EMBEDDED_ICC_PROFILE_BYTES + 1 for as long as any caller holds
           // the profile. Copy to an exactly-sized buffer instead.
           data: profile.slice(),
@@ -387,4 +382,35 @@ function fnv1a(bytes: Uint8Array): string {
   }
 
   return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+/** Deflate expands at most about 1,032:1, so this much input is at most about 66 MB of work however it was built. */
+const ONE_CALL_BYTES = 64 * 1024;
+/** fflate holds a whole slice's output, in a buffer that doubles and a copy of it: at 64 KB a slice that was 280 MB. */
+const SLICE_BYTES = 16 * 1024;
+/** Input that gives nothing out for this long has ended, or never will. fflate keeps and recopies it. */
+const MAX_IDLE_BYTES = 256 * 1024;
+
+/**
+ * Unpacks a deflate (or zlib) stream from a file nobody vouches for: at most `limit + 1` bytes, so a longer result means
+ * "too long". fflate's fixed-output call keeps to its buffer but still unpacks everything, and 3 MB can hold minutes of
+ * that; so a larger stream is fed in slices and dropped once it passes the limit. Throws on damaged data.
+ */
+export function inflateWithin(data: Uint8Array, limit: number, zlib = false): Uint8Array {
+  const out = new Uint8Array(limit + 1);
+  if (data.length <= ONE_CALL_BYTES) return (zlib ? unzlibSync : inflateSync)(data, { out });
+  let written = 0;
+  const stream = new (zlib ? Unzlib : Inflate)((chunk) => {
+    const part = chunk.subarray(0, out.length - written);
+    out.set(part, written);
+    written += part.length;
+  });
+  let idle = 0;
+  for (let at = 0; at < data.length && written <= limit; at += SLICE_BYTES) {
+    const before = written;
+    stream.push(data.subarray(at, at + SLICE_BYTES), at + SLICE_BYTES >= data.length);
+    idle = written > before ? 0 : idle + SLICE_BYTES;
+    if (idle > MAX_IDLE_BYTES) throw new Error('The compressed data does not end where it should.');
+  }
+  return out.subarray(0, written);
 }

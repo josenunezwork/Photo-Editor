@@ -6,6 +6,7 @@ import { Trash2 } from '@/ui/icons/startupIcons';
 import {
   BRAND_KIT_LIMITS,
   brandKitLogoIds,
+  brandKitLook,
   brandKitFileName,
   deleteBrandKit,
   MAX_BRAND_KIT_FILE_BYTES,
@@ -44,7 +45,7 @@ import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 // Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
 const ROW = 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-floating bg-control-fill p-3';
 const INPUT = TEXT_FIELD_CLASS.dialog;
-const CHOOSE_LOOK = '__choose__';
+const NO_LOOK = '__none__';
 const KEEP_CURRENT = '__keep__';
 /** The form value each field edits. */
 const FIELD_KEY = { name: 'name', look: 'lookKey', swatches: 'swatches' } as const;
@@ -77,6 +78,11 @@ interface FormState {
   readonly heading: string;
   readonly body: string;
 }
+
+/** Whether leaving the form would lose something. A logo taken out again counts as nothing; one read in counts, whichever it is. */
+const formChanged = (form: FormState, start: FormState) =>
+  (['name', 'lookKey', 'swatches', 'heading', 'body'] as const).some(key => form[key] !== start[key])
+  || (['logo', 'logoDark'] as const).some(key => form[key] !== start[key] && !(form[key].kind === 'none' && start[key].kind === 'none'));
 
 const loadLookShare = () => import('@/ui/projects/project-methods-lazy/projectMethodShare');
 
@@ -189,6 +195,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
   const [reading, setReading] = useState({ logo: false, logoDark: false });
   const readingLogo = reading.logo || reading.logoDark;
   const [deleting, setDeleting] = useState<BrandKitV1 | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const formStart = useRef<FormState | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const looksRequest = useRef<AbortController | null>(null);
   const readLooksRef = useRef(readLooks);
@@ -217,7 +225,6 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
   const formId = useId();
   const errorId = useId();
   const limitId = useId();
-  const noLooksId = useId();
   const swatchesId = useId();
   const swatchesHintId = useId();
 
@@ -297,7 +304,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
   // After every commit: a pending return lands once the form has closed and the list shows again.
   useEffect(() => {
     const target = focusReturn.current;
-    if (!target || formOpen || deleting) return;
+    if (!target || formOpen || deleting || discarding) return;
     focusReturn.current = null;
     const row = target === 'new' ? null
       : [...(list.current?.querySelectorAll<HTMLElement>('[data-brand-kit-id]') ?? [])].find(item => item.dataset.brandKitId === target.kitId);
@@ -305,8 +312,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
     (edit ?? newKitButton.current)?.focus();
   });
 
-  // Looks loaded and there are none to pick: the list would hold only its prompt, so the instruction takes its place.
-  const noLooksToPick = form !== null && !form.editing && !looksFailed && looks !== null && looks.length === 0;
+  // Looks loaded and there are none to pick: the list would hold only its prompt, so a sentence takes its place.
+  const noLooksToPick = form !== null && !(form.editing && brandKitLook(form.editing)) && !looksFailed && looks !== null && looks.length === 0;
 
   const closeForm = () => {
     formToken.current += 1;
@@ -321,8 +328,10 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
     setMessage(null);
     formToken.current += 1;
     setReading({ logo: false, logoDark: false });
-    setForm({ editing, name: editing?.name ?? '', lookKey: editing ? KEEP_CURRENT : '', swatches: editing?.swatches.join(', ') ?? '',
-      logo: logoDraftOf(editing?.logo), logoDark: logoDraftOf(editing?.logoDark), heading: editing?.fonts?.heading ?? '', body: editing?.fonts?.body ?? '' });
+    const start: FormState = { editing, name: editing?.name ?? '', lookKey: editing && brandKitLook(editing) ? KEEP_CURRENT : NO_LOOK, swatches: editing?.swatches.join(', ') ?? '',
+      logo: logoDraftOf(editing?.logo), logoDark: logoDraftOf(editing?.logoDark), heading: editing?.fonts?.heading ?? '', body: editing?.fonts?.body ?? '' };
+    formStart.current = start;
+    setForm(start);
     if (looks === null && !looksRequest.current) loadLooks();
   };
 
@@ -333,18 +342,17 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
   };
 
   const submit = async () => {
-    if (!form || busy || readingLogo || noLooksToPick) return;
+    if (!form || busy || readingLogo) return;
     const name = form.name.trim();
     if (!name) { refuse('name', COPY.errors.name); return; }
     const { colors: swatches, unread } = readTypedColors(form.swatches);
     if (unread.length) { refuse('swatches', COPY.errors.swatches(unread[0]!)); return; }
     if (swatches.length > BRAND_KIT_LIMITS.maxSwatches) { refuse('swatches', COPY.errors.tooManySwatches); return; }
-    let lookName: string;
-    let lookText: string;
-    if (form.lookKey === KEEP_CURRENT && form.editing) {
-      lookName = form.editing.lookName;
-      lookText = form.editing.lookText;
-    } else {
+    // Left out keeps the kit's look; null saves it without one.
+    let kitLook: Pick<BrandKitInput, 'lookName' | 'lookText'> = {};
+    if (form.lookKey === NO_LOOK) kitLook = { lookName: null, lookText: null };
+    else if (form.lookKey !== KEEP_CURRENT) {
+      let lookText: string;
       const look = looks?.find(entry => lookKeyOf(entry) === form.lookKey);
       if (!look) { refuse('look', COPY.errors.look); return; }
       setBusy(true);
@@ -365,7 +373,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
       if (!live.current) return;
       setBusy(false);
       if (token !== formToken.current) return;
-      lookName = look.name;
+      kitLook = { lookName: look.name, lookText };
     }
     // The pictures are stored first, so a kit never points at a logo that is not there.
     const added: string[] = [];
@@ -390,11 +398,11 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
       }
     }
     const fonts = form.heading || form.body ? { ...(form.heading ? { heading: form.heading } : {}), ...(form.body ? { body: form.body } : {}) } : null;
-    const input: BrandKitInput = { ...(form.editing ? { id: form.editing.id } : {}), name, swatches, lookName, lookText, ...kept, fonts };
+    const input: BrandKitInput = { ...(form.editing ? { id: form.editing.id } : {}), name, swatches, ...kitLook, ...kept, fonts };
     const result = saveBrandKit(input, store);
     if (result.status !== 'saved') {
       undoLogos();
-      setError(result.status === 'invalid' ? { field: 'look', text: COPY.errors.lookUnreadable } : { text: writeError(result) });
+      setError(result.status === 'invalid' && kitLook.lookText ? { field: 'look', text: COPY.errors.lookUnreadable } : { text: writeError(result) });
       return;
     }
     void logos.remove(result.released);
@@ -437,11 +445,13 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
     try { text = await readFileText(file); } catch { if (live.current) setError({ text: COPY.errors.fileInvalid }); return; }
     if (!live.current) return;
     const parsed = parseBrandKitFile(text);
-    if (!parsed || !(await lookTextReadable(parsed.lookText))) { if (live.current) setError({ text: COPY.errors.fileInvalid }); return; }
+    if (!parsed || (parsed.lookText != null && !(await lookTextReadable(parsed.lookText)))) { if (live.current) setError({ text: COPY.errors.fileInvalid }); return; }
     if (!live.current) return;
     const current = readBrandKits(store);
     const name = parsed.name.replace(/\s+/g, ' ').trim();
-    if (current.status === 'ok' && current.kits.some(kit => kit.name === name && kit.lookText === parsed.lookText)) {
+    if (current.status === 'ok' && current.kits.some(kit => kit.name === name && kit.lookText === parsed.lookText
+      // Without a look to tell two kits apart, their colors and fonts do.
+      && (kit.lookText !== undefined || JSON.stringify([kit.swatches, kit.fonts]) === JSON.stringify([parsed.swatches, parsed.fonts])))) {
       setError({ text: COPY.errors.duplicate(name) });
       return;
     }
@@ -506,21 +516,20 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
     </div>
     <div className="grid gap-1 text-[12px] text-secondary">
       <span>{COPY.lookFieldLabel}</span>
-      {noLooksToPick ? <p className="text-[13px] text-primary" id={noLooksId} role="status">{COPY.noLooks}</p> : <Select
+      {noLooksToPick ? <p className="text-secondary" role="status">{COPY.noLooks}</p> : <Select
         className="h-auto min-h-8 w-full bg-control-fill text-[13px] hover:bg-control-fill-hover"
         describedBy={error?.field === 'look' ? errorId : undefined}
         disabled={busy || (looks === null && !form.editing)}
         invalid={error?.field === 'look'}
         label={COPY.lookFieldLabel}
-        onChange={next => editForm({ lookKey: next === CHOOSE_LOOK ? '' : next })}
+        onChange={lookKey => editForm({ lookKey })}
         options={[
-          form.editing
-            ? { value: KEEP_CURRENT, label: COPY.keepCurrentLook(form.editing.lookName) }
-            : { value: CHOOSE_LOOK, label: COPY.chooseLook },
+          ...(form.editing?.lookName !== undefined ? [{ value: KEEP_CURRENT, label: COPY.keepCurrentLook(form.editing.lookName) }] : []),
+          { value: NO_LOOK, label: COPY.noLook },
           ...(looks ?? []).map(look => ({ value: lookKeyOf(look), label: COPY.lookOption(look.name, look.projectName) })),
         ]}
         triggerRef={lookSelect}
-        value={form.lookKey === '' ? CHOOSE_LOOK : form.lookKey}
+        value={form.lookKey}
       />}
       {chosenLook ? <div className="mt-1 flex min-w-0 items-center gap-2" data-brand-kit-look-preview="true">
         <SavedLookThumbnail parameters={chosenLook.proof.parameters} src={chosenLook.samplePreviewDataUrl} version={chosenLook.version} />
@@ -566,8 +575,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
     {form ? <Fragment key="form">
     {/* Keyed: without keys New Brand Kit… would become this form's submit button under the click that opened it, and submit it empty. */}
     {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
-    <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
-    <button aria-describedby={noLooksToPick ? noLooksId : undefined} aria-disabled={busy || readingLogo || noLooksToPick || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit"><SteadyLabel busy={busy} rest={COPY.save} working={COPY.saving} /></button>
+    <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => { if (!busy && form) { if (formStart.current && formChanged(form, formStart.current)) setDiscarding(true); else closeForm(); } }} type="button">{COPY.cancel}</button>
+    <button aria-disabled={busy || readingLogo || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit"><SteadyLabel busy={busy} rest={COPY.save} working={COPY.saving} /></button>
   </Fragment> : <Fragment key="list">
     <button className={BUTTON_SECONDARY_LARGE} {...addRefused} onClick={() => { if (writable && !atLimit && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
     <button className={`${DIALOG_SUBMIT_BUTTON_CLASS} shrink-0 whitespace-nowrap`} {...addRefused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
@@ -589,7 +598,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
               <KitTile kit={kit} logos={logos} />
               <div className="grid min-w-0 gap-0.5">
                 <span className="truncate text-[13px] font-medium text-primary" title={kit.name}>{kit.name}</span>
-                <span className="truncate text-[12px] text-secondary" title={kit.lookName}>{COPY.lookLabel(kit.lookName)}</span>
+                {kit.lookName !== undefined ? <span className="truncate text-[12px] text-secondary" title={kit.lookName}>{COPY.lookLabel(kit.lookName)}</span> : null}
                 {kit.fonts ? <KitFonts fonts={kit.fonts} /> : null}
               </div>
               <div className="flex items-center gap-1">
@@ -607,8 +616,10 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
           onChange={event => void openFile(event.currentTarget.files?.[0])} ref={fileInput} tabIndex={-1} type="file" />
       </div>
     </Dialog>
-    <ConfirmDialog body={deleting ? (brandKitLogoIds(deleting).length ? COPY.deleteBodyWithLogo : COPY.deleteBody)(deleting.name) : ''} confirmLabel={COPY.deleteConfirm} icon={Trash2} tone="danger"
+    <ConfirmDialog body={deleting ? (brandKitLogoIds(deleting).length ? COPY.deleteBodyWithLogo : COPY.deleteBody)(deleting.name, brandKitLook(deleting) !== null) : ''} confirmLabel={COPY.deleteConfirm} icon={Trash2} tone="danger"
       onConfirm={confirmDelete} onOpenChange={next => { if (!next) setDeleting(null); }} open={deleting !== null} title={COPY.deleteTitle} />
+    <ConfirmDialog body={COPY.discardBody} cancelLabel={COPY.discardCancel} confirmLabel={COPY.discardConfirm} onConfirm={closeForm}
+      onOpenChange={setDiscarding} open={discarding} title={form?.editing ? COPY.discardEditTitle : COPY.discardTitle} />
   </>;
 }
 
