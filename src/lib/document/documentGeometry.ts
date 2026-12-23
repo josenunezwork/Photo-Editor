@@ -93,7 +93,6 @@ function isRotation(kind: DocumentGeometryKind): boolean {
   return isQuarterTurn(kind) || kind === 'rotate-180';
 }
 
-/** The pose angle a whole-document rotation adds to an affine layer. */
 /** Where a pixel of a rewritten photo layer came from, as unit positions; null when its own grid was only resampled. */
 const PIXEL_ORIGIN = {
   'resize-canvas': null, 'crop': null, 'scale-image': null,
@@ -101,6 +100,7 @@ const PIXEL_ORIGIN = {
   'rotate-90-cw': UNIT_TURN_CLOCKWISE, 'rotate-90-ccw': UNIT_TURN_COUNTERCLOCKWISE,
 } as const satisfies Record<DocumentGeometryKind, unknown>;
 
+/** The pose angle a whole-document rotation adds to an affine layer. */
 function rotationRadians(kind: DocumentGeometryKind): number {
   return kind === 'rotate-180' ? Math.PI : kind === 'rotate-90-cw' ? Math.PI / 2 : -Math.PI / 2;
 }
