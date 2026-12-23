@@ -5784,7 +5784,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             if (hasLaterCompete) {
               try {
                 const stepExec = await executeLayerProgram({
-                  bevelRimExclusion: section === 'pre' ? getBevelRimExclusion() : undefined,
+                  bevelRimExclusion: frame ? undefined : getBevelRimExclusion(),
                   program: section === 'pre'
                     ? Object.freeze({ ...activeProgram, pre: Object.freeze([...prefixLayers]), reframe: null, post: Object.freeze([]) })
                     // Unframed, the later layers draw on what the earlier ones hold between them, past white: a run from

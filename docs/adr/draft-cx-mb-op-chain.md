@@ -48,3 +48,5 @@ level, the worst by 234.
 - Memory on 48 MP: a whole run peaks at 2.55 GB instead of 2.36. Three table steps alone peak at 1.54 GB instead of 0.78.
 - A draft's cached adjustment takes 12 bytes a pixel instead of 4. It counts as three of the cache's 32 places, so the cache
   holds no more memory than before and fewer adjustment layers: about ten.
+  Known limit: a program of 11 to 16 tone steps no longer fits, so a repeat run draws all of them again, and an
+  alternative draft that can only be shown from the cache is then not offered. More room would mean more memory.
