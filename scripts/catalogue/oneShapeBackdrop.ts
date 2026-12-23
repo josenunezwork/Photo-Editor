@@ -178,3 +178,24 @@ export function continueBackdrop(raster: Raster, fit: Fit): void {
     }
   }
 }
+
+/**
+ * The strongest change of color across each join, over 16 pixels along it and 3 on either side, in sRGB steps. Everything
+ * in the photo counts here, also what the fit left out: a soft smear or shadow that ends at the old edge shows as cut off.
+ */
+export function joinSteps(raster: Raster, window: Window): Record<Side, number> {
+  const along = 16, deep = 3, steps = { left: 0, right: 0, top: 0, bottom: 0 };
+  for (const side of SIDES) {
+    const { length, index, gap } = sideView(raster, window, side);
+    if (gap < deep) continue;
+    for (const c of CHANNELS) {
+      const sums = running(Float64Array.from({ length }, (_, a) => {
+        let apart = 0;
+        for (let d = 0; d < deep; d++) apart += raster.rgba[index(a, d) + c]! - raster.rgba[index(a, -1 - d) + c]!;
+        return apart / deep;
+      }));
+      for (let a = along; a <= length; a++) steps[side] = Math.max(steps[side], Math.abs(sums[a]! - sums[a - along]!) / along);
+    }
+  }
+  return steps;
+}

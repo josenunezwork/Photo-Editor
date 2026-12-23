@@ -42,11 +42,19 @@ describe('catalogue one shape', () => {
     ['a textured backdrop', photo(200, 140, (x, y) => ((x >> 2) + (y >> 2)) % 2 ? [120, 90, 60] : [190, 160, 120])],
     ['a horizon that would have to be drawn on', photo(100, 140, (_, y) => y > 90 ? [178, 176, 172] : [232, 232, 232], { x: 30, y: 20, width: 40, height: 100 })],
     ['a faint line along the edge that would show as a join', photo(200, 82, (_, y) => y > 78 ? [236, 236, 236] : [240, 240, 240], { x: 60, y: 6, width: 80, height: 60 })],
+    ['a second, gray product that runs out of the photo', photo(200, 200, (x, y) => x >= 140 && x < 180 && y >= 130 ? [200, 200, 200] : [240, 240, 240])],
+    ['a thin gray part along the edge of the photo', photo(200, 200, (x, y) => x >= 30 && x < 150 && y >= 196 ? [200, 200, 200] : [240, 240, 240])],
     ['a product cut by the photo', photo(200, 140, () => [240, 240, 240], { x: 60, y: 80, width: 80, height: 60 })],
     ['a photo with no product', photo(200, 140, () => [240, 240, 240], { x: 0, y: 0, width: 0, height: 0 })],
     ['a photo far too small', photo(60, 42, () => [240, 240, 240], { x: 20, y: 14, width: 20, height: 14 })],
   ])('holds %s', (_name, source) => {
     expect(oneShape(source, policy)).toMatchObject({ verdict: 'held', image: null });
+  });
+
+  it('asks for a look when a soft smear in the photo ends at the join', () => {
+    const smear = (x: number, y: number) => 14 * Math.min(1, Math.max(0, (12 - Math.abs(x - 150)) / 6)) * Math.min(1, Math.max(0, (y - 140) / 20));
+    const source = photo(300, 200, (x, y) => [240 - smear(x, y), 240 - smear(x, y) / 2, 240], { x: 60, y: 30, width: 180, height: 110 });
+    expect(oneShape(source, { width: 300, height: 300, margin: 0.2 })).toMatchObject({ verdict: 'look', reason: expect.stringContaining('join') });
   });
 
   it('changes no pixel of the photo when it continues a fading, grainy backdrop close beside the product', () => {

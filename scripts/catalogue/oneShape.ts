@@ -6,7 +6,7 @@ import { resampleSourceOpaque } from '@/lib/marketplace/resample';
 
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import { CONSISTENCY_ENLARGEMENT_MAX, type ConsistencyPolicy } from './consistency';
-import { continueBackdrop, edgeQuality, fitEdge, SIDES, type BackdropEdge, type Raster, type Side, type Window } from './oneShapeBackdrop';
+import { continueBackdrop, edgeQuality, fitEdge, joinSteps, SIDES, type BackdropEdge, type Raster, type Side, type Window } from './oneShapeBackdrop';
 import { findSubject, type Box, type ShapeSubject } from './oneShapeSubject';
 
 export type OneShapeVerdict = 'pass' | 'look' | 'held';
@@ -20,6 +20,8 @@ export interface OneShapeResult {
   /** Share of the output that is continued backdrop. */
   readonly addedShare: number;
   readonly edges: Partial<Record<Side, BackdropEdge>>;
+  /** Photo pixels on each side that were a faint line along the edge, and are painted over; `null` when there was none. */
+  readonly frameLine: Readonly<Record<Side, number>> | null;
 }
 
 /** The product is found on a copy no larger than this. */
@@ -36,6 +38,10 @@ const CUT_SWING_MAX = 16;
 const HALO = 4;
 /** Mean difference, in sRGB steps, at which the outermost rows of a photo are a line and not its backdrop. */
 const FRAME_LINE_MIN = 1;
+/** Anything along the edge that stands out more than this, in sRGB steps, may be product, lettering or a border: never painted over. */
+const FRAME_LINE_MAX = 8;
+/** A change of color at a join that a person can see, in sRGB steps. */
+const JOIN_LOOK = 3;
 /** The shallowest strip of backdrop that still shows its grain and any line. */
 const STRIP_MIN = 6;
 /** Clear backdrop needed between the product and the edge it is continued from, in canvas pixels. */
@@ -76,14 +82,20 @@ function alphaSubject({ width, height, rgba }: DecodedSource): { box: Box; whole
   return { box, whole: box, objects: box, mask, touches: left === 0 || top === 0 || right === width - 1 || bottom === height - 1 };
 }
 
-/** The photo without the thin line that some editors and encoders leave along its edge: neither backdrop nor product. */
+/** The photo without the thin, faint line that some editors and encoders leave along its edge: neither backdrop nor product. */
 function withoutFrameLine({ width, height, rgba }: DecodedSource): Window {
   if (width < 32 || height < 32) return { left: 0, top: 0, right: width, bottom: height };
+  const faint = (length: number, index: (along: number, depth: number) => number, lines: number) => {
+    for (let a = 0; a < length; a++) for (let depth = 0; depth < lines; depth++) for (const c of [0, 1, 2]) {
+      if (Math.abs(rgba[index(a, depth) * 4 + c]! - rgba[index(a, lines) * 4 + c]!) > FRAME_LINE_MAX) return false;
+    }
+    return true;
+  };
   const thick = (length: number, index: (along: number, depth: number) => number) => {
     for (let depth = 3; depth >= 0; depth--) for (const c of [0, 1, 2]) {
       const apart = Array.from({ length }, (_, a) => rgba[index(a, depth) * 4 + c]! - (rgba[index(a, 5) * 4 + c]! + rgba[index(a, 6) * 4 + c]! + rgba[index(a, 7) * 4 + c]!) / 3).sort((x, y) => x - y);
       const middle = apart.slice(length >> 2, length - (length >> 2));
-      if (Math.abs(middle.reduce((sum, value) => sum + value, 0) / middle.length) > FRAME_LINE_MIN) return depth + 1;
+      if (Math.abs(middle.reduce((sum, value) => sum + value, 0) / middle.length) > FRAME_LINE_MIN) return faint(length, index, depth + 1) ? depth + 1 : 0;
     }
     return 0;
   };
@@ -146,9 +158,11 @@ const plain = (quality: Omit<BackdropEdge, 'gap'>) => quality.rms <= EDGE_RMS_MA
   && quality.line <= EDGE_LINE_MAX && quality.blotch <= EDGE_BLOTCH_MAX;
 
 export function oneShape(photo: DecodedSource, policy: ConsistencyPolicy): OneShapeResult {
-  const nothing = { image: null, enlargement: null, transform: null, subjectBox: null, addedShare: 0, edges: {} };
+  const nothing = { image: null, enlargement: null, transform: null, subjectBox: null, addedShare: 0, edges: {}, frameLine: null };
   const source = photo.alphaInput ? onWhite(photo) : photo;
   const frame = photo.alphaInput ? { left: 0, top: 0, right: photo.width, bottom: photo.height } : withoutFrameLine(photo);
+  const line = { left: frame.left, right: photo.width - frame.right, top: frame.top, bottom: photo.height - frame.bottom };
+  const frameLine = SIDES.some(side => line[side]) ? line : null;
   const { copy, step } = analysisCopy(cropped(photo, frame));
   const subject = photo.alphaInput ? alphaSubject(copy) : findSubject(copy);
   if (!subject) return { ...nothing, verdict: 'held', reason: 'The backdrop is not plain, so the product cannot be placed without inventing scenery' };
@@ -195,12 +209,14 @@ export function oneShape(photo: DecodedSource, policy: ConsistencyPolicy): OneSh
     continueBackdrop(raster, fitEdge(raster, grown, side, deep[side]!, clear));
     if (side === 'left') grown.left = 0; else if (side === 'right') grown.right = canvas.width; else if (side === 'top') grown.top = 0; else grown.bottom = canvas.height;
   }
+  const joins = joinSteps(raster, window), seen = SIDES.filter(side => gap[side] && joins[side] > JOIN_LOOK);
   const doubts: string[] = [];
+  if (seen.length) doubts.push('The join with the added backdrop may show (' + seen.join(', ') + ')');
   if (busyCrop) doubts.push('Something faint at the edge may be cut');
   if (photo.alphaInput) doubts.push('The transparent background was made white');
   if (smaller || offCentre > OFF_CENTRE_LOOK) doubts.push('The product is ' + [smaller ? 'smaller' : '', offCentre > OFF_CENTRE_LOOK ? 'off center' : ''].filter(Boolean).join(' and ') + ', so that its shadow or lettering stays in the picture');
   const faint = subject.visible && (subject.visible.share < VISIBLE_SHARE_LOOK || subject.visible.offset > VISIBLE_OFFSET_LOOK);
   if (faint) doubts.push('Something faint was counted with the product, so the product may be small or off center');
   if (scale > CONSISTENCY_ENLARGEMENT_MAX) doubts.push('Enlarged ' + scale.toFixed(1) + ' times, so it may look soft');
-  return { image: raster, enlargement: scale, transform, subjectBox: box, addedShare, edges, verdict: doubts.length ? 'look' : 'pass', reason: doubts.join('; ') || null };
+  return { image: raster, enlargement: scale, transform, subjectBox: box, addedShare, edges, frameLine, verdict: doubts.length ? 'look' : 'pass', reason: doubts.join('; ') || null };
 }
