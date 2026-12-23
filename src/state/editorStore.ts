@@ -502,7 +502,7 @@ export interface HistoryThumbnailCaptureTarget {
   readonly generation: number;
 }
 
-/** Exact identity check used before declaring an isolated session restored. */
+/** Exact identity check used before declaring an isolated session restored. `viewportBox` is the window's, not the document's: a resize during the work is no damage. */
 export function editorDocumentSessionsEqual(left: EditorDocumentSession, right: EditorDocumentSession): boolean {
   return left.document === right.document
     && left.dirty === right.dirty

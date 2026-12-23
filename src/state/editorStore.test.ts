@@ -764,7 +764,8 @@ describe('editorStore live document sessions', () => {
   });
 
   it('keeps the exact-session comparator audited against every session field', () => {
-    const session = useEditorStore.getState().captureDocumentSession();
+    // The window's canvas box is not compared: it may change while a session is away.
+    const { viewportBox: _box, ...session } = useEditorStore.getState().captureDocumentSession();
     expect(EDITOR_DOCUMENT_SESSION_KEYS).toHaveLength(Object.keys(session).length);
     for (const key of EDITOR_DOCUMENT_SESSION_KEYS) {
       expect(key in session).toBe(true);
