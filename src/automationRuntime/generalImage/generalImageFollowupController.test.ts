@@ -223,7 +223,6 @@ describe('ephemeral engine follow-up chain', () => {
     vi.mocked(canvas.publish).mockImplementation(async () => { if (stopped) controller.stop(); throw new Error('Connection lost during publication'); });
     await expect(controller.keep('human')).resolves.toMatchObject({ status: 'uncertain' });
     await expect(controller.keep('human')).resolves.toMatchObject({ status: 'uncertain' });
-    expect(canvas.publish).toHaveBeenCalledTimes(1);
     expect(canvas.publish).toHaveBeenCalledOnce();
   });
   it('truncates a branch so Undo returns to its actual parent', async () => {
