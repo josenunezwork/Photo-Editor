@@ -93,7 +93,6 @@ const WORDS: ReadonlyMap<string, RunReasonCode> = new Map([
   ...each('more-than-one-product', 'part-ambiguous', 'incomplete-pair'),
   ...each('person-in-photo', 'person-or-animal', 'has-a-person', 'has-person', 'person-detected'),
   ...each('scene-photo', 'lifestyle-source', 'room-scene', 'busy-scene', 'cluttered-surroundings'),
-  ...each('backdrop-not-plain', 'mark-not-on-plain-background', 'capability-mask-not-on-plain-background'),
   ...each('product-cut-off', 'cropped-at-source-frame', 'sourceFrame', 'product-touches-photo-edge', 'source-clip'),
   ...each('needs-marks', 'no-explicit-photo-crop-grant', 'missing-or-invalid-protection'),
   ...each('mask-unusable', 'mask-unreadable', 'mask-size-mismatch', 'mask-empty', 'mask-covers-whole-photo', 'supplied-matte-size-mismatch', 'box-outside-photo'),
@@ -115,7 +114,8 @@ const WORDS: ReadonlyMap<string, RunReasonCode> = new Map([
   ...each('crop-too-close', 'product-close-to-crop-edge', 'crop-cuts-through-something'),
   // Logos and text
   ...each('logo-or-text', 'vendor-mark-present', 'overlay-text', 'possible-overlay-text', 'margin-text', 'adjacent-text-or-marks', 'edge-text-or-marks'),
-  ...each('logo-not-removed', 'logo-residual', 'logo-uncertain', 'corner-mark-residual', 'invalid-margin-marks', 'patch'),
+  ...each('logo-not-removed', 'logo-residual', 'logo-uncertain', 'corner-mark-residual', 'invalid-margin-marks', 'patch', 'mark-not-on-plain-background',
+    'capability-mask-not-on-plain-background'),
   ...each('logo-kept', 'logo-kept-not-native', 'logo kept'),
   ...each('added-logo-problem', 'invalid-replacement-mark', 'logo-aspect-mismatch', 'logo-differs', 'logo-changed', 'logo-pixel-limit', 'mark', 'mark-overlap', 'mark-not-visible',
     'mark-clearance', 'placement-out-of-bounds', 'minimum-height-applied', 'replacement-logo-low-contrast'),

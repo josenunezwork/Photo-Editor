@@ -27,6 +27,13 @@ may already be paid for.
 - Two codes are new, for a command that sends photos with nobody at the screen: `needs-an-answer` and `engine-paused`. In the
   app both are a turn that is still open and have no verdict.
 
+- The reason that decided comes first, everywhere: in the record, `manifest.json`, `triage.json` and the contact sheet. What
+  only says that light or color was left alone never decides (the rule `catalogue:fix` already had for its exit code), so it
+  comes last, is no note, and stays readable in `detail`. On 32 drawn photos 6 of 9 `look` lines had named it first.
+- A logo that sits on the product or on a busy backdrop is `logo-not-removed`. It was called `backdrop-not-plain`, whose
+  sentence and next step are about another problem. No code changed its meaning; one tool word moved to the code that fits.
+- `npm run run:read` shows the place and the next step under each photo.
+
 ## Consequences
 
 - `decision`, `continues` and the other reserved names stay reserved.

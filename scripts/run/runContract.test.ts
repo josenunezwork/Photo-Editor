@@ -20,7 +20,9 @@ import type { AskSetTileStatus } from '@/ui/automation/agentRun/creative/partner
 import type { RecordedRunHoldReason, RecordedRunRow } from '../automation/recordedRun';
 import type { BatchRow } from '../catalogue/batchJournal';
 import type { TriageStatus } from '../catalogue/batchTriage';
-import type { correct } from '../catalogue/consistency';
+import { MARK_TOUCH_REASON, type ConsistencyMarkEvidence } from '../catalogue/consistencyMarks';
+import { WB_KEPT_NO_REFERENCE, type correct } from '../catalogue/consistency';
+import { fixFindings } from '../catalogue/fixVerdict';
 import type { MethodRunRow } from '../catalogue/methodRun';
 import type { PaidOutlinePhoto } from '../catalogue/paidOutline';
 import type { PhotoDamageKind, PhotoVerdict } from '../catalogue/photoDamage';
@@ -32,7 +34,8 @@ import type { SheetVerdict } from '../marketplaceBatch/contactSheet';
 import type { Photo, Row } from '../photoCrops/contract';
 import { fixAnswer, marketplaceAnswer, methodAnswer, oneShapeAnswer } from './answers';
 import { sharedExitCode } from './exitCodes';
-import { runText } from './readCli';
+import { readRunIn, runText } from './readCli';
+import { withRunRecord, type ToolPhoto } from './record';
 import { replacedFiles, replaceOutput, setAside } from './replaced';
 import { openRunFolder } from './runFolder';
 
@@ -336,11 +339,44 @@ describe('what a command says at the end', () => {
     expect(methodAnswer({ ...row, execution: { failures: [error] } }, undefined)).toMatchObject({ verdict: 'held' });
   });
 
+  it('names what decided first, and says where it is', () => {
+    const box = { x: 1, y: 2, width: 3, height: 4 }, damage = { kind: 'part-gone', reason: 'A line is gone', box, measure: { name: 'outlineLost', value: 0.6, limit: 0.4 } } as const;
+    const mark = { paddedBox: box, reason: MARK_TOUCH_REASON } as unknown as ConsistencyMarkEvidence, flag = (metric: string) => ({ metric, measured: null, target: null, tolerance: 0 });
+    const tooSmall = 'Source too small: 3.79x enlargement exceeds 2.00x (needs-clean-source)';
+    const found = fixFindings({ withheld: [WB_KEPT_NO_REFERENCE, MARK_TOUCH_REASON, tooSmall], marks: [mark], enlargement: 3.7918, flags: [flag('exposure-unmeasurable'), flag('subject-fill')] });
+    expect(found.leftAlone).toEqual([WB_KEPT_NO_REFERENCE, 'exposure-unmeasurable']);
+    expect(fixAnswer('look', found.deciding, null, false)).toMatchObject({ code: 'photo-too-small', notes: [{ code: 'logo-or-text' }, { code: 'wrong-position' }],
+      at: [{ code: 'photo-too-small', value: 3.79, limit: 2 }, { code: 'logo-or-text', box }] });
+    const quiet = fixFindings({ withheld: [WB_KEPT_NO_REFERENCE], flags: [] });
+    expect(fixAnswer('pass', quiet.deciding, quiet.leftAlone.join('; '), false)).toEqual({ verdict: 'pass', code: null, reason: null, detail: WB_KEPT_NO_REFERENCE });
+    const place = { code: 'part-gone', box, value: 0.6, limit: 0.4 }, size = { width: 40, height: 30 };
+    expect(fixAnswer('held', fixFindings({ damage: [damage], withheld: [tooSmall], flags: [] }).deciding, null, false)).toMatchObject({ code: 'part-gone', at: [place] });
+    const image = { error: null, outputs: [], verdict: 'held', reason: 'A line is gone', damage: [damage], source: size } as unknown as Parameters<typeof marketplaceAnswer>[0];
+    expect(marketplaceAnswer(image, true, false).answer).toMatchObject({ code: 'part-gone', at: [place], size });
+    const failures = ['source-enlargement-required'], execution = { failures, source: size, requiredEnlargement: 1.52, enlargementLimit: 1.25 };
+    expect(methodAnswer({ source: 'a.jpg', status: 'needs-check', verdict: 'held', failures, outputs: [], execution } as unknown as MethodRunRow, undefined))
+      .toMatchObject({ code: 'photo-too-small', at: [{ code: 'photo-too-small', value: 1.52, limit: 1.25 }], size });
+  });
+
+  it('keeps the record when a tool rounds a box past the edge of the photo', async () => {
+    const out = await mkdtemp(join(tmpdir(), 'run-box-')), code = 'logo-or-text', reason = 'A logo.';
+    const line = (key: string, box: ToolPhoto['answer']['at']) => ({ key, sha256: A, outputs: [], answer: { verdict: 'look', code, reason, at: box, size: { width: 100, height: 80 } } }) as ToolPhoto;
+    try {
+      await withRunRecord(out, { tool: 'test:tool', version: '1', kind: 'check', settings: {}, details: [], photos: ['a.jpg', 'b.jpg'].map(key => ({ key, sha256: A })) }, async recorder => {
+        await recorder.photo(line('a.jpg', [{ code, box: { x: -1, y: 75, width: 20, height: 6 } }]));
+        await recorder.photo(line('b.jpg', [{ code, box: { x: 100, y: 0, width: 5, height: 5 } }]));
+      });
+      const { finished, photos } = await readRunIn(out);
+      expect([finished, ...photos.map(photo => photo.at)]).toEqual([true, [{ code, box: { x: 0, y: 75, width: 19, height: 5 } }], undefined]);
+    } finally { await rm(out, { recursive: true }); }
+  });
+
   it('shows every photo that needs a person, and says when the run did not finish', async () => {
     const files = await sample(), read = readRun(files);
     if (!read.ok) throw new Error(read.problem);
     const text = runText(read.value);
     for (const { key, verdict, reason } of read.value.photos) expect([key, text.includes(`  ${key}: ${reason}`)]).toEqual([key, verdict !== 'pass']);
+    expect(text.match(/^ {6}next: /gmu)).toHaveLength(read.value.photos.filter(({ verdict }) => verdict !== 'pass').length);
     expect(runText({ ...read.value, finished: false })).toContain('did not finish');
   });
 });

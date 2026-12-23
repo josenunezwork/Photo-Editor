@@ -12,7 +12,8 @@ A tool that follows this contract writes two files in its output folder, the sam
 `method run` write it, beside their own reports, which have not changed. `catalogue:fix` writes it with `--report`, and
 `method run` without `--layer-program`; their other modes do not. For any other command use its own report.
 
-To read a run yourself, use `npm run run:read -- <out>`: it shows what happened and every photo that needs you.
+To read a run yourself, use `npm run run:read -- <out>`: it shows what happened, and every photo that needs you with its
+reason, the place on the photo when the tool knows it, and the next step.
 
 ## Read `verdict` and `reason`, not whether a file exists
 
@@ -100,6 +101,10 @@ Any other code, or a signal, means the same as 1. A tool that was killed leaves 
 | `from` | Set when the photo was made from another run's result (optional): that `runId`, and the `sha256` of the file it took. `source` stays the original |
 | `steps` | What was done, in order, each with its own `verdict`, `code`, `reason`, and optionally `ms`, `effect` and `cost` (optional). An `effect` of `sends` or `spends` means that something left this computer |
 | `cost`, `timings`, `detail` | Optional. `detail` is the tool's own wording, for support |
+
+Which command fills what today: all give `size` when they opened the photo, except `catalogue:one-shape`. `at` comes from the
+damage check of `catalogue:fix` and `marketplace:batch`, from logos that `catalogue:fix` kept, and from photos that are too small in
+`catalogue:fix` and `method run`. Only `catalogue:fix` gives `placed` and `cleared`. A photo kept from an older run may have none.
 
 Money is in `usdMicros`, millionths of a US dollar, with the number of `requests`. `unsureUsdMicros` is money that may have
 been charged because no clear answer came back; it is not part of `usdMicros`. A photo's cost covers every attempt on it in
