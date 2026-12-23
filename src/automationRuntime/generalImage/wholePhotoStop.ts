@@ -1,10 +1,11 @@
-import { areaCropPhotoShare, isWholePhotoEngineRegionCoverage } from '@/lib/automation/generalImage/editScope';
+import { capturedPhotoShare } from '@/lib/automation/generalImage/capturedPhotoShare';
+import { isWholePhotoEngineRegionCoverage } from '@/lib/automation/generalImage/editScope';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { sentPhotoShare } from '@/lib/automation/generalImage/sentPhotoShare';
 import type { GeneralImageCapture, GeneralImageImageServiceDescriptor, GeneralImageServiceRequest, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
 
 type MarkInput = Pick<GeneralImageTaskInput, 'assets' | 'areaEdit' | 'areaOrigin' | 'canonicalRegion' | 'canonicalRegionKey' | 'startedFromMarkedArea'>;
-type TurnInput = MarkInput & Pick<GeneralImageTaskInput, 'binding' | 'sourceKey' | 'sourcePhotoShare'>;
+type TurnInput = MarkInput & Pick<GeneralImageTaskInput, 'binding' | 'sourceKey'>;
 
 /** The turn must stop and ask before the whole photo goes to the image service; the run that catches it asks. */
 export class WholePhotoConsentRequiredError extends Error {
@@ -13,6 +14,8 @@ export class WholePhotoConsentRequiredError extends Error {
   }
 }
 
+/** How much of the photo this turn's own source picture shows. */
+export const sourcePhotoShare = (input: Pick<GeneralImageTaskInput, 'assets'>): number => capturedPhotoShare(input.assets.find(asset => asset.role === 'source'));
 const markOf = (input: MarkInput) => input.assets.find(asset => asset.role === 'mask') ?? null;
 
 /**
@@ -24,23 +27,23 @@ export function startedForMarkedArea(input: MarkInput): boolean {
     && Boolean(input.areaEdit || input.canonicalRegion || input.canonicalRegionKey || markOf(input));
 }
 
-/** What a later turn keeps of the mark and of the size of the crop when it goes on from a fresh capture of the photo. */
-export function carriedMark(input: MarkInput, capture: GeneralImageCapture): Pick<GeneralImageTaskInput, 'startedFromMarkedArea' | 'sourcePhotoShare'> {
+/** What a later turn keeps of the mark when it goes on from a fresh capture of the photo. */
+export function carriedMark(input: MarkInput, capture: GeneralImageCapture): Pick<GeneralImageTaskInput, 'startedFromMarkedArea'> {
   const marked = startedForMarkedArea(input) || startedForMarkedArea({
     assets: capture.selectionMask ? [capture.selectionMask] : [], areaEdit: Boolean(capture.areaEdit), areaOrigin: capture.areaOrigin ?? input.areaOrigin,
     canonicalRegion: capture.canonicalRegion, canonicalRegionKey: capture.canonicalRegionKey,
   });
-  return { ...(marked ? { startedFromMarkedArea: true as const } : {}), sourcePhotoShare: areaCropPhotoShare(capture.areaEdit) };
+  return marked ? { startedFromMarkedArea: true } : {};
 }
 
-/** The photo, mark, service and kept results a yes was given for. */
+/** The turn, photo, mark and service a yes was given for. */
 interface AgreedState {
   readonly input: TurnInput;
   readonly service: string | null;
-  readonly keeps: number;
+  readonly turn: string | null;
 }
-const stateOf = (input: TurnInput, service: GeneralImageImageServiceDescriptor | null | undefined, keeps: number): AgreedState =>
-  ({ input, service: service ? JSON.stringify([service.provider, service.model, service.executionRevision, service.maxCostMicrosPerCall]) : null, keeps });
+const stateOf = (input: TurnInput, service: GeneralImageImageServiceDescriptor | null | undefined, turn: string | null): AgreedState =>
+  ({ input, service: service ? JSON.stringify([service.provider, service.model, service.executionRevision, service.maxCostMicrosPerCall]) : null, turn });
 
 /** Proof that two states are the same one. A photo is known by its document state and its key, or by being the very same picture held by the turn. */
 function sameState(agreed: AgreedState, now: AgreedState): boolean {
@@ -51,7 +54,7 @@ function sameState(agreed: AgreedState, now: AgreedState): boolean {
   const samePhoto = photo(a) !== undefined && photo(a) === photo(b)
     || a.binding !== null && a.sourceKey !== null && a.sourceKey === b.sourceKey;
   const sameMark = (a.canonicalRegionKey ?? null) === (b.canonicalRegionKey ?? null) && markOf(a)?.rgbaBase64 === markOf(b)?.rgbaBase64;
-  return agreed.service !== null && agreed.service === now.service && agreed.keeps === now.keeps && sameBinding && samePhoto && sameMark;
+  return agreed.service !== null && agreed.service === now.service && agreed.turn !== null && agreed.turn === now.turn && sameBinding && samePhoto && sameMark;
 }
 
 /**
@@ -62,25 +65,25 @@ function sameState(agreed: AgreedState, now: AgreedState): boolean {
 export function createWholePhotoConsent(ports: Readonly<{
   input: () => TurnInput | null;
   service: () => GeneralImageImageServiceDescriptor | null | undefined;
-  /** How many results the task has kept. */
-  keeps: () => number;
+  /** The task and the turn in it. Whatever the person starts next is another turn; a second call or a repair the engine makes by itself is not. */
+  turn: () => string | null;
 }>) {
   let agreed = null as AgreedState | null;
   return {
     reset() { agreed = null; },
     agree() {
       const input = ports.input();
-      agreed = input && stateOf(input, ports.service(), ports.keeps());
+      agreed = input && stateOf(input, ports.service(), ports.turn());
     },
     /**
      * True when this request may not leave yet: the person marked an area, and the pictures of this request together show
-     * nearly the whole photo. The answer is "ask" unless an earlier yes is proven to be about this photo, mark and service.
+     * nearly the whole photo. The answer is "ask" unless an earlier yes is proven to be about this turn, photo, mark and service.
      */
     needsClick(request: GeneralImageServiceRequest): boolean {
       const input = ports.input();
       if (!input || !startedForMarkedArea(input)) return false;
-      if (agreed && sameState(agreed, stateOf(input, request.imageService, ports.keeps()))) return false;
-      return isWholePhotoEngineRegionCoverage(sentPhotoShare(request, input.sourcePhotoShare ?? 1));
+      if (agreed && sameState(agreed, stateOf(input, request.imageService, ports.turn()))) return false;
+      return isWholePhotoEngineRegionCoverage(sentPhotoShare(request, sourcePhotoShare(input)));
     },
   };
 }

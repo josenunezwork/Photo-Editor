@@ -118,7 +118,7 @@ async function row(name: ServiceName, cap: number, [width, height]: readonly [nu
     assets: marked ? [source, mask] : [source], ...(marked ? { areaEdit: true, areaOrigin: 'person' as const } : {}),
     binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'photo-1',
   };
-  const asked = createWholePhotoConsent({ input: () => input, service: () => imageService, keeps: () => 0 }).needsClick(request);
+  const asked = createWholePhotoConsent({ input: () => input, service: () => imageService, turn: () => 'table:0' }).needsClick(request);
   await deliver(service, request);
   const sent = await pictures();
   return { label: `${name} ${cap} ${width}x${height} mark ${mark}${canvas ? ` canvas +${canvas}` : ''}${cropOnly ? '' : ' not crop-only'}`, asked, planned: sentPhotoShare(request, 1), shown: Math.max(0, ...sent.map(shareIn)), sent: sent.length, pictures: sent };

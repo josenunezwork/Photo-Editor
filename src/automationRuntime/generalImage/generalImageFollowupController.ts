@@ -18,6 +18,7 @@ import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneral
 import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
 import { requestsRemovalRepair } from './generalImageProgramDrafts';
+import { carryPhotoShare } from '@/lib/automation/generalImage/capturedPhotoShare';
 import { carriedMark, startedForMarkedArea } from './wholePhotoStop';
 
 /** Closed cause of the latest failed follow-up pass (host state only, never model text). */
@@ -436,7 +437,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       const baseline = original.assets.find(asset => asset.role === 'source')!;
       // The saved plan can replay against the bound original. A stretched draft cannot be used as that native source.
       const source = continuingAfterKeep || replanFrame ? baseline
-        : action.kind === 'retry' ? step?.source ?? retrySource ?? baseline : step ? { ...baseline, ...fullPixels(step) } : baseline;
+        : action.kind === 'retry' ? step?.source ?? retrySource ?? baseline : step ? carryPhotoShare(baseline, { ...baseline, ...fullPixels(step) }) : baseline;
       sharedAssignmentId = sharedAssignmentId ?? view.assignmentId;
       spentImage = sharedLedgerBacked ? view.imageCostMicros : spentImage + view.imageCostMicros;
       spentModel += view.modelCostMicros;

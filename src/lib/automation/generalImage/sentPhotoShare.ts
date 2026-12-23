@@ -164,17 +164,15 @@ export function photoShareMeter(marked: GeneralImageMarkedPhoto, request: Pick<G
   const project = toStage(marked.transform);
   const stepX = Math.max(1, photo.width / COUNT_EDGE), stepY = Math.max(1, photo.height / COUNT_EDGE);
   return window => {
-    let visible = 0, shown = 0, counted = 0;
+    let visible = 0, shown = 0;
     for (let y = stepY / 2; y < photo.height; y += stepY) for (let x = stepX / 2; x < photo.width; x += stepX) {
-      counted += 1;
       if (photo.data[(Math.floor(y) * photo.width + Math.floor(x)) * 4 + 3] === 0) continue;
       visible += 1;
       const at = project ? project(x, y) : { x, y };
       const stage = window ?? (marked.transform ? { x: 0, y: 0, ...marked.transform.output } : null);
       if (!stage || at && (Number.isNaN(at.x) || inside(stage, at.x, at.y)) || references.some(shows => shows(x, y))) shown += 1;
     }
-    // A crop with see-through pixels comes from a photo whose empty part is not known: it counts as that whole photo.
-    return visible === 0 ? 1 : shown / visible * (visible === counted ? marked.share : 1);
+    return visible === 0 ? 1 : shown / visible * marked.share;
   };
 }
 

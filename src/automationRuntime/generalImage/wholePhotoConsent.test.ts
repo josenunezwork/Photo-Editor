@@ -1,6 +1,6 @@
 /**
- * A yes to sending the whole photo is about one known photo, one mark and one service. It is never assumed: Keep, a
- * photo changed from outside, another mark, another service or a new controller each make the engine ask again.
+ * A yes to sending the whole photo is about one run, one known photo, one mark and one service. It is never assumed:
+ * whatever the person starts next, a photo changed from outside, another mark or another service makes the engine ask again.
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
@@ -34,12 +34,12 @@ describe('the yes', () => {
     version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Change it', source: PHOTO, mask: null, maxCostMicros: 150_000, ...(service ? { imageService: service } : {}),
   });
   /** Agree in one state, then ask about the same call in another. */
-  function asksAfterYes(before: Input, now: Input, options: { service?: GeneralImageServiceRequest['imageService']; keeps?: number } = {}) {
-    let input = before, keeps = 0;
-    const consent = createWholePhotoConsent({ input: () => input, service: () => SERVICE, keeps: () => keeps });
+  function asksAfterYes(before: Input, now: Input, options: { service?: GeneralImageServiceRequest['imageService']; turn?: string | null } = {}) {
+    let input = before, turn: string | null = 'task-1:0';
+    const consent = createWholePhotoConsent({ input: () => input, service: () => SERVICE, turn: () => turn });
     expect(consent.needsClick(whole(SERVICE))).toBe(true);
     consent.agree();
-    input = now; keeps = options.keeps ?? 0;
+    input = now; if (options.turn !== undefined) turn = options.turn;
     return consent.needsClick(whole('service' in options ? options.service : SERVICE));
   }
   it('counts again for the same photo, mark and service', () => {
@@ -49,7 +49,7 @@ describe('the yes', () => {
     // With nothing to name the document by, the very picture the turn holds is the proof.
     expect(asksAfterYes({ ...INPUT, sourceKey: null }, { ...INPUT, sourceKey: null })).toBe(false);
   });
-  it.each<[string, Input, { service?: GeneralImageServiceRequest['imageService']; keeps?: number }]>([
+  it.each<[string, Input, { service?: GeneralImageServiceRequest['imageService']; turn?: string | null }]>([
     ['a photo that is not known, unlike the first time', { ...INPUT, assets: [{ ...PHOTO }, MARK], sourceKey: null }, {}],
     ['the photo changed from outside', { ...INPUT, assets: [photoOf(200), MARK], binding: binding(2) }, {}],
     ['the same picture in a document that changed', { ...INPUT, binding: binding(2) }, {}],
@@ -61,7 +61,8 @@ describe('the yes', () => {
     ['another provider', INPUT, { service: { ...SERVICE, provider: 'gemini' } }],
     ['another per-image limit', INPUT, { service: { ...SERVICE, maxCostMicrosPerCall: 500_000 } }],
     ['no named service', INPUT, { service: undefined }],
-    ['a kept result, even after Undo', INPUT, { keeps: 1 }],
+    ['another turn', INPUT, { turn: 'task-1:1' }],
+    ['a turn that is not known', INPUT, { turn: null }],
   ])('does not count for %s', (_name, now, options) => {
     expect(asksAfterYes(INPUT, now, options)).toBe(true);
   });
@@ -70,12 +71,12 @@ describe('the yes', () => {
     expect(asksAfterYes(unknown(), unknown())).toBe(true);
   });
   it('does not outlive the controller it was given to', () => {
-    const consent = createWholePhotoConsent({ input: () => INPUT, service: () => SERVICE, keeps: () => 0 });
+    const consent = createWholePhotoConsent({ input: () => INPUT, service: () => SERVICE, turn: () => 'task-1:0' });
     consent.agree();
     expect(consent.needsClick(whole(SERVICE))).toBe(false);
     consent.reset();
     expect(consent.needsClick(whole(SERVICE))).toBe(true);
-    expect(createWholePhotoConsent({ input: () => INPUT, service: () => SERVICE, keeps: () => 0 }).needsClick(whole(SERVICE))).toBe(true);
+    expect(createWholePhotoConsent({ input: () => INPUT, service: () => SERVICE, turn: () => 'task-1:0' }).needsClick(whole(SERVICE))).toBe(true);
   });
 });
 
@@ -89,7 +90,7 @@ function halfScene() {
   };
   return { scene, atlas };
 }
-function turn(first: { sourceKey: string | null }, later: { asset: GeneralImageAsset; revision: number; sourceKey: string | null }) {
+function turn(first: { sourceKey: string | null }, later: { asset: GeneralImageAsset; revision: number; sourceKey: string | null }, extra: Partial<GeneralImageTaskInput> = {}) {
   let edits = 0, seq = 0;
   const imageEdit = vi.fn(async (request: GeneralImageServiceRequest) => ({
     pixels: flat(140 + 20 * (++edits), 120, 120, 255), summary: 'Draft', measurements: {}, chargedMicros: 47_000, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros,
@@ -116,7 +117,7 @@ function turn(first: { sourceKey: string | null }, later: { asset: GeneralImageA
   });
   const input: GeneralImageTaskInput = {
     candidateCount: 1, goal: 'Generate realistic glass', assets: [photoOf(120)], startedFromMarkedArea: true, binding: binding(1), sourceKey: first.sourceKey,
-    sharePreviews: true, maxImageCostMicros: 5_000_000, maxModelCostMicros: 5_000_000,
+    sharePreviews: true, maxImageCostMicros: 5_000_000, maxModelCostMicros: 5_000_000, ...extra,
   };
   return { controller, input, imageEdit };
 }
@@ -139,6 +140,46 @@ describe('Continue after a yes asks again before the photo leaves', () => {
       expect(controller.getSnapshot().question?.text).toBe(PIXEL_LOCK_COPY.wholePhotoHoldHeadline);
       await controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
       expect(imageEdit).toHaveBeenCalledTimes(2);
+    } finally { controller.dispose(); }
+  });
+});
+
+describe.each<[string, Partial<GeneralImageTaskInput>]>([
+  ['an area that is still marked', { assets: [photoOf(120), maskOf(16)], areaEdit: true, areaOrigin: 'person', startedFromMarkedArea: undefined }],
+  ['an area an earlier turn dropped', {}],
+])('a yes ends with its run: %s', (_name, extra) => {
+  const same = { asset: photoOf(120), revision: 1, sourceKey: 'src-1' };
+  const asks = (controller: ReturnType<typeof turn>['controller']) => controller.getSnapshot().question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline;
+  it.each<[string, (controller: ReturnType<typeof turn>['controller']) => Promise<void>]>([
+    ['Stop, then Continue', async controller => { controller.stop(); await controller.continueAssignment!(null); }],
+    ['Stop, then Continue with new words', async controller => { controller.stop(); await controller.continueAssignment!('Make it warmer'); }],
+  ])('%s asks again, though nothing changed', async (_way, next) => {
+    const { controller, input, imageEdit } = turn({ sourceKey: 'src-1' }, same, extra);
+    try {
+      await controller.start(input);
+      await controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
+      expect(imageEdit).toHaveBeenCalledTimes(1);
+      await next(controller);
+      expect(asks(controller)).toBe(true);
+      expect(imageEdit).toHaveBeenCalledTimes(1);
+      await controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
+      expect(imageEdit).toHaveBeenCalledTimes(2);
+    } finally { controller.dispose(); }
+  });
+  it('Stop while the agreed call is out, then Continue, asks again', async () => {
+    const { controller, input, imageEdit } = turn({ sourceKey: 'src-1' }, same, extra);
+    let release!: () => void;
+    const out = new Promise<void>(resolve => { release = resolve; });
+    imageEdit.mockImplementationOnce(async request => { await out; return { pixels: flat(140, 120, 120, 255), summary: 'Draft', measurements: {}, chargedMicros: 47_000, costStatus: 'actual', reservedMicros: request.maxCostMicros }; });
+    try {
+      await controller.start(input);
+      const answered = controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
+      await vi.waitFor(() => expect(imageEdit).toHaveBeenCalledTimes(1));
+      controller.stop();
+      release();
+      await answered;
+      await vi.waitFor(async () => { await controller.continueAssignment!(null); expect(asks(controller)).toBe(true); });
+      expect(imageEdit).toHaveBeenCalledTimes(1);
     } finally { controller.dispose(); }
   });
 });

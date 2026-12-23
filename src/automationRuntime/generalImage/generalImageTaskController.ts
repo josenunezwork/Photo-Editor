@@ -64,8 +64,7 @@ import {
   measureMaskEditableFraction,
   resolveGeneralImageAreaOrigin,
   type GeneralImageLocalProgramKeepConditions,
-  type GeneralImageLocalProgramKeepScope,
-  areaCropPhotoShare } from '@/lib/automation/generalImage/editScope';
+  type GeneralImageLocalProgramKeepScope } from '@/lib/automation/generalImage/editScope';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import {
   detachAsset, isReservedTaskAssetId, isValidAsset, maskAsset, sourceAsset,
@@ -357,7 +356,7 @@ export function createGeneralImageTaskController(
   // Start beside a marked area shows the regional hold. Every later paid control of the task shows the service's per-call
   // hold, so using one lets the first call hold that (it does not agree to send the whole photo). A new Start begins again.
   let agreedServiceHold = false;
-  const wholePhotoConsent = createWholePhotoConsent({ input: () => input, service: () => status?.imageService, keeps: () => view.steps.length });
+  const wholePhotoConsent = createWholePhotoConsent({ input: () => input, service: () => status?.imageService, turn: () => view.taskId && `${view.taskId}:${view.intentRevision}` });
   /** Ends a turn paused at the whole-photo stop without the larger hold; set by the run that stopped. */
   let wholePhotoHoldStop: (() => Promise<void>) | null = null;
   const agreeServiceHold = () => {
@@ -1648,7 +1647,7 @@ export function createGeneralImageTaskController(
           ...input, binding: capture.binding, sourceKey: capture.sourceKey,
           assets: [capture.asset, selection, ...input.assets.filter(asset => asset.role === 'reference'), ...attached],
           areaEdit: true, areaOrigin: 'person', canonicalRegion: capture.canonicalRegion,
-          canonicalRegionKey: capture.canonicalRegionKey, nativeSourceSize: undefined, sourcePhotoShare: areaCropPhotoShare(capture.areaEdit),
+          canonicalRegionKey: capture.canonicalRegionKey, nativeSourceSize: undefined,
         };
         if ('error' in validateGeneralImageTaskInput(scopedInput)) return;
       }

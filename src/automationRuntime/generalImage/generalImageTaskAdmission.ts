@@ -1,6 +1,7 @@
 import { GENERAL_IMAGE_LIMITS, type GeneralImageApprovedReference, type GeneralImageAsset, type GeneralImageTaskInput, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { boundGeneralImageReferenceAsset, GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS } from '@/lib/automation/generalImage/approvedReferences';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
+import { carryPhotoShare } from '@/lib/automation/generalImage/capturedPhotoShare';
 import { copyGeneralImagePreviewMemo, isValidGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { copyGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import { GENERAL_IMAGE_CURRENT_ASSET_ID } from '@/lib/automation/generalImage/workingInputTypes';
@@ -41,6 +42,7 @@ export function maskAsset(assets: readonly GeneralImageAsset[]): GeneralImageAss
 export function detachAsset(asset: GeneralImageAsset): GeneralImageAsset {
   const detached = Object.freeze({ ...asset });
   copyGeneralImagePreviewMemo(asset, detached);
+  carryPhotoShare(asset, detached);
   copyGeneralImageInspectionCapture(asset, detached);
   return detached;
 }

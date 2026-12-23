@@ -142,7 +142,7 @@ import {
   generalImageDeliveryStaticIneligibility,
 } from './generalImageBestEffortDelivery';
 import { isGemini2KRevision, isGeminiAutoSizeRevision, REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros, removalMaskStyle, wholePhotoCallFitsServiceCeiling } from './imageRouteAvailability';
-import { startedForMarkedArea, WholePhotoConsentRequiredError, type createWholePhotoConsent } from './wholePhotoStop';
+import { startedForMarkedArea, WholePhotoConsentRequiredError, type createWholePhotoConsent, sourcePhotoShare } from './wholePhotoStop';
 import {
   decodeGeneralImagePixels,
   encodeGeneralImagePixels,
@@ -1632,7 +1632,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           ...(surgicalCheckpoint ? { surgicalCheckpoint } : {}),
           ...(softZone ? { softZone } : {}),
           ...(pasteZone ? { pasteZone } : {}),
-          ...(marked && status?.markedPhoto ? { markedPhotoShare: captured.sourcePhotoShare ?? 1 } : {}),
+          ...(marked && status?.markedPhoto ? { markedPhotoShare: sourcePhotoShare(captured) } : {}),
           maskOrigin: effectiveAreaOrigin,
           maxCostMicros: serviceCeiling,
           imageService,

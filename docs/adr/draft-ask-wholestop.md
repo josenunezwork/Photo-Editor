@@ -21,15 +21,19 @@ is nearly the whole photo.
 - **One window plan.** The windows were planned inside the image services, after the browser had let the call go. That code
   is now in `paidFocusWindow.ts` and `paidImagePlan.ts`; the services and the browser call the same functions.
 - **A smaller crop before a question.** A marked request carries `markedPhotoShare`, the share its source is of the photo
-  (1, or less when the source is already a crop). The worker adds the photo and its placement, and the service then takes a
-  window under 90% when one works. A worker announces that it can with the header `X-Gimpshop-Marked-Photo`; to an older
+  (1, or less when the source is already a crop). That share is counted when the crop is captured: visible photo pixels in
+  it over visible photo pixels in the document (`capturedPhotoShare.ts`). It is held with the picture itself, so a turn that
+  goes on with another picture reads that picture's own share, and a picture with none on record is the whole photo. The
+  worker adds the photo and its placement, and the service then takes a window under 90% when one works. A worker announces that it can with the header `X-Gimpshop-Marked-Photo`; to an older
   one nothing is sent, its wider window is measured, and the engine asks. Without the field a service plans as before.
 - **Only the person's mark.** An area the engine found or made never adds a click; those turns keep the older rule, which
   asks when a call holds more than was shown. Where the area came from goes with Try again, a correction, Continue and
   Resume. Older state with no origin is read as the person's mark. A mark over the whole photo is still a mark.
-- **A yes is proven, not remembered.** Only "Send the whole photo" and "Let the image model change the whole photo" agree.
-  The yes is kept with the photo state, the mark, the service and the number of kept results; when any of them differs or
-  is not known, the engine asks. Corrections and automatic retries in the same unfinished turn keep it.
+- **A yes covers one run.** Only "Send the whole photo" and "Let the image model change the whole photo" agree. The yes
+  lasts from that press until the run ends, with a result, a failure or Stop: the engine's own second calls, retries and
+  repairs in it are covered while the photo, the mark and the service stay the same. Whatever the person starts next (a
+  correction, Continue with or without new words, Try again, an answer to another question) asks again when it would show
+  nearly the whole photo. When the run, photo, mark or service is not known, the engine asks.
 - **Two places, one function.** The route asks before it checks the allowance, and `dispatchImageEdit` asks again before it
   reserves. A graphic print has no smaller form: it asks, and after the yes it is sent.
 - The worker refuses a call, unsent, when a mask it changed itself would now need nearly the whole photo and the page had
@@ -46,4 +50,4 @@ crop than before. A person with a low per-image limit, or who goes on after an a
 a question where the photo used to leave.
 
 Not recognised as this photo: a reference that is a rescaled crop of it, and a rescaled copy of the whole document when the
-request's own source is a crop. A crop with transparent pixels counts as the whole photo.
+request's own source is a crop.

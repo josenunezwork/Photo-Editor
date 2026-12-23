@@ -3,6 +3,7 @@
  * they press the whole-photo choice, whatever the per-image cap, the service, the kind of call or the way the turn went
  * on. The real controller runs; the worker is a stand-in that records what would leave. No provider is reached.
  */
+import { rememberPhotoShare } from '@/lib/automation/generalImage/capturedPhotoShare';
 import { describe, expect, it, vi } from 'vitest';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -208,12 +209,14 @@ describe('a turn started for a marked area', () => {
       await settled(stopped);
       expect(g.sent()).toEqual([]);
       expect(asks(stopped)).toBe(true);
-      // Its yes counts for this photo and area: going on again does not ask a second time.
+      // Its yes is for that run: a correction is a new one, and asks again.
       await stopped.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
       expect(g.sent()).toEqual(['whole']);
       expect(stopped.steer('Generate a deeper red apple here')).toBe('started');
       await settled(stopped);
-      expect(asks(stopped)).toBe(false);
+      expect(g.sent()).toEqual(['whole']);
+      expect(asks(stopped)).toBe(true);
+      await stopped.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
       expect(g.sent()).toEqual(['whole', 'whole']);
     } finally { stopped.dispose(); }
   });
@@ -258,7 +261,7 @@ describe('a turn started for a marked area', () => {
 it('the last step before the worker refuses, unreserved, a whole photo that no route asked for', async () => {
   const f = fixture({ cap: 100_000, provider: 'openai' }), controller = f.makeController();
   const service = (await f.worker.status(new AbortController().signal)).imageService;
-  const consent = createWholePhotoConsent({ input: () => f.input, service: () => service, keeps: () => 0 });
+  const consent = createWholePhotoConsent({ input: () => f.input, service: () => service, turn: () => 'task-1:0' });
   let view = { ...controller.getSnapshot(), assignmentId: 'assignment-1', taskId: 'task-1' };
   const spend = createGeneralImageSpendLedger(f.worker, {
     view: () => view, set: partial => { view = { ...view, ...partial, assignmentId: 'assignment-1', taskId: 'task-1' }; },
@@ -326,6 +329,71 @@ describe('work with no area the person marked', () => {
       await settled(controller);
       expect(asks(controller)).toBe(false);
       expect(f.sent()).toHaveLength(before + 1);
+    } finally { controller.dispose(); }
+  });
+});
+
+describe('the share of the photo belongs to the picture that is sent', () => {
+  const opaque = (shade: number): GeneralImageAsset => ({ ...source, ...pixels(() => [shade, 120, 120, 255]) });
+  const markedCrop = (shade: number, share: number) => rememberPhotoShare(opaque(shade), share);
+
+  it.each([[0.95, true], [0.25, false]])('a crop that shows %d of the photo asks: %s', async (share, asked) => {
+    for (const cap of [100_000, 150_000]) {
+      const f = fixture({ cap, provider: 'openai' }, [WHOLE_EDIT], 4, { assets: [markedCrop(120, share), maskOf(4)] }), controller = f.makeController();
+      try {
+        await controller.start(f.input);
+        expect({ cap, asked: asks(controller), sent: f.sent().length }).toEqual({ cap, asked, sent: asked ? 0 : 1 });
+      } finally { controller.dispose(); }
+    }
+  });
+
+  it('Continue that captures the whole photo does not keep the old crop\'s share', async () => {
+    const f = fixture({ cap: 150_000, provider: 'openai' }, [WHOLE_EDIT], 4, { assets: [markedCrop(120, 0.5625), maskOf(4)] });
+    const canvas = { capture: vi.fn(async () => ({ binding: f.input.binding, asset: opaque(90), sourceKey: 'src-1' })), publish: vi.fn() };
+    const controller = createGeneralImageFollowupController(() => createGeneralImageTaskController(f.worker, canvas as never, {
+      createPreview: async (preview, assetId, role) => ({ assetId, role, width: preview.width, height: preview.height, dataUrl: 'data:image/png;base64,AA==' }),
+    }), canvas as never);
+    try {
+      await controller.start(f.input);
+      await settled(controller);
+      expect(f.sent()).toHaveLength(1);
+      controller.stop();
+      await controller.continueAssignment!(null);
+      await settled(controller);
+      expect(asks(controller)).toBe(true);
+      await controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
+      await settled(controller);
+      expect(f.sent()).toHaveLength(2);
+      await generalImageFollowups(controller)!.send('Undo');
+      await generalImageFollowups(controller)!.send('Generate a deeper red apple here');
+      await settled(controller);
+      expect(asks(controller)).toBe(true);
+      expect(f.sent()).toHaveLength(2);
+    } finally { controller.dispose(); }
+  });
+
+  it.each([100_000, 150_000])('an area marked at the question keeps its small share through Try again (%i)', async cap => {
+    const f = fixture({ cap, provider: 'openai' }, [{ ...WHOLE_EDIT, part: 'shelf' }], 0, { goal: 'Generate a deeper red apple.' });
+    const wide = () => { const { scene, atlas } = shelfScene(); return { scene, atlas: { ...atlas, getMask: () => new Uint8Array(W * H).fill(255) } }; };
+    const canvas = { capture: vi.fn(async () => ({ binding: f.input.binding, asset: source, sourceKey: 'src-1' })), publish: vi.fn() };
+    const controller = createGeneralImageFollowupController(() => f.makeController({ layerProgramHooks: { buildSceneAndAtlas: wide } }), canvas as never);
+    try {
+      await controller.start(f.input);
+      await settled(controller);
+      const view = controller.getSnapshot();
+      expect(view.question?.needsArea).toBe(true);
+      const capture = {
+        binding: f.input.binding, sourceKey: 'src-1', asset: markedCrop(120, 0.25), selectionMask: { ...maskOf(4), id: 'selection' }, canonicalRegionKey: 'r-1', areaOrigin: 'person',
+        canonicalRegion: { width: 8, height: 4, alpha8: Uint8Array.from({ length: 32 }, (_, at) => at < 4 ? 255 : 0), editablePixels: 4 },
+        areaEdit: { documentWidth: 8, documentHeight: 4, cropRect: { x: 0, y: 0, width: 4, height: 2 }, maskBounds: { x: 0, y: 0, width: 4, height: 1 }, requestWidth: 4, requestHeight: 2 },
+      };
+      await controller.answer(PIXEL_LOCK_COPY.markedAreaAnswer, [], { taskId: view.taskId!, intentRevision: view.intentRevision, capture } as never);
+      await vi.waitFor(() => expect(f.sent()).toHaveLength(1));
+      await settled(controller);
+      await generalImageFollowups(controller)!.send('Try again');
+      await settled(controller);
+      expect(asks(controller)).toBe(false);
+      expect(f.sent()).toHaveLength(2);
     } finally { controller.dispose(); }
   });
 });

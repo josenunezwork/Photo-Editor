@@ -29,10 +29,10 @@ describe('the share of the photo a call shows', () => {
     expect(share(null, {}, { share: 0.4 })).toBeCloseTo(0.4, 5);
     expect(share(LEFT, {}, { share: 0.4 })).toBeCloseTo(0.2, 5);
   });
-  it('counts visible pixels only, and takes a see-through crop for its whole photo', () => {
+  it('counts visible pixels only, in a crop too', () => {
     const cutout = picture(W, H, (x, y) => x < W / 2 ? scene(x, y) : [0, 0, 0, 0], 'source');
     expect(share(LEFT, {}, { photo: cutout })).toBe(1);
-    expect(share({ ...LEFT, width: W / 4 }, {}, { photo: cutout, share: 0.4 })).toBeCloseTo(0.5, 5);
+    expect(share({ ...LEFT, width: W / 4 }, {}, { photo: cutout, share: 0.4 })).toBeCloseTo(0.2, 5);
   });
   it('does not count an added border as photo', () => {
     const larger: GeneralImageFrameTransform = { source: { width: W, height: H }, output: { width: 3 * W, height: 3 * H }, centerX: W / 2, centerY: H / 2, scale: 1, rotation: 0 };
