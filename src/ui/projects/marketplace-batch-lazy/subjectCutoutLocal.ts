@@ -83,6 +83,8 @@ export type SubjectCutoutOutcome = (Omit<NonNullable<ReturnType<typeof chooseMar
   readonly method: SubjectCutoutMethod;
   readonly faceGrid?: FaceConfidenceGridV1;
   readonly guidedByRegion?: boolean;
+  /** `litBackdropCutout` ran and produced a valid outline, so its enclosed-area decisions stand. */
+  readonly litBackdropChecked?: true;
 }) | null;
 
 function hasHint(hint: SubjectCutoutHint | undefined): boolean {
@@ -263,8 +265,8 @@ export async function computeSubjectCutout(
     const lit = litBackdropCutout(sourceBuffer);
     signal.throwIfAborted();
     if (!lit || !maskSanity(lit.alpha, pixels).sane) return found;
-    if (found && !lit.beats(found.alpha)) return found;
-    return { alpha: lit.alpha, method: 'plain-background' };
+    if (found && !lit.beats(found.alpha)) return { ...found, litBackdropChecked: true };
+    return { alpha: lit.alpha, method: 'plain-background', litBackdropChecked: true };
   };
 
   const hasFace = faceGrid !== null;

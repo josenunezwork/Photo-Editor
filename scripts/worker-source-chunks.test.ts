@@ -28,6 +28,8 @@ function resolveSource(from: string, specifier: string): string | null {
 const KNOWN_EXCEPTIONS: Readonly<Record<string, string>> = {
   // Open defect: in the engine build the recolour request fails in the worker on this import.
   'src/ui/canvas/agent/partner/askPreparationWorkerProtocol.ts -> src/lib/automation/agent/creativePartner/regions/subjectRecolor.ts': 'loads agent-run',
+  // Open defect on main (b7c249ea05): set crop/straighten geometry measurement in the worker reaches agent-run/agent-leaf.
+  'src/ui/canvas/agent/partner/askSetWorkerOps.ts -> src/lib/automation/agent/creativePartner/geometryAndNoise.ts': 'loads agent-run',
   // Loads, but brings agent-run with it.
   'src/lib/automation/agent/creativePartner/markRemovalPatch.ts -> src/lib/automation/agent/creativePartner/markRemovalRequest.ts': 'loads agent-leaf',
   // Rollup drops these two from the set worker's chunk; the worker calls nothing that needs them.

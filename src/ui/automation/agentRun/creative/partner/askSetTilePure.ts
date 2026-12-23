@@ -177,6 +177,12 @@ export async function cutTileSubject(
     }
     : undefined;
   if (!outcome?.alpha) return { seed: null, method: null, refusal, hasFace, ...(faceEvidence ? { faceEvidence } : {}) };
+  // Decide enclosed openings once on the fixed 512-px grid; where `litBackdropCutout` ran and kept enclosed areas, never open them.
+  const openings = outcome.litBackdropChecked
+    ? { width: 0, height: 0, opened: null }
+    : !hasFace && !faceUnchecked
+      ? (await import('@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte')).planCutoutOpenings(working.width, working.height, working.data, outcome.alpha)
+      : undefined;
   const rawSeed = outcome.seedAlpha;
   const seedMatchesWorking = outcome.method === 'plain-background' || rawSeed?.length === working.width * working.height;
   const { subjectCutoutGrid } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutGrid');
@@ -208,6 +214,8 @@ export async function cutTileSubject(
       details: outcome.details ?? null,
       hasFace,
       ...(faceUnchecked ? { faceUnchecked } : {}),
+      ...(outcome.litBackdropChecked ? { litBackdropChecked: true } : {}),
+      ...(openings ? { openings } : {}),
       matteConfidence: 'high',
       sourceBorderContact: 0,
     },
@@ -306,6 +314,8 @@ export function tilePreviewInput(internal: AskSetReplanTileData, intent: AskSetC
     sourceAlphaCutout: internal.cutout?.sourceAlphaCutout,
     hasFace: internal.cutout?.hasFace ?? false,
     faceUnchecked: internal.cutout?.faceUnchecked,
+    litBackdropChecked: internal.cutout?.litBackdropChecked,
+    cutoutOpenings: internal.cutout?.openings,
     matteConfidence: internal.cutout?.matteConfidence ?? 'none',
     sourceBorderContact: internal.cutout?.sourceBorderContact ?? 0,
     backgroundFill: intent.backgroundFill,

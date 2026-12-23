@@ -3,7 +3,7 @@ import { chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout
 import { readFloorShadow } from '@/lib/selection/floorShadowMap';
 import { createSubjectBackgroundPreparation } from './subjectBackgroundPreparation';
 import { fitBackdrop } from './replacementBackdropSurface';
-import { findBackdropInMatte, releaseBackdropInMatte } from './replacementSubjectMatte';
+import { findBackdropInMatte, planCutoutOpenings, releaseBackdropInMatte } from './replacementSubjectMatte';
 
 // The preparation Ask uses, over the cut-out step it uses, without the portrait model: none of these has a person.
 
@@ -505,5 +505,51 @@ describe('releasing proven backdrop from a full-size matte in place', () => {
     expect(meanOver(alpha, size, box(right + 1, 190, right + 4, 355))).toBe(0);
     expect(alpha[(top - 6) * size + 230]).toBe(100);
     expect(meanOver(alpha, size, box(170, 185, 300, 360))).toBe(255);
+  });
+
+  it('uses openGaps at one fixed size: keeps edge labels (round, rounded-rect 0.89, bar) and opens the same real openings at 320 and 800 px', () => {
+    // Finding 1: off-center round label near ONE edge of the mug body must stay whole (rays outward, not through the label).
+    const nearEdgeDot = oval(197, 280, 28, 28);
+    const f1Pic: Picture = { ...unshadowedMug, seeThrough: (x, y) => gap(x, y) || nearEdgeDot(x, y) };
+    const f1 = draw(f1Pic), f1Alpha = heldMatte({ ...unshadowedMug });
+    expect(releaseBackdropInMatte(f1.size, f1.size, f1.rgba, f1Alpha)).toBe(true);
+    expect(meanOver(f1Alpha, SIZE, handleGap)).toBeLessThan(5);
+    expect(meanOver(f1Alpha, SIZE, nearEdgeDot)).toBe(255);
+
+    // Finding 2: rounded-rectangle label with ~0.89 box fill (> 0.88 RECTANGLE) must stay whole.
+    const rrect = (x: number, y: number) => {
+      const dx = Math.abs(x - 210) - 41 + 29, dy = Math.abs(y - 280) - 41 + 29;
+      return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - 29 < 0;
+    };
+    const f2Pic: Picture = { product: box(130, 165, 382, 380), colour: clay, seeThrough: rrect };
+    const f2 = draw(f2Pic), f2Alpha = heldMatte(f2Pic);
+    releaseBackdropInMatte(f2.size, f2.size, f2.rgba, f2Alpha);
+    expect(meanOver(f2Alpha, SIZE, rrect)).toBe(255);
+
+    // Rule c: a plan computed once on the fixed 512-px grid opens the same handle at 320 px (draft) and 800 px (Keep).
+    const plan = planCutoutOpenings(f1.size, f1.size, f1.rgba, heldMatte({ ...unshadowedMug }));
+    expect(plan.opened).not.toBeNull();
+    const atScale = (target: number) => {
+      const s = target / SIZE, rgba = new Uint8Array(target * target * 4).fill(255), alpha = new Uint8Array(target * target);
+      for (let y = 0; y < target; y += 1) for (let x = 0; x < target; x += 1) {
+        const sx = (x + 0.5) / s, sy = (y + 0.5) / s, i = y * target + x;
+        const on = unshadowedMug.product(sx, sy), inHole = gap(sx, sy), inDot = nearEdgeDot(sx, sy);
+        const col = on && !inDot ? clay(sx) : CREAM;
+        rgba.set([Math.round(col[0]!), Math.round(col[1]!), Math.round(col[2]!), 255], i * 4);
+        alpha[i] = on || inHole ? 255 : 0;
+      }
+      releaseBackdropInMatte(target, target, rgba, alpha, plan);
+      const meanAt = (shape: Shape) => {
+        let sum = 0, n = 0;
+        for (let y = 0; y < target; y += 1) for (let x = 0; x < target; x += 1) if (shape((x + 0.5) / s, (y + 0.5) / s)) { sum += alpha[y * target + x]!; n += 1; }
+        return sum / n;
+      };
+      return { handle: meanAt(handleGap), dot: meanAt(nearEdgeDot) };
+    };
+    const draft = atScale(320), keep = atScale(800);
+    expect(draft.handle).toBeLessThan(15);
+    expect(keep.handle).toBeLessThan(15);
+    expect(draft.dot).toBeGreaterThan(250);
+    expect(keep.dot).toBeGreaterThan(250);
   });
 });

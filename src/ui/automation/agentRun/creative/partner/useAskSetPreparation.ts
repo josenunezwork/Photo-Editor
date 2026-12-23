@@ -583,6 +583,8 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
             sourceAlphaCutout: cutoutSeed?.sourceAlphaCutout,
             hasFace,
             faceUnchecked: cutoutSeed?.faceUnchecked,
+            litBackdropChecked: cutoutSeed?.litBackdropChecked,
+            cutoutOpenings: cutoutSeed?.openings,
             matteConfidence: analyzed.matteConfidence,
             sourceBorderContact: analyzed.sourceBorderContact,
             backgroundFill: compiled.backgroundFill,
