@@ -49,8 +49,8 @@ describe('a removal whose first paid patch fails uses the second try the person 
     const one = await replay(syntheticScene(), { first: 'lost', oneCall: true });
     const { outcome, requests, imageEdit, spend, view } = await replay(syntheticScene(), { first: 'lost', engineRefusesRepeat: true });
     expect(requests, attemptsOf(outcome)).toHaveLength(2);
-    // Only the second try asks the engine to refuse a repeat.
-    expect(imageEdit.mock.calls.map(call => (call as unknown[])[4])).toEqual([undefined, { refuseRepeat: true }]);
+    // Only the second try asks the engine to refuse a repeat; both belong to the same run.
+    expect(imageEdit.mock.calls.map(call => (call as unknown[])[4])).toEqual([{ run: '0-1' }, { refuseRepeat: true, run: '0-1' }]);
     expect(view()).toMatchObject({ imageCostMicros: CHARGE, imageHeldMicros: 0 });
     expect(view().imageReceipts).toHaveLength(1);
     expect(view().notice).toBeNull();

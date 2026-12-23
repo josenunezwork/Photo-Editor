@@ -75,6 +75,7 @@ const MAX_BUSY_RETRIES = 6;
 const REQUEST_ID_HEADER = 'X-Gimpshop-Request-Id';
 const AUTHORING_RECEIPT_PATH = `${PROJECT_METHOD_AUTHORING.path}/receipt/`;
 const CAPABILITY_AUTHORING_RECEIPT_PATH = `${PROJECT_CAPABILITY_AUTHORING.path}/receipt/`;
+const IMAGE_EDIT_RUN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 function isShortControlPath(path: string, body: unknown): boolean {
   return body === null || path === 'cancel' || path === 'status' || path.startsWith('status?') || path.startsWith('spend/') || path.endsWith('/retire') || path.endsWith('/stop');
@@ -426,11 +427,15 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       throw new Error('The image worker returned an invalid response.');
     }
   }
-  async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener, refuseRepeat = false): Promise<unknown> {
-    // The media parameters ask for the dispatch fact and for a repeated body to be refused; an older worker matches the bare types and does neither.
-    // The refusal rides on the plain JSON type, so it never asks for a stream the caller did not want.
-    const jsonType = refuseRepeat ? 'application/json; repeats=refused' : 'application/json';
-    if (!onPartial && !onDispatch) return request(path, body, signal, undefined, undefined, refuseRepeat ? jsonType : undefined);
+  async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener, options?: Readonly<{ refuseRepeat?: true; run?: string }>): Promise<unknown> {
+    const refuseRepeat = options?.refuseRepeat === true;
+    const run = options?.run;
+    // The media parameters ask for the dispatch fact, the caller's run id and for a repeated body in that run to be
+    // refused; an older worker matches the bare types and ignores them. Repeat parameters ride on the plain JSON type,
+    // so they never ask for a stream the caller did not want.
+    const jsonParams = [refuseRepeat ? 'repeats=refused' : null, run ? `run=${run}` : null].filter(Boolean).join('; ');
+    const jsonType = jsonParams ? `application/json; ${jsonParams}` : 'application/json';
+    if (!onPartial && !onDispatch) return request(path, body, signal, undefined, undefined, jsonParams ? jsonType : undefined);
     const ndjsonType = onDispatch ? 'application/x-ndjson; events=dispatched' : 'application/x-ndjson';
     const packetInput = binaryTransport ? clonePacketInput(body) : body;
     let packet = await prepareOutgoingPacket(packetInput, currentKnownRasters());
@@ -835,12 +840,12 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
         && input.approvedReferenceDigests === undefined && input.samePhotoReference === undefined
         && input.cropOnly === undefined && input.quality === undefined
         && input.patchKind === undefined ? input : parseGeneralImageServiceRequest(input);
-      if (!sent) throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'invalid-request');
+      if (!sent || (options?.run !== undefined && !IMAGE_EDIT_RUN_ID.test(options.run))) throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'invalid-request');
       const features = [GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION,
         ...(sent.reference ? [GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA] : []),
         ...(localCriticAdvertised ? [GENERAL_IMAGE_LOCAL_CRITIC_FEATURE] : [])];
       const result = admitted(parseGeneralImageServiceResult(await requestImageEdit(
-        `image-edit?features=${features.join(',')}`, sent, sent.framedInput?.transform.output ?? sent.source, signal, onPartial, onDispatch, options?.refuseRepeat === true,
+        `image-edit?features=${features.join(',')}`, sent, sent.framedInput?.transform.output ?? sent.source, signal, onPartial, onDispatch, options,
       )));
       if (result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.');
       return result;

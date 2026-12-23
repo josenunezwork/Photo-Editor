@@ -25,11 +25,16 @@ two, never both.
   which a wider zone does not change, or the mask where the person marked the area.
 - The device cannot foresee every engine fallback: for a small photo or a see-through patch, Nano Banana 3 also describes a
   box in words. So the engine has the last word (`postedImageRequests.ts`). It keeps a SHA-256 of what decides the picture
-  in each request a task has posted, drops them with the task, and refuses a second try that matches one, as not sent. The
-  hold is released and the first outcome stands. The hash leaves out OpenAI's `stream` and `partial_images`: they only say
-  how the reply arrives. Gemini's body is hashed whole.
-- The device asks for this on every automatic second try and never on a person's own Try Again (`repeats=refused` on the
-  JSON type in Accept, which an older engine ignores and which never asks for a stream).
+  in each request posted in a run, clears the memory on a new turn (`advanceIntent`), drops it with the task, and refuses
+  an automatic second try that matches any request already posted in that run, as not sent. Ordinary calls and automatic
+  retries never clear anything; a person's own repeat is always sent. The hold is released and the first outcome stands.
+  The hash leaves out OpenAI's `stream` and `partial_images`: they only say how the reply arrives. Gemini's body is hashed
+  whole.
+- The device names the person's run (`run=<id>`) and asks for repeat refusal on every automatic second try only
+  (`repeats=refused`), both on the `application/json` entry in Accept, which an older engine ignores and which never asks
+  for a stream. An older client that omits `run` shares one unnamed run per turn and stays as strict as before.
+- After an engine restart, in-memory posted-request hashes are not remembered, so a new task on the restarted engine is
+  not refused as a repeat; the on-disk spending ledger still enforces the assignment spending limit.
 - Every automatic second draft is marked at one place, whichever slot is free, so it always gets the ledger read and the
   repeat check. The spend ledger picks its slot: the near-miss slot when the turn was planned with one, otherwise an
   ordinary slot. In a turn with an approved graphic the graphic's own retry slot therefore stays free for the graphic.

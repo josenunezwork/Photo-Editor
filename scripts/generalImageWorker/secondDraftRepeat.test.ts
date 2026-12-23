@@ -6,7 +6,7 @@ import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createGeminiFullFrameImageService } from './geminiImageService';
 import { createOpenAIImageService } from './openAIImageService';
-import { withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
+import { parseImageRepeatAccept, withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
 
 // The rule that stops a repeated second try, held against the bodies the engine would really post. The fetcher is a stub:
 // it keeps the body and answers with an error, so nothing leaves this process.
@@ -108,19 +108,36 @@ describe('the engine refuses an automatic second try whose final body it has jus
       : createGeminiFullFrameImageService({ model: name, apiKey: 'fixture-key', maxCostMicrosPerCall: 1_500_000, fetcher });
     const signal = new AbortController().signal;
     const imageService = (await service.status(signal))!;
-    const task: PostedImageRequests = new Set();
-    const send = (made: ReturnType<typeof removal>, secondTry: boolean, posted = task) => withPostedImageRequests(posted, secondTry, () =>
-      service.imageEdit({ ...made.request, source: { ...made.request.source, ...cutOut }, imageService } as unknown as GeneralImageServiceRequest, signal)).catch((error: unknown) => error);
+    const task: PostedImageRequests = new Map();
+    const send = (made: ReturnType<typeof removal>, secondTry: boolean, posted = task, run = '') => withPostedImageRequests(posted, secondTry, () =>
+      service.imageEdit({ ...made.request, source: { ...made.request.source, ...cutOut }, imageService } as unknown as GeneralImageServiceRequest, signal), run).catch((error: unknown) => error);
 
     expect(await send(first, false)).toMatchObject({ dispatch: 'sent' });
     expect(await send(second, true)).toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
     expect(posts).toBe(1);
     // Only a hash is kept.
-    expect([...task]).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/u)]);
-    // A person's own Try Again, a really different mask and another task still go out.
+    expect([...task.get('')!]).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/u)]);
+    // An ordinary repeat of another edit in the same run never clears the first edit's hash.
+    const other = removal(ell(16), 32);
+    expect(await send(other, false)).toMatchObject({ dispatch: 'sent' });
+    expect(await send(other, false)).toMatchObject({ dispatch: 'sent' });
+    expect(await send(second, true)).toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
+    // A person's own repeat is always sent, and an older client (no run id) still refuses a repeat afterwards.
     expect(await send(second, false)).toMatchObject({ dispatch: 'sent' });
-    expect(await send(removal(ell(16), 32), true)).toMatchObject({ dispatch: 'sent' });
-    expect(await send(first, true, new Set())).toMatchObject({ dispatch: 'sent' });
-    expect(posts).toBe(4);
+    expect(await send(second, true)).toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
+    // A new explicit run (Try Again) starts fresh without clearing the earlier run's hashes.
+    expect(await send(first, true, task, 'try-2')).toMatchObject({ dispatch: 'sent' });
+    expect(await send(second, true, task, 'try-2')).toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
+    expect(await send(first, true, task, '')).toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
+    expect(await send(first, true, new Map())).toMatchObject({ dispatch: 'sent' });
+    expect(posts).toBe(6);
+  }, 60_000);
+
+  it('parses repeats=refused and run=<id> on application/json in Accept, falling back cleanly for older callers', () => {
+    expect(parseImageRepeatAccept(undefined)).toEqual({ refuseRepeat: false, run: '' });
+    expect(parseImageRepeatAccept('application/json; repeats=refused')).toEqual({ refuseRepeat: true, run: '' });
+    expect(parseImageRepeatAccept('application/json; run=0-1, application/json')).toEqual({ refuseRepeat: false, run: '0-1' });
+    expect(parseImageRepeatAccept('application/x-ndjson, application/json; repeats=refused; run=try_2')).toEqual({ refuseRepeat: true, run: 'try_2' });
+    expect(parseImageRepeatAccept('application/json; run=bad value; repeats=refused')).toEqual({ refuseRepeat: true, run: '' });
   });
 });

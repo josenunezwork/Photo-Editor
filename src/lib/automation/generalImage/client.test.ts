@@ -414,12 +414,28 @@ describe('paired image worker transport', () => {
     const client = createGeneralImageWorkerClient(uri);
     const request = { taskId: 'task', source: { width: 1, height: 1 } } as unknown as GeneralImageServiceRequest;
     const partial = () => undefined;
-    for (const [listener, options] of [[partial, undefined], [partial, { refuseRepeat: true as const }], [undefined, { refuseRepeat: true as const }]] as const) {
+    for (const [listener, options] of [
+      [partial, undefined],
+      [partial, { refuseRepeat: true as const }],
+      [undefined, { refuseRepeat: true as const }],
+      [undefined, { run: '0-1' }],
+      [partial, { refuseRepeat: true as const, run: '0-1' }],
+      [undefined, { refuseRepeat: true as const, run: '0-1' }],
+    ] as const) {
       await expect(client.imageEdit(request, new AbortController().signal, listener, undefined, options)).rejects.toMatchObject({ dispatch: 'notSent', reason: 'repeated-request' });
     }
-    expect(accepts).toEqual(['application/x-ndjson, application/json', 'application/x-ndjson, application/json; repeats=refused',
-      // Without a listener the reply stays plain: the mark must not turn on streaming at the provider.
-      'application/json; repeats=refused, application/json']);
+    expect(accepts).toEqual([
+      'application/x-ndjson, application/json',
+      'application/x-ndjson, application/json; repeats=refused',
+      // Without a listener the reply stays plain: the mark and run id must not turn on streaming at the provider.
+      'application/json; repeats=refused, application/json',
+      'application/json; run=0-1, application/json',
+      'application/x-ndjson, application/json; repeats=refused; run=0-1',
+      'application/json; repeats=refused; run=0-1, application/json',
+    ]);
+    await expect(client.imageEdit(request, new AbortController().signal, undefined, undefined, { run: 'bad;run' }))
+      .rejects.toMatchObject({ dispatch: 'notSent', reason: 'invalid-request' });
+    expect(accepts).toHaveLength(6);
   });
   it('enforces the response byte limit on planner calls', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

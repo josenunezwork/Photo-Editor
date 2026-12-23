@@ -3,20 +3,45 @@ import { createHash } from 'node:crypto';
 import { ImageServiceFailure } from './imageServiceFailure';
 
 /**
- * The paid requests one task has posted, each as a SHA-256 of what decides its picture in the final body. It lives with the
- * task and is dropped with it; the picture and the words are never kept.
+ * The paid requests one task has posted, grouped by the caller's run id (`''` when an older caller omits one), each as a
+ * SHA-256 of what decides its picture in the final body. It lives with the task, clears when `advanceIntent` starts a new
+ * turn, and is dropped with the task; the picture and the words are never kept.
  */
-export type PostedImageRequests = Set<string>;
+export type PostedImageRequests = Map<string, Set<string>>;
 
-const context = new AsyncLocalStorage<Readonly<{ posted: PostedImageRequests; refuseRepeat: boolean }>>();
+/** Allowed run id token on the wire (`Accept: application/json; run=<id>`): safe HTTP token, bounded length. */
+export const GENERAL_IMAGE_RUN_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Reads `repeats=refused` and `run=<id>` from the `application/json` entry of an Accept header. */
+export function parseImageRepeatAccept(accept: string | undefined): Readonly<{ refuseRepeat: boolean; run: string }> {
+  if (!accept) return { refuseRepeat: false, run: '' };
+  let refuseRepeat = false;
+  let run = '';
+  for (const part of accept.split(',')) {
+    const [media, ...params] = part.split(';');
+    if (media?.trim().toLowerCase() !== 'application/json') continue;
+    for (const param of params) {
+      const eq = param.indexOf('=');
+      if (eq < 0) continue;
+      const name = param.slice(0, eq).trim().toLowerCase();
+      const value = param.slice(eq + 1).trim();
+      if (name === 'repeats' && value === 'refused') refuseRepeat = true;
+      else if (name === 'run' && !run && GENERAL_IMAGE_RUN_ID_PATTERN.test(value)) run = value;
+    }
+  }
+  return { refuseRepeat, run };
+}
+
+const context = new AsyncLocalStorage<Readonly<{ posted: PostedImageRequests; refuseRepeat: boolean; run: string }>>();
 
 /**
- * Runs one image-service dispatch that remembers what it posts. With `refuseRepeat` (an automatic second try, never a
- * person's own Try Again) a request for a picture the task has already asked for is refused before it is sent. An ordinary
- * call that repeats one starts the memory over: the person asked for it anew, so its own second try may repeat too.
+ * Runs one image-service dispatch that remembers what it posts in `run`. With `refuseRepeat` (an automatic second try,
+ * never a person's own Try Again) a request for a picture already posted in that run is refused before it is sent. An
+ * ordinary call or automatic retry is always sent and never clears any run's memory: a new run begins only when the caller
+ * advances the turn (`advanceIntent`) or names a new `run` (Try Again).
  */
-export function withPostedImageRequests<T>(posted: PostedImageRequests, refuseRepeat: boolean, dispatch: () => Promise<T>): Promise<T> {
-  return context.run({ posted, refuseRepeat }, dispatch);
+export function withPostedImageRequests<T>(posted: PostedImageRequests, refuseRepeat: boolean, dispatch: () => Promise<T>, run = ''): Promise<T> {
+  return context.run({ posted, refuseRepeat, run }, dispatch);
 }
 
 /**
@@ -44,11 +69,15 @@ async function bodyHash(recipient: string, body: string | FormData): Promise<str
 export async function admitImageRequest(recipient: string, body: string | FormData): Promise<() => void> {
   const dispatch = context.getStore();
   if (!dispatch) return () => undefined;
-  const { posted, refuseRepeat } = dispatch;
+  const { posted, refuseRepeat, run } = dispatch;
   const hash = await bodyHash(recipient, body);
-  if (refuseRepeat && posted.has(hash)) throw new ImageServiceFailure('input', 'notSent', undefined, undefined, 'repeated-request');
+  if (refuseRepeat && posted.get(run)?.has(hash)) throw new ImageServiceFailure('input', 'notSent', undefined, undefined, 'repeated-request');
   return () => {
-    if (posted.has(hash)) posted.clear();
-    posted.add(hash);
+    let seen = posted.get(run);
+    if (!seen) {
+      seen = new Set();
+      posted.set(run, seen);
+    }
+    seen.add(hash);
   };
 }
