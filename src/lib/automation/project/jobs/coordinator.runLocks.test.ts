@@ -65,7 +65,9 @@ async function origin() {
         return s.sources.find(source => source.identity === id)!;
       } }, ...more,
     });
-    return { editor, host, pump: () => host.runExclusive(() => coordinator.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)) };
+    return { editor, host, pump: () => host.runExclusive(() => coordinator.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)),
+      /** How a build from before the run-host lock pumps: the editor lock alone, around everything. */
+      oldPump: () => editor.runExclusive(() => coordinator.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)) };
   };
   const job = async () => (await s.database.load('method-job')).job!;
   const finish = async (run: Promise<unknown>) => {
@@ -135,6 +137,31 @@ describe('a Look run and the two origin-wide locks', { timeout: 90_000 }, () => 
     expect((await o.job()).status).toBe('succeeded');
   });
 
+  it('stores each photo once when a tab on an older build takes over a live run', async () => {
+    const o = await origin();
+    let reading = () => undefined as void;
+    let read: Promise<void> | null = null, atRead = false;
+    const next = o.tab('next', { getProject: async () => { if (read) { atRead = true; await read; } return o.project; } });
+    const old = o.tab('old', { editorGate: undefined });
+    const lost = next.pump();
+    await until(() => o.making.length > 0);
+    o.making[0]!.release();
+    await until(() => o.making.length > 1);
+    // Stop the second photo between its lease check and its write: there only the write's own fence can refuse it.
+    read = new Promise(resolve => { reading = resolve; });
+    o.making[1]!.release();
+    await until(() => atRead);
+    // The new tab holds only run-host while it works, so nothing stops the old tab from calling its run an orphan.
+    const taken = old.oldPump();
+    await until(() => o.making.some(row => row.tab === 'old'));
+    reading();
+    expect(await lost).toEqual({ status: 'lost-fence', jobId: 'method-job' });
+    expect(await o.job()).toMatchObject({ status: 'running', lease: { ownerId: 'old' }, batchSummary: { processed: 1, skipped: 0 } });
+    await o.finish(taken);
+    expect(await o.job()).toMatchObject({ status: 'succeeded', batchSummary: { processed: 3, skipped: 0 } });
+    expect(o.making.filter(row => row.tab === 'old').map(row => row.photo)).toEqual(o.sources.slice(1).map(source => source.identity));
+  });
+
   it('never stores a result over a photo that was changed while the run was making it, and Keep refuses it', async () => {
     const o = await origin();
     const a = o.tab('a');
@@ -148,6 +175,78 @@ describe('a Look run and the two origin-wide locks', { timeout: 90_000 }, () => 
     expect(items.map(item => item.status)).toEqual(['skipped', 'succeeded', 'succeeded']);
     expect(await keepProjectMethodResults('method-job', [0, 1], { ...o.publication, database: o.database })).toEqual([expect.not.stringMatching(/^kept$/), 'kept']);
     expect(o.project.documents[0]!.source).toMatchObject({ tileDocumentId: 'edited-by-hand' });
+  });
+
+  it('loses no edit and stores no photo twice when edits, crashes and an older tab interleave with the run', async () => {
+    const seen = { edits: 0, crashes: 0, takeovers: 0, removals: 0, kept: 0, refused: 0 };
+    for (let seed = 1; seed <= 40; seed++) {
+      let state = seed * 7_919;
+      const random = (below: number) => { state = (state * 48_271) % 2_147_483_647; return Math.floor(state / 7) % below; };
+      const o = await origin();
+      const edited = new Map<string, string>(), removed = new Set<string>();
+      const runs: Promise<unknown>[] = [];
+      let tabs = 0, live = '';
+      const start = (older: boolean) => {
+        live = `${older ? 'old' : 'new'}-${(++tabs).toString()}`;
+        // A slow project read widens the gap between a photo's lease check and its write.
+        const getProject = async () => { for (let turns = random(8); turns > 0; turns--) await settle(); return o.project; };
+        const tab = o.tab(live, { getProject, ...(older ? { editorGate: undefined } : {}) });
+        // A closed tab's own promise never settles; the last tab started always ends the run.
+        const run = older ? tab.oldPump() : tab.pump();
+        void run.catch(() => undefined);
+        runs.push(run);
+      };
+      start(false);
+      for (let step = 0, next = 0; step < 5; step++) {
+        await until(() => o.making.length > next || o.locks.holder(RUN_HOST) === null && o.locks.holder(EDITOR) === null);
+        const kind = random(5);
+        const { documents } = o.project;
+        if (kind === 0) {
+          // An ordinary save takes neither lock, so it can land at any moment.
+          const ref = documents[random(documents.length)]!, head = `hand-${step.toString()}`;
+          ref.source = { kind: 'snapshot', tileDocumentId: head, fidelity: 'editable' };
+          edited.set(ref.id, head);
+          seen.edits++;
+        } else if (kind === 1 && tabs < 3) {
+          // Its locks go; whatever it was making still finishes and tries to store.
+          o.locks.close(live);
+          start(false);
+          seen.crashes++;
+        } else if (kind === 2 && tabs < 3 && live.startsWith('new')) {
+          start(true);
+          seen.takeovers++;
+        } else if (kind === 3 && documents.length > 1) {
+          const [gone] = documents.splice(random(documents.length), 1);
+          removed.add(gone!.id);
+          edited.delete(gone!.id);
+          seen.removals++;
+        }
+        if (random(2) && o.making.length > next) o.making[next++]!.release();
+        for (let turns = random(6); turns > 0; turns--) await settle();
+      }
+      await o.finish(Promise.all(runs));
+      const at = `seed ${seed.toString()}`;
+      const job = await o.job();
+      const { items } = await o.database.listItems('method-job');
+      expect(job.status, at).toBe('succeeded');
+      expect(items.map(item => item.ordinal), at).toEqual([0, 1, 2]);
+      const stored = items.filter(item => item.status === 'succeeded');
+      expect(job.batchSummary, at).toMatchObject({ completed: 3, processed: stored.length, skipped: 3 - stored.length, resumeSafety: 'safe' });
+      for (const item of items) {
+        const candidate = await o.database.readMethodCandidate('method-job', item.ordinal);
+        expect(candidate !== null, at).toBe(item.status === 'succeeded');
+      }
+      const kept = await keepProjectMethodResults('method-job', [0, 1, 2], { ...o.publication, database: o.database });
+      items.forEach((item, index) => {
+        const mayKeep = item.status === 'succeeded' && !edited.has(item.documentRefId) && !removed.has(item.documentRefId);
+        expect(kept[index] === 'kept', at).toBe(mayKeep);
+        if (mayKeep) seen.kept++; else seen.refused++;
+      });
+      for (const [id, head] of edited) {
+        expect(o.project.documents.find(ref => ref.id === id)?.source, at).toMatchObject({ tileDocumentId: head });
+      }
+    }
+    expect(Math.min(...Object.values(seen)), JSON.stringify(seen)).toBeGreaterThan(10);
   });
 
   it('keeps one runner and one document change at a time through 40 shuffled orders, with no deadlock', async () => {
