@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { unzipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,13 +14,14 @@ import { hash } from '../identity';
 import { packageMethodCatalogue } from '../methodPackage';
 import type { MethodRunRow } from '../methodRun';
 import { runCatalogueRelease } from '../release';
-import { ACCEPTED_BY, type ReviewerKind } from './accepted';
+import { ACCEPTED_BY, reviewerId, type ReviewerKind } from './accepted';
 import { answersText, recordAnswers } from './answers';
 import { confirmPerson, reviewStep, takeReviewFlags } from './command';
 import { FAULTS, seeded, withFault } from './faults';
 import type { Raster } from './picture';
+import { personFinder } from './people';
 import { namedAnswers, namedCounts, refreshNamed } from './report';
-import { lockedRun } from './runs';
+import { lockedRun, type ReviewPhoto, type ReviewRun } from './runs';
 import { NOTICE } from './trust';
 import { readTruths, type PackTruth } from './truth';
 import { packFolder, writeReviewPack } from './write';
@@ -89,10 +91,11 @@ describe('the pack', () => {
   it('says first that opening it sends the photos, and names no photo, tool, reason or place of the run', async () => {
     const { pack, out, root } = await release(), { dir, result, truth } = await pack();
     expect((await readFile(join(dir, '0-READ-FIRST.txt'), 'utf8')).split('\n', 1)).toEqual([NOTICE]);
-    const list = JSON.parse(await readFile(join(dir, 'list.json'), 'utf8')) as { items: { item: string; kind: string }[] };
+    const list = JSON.parse(await readFile(join(dir, 'list.json'), 'utf8')) as { items: object[] };
     expect(Object.entries(list)[0]).toEqual(['notice', NOTICE]);
+    expect(Object.keys(list.items[0]!)).toEqual(['item', 'photo', 'candidates']);
     // The tested method, word for word: another text is another reviewer, and needs its own test.
-    expect(hash(await readFile(join(dir, 'method.txt')))).toBe('72b3db6ceb54f75b5ba565a24f3a3ff842c1c91ed4b36d801a46a01581de9486');
+    expect(hash(await readFile(join(dir, 'method.txt')))).toBe('31e26c94da5243ad924092ad759a4cc05c7ad6e435a495526617ce40637d4add');
     for (const name of ['0-READ-FIRST.txt', 'list.json']) {
       expect(await readFile(join(dir, name), 'utf8')).not.toMatch(/ready-|stuck-|someone|review-check|segmentation|overlay|faulty|\bclean\b/u);
       expect(await readFile(join(dir, name), 'utf8')).not.toContain(root);
@@ -107,6 +110,33 @@ describe('the pack', () => {
     // The same pack until somebody answers it: a second draw would show which items change.
     expect((await pack()).result.pack).toBe(result.pack);
     expect(await readdir(join(out, '.review-check'))).toEqual(['pack-1.json']);
+  });
+
+  it('does not tell the checks by its dates: all is drawn before the first write, and everything has one date', async () => {
+    const { out, root } = await release(), dir = join(root, 'pack'), wrote: boolean[] = [];
+    const result = await lockedRun(out, run => writeReviewPack(run, dir, async () => false, line => { if (line.includes('writing')) { wrote.push(existsSync(dir)); expect(line).toMatch(/writing \d+\.\d MB/u); } }));
+    expect(wrote).toEqual([false]);
+    const names = ['.', ...await readdir(dir, { recursive: true })];
+    expect(names).toHaveLength(1 + result.items + result.pictures + 3);
+    expect(new Set(await Promise.all(names.map(async name => (await stat(join(dir, name))).mtimeMs)))).toEqual(new Set([Date.UTC(2020, 0, 1)]));
+  });
+
+  it('says the whole command for an agent and for a person', async () => {
+    const { pack } = await release(), { dir } = await pack(), text = await readFile(join(dir, '0-READ-FIRST.txt'), 'utf8');
+    const commands = text.split('\n').filter(line => line.includes('npm run')).map(line => [...line.matchAll(/"[^"]*"|\S+/gu)].map(([word]) => word.replaceAll('"', '')));
+    expect(commands.map(words => words.slice(0, 4))).toEqual([['npm', 'run', 'catalogue:release', '--'], ['npm', 'run', 'catalogue:release', '--']]);
+    expect(commands.map(words => takeReviewFlags(words.slice(4)))).toEqual([
+      { rest: ['--out', 'RUN'], flags: { answers: 'FILE', reviewer: 'YOUR NAME', ownerSaid: "THE OWNER'S WORDS", person: false } },
+      { rest: ['--out', 'RUN'], flags: { answers: 'FILE', reviewer: 'YOUR NAME', person: true } }]);
+  });
+
+  it('counts a photo the person check cannot read as one with a person', async () => {
+    let closed = 0;
+    const verdicts = { clear: false, 'set-aside': false, person: true, unavailable: true } as const, read = async (path: string) => ({ verdict: path as keyof typeof verdicts });
+    const find = personFinder({ photos: [{ folder: 'none' }] } as unknown as ReviewRun, undefined, () => ({ read, close: async () => { closed++; } }));
+    for (const [original, person] of Object.entries(verdicts)) expect(await find({ original } as ReviewPhoto), original).toBe(person);
+    await find.close();
+    expect(closed).toBe(1);
   });
 
   it('leaves out a photo the person check finds somebody in, and refuses a folder that is in use or among the photos', async () => {
@@ -187,10 +217,12 @@ describe('an agent\'s answers', () => {
     const some = await release(), { truth } = await some.pack();
     const clean = Object.fromEntries(truth.items.filter(item => item.check === 'clean').map(item => [item.item, 'none']));
     expect((await some.answer(truth, clean, { may: true })).recorded).toMatchObject({ round: { effect: 'check-failed' }, cleanRefused: [expect.stringContaining('ready-'), expect.stringContaining('ready-')] });
-    // A check whose picture is gone is no check: three of the eight are too many to lose.
-    const lost = await release(), { truth: whole, dir } = await lost.pack();
-    for (const item of faulty(whole).slice(0, 3)) await rm(join(dir, item, '1.jpg'));
-    expect((await lost.answer(whole, {}, { may: true })).recorded.round).toMatchObject({ effect: 'suggested', check: { faulty: 3, passed: null } });
+    // A check whose picture is gone may be one that was answered wrong, as these two were.
+    const lost = await release(), { truth: whole, dir } = await lost.pack(), [first, second] = faulty(whole);
+    for (const item of [first!, second!]) await rm(join(dir, item, '1.jpg'));
+    const { recorded } = await lost.answer(whole, { [first!]: '1', [second!]: '1' }, { may: true });
+    expect(recorded.round).toMatchObject({ effect: 'suggested', check: { faulty: 4, damaged: 2, passed: null } });
+    expect(answersText(recorded).join(' ')).toContain('2 of them are gone or changed');
     const few = await release(5), { truth: unchecked, result } = await few.pack();
     expect(result).toMatchObject({ items: 3, checked: false });
     expect((await few.answer(unchecked, {}, { may: true })).recorded.round).toMatchObject({ effect: 'suggested', check: { passed: null } });
@@ -204,6 +236,13 @@ describe('an agent\'s answers', () => {
     const { recorded } = await answer(truth, {}, { may: true });
     expect(recorded.round.photos).toEqual([]);
     expect(recorded.round.void.map(({ why }) => why)).toEqual(['the picture was made again or changed after it was looked at', 'a picture in the pack is gone or was changed', 'the original was changed or removed']);
+  });
+
+  it('lose the photo when its accepted file is changed on disk', async () => {
+    const { pack, answer, out } = await release(), { truth } = await pack();
+    await answer(truth, {}, { may: true });
+    await writeFile(join(out, 'method', 'needs-check', 'stuck-b.png'), 'changed later');
+    expect([...(await namedAnswers(out)).keys()].sort()).toEqual(['stuck-a.png', 'stuck-c.png']);
   });
 
   it('lose the photo again when the release makes its picture anew', async () => {
@@ -237,6 +276,19 @@ describe('a person\'s answers', () => {
     await recordReleaseDecisions(out, [{ source: 'stuck-b.png', decision: 'reject', sourceSha256: row.sourceSha256, pictures: [row.draft.outputs[0]!.sha256], decidedAt: new Date().toISOString() }]);
     expect([...(await namedAnswers(out)).keys()]).toEqual(['stuck-c.png']);
     expect((await refreshNamed(out))).toMatchObject({ ready: 9, accepted: { byName: { Ana: 1 } }, onPage: { rejected: 1 }, left: 2 });
+  });
+
+  it('need a name no agent has used in this run, in any script', async () => {
+    const { pack, answer, out } = await release(), { truth } = await pack();
+    await answer(truth, {}, { may: true, name: 'Ana' });
+    const before = await readFile(join(out, ACCEPTED_BY));
+    await expect(answer(truth, {}, { kind: 'person', name: 'ANA' })).rejects.toThrow('already the name of an agent');
+    expect(await readFile(join(out, ACCEPTED_BY))).toEqual(before);
+    expect((await answer(truth, {}, { kind: 'person', name: 'Ana B' })).recorded.round.effect).toBe('accepted');
+    expect([reviewerId('José'), reviewerId('JOSE'), reviewerId('Ana B')]).toEqual(['jose', 'jose', 'ana-b']);
+    const others = ['Анна', 'Иван', 'Анна 2', 'Иван 2', '安娜'].map(reviewerId);
+    expect(new Set(others).size).toBe(5);
+    for (const id of others) expect(id).toMatch(/^[a-z0-9-]+-[0-9a-f]{8}$/u);
   });
 
   it('come from a person: an agent\'s shell cannot use --person, nor --accept on the review command', async () => {

@@ -44,7 +44,8 @@ Held photos go to the person. Only if the owner asked you in this session to loo
 them, add --review-pack NEW_DIR and read its 0-READ-FIRST.txt: opening that folder sends
 the photos to your provider. Answer under your own name with --answers FILE --reviewer
 NAME --owner-said "WORDS". Your picks are suggestions; a person accepts. Never use
---person or catalogue:review --accept, and never call such a photo Ready.`
+--person or catalogue:review --accept, never write a file for catalogue:review --answers
+yourself, and never call such a photo Ready.`
     : 'This checkout has no catalogue:prepare npm script. Use the shipped pipelines below; do not invent that command.'}
 
 - Optional catalogue correction: one folder per product to measured report.json and an HTML

@@ -14,8 +14,6 @@ export interface ReviewFile { readonly path: string; readonly sha256: string }
 export interface ReviewCandidate {
   readonly files: readonly ReviewFile[];
   readonly picture: ReviewFile;
-  /** Why the device did not pass this picture, when it said. */
-  readonly heldFor: readonly string[];
 }
 export interface ReviewPhoto {
   /** The photo's name in the whole run. */

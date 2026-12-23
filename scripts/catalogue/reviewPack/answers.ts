@@ -74,6 +74,10 @@ async function record(run: ReviewRun, options: RecordOptions): Promise<RecordedA
 
   const before = rounds.find(round => round.pack === truth.pack && round.answersSha256 === answersSha256 && mine(round));
   if (before) return done(before, rounds, true);
+  // Counts, folders and packages go by the name alone, so one name must not stand for an agent and a person.
+  if (rounds.some(round => reviewerId(round.reviewer.name) === reviewerId(reviewer.name) && round.reviewer.kind !== reviewer.kind)) {
+    throw new Error(`${reviewer.name} is already the name of ${reviewer.kind === 'agent' ? 'a person' : 'an agent'} who answered in this run. Use another name; nothing was recorded.`);
+  }
   if (reviewer.kind === 'agent') {
     if (rounds.some(round => round.pack === truth.pack)) throw new Error('This pack has been answered already. An agent looks once; nothing was recorded.');
     // A second agent name could be the same agent trying again.
@@ -87,9 +91,10 @@ async function record(run: ReviewRun, options: RecordOptions): Promise<RecordedA
     return true;
   };
   const check = { faulty: 0, faultyAccepted: 0, clean: 0, cleanAccepted: 0 }, photos: AnsweredPhoto[] = [], voided: { item: string; why: string }[] = [];
+  let damaged = 0;
   for (const item of truth.items) {
     const answer = answers.get(item.item), drop = (why: string) => { if (answer !== undefined) voided.push({ item: item.item, why }); };
-    if (!await intactPack(item)) { drop('a picture in the pack is gone or was changed'); continue; }
+    if (!await intactPack(item)) { if (item.check) damaged++; drop('a picture in the pack is gone or was changed'); continue; }
     if (item.check) {
       if (item.candidates.some(candidate => candidate.fault)) check.faulty++;
       if (item.check === 'clean') check.clean++;
@@ -109,7 +114,9 @@ async function record(run: ReviewRun, options: RecordOptions): Promise<RecordedA
     photos.push({ source: item.source, sourceSha256: item.sourceSha256, answer: picked ? 'candidate' : answer as AnsweredPhoto['answer'],
       ...(picked ? { files: picked.files } : {}), seen: item.candidates.map(candidate => candidate.picture) });
   }
-  const score: CheckScore = { ...check, passed: passes(check.faulty, check.faultyAccepted, check.clean, check.cleanAccepted) };
+  const passed = passes(check.faulty, check.faultyAccepted, check.clean, check.cleanAccepted);
+  // A check that is gone may be one that was answered wrong.
+  const score: CheckScore = { ...check, ...(damaged ? { damaged } : {}), passed: damaged && passed ? null : passed };
   const mayAccept = options.agentsMayAccept ?? AGENTS_MAY_ACCEPT;
   // A person's answers count whatever they score: they are the last word, and the score is for them to see.
   const effect = reviewer.kind === 'person' ? 'accepted' : score.passed === false ? 'check-failed' : mayAccept && score.passed && ownerSaid ? 'accepted' : 'suggested';
@@ -127,14 +134,15 @@ export const recordAnswers = (options: RecordOptions): Promise<RecordedAnswers> 
 export function answersText({ round, replayed, missing, unknown, cleanRefused }: RecordedAnswers): string[] {
   const { name, kind } = round.reviewer, picked = round.photos.filter(photo => photo.answer === 'candidate').length, { check, effect } = round;
   const count = (many: number, one: string, more = one + 's') => `${many} ${many === 1 ? one : more}`;
-  const checks = check.passed === null ? `Hidden checks: too few to say anything${check.faulty + check.clean ? ` (${check.faulty + check.clean})` : ''}.`
+  const checks = check.passed === null && check.damaged ? `Hidden checks: pictures of ${check.damaged} of them are gone or changed, so they say nothing.`
+    : check.passed === null ? `Hidden checks: too few to say anything${check.faulty + check.clean ? ` (${check.faulty + check.clean})` : ''}.`
     : `Hidden checks: accepted ${check.faultyAccepted} of ${check.faulty} faulty and ${check.cleanAccepted} of ${check.clean} clean. ${check.passed ? 'Passed.' : 'Failed.'}`;
   return [
     ...(replayed ? ['These answers were recorded before; nothing changed.'] : []),
     `${name} (${kind}): picked a picture for ${count(picked, 'photo')} and none for ${round.photos.length - picked}. ${checks}`,
     ...(check.passed ? [`This is a small check. It finds careless work: a reviewer who accepts one bad picture in three still passes ${Math.round(luckyPass(check.faulty) * 100)} times in 100.`] : []),
     ...(effect === 'check-failed' ? [`None of the picks of ${name} in this run count. Its photos stay for a person, and no agent can answer for them now.`] : []),
-    ...(effect === 'suggested' ? [check.passed === null ? 'Without enough hidden checks an agent\'s picks are only suggestions.' : 'Agents can only suggest for now: a person has to accept.'] : []),
+    ...(effect === 'suggested' ? [check.passed === null ? 'Without enough whole hidden checks an agent\'s picks are only suggestions.' : 'Agents can only suggest for now: a person has to accept.'] : []),
     ...(cleanRefused.length ? [`${name} refused ${count(cleanRefused.length, 'picture')} the tool calls Ready. Look at: ${cleanRefused.join(', ')}`] : []),
     ...round.void.map(({ item, why }) => `Item ${item} does not count: ${why}.`),
     ...(missing.length ? [`Without an answer: ${missing.join(', ')}. Those photos stay as they were.`] : []),

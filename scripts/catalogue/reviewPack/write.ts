@@ -8,7 +8,7 @@ import { looksAt, readRounds, standingAnswers, type Standing } from './accepted'
 import { FAULTS, seeded, shuffled, withFault, type Fault } from './faults';
 import { packJpeg, pictureReader, type Raster } from './picture';
 import type { ReviewCandidate, ReviewPhoto, ReviewRun } from './runs';
-import { NOTICE } from './trust';
+import { AGENTS_MAY_ACCEPT, NOTICE } from './trust';
 import { readTruths, saveTruth, type PackTruth, type TruthItem } from './truth';
 
 /** Checks per pack: "more than one faulty" says little about a handful of pictures and is far too strict on hundreds, so a large batch gets further packs. */
@@ -18,14 +18,17 @@ export const FEWEST_CHECKS = 6;
 const CLEAN = 2;
 /** One look by an agent and one by a person. */
 const MOST_LOOKS = 2;
-/** Measured on 1,200 px JPEGs; only for the estimate printed first. */
-const PICTURE_BYTES = 180_000;
-/** Every pack file gets one date, so that none tells when its picture was made. */
+/** The one date of every file and folder in a pack, so that none tells when it was made. */
 const FILE_DATE = new Date(Date.UTC(2020, 0, 1));
 
 export const ANSWERS_SCHEMA = 'review-answers-v1';
-/** The reviewer's method, word for word as it was tested. A changed word needs a new test: the file is held by its digest. */
-export const readMethodText = () => readFile(new URL('./method.txt', import.meta.url));
+/** The reviewer's method, word for word as it was tested, and its digest. A changed word is another reviewer and needs a new test. */
+export const METHOD_SHA256 = '31e26c94da5243ad924092ad759a4cc05c7ad6e435a495526617ce40637d4add';
+async function readMethodText(): Promise<Uint8Array> {
+  const text = await readFile(new URL('./method.txt', import.meta.url));
+  if (hash(text) !== METHOD_SHA256) throw new Error('The review method is not the text that was tested. No pack was written.');
+  return text;
+}
 
 export interface ReviewPackResult {
   readonly notice: string;
@@ -79,6 +82,14 @@ function choose(run: ReviewRun, rounds: Awaited<ReturnType<typeof readRounds>>, 
 interface Drawn { readonly source: string; readonly sourceSha256: string; readonly photo: Raster; readonly check?: 'clean' | 'faulty';
   readonly candidates: readonly { readonly raster: Raster; readonly from: ReviewCandidate; readonly fault?: Fault }[] }
 
+/** An item as the pack will hold it: only its JPEGs, so that a full pack fits in memory. */
+interface Packed extends Omit<TruthItem, 'item'> { readonly pictures: readonly Uint8Array[] }
+function packed({ source, sourceSha256, photo, check, candidates }: Drawn): Packed {
+  const first = packJpeg(photo), rest = candidates.map(({ raster }) => packJpeg(raster));
+  return { source, sourceSha256, photo: hash(first), ...(check ? { check } : {}), pictures: [first, ...rest],
+    candidates: candidates.map(({ from, fault }, index) => ({ shown: hash(rest[index]!), files: from.files, picture: from.picture.sha256, ...(fault ? { fault } : {}) })) };
+}
+
 /** Writes one pack for a finished run, under its lock. The same run gives the same pack until somebody answers it. */
 export async function writeReviewPack(run: ReviewRun, dir: string, showsPerson: (photo: ReviewPhoto) => Promise<boolean>, log: (line: string) => void): Promise<ReviewPackResult> {
   const rounds = await readRounds(run.root), truths = await readTruths(run.root);
@@ -93,8 +104,7 @@ export async function writeReviewPack(run: ReviewRun, dir: string, showsPerson: 
   }
   const nothing = { notice: NOTICE, dir: null, items: 0, pictures: 0, bytes: 0, checked: false, leftOut: left };
   if (!now.length) return nothing;
-  const estimate = now.reduce((sum, { candidates }) => sum + 1 + candidates.length, 0) + CHECKS * 2;
-  log(`Review pack: writing about ${Math.ceil(estimate * PICTURE_BYTES / 1e6)} MB to ${dir}`);
+  const method = await readMethodText();
 
   // A second draw of the checks would let a reviewer compare two packs and see which items changed.
   const seed = open?.seed ?? randomBytes(16).toString('hex'), random = seeded(seed), reader = pictureReader();
@@ -112,49 +122,45 @@ export async function writeReviewPack(run: ReviewRun, dir: string, showsPerson: 
     return original && pictures.length ? { source: photo.source, sourceSha256: photo.sourceSha256!, photo: original, candidates: pictures } : null;
   };
 
-  await mkdir(dir, { recursive: true });
-  const items: TruthItem[] = [], listed: { item: string; kind: 'finished' | 'stuck'; photo: string; candidates: string[] }[] = [];
-  let bytes = 0;
-  const save = async (path: string, content: string | Uint8Array) => {
-    await writeFile(join(dir, path), content, { flag: 'wx' });
-    await utimes(join(dir, path), FILE_DATE, FILE_DATE);
-    bytes += Buffer.byteLength(content);
-  };
-  const add = async (drawn: Drawn) => {
-    const item = String(items.length + 1).padStart(3, '0');
-    await mkdir(join(dir, item));
-    const shown = async (name: string, raster: Raster) => { const jpeg = packJpeg(raster); await save(`${item}/${name}.jpg`, jpeg); return hash(jpeg); };
-    const photo = await shown('photo', drawn.photo), candidates = [];
-    for (const [index, { raster, from, fault }] of drawn.candidates.entries()) {
-      candidates.push({ shown: await shown(String(index + 1), raster), files: from.files, picture: from.picture.sha256, ...(fault ? { fault } : {}) });
-    }
-    items.push({ item, source: drawn.source, sourceSha256: drawn.sourceSha256, photo, ...(drawn.check ? { check: drawn.check } : {}), candidates });
-    // The method text uses these two words: a finished picture is also judged by its place in the frame.
-    listed.push({ item, kind: candidates.length > 1 ? 'stuck' : 'finished', photo: `${item}/photo.jpg`, candidates: candidates.map((_, index) => `${item}/${index + 1}.jpg`) });
-  };
-
+  const contents: Packed[] = [];
+  let checked: boolean;
   try {
     const checks = await drawChecks(run, now, new Set(truths.filter(truth => truth !== open).flatMap(truth => truth.items.filter(item => item.check).map(item => item.sourceSha256))),
       // A release has looked for people in every Ready photo already; a saved Look has not.
       async planned => run.kind === 'look' && await showsPerson(planned.photo) ? null : draw(planned), random);
+    checked = checks.length >= FEWEST_CHECKS;
     // One check in each of as many equal parts of the list, so none of them stands at an end by rule.
     const part = now.length / Math.max(1, checks.length), places = checks.map((_, index) => Math.floor((index + random()) * part));
     for (const [index, planned] of now.entries()) {
-      for (const [at, check] of checks.entries()) if (places[at] === index) await add(check);
+      for (const [at, check] of checks.entries()) if (places[at] === index) contents.push(packed(check));
       const drawn = await draw(planned);
-      if (drawn) await add(drawn); else left.unreadable++;
+      if (drawn) contents.push(packed(drawn)); else left.unreadable++;
     }
-    if (left.unreadable === now.length) return nothing;
-    const pack = hash(canonical(items.map(({ item, photo, candidates }) => [item, photo, candidates.map(({ shown }) => shown)]))).slice(0, 32);
-    const again = open?.pack === pack ? open : null;
-    await saveTruth(run.root, { number: again?.number ?? (last?.number ?? 0) + 1, pack, seed, dir, items });
-    await save('method.txt', await readMethodText());
-    await save('0-READ-FIRST.txt', howTo(pack));
-    // Last: a pack that was stopped half way has no list, so nobody can answer it.
-    await save('list.json', json({ notice: NOTICE, schema: 'review-pack-v1', pack, method: 'method.txt',
-      answers: { candidate: 'the number of the candidate to publish, such as "1"', keep: 'publish none; the photo is better left as it is', none: 'publish none', unsure: 'cannot tell' }, items: listed }));
-    return { notice: NOTICE, dir, pack, items: items.length, pictures: items.reduce((sum, item) => sum + 1 + item.candidates.length, 0), bytes, checked: checks.length >= FEWEST_CHECKS, leftOut: left };
   } finally { await reader.close(); }
+  if (left.unreadable === now.length) return nothing;
+
+  // Nothing is written before everything is drawn: the checks are drawn first, so the time between two folders would name them.
+  const items = contents.map(({ pictures: _, ...item }, index): TruthItem => ({ item: String(index + 1).padStart(3, '0'), ...item }));
+  const pack = hash(canonical(items.map(({ item, photo, candidates }) => [item, photo, candidates.map(({ shown }) => shown)]))).slice(0, 32);
+  const again = open?.pack === pack ? open : null;
+  const files: (readonly [string, string | Uint8Array])[] = [
+    ...contents.flatMap(({ pictures }, index) => pictures.map((bytes, at) => [`${items[index]!.item}/${at || 'photo'}.jpg`, bytes] as const)),
+    ['method.txt', method],
+    ['0-READ-FIRST.txt', howTo(pack, run.kind)],
+    // Last: a pack that was stopped half way has no list, so nobody can answer it.
+    ['list.json', json({ notice: NOTICE, schema: 'review-pack-v1', pack, method: 'method.txt',
+      answers: { candidate: 'the number of the candidate to publish, such as "1"', keep: 'publish none; the photo is better left as it is', none: 'publish none', unsure: 'cannot tell' },
+      items: items.map(({ item, candidates }) => ({ item, photo: `${item}/photo.jpg`, candidates: candidates.map((_, index) => `${item}/${index + 1}.jpg`) })) })],
+  ];
+  const bytes = files.reduce((sum, [, content]) => sum + Buffer.byteLength(content), 0);
+  log(`Review pack: writing ${(bytes / 1e6).toFixed(1)} MB to ${dir}`);
+  await saveTruth(run.root, { number: again?.number ?? (last?.number ?? 0) + 1, pack, seed, dir, items });
+  await mkdir(dir, { recursive: true });
+  for (const { item } of items) await mkdir(join(dir, item));
+  for (const [path, content] of files) await writeFile(join(dir, path), content, { flag: 'wx' });
+  // Folders after what is in them, and the pack itself last: writing into a folder changes its date.
+  for (const path of [...files.map(([name]) => name), ...items.map(({ item }) => item), '.']) await utimes(join(dir, path), FILE_DATE, FILE_DATE);
+  return { notice: NOTICE, dir, pack, items: items.length, pictures: files.length - 3, bytes, checked, leftOut: left };
 }
 
 /** The hidden checks: Ready pictures of this run, a few untouched and the others with a fault. None when there are too few to say anything. */
@@ -196,13 +202,14 @@ async function drawChecks(run: ReviewRun, now: readonly Planned[], used: Readonl
   return clean.length === CLEAN && clean.length + faulty.length >= FEWEST_CHECKS ? shuffled([...clean, ...faulty], random) : [];
 }
 
-const howTo = (pack: string) => `${NOTICE}
+const howTo = (pack: string, kind: ReviewRun['kind']) => {
+  const command = `npm run ${kind === 'release' ? 'catalogue:release --' : 'method -- run'} --out "RUN" --answers "FILE"`;
+  return `${NOTICE}
 
-What this is: photos the batch could not finish by itself, each with one or more finished pictures to choose from.
+What this is: photos the batch could not finish by itself, each with one or more pictures to choose from.
 Every folder has photo.jpg, the original, and 1.jpg, 2.jpg and so on, the candidates. list.json lists them.
 
-1. Read method.txt and judge every item by it. Where it says "finished", there is one candidate and its place in the
-   frame counts. Where it says "stuck", there are several.
+1. Read method.txt and judge every item by it. Every candidate is shown framed as it would be delivered.
 2. Look at each item once. Some items are checks whose answer is already known. If too many of those are answered
    wrong, none of your picks count.
 3. Write a file like this one, with every item in it:
@@ -212,8 +219,18 @@ Every folder has photo.jpg, the original, and 1.jpg, 2.jpg and so on, the candid
 
    "1" publishes candidate 1. "none" and "keep" publish nothing; "keep" also says that the photo is better left as it
    is. "unsure" leaves the photo for a person. An item without an answer stays with a person too.
-4. Give the file to the command that made this pack, with --out, --answers FILE and --reviewer with your own name.
-   Answer only from what you see in this folder.
+4. Record it with one of these commands and no other flags. RUN is the --out folder of the command that made this pack,
+   FILE is the file from step 3.
+
+   An agent, with its own name and what the owner told it:
+   ${command} --reviewer "YOUR NAME" --owner-said "THE OWNER'S WORDS"
+
+   A person, at a terminal:
+   ${command} --reviewer "YOUR NAME" --person
+
+   ${AGENTS_MAY_ACCEPT ? 'An agent\'s picks count only if it does well enough on the checks.' : 'For now an agent\'s picks are only suggestions: a person has to accept.'}
+   Answer only from what you see in this folder, and leave it as it is until the answers are recorded.
 `;
+};
 
 export type { PackTruth };

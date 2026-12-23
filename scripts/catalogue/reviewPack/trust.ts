@@ -1,8 +1,8 @@
 /**
  * Whether a named agent may accept a stuck photo when the owner tells it to. Off, its picks are suggestions: shown first,
- * nothing accepted, nothing packaged. Turn it on only in a change that cites a passed blind test of the reviewer on packs
- * this code wrote, with badges, captions, screenshots, off-center pictures and single-candidate items in them
- * (docs/adr, "a named reviewer may answer for stuck batch photos"). A suggestion recorded while it was off stays one: `effect` is saved.
+ * nothing accepted, nothing packaged. The text in method.txt has passed its blind test; what is left before this may be
+ * turned on is in docs/adr, "a named reviewer may answer for stuck batch photos". A suggestion recorded while it was off
+ * stays one: `effect` is saved.
  */
 export const AGENTS_MAY_ACCEPT: boolean = false;
 

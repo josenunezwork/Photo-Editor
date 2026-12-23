@@ -8,8 +8,9 @@ Status: Accepted
 
 The owner, on 23 December 2026: the agent that started a batch may accept its stuck photos when the owner tells it to in
 that session, and those photos then go to that agent's provider. The name stays on the picture ("Accepted by NAME", never
-Ready), hidden faults are mixed in, and an agent accepts nothing until it has passed a harder test. That test has not been
-passed, so agents only suggest for now.
+Ready), hidden faults are mixed in, and an agent accepts nothing until it has passed a harder test. The reviewer text in
+`method.txt` passed that test the same day. Agents still only suggest until the points under "Before agents may accept"
+are settled.
 
 ## Context
 
@@ -25,9 +26,14 @@ model's yes is not proof.
 - `--answers FILE --reviewer NAME` records closed answers in the run (`accepted-by.json`). An answer counts only while the
   original, the picture and the delivered files are byte for byte the ones that were looked at. No model is asked, so the
   same file gives the same result again.
+- The pack holds the tested reviewer text word for word, held by its digest in code. It shows every picture framed as it
+  would be delivered, so the reviewer also judges its place in the frame.
+- Everything is drawn before anything is written, and every file and folder gets one date, so dates do not tell the checks.
 - About one item in ten, at least six, is a check made from the batch's own Ready pictures: three in four with a fault, the
   rest untouched. A reviewer that accepts two faulty ones, or refuses more than half of the untouched ones, has no picks in
-  that run, and no agent gets a second try there. With fewer than six checks an agent can only suggest.
+  that run, and no agent gets a second try there. With fewer than six checks, or when a check's picture was changed or
+  removed, an agent can only suggest.
+- One name stands for one kind of reviewer in a run: a name an agent has used is refused for a person, and the reverse.
 - `AGENTS_MAY_ACCEPT` in `scripts/catalogue/reviewPack/trust.ts` is the one switch. While it is off, an agent's picks are
   suggestions: shown first on the review page, in no package. What was recorded as a suggestion stays one.
 - A person can answer the same pack now, with `--person` at a terminal. A person's answer beats an agent's, and the review
@@ -38,12 +44,26 @@ model's yes is not proof.
 
 ## What still may not happen
 
-- No agent makes a photo Ready, answers without the owner's word in that session, or answers in the owner's name: the
-  review command refuses `--accept`, and `--answers` refuses `--person`, in a shell that a known agent started.
+- No agent makes a photo Ready, or answers without the owner's word in that session. In a shell that a known agent started,
+  `catalogue:review` refuses `--accept`, and `--answers` refuses `--person`.
+- An agent must not answer in the owner's name, but one route stays open: `catalogue:review --answers FILE` records a file
+  as the owner's own answers, also when an agent runs it. Owners save that file on the review page and ask their agent to
+  record it, and the tool cannot tell it from a file an agent wrote. The agent rules forbid writing one.
 - Neither the app nor the tools call a reviewer or send a picture.
 - Photos in which the device sees a person or a room are never packed.
 
+## Before agents may accept
+
+- The review of this change is passed, and the change is on main.
+- Checks with several candidates are one picture with different faults, while a stuck photo's candidates have different
+  outlines, so comparing them could tell the checks. Today's releases have one candidate for each photo; `method run` can
+  have two.
+- The first 30 pictures an agent accepts are listed apart for the owner to look at. That list is not built.
+
 ## Consequences
+
+- A release keeps one picture for each stuck photo, that of its last stage. When a second outline replaces the first draft,
+  the pack shows only the second. `method run` keeps both, and its pack shows both.
 
 - The owner's word is reported by the agent (`--owner-said`) and kept with the answers. The tool cannot check it. It also
   cannot stop an agent on this computer from reading the run folder, where the truth about the checks is, or from hiding

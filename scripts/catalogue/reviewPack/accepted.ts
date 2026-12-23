@@ -30,7 +30,9 @@ export interface CheckScore {
   readonly faultyAccepted: number;
   readonly clean: number;
   readonly cleanAccepted: number;
-  /** Null when too few checks could be made to say anything. */
+  /** Checks whose pack pictures were gone or changed when the answers came. With one of them nobody can pass. */
+  readonly damaged?: number;
+  /** Null when the checks say nothing: too few, or some were damaged. */
   readonly passed: boolean | null;
 }
 export interface ReviewRound {
@@ -69,8 +71,14 @@ export async function readRounds(root: string): Promise<readonly ReviewRound[]> 
 }
 export const roundsRecord = (rounds: readonly ReviewRound[]) => ({ schema: SCHEMA, rounds });
 
-/** Two spellings of one name are one reviewer, and one folder of the package. */
-export const reviewerId = (name: string): string => slug(name);
+/**
+ * Two spellings of one name are one reviewer, and one folder of the package. A name with letters that a slug drops keeps a
+ * mark of its own, or all names in another script would be one reviewer.
+ */
+export function reviewerId(name: string): string {
+  const plain = name.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/gu, '');
+  return slug(plain) + (/^[a-z0-9 .-]*$/u.test(plain) ? '' : '-' + hash(plain).slice(0, 8));
+}
 export const acceptedFolder = (name: string): string => 'accepted-by-' + reviewerId(name);
 
 /** By their bytes: a later run may keep the same files in another of its folders. */

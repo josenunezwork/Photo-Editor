@@ -414,18 +414,21 @@ does it only when the owner of the photos asked for it in that session. The fold
 few hundred kB for each; `0-READ-FIRST.txt` says how to answer. Photos in which the device sees a person or a room are left
 out. Delete the folder when you no longer need it.
 
-An answer is the number of a picture, `keep` (publish the photo as it is), `none` or `unsure`. Only a number accepts
+An answer is the number of a picture, `keep` (the photo is better left as it is), `none` or `unsure`. Only a number accepts
 anything; every other photo stays with you. An answer counts for the exact pictures that were looked at: if the photo or
 its picture changes, it asks again. The same answers file twice gives the same result.
 
 Some items are checks: pictures of this release that are known to be good, or were spoiled on purpose. The output says how
 the reviewer did. An agent that accepts two spoiled ones, or refuses most good ones, has no say in this release. The checks
-find a careless reviewer; they do not prove a good one.
+find a careless reviewer; they do not prove a good one. Leave the folder as it is until the answers are recorded: when a
+check's picture is gone or changed, an agent can only suggest.
 
 An accepted photo is **Accepted by NAME**, never Ready. In `report.json` it stays `held`, with `acceptedBy`, and the exit
 code stays **2** while any photo is held. `catalogue:package` puts it in its own folder, `accepted-by-NAME/`, and counts it
 under `acceptedBy`, not in `byRoute`. For now an agent can only suggest: its picks are marked `suggestedBy` and come
-first on the review page. `--person` works only at a terminal, and an agent cannot use `catalogue:review --accept`.
+first on the review page. `--person` works only at a terminal, and an agent cannot use `catalogue:review --accept`. A
+file given to `catalogue:review --answers` is always recorded as your own answers, whoever runs the command: give an agent
+only a file that you saved on the review page.
 
 `catalogue:holds` accepts a flat `report.json`, a recursive `release-tree.json`, or a release
 folder (aggregating across `folders[].report` with folder-prefixed photo paths when

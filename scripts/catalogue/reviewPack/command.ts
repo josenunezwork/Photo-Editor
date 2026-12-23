@@ -133,7 +133,7 @@ async function answer(rest: readonly string[], { answers, reviewer, ownerSaid, p
   const own = rest.filter(arg => arg !== '--'), out = own.at(-1);
   if (own[0] === 'run') own.shift();
   if (own.length !== 2 || own[0] !== '--out' || !out) throw new Error('--answers reads a finished run and starts nothing: pass only --out, --answers, --reviewer and --owner-said or --person.');
-  if (!/^\p{L}[\p{L}\p{N} .-]{0,39}$/u.test(reviewer!)) throw new Error('--reviewer takes a name: a letter, then up to 39 letters, digits, spaces, dots or dashes.');
+  if (!/^\p{L}[\p{L}\p{M}\p{N} .-]{0,39}$/u.test(reviewer!)) throw new Error('--reviewer takes a name: a letter, then up to 39 letters, digits, spaces, dots or dashes.');
   const [{ recordAnswers, answersText }, { countsText, reviewerId }] = await Promise.all([import('./answers'), import('./accepted')]);
   if (RESERVED.includes(reviewerId(reviewer!))) throw new Error(`--reviewer ${reviewer} says nothing about who looked. Use a name.`);
   if (person) await confirmPerson(reviewer!);
