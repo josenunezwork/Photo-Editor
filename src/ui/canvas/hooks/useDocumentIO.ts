@@ -4013,10 +4013,15 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     recentAccessNoticeRef.current = null;
   }, []);
 
+  const tabShowingFile = useCallback((file: File, handle: FileSystemFileHandle | null | undefined): Promise<string | null> => (
+    handle && switchDocumentTab ? findTabShowingFile(file, handle, documentTabsRef.current, activeDocumentTabIdRef.current, documentFileHandlesRef.current,
+      (documentId) => getProjectDocumentLink(documentId) !== undefined || detachedProjectPhotos.has(documentId)) : Promise.resolve(null)
+  ), [activeDocumentTabIdRef, documentFileHandlesRef, documentTabsRef, switchDocumentTab]);
+
   const openFileByMode = useCallback(
     async (file: File, mode: FilePickerMode, options: BatchOpenFileOptions = {}, handle?: FileSystemFileHandle): Promise<OpenFileResult> => {
       if (options.goToOpenTab && mode === 'open' && handle && switchDocumentTab && !useDocumentTabsStore.getState().busy) {
-        const tabId = await findTabShowingFile(file, handle, documentTabsRef.current, activeDocumentTabIdRef.current, documentFileHandlesRef.current);
+        const tabId = await tabShowingFile(file, handle);
         if (tabId) {
           clearHubOpenTransitionFrame();
           // A refused switch says why itself, and a second tab on the file would be no better answer.
@@ -4139,7 +4144,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
       }
   },
-    [activeDocumentTabIdRef, activeRecentCaptureTokensRef, compositorRef, documentFileHandlesRef, documentTabsRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, showToast, switchDocumentTab],
+    [activeDocumentTabIdRef, activeRecentCaptureTokensRef, compositorRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, showToast, switchDocumentTab, tabShowingFile],
   );
 
   // Open a batch of picked/imported files, each into its own document tab. Stops
@@ -4175,8 +4180,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         continue;
       }
       const tabs = documentTabsRef.current;
-      const isOpen = handle !== null && switchDocumentTab !== undefined
-        && await findTabShowingFile(file, handle, tabs, activeDocumentTabIdRef.current, documentFileHandlesRef.current) !== null;
+      const isOpen = await tabShowingFile(file, handle) !== null;
       const activeTab = tabs.find((tab) => tab.id === activeDocumentTabIdRef.current);
       const canReuseEmptyTab = !useEditorStore.getState().document && activeTab?.kind === 'empty';
 
@@ -4196,7 +4200,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (skipped > 0) {
       showToast(openTabLimitMessage(skipped, MAX_DOCUMENT_TABS), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
-  }, [activeDocumentTabIdRef, documentFileHandlesRef, documentTabsRef, isOpenableFile, isProjectArchiveFileCandidate, openFileByMode, showToast, switchDocumentTab]);
+  }, [activeDocumentTabIdRef, documentTabsRef, isOpenableFile, isProjectArchiveFileCandidate, openFileByMode, showToast, tabShowingFile]);
 
   // Every pick here opens in a tab of its own, so a full strip says so before the person hunts for a file.
   const refuseAtTabLimit = useCallback((): boolean => {

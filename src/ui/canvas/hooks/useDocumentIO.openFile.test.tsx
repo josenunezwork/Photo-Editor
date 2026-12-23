@@ -214,10 +214,12 @@ describe('opening a file that is already open', () => {
     useEditorStore.getState().setDocument(document);
     recordSavedRevertFile(document.id, { kind: 'image', file });
     rememberOpenedFileHandle(file, handleOn(disk, 'photo.png'));
-    const find = (handles = new Map<string, FileSystemFileHandle>(), handle = handleOn(disk, 'photo.png')) =>
-      findTabShowingFile(read(disk, 'photo.png'), handle, tabs(), 'source', handles);
+    const find = (handles = new Map<string, FileSystemFileHandle>(), handle = handleOn(disk, 'photo.png'), isProjectPhoto = false) =>
+      findTabShowingFile(read(disk, 'photo.png'), handle, tabs(), 'source', handles, () => isProjectPhoto);
     await expect(find()).resolves.toBe('source');
     await expect(find(new Map([['source', handleOn({ ...disk }, 'photo.gimpshop')]]))).resolves.toBeNull();
+    // A project's photo keeps its edits in the project, so the file itself opens on its own.
+    await expect(find(undefined, undefined, true)).resolves.toBeNull();
     const broken = Object.assign(handleOn(disk, 'photo.png'), { isSameEntry: async () => { throw new Error('unavailable'); } });
     await expect(find(undefined, broken)).resolves.toBeNull();
   });

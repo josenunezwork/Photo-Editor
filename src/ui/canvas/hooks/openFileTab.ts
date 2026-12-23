@@ -1,6 +1,5 @@
 import { useEditorStore } from '@/state/editorStore';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
-import { detachedProjectPhotos, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { savedRevertFileFor } from './savedRevertSource';
 
 /** The handle each non-project file was opened with, only to recognise that file again. Never a place Save may write. */
@@ -20,12 +19,13 @@ export async function findTabShowingFile(
   tabs: readonly DocumentTabSession[],
   activeTabId: string,
   projectFileHandles: ReadonlyMap<string, FileSystemFileHandle>,
+  isProjectPhoto: (documentId: string) => boolean,
 ): Promise<string | null> {
   if (typeof handle.isSameEntry !== 'function') return null;
   const activeFirst = [...tabs].sort((left, right) => Number(right.id === activeTabId) - Number(left.id === activeTabId));
   for (const tab of activeFirst) {
     const document = tab.id === activeTabId ? useEditorStore.getState().document : tab.session?.document;
-    if (!document || getProjectDocumentLink(document.id) || detachedProjectPhotos.has(document.id)) continue;
+    if (!document || isProjectPhoto(document.id)) continue;
     const known = savedRevertFileFor(document.id);
     if (!known || known.file.size !== file.size || known.file.lastModified !== file.lastModified) continue;
     // A tab saved to a project file shows that file now, no longer the image it was opened from.
