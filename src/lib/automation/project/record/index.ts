@@ -12,6 +12,8 @@ export * from './rememberedFix';
 export * from './verifierResult';
 // One stored evidence row per result and stage.
 export * from './resultEvidence';
+// Which taught steps changed a result, and the digest each has in the run's saved plan.
+export * from './actedSteps';
 // The append-only project record and its look counts.
 export * from './recordEvents';
 // The export rows: each file an export wrote, and its account.
