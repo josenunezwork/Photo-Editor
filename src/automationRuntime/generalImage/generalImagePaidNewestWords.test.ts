@@ -7,7 +7,7 @@ import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
-import { newestPersonWords } from '@/lib/automation/generalImage/followupGoal';
+import { likelyPersonWords, newestPersonWords } from '@/lib/automation/generalImage/followupGoal';
 import { generalImageFollowupGoal } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY } from './generalImageFollowupCopy';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
@@ -277,4 +277,6 @@ it('reads all of the newest reply through both real builders, and nothing when t
   expect(newestPersonWords(generalImageFollowupGoal('Previous request: a hat', 'Add a bow', false))).toBeNull();
   expect(newestPersonWords(generalImageFollowupGoal(once, 'Brighter\nFollow-up: add a bow', false))).toBeNull();
   expect(newestPersonWords(once.slice(0, -5))).toBeNull();
+  // Only the check of a plan's coverage may guess.
+  expect(likelyPersonWords(once.slice(0, once.lastIndexOf('\n')))).toBe('Add a red hat');
 });

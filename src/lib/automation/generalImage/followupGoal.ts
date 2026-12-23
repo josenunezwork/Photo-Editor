@@ -40,3 +40,11 @@ export function newestPersonWords(goal: string): string | null {
 
 /** Whether a goal was built as a follow-up to an earlier request. */
 export const isFollowupGoal = (goal: string): boolean => goal.startsWith(REQUEST);
+
+/**
+ * The same words for checking that a plan covers the request, where a near guess beats none: the last "Follow-up:" line
+ * when the goal does not pair up. Never for a decision to send or spend; those use newestPersonWords.
+ */
+export function likelyPersonWords(goal: string): string {
+  return newestPersonWords(goal) ?? [...goal.matchAll(/^Follow-up: ([^\n]*)$/gmu)].at(-1)?.[1] ?? goal;
+}

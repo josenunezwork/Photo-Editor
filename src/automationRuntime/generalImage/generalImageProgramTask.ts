@@ -185,7 +185,7 @@ import { maskAsset, sourceAsset } from './generalImageTaskAdmission';
 import { createGeneralImageProgramWorkerSources, resolveProgramUpscaler } from './generalImageProgramWorkerSources';
 import type { createGeneralImageClickScope } from './generalImageClickScope';
 import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
-import { newestPersonWords } from '@/lib/automation/generalImage/followupGoal';
+import { likelyPersonWords } from '@/lib/automation/generalImage/followupGoal';
 import { createNewestRequestReader } from './newestRequest';
 import { carryNotAddressed, checkGoalCoverage, goalPartsForReview, planDoesPart } from '@/lib/automation/generalImage/goalCoverage';
 import { createPaidPatchCache, type PaidPatchCache } from './paidPatchCache';
@@ -2653,7 +2653,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     /** The person's words this task's plan answers for. A kept photo already holds the goal and the directions before its Keep. */
     const requestWords = (): string => {
       const kept = captured.earlierRequest?.keptDirections;
-      return kept === undefined ? [newestPersonWords(ports.view().goal) ?? ports.view().goal, ...ports.userDirections()].join('\n')
+      return kept === undefined ? [likelyPersonWords(ports.view().goal), ...ports.userDirections()].join('\n')
         : ports.userDirections().slice(kept).join('\n');
     };
     const carryLeftOut = (direction: string, own: readonly string[], state: 'accounted' | 'unknown') => {
