@@ -2,6 +2,7 @@ import { isSizedProductFrameV1, readProductCropIntentV1 } from '@/lib/automation
 import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { isContactShadowV1, readContactShadowIntentV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
 import { checkCreativePartnerProductDraftV1, documentIsFlatProductRasterV1, productOnAskedWhiteV1, shopEditsInGraphV1, whiteAskedLastV1, type InterpretedMessageV1 } from './creativePartnerProductDraft';
+import { createCreativePartnerProductStepsV1, type PhotoStepRequest } from './creativePartnerProductSteps';
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
 import { ASK_REFUSAL_CAUSE_COPY, PRODUCT_DRAFT_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
 import { readCreativeAssignmentCompoundStepsV1, readPlacedStepsV1, type CreativeAssignmentCompoundStepsV1, type CreativeAssignmentPlacedStepV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
@@ -15,7 +16,6 @@ import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
   readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
-import { productEditNeedsFlatPhotoV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { subjectBackgroundCapabilityAdmitsV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { LOOK_EXCLUSION_SCOPE_WORDS } from '@/lib/automation/agent/creativePartner/regions/lookExclusion';
 import { findSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
@@ -261,10 +261,6 @@ export function selectionCoverageV1(
   return Object.freeze({ edited, protected: protectedFound });
 }
 
-type ProductEditValue = Extract<CreativeAssignmentOperationValueV1, { kind: 'frame-subject' | 'floor-shadow' }>;
-const isProductEdit = (operation: CreativeAssignmentOperationValueV1): operation is ProductEditValue =>
-  operation.kind === 'frame-subject' || operation.kind === 'floor-shadow';
-
 /** A settled draft whose photo cannot be read is tried again this quickly, then once a second this many times. */
 const REVIEW_QUICK_RETRY_MS = [50, 100, 200, 400, 800] as const;
 const REVIEW_SLOW_RETRIES = 30;
@@ -375,11 +371,6 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let recovering = false;
   let invalidationAvailable: boolean | null = null;
   let publishing = false;
-  let productDraftFailure: string | null = null;
-  /** The centring or floor shadow the last step asked for on a photo that cannot take it. */
-  let blockedProductEdit: ProductEditValue | null = null;
-  let shopProductBlockedByLayers = false;
-  const skippedStepReasons = new Map<string, string>();
   let refusalCause: AskRefusalCause | null = null;
   let publicationAbort: AbortController | null = null;
   let admission = 0;
@@ -728,128 +719,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const context = createCreativePartnerContextHostV1({ assignment: () => controller,
     changed: () => { nativeReview = null; clearProgressive(); clearRegion(); clearTaste(); provider.invalidate(); },
   });
-  type PhotoStepRequest = Parameters<CreativeAssignmentStagePortsV1['interpret']>[0]
-    & Readonly<{ conversation?: CreativeAssignmentConversationV1 | null }>;
-  const productEditNextStep = (request: PhotoStepRequest, besideNoise = false) => besideNoise ? PRODUCT_DRAFT_COPY.besideNoise : hasUnkeptDraftOperationsV1(request.graph, keptGraph()?.draft.graph ?? null)
-    ? PRODUCT_DRAFT_COPY.besideDraft : PRODUCT_DRAFT_COPY.layered;
-  const photoBlocks = (graph: CreativeAssignmentGraphV1, operation: ProductEditValue): boolean => native?.productEditBlock?.({ ...graph, regions: [], protection: null,
-    operations: [{ ...operation, scope: { kind: 'whole-photo' }, instanceId: 'product-edit' }] }) === 'photo';
-  /** Centring and a floor shadow on a photo that is not one flat layer: said before a subject is looked for. */
-  const photoBlocksProductEdit = (request: PhotoStepRequest, operation: ProductEditValue): boolean => {
-    if (!photoBlocks(request.graph, operation)) return false;
-    productDraftFailure = productEditNextStep(request); blockedProductEdit = operation;
-    return true;
-  };
-  /**
-   * “Make the background white and centre the product”: a white background asked for first only brightens a near-white one,
-   * as a masked look the centring cannot be drafted with. Asked for after the centring it is the plate the product is
-   * laid on, and both are drafted. The two orders ask for the same picture.
-   */
-  const productEditsBeforeWhiteBackdrop = (request: PhotoStepRequest, steps: readonly string[]): readonly string[] => {
-    const at = steps.findIndex(text => readBackgroundReplacementRequestV1(text)?.isWhiteStudio === true);
-    if (at < 0) return steps;
-    const later = steps.slice(at).filter(text => readCreativeAssignmentShopOperationV1(text, request) !== null
-      || readSubjectBackgroundRequest(text, 'local', request.attempt.source)?.some(target => target.operations.some(isProductEdit)) === true);
-    return later.length === 0 ? steps : [...steps.slice(0, at), ...later, ...steps.slice(at).filter(text => !later.includes(text))];
-  };
-  /**
-   * Centring and a floor shadow rewrite one flat photo layer, so some edits cannot be drafted with them. The part asked
-   * for now is then left out by name and the rest is drafted, instead of the adapter refusing the whole request.
-   */
-  const leaveOutBlockedProductEdits = (request: PhotoStepRequest,
-    interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1>): ReturnType<typeof interpretCreativeAssignmentLocallyV1> => {
-    if (interpreted.code !== 'interpreted' || request.attempt.origin !== 'local') return interpreted;
-    const submitted = new Set(interpreted.submittedClauseIds);
-    const asked = interpreted.brief.clauses.filter(clause => submitted.has(clause.clauseId));
-    if (asked.length > 0 && asked.every(clause => clause.support === 'guided' && clause.operation && isProductEdit(clause.operation))) {
-      productDraftFailure = productEditNextStep(request);
-      return refused('unsupported');
-    }
-    const block = native?.productEditBlock?.(interpreted.graph);
-    if (!block) return interpreted;
-    if (request.graph.operations.some(isProductEdit)) {
-      productDraftFailure = PRODUCT_DRAFT_COPY.besideProduct;
-      return refused('unsupported');
-    }
-    const operations = interpreted.graph.operations.filter(operation => !isProductEdit(operation));
-    if (JSON.stringify(operations) === JSON.stringify(request.graph.operations)) {
-      productDraftFailure = productEditNextStep(request, block === 'beside' && !productEditNeedsFlatPhotoV1({ operations }));
-      return refused('unsupported');
-    }
-    const clauses = interpreted.brief.clauses.map(clause => submitted.has(clause.clauseId) && clause.support === 'executable'
-      && clause.operation && isProductEdit(clause.operation) ? { ...clause, support: 'guided' as const, assessment: 'unserved' as const } : clause);
-    // With one edit left there is no order to keep. Left in, the next look would count as said with the crop and lie on the backdrop too.
-    const { operationOrder, ...rest } = interpreted.graph;
-    const graph = parseCreativeAssignmentGraphV1({ ...rest, operations,
-      ...(operationOrder && (operations.length > 1 || request.graph.operationOrder) ? { operationOrder } : {}) });
-    const brief = parseCreativeAssignmentBriefV1({ ...interpreted.brief, clauses });
-    return graph && brief ? { ...interpreted, graph, brief }
-      : refused(recordCreativeAssignmentRefusalV1('photo-step-brief', creativeAssignmentParseRefusalV1({ operations, clauses })));
-  };
-  const interpretCompoundPhoto = async (request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean,
-    words: readonly string[], said: readonly string[] = words): Promise<InterpretedMessageV1> => {
-    const limit = CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1;
-    let graph = request.graph;
-    let brief = request.brief;
-    const submitted = new Set<string>();
-    const appliedWordings: string[] = [];
-    let overflowWordings: readonly string[] = [];
-    // `words` may run in another order than they were said; the background is decided by the order said.
-    let whiteAskedLast: boolean | null = null, whiteAskedAt = -1;
-    for (const [index, text] of words.entries()) {
-      if (signal.aborted) return refused('cancelled');
-      if (index >= limit) {
-        overflowWordings = words.slice(index);
-        break;
-      }
-      blockedProductEdit = null;
-      const result = await stages.interpretPhotoStep({ ...request, graph, brief, text }, signal, briefWhite, index * limit);
-      const blocked = blockedProductEdit as ProductEditValue | null;
-      if (result.code === 'refused') {
-        if (result.reason === 'capacity' || result.reason === 'clause-budget') {
-          overflowWordings = words.slice(index);
-          break;
-        }
-        if (result.reason !== 'unsupported' && result.reason !== 'needs-target' && result.reason !== 'needs-clarification') return result;
-        const clauseId = `intent-${request.attempt.intentRevision}-${index * limit}`;
-        const clauses = consolidateCreativeAssignmentClausesV1({
-          clauses: [...brief.clauses, {
-            clauseId, wording: text, required: true, acceptanceMethod: 'mechanical', operation: blocked,
-            scope: request.scope, support: blocked ? 'guided' : result.reason, assessment: 'unserved', dependsOn: [], conflictsWith: [],
-          }],
-          operations: graph.operations, submittedIds: new Set([...submitted, clauseId]),
-        });
-        const next = parseCreativeAssignmentBriefV1({ ...brief, clauses });
-        if (!next) return refused(recordCreativeAssignmentRefusalV1('photo-step-brief', creativeAssignmentParseRefusalV1({ clauses })));
-        brief = next;
-        submitted.add(clauseId);
-        continue;
-      }
-      const nextIds = new Set([...submitted, ...result.submittedClauseIds]);
-      if (nextIds.size > limit) {
-        overflowWordings = words.slice(index);
-        break;
-      }
-      // A later backdrop stage can cover an earlier edit of the same area. Keep the live graph and its
-      // clause list together so a covered edit never claims a separate native operation.
-      for (const id of nextIds) {
-        if (result.brief.clauses.some(clause => clause.clauseId === id)) submitted.add(id);
-        else submitted.delete(id);
-      }
-      if (result.brief.clauses.some(clause => result.submittedClauseIds.includes(clause.clauseId) && clause.support === 'executable')) {
-        appliedWordings.push(text);
-      }
-      const asksWhite = whiteAskedLastV1(result), at = said.lastIndexOf(text);
-      if (asksWhite !== null && at >= whiteAskedAt) { whiteAskedLast = asksWhite; whiteAskedAt = at; }
-      graph = result.graph;
-      brief = result.brief;
-    }
-    if (submitted.size === 0) return refused('clause-budget');
-    return {
-      code: 'interpreted', graph, brief, submittedClauseIds: [...submitted], whiteAskedLast,
-      ...(overflowWordings.length > 0 ? { clauseBudgetExceeded: true, appliedWordings, overflowWordings } : {}),
-    };
-  };
+  const productSteps = createCreativePartnerProductStepsV1({
+    keptGraph: () => keptGraph()?.draft.graph ?? null, productEditBlock: graph => native?.productEditBlock?.(graph),
+    interpretPhotoStep: (request, signal, briefWhite, stepOffset) => stages.interpretPhotoStep(request, signal, briefWhite, stepOffset),
+  });
+  const { interpretCompoundPhoto } = productSteps;
 
   /** The adapter admits only the parts its latest draft had: one from an earlier, dropped draft has to be adopted again. */
   const forgetUnadmittedRegion = (target: DraftScopeRegionTargetV1): void => {
@@ -1036,18 +910,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       }
       if (shopOperation) {
         if (shopOperation.kind === 'invalid-product-frame') {
-          productDraftFailure = PRODUCT_DRAFT_COPY.invalidFrame;
-          skippedStepReasons.set(request.text, PRODUCT_DRAFT_COPY.invalidFrame);
+          productSteps.failure = PRODUCT_DRAFT_COPY.invalidFrame;
+          productSteps.skippedReasons.set(request.text, PRODUCT_DRAFT_COPY.invalidFrame);
           return refused('needs-clarification');
         }
         if (hasMarkedAskArea) refusalCause = 'marked-area';
         if (hasMarkedAskArea || request.scope.kind !== 'whole-photo') return refused('unsupported');
-        if (photoBlocksProductEdit(request, shopOperation)) return refused('unsupported');
+        if (productSteps.photoBlocksProductEdit(request, shopOperation)) return refused('unsupported');
         const local = interpretCreativeAssignmentLocallyV1({ ...request, stepOffset });
         const edits = local.code === 'interpreted' && shopEditsInGraphV1(local.graph);
         const live = read();
         if (!edits) {
-          if (live && !documentIsFlatProductRasterV1(live.document)) shopProductBlockedByLayers = true;
+          if (live && !documentIsFlatProductRasterV1(live.document)) productSteps.blockedByLayers = true;
           return local;
         }
         const adapter = native;
@@ -1059,12 +933,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (native !== adapter || !environmentCurrent()) return refused('stale-source');
         if (failure) {
           if (failure === 'layered') {
-            blockedProductEdit = shopOperation;
-            shopProductBlockedByLayers = true;
-            productDraftFailure = productEditNextStep(request);
+            productSteps.blockedEdit = shopOperation;
+            productSteps.blockedByLayers = true;
+            productSteps.failure = productSteps.productEditNextStep(request);
           } else {
-            productDraftFailure = PRODUCT_DRAFT_COPY[failure];
-            skippedStepReasons.set(request.text, PRODUCT_DRAFT_COPY[failure]);
+            productSteps.failure = PRODUCT_DRAFT_COPY[failure];
+            productSteps.skippedReasons.set(request.text, PRODUCT_DRAFT_COPY[failure]);
           }
           return refused('unsupported');
         }
@@ -1400,7 +1274,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ? targets[0]!.operations[0]!
           : null;
         if (subjectFrameOp && (subjectFrameOp.kind === 'frame-subject' || subjectFrameOp.kind === 'floor-shadow')) {
-          if (photoBlocksProductEdit(request, subjectFrameOp)) return refused('unsupported');
+          if (productSteps.photoBlocksProductEdit(request, subjectFrameOp)) return refused('unsupported');
           if (!fitWholeProduct && subjectFrameOp.kind === 'frame-subject' && subjectFrameOp.square === 1
             && request.attempt.source.width === request.attempt.source.height) {
             const clauseId = `intent-${request.attempt.intentRevision}-${stepOffset ?? 0}`;
@@ -1427,7 +1301,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               return needsAreaInterpretation();
             }
             refusalCause = preparation.missingProductCause();
-            if (refusalCause && refusalCause !== 'project') skippedStepReasons.set(request.text, ASK_REFUSAL_CAUSE_COPY[refusalCause]);
+            if (refusalCause && refusalCause !== 'project') productSteps.skippedReasons.set(request.text, ASK_REFUSAL_CAUSE_COPY[refusalCause]);
             return refused('unsupported');
           }
           if (!working.sourceAlphaCutout && !findSubjectBackdropV1(request.graph)) {
@@ -1437,7 +1311,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const sweep = !border && sample?.sample ? estimateStudioSweepField(sample.sample) : null;
             if (!border && !sweep) {
               refusalCause = 'busy-background';
-              skippedStepReasons.set(request.text, ASK_REFUSAL_CAUSE_COPY['busy-background']);
+              productSteps.skippedReasons.set(request.text, ASK_REFUSAL_CAUSE_COPY['busy-background']);
               return refused('unsupported');
             }
           }
@@ -1908,10 +1782,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const projectRules = mapProjectBriefRules(currentAskProject()?.brief);
       const briefWhite = projectRules.protectWhiteBackground;
       if (briefWhite) automaticProtectionOff = false;
-      productDraftFailure = null;
+      productSteps.failure = null;
       refusalCause = null;
-      shopProductBlockedByLayers = false;
-      skippedStepReasons.clear();
+      productSteps.blockedByLayers = false;
+      productSteps.skippedReasons.clear();
       subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
       await yieldForLargePhotoPaint(request.attempt.source.width * request.attempt.source.height);
@@ -1938,14 +1812,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       } else if (compound && compound.steps.length > 1
         && compound.steps.some(text => readCreativeAssignmentShopOperationV1(text, request)
           || readSubjectBackgroundRequest(text, 'local', request.attempt.source))) {
-        interpreted = await interpretCompoundPhoto(request, signal, briefWhite, productEditsBeforeWhiteBackdrop(request, compound.steps), compound.steps);
+        interpreted = await interpretCompoundPhoto(request, signal, briefWhite, productSteps.productEditsBeforeWhiteBackdrop(request, compound.steps), compound.steps);
       } else {
         interpreted = await stages.interpretPhotoStep(request, signal, briefWhite);
       }
-      interpreted = productOnAskedWhiteV1(leaveOutBlockedProductEdits(request, interpreted), whiteAskedLastV1(interpreted));
+      interpreted = productOnAskedWhiteV1(productSteps.leaveOutBlockedProductEdits(request, interpreted), whiteAskedLastV1(interpreted));
       if (interpreted.code !== 'interpreted') return interpreted;
       // A part that was left out is named beside the draft; the request itself did not fail.
-      refusalCause = null; productDraftFailure = null;
+      refusalCause = null; productSteps.failure = null;
       if (blockedByBrief(interpreted.graph, projectRules)) return refused('unsupported');
       const budgetInfo = 'clauseBudgetExceeded' in interpreted && interpreted.clauseBudgetExceeded === true
         ? {
@@ -2054,8 +1928,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,
     withKeptLooks: (graph, like) => graphBeforeKeptLooksV1(graph, like, native?.readKeptLooks?.() ?? []),
     isSubjectBackgroundFeatureless: () => subjectBackground?.isBackgroundFeatureless() ?? false,
-    photoNeedsFlattening: graph => shopProductBlockedByLayers || photoBlocks(graph, { kind: 'frame-subject', marginPermille: 75, square: 0 }),
-    reasonForSkippedClause: wording => skippedStepReasons.get(wording) ?? null,
+    photoNeedsFlattening: graph => productSteps.blockedByLayers || productSteps.photoBlocks(graph, { kind: 'frame-subject', marginPermille: 75, square: 0 }),
+    reasonForSkippedClause: wording => productSteps.skippedReasons.get(wording) ?? null,
     // CP02's displayed preview, read only: it mints no frame, review or Keep authority.
     progressiveDisplay: progressiveChannel,
     onSharingNeeded: request => { void provider.sharingNeeded(request); },
@@ -2638,7 +2512,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     pausePreparation: () => { preparationEnabled = false; discardPrepared(); photoStatistics.invalidate(); },
     subjectBackground: {
       getRefusalCause: () => refusalCause,
-      getFailure: () => productDraftFailure ?? subjectBackground?.getFailure() ?? null,
+      getFailure: () => productSteps.failure ?? subjectBackground?.getFailure() ?? null,
       hasDraft: () => controller.client.getView().currentDraft?.graph.regions.some(region =>
         markedAreaAcceptanceIds.has(region.acceptanceId)
         || [...subjectBackgroundRegions.values()].some(binding => binding.acceptanceId === region.acceptanceId)) ?? false,
