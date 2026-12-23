@@ -1,4 +1,4 @@
-# Draft: package order, network doors and giant files are held by a check
+# ADR 2048 — Draft: package order, network doors and giant files are held by a check
 
 Status: draft (lane cx/mb-f0-edges, Stage 0 of the foundations plan). Decided by the lane under the owner's delegation.
 
