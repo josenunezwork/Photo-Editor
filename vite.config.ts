@@ -545,11 +545,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/engine/ops/layerEffectCacheBudget.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/model/LutAsset.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/askSetWorkerOps.ts' },
-  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCastShadow.ts' },
-  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalFraming.ts' },
-  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalOperations.ts' },
-  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalPixels.ts' },
-  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSourceAlpha.ts' },
+  ...(['methodLocalCastShadow', 'methodLocalFraming', 'methodLocalOperations', 'methodLocalPixels', 'methodLocalSourceAlpha'] as const)
+    .map((name): ManualChunkSourcePin => ({ chunk: 'agent-set-pixels', match: 'exact', path: `src/lib/automation/generalImage/${name}.ts` })),
   // Set preparation and method review share the backdrop math without importing the marketplace UI.
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/marketplace/pointProductBackdrop.ts' },
   // Framing layout and copy are read by the set-pixels worker; prefix rules would place them in agent-run (UI).
@@ -1629,10 +1626,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/automationJobNarration.ts' },
   // The hosted sign-in gate reads the focus trap at start-up, so that build leaves it shared.
   { chunk: 'review-viewport', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/ui/primitives/modalFocusTrap.ts' },
-  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/groundedContactShadow.ts' },
-  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/keptShadowTears.ts' },
-  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/areaAverage.ts' },
-  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/sourceAlphaCoverage.ts' },
+  ...(['groundedContactShadow', 'keptShadowTears', 'areaAverage', 'sourceAlphaCoverage'] as const)
+    .map((name): ManualChunkSourcePin => ({ chunk: 'set-photo-math', match: 'exact', path: `src/lib/selection/${name}.ts` })),
   ...([
     'src/state/projectPhotoKeepHistory.ts',
     'src/ui/hooks/useRealUnmount.ts',
