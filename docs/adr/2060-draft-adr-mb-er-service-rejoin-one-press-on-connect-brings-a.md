@@ -1,4 +1,4 @@
-# Draft ADR mb-er-service-rejoin: one press on Connect brings a tab back to the engine
+# ADR 2060 — Draft ADR mb-er-service-rejoin: one press on Connect brings a tab back to the engine
 
 Status: draft (lane service.rejoin, 2026-12-23), decided by the engine round's manager under the owner's delegation.
 Amends ADR 0097; ADR 0115's Connect button works again for a second tab.
