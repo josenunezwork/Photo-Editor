@@ -198,7 +198,7 @@ function serviceWindows(request: GeneralImageServiceRequest): readonly (Rect | n
     return geometry && mask ? [planOpenAIFocusWindow(mask.data, width, height, geometry, cropOnly, isCrop)].flatMap(window => window ? [window] : none) : none;
   }
   if (service.provider !== 'gemini') return [null];
-  const revision = service.executionRevision;
+  const revision = String(service.executionRevision);
   const graphicPrint = isGraphicPrintServiceShape(request);
   const kind = request.patchKind ?? detectPaidPatchKind(request.prompt);
   const softZone = request.softZone && raster(request.softZone);
