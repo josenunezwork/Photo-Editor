@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { readAskPhotoEditMemory, recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
+import { markAskPhotoKeepTakenOff, readAskPhotoEditMemory, recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument, type Document } from '@/model/Document';
@@ -95,7 +95,7 @@ describe('Ask edit memory for a saved photo', () => {
   it('takes an earlier Keep off only for undo words that fit it, and only when History holds no Ask Keep', () => {
     keep('visit-1', graph(480), photo([]), photo([node('ask-1', 0.24)]));
     const base = { keptUndoAvailable: false, hasDraft: false, undoStack: [] as Command[], storageKey: KEY, document: photo([node('reopened', 0.24)]) };
-    expect(askEarlierKeepUndoTarget({ ...base, text: 'undo the warm look' })).toEqual({ nodes: [{ layerId: 'base', nodeId: 'reopened' }], words: 'Make it warmer' });
+    expect(askEarlierKeepUndoTarget({ ...base, text: 'undo the warm look' })).toEqual({ nodes: [{ layerId: 'base', nodeId: 'reopened' }], changed: [], visit: 'visit-1', words: 'Make it warmer' });
     expect(askEarlierKeepUndoTarget({ ...base, text: 'undo' })?.nodes).toHaveLength(1);
     expect(askEarlierKeepUndoTarget({ ...base, text: 'get rid of the vignette effect' })).toBeNull();
     expect(askEarlierKeepUndoTarget({ ...base, text: 'undo the bright look' })).toBeNull();
@@ -105,5 +105,32 @@ describe('Ask edit memory for a saved photo', () => {
     recordAskKeepCommand(askKeep);
     expect(askEarlierKeepUndoTarget({ ...base, text: 'undo', undoStack: [askKeep] })).toBeNull();
     expect(askEarlierKeepUndoTarget({ ...base, text: 'undo', document: photo([]) })).toBeNull();
+  });
+});
+
+describe('an earlier Keep that changed a look in place', () => {
+  const undo = (document: Document) => askEarlierKeepUndoTarget({ text: 'undo', keptUndoAvailable: false, hasDraft: false, undoStack: [], storageKey: KEY, document });
+
+  it('goes back to the value its visit began with, however often that visit kept', () => {
+    keep('visit-1', graph(240), photo([]), photo([node('a', 0.24)]));
+    keep('visit-2', graph(240), photo([node('b', 0.24)]), photo([node('b', 0.48)]));
+    keep('visit-2', graph(480), photo([node('b', 0.48)]), photo([node('b', 0.72)]));
+    expect(undo(photo([node('c', 0.72), node('manual', 0.1)]))).toMatchObject({ visit: 'visit-2', nodes: [], changed: [{ layerId: 'base', node: node('c', 0.24) }] });
+  });
+
+  it('is passed over once Ask took it off, and counts again while the photo carries it', () => {
+    keep('visit-1', graph(240), photo([]), photo([node('a', 0.24)]));
+    keep('visit-2', graph(240), photo([node('b', 0.24)]), photo([node('b', 0.48)]));
+    expect(undo(photo([node('c', 0.24)]))).toBeNull();
+    markAskPhotoKeepTakenOff(KEY, 'visit-2');
+    expect(undo(photo([node('c', 0.24)]))).toMatchObject({ visit: 'visit-1', nodes: [{ layerId: 'base', nodeId: 'c' }], changed: [] });
+    expect(undo(photo([node('c', 0.48)]))?.visit).toBe('visit-2');
+    expect(undo(photo([node('c', 0.6)]))).toBeNull();
+  });
+
+  it('is left alone when its stored earlier value was damaged', () => {
+    const memory = keep('visit-2', graph(240), photo([node('b', 0.24)]), photo([node('b', 0.48)]))!;
+    recordAskPhotoKeep(KEY, { ...memory, effects: memory.effects.map(effect => ({ ...effect, earlier: { ...effect.earlier!, params: { temperature: 9, tint: 0 } } })) });
+    expect(undo(photo([node('c', 0.48)]))).toBeNull();
   });
 });
