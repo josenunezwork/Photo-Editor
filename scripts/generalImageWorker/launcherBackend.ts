@@ -101,12 +101,12 @@ export const FOLLOWS_INSTALL_PREFIX = 'installed:';
 
 /**
  * What a copied start or restart command does with settings typed for this start; the service sends it with every
- * problem. `--restart-settings` is `none` or `carry=<…>;omits=<…>`, from the engine launcher (restartFlags). The raw worker reads no settings file, so what a start with
- * the saved ones would change is unknown; images that are off here are still kept off.
+ * problem. `--restart-settings` is `none` or `carry=<…>;omits=<…>`, from the engine launcher (restartFlags). The raw worker
+ * reads no settings file, so a start with the saved ones could be any engine.
  */
 export function generalImageLauncherRestart(args: readonly string[]): GeneralImageEngineRestart {
   const at = args.indexOf('--restart-settings'), raw = at < 0 ? null : args[at + 1] ?? '';
-  if (raw === null) return { ...(args.includes('--image-cost-micros') ? {} : { carry: 'image-provider:none' }), omits: 'other' };
+  if (raw === null) return { omits: 'models' };
   const match = /^(?:none|(?=.)(?:carry=([^;=]+))?;?(?:omits=([^;=]+))?)$/.exec(raw);
   const value = match ? { ...(match[1] ? { carry: match[1] } : {}), ...(match[2] ? { omits: match[2] } : {}) } : null;
   if (!value || !isGeneralImageEngineRestart(value)) throw new Error('Invalid --restart-settings value.');

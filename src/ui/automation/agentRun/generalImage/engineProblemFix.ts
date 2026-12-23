@@ -25,6 +25,11 @@ const OPEN_ACCOUNTS: EngineProblemFixAction = Object.freeze({ kind: 'open-accoun
 const RESTART: EngineProblemFixAction = Object.freeze({ kind: 'restart-engine' });
 const CHECK_AGAIN: EngineProblemFixAction = Object.freeze({ kind: 'check-again' });
 
+const copyRestart = (problem: GeneralImageEngineProblem): readonly EngineProblemFixAction[] => {
+  const command = ENGINE_CONNECTION_COPY.restartCommand(problem);
+  return command === null ? [] : [{ kind: 'copy-command', command, label: ENGINE_CONNECTION_COPY.copyRestart }];
+};
+
 /**
  * At most two, so the row never outgrows the sentence. `provider-refused` and `timed-out` get none: the card's own
  * action (change the request, try again) already is the fix.
@@ -41,9 +46,9 @@ export function engineProblemFix(problem: GeneralImageEngineProblem, { desktop, 
       return desktop ? [OPEN_ACCOUNTS] : [];
     case 'key-missing':
     case 'key-refused':
-      return desktop ? [OPEN_ACCOUNTS, RESTART] : [{ kind: 'copy-command', command: ENGINE_CONNECTION_COPY.restartCommand(problem.carry), label: ENGINE_CONNECTION_COPY.copyRestart }];
+      return desktop ? [OPEN_ACCOUNTS, RESTART] : copyRestart(problem);
     case 'cli-updated':
-      return [desktop ? RESTART : { kind: 'copy-command', command: ENGINE_CONNECTION_COPY.restartCommand(problem.carry), label: ENGINE_CONNECTION_COPY.copyRestart }];
+      return desktop ? [RESTART] : copyRestart(problem);
     case 'cli-not-accepted':
       // The desktop app always starts its own engine with the installed version, so this one was started by hand, by a
       // command the app cannot know. A browser gets the command only when the engine said which side it surely fixes.

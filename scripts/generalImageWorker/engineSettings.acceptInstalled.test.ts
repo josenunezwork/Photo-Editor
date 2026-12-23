@@ -88,7 +88,7 @@ describe('the start command copied for an engine set to one fixed version', () =
     // Typed once and never saved: the copied command would start another engine.
     const typed = ['--planner-provider', 'gemini', '--critic-provider', 'agy-cli', '--critic-executable', tool('agy')];
     const unsaved = await start(typed, {});
-    expect(unsaved.status.engineProblem).toEqual({ kind: 'cli-not-accepted', tool: 'agy-cli', omits: 'other' });
+    expect(unsaved.status.engineProblem).toEqual({ kind: 'cli-not-accepted', tool: 'agy-cli', omits: 'models' });
     expect(copied(unsaved.status.engineProblem)).toBeNull();
   });
 
@@ -187,10 +187,11 @@ describe('the start command copied for an engine set to one fixed version', () =
 
   it('the engine door’s Copy Restart Command keeps images off too, and says so when it cannot know', () => {
     const door = (problem?: Parameters<typeof engineRestartNote>[0]) => {
-      const { action, sentence } = engineDoorView({ state: 'provider-limited', surface: 'browser', startCommand: '', checkCommand: '', restartCommand: ENGINE_CONNECTION_COPY.restartCommand(problem?.carry), restartNote: engineRestartNote(problem) });
+      const { action, sentence } = engineDoorView({ state: 'provider-limited', surface: 'browser', startCommand: '', checkCommand: '', restartCommand: ENGINE_CONNECTION_COPY.restartCommand(problem), restartNote: engineRestartNote(problem) });
       return { command: action.kind === 'copy-command' ? action.command.copy : null, sentence };
     };
     expect(door({ kind: 'usage-limit', carry: 'image-provider:none' }).command).toContain(' --image-provider none');
+    expect(door({ kind: 'usage-limit', omits: 'models' })).toMatchObject({ command: null, sentence: expect.stringContaining('the command you used') });
     expect(door({ kind: 'usage-limit', omits: 'image' }).sentence).toContain('leaves out');
     expect(door().sentence).toContain('turning images off');
   });
@@ -201,9 +202,48 @@ describe('the start command copied for an engine set to one fixed version', () =
     expect(restart([], agy)).toEqual({});
     expect(restart(['--planner-executable-profile', 'installed'], agy)).toEqual({ carry: 'planner-executable-profile:installed' });
     expect(restart(['--planner-provider', 'agy-cli', '--planner-executable', tool('agy'), '--planner-executable-profile', 'installed', '--routine-reasoning-effort', 'max', '--planner-turn-timeout-sec', '60', '--image-provider', 'none'], { 'planner-provider': 'gemini' }))
-      .toEqual({ carry: 'image-provider:none', omits: 'other' });
-    // The raw worker reads no settings file, so what was typed is unknown; images that are off stay off.
-    expect(generalImageLauncherRestart(['--planner-provider', 'agy-cli'])).toEqual({ carry: 'image-provider:none', omits: 'other' });
+      .toEqual({ omits: 'models' });
+    // The raw worker reads no settings file, so a start with the saved ones could be any engine.
+    expect(generalImageLauncherRestart(['--planner-provider', 'agy-cli'])).toEqual({ omits: 'models' });
+  });
+
+  const carried = [
+    ...['60', '900'].map(value => ['planner-turn-timeout-sec', value]),
+    ...['routine', 'repair', 'critic', 'expert-critic'].flatMap(route => ['low', 'medium', 'high', 'xhigh', 'max'].map(value => [`${route}-reasoning-effort`, value])),
+    ['planner-executable-profile', 'installed'], ['critic-executable-profile', 'installed'], ['image-provider', 'none'],
+  ] as [string, string][];
+  it.each(['cli-updated', 'key-missing', 'key-refused'] as const)('for %s, every typed setting a command can carry survives it over every saved one, or no command is offered', kind => {
+    // Agy does both jobs, or codex plans and agy reviews.
+    const engines: Record<string, string>[] = [agyPlans(), { ...agyPlans(), 'planner-executable': tool('codex'), 'planner-provider': 'codex-cli', 'critic-provider': 'agy-cli', 'critic-executable': tool('agy') }];
+    const command = (typed: string[], saved: EngineSettings) => {
+      const problem = { kind, tool: 'agy-cli', ...generalImageLauncherRestart(restartFlags(mergeEngineSettings(typed, saved), saved)) } as const;
+      const [action] = engineProblemFix(problem, { desktop: false, now: 0 });
+      return action?.kind === 'copy-command' ? mergeEngineSettings(commandFlags(action.command), saved) : null;
+    };
+    const value = (args: readonly string[], name: string) => args[args.indexOf(`--${name}`) + 1];
+    for (const engine of engines) {
+      for (const [name, typed] of carried) for (const before of [undefined, ...carried.filter(([other]) => other === name).map(([, other]) => other), ...(name.endsWith('profile') ? [OLD] : name === 'image-provider' ? ['gemini'] : [])]) {
+        const saved = { ...engine, ...(name === 'image-provider' && before === 'gemini' ? { 'image-cost-micros': '1500000' } : {}), ...(before ? { [name]: before } : {}) };
+        const again = command([`--${name}`, typed], saved);
+        expect(again && value(again, name), `${name} ${typed} over ${String(before)}`).toBe(typed);
+        if (name === 'image-provider') expect(again).not.toContain('--image-cost-micros');
+        // The same setting typed for a planner that was not saved belongs to another engine.
+        expect(command(['--planner-provider', 'claude-cli', '--planner-executable', tool('claude'), `--${name}`, typed], saved), name).toBeNull();
+      }
+      const all = [...new Map(carried)].flatMap(([name, last]) => [`--${name}`, last]), again = command(all, engine)!;
+      for (const [name, last] of new Map(carried)) expect(value(again, name), name).toBe(last);
+    }
+  });
+
+  it('after Copy Start Command and then an update, Copy Restart Command starts ready', async () => {
+    const path = tool('agy-again');
+    await place(path);
+    const saved: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': path, 'planner-executable-profile': OLD };
+    const first = await start([], saved), typed = commandFlags(copied(first.status.engineProblem)!);
+    const updated = await start(typed, saved, () => writeFile(path, '#!/bin/sh\necho 2.0.0\n'));
+    expect(updated.status.engineProblem).toMatchObject({ kind: 'cli-updated' });
+    const again = await start(commandFlags(copied(updated.status.engineProblem)!), saved);
+    expect(again.status).toMatchObject({ providerReady: true, engineProblem: undefined });
   });
 
   it('gives the desktop app, at its own address, no command and no error', () => {

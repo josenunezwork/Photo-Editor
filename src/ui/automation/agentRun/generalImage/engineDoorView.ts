@@ -34,8 +34,8 @@ export interface EngineDoorInput {
   readonly surface: EngineDoorSurface;
   /** The full start and check (doctor) commands, as generalImageConnectionCopy builds them. */
   readonly startCommand: string;
-  /** Starts it again with what this start's typed settings allow, and what to say about the rest (engineRestartNote). */
-  readonly restartCommand: string;
+  /** Starts it again with what this start's typed settings allow, null when the saved ones start another engine; and what to say about the rest (engineRestartNote). */
+  readonly restartCommand: string | null;
   readonly restartNote: string;
   readonly checkCommand: string;
   /** The page is open on a loopback name the engine does not pair with. */
@@ -144,8 +144,10 @@ export function engineDoorView(input: EngineDoorInput): EngineDoorView {
   const offHeadline = input.needsReconnect ? COPY.headline.lost : input.firstTime ? COPY.headline.off : COPY.headline.offAgain;
   const view = (tone: EngineDoorView['tone'], headline: string, sentence: string, action: EngineDoorAction, extra: Partial<Pick<EngineDoorView, 'on' | 'details' | 'fix' | 'about'>> = {}): EngineDoorView =>
     ({ state: input.state, tone, headline, sentence, action, on: false, details: [], fix: false, about: null, ...extra });
+  const copyRestart: EngineDoorAction = input.restartCommand === null ? { kind: 'check-again', label: COPY.action.checkAgain, busy: false }
+    : command(input.restartCommand, 'restart', COPY.action.copyRestart);
   const fix = (headline: string, sentence: string, action: EngineDoorAction, aboutLine: string | null = null) =>
-    view('action', headline, action.kind === 'copy-command' && action.command.which === 'restart' && input.restartNote ? `${sentence} ${input.restartNote}` : sentence, action, { fix: true, about: aboutLine });
+    view('action', headline, action === copyRestart && input.restartNote ? `${sentence} ${input.restartNote}` : sentence, action, { fix: true, about: aboutLine });
 
   // A pairing this window lost comes back only through the person's own Reconnect press, whatever the probe says now.
   // A reconnect in flight shows as checking; it stays the Reconnect the person pressed, drawn busy.
@@ -182,7 +184,7 @@ export function engineDoorView(input: EngineDoorInput): EngineDoorView {
         return fix(COPY.headline.fix, restart.sentence, restart.action);
       }
       if (input.hostMismatch) return fix(COPY.headline.fix, input.hostMismatch.sentence, { kind: 'open-page', label: input.hostMismatch.linkText, href: input.hostMismatch.href, busy: false });
-      const restart = command(input.restartCommand, 'restart', COPY.action.copyRestart);
+      const restart = copyRestart;
       if (input.state === 'origin-refused') return fix(COPY.headline.fix, COPY.sentence.pageRefusedBrowser, restart);
       // Nothing is broken: a running engine always asks for the link it printed.
       return input.needsReconnect ? fix(COPY.headline.lost, COPY.sentence.lostLinkRequiredBrowser, restart)
@@ -190,7 +192,7 @@ export function engineDoorView(input: EngineDoorInput): EngineDoorView {
     }
     case 'wrong-version': {
       if (desktop) { const restart = desktopRestart(input, COPY.sentence.wrongVersion); return fix(COPY.headline.fix, restart.sentence, restart.action); }
-      return fix(COPY.headline.fix, COPY.sentence.wrongVersionBrowser, command(input.restartCommand, 'restart', COPY.action.copyRestart));
+      return fix(COPY.headline.fix, COPY.sentence.wrongVersionBrowser, copyRestart);
     }
     case 'found':
       return fix(COPY.headline.found, COPY.sentence.found, { kind: 'connect', label: COPY.action.connect, busy: false }, about);
@@ -202,7 +204,7 @@ export function engineDoorView(input: EngineDoorInput): EngineDoorView {
       const sentence = input.providerSentence ?? COPY.sentence.signIn;
       if (desktop && input.providerSignedOut && input.accounts) return fix(COPY.headline.paused, sentence, { kind: 'open-accounts', label: COPY.action.accounts, busy: false });
       if (desktop) { const restart = desktopRestart(input, sentence); return fix(COPY.headline.paused, restart.sentence, restart.action); }
-      return fix(COPY.headline.paused, sentence, command(input.restartCommand, 'restart', COPY.action.copyRestart));
+      return fix(COPY.headline.paused, sentence, copyRestart);
     }
     case 'runtime-unavailable':
       return fix(COPY.headline.fix, COPY.sentence.sandbox, desktop && input.accounts
@@ -214,7 +216,7 @@ export function engineDoorView(input: EngineDoorInput): EngineDoorView {
     }
     case 'capacity': {
       if (desktop) { const restart = desktopRestart(input, COPY.sentence.full); return fix(COPY.headline.full, restart.sentence, restart.action); }
-      return fix(COPY.headline.full, COPY.sentence.full, command(input.restartCommand, 'restart', COPY.action.copyRestart));
+      return fix(COPY.headline.full, COPY.sentence.full, copyRestart);
     }
     case 'working':
       return view('ready', COPY.headline.working, input.providerSentence ?? COPY.sentence.working, done, { on: true, details: onDetails(input.on) });

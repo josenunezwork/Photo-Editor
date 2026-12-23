@@ -1,4 +1,4 @@
-import type { GeneralImageEnginePinSide } from '@/lib/automation/generalImage/engineProblem';
+import type { GeneralImageEnginePinSide, GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { EngineConnection } from './generalImageConnection';
@@ -69,8 +69,8 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   repositoryLocation: repositoryFolder === null ? 'Replace /path/to/gimpshop-web with your repository folder’s location.' : null,
   // The worker origin may live in a cyclic chunk; read it when setup is shown, after modules initialize.
   get command() { return engineSetupCommand(repositoryFolder, 'engine'); },
-  /** Starts the engine again with the saved settings, and the typed ones it can repeat (engineProblem.ts, `carry`). */
-  restartCommand: startAgain,
+  /** Starts the engine again with the saved settings and the typed ones it can repeat; null when that would be another engine (engineProblem.ts). */
+  restartCommand: (restart?: GeneralImageEngineRestart | null): string | null => restart?.omits === 'models' ? null : startAgain(restart?.carry),
   /** The same, accepting the installed build on the side that refused it in place of a fixed version in its settings. */
   acceptInstalledCommand: (side: GeneralImageEnginePinSide, carry?: string) => startAgain(carry, `${side}-executable-profile:installed`),
   copyStart: 'Copy Start Command',

@@ -22,7 +22,8 @@ export function engineProblemToolCommand(tool: GeneralImageEngineProblemTool | u
 
 /** Settings a copied start or restart command cannot repeat (engineProblem.ts, `omits`). */
 const OMITTED = Object.freeze({ image: 'the image service settings', other: 'other settings', 'image,other': 'the image service and other settings' });
-const leftOut = ({ omits }: GeneralImageEngineProblem): string => omits
+const leftOut = ({ omits }: GeneralImageEngineProblem): string => omits === 'models'
+  ? ' It runs with a planner or settings that aren’t saved, so start it again with the command you used.' : omits
   ? ` The copied command leaves out ${OMITTED[omits]} you typed for this start and didn’t save. Add them to it if you still want them.` : '';
 
 /** What to say beside Copy Restart Command where the engine's own reason is not shown; without one, what was typed is unknown. */

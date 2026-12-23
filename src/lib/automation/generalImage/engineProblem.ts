@@ -26,14 +26,15 @@ export type GeneralImageEnginePinSide = 'planner' | 'critic';
  * What a copied start or restart command does with the settings typed for this start and never saved. `carry` holds those
  * it repeats, as `flag:value` pairs: only a time limit, reasoning efforts, an `installed` version and "no image service".
  * `omits` names the kinds it leaves out: an image service or limit (the person did not save that spending), or anything
- * else. Absent, there was nothing of the kind.
+ * else; `models` alone says a start with the saved settings would be another engine, so no command is offered. Absent,
+ * there was nothing of the kind.
  */
-export type GeneralImageEngineRestart = Readonly<{ carry?: string; omits?: 'image' | 'other' | 'image,other' }>;
+export type GeneralImageEngineRestart = Readonly<{ carry?: string; omits?: 'image' | 'other' | 'image,other' | 'models' }>;
 const CARRIED = '(?:planner-turn-timeout-sec:[1-9][0-9]{0,2}|(?:routine|repair|critic|expert-critic)-reasoning-effort:(?:default|none|low|medium|high|xhigh|max)|(?:planner|critic)-executable-profile:installed|image-provider:none)';
 const CARRY = new RegExp(`^${CARRIED}(?:,${CARRIED}){0,7}$`);
 export const isGeneralImageEngineCarry = (value: unknown): value is string => typeof value === 'string' && CARRY.test(value);
 export function isGeneralImageEngineRestart(value: Readonly<{ carry?: unknown; omits?: unknown }>): value is GeneralImageEngineRestart {
-  return (value.carry === undefined || isGeneralImageEngineCarry(value.carry)) && (value.omits === undefined || value.omits === 'image' || value.omits === 'other' || value.omits === 'image,other');
+  return (value.carry === undefined || isGeneralImageEngineCarry(value.carry)) && (value.omits === undefined || value.omits === 'image' || value.omits === 'other' || value.omits === 'image,other' || value.omits === 'models');
 }
 const isPinSide = (value: unknown): value is GeneralImageEnginePinSide => value === 'planner' || value === 'critic';
 

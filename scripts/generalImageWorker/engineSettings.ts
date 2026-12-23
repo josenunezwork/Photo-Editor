@@ -243,19 +243,19 @@ function modelSideFlags(args: readonly string[], without?: string): string[] {
 
 /**
  * What was typed for this start and is not in the saved settings, except the page's address (a command names its own).
- * `carry` goes into the copied command. A time limit, effort or `installed` version belongs to the planner and reviewer it
- * was typed for, so it is repeated only when the saved settings start those; "no image service" always is. `omits` is only
- * named: an image service or limit is a spending permission the person did not save, and paths stay on this computer.
+ * `carry` goes into the copied command. `omits` is only named: an image service or limit is a spending permission the
+ * person did not save, and paths stay on this computer. When the saved settings start another planner or reviewer, no
+ * command can stand for this start.
  */
 function unsavedSettings(running: readonly string[], saved: EngineSettings): GeneralImageEngineRestart {
   const alone = mergeEngineSettings([], saved), carry: string[] = [], omits = new Set<'image' | 'other'>();
   const models = (args: readonly string[]) => modelSideFlags(args).filter(entry => !entry.includes('-executable-profile ')).join('\n');
-  const sameModels = models(running) === models(alone);
+  if (models(running) !== models(alone)) return { omits: 'models' };
   running.forEach((entry, at) => {
     if (!entry.startsWith('--') || entry === '--origin' || entry === '--port') return;
     const name = entry.slice(2), value = flag(running, name);
     if (running.indexOf(entry) !== at || (alone.includes(entry) && flag(alone, name) === value)) return;
-    if (isGeneralImageEngineCarry(`${name}:${String(value)}`) && (sameModels || name === 'image-provider')) carry.push(`${name}:${String(value)}`);
+    if (isGeneralImageEngineCarry(`${name}:${String(value)}`)) carry.push(`${name}:${String(value)}`);
     else omits.add(/(?:^|-)image-/.test(name) ? 'image' : 'other');
   });
   return { ...(carry.length ? { carry: carry.join(',') } : {}), ...(omits.size ? { omits: [...omits].sort().join(',') as GeneralImageEngineRestart['omits'] } : {}) };

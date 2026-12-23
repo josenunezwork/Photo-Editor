@@ -95,7 +95,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
     surface: desktop ? 'desktop' : 'browser',
     supervised: desktopEngine !== null,
     startCommand: ENGINE_CONNECTION_COPY.command,
-    restartCommand: ENGINE_CONNECTION_COPY.restartCommand(state.worker?.engineProblem?.carry),
+    restartCommand: ENGINE_CONNECTION_COPY.restartCommand(state.worker?.engineProblem),
     restartNote: engineRestartNote(state.worker?.engineProblem),
     checkCommand: ENGINE_CONNECTION_COPY.doctorCommand,
     hostMismatch: phase === 'proof-required' || phase === 'origin-refused' ? engineHostMismatch() : null,
