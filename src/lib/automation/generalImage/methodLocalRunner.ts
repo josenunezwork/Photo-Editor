@@ -314,8 +314,10 @@ export interface LocalMethodFailedCapability {
   readonly expectedMin?: readonly number[];
   readonly expectedMax?: readonly number[];
 }
-/** Subject routes whose matte this device's classical cutout produced: the only ones the speck step edits. The photo alone gives it again. */
-const CLASSICAL_CUTOUT_ROUTES: ReadonlySet<string> = new Set(['plain-background', 'contrast', STUDIO_GLASS_SUBJECT_ROUTE]);
+/** Subject routes whose matte this device's classical cutout produced: the only ones the speck step edits. */
+const OUTLINE_SPECK_ROUTES: ReadonlySet<string> = new Set(['plain-background', 'contrast', STUDIO_GLASS_SUBJECT_ROUTE]);
+/** Subject routes whose cutout a run without subject evidence makes again from the photo. */
+const PHOTO_CUTOUT_ROUTES: ReadonlySet<string> = new Set([...OUTLINE_SPECK_ROUTES, 'source-alpha']);
 export interface LocalMethodReceipt {
   readonly logoRemoval?: { readonly cornerResidual: number };
   readonly methodDigest: string | null;
@@ -1691,7 +1693,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     // Base flecks this device's own cutout kept widen the framing box and hold the photo as ink islands. Only tiny pieces
     // within two wide gaps of the product go (the flecks measured on held photos); badges, far pieces and any matte a
     // model or caller supplied (its pieces are deliberate) stay.
-    if (maxMainPieces === 1 && requiresSubject && subject && CLASSICAL_CUTOUT_ROUTES.has(subject.route) && !subject.trimmedCutout) {
+    if (maxMainPieces === 1 && requiresSubject && subject && OUTLINE_SPECK_ROUTES.has(subject.route) && !subject.trimmedCutout) {
       const specks = dropOutlineSpecks(mask, source.width, source.height, { nearTinyOnly: 2 });
       if (specks.dropped > 0) {
         mask.set(specks.mask);
@@ -1938,7 +1940,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const logoDigest = logo ? await sha256Bytes(logo.rgba) : undefined;
     // Review draws a held photo again when its receipt names a picture, from the photo and the Look alone. With a learned mark,
     // a logo to remove or a cutout made elsewhere that is another picture, so a raster hold names its own only without them.
-    const namesPicture = !rasterHold || logosPolicy === 'keep' && !verifiedPlainMark && CLASSICAL_CUTOUT_ROUTES.has(subject?.route ?? '');
+    const namesPicture = !rasterHold || logosPolicy === 'keep' && !verifiedPlainMark && PHOTO_CUTOUT_ROUTES.has(subject?.route ?? '');
     receipt = { ...receipt, checks, derived, ...(namesPicture ? { outputPixelDigest: await sha256Bytes(previewRgba) } : {}), ...(logoDigest ? { logoDigest } : {}),
       ...(replacementLogoVisibility ? { replacementLogoVisibility } : {}) };
     const candidate: LocalMethodCandidate = {

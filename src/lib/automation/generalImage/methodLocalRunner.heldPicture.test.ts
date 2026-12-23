@@ -84,7 +84,8 @@ it('keeps the picture behind every hold found on the finished raster, and holds 
 // Review draws a photo again when its receipt names a picture, without the marks and the cutout the run had
 // (ProjectMethodNeedCheckGroups.tsx), and shows what comes out as that photo's After.
 it('names a held picture in the receipt only when the photo and the Look alone draw the same one again', async () => {
-  const look = await looks(), plain = drawnPhoto(...PRODUCT, false);
+  const look = await looks(), plain = drawnPhoto(...PRODUCT, false), cutOut = { ...plain, rgba: plain.rgba.slice() };
+  for (let i = 0; i < cutOut.rgba.length; i += 4) if (cutOut.rgba[i] === 255) cutOut.rgba[i + 3] = 0;
   const compare = async (policy: 'keep' | 'remove', photo: LocalMethodSource, plant: Plant, cutout?: (alpha: Uint8Array) => void) => {
     const given = await inRun(photo, look(policy));
     if (cutout) { cutout(given.evidence!.alpha!); Object.assign(given.evidence!, { route: 'local-object', confidence: 0.99 }); }
@@ -96,7 +97,7 @@ it('names a held picture in the receipt only when the photo and the Look alone d
     return { named: !!name, redrawnTheSame: again.pictureDigest === held.pictureDigest };
   };
   for (const plant of [bodyAltered, inkIsland]) {
-    expect(await compare('keep', plain, plant)).toEqual({ named: true, redrawnTheSame: true });
+    for (const photo of [plain, cutOut]) expect(await compare('keep', photo, plant)).toEqual({ named: true, redrawnTheSame: true });
     for (const [policy, photo] of [['keep', photos[0]!], ['remove', photos[0]!], ['remove', plain]] as const) {
       expect(await compare(policy, photo, plant)).toEqual({ named: false, redrawnTheSame: false });
     }
