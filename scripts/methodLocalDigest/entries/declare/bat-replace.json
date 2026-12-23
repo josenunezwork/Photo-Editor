@@ -1,0 +1,6 @@
+{
+  "lane": "bat-replace",
+  "files": ["scripts/catalogue/methodRun.ts"],
+  "kind": "equivalent",
+  "reason": "Adds an optional callback that reports the logos and captions a run learned. No picture, hold or receipt changes."
+}
