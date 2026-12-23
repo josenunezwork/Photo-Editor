@@ -319,7 +319,6 @@ describe('ProjectPanel save-version document identity', () => {
       expectedDocument: open,
       expectedRevision: open.revision,
       ownedFresh: true,
-      pictureOptional: true,
     });
   });
 
@@ -368,7 +367,6 @@ describe('ProjectPanel save-version document identity', () => {
       expectedDocument: open,
       expectedRevision: open.revision,
       ownedFresh: true,
-      pictureOptional: true,
     });
     await waitFor(() => expect(capture).toHaveBeenCalledOnce());
     expect(errorToasts(actions)).toHaveLength(0);
