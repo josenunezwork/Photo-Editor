@@ -131,8 +131,6 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   resultName: 'Image engine result',
   /** Beside the name while the keep check runs, in place of a second line saying the same. */
   checkingStatus: 'Checking…',
-  /** The refine row's Try again on an engine result: one more try at the same request, arriving as a new version. */
-  tryAgainWords: 'Try this again a different way, keeping everything I did not ask to change.',
   /** A version tile's caption when the same turn also has a paid version beside it. */
   versionOnDevice: 'On device',
   /** The spend at the end of the result's one line: what was paid and how many tries ("$0.13 · 1 try"). */

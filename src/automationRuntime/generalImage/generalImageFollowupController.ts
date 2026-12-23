@@ -562,7 +562,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       if (disposed || uncertain || invalidReceipt || pending || publishing) return;
       clear(); active = create(); active.setPace(currentPace); owners.add(active); unsubscribe = active.subscribe(record);
       original = input; publicationBase = input.assets.find(asset => asset.role === 'source') ?? null; request = input.goal; spentImage = 0; spentModel = 0; passes = 1;
-      await active.start(input);
+      await active.start({ ...input, lastTyped: lastTyped.read });
     },
     async keep(review): Promise<GeneralImagePublication> {
       const selectedStep = chosen();

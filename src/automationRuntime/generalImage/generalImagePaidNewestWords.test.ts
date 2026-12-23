@@ -3,6 +3,7 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { PartAtlas, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImageTaskController, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -42,6 +43,7 @@ const imageService = { provider: 'gemini', model: 'gemini-nano-banana-2.1',
   executionRevision: 'gemini-image-jpeg-full-frame-auto-v4', maxCostMicrosPerCall: 1_500_000 };
 const PAID = 'Use the image model to repaint the panel';
 const B = 'Just make it brighter';
+const AGAIN = GENERAL_IMAGE_FOLLOWUP_COPY.tryAgainWords;
 type Chain = ReturnType<typeof chain>;
 
 function chain() {
@@ -50,7 +52,7 @@ function chain() {
   const first = current;
   const binding = () => ({ documentId: 'doc', revision, generation: 1 });
   const plans: GeneralImageModelRequest[] = [];
-  const during: { plan?: () => Promise<void>; scene?: () => Promise<void>; status?: () => Promise<void>; question?: boolean; needs?: boolean } = {};
+  const during: { plan?: () => Promise<void>; scene?: () => Promise<void>; status?: () => Promise<void>; question?: boolean; needs?: boolean; whole?: boolean } = {};
   const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => {
     if (request.layerProgram?.mode === 'review') return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Done.' });
     plans.push(request);
@@ -62,13 +64,19 @@ function chain() {
         summary: 'Cannot do this on device.', needsNewPixels: { reason: 'A wreath is new.' } });
     }
     tone += 25;
+    if (request.layerProgram?.mode === 'diff') return generalImageTestTurn(request, {
+      kind: 'layer-program-diff', intent: request.layerProgram.currentProgram?.intent ?? [], queries: [], removeLayerIds: [],
+      upsertPre: [{ id: 'panel', kind: 'patch', where: { pick: 1 }, source: { fill: [16, tone, 75] }, detail: 'none' }],
+      upsertPost: [], reframe: null, keepReframe: true, summary: 'Changed the panel again.',
+    });
     return generalImageTestTurn(request, {
       kind: 'layer-program-plan', intent: [{ id: 'edit', layerId: 'panel', say: 'Change the panel.' }], queries: [],
-      pre: [{ id: 'panel', kind: 'patch', where: { pick: 1 }, source: { fill: [16, tone, 75] }, detail: 'none' }],
+      pre: [{ id: 'panel', kind: 'patch', where: { pick: 1 }, source: during.whole ? { generative: { prompt: 'Repaint the photo.', refs: [] } } : { fill: [16, tone, 75] }, detail: 'none' }],
       reframe: null, post: [], summary: 'Changed the panel.',
     });
   });
   const imageEdit = vi.fn<GeneralImageWorkerPort['imageEdit']>();
+  const parts: PartAtlas = { ...atlas, getMask: () => during.whole ? new Uint8Array(region.length).fill(255) : region };
   const canvas: GeneralImageCanvasPort = {
     capture: vi.fn(async () => ({ asset: current, binding: binding(), sourceKey: `key-${revision}` })),
     publish: vi.fn(async publication => {
@@ -82,7 +90,7 @@ function chain() {
   };
   const task = () => createGeneralImageTaskController(worker, canvas, {
     createTaskId: () => `task-${++tasks}`,
-    layerProgramHooks: { buildSceneAndAtlas: async () => { await during.scene?.(); return { atlas, scene }; } },
+    layerProgramHooks: { buildSceneAndAtlas: async () => { await during.scene?.(); return { atlas: parts, scene }; } },
   });
   const controller = createGeneralImageFollowupController(task, canvas, 1_000);
   onTestFinished(() => controller.dispose());
@@ -274,6 +282,74 @@ it.each([
   expect(f.offered(continued)).toBe(true);
 });
 
+/** A chat's first request that asks for the image model, stopped while its plan is out. */
+async function firstStopped(stop = (f: Chain) => { f.controller.stop(); }) {
+  const f = chain();
+  once(f, 'plan', () => { stop(f); });
+  await f.start(PAID);
+  expect(f.controller.getSnapshot().phase).toBe('stopped');
+  return f;
+}
+
+it.each([
+  { name: 'without words', words: null, offered: true },
+  { name: 'with "try again"', words: 'Try again.', offered: true },
+  { name: 'with words that do not ask', words: B, offered: false },
+])('a stopped first request continued $name: offered $offered', async ({ words, offered }) => {
+  const f = await firstStopped();
+  const call = await paidCall(f, () => f.controller.continueAssignment!(words), 'Remove the panel.');
+  expect(call).toMatchObject({ offered, sent: offered ? 1 : 0 });
+  if (offered) return;
+  expect(call.refusal).toContain('must run crop-only');
+  // Those words stay the newest when the task is stopped and continued once more.
+  once(f, 'plan', () => { f.controller.stop(); });
+  await f.controller.correct('Make it blue');
+  expect(await paidCall(f, () => f.controller.continueAssignment!(null), 'Remove the panel.')).toMatchObject({ offered: false, sent: 0 });
+});
+
+it('a direction Stop dropped on a first request lets nothing be bought until the person types again', async () => {
+  const f = await firstStopped(queueThenStop);
+  const call = await paidCall(f, () => f.controller.continueAssignment!(null));
+  expect(call).toMatchObject({ words: PAID, offered: false, sent: 0 });
+  expect(call.refusal).toContain('could not be read');
+  expect(await paidCall(f, () => f.controller.correct(PAID))).toMatchObject({ offered: true, sent: 1 });
+});
+
+it('a repair after a corrected first request does not bring its paid words back', async () => {
+  const f = chain();
+  await f.start(PAID);
+  await f.controller.correct(B);
+  stopDuringPlan(f);
+  await f.controller.repairLayerProgramDoubt!({ layerId: 'panel', primitive: 'surface', about: 'what', box: null, from: 'review', gating: true, note: 'Uneven edge.' });
+  f.controller.stop();
+  expect(await paidCall(f, () => f.controller.continueAssignment!(null), 'Remove the panel.')).toMatchObject({ offered: false, sent: 0 });
+});
+
+it.each([
+  { name: 'nothing was typed since', typed: false },
+  { name: 'later words were refused', typed: true },
+])('the whole-photo choice sends the photo only for the last typed request ($name)', async ({ typed }) => {
+  const real = workerSources.createGeneralImageProgramWorkerSources;
+  let asked = 0;
+  const sources = vi.spyOn(workerSources, 'createGeneralImageProgramWorkerSources').mockImplementation((...given) => {
+    const run = real(...given);
+    const counted: typeof run = (...call) => { if ('generative' in call[0]) asked++; return run(...call); };
+    return Object.assign(counted, run);
+  });
+  onTestFinished(() => sources.mockRestore());
+  const f = chain();
+  f.imageEdit.mockRejectedValue(new Error('No reply.'));
+  f.during.whole = true;
+  await f.start(PAID);
+  expect(f.controller.getSnapshot().question?.canAuthorizeWholePhoto).toBe(true);
+  if (typed) await f.controller.correct('Make it brighter. '.repeat(GENERAL_IMAGE_LIMITS.maxGoalCharacters));
+  asked = 0;
+  await f.controller.authorizeWholePhoto!();
+  expect(f.controller.getSnapshot().wholePhotoAuthorized).toBeTruthy();
+  // The click opens the task's gate, so the flow's own check is what keeps the paid source closed.
+  expect({ asked, sent: f.imageEdit.mock.calls.length }).toEqual(typed ? { asked: 0, sent: 0 } : { asked: 1, sent: 1 });
+});
+
 const select = async (f: Chain, step: number) => {
   f.session.select(step);
   await vi.waitFor(() => { expect(f.session.snapshot().selected).toBe(step); });
@@ -295,7 +371,20 @@ it.each<[string, boolean, () => Promise<Chain>]>([
   ['nothing else was said', true, () => paidThird()],
   ['it was the first request', true, async () => { const f = chain(); await f.start(PAID); return f; }],
   ['its result was kept', true, async () => { const f = await paidThird(); await f.keep(); return f; }],
+  ['it corrected an unkept result', true, async () => { const f = chain(); await f.start('Recolor the panel navy'); await f.session.send(PAID); return f; }],
   ['only the strength changed', true, () => paidAtHalf()],
+  ['the result bar tried again', true, async () => { const f = await paidThird(); await f.controller.correct(AGAIN); return f; }],
+  ['the result bar tried a correction again', false, async () => {
+    const f = await paidThird();
+    await f.controller.correct(B);
+    await f.controller.correct(AGAIN);
+    return f;
+  }],
+  ['it was stopped and continued with those words', true, async () => {
+    const f = await paidThird(stopDuringPlan);
+    await f.controller.continueAssignment!('try again');
+    return f;
+  }],
   ['an engine question was answered', true, async () => {
     const f = await paidThird(g => { g.during.question = true; });
     await f.controller.answer('Left');
@@ -327,6 +416,19 @@ it.each<[string, boolean, () => Promise<Chain>]>([
     expect(call).toMatchObject({ words: PAID, offered, sent: offered ? 1 : 0 });
     if (!offered) expect(call.refusal).toContain('could not be read');
   }
+});
+
+it.each<[string, boolean, (f: Chain) => Promise<void>]>([
+  ['the result bar', true, f => f.controller.correct(AGAIN)],
+  ['the result bar after a correction', false, async f => { await f.controller.correct(B); await f.controller.correct(AGAIN); }],
+  ['Continue', true, async f => { f.controller.stop(); await f.controller.continueAssignment!('try again'); }],
+])('trying again through %s repeats the newest request: offered %s', async (_, offered, again) => {
+  const f = await paidThird();
+  const before = f.plans.length;
+  await again(f);
+  expect(f.plans.length).toBeGreaterThan(before);
+  expect(f.plans.at(-1)!.goal).toContain(PAID);
+  expect(f.offered(-1)).toBe(offered);
 });
 
 it('"try again" typed to continue a stopped newer request does not reach back to the paid one', async () => {
@@ -377,10 +479,16 @@ it('the newest request a run holds must be the last one typed', () => {
   expect(readNewestRequest(goal, null, answers, PAID)).toBe(PAID);
   expect(readNewestRequest(goal, null, [B, ...answers], B)).toBe(B);
   expect(readNewestRequest(goal, B, [B], B)).toBe(B);
-  for (const [steer, said, lastTyped] of [[null, [], B], [null, answers, B], [null, [B], PAID], [PAID, [], B], [B, [], PAID], [null, [], undefined], [PAID, [PAID], undefined]] as const) {
+  // Asking for the same thing once more repeats the newest request, whichever that is.
+  for (const again of ['Try again!', AGAIN]) {
+    expect(readNewestRequest(goal, again, [again], PAID)).toBe(PAID);
+    expect(readNewestRequest(goal, again, [B, again], B)).toBe(B);
+    expect(readNewestRequest(goal, again, [again], B)).toBeNull();
+  }
+  for (const [steer, said, lastTyped] of [[null, [], B], [null, answers, B], [null, [B], PAID], [PAID, [], B], [B, [], PAID], ['Undo', ['Undo'], PAID], ['A bit less', [], PAID], [null, [], undefined], [PAID, [PAID], undefined]] as const) {
     expect(readNewestRequest(goal, steer, said, lastTyped)).toBeNull();
   }
-  // A goal run again is compared too; only the first run of a chat speaks for itself.
+  // A goal run again is compared too; only the goal of a task with no chat speaks for itself.
   expect(readNewestRequest(PAID, null, [], B)).toBeNull();
   expect(readNewestRequest(PAID, null, [B])).toBe(PAID);
 });
@@ -391,6 +499,8 @@ it('only taking waiting words back moves the last typed request, and only while 
   typed.type(` ${PAID}\n`);
   typed.type('  ');
   typed.type(GENERAL_IMAGE_FEASIBILITY_COPY.override);
+  typed.type(AGAIN);
+  typed.type('Try again');
   typed.withdraw();
   expect(typed.read()).toBe(PAID);
   const queue = (text: string) => { typed.steer(text); waiting = text; };

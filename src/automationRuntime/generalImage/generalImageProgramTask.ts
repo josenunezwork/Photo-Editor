@@ -2872,6 +2872,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         allowPaidRemoval: target => {
           if (!current()) return false;
           const { roi, alpha, core } = target;
+          // The override buys a patch, so without words that may ask for one there is no paid button and no hold.
+          const canOverride = target.canOverride && newestWords !== null;
           const result = classifyPatchFeasibility({
             sourceLongest: Math.max(nativeSize.width, nativeSize.height),
             patch: { source: workingRaster, roi, matte: alpha, core, sceneModel: activeSession.sceneModel },
@@ -2881,7 +2883,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           ports.journal('experiment', `Patch feasibility: reached=${counts.reached} classP=${counts.classP} classE=${counts.classE} classH=${counts.classH}`);
           if (!current()) return false;
           if (result.feasibilityClass !== 'needs-clean-source') return true;
-          if (target.canOverride && feasibilityOverrideCeiling === null && feasibilityOverride?.layerId === target.layerId
+          if (canOverride && feasibilityOverrideCeiling === null && feasibilityOverride?.layerId === target.layerId
             && feasibilityOverride.recipient === paidPatchRecipient
             && feasibilityOverride.roi.x === roi.x && feasibilityOverride.roi.y === roi.y
             && feasibilityOverride.roi.width === roi.width && feasibilityOverride.roi.height === roi.height
@@ -2889,8 +2891,8 @@ export function createGeneralImageProgramTask<RequestToken>(
             feasibilityOverrideCeiling = feasibilityOverride.imageBoundMicros;
             return true;
           }
-          if (!activeSession.feasibilityHold && (target.canOverride || ports.view().notice?.kind !== 'needs-clean-source')) {
-            const imageBoundMicros = target.canOverride ? regionalCeiling() : 0;
+          if (!activeSession.feasibilityHold && (canOverride || ports.view().notice?.kind !== 'needs-clean-source')) {
+            const imageBoundMicros = canOverride ? regionalCeiling() : 0;
             if (imageBoundMicros > 0) activeSession.feasibilityHold = { ...target, imageBoundMicros, recipient: paidPatchRecipient };
             ports.set({ notice: { kind: 'needs-clean-source', text: GENERAL_IMAGE_FEASIBILITY_COPY.cleanSource,
               imageBoundMicros } });
