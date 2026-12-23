@@ -1,4 +1,5 @@
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import { assertJpegScanCount } from '@/lib/image/jpegXmpOrientation';
 import {
   isGeneratedReferenceMime,
   type GeneratedReferenceMime,
@@ -453,6 +454,7 @@ export async function validateEncodedImage(
   if (detectedMime !== declaredMime) {
     throw new Error('Encoded image magic does not match its declared MIME.');
   }
+  assertJpegScanCount(bytes);
   const dimensions = declaredMime === 'image/png'
     ? parsePng(bytes)
     : declaredMime === 'image/jpeg'
