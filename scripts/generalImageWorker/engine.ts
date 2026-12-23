@@ -17,7 +17,7 @@ import { AGY_CLI_DEFAULT_EXECUTABLE } from './agyCliProcess';
 import { CODEX_CLI_DEFAULT_EXECUTABLE } from './codexCliProcess';
 import {
   ENGINE_SETTINGS_FLAGS, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, resolveInstalledProfiles,
-  installedPythonTools, mergeEngineSettings, readEngineSettings, writeEngineSettings,
+  installedPythonTools, memoizeEngineDoctorPorts, memoizeProfileResolver, mergeEngineSettings, readEngineSettings, writeEngineSettings,
   prepareEngineLaunch, restartFlags,
 } from './engineSettings';
 
@@ -62,18 +62,22 @@ if (given.includes('--save-settings')) {
 const commandLine = given.filter(value => value !== '--doctor');
 const saved = await readEngineSettings(path);
 const merged = mergeEngineSettings(commandLine, saved);
-const doctorPorts = engineDoctorPorts(process.env, CODEX_CLI_DEFAULT_EXECUTABLE, AGY_CLI_DEFAULT_EXECUTABLE);
+const doctorPorts = memoizeEngineDoctorPorts(engineDoctorPorts(process.env, CODEX_CLI_DEFAULT_EXECUTABLE, AGY_CLI_DEFAULT_EXECUTABLE));
+const resolveProfile = memoizeProfileResolver();
 const prepared = await prepareEngineLaunch(merged, doctorPorts, commandLine);
 let args = prepared.args;
 const checks = prepared.checks;
 process.stdout.write(engineDoctorReport(checks));
 if (given.includes('--doctor')) process.exit(checks.every(check => check.ok) ? 0 : 1);
 if (!checks.every(check => check.ok)) { process.stderr.write('The engine was not started. Fix the problems above, or run the raw worker with: npm run automation:image-worker\n'); process.exit(1); }
-const installed = await resolveInstalledProfiles(args);
+const installed = await resolveInstalledProfiles(args, resolveProfile);
 args = installed.args;
 for (const note of installed.notes) process.stdout.write(note + '\n');
 // A copied command reads the usual settings file, so this start is compared with that one, whichever it read itself.
-args = [...args, ...restartFlags(merged, process.env.GIMPSHOP_ENGINE_SETTINGS ? await readEngineSettings(engineSettingsPath({})).catch(() => ({})) : saved)];
+const usualSaved = process.env.GIMPSHOP_ENGINE_SETTINGS ? await readEngineSettings(engineSettingsPath({})).catch(() => null) : saved;
+args = [...args, ...(usualSaved === null
+  ? ['--restart-settings', 'omits=models']
+  : await restartFlags({ commandLine, activeSaved: saved, usualSaved, ports: doctorPorts, runningArgs: args, resolveProfile }))];
 const tools = await installedPythonTools(args, { ...doctorPorts, temporaryDirectory: tmpdir() });
 if (tools) {
   args = tools.args;

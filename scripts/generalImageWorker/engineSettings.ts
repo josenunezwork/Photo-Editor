@@ -29,6 +29,7 @@ import {
   FOLLOWS_INSTALL_PREFIX,
   GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER,
   GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER,
+  GENERAL_IMAGE_DEFAULT_PLANNER_TURN_TIMEOUT_SEC,
   GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC,
   GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC,
   GENERAL_IMAGE_MODEL_SERVICE_TIERS,
@@ -40,6 +41,7 @@ import {
   type GeneralImageModelServiceTier,
   type GeneralImagePlannerProvider,
 } from './launcherBackend';
+import { lamaNativeConfiguration } from './lamaNativeRunner';
 import { generalImageLauncherCredentials, launcherCredentialErrors, photoEditorSessionInstalled, resolveGeneralImageLauncherCredentialSource, type GeneralImageCredentialSource } from './launcherCredentials';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
 
@@ -211,12 +213,15 @@ export async function installedPlannerProfile(provider: string, executable: stri
 }
 
 /** `args` with every `installed` profile replaced by the build found now, marked as read at this start, and a line to print for each. */
-export async function resolveInstalledProfiles(args: readonly string[]): Promise<Readonly<{ args: string[]; notes: readonly string[] }>> {
+export async function resolveInstalledProfiles(
+  args: readonly string[],
+  resolveProfile: (provider: string, executable: string) => Promise<string> = installedPlannerProfile,
+): Promise<Readonly<{ args: string[]; notes: readonly string[] }>> {
   let resolved = [...args];
   const notes: string[] = [];
   const accept = async (side: GeneralImageEnginePinSide, provider: string) => {
     const executable = flag(resolved, `${side}-executable`) ?? (provider === 'agy-cli' ? AGY_CLI_DEFAULT_EXECUTABLE : CODEX_CLI_DEFAULT_EXECUTABLE);
-    const profile = await installedPlannerProfile(provider, executable), at = resolved.indexOf(`--${side}-executable-profile`);
+    const profile = await resolveProfile(provider, executable), at = resolved.indexOf(`--${side}-executable-profile`);
     resolved = at < 0
       ? [...resolved, `--${side}-executable-profile`, FOLLOWS_INSTALL_PREFIX + profile]
       : [...resolved.slice(0, at + 1), FOLLOWS_INSTALL_PREFIX + profile, ...resolved.slice(at + 2)];
@@ -234,60 +239,447 @@ export async function resolveInstalledProfiles(args: readonly string[]): Promise
 }
 
 const isCliProvider = (provider: string): boolean => provider === 'codex-cli' || provider === 'agy-cli' || provider === 'claude-cli';
-const MODEL_SIDE_FLAG = /^--(?:(?:planner|critic)-(?:provider|executable|executable-profile|model)|routine-model)$/;
 
-/** The flags that choose the planning and reviewing models, as `--flag value` entries. */
-function modelSideFlags(args: readonly string[], without?: string): string[] {
-  return args.flatMap((entry, at) => MODEL_SIDE_FLAG.test(entry) && entry !== without ? [`${entry} ${args[at + 1] ?? ''}`] : []).sort();
+export type ResolvedSetupRule = 'same' | 'may-differ' | 'ignore';
+
+/**
+ * Every setting that defines a running engine after saved settings, command-line flags, `prepareEngineLaunch`, and
+ * `resolveInstalledProfiles`. Extends `GeneralImageLauncherBackendConfiguration` (minus `acceptInstalled`, which this
+ * comparison computes) so adding a new backend field fails to compile until it has a rule in `RESOLVED_SETUP_RULES`.
+ */
+export interface ResolvedEngineSetup extends Omit<GeneralImageLauncherBackendConfiguration, 'acceptInstalled'> {
+  readonly origin: string;
+  readonly port: number;
+  readonly dockerSocket: string;
+  readonly dockerImage: string;
+  readonly qualifiedPythonTools: string | null;
+  readonly credentialSource: GeneralImageCredentialSource;
+  readonly sam31Python: string | null;
+  readonly sam31Checkpoint: string | null;
+  readonly sam31CodeRoot: string | null;
+  readonly sam31Coreml: 'auto' | 'off' | null;
+  readonly lamaPython: string | null;
+  readonly lamaWeights: string | null;
+  readonly lamaRunner: 'native' | null;
+  readonly sandbox: 'required' | 'optional';
+  readonly computeSlots: number | null;
+  readonly maxActiveTasks: number | null;
+  readonly taskTimeoutSec: number | null;
+  readonly phaseTiming: boolean;
+  readonly extraFlags: readonly string[];
 }
 
 /**
- * What was typed for this start and is not in the saved settings, except the page's address (a command names its own).
- * `carry` goes into the copied command. `omits` is only named: an image service or limit is a spending permission the
- * person did not save, and paths stay on this computer. When the saved settings start another planner or reviewer, no
- * command can stand for this start.
+ * Exhaustive comparison rule for every key of `ResolvedEngineSetup`. A new setting does not compile until it is given
+ * a rule here. Default for any uncertain setting is `same` (offer no command).
  */
-function unsavedSettings(running: readonly string[], saved: EngineSettings): GeneralImageEngineRestart {
-  const alone = mergeEngineSettings([], saved), carry: string[] = [], omits = new Set<'image' | 'other'>();
-  const models = (args: readonly string[]) => modelSideFlags(args).filter(entry => !entry.includes('-executable-profile ')).join('\n');
-  if (models(running) !== models(alone)) return { omits: 'models' };
-  running.forEach((entry, at) => {
-    if (!entry.startsWith('--') || entry === '--origin' || entry === '--port') return;
-    const name = entry.slice(2), value = flag(running, name);
-    if (running.indexOf(entry) !== at || (alone.includes(entry) && flag(alone, name) === value)) return;
-    if (isGeneralImageEngineCarry(`${name}:${String(value)}`)) carry.push(`${name}:${String(value)}`);
-    else omits.add(/(?:^|-)image-/.test(name) ? 'image' : 'other');
-  });
-  return { ...(carry.length ? { carry: carry.join(',') } : {}), ...(omits.size ? { omits: [...omits].sort().join(',') as GeneralImageEngineRestart['omits'] } : {}) };
+export const RESOLVED_SETUP_RULES: Readonly<Record<keyof ResolvedEngineSetup, ResolvedSetupRule>> = Object.freeze({
+  plannerProvider: 'same',
+  plannerExecutable: 'same',
+  plannerExecutableProfile: 'same',
+  criticProvider: 'same',
+  criticModel: 'same',
+  criticExecutable: 'same',
+  criticExecutableProfile: 'same',
+  model: 'same',
+  modelServiceTier: 'same',
+  maxRepairCallsPerTask: 'same',
+  maxConcurrentModelCalls: 'same',
+  imageProvider: 'same',
+  imageProviders: 'same',
+  imageCost: 'same',
+  geminiImageModel: 'same',
+  geminiRegionalMask: 'same',
+  reasoningEffort: 'may-differ',
+  operationPlanEffort: 'may-differ',
+  plannerTurnTimeoutSec: 'may-differ',
+  taskTimeoutSec: 'may-differ',
+  origin: 'ignore',
+  port: 'ignore',
+  dockerSocket: 'same',
+  dockerImage: 'same',
+  qualifiedPythonTools: 'same',
+  credentialSource: 'same',
+  sam31Python: 'same',
+  sam31Checkpoint: 'same',
+  sam31CodeRoot: 'same',
+  sam31Coreml: 'same',
+  lamaPython: 'same',
+  lamaWeights: 'same',
+  lamaRunner: 'same',
+  sandbox: 'same',
+  computeSlots: 'same',
+  maxActiveTasks: 'same',
+  phaseTiming: 'same',
+  extraFlags: 'same',
+});
+
+/** Compile-time coverage: every flag in `ENGINE_SETTINGS_FLAGS` maps to a key of `ResolvedEngineSetup` (or is retired). */
+const ENGINE_SETTINGS_FLAG_COVERAGE: Readonly<Record<(typeof ENGINE_SETTINGS_FLAGS)[number], keyof ResolvedEngineSetup | 'retired'>> = Object.freeze({
+  'docker-socket': 'dockerSocket',
+  'docker-image': 'dockerImage',
+  'qualified-python-tools': 'qualifiedPythonTools',
+  origin: 'origin',
+  'credential-source': 'credentialSource',
+  'planner-provider': 'plannerProvider',
+  'planner-executable': 'plannerExecutable',
+  'planner-executable-profile': 'plannerExecutableProfile',
+  'planner-model': 'model',
+  'routine-model': 'model',
+  'critic-provider': 'criticProvider',
+  'critic-executable': 'criticExecutable',
+  'critic-executable-profile': 'criticExecutableProfile',
+  'critic-model': 'criticModel',
+  'routine-reasoning-effort': 'reasoningEffort',
+  'repair-reasoning-effort': 'reasoningEffort',
+  'critic-reasoning-effort': 'reasoningEffort',
+  'expert-critic-reasoning-effort': 'reasoningEffort',
+  'planner-turn-timeout-sec': 'plannerTurnTimeoutSec',
+  'model-service-tier': 'modelServiceTier',
+  'model-concurrency': 'maxConcurrentModelCalls',
+  'model-repair-calls': 'maxRepairCallsPerTask',
+  'image-provider': 'imageProvider',
+  'image-providers': 'imageProviders',
+  'image-cost-micros': 'imageCost',
+  'image-best-of': 'retired',
+  'sam31-python': 'sam31Python',
+  'sam31-checkpoint': 'sam31Checkpoint',
+  'sam31-code-root': 'sam31CodeRoot',
+  'sam31-coreml': 'sam31Coreml',
+  'lama-python': 'lamaPython',
+  'lama-weights': 'lamaWeights',
+  'lama-runner': 'lamaRunner',
+  sandbox: 'sandbox',
+});
+
+const KNOWN_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  ...Object.keys(ENGINE_SETTINGS_FLAG_COVERAGE).map(name => `--${name}`),
+  '--port', '--gemini-image-model', '--gemini-regional-mask', '--operation-plan-reasoning-effort',
+  '--compute-slots', '--max-active-tasks', '--task-timeout-sec', '--accept-installed', '--restart-settings',
+]);
+const KNOWN_BOOLEAN_FLAGS: ReadonlySet<string> = new Set(['--phase-timing']);
+
+function collectExtraFlags(args: readonly string[]): readonly string[] {
+  const extra: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const token = args[index]!;
+    if (KNOWN_BOOLEAN_FLAGS.has(token)) continue;
+    if (KNOWN_VALUE_FLAGS.has(token)) { index += 1; continue; }
+    if (token.startsWith('--') && index + 1 < args.length && !args[index + 1]!.startsWith('-')) {
+      extra.push(`${token} ${args[index + 1]!}`);
+      index += 1;
+    } else {
+      extra.push(token);
+    }
+  }
+  return Object.freeze(extra.sort());
+}
+
+function boundedOptionalInt(args: readonly string[], name: string, min: number, max: number): number | null {
+  const index = args.indexOf(name);
+  if (index < 0) return null;
+  const value = Number(args[index + 1]);
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(`Invalid ${name} value.`);
+  return value;
+}
+
+/** Parses already-prepared, profile-resolved worker arguments into a `ResolvedEngineSetup`. */
+export async function parseResolvedEngineSetup(
+  resolvedArgs: readonly string[],
+  sandbox: 'required' | 'optional',
+  ports: Pick<EngineDoctorPorts, 'environment' | 'sessionInstalled'>,
+): Promise<ResolvedEngineSetup> {
+  const { acceptInstalled: _acceptInstalled, ...backend } = generalImageLauncherBackendConfiguration(resolvedArgs);
+  const credentialSource = await resolveGeneralImageLauncherCredentialSource(
+    resolvedArgs,
+    ports.environment,
+    ports.sessionInstalled ?? (() => Promise.resolve(false)),
+  );
+  const stringArg = (name: string): string | null => {
+    const index = resolvedArgs.indexOf(name);
+    if (index < 0) return null;
+    const value = resolvedArgs[index + 1];
+    if (!value || value.startsWith('-')) throw new Error(`Invalid ${name} value.`);
+    return value;
+  };
+  const sam31Python = stringArg('--sam31-python');
+  const sam31Checkpoint = stringArg('--sam31-checkpoint');
+  const sam31CodeRoot = stringArg('--sam31-code-root');
+  if ((sam31Python !== null || sam31Checkpoint !== null || sam31CodeRoot !== null) && !(sam31Python && sam31Checkpoint && sam31CodeRoot)) {
+    throw new Error('SAM 3.1 requires --sam31-python, --sam31-checkpoint, and --sam31-code-root together.');
+  }
+  const sam31CoremlRaw = stringArg('--sam31-coreml');
+  const sam31Coreml = sam31Python ? (sam31CoremlRaw === null || sam31CoremlRaw === 'auto' ? 'auto' : 'off') : null;
+  const lama = lamaNativeConfiguration(stringArg);
+  const port = boundedOptionalInt(resolvedArgs, '--port', 1, 65535) ?? 48732;
+  const computeSlots = boundedOptionalInt(resolvedArgs, '--compute-slots', 1, 65535);
+  const maxActiveTasks = boundedOptionalInt(resolvedArgs, '--max-active-tasks', 1, 65535);
+  const taskTimeoutSec = boundedOptionalInt(resolvedArgs, '--task-timeout-sec', 10, 7200);
+  const anyCli = generalImagePlannerUsesCli(backend.plannerProvider) || generalImagePlannerUsesCli(backend.criticProvider ?? backend.plannerProvider);
+  const imagesOff = backend.imageCost === null;
+  return {
+    ...backend,
+    modelServiceTier: backend.modelServiceTier ?? GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER,
+    plannerTurnTimeoutSec: anyCli ? (backend.plannerTurnTimeoutSec ?? GENERAL_IMAGE_DEFAULT_PLANNER_TURN_TIMEOUT_SEC) : undefined,
+    imageProvider: imagesOff ? 'openai' : backend.imageProvider,
+    imageProviders: imagesOff ? undefined : backend.imageProviders,
+    geminiImageModel: imagesOff ? undefined : (backend.geminiImageModel ?? 'nano-banana-3'),
+    geminiRegionalMask: imagesOff ? undefined : backend.geminiRegionalMask,
+    origin: stringArg('--origin') ?? 'http://127.0.0.1:5173',
+    port,
+    dockerSocket: stringArg('--docker-socket') ?? '/var/run/docker.sock',
+    dockerImage: stringArg('--docker-image') ?? GENERAL_IMAGE_DOCKER_IMAGE,
+    qualifiedPythonTools: stringArg('--qualified-python-tools'),
+    credentialSource,
+    sam31Python,
+    sam31Checkpoint,
+    sam31CodeRoot,
+    sam31Coreml,
+    lamaPython: lama ? lama.python : null,
+    lamaWeights: lama ? lama.weights : null,
+    lamaRunner: lama ? 'native' : null,
+    sandbox,
+    computeSlots,
+    maxActiveTasks,
+    taskTimeoutSec,
+    phaseTiming: resolvedArgs.includes('--phase-timing'),
+    extraFlags: collectExtraFlags(resolvedArgs),
+  };
+}
+
+/** Runs the launcher's own merge, prepareEngineLaunch, resolveInstalledProfiles, and parse steps for a candidate command. */
+export async function resolveEngineSetup(
+  commandLine: readonly string[],
+  saved: EngineSettings,
+  ports: EngineDoctorPorts,
+  resolveProfile: (provider: string, executable: string) => Promise<string> = installedPlannerProfile,
+): Promise<ResolvedEngineSetup> {
+  const merged = mergeEngineSettings(commandLine, saved);
+  const sandbox = sandboxMode(merged);
+  const prepared = await prepareEngineLaunch(merged, ports, commandLine);
+  const installed = await resolveInstalledProfiles(prepared.args, resolveProfile);
+  return parseResolvedEngineSetup(installed.args, sandbox, ports);
+}
+
+function setupValuesEqual(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (left == null || right == null || typeof left !== 'object' || typeof right !== 'object') return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length
+      && left.every((entry, index) => setupValuesEqual(entry, right[index]));
+  }
+  const a = left as Record<string, unknown>, b = right as Record<string, unknown>;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) if (!setupValuesEqual(a[key], b[key])) return false;
+  return true;
+}
+
+export interface ResolvedSetupDiff {
+  readonly sameDiffer: readonly (keyof ResolvedEngineSetup)[];
+  readonly mayDiffer: readonly (keyof ResolvedEngineSetup)[];
+}
+
+/** Compares two resolved engine setups field-by-field in both directions using `RESOLVED_SETUP_RULES`. */
+export function compareResolvedSetups(
+  running: ResolvedEngineSetup,
+  candidate: ResolvedEngineSetup,
+  ignoreKeys: ReadonlySet<keyof ResolvedEngineSetup> = new Set(),
+): ResolvedSetupDiff {
+  const sameDiffer: (keyof ResolvedEngineSetup)[] = [];
+  const mayDiffer: (keyof ResolvedEngineSetup)[] = [];
+  for (const key of Object.keys(RESOLVED_SETUP_RULES) as (keyof ResolvedEngineSetup)[]) {
+    const rule = RESOLVED_SETUP_RULES[key];
+    if (rule === 'ignore' || ignoreKeys.has(key)) continue;
+    if (setupValuesEqual(running[key], candidate[key])) continue;
+    if (rule === 'same') sameDiffer.push(key);
+    else mayDiffer.push(key);
+  }
+  return { sameDiffer, mayDiffer };
+}
+
+/** Memoizes filesystem, Docker, and session-install probes across the launch + restart-comparison calls of one startup. */
+export function memoizeEngineDoctorPorts(ports: EngineDoctorPorts): EngineDoctorPorts {
+  const existsCache = new Map<string, Promise<boolean>>();
+  const commandCache = new Map<string, Promise<string>>();
+  let sessionCache: Promise<boolean> | null = null;
+  return {
+    ...ports,
+    exists: path => {
+      let cached = existsCache.get(path);
+      if (!cached) { cached = ports.exists(path); existsCache.set(path, cached); }
+      return cached;
+    },
+    command: (file, args) => {
+      const key = JSON.stringify([file, args]);
+      let cached = commandCache.get(key);
+      if (!cached) { cached = ports.command(file, args); commandCache.set(key, cached); }
+      return cached;
+    },
+    ...(ports.sessionInstalled ? {
+      sessionInstalled: () => (sessionCache ??= ports.sessionInstalled!()),
+    } : {}),
+  };
+}
+
+/** Memoizes executable profile hashing and `--version` runs for one launch. */
+export function memoizeProfileResolver(
+  resolveProfile: (provider: string, executable: string) => Promise<string> = installedPlannerProfile,
+): (provider: string, executable: string) => Promise<string> {
+  const cache = new Map<string, Promise<string>>();
+  return (provider, executable) => {
+    const key = `${provider}\0${executable}`;
+    let cached = cache.get(key);
+    if (!cached) { cached = resolveProfile(provider, executable); cache.set(key, cached); }
+    return cached;
+  };
 }
 
 /**
- * The sides on which `npm run engine -- --<side>-executable-profile installed` starts the same planner and reviewer with
- * only that side's fixed pin dropped. A side is left out when the running engine was given model choices the saved settings do not
- * hold, when the engine would not start that way, or when the other side's pin would change with it.
+ * Simulated ports where both image provider keys are available, used only to prove a copied command can never turn paid
+ * image generation on or raise the image limit when keys become available at restart time. Never reads real keys.
  */
-export function acceptInstalledSides(running: readonly string[], saved: EngineSettings): GeneralImageEnginePinSide[] {
-  return (['planner', 'critic'] as const).filter(side => {
-    const pin = `--${side}-executable-profile`;
-    const alone = modelSideFlags(mergeEngineSettings([], saved), pin);
-    if (alone.join('\n') !== modelSideFlags(running, pin).join('\n')) return false;
-    const restarted = mergeEngineSettings([pin, INSTALLED_PROFILE], saved);
-    const planner = flag(restarted, 'planner-provider') ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER, critic = flag(restarted, 'critic-provider') ?? planner;
-    if (!isCliProvider(side === 'planner' ? planner : critic)) return false;
-    // One provider on both sides runs on the planner's pin; a critic without its own pin follows an installed planner.
-    if (side === 'critic' ? critic === planner : critic !== planner && isCliProvider(critic) && flag(restarted, 'critic-executable-profile') === null) return false;
-    const sample = (provider: string) => `1:${'0'.repeat(64)}${provider === 'claude-cli' ? '' : ':0'}`;
-    const parsed = restarted.flatMap((entry, at) => MODEL_SIDE_FLAG.test(entry) ? [entry, (restarted[at + 1] === INSTALLED_PROFILE ? sample(entry.startsWith('--planner') ? planner : critic) : restarted[at + 1]) ?? ''] : []);
-    try { generalImageLauncherBackendConfiguration(parsed); } catch { return false; }
-    return true;
-  });
+const withAvailableImageKeys = (ports: EngineDoctorPorts): EngineDoctorPorts => ({
+  ...ports,
+  environment: { ...ports.environment, OPENAI_API_KEY: 'present', GEMINI_API_KEY: 'present' },
+  loadSessionClient: async () => ({
+    SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1',
+    getCachedSessionCredentials: ({ aliases }: { aliases: readonly string[] }) =>
+      Object.fromEntries(aliases.map(alias => [alias, 'present'])),
+  }),
+});
+
+const carryToArgs = (entries: readonly string[]): string[] => entries.flatMap(entry => {
+  const at = entry.indexOf(':');
+  return [`--${entry.slice(0, at)}`, entry.slice(at + 1)];
+});
+
+function buildCarryEntries(
+  running: ResolvedEngineSetup,
+  baseline: ResolvedEngineSetup | null,
+  baselineWithKeys: ResolvedEngineSetup | null,
+  usualSaved: EngineSettings,
+): string[] {
+  const entries: string[] = [];
+  const add = (entry: string) => { if (isGeneralImageEngineCarry(entry) && !entries.includes(entry)) entries.push(entry); };
+  if (running.plannerTurnTimeoutSec !== undefined && running.plannerTurnTimeoutSec !== baseline?.plannerTurnTimeoutSec) {
+    add(`planner-turn-timeout-sec:${String(running.plannerTurnTimeoutSec)}`);
+  }
+  for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) {
+    const effort = running.reasoningEffort?.[route];
+    if (effort !== undefined && effort !== baseline?.reasoningEffort?.[route]) add(`${route}-reasoning-effort:${effort}`);
+  }
+  if (running.plannerExecutableProfile?.followsInstall === true && baseline?.plannerExecutableProfile?.followsInstall !== true) {
+    add('planner-executable-profile:installed');
+  }
+  if (running.criticExecutableProfile?.followsInstall === true && baseline?.criticExecutableProfile?.followsInstall !== true) {
+    add('critic-executable-profile:installed');
+  }
+  if (running.imageCost === null && (baseline === null ? usualSaved['image-provider'] !== 'none' : baseline.imageCost !== null || baselineWithKeys?.imageCost !== null)) {
+    add('image-provider:none');
+  }
+  return entries;
+}
+
+function imageSpendingSafe(
+  running: ResolvedEngineSetup,
+  runningWithKeys: ResolvedEngineSetup | null,
+  candidateWithKeys: ResolvedEngineSetup,
+): boolean {
+  // Running with images off must stay off even if image keys appear before the copied command is run.
+  if (running.imageCost === null) return candidateWithKeys.imageCost === null;
+  if (runningWithKeys === null) {
+    return candidateWithKeys.imageCost === running.imageCost
+      && setupValuesEqual(candidateWithKeys.imageProvider, running.imageProvider)
+      && setupValuesEqual(candidateWithKeys.imageProviders, running.imageProviders);
+  }
+  return candidateWithKeys.imageCost === runningWithKeys.imageCost
+    && setupValuesEqual(candidateWithKeys.imageProvider, runningWithKeys.imageProvider)
+    && setupValuesEqual(candidateWithKeys.imageProviders, runningWithKeys.imageProviders);
+}
+
+export interface RestartComparisonInput {
+  /** What the person typed on the command line (before saved settings were merged). */
+  readonly commandLine: readonly string[];
+  /** The settings file this start actually read (usual file or GIMPSHOP_ENGINE_SETTINGS). */
+  readonly activeSaved: EngineSettings;
+  /** The usual settings file that a copied `npm run engine` command will read. */
+  readonly usualSaved: EngineSettings;
+  /** Launcher ports used to resolve `prepareEngineLaunch`. */
+  readonly ports: EngineDoctorPorts;
+  /** Already-prepared, profile-resolved args of the running engine; resolved from `commandLine` + `activeSaved` if omitted. */
+  readonly runningArgs?: readonly string[];
+  /** Optional profile resolver (defaults to `installedPlannerProfile`). */
+  readonly resolveProfile?: (provider: string, executable: string) => Promise<string>;
+}
+
+/**
+ * Evaluates what a copied start or restart command would actually start by running its flags through the launcher's own
+ * merge, `prepareEngineLaunch`, and `resolveInstalledProfiles` steps against the usual settings file, then comparing
+ * the resolved setup field-by-field in both directions against the running engine.
+ */
+export async function evaluateEngineRestart(
+  input: RestartComparisonInput,
+): Promise<Readonly<{ acceptInstalled: GeneralImageEnginePinSide[]; restart: GeneralImageEngineRestart }>> {
+  const ports = memoizeEngineDoctorPorts(input.ports);
+  const keyPorts = withAvailableImageKeys(ports);
+  const resolveProfile = memoizeProfileResolver(input.resolveProfile);
+  const runningMerged = mergeEngineSettings(input.commandLine, input.activeSaved);
+  const running = input.runningArgs
+    ? await parseResolvedEngineSetup(input.runningArgs, sandboxMode(runningMerged), ports)
+    : await resolveEngineSetup(input.commandLine, input.activeSaved, ports, resolveProfile);
+  const runningWithKeys = running.imageCost === null
+    ? null
+    : await resolveEngineSetup(input.commandLine, input.activeSaved, keyPorts, resolveProfile).catch(() => null);
+  const baseline = await resolveEngineSetup([], input.usualSaved, ports, resolveProfile).catch(() => null);
+  const baselineWithKeys = await resolveEngineSetup([], input.usualSaved, keyPorts, resolveProfile).catch(() => null);
+
+  const carryEntries = buildCarryEntries(running, baseline, baselineWithKeys, input.usualSaved);
+  const carry = carryEntries.join(',');
+  if (carry !== '' && !isGeneralImageEngineCarry(carry)) return { acceptInstalled: [], restart: { omits: 'models' } };
+  const carryArgs = carryToArgs(carryEntries);
+  const candidate = carryEntries.length === 0 ? baseline : await resolveEngineSetup(carryArgs, input.usualSaved, ports, resolveProfile).catch(() => null);
+  const candidateWithKeys = carryEntries.length === 0 ? baselineWithKeys : await resolveEngineSetup(carryArgs, input.usualSaved, keyPorts, resolveProfile).catch(() => null);
+  if (candidate === null || candidateWithKeys === null) return { acceptInstalled: [], restart: { omits: 'models' } };
+
+  const diff = compareResolvedSetups(running, candidate);
+  if (diff.sameDiffer.length > 0 || !imageSpendingSafe(running, runningWithKeys, candidateWithKeys)) {
+    return { acceptInstalled: [], restart: { omits: 'models' } };
+  }
+  const restart: GeneralImageEngineRestart = {
+    ...(carry ? { carry } : {}),
+    ...(diff.mayDiffer.length > 0 ? { omits: 'other' as const } : {}),
+  };
+
+  const acceptInstalled: GeneralImageEnginePinSide[] = [];
+  for (const side of ['planner', 'critic'] as const) {
+    const profileKey = side === 'planner' ? 'plannerExecutableProfile' : 'criticExecutableProfile';
+    if (running[profileKey]?.followsInstall === true) continue;
+    const sideArgs = [`--${side}-executable-profile`, INSTALLED_PROFILE, ...carryArgs];
+    const sideCandidate = await resolveEngineSetup(sideArgs, input.usualSaved, ports, resolveProfile).catch(() => null);
+    const sideCandidateWithKeys = await resolveEngineSetup(sideArgs, input.usualSaved, keyPorts, resolveProfile).catch(() => null);
+    if (sideCandidate === null || sideCandidateWithKeys === null) continue;
+    if (sideCandidate[profileKey]?.followsInstall !== true) continue;
+    const sideDiff = compareResolvedSetups(running, sideCandidate, new Set([profileKey]));
+    if (sideDiff.sameDiffer.length > 0 || !imageSpendingSafe(running, runningWithKeys, sideCandidateWithKeys)) continue;
+    if (sideDiff.mayDiffer.length > 0 && restart.omits !== 'other') continue;
+    acceptInstalled.push(side);
+  }
+  return { acceptInstalled, restart };
+}
+
+/** The sides on which `Copy Start Command` starts the same engine with only that side's fixed pin dropped. */
+export async function acceptInstalledSides(input: RestartComparisonInput): Promise<GeneralImageEnginePinSide[]> {
+  return (await evaluateEngineRestart(input)).acceptInstalled;
 }
 
 /** The worker flags that say what a copied start or restart command does: which refused version it surely clears, and what becomes of typed settings. */
-export function restartFlags(running: readonly string[], saved: EngineSettings): string[] {
-  const sides = acceptInstalledSides(running, saved), { carry, omits } = unsavedSettings(running, saved);
-  return [...(sides.length ? ['--accept-installed', sides.join(',')] : []),
-    '--restart-settings', [carry && `carry=${carry}`, omits && `omits=${omits}`].filter(Boolean).join(';') || 'none'];
+export async function restartFlags(input: RestartComparisonInput): Promise<string[]> {
+  const { acceptInstalled, restart } = await evaluateEngineRestart(input);
+  return [
+    ...(acceptInstalled.length ? ['--accept-installed', acceptInstalled.join(',')] : []),
+    '--restart-settings',
+    [restart.carry && `carry=${restart.carry}`, restart.omits && `omits=${restart.omits}`].filter(Boolean).join(';') || 'none',
+  ];
 }
 
 export interface EngineCheck { readonly name: string; readonly ok: boolean; readonly detail: string; readonly fix?: string; readonly missingImageCredentials?: true }

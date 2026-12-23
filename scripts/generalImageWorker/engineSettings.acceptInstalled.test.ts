@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,11 @@ import { formatGeneralImageEngineProblemHeader, parseGeneralImageEngineProblemHe
 import { engineProblemFix } from '@/ui/automation/agentRun/generalImage/engineProblemFix';
 import { engineDoorView } from '@/ui/automation/agentRun/generalImage/engineDoorView';
 import { engineProblemSentence, engineRestartNote } from '@/ui/automation/agentRun/generalImage/engineProblemCopy';
-import { restartFlags, acceptInstalledSides, defaultEngineImageService, mergeEngineSettings, resolveInstalledProfiles, type EngineSettings } from './engineSettings';
+import {
+  acceptInstalledSides, compareResolvedSetups, mergeEngineSettings, prepareEngineLaunch,
+  RESOLVED_SETUP_RULES, resolveEngineSetup, resolveInstalledProfiles, restartFlags,
+  type EngineDoctorPorts, type EngineSettings,
+} from './engineSettings';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImageLauncherRestart } from './launcherBackend';
 
 // Each row starts an engine the way engine.ts does, reads the refusal, takes the command the page would copy, and starts
@@ -29,13 +33,44 @@ afterEach(() => vi.unstubAllGlobals());
 const place = async (path: string) => { await writeFile(path, `#!/bin/sh\necho 1.0.0\n# ${path}\n`); await chmod(path, 0o700); };
 
 const OLD = `5:${'0'.repeat(64)}:0.9`;
-const commandFlags = (command: string) => (command.split(' -- ')[1] ?? '').split(' ').map(part => part.replace(/^'|'$/g, ''));
+const OLD_CLAUDE = `5:${'0'.repeat(64)}`;
+const commandFlags = (command: string) => (command.split(' -- ')[1] ?? '').split(' ').filter(Boolean).map(part => part.replace(/^'|'$/g, ''));
 
-async function start(typed: readonly string[], saved: EngineSettings, whileRunning?: () => Promise<void>) {
-  const merged = mergeEngineSettings(typed, saved);
-  const { args } = await resolveInstalledProfiles(defaultEngineImageService(merged, { hasGeminiKey: true, hasOpenAIKey: true }));
-  const started = [...args, ...restartFlags(merged, saved)], configuration = generalImageLauncherBackendConfiguration(started);
-  const backend = createGeneralImageLauncherBackend(configuration, { OPENAI_API_KEY: 'placeholder', GEMINI_API_KEY: 'placeholder' }, 'worker', (async () => { throw new Error('no network'); }) as typeof fetch);
+/** Offline launcher ports: never runs Docker or touches real keys. */
+function testPorts(keys: Readonly<{ hasGeminiKey: boolean; hasOpenAIKey: boolean }> = { hasGeminiKey: true, hasOpenAIKey: true }, extra?: Partial<EngineDoctorPorts>): EngineDoctorPorts {
+  return {
+    exists: path => access(path).then(() => true, () => false),
+    command: async () => { throw new Error('no docker in test'); },
+    environment: {
+      ...(keys.hasOpenAIKey ? { OPENAI_API_KEY: 'placeholder' } : {}),
+      ...(keys.hasGeminiKey ? { GEMINI_API_KEY: 'placeholder' } : {}),
+    },
+    defaultCodexExecutable: `${usual.folder}/codex`,
+    defaultAgyExecutable: `${usual.folder}/agy`,
+    sessionInstalled: async () => false,
+    ...extra,
+  };
+}
+
+async function startWith(
+  typed: readonly string[],
+  activeSaved: EngineSettings,
+  usualSaved: EngineSettings = activeSaved,
+  keys: Readonly<{ hasGeminiKey: boolean; hasOpenAIKey: boolean }> = { hasGeminiKey: true, hasOpenAIKey: true },
+  whileRunning?: () => Promise<void>,
+) {
+  const ports = testPorts(keys);
+  const merged = mergeEngineSettings(typed, activeSaved);
+  const prepared = await prepareEngineLaunch(merged, ports, typed);
+  const { args } = await resolveInstalledProfiles(prepared.args);
+  const flags = await restartFlags({ commandLine: typed, activeSaved, usualSaved, ports, runningArgs: args });
+  const started = [...args, ...flags], configuration = generalImageLauncherBackendConfiguration(started);
+  const backend = createGeneralImageLauncherBackend(
+    configuration,
+    { OPENAI_API_KEY: keys.hasOpenAIKey ? 'placeholder' : undefined, GEMINI_API_KEY: keys.hasGeminiKey ? 'placeholder' : undefined },
+    'worker',
+    (async () => { throw new Error('no network'); }) as typeof fetch,
+  );
   try {
     await whileRunning?.();
     const status = await backend.status(new AbortController().signal);
@@ -44,6 +79,9 @@ async function start(typed: readonly string[], saved: EngineSettings, whileRunni
     return { status: { ...status, engineProblem: problem }, configuration };
   } finally { await backend.close?.(); }
 }
+const start = (typed: readonly string[], saved: EngineSettings, whileRunning?: () => Promise<void>) =>
+  startWith(typed, saved, saved, { hasGeminiKey: true, hasOpenAIKey: true }, whileRunning);
+
 const copied = (problem: Awaited<ReturnType<typeof start>>['status']['engineProblem']) => {
   const [fix] = problem ? engineProblemFix(problem, { desktop: false, now: 0 }) : [];
   return fix?.kind === 'copy-command' ? fix.command : null;
@@ -84,7 +122,8 @@ describe('the start command copied for an engine set to one fixed version', () =
     const both: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': tool('agy'), 'planner-executable-profile': OLD, 'critic-provider': 'codex-cli', 'critic-executable': tool('codex') };
     expect((await start([], both)).status.engineProblem).toEqual({ kind: 'cli-not-accepted', tool: 'agy-cli' });
     // With its own pin it does not.
-    expect(acceptInstalledSides(mergeEngineSettings([], { ...both, 'critic-executable-profile': OLD }), { ...both, 'critic-executable-profile': OLD })).toEqual(['planner', 'critic']);
+    const pinnedBoth = { ...both, 'critic-executable-profile': OLD };
+    expect(await acceptInstalledSides({ commandLine: [], activeSaved: pinnedBoth, usualSaved: pinnedBoth, ports: testPorts() })).toEqual(['planner', 'critic']);
     // Typed once and never saved: the copied command would start another engine.
     const typed = ['--planner-provider', 'gemini', '--critic-provider', 'agy-cli', '--critic-executable', tool('agy')];
     const unsaved = await start(typed, {});
@@ -92,7 +131,7 @@ describe('the start command copied for an engine set to one fixed version', () =
     expect(copied(unsaved.status.engineProblem)).toBeNull();
   });
 
-  const OLD_FOR = (provider: string) => provider === 'claude-cli' ? OLD.split(':').slice(0, 2).join(':') : OLD;
+  const OLD_FOR = (provider: string) => provider === 'claude-cli' ? OLD_CLAUDE : OLD;
   it.each([['no tool at the usual place', false], ['a tool at the usual place', true]] as const)('starts for every pair of planner and critic, with a path of its own on neither, one or both sides: %s', async (_name, present) => {
     await rm(usual.folder, { recursive: true, force: true });
     if (present) { await mkdir(usual.folder); for (const name of ['agy', 'codex']) await place(join(usual.folder, name)); }
@@ -140,18 +179,24 @@ describe('the start command copied for an engine set to one fixed version', () =
 
   const agyPlans = (): EngineSettings => ({ 'planner-provider': 'agy-cli', 'planner-executable': tool('agy') });
   it.each([
-    ['a time limit', ['--planner-turn-timeout-sec', '60'], undefined],
-    ['reasoning effort', ['--routine-reasoning-effort', 'medium', '--expert-critic-reasoning-effort', 'high'], undefined],
-    ['no image service', ['--image-provider', 'none'], undefined],
-    ['another image service and limit', ['--image-provider', 'gemini', '--image-cost-micros', '1700000'], 'image'],
-    ['an image limit and a sandbox', ['--image-cost-micros', '1700000', '--docker-image', 'example', '--planner-turn-timeout-sec', '60'], 'image,other'],
-    ['the page address', ['--origin', 'http://127.0.0.1:5173', '--port', '48917'], undefined],
-  ] as const)('carries or names what was typed and never saved: %s', async (_name, typed, omits) => {
+    ['a time limit', ['--planner-turn-timeout-sec', '60'], true, undefined],
+    ['reasoning effort', ['--routine-reasoning-effort', 'medium', '--expert-critic-reasoning-effort', 'high'], true, undefined],
+    ['no image service', ['--image-provider', 'none'], true, undefined],
+    ['a task time limit that cannot be carried', ['--task-timeout-sec', '120'], true, 'other'],
+    ['another image service and limit', ['--image-provider', 'gemini', '--image-cost-micros', '1700000'], false, 'models'],
+    ['an image limit and a sandbox', ['--image-cost-micros', '1700000', '--docker-image', 'example', '--planner-turn-timeout-sec', '60'], false, 'models'],
+    ['the page address', ['--origin', 'http://127.0.0.1:5173', '--port', '48917'], true, undefined],
+  ] as const)('carries, notes, or refuses what was typed and never saved: %s', async (_name, typed, offered, omits) => {
     const saved = { ...agyPlans(), 'image-provider': 'gemini', 'image-cost-micros': '1500000' };
     const before = await start(typed, saved), problem = before.status.engineProblem!;
-    expect(problem).toMatchObject({ kind: 'cli-not-accepted', pin: 'planner' });
+    expect(problem).toMatchObject({ kind: 'cli-not-accepted', ...(offered ? { pin: 'planner' } : {}) });
     expect(problem.omits).toBe(omits);
-    const command = copied(problem)!, after = await start(commandFlags(command), saved);
+    const command = copied(problem);
+    if (!offered) {
+      expect(command).toBeNull();
+      return;
+    }
+    const after = await start(commandFlags(command!), saved);
     expect(after.status.engineProblem).toBeUndefined();
     expect([after.configuration.reasoningEffort, after.configuration.plannerTurnTimeoutSec]).toEqual([before.configuration.reasoningEffort, before.configuration.plannerTurnTimeoutSec]);
     // A spending limit comes only from the saved settings, and images turned off for this start stay off.
@@ -162,26 +207,28 @@ describe('the start command copied for an engine set to one fixed version', () =
     expect(engineProblemSentence(problem, { desktop: true })).toBe(plain);
   });
 
-  // Money: turning images off for one start must survive the command either button copies.
-  it.each(['Copy Start Command', 'Copy Restart Command'])('%s keeps images off when they were turned off for this start, and never adds spending', async label => {
+  // Money: turning images off for one start must survive the command either button copies, and a changed image limit refuses a command.
+  it.each(['Copy Start Command', 'Copy Restart Command'])('%s keeps images off when they were turned off for this start, and refuses a changed image limit', async label => {
     const path = tool('agy-updated'), restarts = label === 'Copy Restart Command';
     await place(path);
     const saved: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': path, ...(restarts ? { 'planner-executable-profile': 'installed' } : {}), 'image-provider': 'gemini', 'image-cost-micros': '1500000' };
     const update = restarts ? () => writeFile(path, '#!/bin/sh\necho 2.0.0\n') : undefined;
-    for (const [typed, imageCost, omits] of [
-      [['--image-provider', 'none', '--planner-turn-timeout-sec', '60', '--critic-reasoning-effort', 'low'], null, undefined],
-      [['--image-provider', 'gemini', '--image-cost-micros', '1700000', '--planner-turn-timeout-sec', '60', '--critic-reasoning-effort', 'low'], 1_500_000, 'image'],
-    ] as const) {
+    // Images turned off for this start: carried and stays off.
+    const offBefore = await start(['--image-provider', 'none', '--planner-turn-timeout-sec', '60', '--critic-reasoning-effort', 'low'], saved, update);
+    const offProblem = offBefore.status.engineProblem!;
+    expect(offProblem.kind).toBe(restarts ? 'cli-updated' : 'cli-not-accepted');
+    expect(engineProblemFix(offProblem, { desktop: false, now: 0 })).toMatchObject([{ label }]);
+    const offCommand = copied(offProblem)!, offAfter = await start(commandFlags(offCommand), saved);
+    expect(offAfter.configuration.imageCost).toBeNull();
+    expect(offCommand).not.toMatch(/cost|gemini|openai/);
+    expect([offAfter.configuration.reasoningEffort, offAfter.configuration.plannerTurnTimeoutSec]).toEqual([{ critic: 'low' }, 60]);
+    expect(offProblem.omits).toBeUndefined();
+    // Image limit changed on the command line (either higher or lower than saved): no command offered.
+    for (const cost of ['1700000', '1000000']) {
       if (restarts) await place(path);
-      const before = await start(typed, saved, update), problem = before.status.engineProblem!;
-      expect(problem.kind).toBe(restarts ? 'cli-updated' : 'cli-not-accepted');
-      expect(engineProblemFix(problem, { desktop: false, now: 0 })).toMatchObject([{ label }]);
-      const command = copied(problem)!, after = await start(commandFlags(command), saved);
-      expect(after.configuration.imageCost).toBe(imageCost);
-      expect(command).not.toMatch(/cost|gemini|openai/);
-      expect([after.configuration.reasoningEffort, after.configuration.plannerTurnTimeoutSec]).toEqual([{ critic: 'low' }, 60]);
-      expect(problem.omits).toBe(omits);
-      expect(engineProblemSentence(problem, { desktop: false }).includes('leaves out')).toBe(omits !== undefined);
+      const changed = await start(['--image-provider', 'gemini', '--image-cost-micros', cost, '--planner-turn-timeout-sec', '60'], saved, update);
+      expect(changed.status.engineProblem?.omits).toBe('models');
+      expect(copied(changed.status.engineProblem)).toBeNull();
     }
   });
 
@@ -197,42 +244,16 @@ describe('the start command copied for an engine set to one fixed version', () =
   });
 
   it('a restart repeats a typed "installed" version, but no effort or time limit meant for a planner it does not start', async () => {
-    const restart = (typed: string[], saved: EngineSettings) => generalImageLauncherRestart(restartFlags(mergeEngineSettings(typed, saved), saved));
+    const restart = async (typed: string[], saved: EngineSettings) => generalImageLauncherRestart(
+      await restartFlags({ commandLine: typed, activeSaved: saved, usualSaved: saved, ports: testPorts() }),
+    );
     const agy = { 'planner-provider': 'agy-cli', 'planner-executable': tool('agy') } as const;
-    expect(restart([], agy)).toEqual({});
-    expect(restart(['--planner-executable-profile', 'installed'], agy)).toEqual({ carry: 'planner-executable-profile:installed' });
-    expect(restart(['--planner-provider', 'agy-cli', '--planner-executable', tool('agy'), '--planner-executable-profile', 'installed', '--routine-reasoning-effort', 'max', '--planner-turn-timeout-sec', '60', '--image-provider', 'none'], { 'planner-provider': 'gemini' }))
+    expect(await restart([], agy)).toEqual({});
+    expect(await restart(['--planner-executable-profile', 'installed'], agy)).toEqual({ carry: 'planner-executable-profile:installed' });
+    expect(await restart(['--planner-provider', 'agy-cli', '--planner-executable', tool('agy'), '--planner-executable-profile', 'installed', '--routine-reasoning-effort', 'max', '--planner-turn-timeout-sec', '60', '--image-provider', 'none'], { 'planner-provider': 'gemini' }))
       .toEqual({ omits: 'models' });
     // The raw worker reads no settings file, so a start with the saved ones could be any engine.
     expect(generalImageLauncherRestart(['--planner-provider', 'agy-cli'])).toEqual({ omits: 'models' });
-  });
-
-  const carried = [
-    ...['60', '900'].map(value => ['planner-turn-timeout-sec', value]),
-    ...['routine', 'repair', 'critic', 'expert-critic'].flatMap(route => ['low', 'medium', 'high', 'xhigh', 'max'].map(value => [`${route}-reasoning-effort`, value])),
-    ['planner-executable-profile', 'installed'], ['critic-executable-profile', 'installed'], ['image-provider', 'none'],
-  ] as [string, string][];
-  it.each(['cli-updated', 'key-missing', 'key-refused'] as const)('for %s, every typed setting a command can carry survives it over every saved one, or no command is offered', kind => {
-    // Agy does both jobs, or codex plans and agy reviews.
-    const engines: Record<string, string>[] = [agyPlans(), { ...agyPlans(), 'planner-executable': tool('codex'), 'planner-provider': 'codex-cli', 'critic-provider': 'agy-cli', 'critic-executable': tool('agy') }];
-    const command = (typed: string[], saved: EngineSettings) => {
-      const problem = { kind, tool: 'agy-cli', ...generalImageLauncherRestart(restartFlags(mergeEngineSettings(typed, saved), saved)) } as const;
-      const [action] = engineProblemFix(problem, { desktop: false, now: 0 });
-      return action?.kind === 'copy-command' ? mergeEngineSettings(commandFlags(action.command), saved) : null;
-    };
-    const value = (args: readonly string[], name: string) => args[args.indexOf(`--${name}`) + 1];
-    for (const engine of engines) {
-      for (const [name, typed] of carried) for (const before of [undefined, ...carried.filter(([other]) => other === name).map(([, other]) => other), ...(name.endsWith('profile') ? [OLD] : name === 'image-provider' ? ['gemini'] : [])]) {
-        const saved = { ...engine, ...(name === 'image-provider' && before === 'gemini' ? { 'image-cost-micros': '1500000' } : {}), ...(before ? { [name]: before } : {}) };
-        const again = command([`--${name}`, typed], saved);
-        expect(again && value(again, name), `${name} ${typed} over ${String(before)}`).toBe(typed);
-        if (name === 'image-provider') expect(again).not.toContain('--image-cost-micros');
-        // The same setting typed for a planner that was not saved belongs to another engine.
-        expect(command(['--planner-provider', 'claude-cli', '--planner-executable', tool('claude'), `--${name}`, typed], saved), name).toBeNull();
-      }
-      const all = [...new Map(carried)].flatMap(([name, last]) => [`--${name}`, last]), again = command(all, engine)!;
-      for (const [name, last] of new Map(carried)) expect(value(again, name), name).toBe(last);
-    }
   });
 
   it('after Copy Start Command and then an update, Copy Restart Command starts ready', async () => {
@@ -250,4 +271,253 @@ describe('the start command copied for an engine set to one fixed version', () =
     vi.stubGlobal('window', { location: { origin: DESKTOP_APP_ORIGIN } });
     for (const pin of ['planner', 'critic', undefined] as const) expect(engineProblemFix({ kind: 'cli-not-accepted', tool: 'agy-cli', checked: true, ...(pin ? { pin } : {}) }, { desktop: true, now: 0 })).toEqual([]);
   });
+
+  // Reviewer round-3b attacks (review-3-agy-neon.report.md)
+  it('review-3b #1: alternate settings file with images off never turns usual-file paid images back on', async () => {
+    const agy = tool('agy-r3b-1');
+    await place(agy);
+    const usualSaved: EngineSettings = {
+      'planner-provider': 'agy-cli', 'planner-executable': agy, 'planner-executable-profile': 'installed',
+      'image-provider': 'gemini', 'image-cost-micros': '1500000', 'routine-reasoning-effort': 'max', 'planner-turn-timeout-sec': '60',
+    };
+    const altSaved: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': agy, 'planner-executable-profile': 'installed' };
+    const before = await startWith([], altSaved, usualSaved, { hasGeminiKey: false, hasOpenAIKey: false }, () => writeFile(agy, '#!/bin/sh\necho 2.0.0\n'));
+    expect(before.configuration.imageCost).toBeNull();
+    expect(before.status.engineProblem?.kind).toBe('cli-updated');
+    const command = copied(before.status.engineProblem);
+    if (command !== null) {
+      const after = await startWith(commandFlags(command), usualSaved, usualSaved, { hasGeminiKey: true, hasOpenAIKey: true });
+      expect(after.configuration.imageCost).toBeNull();
+      expect(before.status.engineProblem?.omits).toBe('other');
+      expect(engineProblemSentence(before.status.engineProblem!, { desktop: false })).toContain('leaves out');
+    }
+  });
+
+  it('review-3b #2: carrying installed planner never drops a typed fixed critic pin', async () => {
+    const agy = tool('agy-r3b-2');
+    await place(agy);
+    const saved: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': agy, 'critic-provider': 'codex-cli', 'critic-executable': tool('codex') };
+    const before = await start(['--planner-executable-profile', 'installed', '--critic-executable-profile', OLD], saved, () => writeFile(agy, '#!/bin/sh\necho 2.0.0\n'));
+    expect(before.configuration.criticExecutableProfile?.followsInstall).toBeUndefined();
+    expect(before.status.engineProblem?.kind).toBe('cli-updated');
+    expect(copied(before.status.engineProblem)).toBeNull();
+    expect(before.status.engineProblem?.omits).toBe('models');
+  });
+
+  it('review-3b #3: alternate settings file on reviewed pin refuses silent switch to usual-file installed profile', async () => {
+    const usualSaved: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': tool('agy'), 'planner-executable-profile': 'installed' };
+    const altSaved: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': tool('agy') };
+    const flags = await restartFlags({ commandLine: [], activeSaved: altSaved, usualSaved, ports: testPorts() });
+    const problem = { kind: 'key-missing', tool: 'gemini', ...generalImageLauncherRestart(flags) } as const;
+    expect(engineProblemSentence(problem, { desktop: false })).toMatch(/command you used/);
+    expect(copied(problem)).toBeNull();
+  });
+
+  // Property over every setting and saved value the launcher accepts, plus a second settings file (GIMPSHOP_ENGINE_SETTINGS).
+  it('property: across every launcher setting, saved value, and second settings file, every offered command resolves to the same setup under the rules, never spends more, and never loosens a pin', async () => {
+    // Fast deterministic resolver so hundreds of setups run offline without spawning any real CLI or Docker.
+    const fakeProfile = async (provider: string, executable: string) => {
+      const tag = executable.split('/').at(-1) ?? 'bin';
+      const bytes = 100 + tag.length;
+      const hash = tag.charCodeAt(0).toString(16).padStart(2, '0').repeat(32);
+      return provider === 'claude-cli' ? `${String(bytes)}:${hash}` : `${String(bytes)}:${hash}:1.0.0`;
+    };
+    const fakePorts = (keys: Readonly<{ hasGeminiKey: boolean; hasOpenAIKey: boolean }>, sessionInstalled = false): EngineDoctorPorts => ({
+      exists: async () => true,
+      command: async () => { throw new Error('no docker'); },
+      environment: {
+        ...(keys.hasOpenAIKey ? { OPENAI_API_KEY: 'sk-test-secret' } : {}),
+        ...(keys.hasGeminiKey ? { GEMINI_API_KEY: 'AIza-test-secret' } : {}),
+      },
+      defaultCodexExecutable: tool('codex'),
+      defaultAgyExecutable: tool('agy'),
+      sessionInstalled: async () => sessionInstalled,
+      loadSessionClient: async () => ({
+        SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1',
+        getCachedSessionCredentials: ({ aliases }: { aliases: readonly string[] }) =>
+          Object.fromEntries(aliases.map(alias => [alias, 'session-secret'])),
+      }),
+    });
+
+    const agyBase: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': tool('agy') };
+    const splitBase: EngineSettings = { 'planner-provider': 'codex-cli', 'planner-executable': tool('codex'), 'critic-provider': 'agy-cli', 'critic-executable': tool('agy') };
+    const agyCodexBase: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': tool('agy'), 'critic-provider': 'codex-cli', 'critic-executable': tool('codex') };
+    const apiBase: EngineSettings = { 'planner-provider': 'openai' };
+
+    interface CaseSpec {
+      readonly label: string;
+      readonly typed: readonly string[];
+      readonly activeSaved: EngineSettings;
+      readonly usualSaved: EngineSettings;
+      readonly keys: Readonly<{ hasGeminiKey: boolean; hasOpenAIKey: boolean }>;
+      readonly sessionInstalled?: boolean;
+    }
+
+    const cases: CaseSpec[] = [];
+    const bothKeys = { hasGeminiKey: true, hasOpenAIKey: true };
+    const noKeys = { hasGeminiKey: false, hasOpenAIKey: false };
+    const openaiOnly = { hasGeminiKey: false, hasOpenAIKey: true };
+
+    // 1. Every carried setting (timeout, efforts, installed profiles, image-provider:none) over saved values.
+    const carriedEntries: readonly (readonly [string, string, readonly (string | undefined)[], EngineSettings])[] = [
+      ['planner-turn-timeout-sec', '60', [undefined, '60', '300', '900'], agyBase],
+      ['planner-turn-timeout-sec', '900', [undefined, '60'], splitBase],
+      ['routine-reasoning-effort', 'medium', [undefined, 'low', 'medium', 'max'], agyBase],
+      ['repair-reasoning-effort', 'high', [undefined, 'low', 'xhigh'], agyBase],
+      ['critic-reasoning-effort', 'xhigh', [undefined, 'low', 'max'], splitBase],
+      ['expert-critic-reasoning-effort', 'max', [undefined, 'medium', 'max'], splitBase],
+      ['planner-executable-profile', 'installed', [undefined, OLD, 'installed'], agyBase],
+      ['critic-executable-profile', 'installed', [undefined, OLD, 'installed'], splitBase],
+      ['image-provider', 'none', [undefined, 'none', 'gemini', 'openai'], agyBase],
+    ];
+    for (const [flagName, typedValue, beforeValues, base] of carriedEntries) {
+      for (const before of beforeValues) {
+        const saved: EngineSettings = {
+          ...base,
+          ...(flagName === 'image-provider' && before === 'gemini' ? { 'image-cost-micros': '1500000' } : {}),
+          ...(flagName === 'image-provider' && before === 'openai' ? { 'image-cost-micros': '500000' } : {}),
+          ...(before ? { [flagName]: before } : {}),
+        };
+        cases.push({ label: `carry ${flagName}=${typedValue} over ${String(before)}`, typed: [`--${flagName}`, typedValue], activeSaved: saved, usualSaved: saved, keys: bothKeys });
+        cases.push({ label: `carry ${flagName}=${typedValue} over ${String(before)} (no keys)`, typed: [`--${flagName}`, typedValue], activeSaved: saved, usualSaved: saved, keys: noKeys });
+      }
+    }
+
+    // 2. Every non-carried setting in both directions (typed over saved, AND in usualSaved while absent from activeSaved via GIMPSHOP_ENGINE_SETTINGS).
+    const settingsUnderTest: readonly (readonly [string, readonly string[], EngineSettings, EngineSettings])[] = [
+      ['planner-provider', ['--planner-provider', 'claude-cli', '--planner-executable', tool('claude')], agyBase, { 'planner-provider': 'claude-cli', 'planner-executable': tool('claude') }],
+      ['planner-executable', ['--planner-executable', tool('agy2')], agyBase, { ...agyBase, 'planner-executable': tool('agy2') }],
+      ['planner-executable-profile fixed', ['--planner-executable-profile', OLD], agyBase, { ...agyBase, 'planner-executable-profile': OLD }],
+      ['planner-executable-profile installed vs fixed', ['--planner-executable-profile', OLD], { ...agyBase, 'planner-executable-profile': 'installed' }, { ...agyBase, 'planner-executable-profile': 'installed' }],
+      ['planner-model', ['--planner-model', 'gemini-3-pro'], agyBase, { ...agyBase, 'planner-model': 'gemini-3-pro' }],
+      ['routine-model', ['--routine-model', 'gemini-3-pro'], agyBase, { ...agyBase, 'routine-model': 'gemini-3-pro' }],
+      ['critic-provider', ['--critic-provider', 'gemini'], agyBase, { ...agyBase, 'critic-provider': 'gemini' }],
+      ['critic-executable', ['--critic-executable', tool('agy2')], splitBase, { ...splitBase, 'critic-executable': tool('agy2') }],
+      ['critic-executable-profile fixed with installed planner', ['--planner-executable-profile', 'installed', '--critic-executable-profile', OLD], agyCodexBase, { ...agyCodexBase, 'critic-executable-profile': OLD }],
+      ['critic-model', ['--critic-model', 'gemini-3-pro'], splitBase, { ...splitBase, 'critic-model': 'gemini-3-pro' }],
+      ['model-service-tier', ['--model-service-tier', 'default'], splitBase, { ...splitBase, 'model-service-tier': 'default' }],
+      ['model-concurrency', ['--model-concurrency', '2'], agyBase, { ...agyBase, 'model-concurrency': '2' }],
+      ['model-repair-calls', ['--model-repair-calls', '8'], agyBase, { ...agyBase, 'model-repair-calls': '8' }],
+      ['image-provider gemini + cost', ['--image-provider', 'gemini', '--image-cost-micros', '1700000'], { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1500000' }, { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1700000' }],
+      ['image-provider lower cost', ['--image-provider', 'gemini', '--image-cost-micros', '1000000'], { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1500000' }, { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1000000' }],
+      ['image-providers order', ['--image-providers', 'openai,gemini', '--image-cost-micros', '1500000'], { ...agyBase, 'image-providers': 'gemini,openai', 'image-cost-micros': '1500000' }, { ...agyBase, 'image-providers': 'openai,gemini', 'image-cost-micros': '1500000' }],
+      ['image-provider openai over automatic', ['--image-provider', 'openai', '--image-cost-micros', '500000'], agyBase, { ...agyBase, 'image-provider': 'openai', 'image-cost-micros': '500000' }],
+      ['gemini-image-model', ['--gemini-image-model', 'lite-first'], { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1500000' }, { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1500000' }],
+      ['gemini-regional-mask', ['--gemini-regional-mask', 'hard-mask'], { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1500000' }, { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1500000' }],
+      ['docker-socket', ['--docker-socket', '/tmp/alt.sock'], agyBase, { ...agyBase, 'docker-socket': '/tmp/alt.sock' }],
+      ['docker-image', ['--docker-image', 'example:v2'], agyBase, { ...agyBase, 'docker-image': 'example:v2' }],
+      ['qualified-python-tools', ['--qualified-python-tools', '/tmp/q.json'], agyBase, { ...agyBase, 'qualified-python-tools': '/tmp/q.json' }],
+      ['credential-source', ['--credential-source', 'environment'], apiBase, { ...apiBase, 'credential-source': 'photo-editor-session' }],
+      ['sam31', ['--sam31-python', '/p', '--sam31-checkpoint', '/c', '--sam31-code-root', '/r', '--sam31-coreml', 'off'], agyBase, { ...agyBase, 'sam31-python': '/p', 'sam31-checkpoint': '/c', 'sam31-code-root': '/r', 'sam31-coreml': 'off' }],
+      ['lama native', ['--lama-python', '/lp', '--lama-weights', '/lw'], agyBase, { ...agyBase, 'lama-python': '/lp', 'lama-weights': '/lw' }],
+      ['lama docker override', ['--lama-runner', 'docker'], { ...agyBase, 'lama-python': '/lp', 'lama-weights': '/lw' }, { ...agyBase, 'lama-python': '/lp', 'lama-weights': '/lw', 'lama-runner': 'docker' }],
+      ['sandbox optional', ['--sandbox', 'optional'], agyBase, { ...agyBase, sandbox: 'optional' }],
+      ['compute-slots', ['--compute-slots', '2'], agyBase, agyBase],
+      ['max-active-tasks', ['--max-active-tasks', '3'], agyBase, agyBase],
+      ['task-timeout-sec', ['--task-timeout-sec', '120'], agyBase, agyBase],
+      ['operation-plan-reasoning-effort', ['--operation-plan-reasoning-effort', 'medium'], splitBase, splitBase],
+      ['phase-timing', ['--phase-timing'], agyBase, agyBase],
+      ['origin and port', ['--origin', 'http://127.0.0.1:4173', '--port', '48999'], agyBase, { ...agyBase, origin: 'http://127.0.0.1:5173' }],
+      ['unknown extra flag', ['--future-setting', 'yes'], agyBase, agyBase],
+    ];
+    for (const [label, typed, base, alt] of settingsUnderTest) {
+      // Typed on command line over base saved file.
+      cases.push({ label: `typed: ${label}`, typed, activeSaved: base, usualSaved: base, keys: bothKeys, sessionInstalled: label === 'credential-source' });
+      // GIMPSHOP_ENGINE_SETTINGS: active = alt, usual = base (active has extra setting).
+      cases.push({ label: `alt-has: ${label}`, typed: [], activeSaved: alt, usualSaved: base, keys: bothKeys, sessionInstalled: label === 'credential-source' });
+      // GIMPSHOP_ENGINE_SETTINGS: active = base, usual = alt (usual has extra setting!).
+      cases.push({ label: `usual-has: ${label}`, typed: [], activeSaved: base, usualSaved: alt, keys: bothKeys, sessionInstalled: label === 'credential-source' });
+    }
+    // Second settings file with missing keys (Attack #1 class) and partial keys (openai-only vs automatic gemini,openai).
+    cases.push({
+      label: 'alt no-images no-keys vs usual paid gemini + effort + timeout',
+      typed: [],
+      activeSaved: { ...agyBase, 'planner-executable-profile': 'installed' },
+      usualSaved: { ...agyBase, 'planner-executable-profile': 'installed', 'image-provider': 'gemini', 'image-cost-micros': '1500000', 'routine-reasoning-effort': 'max', 'planner-turn-timeout-sec': '60' },
+      keys: noKeys,
+    });
+    cases.push({
+      label: 'typed openai-only under openaiOnly keys vs usual automatic',
+      typed: ['--image-provider', 'openai'],
+      activeSaved: agyBase,
+      usualSaved: agyBase,
+      keys: openaiOnly,
+    });
+    cases.push({
+      label: 'alt reviewed pin vs usual installed pin',
+      typed: [],
+      activeSaved: agyBase,
+      usualSaved: { ...agyBase, 'planner-executable-profile': 'installed' },
+      keys: bothKeys,
+    });
+
+    let checkedCommands = 0, refusedCommands = 0;
+    for (const spec of cases) {
+      const ports = fakePorts(spec.keys, spec.sessionInstalled);
+      const allKeyPorts = fakePorts(bothKeys, spec.sessionInstalled);
+      const running = await resolveEngineSetup(spec.typed, spec.activeSaved, ports, fakeProfile);
+      const flags = await restartFlags({ commandLine: spec.typed, activeSaved: spec.activeSaved, usualSaved: spec.usualSaved, ports, resolveProfile: fakeProfile });
+      const restart = generalImageLauncherRestart(flags);
+      const acceptAt = flags.indexOf('--accept-installed');
+      const acceptSides = acceptAt >= 0 ? flags[acceptAt + 1]!.split(',') as ('planner' | 'critic')[] : [];
+
+      for (const kind of ['cli-updated', 'key-missing', 'key-refused', 'cli-not-accepted'] as const) {
+        const pinSides: readonly (('planner' | 'critic') | undefined)[] = kind === 'cli-not-accepted' ? (acceptSides.length ? acceptSides : [undefined]) : [undefined];
+        for (const pin of pinSides) {
+          const problem = { kind, tool: 'agy-cli' as const, ...(pin ? { pin } : {}), ...restart };
+          // Round-trip through the real header format/parser so any malformed carry/omits fails immediately.
+          const roundTripped = parseGeneralImageEngineProblemHeader(formatGeneralImageEngineProblemHeader(problem));
+          expect(roundTripped, `${spec.label} (${kind})`).toEqual(problem);
+          const command = copied(roundTripped);
+          const sentence = engineProblemSentence(roundTripped!, { desktop: false });
+          // Never put a key, path or secret in a command or message.
+          for (const text of [sentence, ...(command ? [command] : [])]) {
+            expect(text, spec.label).not.toContain(root);
+            expect(text, spec.label).not.toMatch(/sk-test-secret|AIza-test-secret|session-secret/);
+          }
+          if (command === null) {
+            refusedCommands += 1;
+            continue;
+          }
+          checkedCommands += 1;
+          const restartedFlags = commandFlags(command);
+          const after = await resolveEngineSetup(restartedFlags, spec.usualSaved, ports, fakeProfile);
+          const afterWithKeys = await resolveEngineSetup(restartedFlags, spec.usualSaved, allKeyPorts, fakeProfile);
+          const acceptedKey = pin === 'planner' ? 'plannerExecutableProfile' : pin === 'critic' ? 'criticExecutableProfile' : null;
+          const diff = compareResolvedSetups(running, after, acceptedKey ? new Set([acceptedKey]) : new Set());
+
+          // Rule 2: every 'same' key matches in both directions.
+          expect(diff.sameDiffer, `${spec.label} (${kind}/${String(pin)})`).toEqual([]);
+          // Rule 2: any differing 'may-differ' key is announced in the message.
+          if (diff.mayDiffer.length > 0) {
+            expect(problem.omits, `${spec.label} (${kind})`).toBe('other');
+            expect(sentence, `${spec.label} (${kind})`).toContain('leaves out');
+          }
+          // Spending invariant: never able to spend more, even if all keys become available later.
+          if (running.imageCost === null) {
+            expect(after.imageCost, `${spec.label} (${kind})`).toBeNull();
+            expect(afterWithKeys.imageCost, `${spec.label} (${kind})`).toBeNull();
+          } else {
+            expect(after.imageCost, `${spec.label} (${kind})`).toBe(running.imageCost);
+            const runningWithKeys = await resolveEngineSetup(spec.typed, spec.activeSaved, allKeyPorts, fakeProfile);
+            expect(afterWithKeys.imageCost, `${spec.label} (${kind})`).toBe(runningWithKeys.imageCost);
+          }
+          // Pin invariant: never accepts a tool version the running engine would refuse.
+          if (acceptedKey !== 'plannerExecutableProfile' && running.plannerExecutableProfile?.followsInstall !== true) {
+            expect(after.plannerExecutableProfile?.followsInstall, `${spec.label} (${kind})`).toBeUndefined();
+          }
+          if (acceptedKey !== 'criticExecutableProfile' && running.criticExecutableProfile?.followsInstall !== true) {
+            expect(after.criticExecutableProfile?.followsInstall, `${spec.label} (${kind})`).toBeUndefined();
+          }
+          if (acceptedKey !== null) {
+            expect(after[acceptedKey]?.followsInstall, `${spec.label} (${kind}/${String(pin)})`).toBe(true);
+          }
+        }
+      }
+    }
+    expect(checkedCommands).toBeGreaterThan(80);
+    expect(refusedCommands).toBeGreaterThan(80);
+    // Sanity check: every key of RESOLVED_SETUP_RULES has one of the three rules.
+    expect(Object.values(RESOLVED_SETUP_RULES).every(rule => rule === 'same' || rule === 'may-differ' || rule === 'ignore')).toBe(true);
+  }, 60_000);
 });
