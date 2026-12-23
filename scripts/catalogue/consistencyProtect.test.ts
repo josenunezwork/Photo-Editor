@@ -48,6 +48,12 @@ describe('the product keeps its tone while the backdrop goes white', () => {
     expect(at(120, 165)[0]).toBeGreaterThan(220);
   });
 
+  it('does not paint a shaded opening back in gray, as between two legs', () => {
+    const source = drawBox(229, [120, 84, 50]);
+    for (let y = 100; y < 120; y++) for (let x = 112; x < 128; x++) source.rgba.set([194, 191, 187], (y * SIZE + x) * 4);
+    expect(render(source, false).at(120, 110)[0]).toBeGreaterThan(205);
+  });
+
   it('calls a --keep-tone photo fully corrected only when nothing inside the product moved', () => {
     const source = drawBox(255, [246, 246, 244]), { result, at } = render(source, true);
     expect(result.status).toBe('corrected-fully');

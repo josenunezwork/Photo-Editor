@@ -29,7 +29,9 @@ const GAP_BRIGHT = 1, GAP_SHADE = 9, GAP_TINT = 6;
 /** A darker area smaller than this share of the photo that runs in from the outline or the photo's border is a shadow or a gap. */
 const FOOT_SHARE = 0.01;
 /** Holes smaller than this share of the photo together, and larger than its other damage, are shaded gaps, as beside an arm, and not lettering. */
-const HOLE_SHARE = 0.002, HOLE_TINT = 0.05;
+const HOLE_SHARE = 0.002, HOLE_TINT = 0.06;
+/** One hole with most of the damage is a gap up to this larger share, as between two legs; lettering is many areas. */
+const LONE_HOLE_SHARE = 0.01;
 /** A repair that ends in more new steps than this, in pixels a cell, would show as a patch and is not made. */
 const SEAM_PIXELS = 12;
 /** Steps of change a pixel may show before it counts as moved, and moved cells that are still noise. */
@@ -297,9 +299,9 @@ export function restoreDamaged(rgba: Uint8Array, tone: readonly Uint8Array[], co
     if (kind !== 'backdrop') found.push({ pixels, damaged, hole: kind === 'hole' });
     else if (patch || near) unsure += damaged;
   });
-  let holes = 0, others = 0;
-  for (const { damaged, hole } of found) if (hole) holes += damaged; else if (damaged > MOVED_CELLS * k * k) others += damaged;
-  if (holes > others && holes < n * HOLE_SHARE) { found = found.filter(area => !area.hole); unsure += holes; }
+  let holes = 0, others = 0, largest = 0;
+  for (const { damaged, hole } of found) if (hole) { holes += damaged; largest = Math.max(largest, damaged); } else if (damaged > MOVED_CELLS * k * k) others += damaged;
+  if (holes > others && holes < n * (largest * 2 > holes ? LONE_HOLE_SHARE : HOLE_SHARE)) { found = found.filter(area => !area.hole); unsure += holes; }
   if (found.some(area => area.damaged > MOVED_CELLS * k * k)) for (const { pixels } of found) for (const i of pixels) blendOwn(rgba, tone, corrected, i, inner[i]! / 255);
   return unsure;
 }
