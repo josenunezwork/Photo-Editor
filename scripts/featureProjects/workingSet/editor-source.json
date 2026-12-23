@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f6a8b6b876fe01d40e72f61bca43fb4e88c10fbc",
-  "editorRevision": "f6a8b6b876fe01d40e72f61bca43fb4e88c10fbc",
+  "qualifiedBase": "0205fd30ab0d5e1f4222187f018df58acfa812df",
+  "editorRevision": "0205fd30ab0d5e1f4222187f018df58acfa812df",
   "files": [
     {
       "path": "index.html",
@@ -9880,34 +9880,34 @@
       "bytes": 1681
     },
     {
+      "path": "src/lib/library/productSheet.ts",
+      "sha256": "fd83d97571bb47c8f81a35f7e7960d7929fb1a72c7927e812dccb86c946faf70",
+      "bytes": 8701
+    },
+    {
       "path": "src/lib/library/products-lazy/productEdits.ts",
-      "sha256": "c2110ccb246f507d10dbe541c665a8670aebb8b20cbfca513f512a2bfed9838e",
-      "bytes": 17637
+      "sha256": "160818236f2fe5c57698f16b7ade0995c9d621d868c21d6d95b8cfff10a0fe70",
+      "bytes": 17649
     },
     {
       "path": "src/lib/library/products-lazy/productListMatch.ts",
-      "sha256": "482c26cdfa0076c3194271ea943bc76334e24c997baca4663e58ee1e2c29e9d6",
-      "bytes": 9910
+      "sha256": "a584ca00cd14ebb727958b6d43a04608227dd24b61882374c42298657d36a665",
+      "bytes": 9922
     },
     {
       "path": "src/lib/library/products-lazy/productListTable.ts",
-      "sha256": "134949170501204fc00c8853ac3cda772ebefb823ded2deaadb77b4680d282f0",
-      "bytes": 11224
+      "sha256": "f1759b69de1eda1b3500b1fdac26e173befcab8ab86580f312da1a01509c1bee",
+      "bytes": 11236
     },
     {
       "path": "src/lib/library/products-lazy/productNames.ts",
-      "sha256": "4bf36293a0a7215e6d312b36e8433cc4e4c2bb4667580c37769afb0db48ec8c4",
-      "bytes": 4116
-    },
-    {
-      "path": "src/lib/library/products-lazy/productSheet.ts",
-      "sha256": "8195956e1e47fabeda28348d8a20c7f278556b26f171b71fe2a2c494d8dc6b1a",
-      "bytes": 8488
+      "sha256": "31873dbea1f49c7c8d656c85e8003c030183c372e4efb6642710b5a56f8f8312",
+      "bytes": 4128
     },
     {
       "path": "src/lib/library/products-lazy/productShots.ts",
-      "sha256": "8452cde5f5a52b484ea34c747ec63b22a398fdce5c73cbe4bdfe0b7dc4986770",
-      "bytes": 4986
+      "sha256": "e3a65ef41c940b6103e43993e3e61f553832bc6c8108110abf75d6c01827d685",
+      "bytes": 4998
     },
     {
       "path": "src/lib/library/products-lazy/productText.ts",
@@ -10171,8 +10171,8 @@
     },
     {
       "path": "src/lib/library/types.ts",
-      "sha256": "dfdf9d633452e90911391b65404c2b39eb46ccd0af7701493a0018dd448a6a09",
-      "bytes": 21558
+      "sha256": "29f197b16c5ccb647dd54a5cbf203521397e01d2fec129d3aee01698ab8dcf24",
+      "bytes": 21544
     },
     {
       "path": "src/lib/library/unreadableStoredRows.ts",
@@ -21766,8 +21766,8 @@
     },
     {
       "path": "src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx",
-      "sha256": "bac7c9e7dda0ebde9a00b96e5d1bdb28b9b4384556cabd4eae14e9747a322a87",
-      "bytes": 90740
+      "sha256": "27e6dc08bbab243d643ff56249f40422a1f653ba3d0f5e0f60ba253b818d8bed",
+      "bytes": 90726
     },
     {
       "path": "src/ui/projects/families-lazy/productFamilies.ts",
@@ -22181,8 +22181,8 @@
     },
     {
       "path": "src/ui/projects/products-lazy/ProductDialogs.tsx",
-      "sha256": "5e14b935a92348aa89d215dd6286779360148706c82a57bc3e4d696e4a29f597",
-      "bytes": 12303
+      "sha256": "500c9ddf6b01e5cd25f6ff16b7c85670c9c2d897c0f0fd18674a69c60d124413",
+      "bytes": 12289
     },
     {
       "path": "src/ui/projects/products-lazy/ProductImportDialog.tsx",
@@ -22191,13 +22191,13 @@
     },
     {
       "path": "src/ui/projects/products-lazy/ProductTableRow.tsx",
-      "sha256": "f1c7665b40a6d187a3b2d9d6580caa89dfa7c039f8a0425b03d04ed9178e4b97",
-      "bytes": 13321
+      "sha256": "bec2058f9bd3a2eccfd97f5a330654d94289062e43d3d50f474957708f481121",
+      "bytes": 13307
     },
     {
       "path": "src/ui/projects/products-lazy/ProjectProductsView.tsx",
-      "sha256": "f8eedf3082cc4b00c9b7d1fb69a202928037738aeaeb02f0cec7ace107d77c03",
-      "bytes": 18267
+      "sha256": "fd4effc0cc86ff117afbb1038ef8cbd2c3fda40532d79fb713dd5cc53dd8abb3",
+      "bytes": 18253
     },
     {
       "path": "src/ui/projects/products-lazy/missingShots.ts",
@@ -22216,8 +22216,8 @@
     },
     {
       "path": "src/ui/projects/products-lazy/useProductGroups.ts",
-      "sha256": "3eb136ec5e8300eb55018e08e33db36304e877cb724757deb1eba88ec8347f92",
-      "bytes": 2794
+      "sha256": "c2b93ea1fcdd75799d2b20e3e7e2fa3d959bdf807d6ef8caed02f548567a32f7",
+      "bytes": 2780
     },
     {
       "path": "src/ui/projects/project-methods-lazy/FindLargerOriginalsDialog.tsx",
@@ -23771,8 +23771,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "40ecc592afc9f5c4b3671bca69b0cd2db4f549f3ccd58bffc9eb0f65939663f8",
-      "bytes": 234542
+      "sha256": "ff5501e1598562694e61a5d79abfc50d042e6345a20ece1f35263174f0d76def",
+      "bytes": 234762
     }
   ]
 }
