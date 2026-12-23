@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e6708865564603a686801f6636a6ca3455e3e732",
-  "editorRevision": "e6708865564603a686801f6636a6ca3455e3e732",
+  "qualifiedBase": "364f1a51d1824423056f938a0179953209cee182",
+  "editorRevision": "364f1a51d1824423056f938a0179953209cee182",
   "files": [
     {
       "path": "index.html",
@@ -9136,8 +9136,8 @@
     },
     {
       "path": "src/lib/hosted/syncEngine.ts",
-      "sha256": "b152c2de8f4c4cfe9587ded6ad19d213c92893600dc619afabd1e6310e192796",
-      "bytes": 72772
+      "sha256": "763b6155e86ba16734a07d455c557b2063df9407fd3f3956a9e543d532e0fe88",
+      "bytes": 83304
     },
     {
       "path": "src/lib/hosted/syncErrorCopy.ts",
@@ -10071,8 +10071,8 @@
     },
     {
       "path": "src/lib/library/projectSyncSidecars.ts",
-      "sha256": "8c41b3a8afddcdfddcb08bf8fbb798a8b925836bb74582e453d17bf421a08552",
-      "bytes": 26545
+      "sha256": "aa0c97a6461de1b79b3318dd6f7e5958f939dfba9c76cafa539497f6c299a56b",
+      "bytes": 26643
     },
     {
       "path": "src/lib/library/projectThumbnail.worker.ts",
@@ -10171,8 +10171,8 @@
     },
     {
       "path": "src/lib/library/types.ts",
-      "sha256": "2e9ecf83fa63761be945c3f4908c801d410da50611f11d52569ba98dce78cfdd",
-      "bytes": 20760
+      "sha256": "dfdf9d633452e90911391b65404c2b39eb46ccd0af7701493a0018dd448a6a09",
+      "bytes": 21558
     },
     {
       "path": "src/lib/library/unreadableStoredRows.ts",
