@@ -22,6 +22,7 @@ import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketpla
 import { applyLiteRtThreadsForWorkers } from '../marketplaceBatch/liteRtNode';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError, type CatalogueFramingFallback } from './localMethod';
+import { photoReadingCodeDigest } from '../methodLocalDigest/runCode';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { methodRunSamWorkers, SAM_METHOD_WORKERS_PER_CHILD } from './samWorkerPlan';
 import { methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenters, SHARED_SAM_MAX_WORKERS, type MethodWork, type MethodWorkResult } from './methodWorker';
@@ -903,6 +904,7 @@ async function runMethodFilesWithWorkers(
     }
   }
   const { invocation, entries, witnesses, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath } = await resolveMethodInputs(options, input, destination);
+  const photoReadingCode = photoReadingCodeDigest([...entries, ...(options.witnessSources ? witnesses : [])]);
   const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
   const learnBrandMarks = options.brandMarks !== 'off' && !importedMarks;
   const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
@@ -922,6 +924,7 @@ async function runMethodFilesWithWorkers(
     if (!sameJson(savedBindingValue.parameters, sortedParameters)) mismatches.push('--parameters changed');
     if (!sameJson(savedBindingValue.sources, options.sources ? entries : undefined)) mismatches.push('--sources changed');
     if (!sameJson(savedBindingValue.witnessSources, options.witnessSources ? witnesses : undefined)) mismatches.push('--witness-sources changed');
+    if (savedBindingValue.photoReadingCode !== photoReadingCode) mismatches.push('The code that reads these photo formats changed');
     if (savedBindingValue.baseline !== options.baseline) mismatches.push('--baseline changed');
     if (!sameJson(savedBindingValue.catalogueRelease, currentCatalogueRelease)) mismatches.push('--catalogue-release changed');
     if (savedBindingValue.subjectMapDigest !== subjectMapDigest) mismatches.push('--subject-map changed');
@@ -958,6 +961,7 @@ async function runMethodFilesWithWorkers(
     ...(options.sources ? { sources: entries } : {}),
     ...(options.witnessSources ? { witnessSources: witnesses } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
+    ...(photoReadingCode ? { photoReadingCode } : {}),
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
     ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const }
