@@ -36,7 +36,7 @@ import { GENERAL_IMAGE_PASTE_ZONE_FEATURE, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENE
 import { formatGeneralImageProviderStateHeader, GENERAL_IMAGE_NEWER_MODELS_HEADER, GENERAL_IMAGE_PROVIDER_STATE_HEADER, parseGeneralImageNewerModelsHeader } from '@/lib/automation/generalImage/providerState';
 import { formatGeneralImageEngineProblemHeader, GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, generalImageEngineProblemForRefusal, generalImageEngineProblemForStatus } from '@/lib/automation/generalImage/engineProblem';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
-import { localWorkerComputePool, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
+import { localWorkerComputePool, WorkerComputeCleanupUncertainError, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { imageProviderDispatchRefusal } from './imageProviderFallback';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { PROJECT_CAPABILITY_AUTHORING } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
@@ -184,6 +184,11 @@ export interface GeneralImageComputeRunner {
   releaseTask?(taskId: string): Promise<void>;
   cancel(taskId: string): Promise<void>;
   drain?(): Promise<void>;
+  /**
+   * Present on a runner that refuses its own sandbox work after an unproved cleanup and proves it later by itself, so the
+   * service stays open for everything else. Null while the sandbox is usable.
+   */
+  quarantineState?(): 'recovering' | 'blocked' | null;
 }
 export interface Sam31WorkerRunner { segmentTextBatch?(requests: readonly Sam31TextRequest[], signal: AbortSignal): Promise<readonly Sam31Response[]>; childProcessId?(): number | undefined; onRecoveryNeeded?(request: () => void): void; segmentShared?(request: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response>; prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
 /** Big LaMa on MPS for inpaint:lama tiles (lamaNativeRunner.ts); warmed and closed with the other native children. */
@@ -786,6 +791,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       releaseTask: rawRunner.releaseTask?.bind(rawRunner),
       qualifiedPythonTools: rawRunner.qualifiedPythonTools?.bind(rawRunner),
       drain: rawRunner.drain?.bind(rawRunner),
+      quarantineState: rawRunner.quarantineState?.bind(rawRunner),
     },
     sam31: rawSam && {
       status: signal => rawSam.status(signal),
@@ -862,9 +868,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const backgroundRetirements=new Set<Promise<void>>();
   let journalCleanupError:unknown;
   const quarantine=()=>{closing=true;for(const operation of operations)operation.controller.abort();};
+  /** The runner holds this failure itself: it refuses every sandbox job until the container is proved gone. */
+  const containedByRunner=(error:unknown):boolean=>error instanceof WorkerComputeCleanupUncertainError&&options.runner.quarantineState!==undefined;
+  const quarantineUnlessContained=(error:unknown):void=>{if(containedByRunner(error))return;journalCleanupError??=error;quarantine();};
   async function releaseLayerSourceTask(id: string): Promise<void> {
     try { await options.runner.releaseTask?.(id); }
-    catch (error) { journalCleanupError ??= error; quarantine(); throw error; }
+    catch (error) { quarantineUnlessContained(error); throw error; }
   }
   let samRecovery: Promise<void> | null = null;
   let recoverSam = false;
@@ -917,6 +926,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   };
   const cancel = async (id: string): Promise<void> => {
     const grant=grants.get(id);
+    let uncertain: unknown;
     const drain=(async()=>{
       const child = finiteChild(id); if (child) child.finish();
       if (grant) {retireGrant(grant);idleRetirements.add(id);}
@@ -926,9 +936,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const nonDetached = matching.filter(operation => !operation.detachedPaidSettlement);
       const results = await Promise.allSettled(nonDetached.map(settleOperation));
       const failed = results.find(result => result.status === 'rejected');
-      if (failed?.status === 'rejected') throw failed.reason;
-      await releaseLayerSourceTask(id);
+      if (failed?.status === 'rejected' && !containedByRunner(failed.reason)) throw failed.reason;
+      await releaseLayerSourceTask(id).catch(error => { if (!containedByRunner(error)) throw error; uncertain ??= error; });
       await flushRetired(id);
+      // The task is retired, but Stop must not claim that a container of it is gone.
+      uncertain ??= failed?.reason;
+      if (uncertain !== undefined) throw uncertain;
     })();
     await drain;
   };
@@ -937,11 +950,11 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     if(grant?.revoked)idleRetirements.add(id);
     if(!idleRetirements.has(id)||!scheduler.isTaskIdle(id)||[...operations].some(operation=>operation.taskId===id&&!operation.detachedPaidSettlement&&operation!==settling))return;
     if(grant){retireGrant(grant);grants.delete(id);}wholePhotoGrants.delete(id);idleRetirements.delete(id);
-    await releaseLayerSourceTask(id);
+    await releaseLayerSourceTask(id).catch(error=>{if(!containedByRunner(error))throw error;});
     if(collection?.hasTask(id))await collection.retireTask(id,new AbortController().signal);
   };
   const trackRetirement=(id:string):void=>{
-    const pending=flushRetired(id).catch(error=>{journalCleanupError??=error;quarantine();});
+    const pending=flushRetired(id).catch(quarantineUnlessContained);
     backgroundRetirements.add(pending);void pending.finally(()=>backgroundRetirements.delete(pending));
   };
   const pinPolicy = (policy: GeneralImageModelRoutingPolicy): boolean => {
@@ -1741,7 +1754,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           }
           // Why the engine cannot serve a request (a sign-in, a missing tool or key, a used-up quota, a stopped sandbox), in
           // the closed form only, so the Send card can say it before anything is sent.
-          const engineProblem = generalImageEngineProblemForStatus(backendStatus, ready);
+          const engineProblem = generalImageEngineProblemForStatus(backendStatus, ready, Date.now(), options.runner.quarantineState?.() === 'recovering');
           if (engineProblem) response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader(engineProblem));
           const newerModels = parseGeneralImageNewerModelsHeader(backendNewerModels?.join(',') ?? null);
           if (newerModels) response.setHeader(GENERAL_IMAGE_NEWER_MODELS_HEADER, newerModels.join(','));
@@ -2132,7 +2145,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const localFill = [...operations].some(active => active.taskId === taskId && active.requestLocalCancellation && active.computeStarted);
         const retirement = cancel(taskId);
         if (localFill) {
-          const pending = retirement.catch(error => { journalCleanupError ??= error; quarantine(); });
+          const pending = retirement.catch(quarantineUnlessContained);
           backgroundRetirements.add(pending);
           void pending.finally(() => backgroundRetirements.delete(pending));
           send(response, 202, { retired: true, teardownInFlight: true }, origin);
@@ -2413,6 +2426,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
               && parsed.assets.length === 1 && parsed.assets[0]?.role === 'source'
               && parsed.previews.some(preview => preview.role === 'source' && !preview.crop)
               && parsed.previews.some(preview => preview.role === 'candidate' && !preview.crop)));
+        // Refused before anything is reserved or any model is called: the plan could not be tried until the sandbox is back.
+        const sandboxPause = grant ? null : options.runner.quarantineState?.() ?? null;
+        if (sandboxPause !== null) {
+          response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader({ kind: sandboxPause === 'recovering' ? 'sandbox-recovering' : 'sandbox-down', checked: true }));
+          send(response, 503, { code: 'model-provider-unavailable' }, origin); return;
+        }
         if (!grant && (opensTaskForPlanning || opensTaskForLocalReview) && !revokedUnknown.has(parsed.taskId) && !ordinaryTaskIds.has(parsed.taskId) && !collection?.hasTask(parsed.taskId)) {
           releaseAdmission = reserveTaskAdmission();
           if (!releaseAdmission) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
@@ -3347,13 +3366,15 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (timer) clearTimeout(timer); request.off('aborted', disconnect); response.off('close', disconnect);
       if (operation) {
         try { if (controller.signal.aborted || operation.cleanup) await cleanup(operation); }
-        catch {
-          closing = true;
-          for (const pendingOperation of operations) if (pendingOperation !== operation && pendingOperation.taskId !== null) pendingOperation.controller.abort();
+        catch (error) {
+          if (!containedByRunner(error)) {
+            closing = true;
+            for (const pendingOperation of operations) if (pendingOperation !== operation && pendingOperation.taskId !== null) pendingOperation.controller.abort();
+          }
         }
         finally {
           releaseSlot?.();releaseTask?.();
-          try{if(operation.taskId)await flushRetired(operation.taskId,operation);}catch(error){journalCleanupError??=error;quarantine();}
+          try{if(operation.taskId)await flushRetired(operation.taskId,operation);}catch(error){quarantineUnlessContained(error);}
           finally{operations.delete(operation);operation.settle();}
         }
       }
