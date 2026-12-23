@@ -278,13 +278,13 @@ describe('the backdrop as one surface', () => {
 describe('what Ask asks of the correction', () => {
   const signal = new AbortController().signal;
   /** Ask's draft on a photo twice the working size. */
-  function preparing(options: { picture?: Picture; face?: boolean; matte?: Uint8Array; marked?: boolean; preview?: () => Uint8Array; revision?: () => number } = {}) {
+  function preparing(options: { picture?: Picture; face?: boolean; matte?: Uint8Array; marked?: boolean; byContrast?: boolean; preview?: () => Uint8Array; revision?: () => number } = {}) {
     const picture = options.picture ?? mug, work = draw(picture), identity = {};
     return createSubjectBackgroundPreparation({
       read: () => ({ identity, width: SIZE * 2, height: SIZE * 2, revision: options.revision?.() ?? 1, sourceTier: 'S1' }),
       capture: () => null,
       capturePreview: () => ({ width: SIZE, height: SIZE, data: options.preview?.() ?? work.rgba }),
-      cutout: async () => ({ alpha: options.matte ?? heldMatte(picture), guidedByRegion: options.marked === true, method: options.face ? 'portrait' : 'plain-background', faceGrid: options.face ? { grid: new Float32Array(256 * 256), portraitEvidence: true,
+      cutout: async () => ({ alpha: options.matte ?? heldMatte(picture), guidedByRegion: options.marked === true, method: options.face ? 'portrait' : options.byContrast ? 'contrast' : 'plain-background', faceGrid: options.face ? { grid: new Float32Array(256 * 256), portraitEvidence: true,
         preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: SIZE, sourceHeight: SIZE, resizedWidth: 256, resizedHeight: 256, padLeft: 0, padTop: 0 } } : null }),
     });
   }
@@ -343,6 +343,14 @@ describe('what Ask asks of the correction', () => {
       colour: (x, y) => { const t = tuft(x, y) * (0.7 + 0.3 * Math.sin((x + y) * 0.35)); return crate(x, y) ? [70, 44, 34] : [250 - 75 * t, 250 - 25 * t, 250 - 50 * t]; } };
     const matte = heldMatte({ ...picture, product: crate });
     const unmarked = preparing({ picture, matte }), marked = preparing({ picture, matte, marked: true });
+    expect(await unmarked.getReplacementBackgroundDraft(signal)).toBeNull();
+    expect(await unmarked.getReplacementBackground(signal)).toBeNull();
+    expect(await marked.getReplacementBackgroundDraft(signal)).not.toBeNull();
+    expect(await marked.getReplacementBackground(signal)).not.toBeNull();
+  });
+
+  it('gives no result from an outline found by contrast alone, alike in the draft and at full size, until the person marks it', async () => {
+    const unmarked = preparing({ byContrast: true }), marked = preparing({ byContrast: true, marked: true });
     expect(await unmarked.getReplacementBackgroundDraft(signal)).toBeNull();
     expect(await unmarked.getReplacementBackground(signal)).toBeNull();
     expect(await marked.getReplacementBackgroundDraft(signal)).not.toBeNull();

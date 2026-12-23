@@ -22,6 +22,9 @@ Ask's background fill takes its masks from `regions/subjectBackgroundPreparation
 - Where broad areas are neither backdrop, shadow nor a part, both the draft and Keep give no mask, and Ask answers with the
   copy it already has for a photo it cannot read. After the person marks the product with Brush, their marks decide and the
   rule is not applied.
+- A cut-out found by contrast alone, without a mark from the person, gives no background mask either. That method is the
+  fallback for busy or dark backdrops. Of 24 such results in a pool of 293 photos, 19 had lost most of the product or half
+  its lettering and 5 were usable, and no measure at hand told them apart. The 5 now need a mark too.
 - It applies only where at least 70% of the border is one smooth surface of level 200 or lighter, and not where a face was
   found: hair and skin have no outline this rule can read. Those photos behave as before.
 - Only the area the backdrop did not reach is judged, so the cost follows the size of the product.
@@ -31,6 +34,8 @@ Ask's background fill takes its masks from `regions/subjectBackgroundPreparation
 - A small lone speck on the backdrop is treated as dust and painted over. A lone printed dot would be too.
 - A pale surface that fades into the backdrop without an edge is still reached and painted. No measure tried told it from a
   soft shadow without refusing sound photos.
+- A pale face nearly as light as the backdrop, told from it only by a slight tint, is still painted. Stopping at a change of
+  tint held one such face and also held coloured glow beside another product, at every threshold tried.
 - A piece of backdrop closed in by product and darker than the backdrop, as between trouser legs at the photo's edge, can
   stay grey where it was painted before.
 - Undo and Keep are unchanged: Keep still applies one mask, made once for the photo.

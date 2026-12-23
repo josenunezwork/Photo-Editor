@@ -46,6 +46,8 @@ export interface SubjectBackgroundPreparationPorts {
 
 export interface WorkingSubjectCutout {
   readonly guidedByRegion?: boolean;
+  /** Found by contrast alone, with no mark from the person: the outline may run through the product. */
+  readonly byContrast?: boolean;
   readonly sourceAlphaCutout?: boolean;
   readonly width: number;
   readonly height: number;
@@ -117,6 +119,7 @@ async function replacementMatteDetails(
   pixels: Uint8Array | null,
   hasFace: boolean,
 ): Promise<ReplacementMatteDetails> {
+  if (work.byContrast) return { tightened: work.alpha, shadow: null, floorShadow: null, most: null, least: 'unsure' };
   if (pixels?.length !== work.width * work.height * 4) return { tightened: work.alpha, shadow: null, floorShadow: null, most: null, least: null };
   const known = replacementDetails.get(work.alpha);
   if (known) return known;
@@ -169,6 +172,7 @@ type CachedCutoutVersion =
   | {
       readonly kind: 'ready';
       readonly guidedByRegion?: boolean;
+      readonly byContrast?: boolean;
       readonly sourceAlphaCutout?: boolean;
       readonly width: number;
       readonly height: number;
@@ -325,7 +329,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       backgroundFeatureless = cached.backgroundFeatureless;
       lowConfidence = cached.lowConfidence;
       ambiguousReplacementSubject = cached.ambiguousReplacementSubject;
-      working = { guidedByRegion: cached.guidedByRegion, sourceAlphaCutout: cached.sourceAlphaCutout, width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha };
+      working = { guidedByRegion: cached.guidedByRegion, byContrast: cached.byContrast, sourceAlphaCutout: cached.sourceAlphaCutout, width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha };
       details = cached.details;
       faceGrid = cached.faceGrid;
       refusalReason = null;
@@ -479,7 +483,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
             alpha = trimmed;
           }
         }
-        working = { width: workingSource.width, height: workingSource.height, alpha, guidedByRegion };
+        const byContrast = !guidedByRegion && faceGrid === null && cutoutMethod === 'contrast';
+        working = { width: workingSource.width, height: workingSource.height, alpha, guidedByRegion, byContrast };
         backgroundFeatureless = isBackgroundFeaturelessV1(workingSource.width, workingSource.height, rgba, alpha);
         if (!guidedByRegion && cutoutMethod === 'portrait' && faceGrid !== null && !backgroundFeatureless) {
           // A small person in a detailed scene may be incidental. Replacing everything outside
@@ -521,7 +526,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         }
         if (held.versionKey !== undefined) {
           writeVersionCache(scope, held.versionKey, {
-            kind: 'ready', guidedByRegion,
+            kind: 'ready', guidedByRegion, byContrast,
             width: held.width,
             height: held.height,
             workingWidth: workingSource.width,
@@ -591,13 +596,13 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       if (!current) { invalidate(); return null; }
       if (matches(source, current) && status === 'ready' && working) {
         if (reliableProductOnly && (lowConfidence || faceGrid !== null)) return null;
-        return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, sourceAlphaCutout: working.sourceAlphaCutout, backgroundFeatureless };
+        return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, byContrast: working.byContrast, sourceAlphaCutout: working.sourceAlphaCutout, backgroundFeatureless };
       }
       if (current.versionKey !== undefined) {
         const cached = readVersionCache(current.cacheScope ?? instanceScope, current.versionKey);
         if (cached?.kind === 'ready' && cached.width === current.width && cached.height === current.height) {
           if (reliableProductOnly && (cached.lowConfidence || cached.faceGrid !== null)) return null;
-          return { width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha, guidedByRegion: cached.guidedByRegion, sourceAlphaCutout: cached.sourceAlphaCutout, backgroundFeatureless: cached.backgroundFeatureless };
+          return { width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha, guidedByRegion: cached.guidedByRegion, byContrast: cached.byContrast, sourceAlphaCutout: cached.sourceAlphaCutout, backgroundFeatureless: cached.backgroundFeatureless };
         }
       }
       return null;
@@ -611,7 +616,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       try { await Promise.race([held, cancelled]); }
       finally { signal.removeEventListener('abort', cancel); }
       if (signal.aborted || disposed || !matches(expected, source) || !matches(source, ports.read()) || status !== 'ready' || !working) return null;
-      return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, sourceAlphaCutout: working.sourceAlphaCutout, backgroundFeatureless };
+      return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, byContrast: working.byContrast, sourceAlphaCutout: working.sourceAlphaCutout, backgroundFeatureless };
     },
     async get(target: SubjectBackgroundTarget, origin: CreativeAssignmentAttemptV1['origin'], signal: AbortSignal): Promise<Uint8Array | null> {
       if (disposed || origin !== 'local' || signal.aborted || target !== 'subject' && target !== 'background' && target !== 'face') return null;
