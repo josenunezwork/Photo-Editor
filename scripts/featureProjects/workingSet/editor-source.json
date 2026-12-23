@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d290f6891e1195d22018483aa3632b578f442e16",
-  "editorRevision": "d290f6891e1195d22018483aa3632b578f442e16",
+  "qualifiedBase": "21ab5584699c01658bd06295fe2007cc756a5dcb",
+  "editorRevision": "21ab5584699c01658bd06295fe2007cc756a5dcb",
   "files": [
     {
       "path": "index.html",
@@ -5906,7 +5906,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "da28a6af00775eb1035c72b1931688746858f77ceb15a5241812ad0430def80c",
+      "sha256": "f0a3331ea0a0aec1737e7d513f86ed7892d9901d2293ee41c1d47b1b08384385",
       "bytes": 23785
     },
     {

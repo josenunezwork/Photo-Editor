@@ -1,4 +1,4 @@
-# Draft ADR: adjustments in a row keep the range the editor keeps
+# ADR 2043 — Draft ADR: adjustments in a row keep the range the editor keeps
 
 Date: 2026-12-22
 
