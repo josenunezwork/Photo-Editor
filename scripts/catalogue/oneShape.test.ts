@@ -104,6 +104,11 @@ describe('catalogue one shape', () => {
       await expect(readFile(join(out, 'images/000000.png'))).rejects.toThrow('ENOENT');
       expect((await readFile(join(out, 'images/000001.png'))).length).toBeGreaterThan(0);
       expect(await readFile(join(out, 'held/000000.png'))).toEqual(first);
+      // Other settings: the photo is made again, and the picture it had is kept.
+      const before = await readFile(join(out, 'images/000001.png'));
+      expect(await oneShapeCatalogue(input, out, { policy: { ...policy, margin: 0.2 }, format: 'png', concurrency: 1, continuing: { resume: true } })).toMatchObject({ pass: 1 });
+      expect(await readFile(join(out, 'images/000001.png'))).not.toEqual(before);
+      expect(await readFile(join(out, '.replaced-outputs/images/000001.png'))).toEqual(before);
     } finally {
       await Promise.all([root, input].map(path => rm(path, { recursive: true, force: true })));
     }

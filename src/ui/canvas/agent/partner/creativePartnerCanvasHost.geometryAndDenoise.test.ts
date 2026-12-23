@@ -17,6 +17,8 @@ import { replayAskPhotoRequests } from '@/ui/automation/agentRun/creative/partne
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { askPreviousDraftLine } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { recordedFromHistoryV1 } from '@/lib/automation/recorded/recordedFromHistory';
+import { observeRecordedTransitionV1, recordedContextsOfV1, startRecordedContextCaptureV1 } from '@/ui/panels/recorded-lazy/recordedContextCapture';
 import { cutAreaMaskOnFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
 import { passTime, skippableClock } from '@/test/skippableClock';
 import { waitForState } from '@/test/waitForState';
@@ -521,6 +523,31 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(useEditorStore.getState().document).toBe(document);
     expect(h.layerStore.get('base')?.data).toEqual(pixels);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history.undoStack.length);
+  });
+
+  it('records a kept whole-photo look on the whole photo, without asking about a selection that does not hold it', async () => {
+    const h = createRealSessionHarness({ width: 400, height: 300 });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+    expect(h.session.client.dispatch({ type: 'submit', text: 'Brighten it, crop to square and warm it a little', context: h.session.client.getView().inputContext }).code).toBe('accepted');
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    expect(await h.session.keep(h.session.client.getView().publicationReview!)).toMatchObject({ code: 'committed' });
+    const kept = useEditorStore.getState();
+    const look = kept.document!.layers[1]!;
+    expect(look).toMatchObject({ type: 'adjustment', hasMask: false, adjustmentSelection: 'ignore' });
+
+    const startIndex = kept.history.undoStack.length;
+    const capture = startRecordedContextCaptureV1(kept.document!.id, kept.history.undoStack);
+    const side = (state: typeof kept) => ({ document: state.document, length: state.history.undoStack.length, entries: state.history.undoStack });
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (state.history.undoStack !== previous.history.undoStack) observeRecordedTransitionV1(capture, side(previous), side(state));
+    });
+    kept.setSelectionDirect(createSelectionFromMask(300, 300, Float32Array.from({ length: 90_000 }, (_, index) => (index % 300 < 150 ? 1 : 0))));
+    kept.setEffectOpacity(look.id, look.effects[0]!.id, 0.5);
+    unsubscribe();
+    const { document, history } = useEditorStore.getState();
+    const { steps } = recordedFromHistoryV1(history.undoStack, { startIndex, endIndex: history.undoStack.length - 1 }, recordedContextsOfV1(capture), { document: document! });
+    expect(steps).toMatchObject([{ status: 'decided', binding: { kind: 'role', where: { role: 'full-frame' } } }]);
+    expect(steps[0]!.candidates).toBeUndefined();
   });
 
   it('previews, keeps and replays the same square crop at half strength', async () => {

@@ -1,4 +1,4 @@
-import { appendFile, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -30,6 +30,10 @@ import type { ReleasePersonReading } from '../catalogue/releasePersonCheck';
 import type { ImageRow } from '../catalogue/report';
 import type { SheetVerdict } from '../marketplaceBatch/contactSheet';
 import type { Photo, Row } from '../photoCrops/contract';
+import { fixAnswer, marketplaceAnswer, methodAnswer, oneShapeAnswer } from './answers';
+import { sharedExitCode } from './exitCodes';
+import { runText } from './readCli';
+import { replacedFiles, replaceOutput, setAside } from './replaced';
 import { openRunFolder } from './runFolder';
 
 const samples = join(import.meta.dirname, '../../src/lib/run/contract/samples');
@@ -207,5 +211,91 @@ describe('the words the tools use today', () => {
       ['recordedRun', 'held', ['part-missing'], { verdict: 'held', code: 'product-not-found' }],
     ];
     for (const [group, word, reasons, expected] of cases) expect(runAnswer(group, word, reasons)).toMatchObject(expected);
+  });
+});
+
+describe('a picture that a newer one takes the place of', () => {
+  const roots: string[] = [];
+  afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true }); });
+  const folder = async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'replaced-')));
+    roots.push(root);
+    await mkdir(join(root, 'images/shopify'), { recursive: true });
+    await writeFile(join(root, 'images/shopify/a.png'), 'first');
+    return root;
+  };
+  const NAME = 'images/shopify/a.png', bytes = (text: string) => new TextEncoder().encode(text), mine = () => 'a.jpg';
+  const read = (root: string, path: string) => readFile(join(root, path), 'utf8');
+
+  it('is kept, whatever its folder, and listed for its photo', async () => {
+    const root = await folder();
+    for (const text of ['second', 'third', 'third']) await replaceOutput(root, NAME, bytes(text), mine);
+    await setAside(root, NAME, () => 'b.jpg');
+    const kept = [NAME, 'images/shopify/a (2).png', 'images/shopify/a (3).png'].map(path => '.replaced-outputs/' + path);
+    expect(await Promise.all(kept.map(path => read(root, path)))).toEqual(['first', 'second', 'third']);
+    expect((await replacedFiles(root, 'a.jpg')).map(file => file.path)).toEqual(kept.slice(0, 2));
+    expect((await replacedFiles(root, 'b.jpg')).map(file => file.path)).toEqual(kept.slice(2));
+  });
+
+  it('stays where it is when the new one cannot be written, and is kept once when the run is repeated', async () => {
+    const root = await folder(), stopped = async (step: string) => {
+      await expect(replaceOutput(root, NAME, bytes('second'), mine)).rejects.toThrow();
+      expect([step, await read(root, NAME)]).toEqual([step, 'first']);
+    };
+    // The new bytes find no room.
+    await writeFile(join(root, '.batch-pending'), '');
+    await stopped('new');
+    await rm(join(root, '.batch-pending'));
+    // The copy of the old ones finds none.
+    await writeFile(join(root, '.replaced-outputs'), '');
+    await stopped('old');
+    await rm(join(root, '.replaced-outputs'));
+    // Killed after the copy: the next run finds it.
+    await replaceOutput(root, NAME, bytes('second'), mine);
+    await writeFile(join(root, NAME), 'first');
+    await replaceOutput(root, NAME, bytes('second'), mine);
+    expect(await readdir(join(root, '.replaced-outputs/images/shopify'))).toEqual(['a.png']);
+    expect(await read(root, NAME)).toBe('second');
+  });
+
+  it.each(['images', '.replaced-outputs', '.replaced-outputs/images'])('is not moved through a link at %s', async at => {
+    const root = await folder(), other = await folder();
+    if (at === 'images') await rm(join(root, 'images'), { recursive: true });
+    else if (at !== '.replaced-outputs') await mkdir(join(root, '.replaced-outputs'));
+    await symlink(at === 'images' ? join(other, 'images') : other, join(root, at));
+    const before = (await readdir(other, { recursive: true })).sort();
+    await expect(setAside(root, NAME, mine)).rejects.toThrow();
+    await expect(replaceOutput(root, NAME, bytes('second'), mine)).rejects.toThrow();
+    expect(await read(root, NAME)).toBe('first');
+    expect((await readdir(other, { recursive: true })).filter(path => !path.startsWith('.batch-pending')).sort()).toEqual(before);
+  });
+});
+
+describe('what a command says at the end', () => {
+  const finished = { state: 'finished', exit: { code: 0, meaning: '' } } as RunRecord;
+  it.each([
+    ['all passed', finished, 0, { accepted: true }, 0], ['its own word for "look at some"', finished, 2, { accepted: true }, 0],
+    ['a crash after the record', finished, 1, { accepted: true }, 1], ['an error after the record', finished, 0, { accepted: true, error: new Error('x') }, 1],
+    ['killed halfway', 'open' as const, 0, { accepted: true }, 1], ['bad arguments', 'none' as const, 1, { accepted: false, error: new Error('x') }, 64],
+  ])('shares the exit codes: %s', (_, state, own, ended, code) => {
+    expect(sharedExitCode(state, own, ended)).toBe(code);
+  });
+
+  it('calls a photo failed when the tool broke on it, whatever the error says', () => {
+    const error = "ENOENT: no such file or directory, mkdir '/x'", failed = { verdict: 'failed', code: 'tool-error' };
+    expect(oneShapeAnswer('held', 'The photo could not be used: ' + error, true)).toMatchObject(failed);
+    expect(fixAnswer('held', [error], error, true)).toMatchObject(failed);
+    expect(marketplaceAnswer({ error, outputs: [], verdict: 'held', reason: error } as unknown as Parameters<typeof marketplaceAnswer>[0], false, false).answer).toMatchObject(failed);
+    const row = { source: 'a.jpg', status: 'needs-check', verdict: 'held', failures: [error], outputs: [], execution: { failures: [] } } as unknown as MethodRunRow;
+    expect(methodAnswer(row, undefined)).toMatchObject(failed);
+    expect(methodAnswer({ ...row, execution: { failures: [error] } }, undefined)).toMatchObject({ verdict: 'held' });
+  });
+
+  it('shows every photo that needs a person, and says when the run did not finish', async () => {
+    const files = await sample(), read = readRun(files);
+    if (!read.ok) throw new Error(read.problem);
+    const text = runText(read.value);
+    for (const { key, verdict, reason } of read.value.photos) expect([key, text.includes(`  ${key}: ${reason}`)]).toEqual([key, verdict !== 'pass']);
+    expect(runText({ ...read.value, finished: false })).toContain('did not finish');
   });
 });

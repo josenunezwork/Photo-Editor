@@ -77,7 +77,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `check-vendor-bundle-digest.ts` | *(imported by its colocated test)* | Pins the sha256 of the generated Edge Function bundle `supabase/functions/agent-provider-turn/vendor/hosted_agent_turn_core.mjs`. The bundle is excluded from `deno fmt`/`deno lint` and the Deno test task grants no filesystem read, so this Node-side pin is what makes a hand edit fail closed. Regeneration: `supabase/functions/agent-provider-turn/vendor/README.md`. |
 | `check-agent-parity.ts` | `agent:parity:check` | Agent-command parity between manifest, runtime, and transports. |
 | `stats.ts` | `stats` | Prints live feature counts from the registries (`-- --json` for JSON). |
-| `test-heavy.mjs` | `test:heavy` | Runs the full-size `*.heavy.test.*` files, which the default Vitest configuration leaves out (`-- --changed [base]` runs only those whose own file or directly imported module changed). Nightly runs all of them. |
+| `test-heavy.mjs` | `test:heavy` | Runs the heavy tier, the `*.heavy.test.*` files the default Vitest configuration leaves out (`-- --changed [base]` runs only those that changed, or that name a changed file or a file importing one; `-- --list` prints them). Nightly and `gate:full` run all of them. |
 | `sw-build.ts` | *(imported by `vite.config.ts`)* | Service-worker build helpers. |
 | `offline-plan.ts` | *(imported by `sw-build.ts` and `check-bundle-budget.ts`)* | Decides, file by file, whether each worker, WASM file and lazy part installs with the app, is stored in the background, needs a connection once, or is unused; the bundle check fails on a file with no decision. Method: [draft ADR](../docs/adr/0287-what-works-offline-the-first-time-decided-file-by-file.md). |
 | `render-og-image.ts` | `docs:og-image` | Renders the social card. |
@@ -331,6 +331,7 @@ original dimensions. Flags are review hints, including intentional colour change
 | --- | --- | --- |
 | `catalogue/consistencyCli.ts` | `catalogue:consistency`, `catalogue:fix` | Product folders → measured JSON and an HTML contact sheet; then source-hash-bound local PNG candidates with an exact correction manifest and before/after sheet. See [commands and measurement limits](../docs/manual/catalogue-consistency.md) and [six-set qualification](catalogue/qualification.md#source-consistency-and-correction-qualification). |
 | `catalogue/oneShapeCli.ts` | `catalogue:one-shape` | One shape, size and margin for every photo, own backdrop kept and continued where plain; pass, look or held per photo. |
+| `run-read.ts` | `run:read` | Shows a finished or stopped batch run and every photo that needs a person, from `<out>/run-v1/`. See [reading a run](../docs/run-contract.md). |
 | `catalogue/consistency.ts`, `catalogue/consistencyIO.ts` | *(imported)* | Marketplace cutout/layout/resampling reuse, set medians, bounded linear tone matching, isolated per-image workers and immutable output directories. |
 
 ## Speed and compatibility benchmarks
