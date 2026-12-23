@@ -101,7 +101,7 @@ import { unwarpRetainedFrameMask } from '@/lib/automation/generalImage/framingRa
 import { renderRetainedOperationFrame } from '@/lib/automation/generalImage/operationPlanRunner';
 import { readPerspectiveStraightenRequest, readsPerspectiveFaceGeometry } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { GeneralImageImageServiceError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
-import type { createGeneralImageSpendLedger } from './generalImageSpendLedger';
+import { ledgerAdmitsSecondTry, ledgerBeforeSecondTry, type createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import {
   generalImageDeliveryGateVetoCopy,
   setLayerProgramDeliveryPrompts,
@@ -140,7 +140,7 @@ import {
 import {
   generalImageDeliveryStaticIneligibility,
 } from './generalImageBestEffortDelivery';
-import { isGemini2KRevision, isGeminiAutoSizeRevision, REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros, wholePhotoCallFitsServiceCeiling, wholePhotoNeedsOwnClick } from './imageRouteAvailability';
+import { isGemini2KRevision, isGeminiAutoSizeRevision, REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros, removalMaskStyle, wholePhotoCallFitsServiceCeiling, wholePhotoNeedsOwnClick } from './imageRouteAvailability';
 import {
   decodeGeneralImagePixels,
   encodeGeneralImagePixels,
@@ -1513,9 +1513,14 @@ export function createGeneralImageProgramTask<RequestToken>(
       stageRaster: import('@/lib/automation/generalImage/layerProgramTypes').Raster | null = null,
     ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
       const { prompt, rgbCrop: crop, alpha: matte, cropOnly, patchKind } = req;
-      // The near-miss second call: crop-only, and it may only take the turn's near-miss slot (generalImageSpendLedger).
+      // An automatic second try (second draft or near-miss call): crop-only, and the spend ledger picks its slot (`secondTrySlot`).
       const nearMiss = req.nearMiss === true;
       if (nearMiss && !cropOnly) throw new SourceUnavailableError('source:generative', 'The near-miss second call must run crop-only.');
+      // The first call's real bill can arrive after its reply, so the worker's ledger is read before a second try. A first
+      // call never waits for it.
+      const readsLedger = nearMiss && worker.spendLedger !== undefined;
+      const ledger = readsLedger ? await ledgerBeforeSecondTry(ports.spend.syncFromWorkerLedger(), signal) : null;
+      if (!ports.live(runEpoch) || signal.aborted) throw new Error('Generative source stopped before dispatch.');
       const isRemovalRepairKind = patchKind === 'remove' || patchKind === 'clean-plate' || patchKind === 'surgical-repair';
       const activeGoal = steerDirection ?? personInstruction(ports.view().goal);
       // An explicit request to use the image model is the person's authority for a whole-frame call; host-typed
@@ -1553,7 +1558,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         throw new WholePhotoHoldConsentRequiredError();
       }
       if (!activeImageService || serviceCeiling <= 0
-        || (nearMiss ? ports.nearMissCapacity?.() !== true : !ports.imageServiceCapacity(cropOnly))) {
+        || readsLedger && (ports.spend.state.ledgerState !== 'ready' || !ledgerAdmitsSecondTry(ledger, ports.view().taskId, serviceCeiling))
+        || !(nearMiss && ports.nearMissCapacity?.() === true) && !ports.imageServiceCapacity(cropOnly)) {
         throw new SourceUnavailableError(
           'source:generative',
           'Generative image service is not allowed within the current consent or spending limit.',
@@ -1719,7 +1725,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         const classified = firstError instanceof GeneralImageImageServiceError ? firstError : null;
         const verifiedEmpty = isVerifiedEmptyImageReply(classified);
         // Drain settlement sync before reusing the turn slot; a failed refresh cannot authorize another hold.
-        const refreshedLedger = verifiedEmpty ? await ports.spend.syncFromWorkerLedger() : null;
+        const refreshedLedger = verifiedEmpty ? await ledgerBeforeSecondTry(ports.spend.syncFromWorkerLedger(), signal) : null;
         const emptyLedgerReady = !worker.spendLedger || (refreshedLedger !== null
           && ports.spend.state.ledgerState === 'ready'
           && !refreshedLedger.blocked
@@ -2845,6 +2851,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         },
         paidPatchCache,
         paidPatchRecipient,
+        ...(status.imageService ? { paidRemovalMaskStyle: removalMaskStyle(status.imageService) } : {}),
         onPaidRescueTrace: event => {
           if (!current() || activeSession.steerEpoch !== flowEpoch) return;
           paidRescueTrace = [...(paidRescueTrace ?? []), event].slice(-PAID_RESCUE_TRACE_LIMIT);
@@ -2899,7 +2906,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         hasImageServiceCapacity: regionalRouteOpen,
         // The same route check after a paid call has gone: open only while the turn still admits another paid image.
         maySendAnotherPaidCall: () => regionalRouteOpen() && ports.imageServiceCapacity(true),
-        // The near-miss second call asks only about its own slot; no other paid call can take that slot.
+        // A removal's second try (near-miss call or second draft) asks only about its own slot; no other paid call can take it.
         mayRefineNearMiss: () => regionalRouteOpen() && ports.nearMissCapacity?.() === true,
         hasPaidComparisonCapacity: () => {
           const budget = ports.modelTurns.budgetFields(false);
