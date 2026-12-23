@@ -1,3 +1,4 @@
+import { isAscii } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -7,6 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_RESPONSE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, isVerifiedSam31Source, parseSam31Request, parseSam31Response, type Sam31Encoder, type Sam31Request, type Sam31Source, type Sam31Response, type Sam31Status, type Sam31TextRequest } from '@/lib/segmentation/sam31Protocol';
+import { LineBuffer } from './lineBuffer';
 import { SamCleanupUncertainError } from './samCleanup';
 import { currentWorkerRequestId, recordWorkerStage } from './requestReceipt';
 
@@ -89,7 +91,7 @@ export class Sam31Runner {
   private child: ChildProcessWithoutNullStreams | null = null;
   private exited: Promise<void> | null = null;
   private didExit = false;
-  private buffer = '';
+  private readonly buffer = new LineBuffer();
   private stderrBytes = 0;
   private pending: Pending | null = null;
   private stale: Stale | null = null;
@@ -309,10 +311,10 @@ export class Sam31Runner {
   }
   private receive(chunk: Buffer): void {
     if (this.unavailable) return;
-    if (chunk.some(byte => byte > 127) || this.buffer.length + chunk.byteLength > (this.ready ? 1024 : SAM31_MAX_RESPONSE_BYTES)) { this.fail(new Error('sam31-output-too-large')); return; }
-    this.buffer += chunk.toString('ascii'); let end: number;
-    while ((end = this.buffer.indexOf('\n')) >= 0 && !this.unavailable) {
-      const raw = this.buffer.slice(0, end); this.buffer = this.buffer.slice(end + 1); let value: unknown;
+    if (!isAscii(chunk) || this.buffer.length + chunk.byteLength > (this.ready ? 1024 : SAM31_MAX_RESPONSE_BYTES)) { this.fail(new Error('sam31-output-too-large')); return; }
+    this.buffer.push(chunk); let raw: string | null;
+    while ((raw = this.buffer.next()) !== null && !this.unavailable) {
+      let value: unknown;
       try { value = JSON.parse(raw) as unknown; } catch { this.fail(new Error('sam31-invalid-output')); return; }
       if (this.ready) {
         // The child names its encoder; Core ML only when this runner offered the compiled model. A line without one is MPS.
@@ -378,7 +380,7 @@ export class Sam31Runner {
     this.modelReady = false;
     this.encodedSourceKey = null; this.verifiedSource = null;
     const child = this.child; const pending = this.pending; const ready = this.ready;
-    this.pending = null; this.ready = null; this.buffer = '';
+    this.pending = null; this.ready = null; this.buffer.clear();
     if (this.stale) { clearTimeout(this.stale.timer); this.stale.finish(); this.stale = null; }
     ready?.reject(error);
     this.shutdown = Promise.resolve().then(async () => {
