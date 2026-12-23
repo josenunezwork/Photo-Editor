@@ -9703,6 +9703,7 @@ export function CanvasView() {
   } = useDocumentIO({
     activeDocumentTabIdRef,
     assertSnapshotResourcePixels,
+    captureRecentAssetRef,
     compositorRef,
     documentTabsRef,
     fileInputRef,

@@ -1542,9 +1542,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
     useEditorStore.getState().restoreDocumentSession(tab.session, undefined, transitionToken);
     // The box may have changed while the tab was away: Projects covers a larger one, and a panel may have opened.
-    const { viewport, viewportBox } = tab.session;
+    const { viewport, viewportBox, viewportFollowsCanvas } = tab.session;
     const { canvasSize } = useEditorStore.getState();
-    if (viewportBox && hasMeasuredCanvas(viewportBox) && hasMeasuredCanvas(canvasSize)) {
+    if (viewportFollowsCanvas) {
+      if (hasMeasuredCanvas(canvasSize)) useEditorStore.getState().fitToWindow();
+    } else if (viewportBox && hasMeasuredCanvas(viewportBox) && hasMeasuredCanvas(canvasSize)) {
       const moveX = Math.round((canvasSize.width - viewportBox.width) / 2);
       const moveY = Math.round((canvasSize.height - viewportBox.height) / 2);
       if (moveX || moveY) useEditorStore.getState().setViewport({ panX: viewport.panX + moveX, panY: viewport.panY + moveY });
@@ -3980,6 +3982,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   const {
     activeDocumentTabIdRef,
     assertSnapshotResourcePixels,
+    captureRecentAssetRef,
     compositorRef,
     documentFileHandlesRef,
     documentTabsRef,
@@ -4018,6 +4021,28 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       (documentId) => getProjectDocumentLink(documentId) !== undefined || detachedProjectPhotos.has(documentId)) : Promise.resolve(null)
   ), [activeDocumentTabIdRef, documentFileHandlesRef, documentTabsRef, switchDocumentTab]);
 
+  const recentKindOf = useCallback((file: File): RecentFileKind => (
+    isGimpshopProjectFile(file) || isOpenRasterFile(file) || isPhotoshopFileCandidate(file) ? 'project' : 'image'
+  ), [isPhotoshopFileCandidate]);
+
+  /** Moves a file whose tab was shown to the top of Recents. Recents are kept by name, so the entry may hold another folder's file. */
+  const rememberReopenedFile = useCallback(async (file: File, handle: FileSystemFileHandle): Promise<void> => {
+    const kind = recentKindOf(file);
+    const id = recentAssetId(file.name, kind);
+    useEditorStore.getState().rememberRecentFile(file.name, kind);
+    const kept = useLibraryStore.getState().getRecentAsset(id)?.handle;
+    if (!captureRecentAssetRef || (kept && await handle.isSameEntry(kept).catch(() => false))) return;
+    const token = Object.freeze({});
+    recentCaptureStatesRef.current.set(token, 'pending');
+    pendingHandlesRef.current.set(token, { file, handle });
+    admitRecentCapture(
+      { active: activeRecentCaptureTokensRef.current, latest: latestRecentCaptureTokensRef.current, predecessors: recentCapturePredecessorsRef.current },
+      id,
+      token,
+    );
+    captureRecentAssetRef.current(file.name, kind, token);
+  }, [activeRecentCaptureTokensRef, captureRecentAssetRef, latestRecentCaptureTokensRef, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, recentKindOf]);
+
   const openFileByMode = useCallback(
     async (file: File, mode: FilePickerMode, options: BatchOpenFileOptions = {}, handle?: FileSystemFileHandle): Promise<OpenFileResult> => {
       if (options.goToOpenTab && mode === 'open' && handle && switchDocumentTab && !useDocumentTabsStore.getState().busy) {
@@ -4028,6 +4053,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           await switchDocumentTab(tabId);
           if (activeDocumentTabIdRef.current !== tabId) return createOpenFileResult(false);
           useEditorStore.getState().setHubOpen(false);
+          await rememberReopenedFile(file, handle);
           showToast(IO_COPY.alreadyOpen(file.name), 'info');
           return createOpenFileResult(true);
         }
@@ -4042,10 +4068,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       if (recentCaptureToken) {
         recentCaptureStatesRef.current.set(recentCaptureToken, 'pending');
         if (handle) pendingHandlesRef.current.set(recentCaptureToken, { file, handle });
-        const kind: RecentFileKind = isGimpshopProjectFile(file) || isOpenRasterFile(file) || isPhotoshopFileCandidate(file)
-          ? 'project'
-          : 'image';
-        recentId = recentAssetId(file.name, kind);
+        recentId = recentAssetId(file.name, recentKindOf(file));
         recentAdmission = admitRecentCapture(
           { active: activeRecentCaptureTokensRef.current, latest: latestRecentCaptureTokensRef.current, predecessors: recentCapturePredecessorsRef.current },
           recentId,
@@ -4144,7 +4167,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
       }
   },
-    [activeDocumentTabIdRef, activeRecentCaptureTokensRef, compositorRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, showToast, switchDocumentTab, tabShowingFile],
+    [activeDocumentTabIdRef, activeRecentCaptureTokensRef, compositorRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, recentKindOf, rememberReopenedFile, showToast, switchDocumentTab, tabShowingFile],
   );
 
   // Open a batch of picked/imported files, each into its own document tab. Stops

@@ -62,7 +62,7 @@ function editor() {
       set current(id: string) { const state = useDocumentTabsStore.getState(); state.publish(state.tabs, id); },
     },
     activeSpatialContentAwareFillLeaseRef: { current: null }, activeSpatialDocumentIsolationRef: { current: null },
-    captureRecentAssetRef: { current: vi.fn() }, latestRecentCaptureTokensRef: { current: new Map() },
+    captureRecentAssetRef: { current: captured }, latestRecentCaptureTokensRef: { current: new Map() },
     activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() },
     recentCaptureStatesRef: { current: new Map() }, cloneRef: { current: null }, closeLoadedProjectLayers: vi.fn(),
     compositorRef: { current: compositor }, confirmDiscardIfNeeded: vi.fn().mockResolvedValue(true),
@@ -93,6 +93,7 @@ function editor() {
 }
 
 const tabs = () => useDocumentTabsStore.getState().tabs;
+const captured = vi.fn();
 const pick = vi.fn<() => Promise<FileSystemFileHandle[]>>();
 
 beforeEach(() => {
@@ -103,6 +104,7 @@ beforeEach(() => {
   });
   vi.stubGlobal('showOpenFilePicker', pick);
   pick.mockReset();
+  captured.mockReset();
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null, busy: false, transitioning: false, automationLease: null, automationIsolation: null, savedDocumentByTabId: new Map() });
   useDocumentTabsStore.getState().publish([createEmptyDocumentTab('source')], 'source');
   useEditorStore.getState().setDocument(null);
@@ -167,6 +169,51 @@ describe('opening a file that is already open', () => {
     pick.mockResolvedValueOnce([handleOn(disk, name)]);
     await result.current.openFilePicker();
   };
+
+  it('keeps a fitted photo fitted, and a chosen zoom chosen, when Start opened another file in between', async () => {
+    const { disk, first, result } = await opened();
+    const toStart = () => { useEditorStore.setState({ hubOpen: true }); useEditorStore.getState().setCanvasSize(PROJECTS_BOX); };
+    const back = async () => {
+      toStart();
+      pick.mockResolvedValueOnce([handleOn(disk)]);
+      await result.current.openFilePicker();
+      useEditorStore.getState().setCanvasSize(EDITOR_BOX);
+      expect(useDocumentTabsStore.getState().activeTabId).toBe(first);
+      return useEditorStore.getState();
+    };
+    useEditorStore.getState().setCanvasSize(EDITOR_BOX);
+    const fit = fitViewport(useEditorStore.getState().document, EDITOR_BOX);
+    toStart();
+    await other(result);
+    useEditorStore.getState().setCanvasSize(EDITOR_BOX);
+    // Straight from the other tab, as a click in the tab strip does: no size change follows to correct the view.
+    pick.mockResolvedValueOnce([handleOn(disk)]);
+    await result.current.openFilePicker();
+    expect(useEditorStore.getState()).toMatchObject({ viewport: fit, viewportFollowsCanvas: true });
+    expect(await back()).toMatchObject({ viewport: fit, viewportFollowsCanvas: true });
+
+    const chosen = { zoom: 20, panX: -310, panY: -95 };
+    useEditorStore.getState().setViewport(chosen);
+    toStart();
+    await other(result, 'third.gimpshop');
+    useEditorStore.getState().setCanvasSize(EDITOR_BOX);
+    expect(await back()).toMatchObject({ viewport: chosen, viewportFollowsCanvas: false });
+  });
+
+  it('moves to the top of Recents and saves its handle there', async () => {
+    const { disk, result } = await opened();
+    const time = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
+    await other(result);
+    const names = () => useEditorStore.getState().recentFiles.map((entry) => entry.name);
+    expect(names()[0]).toBe('other.gimpshop');
+    time.mockReturnValue(Date.now() + 1000);
+    captured.mockClear();
+    pick.mockResolvedValueOnce([handleOn(disk)]);
+    await result.current.openFilePicker();
+    time.mockRestore();
+    expect(names()[0]).toBe('poster.gimpshop');
+    expect(captured).toHaveBeenCalledWith('poster.gimpshop', 'project', expect.anything());
+  });
 
   it.each(['Open', 'drop', 'Open Recent', 'several files'])('goes to its tab with the unsaved change kept: %s', async (way) => {
     const { disk, first, result } = await opened();

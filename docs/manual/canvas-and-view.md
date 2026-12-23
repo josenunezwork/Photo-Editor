@@ -192,7 +192,7 @@ pan it was saved with instead of fitting. A photo that was at Fit when it was sa
 you have now. Press **Cmd/Ctrl+0** if you would rather start framed.
 
 Each open document tab keeps its own viewport, so switching tabs returns you to the zoom and pan you
-left behind.
+left behind. A photo you left at Fit is fitted again to the canvas you return to.
 
 ---
 
