@@ -2,7 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
-import type { SelectionRefinementView, SelectionRefinementWorkflow } from '../hooks/useSelectionRefinementWorkflow';
+import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
 
 const gpu = vi.hoisted(() => ({
   made: [] as { canvas: HTMLCanvasElement; lost: boolean; disposed: boolean; drawn: { mask: unknown; mode: string; hidden: boolean }[] }[],
