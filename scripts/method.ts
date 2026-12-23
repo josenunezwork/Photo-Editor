@@ -8,6 +8,9 @@ import {
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { readRegularMethodFile } from './catalogue/methodFileIO';
 import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
+import { EXIT_CODES_HELP, exitCodes } from './run/exitCodes';
+
+const exit = exitCodes(process.argv.slice(2));
 
 const usage = [
   'npm --silent run method -- create --file FILE.look.json --name NAME --size WIDTHxHEIGHT [options]',
@@ -78,6 +81,7 @@ const usage = [
   'Each photo gets a verdict (pass, look or held) and a reason in receipt.json and in the summary.',
   'Without --json, stdout streams JSON lines for photo progress and totals.',
   'Exit 0 for all written or planned, 2 for photos that need a check, and 1 for invalid or fatal runs.',
+  EXIT_CODES_HELP,
   'Package takes a JSON object from exact receipt source paths to unique SKUs. It includes written PNGs only.',
   'Package reports a dimension histogram. --require-target-size refuses the ZIP if any written PNG differs.',
   'A package with held photos exits 2 and still writes the verified ZIP. Zero written photos produce no ZIP.',
@@ -192,7 +196,11 @@ function photoSummary(row: MethodRunRow) {
 }
 
 async function main() {
-  const [subcommand, ...args] = process.argv.slice(2).filter(arg => arg !== '--');
+  const [subcommand, ...args] = exit.argv.filter(arg => arg !== '--');
+  const help = subcommand === undefined || [subcommand, ...args].some(arg => arg === '--help' || arg === '-h');
+  if (exit.shared && !help && (subcommand !== 'run' || args.includes('--layer-program'))) {
+    throw usageError('--exit-codes works only with run, without --layer-program: nothing else here answers photo by photo.');
+  }
   if (subcommand === 'audit-set') {
     const { runAuditSetCommand } = await import('./catalogue/auditSet');
     try { await runAuditSetCommand(args); }
@@ -203,7 +211,7 @@ async function main() {
     }
     return;
   }
-  if (subcommand === undefined || [subcommand, ...args].some(arg => arg === '--help' || arg === '-h')) {
+  if (help) {
     console.log(usage);
     return;
   }
@@ -400,6 +408,7 @@ async function main() {
     return;
   }
 
+  exit.accepted();
   const json = flags.has('--json');
   let resumed = 0;
   const { continueMethodRun } = await import('./catalogue/methodContinue');
@@ -454,6 +463,7 @@ async function main() {
 }
 
 main().catch(error => {
+  exit.threw(error);
   console.error(error instanceof Error ? error.message : 'Method run failed.');
   process.exitCode = 1;
 });

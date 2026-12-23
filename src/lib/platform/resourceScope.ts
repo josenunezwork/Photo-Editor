@@ -12,6 +12,8 @@ export const PROCESS_RESOURCE_NAMES = {
   methodKeepItem: 'gimpshop-method-keep-item-v1',
   recentFiles: 'gimpshop-recent-files-v1',
   replacedFiles: 'gimpshop-replaced-files-v1',
+  openWindow: 'gimpshop-open-window-v1',
+  workspaceErase: 'gimpshop-workspace-erase-v1',
 } as const;
 
 type ProcessResourceName = typeof PROCESS_RESOURCE_NAMES[keyof typeof PROCESS_RESOURCE_NAMES];

@@ -44,8 +44,9 @@ retry failed photos, run the same command again with the same `--out`; no flag i
   in `--out`, the command stops and names it. Add `--resume` to continue with the new settings (photos they
   change are made again), `--fresh` to make every photo again, or use another folder. For `catalogue:fix`
   the settings are those of the report; a report measured again after you added photos continues.
-- `--fresh` deletes nothing. A finished file is replaced when its new one is ready, and files the new
-  settings no longer use stay. Use it after updating GIMPshop if you want every photo made by the new version.
+- No picture is deleted. One that a different picture takes the place of is kept in `.replaced-outputs` inside `--out`,
+  each version beside the last; only you may delete that folder. Files the new settings no longer use stay. Use `--fresh`
+  after updating GIMPshop if you want every photo made by the new version.
 - A folder made before settings were recorded continues too. Each photo is checked by itself, and the run
   says how many it kept and how many it made again.
 - A folder with other files in it, or with a run of another command or another photo folder, is refused.
@@ -55,6 +56,10 @@ Each run ends with a count on stderr of photos done, retried and done, failed wi
 done, and says how many of them still need your review. The result JSON on stdout and the exit codes are
 unchanged: a refused folder exits 1. `marketplace:batch` continues in the same way; there the messages are on
 stdout (stderr with `--json`) and a refused folder exits 2.
+
+The answer for each photo is also in `run-v1/` inside `--out`, in one form for every batch command: see
+[reading a run](../run-contract.md). `npm run run:read -- OUT` shows it, and `--exit-codes run-v1` makes the command use
+the shared exit codes.
 
 Fixed PNGs
 and the correction manifest are byte-identical for the same input bytes, grouping, report,
@@ -77,9 +82,13 @@ npm run catalogue:fix -- --report /catalogue/review/report.json --out /catalogue
 
 A report made with `--keep-tone` keeps it for the fix. An earlier report can be fixed with `--keep-tone` too. The
 backdrop still becomes white, with a soft cast shadow. Solid product pixels are copied from the resized photo without a
-change; only a band of a few pixels at the edge is blended. Clearing a gray backdrop can also reach pale or gray parts of
-the product, such as white lettering or cream cloth. Every photo where that may have happened, and so every photo with a
-gray backdrop that is made white, is `corrected-partly` with that reason. The switch cannot be combined with
+change; only a band of a few pixels at the edge is blended. One exception: a flat part inside the product that has the gray
+backdrop's own color, or is evenly up to about 12 steps darker, looks like an opening and is whitened with the backdrop.
+Such a photo is always `corrected-partly`, with the reason named below. Pale or gray parts of
+the product, such as white lettering or cream cloth, are kept apart from the backdrop. Where that cannot be shown, and so
+on every photo with a gray backdrop that is made white, the photo is `corrected-partly` with that reason. Without the
+switch lightened parts of the product get their tone back too, apart from the match in brightness and white balance; a
+photo with more than 0.2% of its pixels in doubt and lightened by more than 10 steps is `corrected-partly` with the same reason. The switch cannot be combined with
 `--tone-anchors=hardware` or `--tone-scope=whole-set`.
 
 ## One shape with the photo's own backdrop

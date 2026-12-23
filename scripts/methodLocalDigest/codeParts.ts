@@ -56,6 +56,7 @@ export const CODE_PARTS = {
     'scripts/catalogue/roleProgramCatalogue.ts',
     'src/engine/ops/curveMath.ts',
     'src/engine/ops/edgeSafeDetail.ts',
+    'src/engine/ops/gaussianPyramid.ts',
     'src/engine/ops/studioLightField.ts',
     'src/lib/automation/generalImage/assetPlacement.ts',
     'src/lib/automation/generalImage/catalogueLayerRunner.ts',

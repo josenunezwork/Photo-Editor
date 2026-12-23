@@ -247,6 +247,7 @@ export async function executeAgentReviewedSelectionMaskV1(
     signal: options.signal,
     assertActive: options.assertActive,
     onExactPublication: options.onExactPublication,
+    maskOrigin: { layerId: input.targetLayerId, before: observed, fromSelection: false },
     rejectionCodes: ['revision-changed', 'target-missing', 'target-locked', 'mask-already-exists', 'bytes-refused'] as const,
     build: (before) => {
       const target = agentReviewedMaskTargetV1(before, input.targetLayerId);

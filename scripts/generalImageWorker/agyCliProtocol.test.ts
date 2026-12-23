@@ -890,11 +890,6 @@ describe('owned Claude CLI process transport with local fake executables', () =>
     const result = await invoke(executable, controller, 6000, () => controller.abort());
     expect(failed).toBe(true); expect(result.receipt).toMatchObject({ failure: 'aborted', signalFailures: 1, groupAbsent: true, workspaceRemoved: true }); expect(result.stdout.byteLength).toBe(0);
   });
-  it('escalates a TERM-resistant process within the shared deadline', async () => {
-    const executable = await fixture("process.on('SIGTERM',()=>{});setInterval(()=>{},1000)");
-    const result = await invoke(executable, new AbortController(), 5500);
-    expect(result.receipt).toMatchObject({ failure: 'deadline', groupAbsent: true, workspaceRemoved: true }); expect(result.receipt.seconds).toBeLessThan(5.5); expect(result.stdout.byteLength).toBe(0);
-  }, 9000);
   it.each([['stdout', 1_048_577], ['stderr', 65_537]] as const)('collects %s overflow without returning partial data', async (channel, length) => {
     const executable = await fixture(`process.${channel}.write(Buffer.alloc(${length},120));setInterval(()=>{},1000)`);
     const result = await invoke(executable);

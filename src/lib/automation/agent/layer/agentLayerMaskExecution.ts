@@ -93,6 +93,7 @@ export async function executeAgentManageLayerMaskV1(input: unknown, options: Exe
     expectedDocument: observed, label: 'Manage Agent Layer Mask', signal: options.signal, assertActive: options.assertActive, onExactPublication: options.onExactPublication,
     rejectionCodes: ['active-layer-missing', 'target-locked', 'mask-already-exists', 'selection-missing', 'mask-missing', 'no-op'] as const,
     ...(creating && target ? { resourceRedo: () => installMask(target), resourceUndo: () => removeMask(target) } : {}),
+    ...(action.operation === 'add-mask-from-selection' && target ? { maskOrigin: { layerId: target.id, before: observed, fromSelection: true } } : {}),
     build: (before) => {
       const layer = activeLayerOf(before);
       if (!layer) return { ok: false as const, code: 'active-layer-missing' as const };

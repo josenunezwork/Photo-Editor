@@ -1,6 +1,6 @@
 import { DialogWait } from '@/ui/primitives/Waiting';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
-import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
+import { canvasDraftRedoLabel, canvasDraftUndoLabel, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -556,10 +556,11 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     Math.max(0, history.maxMemoryBytes - stats.retainedMemoryBytes),
   );
   const memoryMeta = historyMemoryUsageMeta(history, thumbnailCache.memoryBytes);
-  // An open Pen path, lasso or text edit takes these buttons exactly as it takes the keys and the Edit menu.
-  const draftHistory = useCanvasDraftHistoryStore((state) => state.draft);
-  const undoMeta = draftHistory ? historyDraftActionMeta('undo', draftHistory) : historyPanelActionMeta('undo', history, hasDocument);
-  const redoMeta = draftHistory ? historyDraftActionMeta('redo', draftHistory) : historyPanelActionMeta('redo', history, hasDocument);
+  // Something unfinished on the canvas takes these buttons exactly as it takes the keys and the Edit menu.
+  const draftUndo = useSyncExternalStore(subscribeCanvasDraftUndo, canvasDraftUndoLabel);
+  const draftRedo = useSyncExternalStore(subscribeCanvasDraftUndo, canvasDraftRedoLabel);
+  const undoMeta = draftUndo !== null ? historyDraftActionMeta('undo', draftUndo) : historyPanelActionMeta('undo', history, hasDocument);
+  const redoMeta = draftRedo !== null ? historyDraftActionMeta('redo', draftRedo) : historyPanelActionMeta('redo', history, hasDocument);
   const clearMeta = historyPanelActionMeta('clear', history, hasDocument);
   const copyMeta = historySummaryCopyMeta(hasDocument, filtering);
   const copySummaryDisabled = !hasDocument;
@@ -1273,18 +1274,18 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       <div className="flex items-center gap-1">
         <div className="flex items-center gap-0.5">
           <HistoryActionButton
-            disabled={draftHistory ? !draftHistory.canUndo : !hasDocument || history.undoStack.length === 0}
+            disabled={draftUndo !== null ? draftUndo === '' : !hasDocument || history.undoStack.length === 0}
             icon={RotateCcw}
-            keepsCanvasFocus={draftHistory !== null}
+            keepsCanvasFocus={draftUndo !== null}
             meta={undoMeta}
-            onClick={() => { if (draftHistory) draftHistory.step('undo'); else undo('press'); }}
+            onClick={() => { if (!undoCanvasDraft()) undo('press'); }}
           />
           <HistoryActionButton
-            disabled={draftHistory ? !draftHistory.canRedo : !hasDocument || history.redoStack.length === 0}
+            disabled={draftRedo !== null ? draftRedo === '' : !hasDocument || history.redoStack.length === 0}
             icon={RotateCw}
-            keepsCanvasFocus={draftHistory !== null}
+            keepsCanvasFocus={draftRedo !== null}
             meta={redoMeta}
-            onClick={() => { if (draftHistory) draftHistory.step('redo'); else redo('press'); }}
+            onClick={() => { if (!redoCanvasDraft()) redo('press'); }}
           />
         </div>
         {recordedSession ? null : (
