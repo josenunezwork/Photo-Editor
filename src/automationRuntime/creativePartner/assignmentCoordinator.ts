@@ -29,6 +29,7 @@ import { createTasteActivityV1, offerTasteQuestionV1, answerTasteQuestionV1, wid
 import { createTasteExperimentV1, eligibleTasteCoordinatesV1, refineTasteExperimentV1, tasteProbesInSlotOrderV1, widenTasteExperimentV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
 import { refineCreativeAssignmentTasteClauseV1 } from '@/lib/automation/agent/creativePartner/taste/tasteClauseRefinement';
 import { assignmentAttemptsMatchV1, assignmentSourcesMatchV1, createAssignmentInterruptionV1 } from './assignmentInterruption';
+import { onlyTakesBackV1 } from './draftUndoStep';
 import {
   assignmentInputContextsMatchV1, createAssignmentLifecycleV1, refreshAssignmentLifecycleV1, withdrawAssignmentPublicationReviewV1,
   type AssignmentLifecycleV1, type AssignmentWorkInputV1,
@@ -41,7 +42,7 @@ import type { CropOperationValueV1 } from '@/lib/automation/agent/creativePartne
 import { readComparativeSteeringV1, readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import {
   creativeAssignmentClauseBudgetOverflowV1, creativeAssignmentFieldChangesV1, creativeAssignmentStrengthChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1,
-  creativeAssignmentSubmittedClauseIdsV1, creativeAssignmentUndoWordsV1, interpretCreativeAssignmentLocallyV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, namesCreativeAssignmentChangeToUndoV1, scaleCreativeAssignmentChangeV1,
+  creativeAssignmentSubmittedClauseIdsV1, creativeAssignmentUndoWordsV1, interpretCreativeAssignmentLocallyV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, scaleCreativeAssignmentChangeV1,
   type CreativeAssignmentConversationV1, type CreativeAssignmentEarlierKeepV1, type CreativeAssignmentFieldChangeV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
@@ -314,15 +315,6 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       return step.takesBack ? -1 : index;
     }
     return -1;
-  };
-  /**
-   * Whether a request only took changes back. The same words can ask for an edit ("remove the grain" of a noisy photo),
-   * so every value it moved must be one the draft has held before.
-   */
-  const takesBack = (text: string, before: CreativeAssignmentGraphV1, after: CreativeAssignmentGraphV1): boolean => {
-    const slots = (from: CreativeAssignmentGraphV1) => creativeAssignmentFieldChangesV1(from, after).map(change => JSON.stringify([change.scope, change.kind, change.field]));
-    const held = steps.slice(keptDepth).flatMap(step => [step.before, step.after]).map(program => new Set(slots(writeCreativeAssignmentGraphV1(program))));
-    return namesCreativeAssignmentChangeToUndoV1(text) && slots(before).every(slot => held.some(moved => !moved.has(slot)));
   };
   const strengthView = (): CreativeAssignmentViewV1['strength'] => {
     const index = lookStepIndex(), step = steps[index];
@@ -908,7 +900,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
             reply = describeCreativeAssignmentDraftReplyV1({ text: priorText, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
           } else {
-            const back = takesBack(input.text, beforeGraph, settledGraph);
+            const back = onlyTakesBackV1(input.text, beforeGraph, settledGraph, steps.slice(keptDepth).flatMap(step => [step.before, step.after]).map(writeCreativeAssignmentGraphV1));
             if (creativeAssignmentFieldChangesV1(beforeGraph, settledGraph).length > 0) {
               const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
               // "A bit less" corrects the request before it; "less" after it still means less of that quality.
@@ -971,8 +963,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         }
         // MAGIC1 L2 item 3: a draft that makes the kept photo again says so; the actions map refuses Keep.
         if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, withKeptLooks(baselineGraph, settledGraph)) && !scopedUndo) {
-          const skipped = reply?.kind === 'draft' && reply.skipped?.length ? reply.skipped : undefined;
-          reply = describeCreativeAssignmentBackToPhotoReplyV1({ kept: keptBeneath(), ...(skipped ? { skipped } : {}) });
+          reply = describeCreativeAssignmentBackToPhotoReplyV1({ kept: keptBeneath(), ...(reply?.kind === 'draft' && reply.skipped?.length ? { skipped: reply.skipped } : {}) });
         }
         return reply;
       };
