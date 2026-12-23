@@ -1296,6 +1296,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/project/projectArchiveDetails.ts' },
   { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/project/projectArchiveRecord.ts' },
   { chunk: 'project-families', match: 'prefix', path: 'src/ui/projects/families-lazy/' },
+  // Products and By Product both read it, and Products already loads By Product's chunk; in Products' own chunk it made a cycle.
+  { chunk: 'project-families', match: 'exact', path: 'src/lib/library/productSheet.ts' },
   { chunk: 'project-overview', match: 'prefix', path: 'src/ui/projects/overview-lazy/' },
   { chunk: 'project-products', match: 'prefix', path: 'src/ui/projects/products-lazy/' },
   { chunk: 'project-products', match: 'prefix', path: 'src/lib/library/products-lazy/' },

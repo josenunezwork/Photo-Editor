@@ -16,6 +16,8 @@
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { machineSpendLogPath, spendCallKey, spendRunKey } from '../../spendTotal/read';
+import { recordSpend } from '../../spendTotal/record';
 
 const INTERACTIONS = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const API_REVISION = '2026-05-20';
@@ -132,6 +134,10 @@ async function runCall(job: Nb3Job, call: Nb3Call, key: string, dryRun: boolean)
     await appendFile(job.ledger, JSON.stringify({ id: call.id, outDir: job.outDir, skipped: 'cap', costUsd: 0, at: new Date().toISOString() }) + '\n');
     return;
   }
+  const heldAt = Date.now(), run = spendRunKey(dirname(job.ledger)), reservedMicros = Math.ceil(CALL_UPPER_BOUND_USD * 1e6);
+  const share = (event: 'reserved' | 'settled' | 'unconfirmed', micros: number, at: string) => recordSpend(machineSpendLogPath(), { event, tool: 'eval-nb3', run,
+    call: spendCallKey('eval-nb3', run, call.id, heldAt), micros, reservedMicros, model: NB3_MODEL, at });
+  await share('reserved', reservedMicros, new Date(heldAt).toISOString());
   const started = Date.now();
   let status = 0, text = '';
   try {
@@ -168,7 +174,9 @@ async function runCall(job: Nb3Job, call: Nb3Call, key: string, dryRun: boolean)
     costBasis: usage ? 'reported-usage-standard-rates' : status === 200 ? 'upper-bound-no-usage' : 'no-usage-unbilled',
     error: status === 200 ? undefined : redacted.slice(0, 600), at: new Date().toISOString(),
   };
-  await appendFile(job.ledger, JSON.stringify(entry) + '\n');
+  // No reply at all may still have been billed: the shared record keeps the hold, though this file prices it at zero.
+  try { await appendFile(job.ledger, JSON.stringify(entry) + '\n'); }
+  finally { await share(status === 0 ? 'unconfirmed' : 'settled', status === 0 ? reservedMicros : Math.ceil(costUsd * 1e6), entry.at); }
   console.log(`${call.id} status=${status} ${seconds.toFixed(1)}s images=${files.length} cost=$${costUsd.toFixed(4)} total=$${ledgerTotalUsd(job.ledger).toFixed(4)}${status === 200 ? '' : ' ' + redacted.slice(0, 300).replace(/\s+/g, ' ')}`);
 }
 
