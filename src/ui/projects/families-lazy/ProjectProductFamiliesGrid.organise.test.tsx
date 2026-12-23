@@ -95,12 +95,6 @@ async function submenu(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.keyboard('{ArrowRight}');
 }
 
-describe('renaming a product in place', () => {
-});
-
-describe('moving a selection', () => {
-});
-
 describe('a photo’s right-click menu', () => {
   it('moves the photo, or the selection, and lists no product they are already in', async () => {
     const user = userEvent.setup();
@@ -112,9 +106,6 @@ describe('a photo’s right-click menu', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Honey Jar' }));
     await waitFor(() => expect(write.mock.calls.map(call => call[0])).toEqual([[{ refId: 'd1', productFamily: { kind: 'family', id: 'stem:honey-jar', label: 'Honey Jar' } }]]));
   });
-});
-
-describe('making a product', () => {
 });
 
 describe('merging and ungrouping', () => {
@@ -140,10 +131,4 @@ describe('merging and ungrouping', () => {
     await user.click(screen.getByRole('menuitem', { name: COPY.ungroup }));
     expect(await screen.findByText(COPY.ungrouped(5))).toBeTruthy();
   });
-});
-
-describe('the group header', () => {
-});
-
-describe('what a drag shows while it is held', () => {
 });
