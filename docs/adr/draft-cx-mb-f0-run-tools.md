@@ -37,6 +37,14 @@ changed. What the next lane needs to know:
   person's review are `look`. With `--recursive` it needs one record at the root of the tree.
 - `automation:run` needs an empty folder and never throws, so it must report its own end.
 
+## Two more follow-ups, found by the final review
+
+- `run-tools-3`, already on main before this change: in `method run`, a photo that hit a full disk becomes `needs-check`
+  with no files, and running the same command again never makes it again; only `--fresh` does. Storage errors should be
+  retryable: `retryMethodHold` and the catch in `publishPhoto`, both in `scripts/catalogue/methodRun.ts`.
+- `run-tools-4`: when a run is killed just after `withdrawPictures` moved a picture from `images/` to `held/`, the next run
+  leaves the file in `held/`, but no `replaced` list names it. The picture is safe; only the record misses it.
+
 ## Changing the default exit codes later
 
 The shared codes become the default only when all nine commands have them, the owner's own tool passes
