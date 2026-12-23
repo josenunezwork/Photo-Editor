@@ -11,9 +11,9 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskSetReplyHandler } from './askSetReplies';
-import { askSetPreparedCount, askSetToneSummary } from './askSetProgress';
+import { askSetPreparedCount, askSetToneSummary, countAskSetOutcomes } from './askSetProgress';
 import { openAskSetProjectLooks } from './askSetOpenProjectLooks';
-import { ASK_SET_SCOPE_COPY } from './askSetCopy';
+import { ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { askSetGridHosted, askSetGridSnapshot, askSetNeedsPanel, publishAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
 import {
@@ -23,6 +23,7 @@ import {
   type AskSetProjectLookOffer,
   type AskSetProjectLookSample,
 } from './askSetToProjectLook';
+import { askMeasuredFixBlocked } from './askMeasuredFixBlocked';
 import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 import type { AskSetResolvedScope, AskSetSampleView, AskSetSessionView, AskSetReplanTileData, AskSetTileView } from './askSetTypes';
 import { sameWords, abortEngineRuns, compileTileOperations, engineTaskWorking } from './askSetTilePure';
@@ -636,6 +637,7 @@ export function useAskSetController(options: {
 
   const {
     handleFollowUp,
+    takesWords,
   } = useAskSetFollowUps({
     tilesRef,
     internalMapRef,
@@ -725,15 +727,23 @@ export function useAskSetController(options: {
    */
   const repeatKeptFix = useCallback(
     async (plan: AskProjectRepeatPlan, requestReply?: AskSetReplyHandler): Promise<{ readonly count: number; readonly needsConsent: boolean } | null> => {
-      if (refuseWhileBusy()) return null;
+      const busy = setBusy();
+      if (busy) {
+        (requestReply ?? captureReply())?.(busy === 'new-set' ? COPY.replyNewSetPreparing : COPY.replyChangeInProgress, false);
+        return null;
+      }
       const project = useLibraryStore.getState().projects.find(item => item.id === plan.projectId);
       const refIds = plan.refIds.filter(id => project?.documents.some(ref => ref.id === id && ref.source.kind !== 'placeholder'));
-      const read = readAskSetRequest(plan.words, { hasOpenDocument: false, availableSetCount: Math.max(2, refIds.length) });
+      // A measured change runs as it was measured or not at all: its words alone would read as another request.
+      const measured = plan.kind === 'set' ? plan.intent : undefined;
+      const read = measured ? measured.engineStepWords === null ? measured : null : readAskSetRequest(plan.words, { hasOpenDocument: false, availableSetCount: Math.max(2, refIds.length) });
       if (!project || refIds.length === 0 || !read) {
         // Said in words: the offer the person pressed would otherwise just go quiet.
         (requestReply ?? captureReply())?.(!project || refIds.length === 0 ? COPY.replyRepeatNoPhotos : COPY.replyRepeatUnreadable, false);
         return null;
       }
+      const instructed = measured ? askMeasuredFixBlocked(project.brief, measured) : null;
+      if (instructed) { (requestReply ?? captureReply())?.(instructed, false); return null; }
       // The kept fix was the engine's: the repeat is the engine's too, never a different on-device guess at it.
       const compiled: AskSetCompiledIntent = plan.needsConsent ? Object.freeze({
         ...read, engineStepWords: read.engineStepWords ?? plan.words, backgroundFill: null, toneMatch: 'none' as const,
@@ -769,7 +779,7 @@ export function useAskSetController(options: {
       if (!plan.needsConsent) openProjectHub({ section: 'projects', projectId: plan.projectId });
       return { count: drafted.length, needsConsent: plan.needsConsent };
     },
-    [captureReply, endNewSetWindow, markPreparing, mounted, refuseWhileBusy, runPreparation, newSetPendingRef, prepAbortRef, reviewRevisionRef, tilesRef],
+    [captureReply, endNewSetWindow, markPreparing, mounted, runPreparation, setBusy, newSetPendingRef, prepAbortRef, reviewRevisionRef, tilesRef],
   );
 
   /**
@@ -784,15 +794,21 @@ export function useAskSetController(options: {
     // its Retry context stay; only a new set's tiles replacing it tear those down.
     const pendingBinding = newSetPendingRef.current ? bindingBeforeNewSetRef.current : null;
     const turnRunning = followUpTurnRef.current !== null;
+    const wasDrafting = preparingRef.current && !pendingBinding;
     beginSetLifecycleEvent('stop');
     stopEngineWork();
     // This also aborts the pending new set's preparation (it holds prepAbortRef while it reads).
     haltSetChanges(turnRunning);
+    if (wasDrafting && askSetGridHosted(boundProjectId()) && !askSetNeedsPanel({ tiles: tilesRef.current, inspection: null, engineRunning: false, engineStarted: false })) {
+      // The drafts stay on their tiles, so the request's line says how far it got, and the rest are tried again on theirs.
+      const counts = countAskSetOutcomes(tilesRef.current);
+      setReplyRef.current?.(ASK_SET_GRID_COPY.stoppedLine(counts.drafts, counts.unavailable), counts.drafts > 0);
+    }
     if (pendingBinding) {
       bindingRef.current = pendingBinding.binding;
       if (pendingBinding.binding?.kind === 'project' && !boundSetStays('unshown')) retire();
     }
-  }, [beginSetLifecycleEvent, bindingRef, boundSetStays, haltSetChanges, retire, stopEngineWork, bindingBeforeNewSetRef, followUpTurnRef, newSetPendingRef]);
+  }, [beginSetLifecycleEvent, bindingRef, boundSetStays, haltSetChanges, retire, stopEngineWork, bindingBeforeNewSetRef, boundProjectId, followUpTurnRef, newSetPendingRef, preparingRef, tilesRef]);
 
   const {
     authorizeEngineWholePhoto,
@@ -925,8 +941,8 @@ export function useAskSetController(options: {
   const gridLabel = intent?.summaryLabel ?? '';
   const publication = useMemo<AskSetGridPublication | null>(() => onGrid && projectId ? {
     projectId, label: gridLabel, tiles, preparing, preparedCount: askSetPreparedCount(tiles), keepingAll, keepProgress,
-    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onDiscard: close, onStop: stop,
-  } : null, [onGrid, projectId, gridLabel, tiles, preparing, keepingAll, keepProgress, toggleChecked, keepAll, close, stop]);
+    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onDiscard: close, onStop: stop, onRetry: retryTile,
+  } : null, [onGrid, projectId, gridLabel, tiles, preparing, keepingAll, keepProgress, toggleChecked, keepAll, close, stop, retryTile]);
   const publishedRef = useRef<AskSetGridPublication | null>(null);
   useLayoutEffect(() => {
     if (publication) publishAskSetGrid(publication);
@@ -993,6 +1009,9 @@ export function useAskSetController(options: {
     authorizeEngineWholePhoto,
     answerEngineQuestion,
     handleFollowUp,
+    takesWords,
+    /** The unkept drafts a new set would discard, and the kept photos it would leave. */
+    draftCounts: () => { const { drafts, kept } = countAskSetOutcomes(tilesRef.current); return { drafts, kept }; },
     keepTile,
     keepAll,
     undoTile,

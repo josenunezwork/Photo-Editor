@@ -20,7 +20,7 @@ import { AlertTriangle, MoreHorizontal } from 'lucide-react';
 import { isRecord } from '@/lib/guards';
 import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { isProductFamilyOverride } from '@/lib/library/libraryDb';
-import { productRows, readProductSheet } from '@/lib/library/products-lazy/productSheet';
+import { productRows, readProductSheet } from '@/lib/library/productSheet';
 import type { LibraryDocumentRef, LibraryProductFamilyOverride } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore, type DocumentProductFamilyUpdate } from '@/state/libraryStore';

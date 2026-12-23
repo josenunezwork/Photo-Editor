@@ -1,15 +1,15 @@
 {
-  "base": "9bb1fa1778e51c0e1fcf8a5e7f86a650cb61a7962e82a8837653f4632d041eec",
-  "accepted": "c86f0016b6a05d15fa2c24d73fcda044443724a04f828a7389c27d759288373c",
+  "base": "705c3ccfd5fc1e3fce2699a55bbbe0b908c74553d15ea2d5d629618f4bc28e6f",
+  "accepted": "195d7a730da9a4aae8ea7cafd6e580faeb48d53072b4ac3c868372a092f43175",
   "declarations": [
     {
-      "lane": "cx-mb-open-guard",
+      "lane": "mb-method-retry",
       "files": [
-        "src/lib/image/colorProfile.ts",
-        "src/lib/image/open.ts"
+        "scripts/catalogue/methodRun.ts",
+        "scripts/catalogue/methodRecurringCaptions.ts"
       ],
       "kind": "equivalent",
-      "reason": "colorProfile.ts unpacks a PNG profile through inflateWithin: up to 64 KB of compressed profile makes the same fflate call as before, a larger one is unpacked in slices to the same bytes (hostileFiles.test.ts compares them), and one past 16 MiB is refused as before, only sooner. open.ts refuses images over 2^29 pixels, eight times what the Method source reader admits, so no saved Look can reach that line."
+      "reason": "Only what surrounds a photo's computation changed: a photo whose worker process died is sent once more to a fresh worker, an existing output folder is continued row by row, and rows carry a verdict and reason. methodWorker.ts is untouched, and each photo still gets the same method, parameters, marks and captions; methodRecurringCaptions.ts passes the photo's name along for messages. A clean run of 40 real photos wrote the same output files as origin/main, byte for byte."
     }
   ],
   "legacyIdentity": []

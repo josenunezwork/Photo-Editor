@@ -4,6 +4,7 @@
  * returns a consent plan, because repeating it sends each photo and may cost money; the caller must take that through
  * the image engine's existing sharing choice and spend prompt before anything is sent.
  */
+import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { ContextHoldReason } from '@/lib/automation/project/context/contextTypes';
 
 /** The fix the person kept, as Ask's reusable look holds it. */
@@ -48,6 +49,8 @@ interface AskProjectRepeatTarget {
 export interface AskProjectRepeatSetPlan extends AskProjectRepeatTarget {
   readonly kind: 'set';
   readonly needsConsent: false;
+  /** The exact on-device change, when it was measured rather than asked for in words (Check Consistency). */
+  readonly intent?: AskSetCompiledIntent;
 }
 
 /** Nothing may start until the person accepts the engine's sharing choice and spend prompt for `count` photos. */

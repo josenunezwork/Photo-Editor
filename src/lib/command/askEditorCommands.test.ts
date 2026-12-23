@@ -264,3 +264,8 @@ it.each(['extend to square and fill naturally', 'extend canvas to square and fil
 it.each(['replace the background with a sunlit kitchen counter', 'add soft morning light from left and realistic cast shadow'])('does not guess an unrelated tool for %s', words => {
   expect(askEditorCommands(commands, words)).toEqual([]);
 });
+
+it.each([['add my logo in the corner', 'editor.file.place-as-layer'], ['put our shop logo on it', 'editor.file.place-as-layer'],
+  ['export for a marketplace', 'editor.file.export-as'], ['save it for Etsy', 'editor.file.export-as']])('names the one command that does “%s”', (words, id) => {
+  expect(askEditorCommands(commands, words).map(command => command.id)).toEqual([id]);
+});

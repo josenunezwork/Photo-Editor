@@ -7,6 +7,7 @@ import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from './deliveryGateCop
 import { formatGeneralImageMoney } from './money';
 import type { GeneralImageImageReceipt, GeneralImageModelReceipt, GeneralImageSpendCallEntry, GeneralImageSpendLedgerSnapshot } from './types';
 import type { GeneralImageRegionRefusalReason } from './regionTypes';
+import type { GeneralImageWorkerSpendCapsRaise } from './spendLedgerProtocol';
 export type GeneralImageModelTurnFailureReason = 'output-incomplete' | 'invalid-json' | 'invalid-proposal' | 'wrong-role' | 'provider-refused' | 'model-budget-exhausted' | 'model-repair-limit-reached' | 'routing-policy-changed' | 'model-provider-unavailable' | 'invalid-model-receipt';
 export type GeneralImageModelTurnErrorReason = GeneralImageModelTurnFailureReason;
 
@@ -27,6 +28,14 @@ export class GeneralImageWorkerHttpError extends Error {
   constructor(readonly status: number, readonly code: string | null) {
     super(`The local image worker refused the request (${status}${code ? ` ${code}` : ''}).`);
     this.name = 'GeneralImageWorkerHttpError';
+  }
+}
+
+/** The engine answered a limits change without making it; `raise` is present when a person has to confirm it first. */
+export class GeneralImageSpendCapsError extends Error {
+  constructor(readonly code: string | null, readonly raise: GeneralImageWorkerSpendCapsRaise | null) {
+    super(`The local image worker did not change its spending limits${code ? ` (${code})` : ''}.`);
+    this.name = 'GeneralImageSpendCapsError';
   }
 }
 
