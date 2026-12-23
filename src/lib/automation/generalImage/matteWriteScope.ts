@@ -365,7 +365,8 @@ export function layerWriteScope(
 /**
  * What a local removal may write. A found product gives up the object it takes out, unless that product then leaves the
  * inpaint nothing to write and a plain fill may replace it: the inpaint is refused, and the fill that follows takes the
- * object out with no smear of the product beside it. `limitWrites` is the runner's own cut of a scope.
+ * object out with no smear of the product beside it. `limitWrites` is the runner's own cut of a scope. Asked where drafts
+ * compete, so a runner that replays an inpaint only sees one that was let through.
  */
 export function localRemovalWriteScope(
   program: LayerProgram, layer: Layer, matte: Pick<ResolvedMatte, 'writeScope'>, permitted: ResolvedMatte, atlas: PartAtlas,

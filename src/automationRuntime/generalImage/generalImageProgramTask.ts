@@ -1244,8 +1244,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         const fullMask = (size: Readonly<{ width: number; height: number }>) => new Uint8Array(size.width * size.height).fill(255);
         // Spread, so that a method the scene's atlas gains reaches the flow; only what a photo with no scene model lacks is written out.
         atlas = {
-          workingSize: { width: source.width, height: source.height },
-          nativeSize,
+          workingSize: { width: source.width, height: source.height }, nativeSize,
           getNativeSilhouette: () => null,
           getMarkCore: () => null,
           getPartMeta: () => null,
@@ -1255,8 +1254,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           getGridCell: () => null,
           listEdgeProtectedParts: () => [],
           ...baseAtlas,
-          // Never on in the app: it adds a check to grouped mark removals that has not been measured here.
-          getGroundedMarkTargets: undefined,
+          getGroundedMarkTargets: undefined, // Never on in the app: its check of grouped mark removals has not been measured here.
           getMask: (ref, grid, roi) => {
             const size = roi ?? (grid === 'working' ? source : nativeSize);
             if ('part' in ref && ref.part === 'whole-photo') return fullMask(size);
