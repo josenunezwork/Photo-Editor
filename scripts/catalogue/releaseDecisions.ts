@@ -1,13 +1,14 @@
-import { lstat, realpath } from 'node:fs/promises';
+import { lstat, readdir, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { batchInput, batchJson, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { canonical, hash } from './identity';
+import { refuseWorkingRelease, RELEASE_STAGES } from './releaseState';
 import { inside, message } from './storage';
 
 /**
- * A person's accept and reject answers, kept in the release folder they are about. The same format is what the review
- * sheet saves, so an answers file from another folder can be read in too: only answers about identical pictures count.
+ * A person's accept and reject answers: one record at the root of the release, flat or recursive. The same format is what
+ * the review sheet saves, so an answers file from another release can be read in too: only answers about identical pictures count.
  */
 export const RELEASE_DECISIONS = 'review-decisions.json';
 export const RELEASE_DECISIONS_SCHEMA = 'catalogue-release-decisions-v1';
@@ -25,6 +26,8 @@ export interface ReleaseDecision {
   readonly decidedAt: string;
   /** Monotonic order in which this machine recorded the answer; absent in browser downloads and older files. */
   readonly recordedOrder?: number;
+  /** Two answers whose order nobody recorded disagreed, so this reject counts until the person looks again. */
+  readonly disputed?: true;
   /** In a review-page download only: the `answerId` of every answer this one was given over, '' for none. Never saved. */
   readonly over?: readonly string[];
 }
@@ -67,6 +70,9 @@ export function rowPictures(row: Pick<DecidableRow, 'status' | 'outputs' | 'draf
   return (row.status === 'released' ? row.outputs : row.draft?.outputs ?? []).filter(output => IMAGE_OUTPUT.test(output.path));
 }
 
+/** What a person is told about a `disputed` answer. */
+export const DISPUTED = 'two of your earlier answers about this picture disagree, and nothing says which came last; it stays out until you look and answer again';
+
 /** Why a released picture still needs a person's look. The review sheet and the package must agree on this. */
 export function releaseReviewMarks(row: Pick<DecidableRow, 'advisory' | 'smaller' | 'overEnlarged'>): string[] {
   return [...(row.advisory ? [row.advisory] : []), ...(row.smaller?.review ? [row.smaller.note] : []),
@@ -75,16 +81,27 @@ export function releaseReviewMarks(row: Pick<DecidableRow, 'advisory' | 'smaller
 
 const samePictures = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((sha, index) => sha === b[index]);
 
-/** One answer: the photo, its original and pictures, the decision, and when the person gave it. */
-const sameAnswer = (a: ReleaseDecision, b: ReleaseDecision) => a.source === b.source && a.decision === b.decision
-  && a.sourceSha256 === b.sourceSha256 && a.decidedAt === b.decidedAt && samePictures(a.pictures, b.pictures);
+/**
+ * What an answer is about: the original's bytes and the pictures shown, never the name, which may move to another photo.
+ * Only an answer that recorded no original is told apart by name.
+ */
+const subject = (about: { source: string; sourceSha256?: string | null }, pictures: readonly string[]) =>
+  canonical([about.sourceSha256 ? { sha256: about.sourceSha256 } : { source: about.source }, pictures]);
+
+const isAbout = (item: ReleaseDecision, row: DecidableRow, pictures: readonly string[]) => pictures.length > 0 && samePictures(item.pictures, pictures)
+  && (item.sourceSha256 ? item.sourceSha256 === row.sourceSha256 : item.source === row.source);
+
+/** One answer: what it is about, the decision, and when the person gave it. */
+const sameAnswer = (a: ReleaseDecision, b: ReleaseDecision) => a.decision === b.decision && a.decidedAt === b.decidedAt
+  && subject(a, a.pictures) === subject(b, b.pictures);
 
 /** How `over` names an answer about the same pictures. The review page's script builds the same text. */
 const answerId = (answer: ReleaseDecision) => answer.decision + ' ' + answer.decidedAt;
 
 /**
- * The answer that stands for the row's present pictures. `changed`: the person answered about other pictures of this
- * photo, so they must be asked again. Recording order wins (never the clock from the file).
+ * The answer that stands for the row's present original and pictures, whatever the photo was called when it was given.
+ * `changed`: there is none, but the person answered about other pictures of this original, or about a photo that had this
+ * name, so they must be asked again. Recording order wins (never the clock from the file).
  */
 export function standingDecision(row: DecidableRow, decisions: readonly ReleaseDecision[]): ReleaseDecision | 'changed' | null {
   const pictures = rowPictures(row).map(picture => picture.sha256);
@@ -93,9 +110,8 @@ export function standingDecision(row: DecidableRow, decisions: readonly ReleaseD
   let standingRank = -1;
   for (let index = 0; index < decisions.length; index++) {
     const item = decisions[index]!;
-    if (item.source !== row.source) continue;
-    seen = true;
-    if (!pictures.length || item.sourceSha256 !== (row.sourceSha256 ?? null) || !samePictures(item.pictures, pictures)) continue;
+    seen ||= item.source === row.source || !!item.sourceSha256 && item.sourceSha256 === row.sourceSha256;
+    if (!isAbout(item, row, pictures)) continue;
     const rank = item.recordedOrder ?? index + 1;
     if (!standing || rank > standingRank || rank === standingRank && item.decision === 'reject') {
       standing = item;
@@ -127,17 +143,75 @@ export function parseReleaseDecisions(bytes: Uint8Array, label: string): Release
       source: item.source, decision: item.decision, sourceSha256: item.sourceSha256,
       pictures: item.pictures, decidedAt: item.decidedAt,
       ...(item.recordedOrder !== undefined ? { recordedOrder: item.recordedOrder } : {}),
+      ...(!fromPage && item.disputed === true ? { disputed: true as const } : {}),
       ...(fromPage && item.over !== undefined ? { over: item.over } : {}),
     };
   });
 }
 
-/** The answers saved in one release folder. A damaged file is an error, never "no answers". */
-export async function readReleaseDecisions(folder: string): Promise<ReleaseDecision[]> {
-  const path = join(folder, RELEASE_DECISIONS);
-  const bytes = await batchRead(path, MAX_DECISIONS_BYTES).catch(error => { if (missing(error)) return null; throw error; });
-  return bytes ? parseReleaseDecisions(bytes, path) : [];
+/** A release's one answers record. Photos are named by their path in the release. */
+interface AnswersRecord {
+  readonly decisions: readonly ReleaseDecision[];
+  /** The answers files of single folders, from before there was one record, that are already in it. */
+  readonly readIn: readonly string[];
 }
+
+/** The answers files recursive releases once kept in each folder, also in folders whose photos have left the release. */
+async function folderAnswers(root: string): Promise<{ id: string; decisions: ReleaseDecision[] }[]> {
+  const found: { id: string; decisions: ReleaseDecision[] }[] = [];
+  const visit = async (folder: string) => {
+    const at = refuseHeldOutPath(join(root, folder));
+    const entries = await readdir(at, { withFileTypes: true });
+    if (folder && entries.some(entry => entry.name === RELEASE_DECISIONS)) {
+      const path = join(at, RELEASE_DECISIONS), bytes = await batchRead(path, MAX_DECISIONS_BYTES);
+      found.push({ id: hash(folder + '\0' + hash(bytes)), decisions: parseReleaseDecisions(bytes, path).map(item => rowIn(folder, item)) });
+    }
+    const stages = entries.some(entry => entry.name === 'release-run.json');
+    for (const { name } of entries.filter(entry => entry.isDirectory()).sort((a, b) => a.name < b.name ? -1 : 1)) {
+      if (!name.startsWith('.') && !(stages && RELEASE_STAGES.has(name))) await visit(folder ? folder + '/' + name : name);
+    }
+  };
+  await visit('');
+  return found;
+}
+
+/**
+ * Reads the record, with any folder's old answers file taken in after it. Such files share no order, so when the last
+ * answers of two of them about the same picture differ, the reject counts and is marked `disputed`. Writes nothing.
+ */
+async function readAnswers(root: string): Promise<AnswersRecord> {
+  const path = join(root, RELEASE_DECISIONS);
+  const bytes = await batchRead(path, MAX_DECISIONS_BYTES).catch(error => { if (missing(error)) return null; throw error; });
+  const own = bytes ? parseReleaseDecisions(bytes, path) : [];
+  const saved: unknown = bytes ? (JSON.parse(bytes.toString('utf8')) as { readIn?: unknown }).readIn : undefined;
+  const readIn = Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [];
+  const fresh = (await folderAnswers(root)).filter(({ id }) => !readIn.includes(id));
+  if (!fresh.length) return { decisions: own, readIn };
+  const decisions: ReleaseDecision[] = [], last = new Map<string, ReleaseDecision[]>();
+  for (const list of [own, ...fresh.map(file => file.decisions)]) {
+    const ordered = list.map((item, index) => ({ item, rank: item.recordedOrder ?? index + 1 }))
+      .sort((a, b) => a.rank - b.rank || Number(a.item.decision === 'reject') - Number(b.item.decision === 'reject'));
+    const mine = new Map<string, ReleaseDecision>();
+    for (const { item } of ordered) {
+      decisions.push({ ...item, recordedOrder: decisions.length + 1 });
+      mine.set(subject(item, item.pictures), item);
+    }
+    for (const [key, item] of mine) last.set(key, [...(last.get(key) ?? []), item]);
+  }
+  for (const answers of last.values()) {
+    const reject = answers.find(item => item.decision === 'reject');
+    if (reject && answers.some(item => item.decision === 'accept')) decisions.push({ ...reject, disputed: true, recordedOrder: decisions.length + 1 });
+  }
+  return { decisions, readIn: [...readIn, ...fresh.map(({ id }) => id)] };
+}
+
+/** Every answer of a release, given its root (`releaseRoot`). A damaged file is an error, never "no answers". */
+export async function readReleaseDecisions(root: string): Promise<readonly ReleaseDecision[]> {
+  return (await readAnswers(root)).decisions;
+}
+
+/** A row or answer under the name its photo has in the whole release. */
+export const rowIn = <T extends { readonly source: string }>(folder: string, row: T): T => folder ? { ...row, source: folder + '/' + row.source } : row;
 
 export interface DecisionOutcome {
   readonly recorded: readonly string[];
@@ -149,10 +223,10 @@ export interface DecisionOutcome {
  * over none: a saved file only gains answers with an order after its older ones without. When the orders do not say, the
  * reject counts (`unclear`), so a picture somebody rejected is never packaged on a guess.
  */
-function onePerPicture(answers: readonly ReleaseDecision[]): { answer: ReleaseDecision; unclear: boolean }[] {
+function onePerPicture(answers: readonly ReleaseDecision[], about: (answer: ReleaseDecision) => string): { answer: ReleaseDecision; unclear: boolean }[] {
   const groups = new Map<string, ReleaseDecision[]>();
   for (const answer of answers) {
-    const key = canonical([answer.source, answer.sourceSha256, answer.pictures]);
+    const key = about(answer);
     groups.set(key, [...(groups.get(key) ?? []), answer]);
   }
   return [...groups.values()].map(group => {
@@ -164,7 +238,7 @@ function onePerPicture(answers: readonly ReleaseDecision[]): { answer: ReleaseDe
 }
 
 /**
- * Saves answers beside the release they are about. Each is kept only while the picture on disk is byte for byte the one
+ * Saves answers at the root of the release they are about. Each is kept only while the picture on disk is byte for byte the one
  * it names; the others are returned as refused, are not remembered, and can be tried again. Earlier answers are never
  * removed: the whole file is replaced in one step, under the lock a running release holds, so neither a crash nor a
  * second writer can lose one.
@@ -175,11 +249,11 @@ function onePerPicture(answers: readonly ReleaseDecision[]): { answer: ReleaseDe
  * `decidedAt` identifies an answer and never orders two: it is a file's clock.
  */
 export async function recordReleaseDecisions(
-  folder: string,
+  release: string,
   answers: readonly ReleaseDecision[],
   origin: 'named' | 'file' = 'named',
 ): Promise<DecisionOutcome> {
-  const requested = refuseHeldOutPath(resolve(folder));
+  const requested = refuseHeldOutPath(resolve(release));
   const info = await lstat(requested).catch(error => {
     if (missing(error)) throw new Error(`Release directory not found: ${requested}`);
     throw error;
@@ -188,27 +262,36 @@ export async function recordReleaseDecisions(
   const root = await batchInput(requested);
   const unlock = await batchLock(root);
   try {
-    const report = JSON.parse((await batchRead(join(root, 'report.json'), MAX_DECISIONS_BYTES)).toString('utf8')) as
-      { schema?: unknown; complete?: unknown; rows?: DecidableRow[] };
-    if (report.schema !== 'catalogue-release-v1' || !Array.isArray(report.rows)) throw new Error('Not a catalogue release report: ' + join(root, 'report.json'));
-    if (report.complete !== true) throw new Error('This release is not finished. Finish it, look at its new review sheet, then answer. Nothing was saved.');
-    const rows = new Map(report.rows.map(row => [row.source, row]));
-    const saved = await readReleaseDecisions(root);
+    await refuseWorkingRelease(root);
+    const tree = await batchRead(join(root, 'release-tree.json'), MAX_DECISIONS_BYTES).catch(error => { if (missing(error)) return null; throw error; });
+    const folders = tree ? (JSON.parse(tree.toString('utf8')) as { folders: { folder: string }[] }).folders.map(({ folder }) => folder === '.' ? '' : folder) : [''];
+    const rows = new Map<string, DecidableRow>(), bases = new Map<string, string>();
+    for (const folder of folders) {
+      const base = await containedReleasePath(root, root, folder || '.'), path = join(base, 'report.json');
+      const report = JSON.parse((await batchRead(path, MAX_DECISIONS_BYTES)).toString('utf8')) as { schema?: unknown; complete?: unknown; rows?: DecidableRow[] };
+      if (report.schema !== 'catalogue-release-v1' || !Array.isArray(report.rows)) throw new Error('Not a catalogue release report: ' + path);
+      if (report.complete !== true) throw new Error('This release is not finished. Finish it, look at its new review sheet, then answer. Nothing was saved.');
+      for (const row of report.rows.map(item => rowIn(folder, item))) { rows.set(row.source, row); bases.set(row.source, base); }
+    }
+    // The photo may have another name since the person saw it; of two identical photos, the one they named.
+    const shown = (answer: ReleaseDecision) => [...rows.has(answer.source) ? [rows.get(answer.source)!] : [], ...rows.values()]
+      .find(row => isAbout(answer, row, rowPictures(row).map(picture => picture.sha256)));
+    const { decisions: saved, readIn } = await readAnswers(root);
     let nextOrder = saved.reduce((max, item, index) => Math.max(max, item.recordedOrder ?? index + 1), 0);
     const recorded: string[] = [], refused: { source: string; why: string }[] = [], added: ReleaseDecision[] = [];
-    for (const { answer, unclear } of onePerPicture(answers)) {
-      const row = rows.get(answer.source);
+    for (const { answer, unclear } of onePerPicture(answers, item => subject(shown(item) ?? item, item.pictures))) {
+      const row = shown(answer) ?? rows.get(answer.source);
       const pictures = row ? rowPictures(row) : [];
       const refuse = (why: string) => { refused.push({ source: answer.source, why }); };
       if (!row) { refuse('no such photo in this release'); continue; }
       if (!pictures.length) { refuse('there is no finished picture to answer about'); continue; }
-      if (answer.sourceSha256 !== (row.sourceSha256 ?? null) || !samePictures(answer.pictures, pictures.map(picture => picture.sha256))) {
+      if (!isAbout(answer, row, pictures.map(picture => picture.sha256))) {
         refuse('the picture has changed since you saw it; look at it again'); continue;
       }
       let problem: string | null = null;
       for (const picture of pictures) {
         let path: string;
-        try { path = await containedReleasePath(root, root, picture.path); }
+        try { path = await containedReleasePath(root, bases.get(row.source)!, picture.path); }
         catch (error) {
           const text = message(error);
           if (/held-out/u.test(text)) throw error;
@@ -229,11 +312,11 @@ export async function recordReleaseDecisions(
         }
         continue;
       }
-      const { source, decision, sourceSha256, pictures: shown, decidedAt } = answer;
-      added.push({ source, decision, sourceSha256, pictures: shown, decidedAt, recordedOrder: ++nextOrder });
-      recorded.push(source);
+      const { decision, sourceSha256, decidedAt } = answer;
+      added.push({ source: row.source, decision, sourceSha256, pictures: answer.pictures, decidedAt, recordedOrder: ++nextOrder });
+      recorded.push(row.source);
     }
-    if (added.length) await batchJson(root, RELEASE_DECISIONS, { schema: RELEASE_DECISIONS_SCHEMA, decisions: [...saved, ...added] });
+    if (added.length) await batchJson(root, RELEASE_DECISIONS, { schema: RELEASE_DECISIONS_SCHEMA, ...(readIn.length ? { readIn } : {}), decisions: [...saved, ...added] });
     return { recorded, refused };
   } finally { await unlock(); }
 }

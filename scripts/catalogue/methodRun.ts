@@ -12,7 +12,7 @@ import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderPr
 import { isCatalogueSourceFileName } from './catalogueFolderInput';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { Size } from '@/lib/marketplace/types';
-import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { packCapabilitySetRasters } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import { buildCapabilityDefinitionFromBinding } from '@/lib/automation/generalImage/methodLocalRunner';
 import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
@@ -97,10 +97,15 @@ export interface MethodRunOptions {
   /** A new file to receive the set learned across `--in`; written once, after the run's reports. */
   readonly saveBrandMarks?: string;
   readonly onProgress?: (progress: { readonly completed: number; readonly count: number; readonly skipped: boolean; readonly row: MethodRunRow }) => void | Promise<void>;
+  /** Called with what the run learned from the whole set, before any photo is made; not called when a finished run is only read again. */
+  readonly onSetLearned?: (learned: MethodSetLearned) => void | Promise<void>;
   readonly captureProgram?: boolean;
   readonly onWorkResult?: (row: MethodRunRow, result: MethodWorkResult | undefined) => void | Promise<void>;
   /** In-process execution is available for small hosts and deterministic tests. */
   readonly execute?: (work: MethodWork) => Promise<MethodWorkResult>;
+}
+export interface MethodSetLearned {
+  readonly markSet?: BrandMarkSet; readonly captions?: { readonly digest: string | null; readonly overflow: boolean }; readonly capabilitySummariesDigest?: string;
 }
 export interface MethodRunRow {
   readonly source: string; readonly sourceSha256: string | null; readonly originalUnchanged: boolean | null;
@@ -1107,6 +1112,8 @@ async function runMethodFilesWithWorkers(
           .map(([id, bytes]) => [id, hash(bytes)]),
       )))
     : undefined;
+  await options.onSetLearned?.({ ...(markSet ? { markSet } : {}), ...(recurringCaptions ? { captions: recurringCaptions.receipt } : {}),
+    ...(capabilitySummariesDigest ? { capabilitySummariesDigest } : {}) });
   const binding = makeBinding({
     ...(recurringCaptions ? { recurringCaptions: recurringCaptions.receipt } : {}),
     ...(brandMarksDigest ? { brandMarksDigest } : {}),
