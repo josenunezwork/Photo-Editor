@@ -51,7 +51,7 @@ for current work. The tables below identify each document's purpose and audience
 
 | Directory | What it is | Who reads it | When to read it |
 | --- | --- | --- | --- |
-| [adr/](adr/) | Indexed architecture decision records, including declined-number gaps and decision status | Contributors, reviewers, and owners of affected boundaries | Before changing behavior governed by a decision, especially automation authority or hosted privacy |
+| [adr/](adr/) | Architecture decision records, one file each, with decision status; `node scripts/adr-drafts.mjs --index` prints the list | Contributors, reviewers, and owners of affected boundaries | Before changing behavior governed by a decision, especially automation authority or hosted privacy |
 | [agents/](agents/) | Shared, tool-neutral playbooks for recurring implementation and verification work | Coding agents, contributors, and reviewers | When a task touches headless batch proof or the optional image runtime and its tools |
 | [bench/](bench/) | Committed numeric receipts of wall-clock benchmarks (`bench/speed/` for `npm run bench:speed`), no images or file names | Contributors claiming a speed change, and reviewers checking it | Before and after a change that claims to make a step a person waits through faster; method in [speed benchmark](agents/speed-benchmark.md) |
 | [benchmarks/](benchmarks/) | Deterministic benchmark definitions, schemas, and supporting benchmark documentation | Benchmark authors, automation evaluators, and reviewers | When running, extending, or interpreting task-success measurement |
