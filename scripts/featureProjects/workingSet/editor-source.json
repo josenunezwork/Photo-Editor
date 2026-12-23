@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "38c6d413e5600736764946a8b951fd389a62afd1",
-  "editorRevision": "38c6d413e5600736764946a8b951fd389a62afd1",
+  "qualifiedBase": "f9eca3ccd29cd612aabf49eecee0d85ea804a953",
+  "editorRevision": "f9eca3ccd29cd612aabf49eecee0d85ea804a953",
   "files": [
     {
       "path": "index.html",
@@ -3066,8 +3066,8 @@
     },
     {
       "path": "src/engine/ResourceManager.ts",
-      "sha256": "57af7e429417308c975a7257046fe0f596c3ace4b9ba750c96a549ce5379ff5b",
-      "bytes": 72373
+      "sha256": "085d182e26956b542c98d8542d3929cf1e22524a32c73450442103ca8bc06708",
+      "bytes": 72616
     },
     {
       "path": "src/engine/TextureUploadVerifier.ts",
@@ -12501,8 +12501,8 @@
     },
     {
       "path": "src/state/slices/layerMaskSlice.ts",
-      "sha256": "65fbad91f4803e7db2a497ee8026710a6a97dbb2e7cd482950d33d0aaa53559c",
-      "bytes": 25299
+      "sha256": "ddf689c80c0b44cc764a93427261474f4fd2c54216872b35b10e9f5cc8f43e89",
+      "bytes": 25389
     },
     {
       "path": "src/state/slices/layerPlacementSlice.ts",
@@ -16505,6 +16505,11 @@
       "bytes": 4797
     },
     {
+      "path": "src/ui/canvas/hooks/documentHistoryCopies.ts",
+      "sha256": "c7691f20188343b275c27059410c07ffb2427e48df4a198d8e7f6822d67363b0",
+      "bytes": 4895
+    },
+    {
       "path": "src/ui/canvas/hooks/documentIoContracts.ts",
       "sha256": "f5d80a997d577834c2d7bbf6544687c54d9489e0ccfb01f1a10e3146dbe74127",
       "bytes": 9448
@@ -16521,13 +16526,13 @@
     },
     {
       "path": "src/ui/canvas/hooks/documentPagingCopy.ts",
-      "sha256": "2c1ed37fec1899eae03cb6e11ca801e9a9340bf149c3f89fe0e908e0884e17ec",
-      "bytes": 329
+      "sha256": "a34ea46014cfc214c0b90c8860a796f0eb782dc07952f31907095c2bf0609a23",
+      "bytes": 514
     },
     {
       "path": "src/ui/canvas/hooks/documentTabPaging.ts",
-      "sha256": "3c0e7305041cc7e9ff30128b49b9b56c69c1a4a30169965bed86f3e04700388d",
-      "bytes": 9378
+      "sha256": "d064aed1b28b6a7712c08289642c3c36d74ae094cc567b15ae21abb750b6fa82",
+      "bytes": 11781
     },
     {
       "path": "src/ui/canvas/hooks/duplicateDocument.ts",
@@ -16736,8 +16741,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "2a397710abccb97c1541829947c6f023b35c81d7d9aececf2448206ff3755829",
-      "bytes": 258523
+      "sha256": "ef04fd9711d51968e7514d6623c395520bad3557b504f336c9f9b5f5e84fa5cd",
+      "bytes": 259160
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
