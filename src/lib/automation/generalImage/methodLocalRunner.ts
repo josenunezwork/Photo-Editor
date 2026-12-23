@@ -89,6 +89,7 @@ import {
   type LocalMethodLogoClearance,
 } from './methodLocalFraming';
 import { cutoutDraftPixels, isSourceAlphaMatte, localMethodPixelOptions, renderLocalBackground } from './methodLocalPixels';
+import { productBesideNativeShadow } from './methodLocalCastShadow';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1716,6 +1717,11 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const maxEnlargement = artifact.maxEnlargement ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement;
     const whenTooSmall = artifact.whenTooSmall ?? 'needs-check';
     const reservedMark = logosPolicy === 'replace' ? replacementLogo?.box ?? null : keptMarkBox;
+    const working = options?.photoAnalysis?.working(cleanSource, pixelDigest, cleanedPixels ?? null) ?? localMethodWorkingSource(cleanSource);
+    // A cutout photo has no backdrop of its own; one read from its hidden colours is nothing anyone saw.
+    const sweep = isSourceAlphaMatte(cleanSource.rgba, mask) ? null : estimateStudioSweepField(working);
+    const productBox = frame && !clippedEdges && baseline === undefined && subject?.alpha && subject.route !== 'source-alpha' && subject.route !== STUDIO_GLASS_SUBJECT_ROUTE
+      ? productBesideNativeShadow(cleanSource, box, working, resampleAlphaArea(mask, source.width, source.height, working.width, working.height), sweep) : null;
     const sourceClipped = !subject?.trimmedCutout && (edgeContact > METHOD_CLIPPED_CONTACT || box.x === 0 || box.y === 0
       || box.x + box.width === source.width || box.y + box.height === source.height);
     const contactY = baseline !== undefined && frame && subject?.alpha && !sourceClipped && subject.confidence >= 0.95
@@ -1723,8 +1729,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const contact = baseline !== undefined && contactY !== null ? { fraction: baseline, contactY } : undefined;
     const preferVerticalClearance = reservedMark !== null
       && (markCleared || (logosPolicy === 'keep' && !matchesLegacyLocalMethodCatalog(artifact)));
-    let framingOptions: LocalMethodFramingOptions | undefined = reservedMark || whenTooSmall !== 'needs-check' || contact
-      ? { reservedMark, maxEnlargement, whenTooSmall, sourceBox: box, ...(preferVerticalClearance ? { preferVerticalClearance } : {}),
+    let framingOptions: LocalMethodFramingOptions | undefined = reservedMark || whenTooSmall !== 'needs-check' || contact || productBox
+      ? { reservedMark, maxEnlargement, whenTooSmall, sourceBox: box, ...(productBox ? { productBox } : {}), ...(preferVerticalClearance ? { preferVerticalClearance } : {}),
           ...(contact ? { baseline: contact } : {}) }
       : undefined;
     const originalTransform = framingOptions
@@ -1757,9 +1763,6 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       return refuse('source-enlargement-required');
     }
 
-    const working = options?.photoAnalysis?.working(cleanSource, pixelDigest, cleanedPixels ?? null) ?? localMethodWorkingSource(cleanSource);
-    // A cutout photo has no backdrop of its own; one read from its hidden colours is nothing anyone saw.
-    const sweep = isSourceAlphaMatte(cleanSource.rgba, mask) ? null : estimateStudioSweepField(working);
     const tone = measureProductToneSample({ id: source.identity, width: source.width, height: source.height, rgba: cleanSource.rgba, subjectAlpha: mask, sweep });
     receipt = { ...receipt, measurements: { sourceBounds: box, backgroundRgb: (() => { const border = cutoutBorderStatistics(working); return border ? Array.from(border.mean) : null; })(), tone } };
     const operations: CreativeAssignmentOperationValueV1[] = [];

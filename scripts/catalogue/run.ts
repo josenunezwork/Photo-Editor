@@ -57,7 +57,7 @@ import { inThreadEncoder, releaseEncodePoolSize, startReleaseEncodePool, type Re
 
 const REVISION = 'catalogue-prepare-v1';
 // Bump when shared rendering, encoding or QC can change a saved candidate or verdict.
-const RENDER_REVISION: number = 1;
+const RENDER_REVISION: number = 2;
 const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
 // Revisit retained variants that may have used an out-of-bounds or overlapping mark.
 const ASPECT_MARK_SEPARATION_REVISION = 'editor-cutout-v1-aspect-mark-v1';
@@ -679,7 +679,7 @@ async function processRow(
                 canvasAlpha: renderedSize.canvasAlpha,
                 shadowFootprint: renderedSize.shadowFootprint,
                 markReference,
-                expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined,
+                expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : renderedSize.expectedFramingBox,
                 segmentationStatus: rendered.segmentationStatus,
                 segmentationReason: rendered.segmentationReason,
                 sourceBorderContact: rendered.sourceBorderContact,

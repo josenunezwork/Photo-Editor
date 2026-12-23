@@ -1,0 +1,10 @@
+{
+  "lane": "er-shops-centre",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalCastShadow.ts",
+    "src/lib/automation/generalImage/methodLocalFraming.ts",
+    "src/lib/automation/generalImage/methodLocalRunner.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "A product with a long cast shadow to one side is centred and sized without that shadow. Before, the outline's box held both, so the product stood off centre. The shadow is still drawn and stays inside the canvas. Every photo without such a shadow keeps its placement and its pixels."
+}
