@@ -1,3 +1,4 @@
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
@@ -1003,7 +1004,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       || document.activeElement === retryButtonRef.current;
     if (view || failure) {
       retryFocusPending.current = false;
-      if (focusIsUnclaimed) (view ? composerRef.current : retryButtonRef.current)?.focus({ preventScroll: true });
+      if (focusIsUnclaimed) focusUnlessTyping(view ? composerRef.current : retryButtonRef.current);
     }
   }, [active, failure, presentation, view]);
 

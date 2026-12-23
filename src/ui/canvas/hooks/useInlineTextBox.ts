@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
 import type { Document } from '@/model/Document';
-import { createRasterLayer, createTextContent, startingTextFontSize, type TextContent } from '@/model/Layer';
+import { createRasterLayer, createTextContent, findLayerById, startingTextFontSize, type TextContent } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
+import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
 import { dropCanvasDrag } from '@/lib/shell/canvasDraftUndo';
@@ -290,17 +291,34 @@ export function useInlineTextFocus({ active, inputRef, onHistoryIntent }: {
   return focusInlineText;
 }
 
+/**
+ * The edit against today's document. Something else landing on the photo (an Ask Keep, a late result) must not strand
+ * the words: the edit carries on while its own text is as it was, and goes on as new text once its layer is gone. Any
+ * other change leaves it as it stands, for Commit to refuse and keep open.
+ */
+export function rebasedInlineText(edit: InlineTextEditState, document: Document): InlineTextEditState {
+  if (edit.newLayer || document === edit.expectedDocument || document.id !== edit.documentId) return edit;
+  const layer = findLayerById(document.layers, edit.layerId);
+  if (layer) return edit.baseText && layer.text === edit.baseText ? { ...edit, baseRevision: document.revision, expectedDocument: document } : edit;
+  const gone = findLayerById(edit.expectedDocument.layers, edit.layerId);
+  const { x, y } = (gone && trySourceToDocumentPoint(gone, edit.currentText)) ?? edit.currentText;
+  const newLayer = createRasterLayer({ name: 'Text', width: document.width, height: document.height });
+  newLayer.text = { ...edit.currentText, x, y };
+  return { ...edit, baseRevision: document.revision, baseText: undefined, currentText: newLayer.text, expectedDocument: document, layerId: newLayer.id, newLayer };
+}
+
 /** A new layer is published only by Commit, so Cancel and typing have no History. */
 export function commitInlineTextPlacement(edit: InlineTextEditState, text: TextContent): TextSpliceCommitStatus {
   const before = useEditorStore.getState();
-  if (before.document !== edit.expectedDocument) return 'document-stale';
+  // New text rests on nothing in the photo, so a photo that changed meanwhile still takes the words.
+  if (before.document?.id !== edit.documentId) return 'document-stale';
   if (!text.content.trim()) return 'unchanged';
   const { x, y, ...options } = text;
   try { before.addTextLayer({ ...options, name: textLayerNameFromContent(text.content), position: { x, y } }); }
   catch { return 'publication-unconfirmed'; }
   const after = useEditorStore.getState();
   const layer = after.document?.layers.find(candidate => candidate.id === after.activeLayerId);
-  return layer?.text?.content === text.content && !before.document.layers.some(candidate => candidate.id === layer.id)
+  return layer?.text?.content === text.content && !before.document?.layers.some(candidate => candidate.id === layer.id)
     && after.history.undoStack.at(-1) !== before.history.undoStack.at(-1)
     ? 'committed' : 'publication-unconfirmed';
 }

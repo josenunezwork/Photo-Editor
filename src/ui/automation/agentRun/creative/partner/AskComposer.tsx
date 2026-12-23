@@ -1,4 +1,5 @@
 import { Lightbulb } from 'lucide-react';
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -366,7 +367,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       if (!askComposerFocusKey({ key: '/', metaKey: false, ctrlKey: false, altKey: false, target: null }, field)) return;
       // Opening focus is navigation, as in the workspace shell: Ask must not take it as a request to prepare pixels.
       field.setAttribute('data-workspace-opening-focus', 'true');
-      try { field.focus({ preventScroll: true }); }
+      try { focusUnlessTyping(field); }
       finally { field.removeAttribute('data-workspace-opening-focus'); }
     });
     return () => cancelAnimationFrame(frame);

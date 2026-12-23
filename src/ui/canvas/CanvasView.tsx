@@ -8,7 +8,7 @@ import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
-import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication } from './hooks/useInlineTextBox';
+import { commitInlineTextPlacement, rebasedInlineText, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { useMaskTintStore } from '@/lib/layer/maskTint';
@@ -102,7 +102,7 @@ import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSessi
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { inlineTextDraftBounds, textSourceInkBounds } from './inlineTextDraftBounds';
-import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textPlacementCopy, textStyleRefusalMessage } from './textEditCopy';
+import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textLayerGoneMessage, textInputRefusalMessage, textPlacementCopy, textStyleRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import { geometryEditCanvasLimitMessage, geometryEditDocumentChangedMessage, geometryEditNotReadyMessage, geometryEditResourceLimitMessage, geometryEditUnrepresentableMessage } from './geometryEditCopy';
 import {
@@ -2377,6 +2377,25 @@ export function CanvasView() {
     if (resolved === null) inlineTextDraftSessionRef.current = null;
     setInlineTextEditState(resolved);
   }, []);
+  /** Carries an open edit onto the document as it is now, and returns the edit that stands. */
+  const settleInlineTextOnDocument = useCallback((live: EditorDocument | null): InlineTextEditState | null => {
+    const edit = inlineTextEditRef.current;
+    const session = inlineTextDraftSessionRef.current;
+    if (!edit || !live || !session) return edit;
+    const next = rebasedInlineText(edit, live);
+    if (next === edit) return edit;
+    if (!next.newLayer) { setInlineTextEdit(next); return next; }
+    // An edit nobody typed in has no words to keep, so it closes with its layer.
+    if (session.past.length === 0 && !session.composition) return edit;
+    inlineTextVisibilityTargetRef.current = null;
+    // The native input mounts again for the new layer; without its selection it would select every word.
+    const placed = { ...next, initialSelection: session.current.selection };
+    inlineTextComposingRef.current = false;
+    inlineTextDraftSessionRef.current = createTextDraftSession(next.currentText, session.current.selection);
+    inlineTextToastRef.current(textLayerGoneMessage, 'info');
+    setInlineTextEdit(placed);
+    return placed;
+  }, [setInlineTextEdit]);
   const readUnderNewText = useCallback((target: EditorDocument, rect: RectShape) =>
     compositorRef.current?.readCompositeRegionPixelsSrgb(target, rect) ?? null, [compositorRef]);
   const inlineTextBox = useInlineTextBox({
@@ -2499,6 +2518,8 @@ export function CanvasView() {
       return;
     }
 
+    if (settleInlineTextOnDocument(document) !== inlineTextEdit) return;
+
     const layer = inlineTextEdit.newLayer ?? findLayerById(document?.layers, inlineTextEdit.layerId) ?? null;
 
     if ((inlineTextEdit.newLayer ? inlineTextEdit.documentId : inlineTextVisibilityTargetRef.current?.documentId) !== document?.id) {
@@ -2523,7 +2544,7 @@ export function CanvasView() {
     }
 
     inlineTextLockNoticeRef.current = null;
-  }, [document, inlineTextEdit, setInlineTextEdit]);
+  }, [document, inlineTextEdit, setInlineTextEdit, settleInlineTextOnDocument]);
 
   useLayoutEffect(() => {
     const actions = inlineTextActionsRef.current;
@@ -5841,6 +5862,7 @@ export function CanvasView() {
       bounds,
       baseContent: editLayer.text.content,
       baseRevision: editDocument.revision,
+      baseText: editLayer.text,
       currentText: editLayer.text,
       documentId: editDocument.id,
       expectedDocument: editDocument,
@@ -5899,7 +5921,7 @@ export function CanvasView() {
       inlineTextCommitQueuedRef.current = true;
       return { kind: 'queued-for-composition' };
     }
-    const edit = inlineTextEditRef.current;
+    const edit = settleInlineTextOnDocument(useEditorStore.getState().document);
 
     if (!edit) {
       return { kind: 'settled', status: 'inactive' };
@@ -5941,7 +5963,7 @@ export function CanvasView() {
     leaveInlineText();
     if (status === 'committed') noticeEmptied(edit.documentId, edit.layerId);
     return { kind: 'settled', status };
-  }, [leaveInlineText, noticeEmptied, setInlineTextEdit, showInlineTextToast]);
+  }, [leaveInlineText, noticeEmptied, setInlineTextEdit, settleInlineTextOnDocument, showInlineTextToast]);
   // Choosing another tool is moving on: the text is applied, as a click away does. A refused edit stays open and says why.
   useEffect(() => {
     if (activeTool !== 'text' && inlineTextEditRef.current && useEditorStore.getState().activeTool !== 'text') commitInlineTextEdit();
@@ -5978,7 +6000,8 @@ export function CanvasView() {
       const finished = finishTextDraftComposition(setTextDraftSelection(session, change.selection));
       inlineTextDraftSessionRef.current = finished;
       setInlineTextEdit({ ...current, currentText: finished.current.currentText, draft: finished.current.currentText.content, splices: finished.splices.slice(0, finished.current.spliceCount) });
-      if (liveDocument !== current.expectedDocument) {
+      const settled = settleInlineTextOnDocument(liveDocument);
+      if (!settled?.newLayer && liveDocument !== settled?.expectedDocument) {
         inlineTextCommitQueuedRef.current = false;
         showInlineTextToast(textCommitRefusalMessage('document-stale'), 'error');
         return;
@@ -5988,7 +6011,7 @@ export function CanvasView() {
       inlineTextCommitQueuedRef.current = false;
       queueMicrotask(commitInlineTextEdit);
     }
-  }, [commitInlineTextEdit, setInlineTextEdit, showInlineTextToast]);
+  }, [commitInlineTextEdit, setInlineTextEdit, settleInlineTextOnDocument, showInlineTextToast]);
 
   useInlineTextHistoryPublication({ edit: inlineTextEdit, sessionRef: inlineTextDraftSessionRef, showToast, stepHistory: inlineTextBox.stepHistory });
   const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onHistoryIntent: inlineTextBox.stepHistory });

@@ -1,3 +1,4 @@
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ASK_REFERENCE_ATTACHMENT_COPY, attachAskReferenceFile } from './askReferenceAttachmentState';
@@ -137,7 +138,7 @@ export function AskReferenceDrop({ documentId, children, className = 'relative m
       else if (outcome === 'unreadable') setRefusal(ASK_REFERENCE_ATTACHMENT_COPY.unreadable(name));
       else if (outcome === 'staged') {
         // The image is in; the box takes the caret so the next thing typed says what it is for.
-        wrapperRef.current?.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')?.focus({ preventScroll: true });
+        focusUnlessTyping(wrapperRef.current?.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]'));
       }
     });
   };

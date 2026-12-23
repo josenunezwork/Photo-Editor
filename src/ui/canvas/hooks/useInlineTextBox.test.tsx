@@ -7,7 +7,7 @@ import { InlineTextInput } from '@/ui/canvas/overlay/InlineTextInput';
 import { applyTextDraftMutation, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 
 import type { InlineTextEditState } from './interactionTypes';
-import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextStylePublication } from './useInlineTextBox';
+import { commitInlineTextPlacement, rebasedInlineText, useInlineTextBox, useInlineTextFocus, useInlineTextStylePublication } from './useInlineTextBox';
 
 beforeEach(() => {
   useEditorStore.setState({ resourceBridge: null });
@@ -41,15 +41,41 @@ it('stages a bounded box without changing the document or History, then commits 
   expect(useEditorStore.getState().document?.layers.find(layer => layer.text)?.text?.content).toBe('A caption');
 });
 
-it('retains a new draft when another document replaces its exact predecessor', () => {
+it('keeps new words when the photo changed while they were typed, with one Undo, and never puts them on another photo', () => {
   const context = harness();
   context.result.current.beginPlacement({ x: 0, y: 0, w: 120, h: 50 }, true);
   const edit = context.editRef.current!;
-  useEditorStore.getState().setDocument({ ...edit.expectedDocument });
+  useEditorStore.getState().addTextLayer({ content: 'Landed meanwhile' });
   const before = useEditorStore.getState();
-  expect(commitInlineTextPlacement(edit, edit.currentText)).toBe('document-stale');
+  expect(commitInlineTextPlacement(edit, { ...edit.currentText, content: 'My words' })).toBe('committed');
+  expect(useEditorStore.getState().document!.layers.flatMap(layer => layer.text?.content ?? [])).toEqual(expect.arrayContaining(['Landed meanwhile', 'My words']));
+  useEditorStore.getState().undo();
   expect(useEditorStore.getState().document).toBe(before.document);
-  expect(useEditorStore.getState().history).toBe(before.history);
+
+  useEditorStore.getState().newDocument(320, 180, 'transparent');
+  const other = useEditorStore.getState().document;
+  expect(commitInlineTextPlacement(edit, { ...edit.currentText, content: 'My words' })).toBe('document-stale');
+  expect(useEditorStore.getState().document).toBe(other);
+});
+
+it('carries an open edit of a text layer past other changes, but not past a change to that text, and goes on as new text once the layer is gone', () => {
+  useEditorStore.getState().addTextLayer({ content: 'Sale' });
+  const document = useEditorStore.getState().document!;
+  const layer = document.layers.find(candidate => candidate.text)!;
+  const edit: InlineTextEditState = { bounds: { x: 0, y: 0, w: 1, h: 1 }, baseContent: 'Sale', baseRevision: document.revision, baseText: layer.text!,
+    currentText: { ...layer.text!, content: 'Sale today' }, documentId: document.id, expectedDocument: document, draft: 'Sale today', layerId: layer.id, original: 'Sale', splices: [] };
+  expect(rebasedInlineText(edit, document)).toBe(edit);
+  useEditorStore.getState().addTextLayer({ content: 'Other' });
+  const later = useEditorStore.getState().document!;
+  const carried = rebasedInlineText(edit, later);
+  expect(carried.expectedDocument).toBe(later);
+  expect(carried).toMatchObject({ baseRevision: later.revision, layerId: layer.id });
+  const changedText = { ...edit, baseText: { ...layer.text! } };
+  expect(rebasedInlineText(changedText, later)).toBe(changedText);
+
+  const without = rebasedInlineText(edit, { ...later, layers: later.layers.filter(candidate => candidate.id !== layer.id) });
+  expect(without.newLayer?.text?.content).toBe('Sale today');
+  expect(commitInlineTextPlacement(without, without.currentText)).toBe('committed');
 });
 
 it('updates a live draft immediately when the Text tool font size changes', () => {

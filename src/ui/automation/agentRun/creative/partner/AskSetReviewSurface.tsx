@@ -6,6 +6,7 @@ import { useBeforePress } from '@/ui/hooks/useBeforePress';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { BEFORE_COPY, BeforePill } from '@/ui/primitives/beforeCompare';
 import { createPortal } from 'react-dom';
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
@@ -344,7 +345,7 @@ function InspectionOverlay({
   }, [fixed, inspection.tileId, needsCheck]);
   const previous = tiles.slice(0, index).reverse().find(tile => Boolean(tile.beforeUrl && (tile.status === 'ready' || tile.status === 'kept')));
   const next = tiles.slice(index + 1).find(tile => Boolean(tile.beforeUrl && (tile.status === 'ready' || tile.status === 'kept')));
-  useEffect(() => { scrollRef.current?.focus(); }, []);
+  useEffect(() => { focusUnlessTyping(scrollRef.current, {}); }, []);
   // A transient photo opening behind the view, or a Keep button that leaves once it has run, can drop focus to
   // <body>; the section's K, H, arrow and Escape keys then go nowhere. Take focus back only from <body>, never from
   // a control the person moved to.

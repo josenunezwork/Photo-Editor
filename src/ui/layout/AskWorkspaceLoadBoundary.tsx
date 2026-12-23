@@ -1,4 +1,5 @@
 import { Component, useEffect, useRef, type ErrorInfo, type ReactNode, type RefObject } from 'react';
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { isModulePreloadError, recordDiagnostic } from '@/lib/platform/errorLog';
 import { isStaleChunkError } from '@/lib/platform/retryableLazy';
 import { LazySurfaceFailure, type LazySurfaceBoundaryProps } from './LazySurfaceBoundary';
@@ -98,7 +99,7 @@ function AskWorkspaceLoadFailure({
 }: AskWorkspaceLoadBoundaryProps & { offerReload: boolean; stale: boolean; offline: boolean; broken?: boolean }) {
   const title = broken ? COPY.brokenTitle : COPY.title;
   const root = useRef<HTMLElement>(null);
-  useEffect(() => { root.current?.querySelector('button')?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { focusUnlessTyping(root.current?.querySelector('button')); }, []);
   function returnToEditor() {
     onReturnToEditor();
     // The opener recorded at open time may be gone once Ask stays mounted between openings, and the page
