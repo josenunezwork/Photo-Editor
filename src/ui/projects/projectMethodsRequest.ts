@@ -78,7 +78,7 @@ export interface OpenProjectMethodsFlow {
   readonly recipeAutomationId?: string;
   readonly reviewJobId: string | null;
   readonly reviewSection?: ProjectMethodReviewSection;
-  /** With `reviewSection: 'checks'`: Review opens on this photo's card (the one the check strip showed). */
+  /** With `reviewSection: 'checks'`: Review opens on this photo's card. */
   readonly reviewPhotoId?: string;
   /** Review opens its results in Storefront Grid, Most Different First. */
   readonly reviewTogether?: true;
