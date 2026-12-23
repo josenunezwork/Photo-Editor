@@ -24,6 +24,7 @@ import {
   type ProjectCapabilityAuthoringStatus,
   type ProjectCapabilityAuthoringTurnResult,
 } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
+import { recordAuthoringCall } from '../spendTotal/record';
 import { ensureDurableJournalDirectory } from './durableJournalDirectory';
 import {
   CapabilityAuthoringBeforePaidDispatch,
@@ -114,6 +115,7 @@ async function readStoredReceipt(directory: string): Promise<StoredCapabilityRec
 export function createCapabilityAuthoringRoute(
   author: CapabilityAuthorTransport | undefined,
   stateDirectory: string | undefined,
+  spendLog: string | null = null,
 ) {
   const active = new Set<string>();
   const ready = stateDirectory !== undefined && author !== undefined;
@@ -246,18 +248,26 @@ export function createCapabilityAuthoringRoute(
         status: 'reserved',
       };
       ledger.calls.push(call);
+      const persistCall = async () => {
+        try {
+          await persistReceipt(directory, { calls: committedCalls, ledger });
+        } finally {
+          // Recorded even when the receipt could not be written: the shared record is then the only trace of the call.
+          await recordAuthoringCall(spendLog, 'capability-authoring', sent.runId, call, committedCalls);
+        }
+      };
 
       try {
         try {
           // Persist the reservation BEFORE the first outbound byte so crashes cannot lose accounting.
-          await persistReceipt(directory, { calls: committedCalls, ledger });
+          await persistCall();
           signal.throwIfAborted();
         } catch {
           call.status = 'actual';
           call.chargedMicros = 0;
           ledger.halted = true;
           ledger.haltReason = 'provider-failed';
-          await persistReceipt(directory, { calls: committedCalls, ledger }).catch(() => undefined);
+          await persistCall().catch(() => undefined);
           return { status: 'provider-failed', spend: spend() };
         }
 
@@ -286,7 +296,7 @@ export function createCapabilityAuthoringRoute(
             ledger.halted = true;
             ledger.haltReason = 'cap-exceeded';
           }
-          await persistReceipt(directory, { calls: committedCalls, ledger });
+          await persistCall();
 
           if (overLimit) return { status: 'cap-exceeded', spend: spend() };
           if (ledger.halted) return { status: 'provider-failed', spend: spend() };
@@ -315,7 +325,7 @@ export function createCapabilityAuthoringRoute(
             ledger.halted = true;
             ledger.haltReason = 'provider-failed';
           }
-          await persistReceipt(directory, { calls: committedCalls, ledger }).catch(() => undefined);
+          await persistCall().catch(() => undefined);
         }
         return {
           status: ledger.haltReason ?? 'provider-failed',

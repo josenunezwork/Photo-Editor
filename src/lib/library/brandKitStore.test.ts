@@ -143,6 +143,30 @@ describe('brandKitStore', () => {
     expect(storage.getItem(BRAND_KITS_STORAGE_KEY)).toBe(text.replace('"revision":1', '"revision":2'));
   });
 
+  it('keeps a kit without a look through storage, edits and a kit file, in a shape an older build keeps but does not show', () => {
+    const storage = memoryStorage();
+    const made = saveBrandKit({ name: 'Colors only', swatches: ['#c8452f'], logo, fonts }, storage, 1);
+    if (made.status !== 'saved') throw new Error('save failed');
+    expect(readBrandKits(storage)).toMatchObject({ kits: [made.kit], unreadableCount: 0 });
+    // The build before this took an entry only with exactly these keys beside logo, logoDark and fonts; it kept any other as it was, uncounted as a kit.
+    const stored = (JSON.parse(storage.getItem(BRAND_KITS_STORAGE_KEY)!) as { kits: Record<string, unknown>[] }).kits[0]!;
+    const { logo: _logo, logoDark: _logoDark, fonts: _fonts, ...required } = stored;
+    expect(Object.keys(required).sort()).not.toEqual(['createdAt', 'id', 'lookName', 'lookText', 'name', 'schema', 'swatches', 'updatedAt']);
+    expect(stored.schema).toBe(BRAND_KIT_SCHEMA);
+
+    const file = parseBrandKitFile(serializeBrandKitFile(made.kit));
+    expect(file).toEqual({ name: 'Colors only', swatches: ['#c8452f'], fonts });
+
+    const { id } = made.kit;
+    expect(saveBrandKit({ ...input(), id }, storage, 2)).toMatchObject({ status: 'saved', kit: { lookName: 'Pure white', lookText, logo } });
+    expect(saveBrandKit({ id, name: 'Renamed', swatches: [] }, storage, 3)).toMatchObject({ status: 'saved', kit: { lookText } });
+    const cleared = saveBrandKit({ id, name: 'Renamed', swatches: [], lookName: null, lookText: null }, storage, 4);
+    expect(cleared.status === 'saved' && ('lookName' in cleared.kit || 'lookText' in cleared.kit)).toBe(false);
+    // Half a look is a damaged kit, not one without a look.
+    expect(validateBrandKit({ ...made.kit, lookName: 'Pure white' })).toBeNull();
+    expect(saveBrandKit({ name: 'Half', swatches: [], lookText }, storage).status).toBe('invalid');
+  });
+
   it('keeps a logo and fonts through an edit that leaves them out, and names the logos a write stopped using', () => {
     const storage = memoryStorage();
     const made = saveBrandKit({ ...input(), logo, logoDark: dark, fonts }, storage, 1);

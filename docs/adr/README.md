@@ -349,3 +349,8 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0349 | [Draft ADR: hold a damaged photo, and never frame one that could not be cut out](0349-draft-adr-hold-a-damaged-photo-and-never-frame-one-that.md) |
 | 0350 | [Draft ADR: supplied masks, one shape, and no tone change](0350-draft-adr-supplied-masks-one-shape-and-no-tone-change.md) |
 | 2026 | [the sandbox recovers in place, and one large program at a time may use 1 GiB](2026-12-22-the-sandbox-recovers-in-place-and-one-large-program-at-a.md) |
+| 2027 | [Draft ADR: a file from anywhere cannot freeze or exhaust the editor](2027-draft-adr-a-file-from-anywhere-cannot-freeze-or-exhaust-the.md) |
+| 2028 | [Draft ADR — A brand kit's look is optional](2028-draft-adr-a-brand-kit-s-look-is-optional.md) |
+| 2029 | [Draft ADR: one format for what happened in a run](2029-draft-adr-one-format-for-what-happened-in-a-run.md) |
+| 2030 | [Draft ADR: one total of what was spent, counted but not capped](2030-draft-adr-one-total-of-what-was-spent-counted-but-not-capped.md) |
+| 2031 | [Draft ADR: a saved Look run no longer holds the editor lock](2031-draft-adr-a-saved-look-run-no-longer-holds-the-editor-lock.md) |

@@ -1051,6 +1051,15 @@ describe('project archives at catalogue scale', () => {
     expect(sink.ingested[0]?.thumbnail).toBeUndefined();
   });
 
+  it('restores nothing from an archive holding a name that climbs out of it, and takes names that only look odd', async () => {
+    const built = await buildProjectArchiveWithManifest(makeProject({ documents: [handleRef()] }), buildDeps());
+    const files = unzipSync(new Uint8Array(await built.archive.arrayBuffer()));
+    for (const name of ['../../evil', 'files/../../evil', '..\\evil', '/etc/evil', 'C:\\evil']) {
+      await expect(openBytes(zipSync({ ...files, [name]: strToU8('x') }))).rejects.toThrow(/points outside/);
+    }
+    await expect(openBytes(zipSync({ ...files, 'files/a..b.png': strToU8('x'), 'files/...': strToU8('x') }))).resolves.toBeDefined();
+  });
+
   it('rejects unsafe archive paths in manifest document entry and thumbnail fields', async () => {
     const baseManifest = {
       format: 'gimpshop-project',

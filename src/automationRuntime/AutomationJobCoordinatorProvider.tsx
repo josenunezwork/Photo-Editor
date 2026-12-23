@@ -29,7 +29,7 @@ import { consumeAdaptiveBatchApproval } from '@/lib/automation/project/jobs/adap
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate, type AutomationExecutionCapability } from '@/lib/automation/recipe/executionGate';
+import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate, automationRunHostGate, type AutomationExecutionCapability } from '@/lib/automation/recipe/executionGate';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { runAutomationProjectBatchWhileExclusive, withAutomationRuntimeSession, type AutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import {
@@ -109,6 +109,12 @@ export function nextAutomationJobRunnerState(
     : !capability.available && previous.reason === capability.reason;
   if (sameCapability && current.latestPumpFailure === latestPumpFailure) return current;
   return { capability, latestPumpFailure };
+}
+
+/** What the job runner can do here: it needs both locks, so a refusal of either one is the runner's. */
+function runnerCapability(): AutomationExecutionCapability {
+  const host = automationRunHostGate.getCapability();
+  return host.available ? automationExecutionGate.getCapability() : host;
 }
 
 export function automationJobRunnerMessage(runner: AutomationJobRunnerState): string | null {
@@ -781,7 +787,7 @@ export function createCoordinatorHeartbeatTimer(): AutomationJobHeartbeatTimer |
 }
 
 export function AutomationJobCoordinatorProvider({ children }: { children: ReactNode }) {
-  const [runner, setRunner] = useState<AutomationJobRunnerState>(() => ({ capability: automationExecutionGate.getCapability(), latestPumpFailure: null }));
+  const [runner, setRunner] = useState<AutomationJobRunnerState>(() => ({ capability: runnerCapability(), latestPumpFailure: null }));
   const canvasActions = useCanvasActions();
   const canvasActionsRef = useRef<CanvasActions | null>(canvasActions);
   canvasActionsRef.current = canvasActions;
@@ -849,7 +855,8 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       ownerId: ownerIdRef.current,
       heartbeatTimer: createCoordinatorHeartbeatTimer(),
       getProject: (projectId) => loadProjectStrict(projectId),
-      getRuntime: () => runtimeWhenExecutionAvailable(automationExecutionGate.getCapability(), runtimeRef.current),
+      editorGate: automationExecutionGate,
+      getRuntime: () => runtimeWhenExecutionAvailable(runnerCapability(), runtimeRef.current),
       canClaim: job => {
         if (job.plan.kind !== 'project-method-v1' || document.visibilityState !== 'hidden'
           || Date.now() >= job.createdAt + FOREGROUND_CLAIM_GRACE_MS) return true;
@@ -984,22 +991,24 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     pumpRunningRef.current = true;
     try {
       // `runNext` owns an IDB lease/fence, so repeated effects or another tab
-      // cannot duplicate a side effect. Hold the same Web Lock across stale
+      // cannot duplicate a side effect. Hold the run-host Web Lock across stale
       // recovery, claim, and execution: a suspended owner may miss its short
       // IndexedDB heartbeat, but another live tab must wait for that owner’s
       // browser-held lock instead of interrupting it. A crashed tab releases
       // its Web Lock, after which this recovery path can reclaim the lease.
+      // The editor lock is the coordinator's to take inside (`editorGate`):
+      // holding it here would block every open, place and Keep for a whole run.
       // Loop only after a completed candidate.
       while (mountedRef.current) {
-        const result = await automationExecutionGate.runExclusive(() => coordinatorRef.current!.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE));
+        const result = await automationRunHostGate.runExclusive(() => coordinatorRef.current!.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE));
         if (!mountedRef.current) break;
-        setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability(), null));
+        setRunner((current) => nextAutomationJobRunnerState(current, runnerCapability(), null));
         await refreshRef.current();
         if (result.status !== 'ran') break;
       }
     } catch (error) {
       if (!mountedRef.current) return;
-      setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability(), error instanceof Error ? error.message : 'The local runner stopped unexpectedly.'));
+      setRunner((current) => nextAutomationJobRunnerState(current, runnerCapability(), error instanceof Error ? error.message : 'The local runner stopped unexpectedly.'));
       await refreshRef.current();
     } finally {
       pumpRunningRef.current = false;
@@ -1025,7 +1034,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     void (async () => {
       await useAutomationJobsStore.getState().hydrate();
       if (!active) return;
-      setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability()));
+      setRunner((current) => nextAutomationJobRunnerState(current, runnerCapability()));
       schedulePump();
     })();
 
@@ -1035,7 +1044,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     // browser so expired leases and externally queued jobs are rediscovered.
     const pollId = window.setInterval(() => {
       if (!active) return;
-      setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability()));
+      setRunner((current) => nextAutomationJobRunnerState(current, runnerCapability()));
       void refreshRef.current();
       schedulePump();
     }, FALLBACK_POLL_MS);
@@ -1127,7 +1136,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     } catch (error) {
       // `runExclusive` records a rejected initial Web Locks request. Reflect
       // that immediately instead of waiting for the next background pump.
-      setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability()));
+      setRunner((current) => nextAutomationJobRunnerState(current, runnerCapability()));
       throw error;
     }
   }, [announceMutation]);
