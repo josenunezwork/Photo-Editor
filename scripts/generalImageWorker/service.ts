@@ -2074,8 +2074,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           return;
         }
         if (allowanceMicros > 0 && reservationLedger.health() === 'locked') {
-          await reservationLedger.retryLock();
+          await reservationLedger.retryLock(controller.signal);
         }
+        if (!beforeDeadline()) return;
         if (reservationLedger.health() !== 'ready') {
           send(response, 409, {
             code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
@@ -2441,8 +2442,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             ? { modelMicros: parsed.assignmentModelAllowanceMicros, totalMicros: parsed.assignmentTotalAllowanceMicros }
             : undefined;
           if (reservationLedger.health() === 'locked') {
-            await reservationLedger.retryLock();
+            await reservationLedger.retryLock(opSignal);
           }
+          if (!beforeDeadline()) return;
           if (reservationLedger.health() !== 'ready') {
             send(response, 409, {
               code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
@@ -2900,8 +2902,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const serviceCeiling = imageService?.maxCostMicrosPerCall ?? 0;
       const ceiling = parsed.cropOnly ? Math.min(parsed.maxCostMicros, serviceCeiling) : serviceCeiling;
       if (reservationLedger.health() === 'locked') {
-        await reservationLedger.retryLock();
+        await reservationLedger.retryLock(controller.signal);
       }
+      if (!beforeDeadline(grant)) { if (child) child.finish(); return; }
       if (reservationLedger.health() !== 'ready') {
         if (child) child.finish();
         send(response, 409, {

@@ -83,11 +83,61 @@ import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfigura
 import { archivePaidProviderResponse, paidCarrierDiagnostics, withPaidResponseArchive } from './paidResponseArchive';
 import { createOpenAIImageService } from './openAIImageService';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
 
 const openLedgers: ImageReservationLedger[] = [];
 const openServers: Server[] = [];
+const openServices: GeneralImageWorkerService[] = [];
 const engines: ChildProcess[] = [];
 let tempDir: string | null = null;
+
+async function closeServer(server: Server): Promise<void> {
+  await new Promise<void>(resolveClose => (server.listening ? server.close(() => resolveClose()) : resolveClose()));
+}
+
+async function startMinimalWorkerService(ledgerPath: string): Promise<{ service: GeneralImageWorkerService; port: number; origin: string; token: string }> {
+  const probe = await listenOn(0);
+  const port = (probe.address() as AddressInfo).port;
+  await closeServer(probe);
+  const origin = 'http://127.0.0.1:38482';
+  const token = 'e'.repeat(64);
+  const service = createGeneralImageWorkerService({
+    backend: {
+      status: async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-ledgerlock',
+        runtime: 'ready',
+        provider: 'openai',
+        model: 'routine',
+        providerReady: true,
+        modelRouting: {
+          policyId: 'f'.repeat(64),
+          plannerProvider: 'openai',
+          plannerAdapterRevision: 'openai-responses-v1',
+          routine: { model: 'routine', maxCostMicrosPerCall: 10 },
+          repair: { model: 'repair', maxCostMicrosPerCall: 20 },
+          critic: { model: 'critic', maxCostMicrosPerCall: 10 },
+          'expert-critic': { model: 'expert-critic', maxCostMicrosPerCall: 20 },
+          maxRepairCallsPerTask: 8,
+          maxConcurrentModelCalls: 4,
+          maxInputTokens: 64_000,
+          maxOutputTokens: 8_192,
+        },
+        imageService: null,
+      }),
+      propose: vi.fn(),
+      imageEdit: vi.fn(),
+    },
+    runner: { available: async () => true, experiment: vi.fn(), cancel: async () => {} },
+    origin,
+    token,
+    port,
+    reservationLedgerPath: ledgerPath,
+  });
+  openServices.push(service);
+  await service.listen();
+  return { service, port, origin, token };
+}
 
 async function openTracked(filePath: string): Promise<ImageReservationLedger> {
   const ledger = await openImageReservationLedger(filePath);
@@ -146,6 +196,9 @@ const OLDER_ENGINE = `
 
 afterEach(async () => {
   while (engines.length > 0) await kill(engines.pop()!);
+  while (openServices.length > 0) {
+    await openServices.pop()?.close();
+  }
   while (openLedgers.length > 0) {
     await openLedgers.pop()?.close();
   }
@@ -415,7 +468,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     // Second worker on the same ledger path MUST open locked with the exact message and refuse paid calls.
     const writer2 = await openTracked(filePath);
     expect(writer2.health()).toBe('locked');
-    expect(writer2.healthMessage()).toBe('Another image engine is using this spending record.');
+    expect(writer2.healthMessage()).toBe('The spending record is in use or its lock port is taken by another program.');
     expect(writer2.healthMessage()).toBe(SPEND_LEDGER_LOCKED_MESSAGE);
     expect(await writer2.reserve({ reservationId: 'res-w2', assignmentId: 'asg-lock', taskId: 't-2', reservedMicros: 1_500_000 })).toBe(false);
     expect(await writer1.reserve({ reservationId: 'res-w1', assignmentId: 'asg-lock', taskId: 't-1', reservedMicros: 1_500_000 })).toBe(true);
@@ -448,7 +501,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
 
     const locked = await openTracked(filePath);
     expect(locked.health()).toBe('locked');
-    expect(locked.healthMessage()).toBe('Another image engine is using this spending record.');
+    expect(locked.healthMessage()).toBe('The spending record is in use or its lock port is taken by another program.');
     expect(await locked.checkOrCreateAssignment('asg-foreign', 2_000_000)).toMatchObject({ ok: false, reason: 'ledger-locked' });
     expect(await locked.reserve({ reservationId: 'res-f1', assignmentId: 'asg-foreign', taskId: 't-1', reservedMicros: 1_500_000 })).toBe(false);
     // Must not have created the ledger file or initialization marker while locked.
@@ -543,6 +596,173 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     await expect(openTracked(filePath)).rejects.toThrow();
     await chmod(tempDir, 0o700);
     expect((await openTracked(filePath)).health()).toBe('ready');
+  });
+
+  it('refuses as unreadable and preserves the link when a symlinked record target is missing (including main link-side markers and dangling folders)', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-dangling-'));
+    const target = join(tempDir, 'target.json');
+    const link = join(tempDir, 'link.json');
+    await writeFile(target, JSON.stringify({
+      version: 2,
+      assignments: [{ assignmentId: 'asg-cap', allowanceMicros: 2_000_000 }],
+      records: [{
+        reservationId: 'res-spent', assignmentId: 'asg-cap', taskId: 't-1',
+        reservedMicros: 2_000_000, heldAt: Date.now(), status: 'settled',
+        chargedMicros: 2_000_000, costStatus: 'actual', estimated: false, settledAt: Date.now(),
+      }],
+      unmatched: [],
+    }), 'utf8');
+    await symlink(target, link);
+
+    const first = await openTracked(link);
+    expect(first.health()).toBe('ready');
+    expect(first.remainingMicros('asg-cap')).toBe(0);
+    await first.close();
+
+    await unlink(target);
+
+    const reopened = await openTracked(link);
+    expect(reopened.health()).toBe('unreadable');
+    expect(await reopened.ensureAssignment('asg-cap', 2_000_000)).toBe(false);
+    expect(await reopened.reserve({ reservationId: 'res-over', assignmentId: 'asg-cap', taskId: 't-2', reservedMicros: 1_500_000 })).toBe(false);
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    expect((await reopened.resetUnreadable()).ok).toBe(false);
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+
+    // A record main opened by its link (link.json.initialized exists, target.json.initialized does not) whose target is now missing.
+    const mainDir = join(tempDir, 'main-style');
+    await mkdir(mainDir);
+    const mainLink = join(mainDir, 'link.json');
+    await symlink(join(mainDir, 'target.json'), mainLink);
+    await writeFile(`${mainLink}.initialized`, JSON.stringify({ version: 1, createdAt: Date.now() }), 'utf8');
+    const mainReopened = await openTracked(mainLink);
+    expect(mainReopened.health()).toBe('unreadable');
+    expect((await lstat(mainLink)).isSymbolicLink()).toBe(true);
+    expect((await readdir(mainDir)).sort()).toEqual(['link.json', 'link.json.initialized']);
+
+    // Dangling parent folder symlink must also be unreadable and write nothing.
+    const dirLink = join(tempDir, 'missing-dir-link');
+    await symlink(join(tempDir, 'does-not-exist'), dirLink);
+    const inDanglingDir = await openTracked(join(dirLink, 'sub', 'image-reservations.json'));
+    expect(inDanglingDir.health()).toBe('unreadable');
+    expect((await lstat(dirLink)).isSymbolicLink()).toBe(true);
+  });
+
+  it('does not let a dangling symlink and its target both open ready concurrently', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-dangling-race-'));
+    const target = join(tempDir, 'target.json');
+    const link = join(tempDir, 'link.json');
+    await symlink(target, link);
+
+    const [a, b] = await Promise.all([openTracked(target), openTracked(link)]);
+    expect([a, b].filter(ledger => ledger.health() === 'ready').length).toBe(1);
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+  });
+
+  it('re-checks the real path after acquiring the lock so a record symlinked during retry stays locked', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-toctou-'));
+    const target = join(tempDir, 'target.json');
+    const entry = join(tempDir, 'entry.json');
+
+    const engineA = await openTracked(target);
+    expect(engineA.health()).toBe('ready');
+    await engineA.checkOrCreateAssignment('asg-live', 2_000_000);
+    expect(await engineA.reserve({ reservationId: 'res-a', assignmentId: 'asg-live', taskId: 't-a', reservedMicros: 1_500_000 })).toBe(true);
+
+    const entryPort = deriveSpendLedgerLockPort(await resolveSpendLedgerRealPath(entry));
+    const foreign = await listenOn(entryPort);
+
+    const openingB = openTracked(entry);
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 60));
+    await symlink(target, entry);
+    await closeServer(foreign);
+
+    const engineB = await openingB;
+    expect(engineB.health()).toBe('locked');
+    expect((await lstat(entry)).isSymbolicLink()).toBe(true);
+    expect(engineA.get('res-a')?.status).toBe('held');
+  });
+
+  it('stops waiting promptly on service close when a request is waiting in retryLock', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-close-service-'));
+    const ledgerPath = join(tempDir, 'close-reservations.json');
+    await listenOn(deriveSpendLedgerLockPort(await resolveSpendLedgerRealPath(ledgerPath)));
+    const { service, port, origin, token } = await startMinimalWorkerService(ledgerPath);
+    const req = fetch(`http://127.0.0.1:${String(port)}/v1/spend/allowance`, {
+      method: 'POST',
+      headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: GENERAL_IMAGE_PROTOCOL, assignmentId: 'asg-close', allowanceMicros: 2_000_000 }),
+    }).catch(() => null);
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 80));
+    const closeStart = performance.now();
+    openServices.splice(openServices.indexOf(service), 1);
+    await service.close();
+    const closeElapsedMs = performance.now() - closeStart;
+    await req;
+    expect(closeElapsedMs).toBeLessThan(400);
+  });
+
+  it('does not mutate the ledger after an aborted request and isolates cancellation among shared retryLock callers', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-abort-service-'));
+    const ledgerPath = join(tempDir, 'abort-reservations.json');
+    const foreign = await listenOn(deriveSpendLedgerLockPort(await resolveSpendLedgerRealPath(ledgerPath)));
+    const { service, port, origin, token } = await startMinimalWorkerService(ledgerPath);
+    const abort = new AbortController();
+    const req = fetch(`http://127.0.0.1:${String(port)}/v1/spend/allowance`, {
+      method: 'POST',
+      headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: GENERAL_IMAGE_PROTOCOL, assignmentId: 'asg-aborted', allowanceMicros: 2_000_000, createOnly: true }),
+      signal: abort.signal,
+    }).catch(() => null);
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 80));
+    abort.abort();
+    await req;
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 120));
+    await closeServer(foreign);
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 200));
+    expect(service.spendLedgerSnapshot('asg-aborted').allowanceMicros).toBe(0);
+    expect(await readdir(tempDir)).toEqual([]);
+
+    // Two callers share one wait: cancelling one stops it immediately without cancelling the other.
+    const sharedPath = join(tempDir, 'shared-reservations.json');
+    const sharedPort = deriveSpendLedgerLockPort(await resolveSpendLedgerRealPath(sharedPath));
+    const sharedHolder = await listenOn(sharedPort);
+    const waiting = await openTracked(sharedPath);
+    expect(waiting.health()).toBe('locked');
+
+    const abortFirst = new AbortController();
+    const abortSecond = new AbortController();
+    const firstStart = performance.now();
+    const firstRetry = waiting.retryLock(abortFirst.signal);
+    const secondRetry = waiting.retryLock(abortSecond.signal);
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 60));
+    abortFirst.abort();
+    expect(await firstRetry).toBe('locked');
+    expect(performance.now() - firstStart).toBeLessThan(300);
+
+    await closeServer(sharedHolder);
+    expect(await secondRetry).toBe('ready');
+    expect(waiting.health()).toBe('ready');
+  });
+
+  it('does not acquire the lock or write files when close() is called during retryLock', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-close-retry-'));
+    const filePath = join(tempDir, 'image-reservations.json');
+    const foreign = await listenOn(deriveSpendLedgerLockPort(await resolveSpendLedgerRealPath(filePath)));
+
+    const ledger = await openTracked(filePath);
+    expect(ledger.health()).toBe('locked');
+
+    const retrying = ledger.retryLock();
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 10));
+    const closeStart = performance.now();
+    const closing = ledger.close();
+    await closeServer(foreign);
+
+    const [retryResult] = await Promise.all([retrying, closing]);
+    expect(performance.now() - closeStart).toBeLessThan(400);
+    expect(retryResult).toBe('locked');
+    expect(await readdir(tempDir)).toEqual([]);
   });
 
   it('Ruling 3: checks admission at dispatch time against assignment totals including overages and releases queued options that no longer fit', async () => {

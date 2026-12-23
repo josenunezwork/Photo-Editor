@@ -611,7 +611,7 @@ describe('worker single settlement path across edits, variants, stop, disconnect
 
     const snap2 = parseGeneralImageWorkerSpendLedgerResponse(await (await w2.call('spend/ledger?assignmentId=asg-stop')).json());
     expect(snap2?.ledgerState).toBe('locked');
-    expect(snap2?.ledgerMessage).toBe('Another image engine is using this spending record.');
+    expect(snap2?.ledgerMessage).toBe('The spending record is in use or its lock port is taken by another program.');
 
     const refusedTurn = await w2.call('turn', makeContext('task-w2', 'asg-stop', 2_000_000, 2_000_000));
     expect(refusedTurn.status).toBe(409);
@@ -685,7 +685,7 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       expect(blockedTurn.status).toBe(409);
       expect(await blockedTurn.json()).toMatchObject({
         code: 'spend-ledger-locked',
-        message: 'Another image engine is using this spending record.',
+        message: 'The spending record is in use or its lock port is taken by another program.',
       });
       await blocked.service.close();
       services.splice(services.indexOf(blocked.service), 1);
