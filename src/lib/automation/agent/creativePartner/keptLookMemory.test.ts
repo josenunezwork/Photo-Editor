@@ -9,23 +9,24 @@ import { COLOR_RANGES } from './colorTreatments';
 import { scaleCreativeAssignmentNodeV1 } from './documentUnits';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { cloneLayerForest } from '@/state/layerStateHelpers';
-import { keptLookEffectIdV1, keptLookFingerprintV1, keptProductLayerIdV1, keptProductMaskIsUntouchedV1, layersAskMayChangeV1, readSavedLooksV1 } from './keptLookMemory';
+import { keptLookKeyV1, keptProductLayerIdV1, keptProductMaskIsUntouchedV1, layersAskMayChangeV1, newKeptLookEffectIdV1, readSavedLooksV1, withLayerFingerprintV1 } from './keptLookMemory';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 
 const WIDTH = 4032, HEIGHT = 3024;
-const idOf = (value: CreativeAssignmentOperationValueV1, name = '1') => `cp-global-${keptLookFingerprintV1(value)}-${name}`;
 /** The effect a Keep writes for `value` on a 12 MP photo, as a saved project gives it back. */
 function kept(value: CreativeAssignmentOperationValueV1, name = '1', edge = WIDTH): AdjustmentNode {
-  const id = idOf(value, name);
+  const id = `cp-global-${'0'.repeat(16)}-${name}`;
   const node = mapCreativeAssignmentTreatmentV1(value, id)!;
   scaleCreativeAssignmentNodeV1(node, edge / 1500);
   return parseEffects(JSON.parse(JSON.stringify([{ ...node, selection: 'ignore', params: withNewOpVersionedParams(node.type, node.params) }])))[0]!;
 }
 const exposure = (exposureMilliEv = 350): CreativeAssignmentOperationValueV1 => ({ kind: 'exposure', exposureMilliEv });
-const photo = (effects: AdjustmentNode[] = []): Layer => ({ ...createRasterLayer({ id: 'base', name: 'Background', width: WIDTH, height: HEIGHT }), effects });
-const look = (effects: AdjustmentNode[], more: Partial<Layer> = {}): Layer => ({
-  ...createAdjustmentLayer({ id: 'cp-adjustment-1', name: 'Photo', width: WIDTH, height: HEIGHT, adjustmentSelection: 'ignore',
-    effects: effects.map(({ selection: _selection, ...effect }) => effect) }), ...more });
+/** The layer as a Keep leaves it: its looks carry its fingerprint. */
+const asKept = (layer: Layer) => withLayerFingerprintV1(layer, layer.type === 'raster', () => true);
+const photo = (effects: AdjustmentNode[] = []): Layer => asKept({ ...createRasterLayer({ id: 'base', name: 'Background', width: WIDTH, height: HEIGHT }), effects });
+const look = (effects: AdjustmentNode[], more: Partial<Layer> = {}, id = 'cp-adjustment-1'): Layer => ({
+  ...asKept({ ...createAdjustmentLayer({ id, name: 'Photo', width: WIDTH, height: HEIGHT, adjustmentSelection: 'ignore',
+    effects: effects.map(({ selection: _selection, ...effect }) => effect) }), hasMask: id.startsWith('cp-product-') }), ...more });
 const documentOf = (...layers: Layer[]): Document => createDocument({ id: 'doc', name: 'Photo', width: WIDTH, height: HEIGHT, layers, activeLayerId: 'base' });
 
 const colorRange = { kind: 'color-range', ...Object.fromEntries(COLOR_RANGES.flatMap((range, index) =>
@@ -48,14 +49,14 @@ const EVERY_LOOK = [
 
 const sepia = { kind: 'sepia', sepiaPermille: 100 } as CreativeAssignmentOperationValueV1;
 const MASK = reviewedSelectionAlpha8DigestV1(4, 2, Uint8Array.of(0, 9, 255, 255, 0, 0, 255, 128))!;
-const onProduct = (effects: AdjustmentNode[], more: Partial<Layer> = {}) => look(effects, { id: keptProductLayerIdV1(MASK), hasMask: true, ...more });
+const onProduct = (effects: AdjustmentNode[], more: Partial<Layer> = {}) => look(effects, more, keptProductLayerIdV1(MASK));
 const read = (document: Document, maskIsAsks = true) => readSavedLooksV1(document, layersAskMayChangeV1(document, new Map(), () => maskIsAsks));
 const values = (document: Document) => read(document).map(({ operation: { instanceId: _id, scope: _scope, ...value } }) => value);
 
 describe('looks read back from a saved document', () => {
   it.each(EVERY_LOOK)('reads $kind back exactly as it was kept', value => {
-    expect(read(documentOf(photo([kept(value)])))).toEqual([
-      { effectId: idOf(value), maskedLayerId: null, operation: { ...value, instanceId: idOf(value), scope: { kind: 'whole-photo' } } }]);
+    const layer = photo([kept(value)]), { id } = layer.effects[0]!;
+    expect(read(documentOf(layer))).toEqual([{ effectId: id, maskedLayerId: null, operation: { ...value, instanceId: id, scope: { kind: 'whole-photo' } } }]);
   });
 
   it('finds the same looks each time the photo is opened, whose ids are all new, and gives two open copies no id in common', () => {
@@ -126,29 +127,54 @@ describe('looks read back from a saved document', () => {
     expect([...layersAskMayChangeV1(documentOf(photo(), { ...cut, opacity: 0.9 }), left, () => false)]).toEqual([]);
   });
 
+  const three = () => [kept(exposure(), '0'), kept(exposure(120), '1'), kept(sepia, '9')];
+  it.each<[string, (effects: readonly AdjustmentNode[]) => AdjustmentNode[]]>([
+    ['one was added by hand', effects => [...effects, { ...effects[0]!, id: 'effect-1' }]], ['one was doubled, id and all', effects => [...effects, effects[0]!]],
+    ['the first was deleted', effects => effects.slice(1)], ['the last was deleted', effects => effects.slice(0, -1)], ['two were deleted', effects => effects.slice(1, 2)],
+    ['the order was changed', ([a, b, c]) => [b!, a!, c!]],
+    ...([
+      ['was moved to another value Ask can set', { params: { exposure: 0.5, blackLevel: 0 } }], ['has a value Ask cannot set', { params: { exposure: 0.35, blackLevel: 0.1 } }],
+      ['was faded', { opacity: 0.4 }], ['was switched off', { enabled: false }], ['has a property Ask has never heard of', { futureSetting: 1 }],
+      ['was made by hand', { id: 'effect-1' }],
+    ] satisfies [string, object][]).map(([what, more]): [string, (effects: readonly AdjustmentNode[]) => AdjustmentNode[]] =>
+      [`one ${what}`, effects => effects.map((effect, index) => index === 1 ? { ...effect, ...more } as AdjustmentNode : effect)]),
+  ])('leaves a layer alone, with every look in it and under it, once of its effects %s', (_, change) => {
+    const base = photo(three()), upper = look(three());
+    expect(read(documentOf(base, upper))).toHaveLength(6);
+    expect(read(documentOf({ ...base, effects: change(base.effects) }))).toEqual([]);
+    expect(read(documentOf(base, { ...upper, effects: change(upper.effects) }))).toEqual([]);
+  });
+
+  it('takes an Ask layer without looks for the person\'s, as Ask keeps none, and passes a photo without any', () => {
+    expect(read(documentOf(photo([kept(exposure())]), look([])))).toEqual([]);
+    expect([...layersAskMayChangeV1(documentOf(photo()), new Map(), () => true)]).toEqual(['base']);
+  });
+
   it.each<[string, AdjustmentNode]>([
-    ['was added by hand', { ...kept(exposure()), id: 'effect-1' }],
-    ['was moved to another value Ask can set', { ...kept(exposure()), params: { exposure: 0.5, blackLevel: 0 } }],
-    ['has a value Ask cannot set', { ...kept(exposure()), params: { exposure: 0.35, blackLevel: 0.1 } }],
-    ['has a value between two Ask steps', { ...kept(exposure()), params: { exposure: 0.35042, blackLevel: 0 } }],
-    ['was faded', { ...kept(exposure()), opacity: 0.4 }], ['was switched off', { ...kept(exposure()), enabled: false }],
-    ['follows the selection', { ...kept(exposure()), selection: undefined }],
+    ['follows the selection', { ...kept(exposure()), selection: undefined }], ['is Ask\'s but has a value between two steps', { ...kept(exposure()), params: { exposure: 0.35042, blackLevel: 0 } }],
     ['has a radius from before a crop', kept({ kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 610, thresholdPermille: 0 }, '1', 5011)],
     ['fills a color', kept({ kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 })],
-  ])('leaves an effect that %s alone, with the layer it is in', (_, effect) => {
+  ])('leaves a layer alone when an effect in it %s, though Ask wrote it so', (_, effect) => {
     expect(read(documentOf(photo([kept(exposure(), '0'), effect, kept(sepia, '9')])))).toEqual([]);
-    if (effect.selection === 'ignore') expect(read(documentOf(photo([kept(exposure(), '0')]), look([effect, kept(sepia, '9')])))).toEqual([]);
+  });
+
+  it('never marks the person\'s effects, so a layer with one stays theirs when Ask adds to it', () => {
+    const edited = { ...photo(three()), effects: photo(three()).effects.slice(1) };
+    const added = withLayerFingerprintV1({ ...edited, effects: [...edited.effects, kept(exposure(90), 'new')] }, true, id => id.endsWith('-new'));
+    expect(added.effects.slice(0, 2)).toEqual(edited.effects);
+    expect(read(documentOf(added))).toEqual([]);
   });
 
   it('passes over a look at nothing', () => {
     expect(values(documentOf(photo([kept(exposure()), kept(exposure(0))])))).toEqual([exposure()]);
   });
 
-  it('gives a look that changes a new id, and keeps the id of one that does not', () => {
-    const operation = (exposureMilliEv: number) => ({ ...exposure(exposureMilliEv), instanceId: 'a', scope: { kind: 'whole-photo' } }) as CreativeAssignmentOperationV1;
-    const id = keptLookEffectIdV1('global', operation(350));
-    expect(keptLookEffectIdV1('global', operation(350), id)).toBe(id);
-    expect(keptLookEffectIdV1('global', operation(700), id)).not.toBe(id);
+  it('gives a look the fingerprint of its layer and nothing else new', () => {
+    const id = newKeptLookEffectIdV1('global'), first = photo([{ ...kept(exposure()), id }]), again = asKept(first);
+    expect(first.effects[0]!.id).not.toBe(id);
+    expect(keptLookKeyV1(first.effects[0]!.id)).toBe(keptLookKeyV1(id));
+    expect(again).toEqual(first);
+    expect(asKept({ ...first, effects: [...first.effects, kept(sepia)] }).effects[0]!.id).not.toBe(first.effects[0]!.id);
   });
 
   it('knows a product mask from the same mask with one pixel a level off', () => {

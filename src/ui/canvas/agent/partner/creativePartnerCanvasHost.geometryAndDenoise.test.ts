@@ -1,3 +1,4 @@
+import { keptLookKeyV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import {
@@ -1516,7 +1517,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
 
   it('changes only the look that is asked for again, and leaves the one kept beside it alone', async () => {
     const ask = await conversing(productPhoto(400, 300).pixels);
-    const looks = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects.map(effect => ({ layer: layer.id, type: effect.type, effect })));
+    const looks = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects.map(effect => ({ layer: layer.id, type: effect.type, effect: unmarked(effect) })));
     // Noise reduction leaves a plain white background white, so the product is found on it again.
     ask.h.runDenoiseKernel.mockImplementation(async rgba => rgba.slice());
     for (const text of ['sharpen it', 'make it warmer', 'reduce noise']) await ask.say(text);
@@ -1576,6 +1577,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       edit?.(h);
     }, mayRefuse);
   };
+  /** An effect whatever its layer holds: its id is that of the same look, less the fingerprint of the layer. */
+  const unmarked = (effect: AdjustmentNode) => ({ ...effect, id: keptLookKeyV1(effect.id) });
   const nodes = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects);
   const horizon = () => createTiltedHorizonPixels(400, 300, 2);
 
@@ -1599,7 +1602,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(twice.map(effect => effect.type).sort()).toEqual(saved.map(effect => effect.type).sort());
     expect(twice.find(effect => effect.type === once.type)!.params[field]).toBeGreaterThan(once.params[field] as number);
     // A look nobody asked about again stays the very same one.
-    if (kept[0] === 'make it warmer') for (const other of saved.filter(effect => effect !== once)) expect(twice).toContainEqual(other);
+    if (kept[0] === 'make it warmer') for (const other of saved.filter(effect => effect !== once)) expect(twice.map(unmarked)).toContainEqual(unmarked(other));
     useEditorStore.getState().undo();
     expect(nodes()).toEqual(saved);
     for (const layer of useEditorStore.getState().document!.layers) if (layer.hasMask) expect(ask.h.maskStore.has(layer.id)).toBe(true);
@@ -1774,20 +1777,16 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(totalOf('exposure', 'exposure')).toBeCloseTo(kept + 0.35, 2);
   });
 
-  it('does not reach under, or change, a layer whose look the person deleted', async () => {
+  it.each([
+    { deleted: 'the first look', effects: (layer: Layer) => layer.effects.slice(1) }, { deleted: 'every look', effects: () => [] },
+  ].flatMap(value => ['make it warmer', 'lift shadows'].map(words => ({ ...value, words }))))('does not reach under, or change, a layer where the person deleted $deleted: "$words"', async ({ effects, words }) => {
     const first = await conversing(productPhoto(400, 300).pixels);
     await keepsSaying(first, 'make it warmer, including the background');
     const second = await reopened(first.h);
     await keepsSaying(second, 'brighten it');
-    for (const effects of [(layer: Layer) => layer.effects.slice(1), () => []]) {
-      const ask = await reopened(second.h, editLayer(layer => ({ ...layer, effects: effects(layer) }))), before = structuredClone(layersNow());
-      await keepsSaying(ask, 'make it warmer');
-      expect(layersNow().slice(0, 2)).toEqual(before);
-      useEditorStore.getState().undo();
-      await keepsSaying(await reopened(ask.h), 'lift shadows');
-      expect(layersNow()[1]!.effects.map(({ id: _id, ...effect }) => effect)).toEqual(before[1]!.effects.map(({ id: _id, ...effect }) => effect));
-      useEditorStore.getState().undo();
-    }
+    const ask = await reopened(second.h, editLayer(layer => ({ ...layer, effects: effects(layer) }))), before = structuredClone(layersNow());
+    await keepsSaying(ask, words);
+    expect(layersNow().slice(0, 2)).toEqual(before);
   });
 
   it('remembers the other looks beside a kept sharpening and a kept blur, and either of the two', async () => {
@@ -1878,34 +1877,52 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(untouched).toBe(2);
   });
 
-  /** How much of `field` each of four places gets in all: product and backdrop, or upper and lower half. */
+  /** Where the totals below are read: the product, and the backdrop or scene in each half. */
+  const PLACES = [{ at: [25, 30], product: true, top: true }, { at: [200, 40], product: false, top: true }, { at: [200, 260], product: false, top: false }] as const;
   const totals = (layers: readonly Layer[], masks: ReadonlyMap<string, { width: number; height: number; data: Float32Array }>, type: string, field: string) =>
-    [[60, 60], [60, 240], [340, 60], [340, 240], [200, 100], [200, 200]].map(([x, y]) => layers.reduce((sum, layer) => {
-      const mask = layer.hasMask ? masks.get(layer.id) : null;
-      if (layer.hasMask && !mask) throw new Error(`no mask for ${layer.id}`);
-      const covered = mask ? mask.data[(mask.height - 1 - y!) * mask.width + x!]! : 1;
+    PLACES.map(({ at: [x, y] }) => layers.reduce((sum, layer) => {
+      const mask = layer.hasMask ? masks.get(layer.id)! : null, covered = mask ? mask.data[(mask.height - 1 - y) * mask.width + x]! : 1;
       return sum + covered * layer.effects.filter(effect => effect.type === type).reduce((all, effect) => all + ((effect.params as Readonly<Record<string, number>>)[field] ?? 0), 0);
     }, 0));
-  const ON_DRAFT = ['including the background', 'only the top', 'only the bottom', 'only the product', 'only the background', 'the whole photo instead', 'undo that'] as const;
-  it.each(['product', 'scene'].flatMap(photo => ([['brighten it', 'exposure', 'exposure', 'darken it'], ['make it warmer', 'color-temperature', 'temperature', 'make it cooler'],
-    ['add contrast', 'brightness-contrast', 'contrast', 'less contrast'], ['sharpen it', 'sharpen', 'scale', 'less sharp']] as const)
-    .flatMap(([words, type, field, less]) => [...ON_DRAFT.map(follow => [follow]), ...ON_DRAFT.map((_, index) => [ON_DRAFT[index]!, ON_DRAFT[(index + 3) % ON_DRAFT.length]!]),
-      [words, 'only the top'], [less], [less, less], ['including the background', less]].flatMap(follows => [true, false].map(reload => ({ photo, words, type, field, follows, reload }))))))(
-    'counts nothing twice on a $photo: "$words" again, then $follows (after a reload: $reload)', async ({ photo, words, type, field, follows, reload }) => {
+  // What each request adds to a look, and what asking for less takes off it, the first and the second time.
+  const LOOKS = [
+    { words: 'brighten it', type: 'exposure', field: 'exposure', more: 0.35, less: 'darken it', off: [0.35, 0.35] },
+    { words: 'make it warmer', type: 'color-temperature', field: 'temperature', more: 0.48, less: 'make it cooler', off: [0.24, 0.48] },
+    { words: 'add contrast', type: 'brightness-contrast', field: 'contrast', more: 0.15, less: 'less contrast', off: [0.05, 0.05] },
+    { words: 'sharpen it', type: 'sharpen', field: 'scale', more: 0.6, less: 'less sharp', off: [0.3, 0.3] },
+  ] as const;
+  type Place = typeof PLACES[number];
+  const SCOPES: Readonly<Record<string, (place: Place) => boolean>> = {
+    'including the background': () => true, 'the whole photo instead': () => true, 'only the top': place => place.top, 'only the bottom': place => !place.top,
+    'only the product': place => place.product, 'only the background': place => !place.product,
+  };
+  const MOVES = [...Object.keys(SCOPES), 'undo that'];
+  it.each(['product', 'scene'].flatMap(photo => LOOKS.flatMap(look => [[], ...MOVES.map(move => [move]), ...MOVES.map((move, index) => [move, MOVES[(index + 3) % MOVES.length]!]),
+    [look.less], [look.less, look.less], ['including the background', look.less], [look.less, 'only the top']]
+    .flatMap(follows => [true, false].map(reload => ({ photo, ...look, follows, reload, name: [look.words, ...follows].join('", "') }))))))(
+    'counts nothing twice in a look kept on a $photo and asked for again: "$name" (after a reload: $reload)', async ({ photo, words, type, field, more, less, off, follows, reload }) => {
       const first = await conversing(photo === 'product' ? productPhoto(400, 300).pixels : horizon());
       await keepsSaying(first, words);
-      const ask = await reopened(first.h, undefined, reload), kept = totals(layersNow(), ask.h.maskStore, type, field), before = structuredClone(layersNow());
-      // The same conversation where nothing was kept first says how much each step asks for; what was kept is under it.
-      const said: string[] = [];
+      const ask = await reopened(first.h, undefined, reload), before = structuredClone(layersNow()), kept = totals(before, ask.h.maskStore, type, field);
+      let amount = 0, where: (place: Place) => boolean = photo === 'product' ? place => place.product : () => true, took = 0;
+      const past: [number, typeof where][] = [];
       for (const text of [words, ...follows]) {
         ask.h.session.client.dispatch({ type: 'submit', text, context: ask.view().inputContext });
-        await waitForState(() => { expect(ask.view().execution).toBe('idle'); expect(ask.view().publicationReview ?? ask.view().refusal).not.toBeNull(); }).catch(() => null);
-        said.push(ask.view().refusal ? 'refused' : 'drafted');
+        await waitForState(() => { expect(ask.view().execution).toBe('idle'); expect(ask.view().currentDraft ?? ask.view().refusal).not.toBeNull(); });
+        // A part Ask cannot find is refused, and leaves the draft as it was.
+        if (ask.view().refusal) { expect(SCOPES[text], `refused "${text}"`).toBeDefined(); continue; }
+        if (text === 'undo that') [amount, where] = past.pop()!;
+        else {
+          past.push([amount, where]);
+          if (SCOPES[text]) where = SCOPES[text];
+          else amount += text === less ? -off[took++]! : more;
+        }
       }
-      if (!ask.view().publicationReview) return expect(layersNow()).toEqual(before);
-      expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
-      const now = totals(layersNow(), ask.h.maskStore, type, field), added = now.map((value, index) => value - kept[index]!);
-      console.log('TOTAL', JSON.stringify({ photo, words, follows, reload, said, kept, added: added.map(value => Math.round(value * 1000) / 1000) }));
+      const expected = PLACES.map((place, index) => kept[index]! + (where(place) ? amount : 0)), review = ask.view().publicationReview;
+      const committed = review ? (await ask.h.session.keep(review)).code === 'committed' : false;
+      // A draft that came back to what was kept has nothing to keep.
+      if (!committed) { expect(layersNow()).toEqual(before); expect(Math.abs(amount)).toBeLessThan(0.001); return; }
+      totals(layersNow(), ask.h.maskStore, type, field).forEach((value, index) => expect(value).toBeCloseTo(expected[index]!, 2));
     });
 
   it.each(Array.from({ length: 90 }, (_, seed) => seed))('keeps everything the person did between two requests, whatever it was (case %i)', async seed => {
@@ -1948,7 +1965,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     sameUnder(after, before.slice(0, highest + 1));
     for (const [index, layer] of before.entries()) {
       expect({ ...after[index]!, effects: [] }).toEqual({ ...layer, effects: [] });
-      expect(after[index]!.effects.filter(effect => layer.effects.some(value => value.id === effect.id))).toEqual(layer.effects.filter(effect => after[index]!.effects.some(value => value.id === effect.id)));
+      const was = layer.effects.map(unmarked), now = after[index]!.effects.map(unmarked);
+      expect(now.filter(effect => was.some(value => value.id === effect.id))).toEqual(was.filter(effect => now.some(value => value.id === effect.id)));
       expect(after[index]!.effects.slice(0, layer.effects.length).map(effect => effect.type)).toEqual(layer.effects.map(effect => effect.type));
     }
     for (const [id, data] of masks) if (ids.has(id)) expect(ask.h.maskStore.get(id)!.data).toEqual(data);

@@ -23,8 +23,8 @@ import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/ma
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
-import { createCreativePartnerKeptLookCompilerV1, createCreativePartnerKeptLookMemoryV1, keptLookFitsV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
-import { keptLookKeyV1, keptProductLayerIdV1, newKeptLookEffectIdV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
+import { createCreativePartnerKeptLookCompilerV1, createCreativePartnerKeptLookMemoryV1, idsAsKeptV1, keptLookFitsV1, keptLookModelV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
+import { keptProductLayerIdV1, newKeptLookEffectIdV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import { publishLayerFromAreaRefusalV1 } from './layerFromAreaRefusal';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
@@ -1004,7 +1004,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (!rebaseGeometryKeep(c, publication.published, publication.historyAfter, p.review, c.proof?.nativeDigest ?? null, p.anchor, p.commitIds)) block();
         return;
       }
-      committedIds = p.commitIds;
+      committedIds = idsAsKeptV1(p.commitIds, publication.published);
       committedDraft = c.draft; committedPublicationId = p.review.reviewId; committedCommand = commandPublishedForDocument(publication.published) ?? null;
       if (!committedCommand) block();
       committedBranchId = c.draft.branchId; committedCaptureFrameId = createId('cp-kept-frame');
@@ -1281,7 +1281,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const graph = interpretation && reconcileDemonstrationGraphV1(draft.graph, interpretation);
         if (!graph) return refused('unsupported');
         const compiled = compiler.compile({ sourceDocument, anchorDocument: environment.document, graph, ownedIds, regions: [] });
-        if (compiled.code !== 'compiled' || creativePartnerDocumentModelV1(compiled.document) !== model || !isCurrent()) return refused('ownership-changed');
+        if (compiled.code !== 'compiled' || keptLookModelV1(compiled.document) !== keptLookModelV1(environment.document) || !isCurrent()) return refused('ownership-changed');
         const prepared: CreativePartnerManualDemonstrationV1 = Object.freeze({ code: 'prepared', snapshot, previousSource, baseBranchId, isCurrent });
         demonstrations.set(prepared, { selection, graph, beforeAnchor, environment }); return prepared;
       } catch { return refused('proof-unavailable'); }
@@ -1297,7 +1297,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const first = held.selection.commands[0]!;
         if (classified.code !== 'classified' || readHistoryRecipeMintTransitionV1(first.recipeMintWitness, first)?.before !== anchor.document) return refused('ownership-changed');
         const compiled = compiler.compile({ sourceDocument, anchorDocument: held.environment.document, graph: held.graph, ownedIds: committedIds, regions: [] });
-        if (compiled.code !== 'compiled' || creativePartnerDocumentModelV1(compiled.document) !== creativePartnerDocumentModelV1(held.environment.document)) return refused('ownership-changed');
+        if (compiled.code !== 'compiled' || keptLookModelV1(compiled.document) !== keptLookModelV1(held.environment.document)) return refused('ownership-changed');
         renderer.invalidate(); const raw = renderer.captureCreativeNativeSnapshot(held.environment.document);
         if (!raw || !creativeSourcePixelsAreOpaqueV1(raw)) return refused('proof-unavailable');
         const digest = await sha256Bytes(new Uint8Array(raw.data.buffer, raw.data.byteOffset, raw.data.byteLength).slice());
@@ -1491,7 +1491,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const draft = committedDraft; const currentSource = source; const command = committedCommand;
       const publicationId = committedPublicationId;
       const nativeEffects = (committedIds?.orderedAdjustments?.filter(adjustment => adjustment.regionId === null)
-        .flatMap(adjustment => adjustment.effects) ?? committedIds?.globalEffects)?.map(({ effectId }) => anchor.document.layers.flatMap(layer => layer.effects).find(effect => keptLookKeyV1(effect.id) === keptLookKeyV1(effectId)));
+        .flatMap(adjustment => adjustment.effects) ?? committedIds?.globalEffects)?.map(({ effectId }) => anchor.document.layers.flatMap(layer => layer.effects).find(effect => effect.id === effectId));
       return Object.freeze({ draft, currentSource, publicationId, commandId: publicationId,
         nativeEffects: nativeEffects?.every(effect => effect !== undefined) ? structuredClone(nativeEffects) : undefined,
         isCurrent: () => anchorCurrent() && source === currentSource && committedDraft === draft

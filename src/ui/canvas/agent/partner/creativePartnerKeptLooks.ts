@@ -1,5 +1,6 @@
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
+import { creativePartnerDocumentModelV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { keptLookKeyV1, keptProductMaskIsUntouchedV1, layersAskMayChangeV1, readSavedLooksV1, withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
@@ -74,6 +75,17 @@ export function createCreativePartnerKeptLookMemoryV1(readMask: (layer: Layer) =
     },
   });
 }
+
+/** The ids Ask made a Keep with, as the published photo has them: each effect's carries the fingerprint of its layer. */
+export function idsAsKeptV1(ids: CreativeAssignmentNativeIdsV1, published: Document): CreativeAssignmentNativeIdsV1 {
+  const now = new Map(published.layers.flatMap(layer => layer.effects.map(effect => [keptLookKeyV1(effect.id), effect.id] as const)));
+  const effects = (made: CreativeAssignmentNativeIdsV1['globalEffects']) => made.map(effect => ({ ...effect, effectId: now.get(keptLookKeyV1(effect.effectId)) ?? effect.effectId }));
+  return { ...ids, globalEffects: effects(ids.globalEffects), regionAdjustments: ids.regionAdjustments.map(stage => ({ ...stage, effects: effects(stage.effects) })),
+    ...(ids.orderedAdjustments ? { orderedAdjustments: ids.orderedAdjustments.map(stage => ({ ...stage, effects: effects(stage.effects) })) } : {}) };
+}
+/** A document as text, whoever changed a look last: a value moved by hand leaves the fingerprint behind. */
+export const keptLookModelV1 = (document: Document): string => creativePartnerDocumentModelV1({ ...document,
+  layers: document.layers.map(layer => ({ ...layer, effects: layer.effects.map(effect => ({ ...effect, id: keptLookKeyV1(effect.id) })) })) });
 
 const FRAMING = new Set<string>(['crop', 'straighten', 'frame-subject', 'floor-shadow']);
 /**

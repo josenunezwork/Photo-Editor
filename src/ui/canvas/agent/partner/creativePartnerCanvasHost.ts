@@ -1645,16 +1645,16 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             straightenProposal, stepOffset });
         // A look kept along with a crop, less noise or a shadow is in the photo itself. Asked for again, it changes there.
         const keptLooks = request.attempt.origin === 'local' ? adapter?.readKeptLooks?.() ?? [] : [];
-        let withKept = graphWithKeptLooksV1(interpretGraph, keptLooks, markedAreaRegion);
+        const withKept = graphWithKeptLooksV1(interpretGraph, keptLooks, markedAreaRegion);
         interpreted = interpretIn(withKept);
-        // One request cannot sharpen and blur the same place, so asking for the one leaves a kept look of the other out.
-        for (const kind of ['sharpen', 'gaussian-blur'] as const) {
-          if (interpreted.code === 'interpreted' || !keptLooks.some(look => look.operation.kind === kind)) continue;
-          withKept = graphWithKeptLooksV1(interpretGraph, keptLooks, markedAreaRegion, [kind]);
-          interpreted = interpretIn(withKept);
-        }
         if (withKept !== interpretGraph) {
-          const settled = interpreted.code === 'interpreted' ? settleKeptLooksV1(interpreted, interpretGraph, withKept) : null;
+          let settled = interpreted.code === 'interpreted' ? settleKeptLooksV1(interpreted, interpretGraph, withKept) : null;
+          // One request cannot sharpen and blur the same place, so asking for the one leaves a kept look of the other out.
+          for (const kind of ['gaussian-blur', 'sharpen'] as const) {
+            if (settled || !withKept.operations.some(operation => operation.kind === kind)) continue;
+            const without = graphWithKeptLooksV1(interpretGraph, keptLooks, markedAreaRegion, [kind]), again = interpretIn(without);
+            settled = without !== interpretGraph && again.code === 'interpreted' ? settleKeptLooksV1(again, interpretGraph, without) : null;
+          }
           interpreted = settled ?? interpretIn(interpretGraph);
           // Laid over the kept look instead of replacing it: over the product alone, the background would keep that look.
           if (!settled && interpreted.code === 'interpreted' && !markedAreaRegion) {
