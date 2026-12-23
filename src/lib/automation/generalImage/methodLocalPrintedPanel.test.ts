@@ -3,15 +3,14 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { localMethodFixture } from '@/test/localMethodFixture';
 import { parseStoredGeneralImageMethodDefinition } from './methodProtocol';
-import { readPrintedPanel } from './methodLocalPrintedPanel';
-import { SMOOTH_BACKDROP_ROUTE } from './methodLocalSmoothBackdrop';
+import { liesOnLargerPanel } from './methodLocalPrintedPanel';
 import { LOCAL_OBJECT_ROUTE } from './methodLocalSubject';
 import { resolveMethodSubject } from './methodLocalSam';
 
 const W = 320, H = 320;
 const inCover = (x: number, y: number) => x >= 80 && x < 240 && y >= 50 && y < 270;
 const inPicture = (x: number, y: number) => (x - 150) ** 2 / 40 ** 2 + (y - 175) ** 2 / 60 ** 2 <= 1;
-type Face = 'printed' | 'plain' | 'wood' | 'weave' | 'stripes' | 'motifs' | 'none';
+type Face = 'printed' | 'plain' | 'wood' | 'none';
 
 /** Seven letters, five columns by seven rows each, drawn two pixels to a cell. */
 const LETTERS = [
@@ -24,12 +23,9 @@ const inWord = (x: number, y: number) => {
   const col = Math.floor(x / 2), row = Math.floor(y / 2), at = Math.floor(col / 6);
   return x >= 0 && y >= 0 && row < 7 && at < LETTERS.length && col % 6 < 5 && LETTERS[at]![row * 5 + col % 6] === '1';
 };
-/** Dark marks on the face: one line of lettering, the edges of a board, mat or cloth, or a motif row printed over and over. */
+/** Dark marks on the face: one line of lettering, or the grain of a board. */
 const marked = (face: Face, x: number, y: number) => face === 'printed' ? inWord(x - 110, y - 74)
-  : face === 'wood' ? Math.sin(y * 0.9 + 3 * Math.sin(x / 47)) + Math.sin(y * 0.37 + x / 90) > 1.1
-    : face === 'weave' ? ((x >> 3) + (y >> 3)) % 2 === 0
-      : face === 'stripes' ? (y >> 3) % 2 === 0
-        : face === 'motifs' && inWord((x - 84) % 84, (y - 54) % 20);
+  : face === 'wood' && Math.sin(y * 0.9 + 3 * Math.sin(x / 47)) + Math.sin(y * 0.37 + x / 90) > 1.1;
 
 /**
  * A pale backdrop falling off to one side, with a dark object on a warm rectangular face, or on no face. The
@@ -47,15 +43,17 @@ function photo(face: Face) {
   return { width: W, height: H, rgba };
 }
 const mask = (inside: (x: number, y: number) => boolean) => Uint8Array.from({ length: W * H }, (_, i) => (inside(i % W, Math.floor(i / W)) ? 255 : 0));
+const objectAlpha = (size: number) => Uint8Array.from({ length: size * size }, (_, i) =>
+  inPicture(((i % size) + 0.5) * W / size, (Math.floor(i / size) + 0.5) * H / size) ? 255 : 0);
 const read = (face: Face, classical: Uint8Array | null = null) => {
   const { width, height, rgba } = photo(face);
-  return readPrintedPanel({ width, height, data: rgba }, mask(inPicture), classical);
+  return liesOnLargerPanel({ width, height, data: rgba }, mask(inPicture), classical);
 };
 
-it.each([['printed', 'panel'], ['plain', 'unsure'], ['wood', 'unsure'], ['weave', 'unsure'], ['stripes', 'unsure'], ['motifs', 'unsure'], ['none', 'none']] as const)(
-  'calls the larger object the product only when lettering is printed on it: %s', (face, kind) => { expect(read(face).kind).toBe(kind); });
+it.each([['printed', true], ['plain', true], ['wood', true], ['none', false]] as const)(
+  'finds the larger four-sided object whatever its face shows: %s', (face, larger) => { expect(read(face)).toBe(larger); });
 
-it('is unsure when only the classical matte still shows the sides of the larger object, and needs those sides in the photo', () => {
+it('still speaks when only the classical matte still shows the sides of the larger object, and needs those sides in the photo', () => {
   // Noise over the whole frame leaves the smooth-backdrop reader without an outline.
   const noisy = (face: Face) => {
     const source = photo(face);
@@ -64,30 +62,32 @@ it('is unsure when only the classical matte still shows the sides of the larger 
     return { width: W, height: H, data: source.rgba };
   };
   const leaked = mask((x, y) => inCover(x, y) && !(x > 160 && y > 90 && y < 230));
-  expect(readPrintedPanel(noisy('printed'), mask(inPicture), leaked).kind).toBe('unsure');
+  expect(liesOnLargerPanel(noisy('printed'), mask(inPicture), leaked)).toBe(true);
   const bare = photo('none');
-  expect(readPrintedPanel({ width: W, height: H, data: bare.rgba }, mask(inPicture), leaked).kind).toBe('none');
+  expect(liesOnLargerPanel({ width: W, height: H, data: bare.rgba }, mask(inPicture), leaked)).toBe(false);
 });
 
-it.each(['printed', 'plain', 'wood'] as const)('delivers a lettered cover whole and holds an object on a board or mat: %s', async face => {
+it.each(['printed', 'plain', 'wood'] as const)('holds the photo, releasing neither the print nor a larger object that may be a board or a lettered cloth: %s', async face => {
   const size = SALIENT_OBJECT_MODEL.size;
   const model: LocalObjectModelPorts = {
-    segmentObject: vi.fn(async () => ({ width: size, height: size, alpha: Uint8Array.from({ length: size * size }, (_, i) =>
-      inPicture(((i % size) + 0.5) * W / size, (Math.floor(i / size) + 0.5) * H / size) ? 255 : 0) })),
+    segmentObject: vi.fn(async () => ({ width: size, height: size, alpha: objectAlpha(size) })),
     segmentPeople: vi.fn(async () => null),
   };
   const method = parseStoredGeneralImageMethodDefinition(await localMethodFixture())!;
   const { evidence, record } = await resolveMethodSubject((method as { artifact: Parameters<typeof resolveMethodSubject>[0] }).artifact, photo(face), { getObjectModel: () => model });
   expect(model.segmentObject).toHaveBeenCalledOnce();
   expect(record.attempts[0]).toMatchObject({ route: LOCAL_OBJECT_ROUTE, reason: 'contradicts-classical-mask' });
-  if (face !== 'printed') {
-    expect(evidence.alpha ?? null).toBeNull();
-    expect(evidence.refusalReason).toContain('contradicts-classical-mask');
-    return;
-  }
-  expect(record.route).toBe(SMOOTH_BACKDROP_ROUTE);
-  const cover = mask(inCover);
-  let missed = 0;
-  for (let i = 0; i < cover.length; i++) if ((cover[i]! >= 128) !== (evidence.alpha![i]! >= 128)) missed++;
-  expect(missed).toBeLessThan(0.03 * cover.filter(v => v).length);
+  expect(evidence.alpha ?? null).toBeNull();
+  expect(evidence.refusalReason).toContain('contradicts-classical-mask');
+});
+
+it('leaves an outline with nothing larger around it alone', async () => {
+  const size = SALIENT_OBJECT_MODEL.size;
+  const model: LocalObjectModelPorts = {
+    segmentObject: vi.fn(async () => ({ width: size, height: size, alpha: objectAlpha(size) })), segmentPeople: vi.fn(async () => null),
+  };
+  const method = parseStoredGeneralImageMethodDefinition(await localMethodFixture())!;
+  const { evidence, record } = await resolveMethodSubject((method as { artifact: Parameters<typeof resolveMethodSubject>[0] }).artifact, photo('none'), { getObjectModel: () => model });
+  expect(record.route).toBe(LOCAL_OBJECT_ROUTE);
+  expect(evidence.alpha?.some(v => v >= 128)).toBe(true);
 });

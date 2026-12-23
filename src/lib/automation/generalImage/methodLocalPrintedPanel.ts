@@ -1,14 +1,14 @@
-import { erode } from '@/lib/marketplace/morphology';
-import { smoothBackdropCutout, type SmoothBackdropCutout } from '@/lib/marketplace/smoothBackdropCutout';
-import { carriesLettering } from './methodLocalLettering';
+import { smoothBackdropCutout } from '@/lib/marketplace/smoothBackdropCutout';
 import { sourceGradient, SUBJECT_MATTE_ADMISSION } from './methodLocalSubject';
 
 /**
  * A printed product (book, box, card, framed print) and the thing pictured on it. The object model answers "the most
  * salient object", which on a cover is the object in the picture: its contour is a real edge and it lies wholly inside
  * the classical outline, so every matte check passes and the product around it is thrown away. The evidence against it is
- * the larger object off the backdrop that holds the whole outline and is itself four-sided. That object may instead be a
- * board or mat the product lies on, so it is the product only when lettering is printed on it beside the outline.
+ * the larger object off the backdrop that holds the whole outline and is itself four-sided.
+ *
+ * That object may instead be a board, cloth or tray the product lies on, so this only ever holds the photo. Do not release
+ * the larger object on what its face shows: patterned cloth reads as lettering, and shops do letter their towels and trays.
  */
 export const PRINTED_PANEL = Object.freeze({
   /** Least share of the model's outline inside the larger object. */
@@ -23,8 +23,6 @@ export const PRINTED_PANEL = Object.freeze({
   minimumQuadFill: 0.93,
   /** Share of its hull the larger object fills; a ragged or many-armed product does not. */
   minimumHullFill: 0.93,
-  /** Pixels (768 px working grid) by which the face around the outline is read clear of both contours. */
-  faceInset: 8,
   /**
    * With no outline of the larger object that holds, the classical matte's hull still says where its sides are. Three of
    * the four must lie on photographic edges for this share of their length: drawn cards measured 0.85 or more on the
@@ -134,32 +132,21 @@ function held(outline: Uint8Array, region: (i: number) => boolean) {
   return { inside: own ? shared / own : 0, share: area ? shared / area : 1 };
 }
 
-export type PrintedPanelReading =
-  /** Nothing larger and four-sided holds the outline. */
-  | { readonly kind: 'none' }
-  /** The outline is part of the print on this larger object, whose own outline holds. */
-  | { readonly kind: 'panel'; readonly cut: SmoothBackdropCutout }
-  /** A larger four-sided object holds the outline, but whether it is the product, or where it ends, cannot be told. */
-  | { readonly kind: 'unsure' };
-
-/** Asks whether an outline the object model chose is only what is printed on a larger product. All planes are on the working grid. */
-export function readPrintedPanel(working: Working, outline: Uint8Array, classical: Uint8Array | null): PrintedPanelReading {
+/**
+ * Whether an outline the object model chose lies on a larger four-sided object, so that it may be only what is printed on
+ * the product. All planes are on the working grid.
+ */
+export function liesOnLargerPanel(working: Working, outline: Uint8Array, classical: Uint8Array | null): boolean {
   const { width, height } = working, limits = PRINTED_PANEL;
   const cut = smoothBackdropCutout(working);
   if (!('refusal' in cut)) {
     const { inside, share } = held(outline, i => cut.alpha[i]! >= 128);
     const shape = inside >= limits.minimumInside && share <= limits.maximumShare ? measureFourSided(cut.alpha, width, height) : null;
-    if (shape && shape.quadFill >= limits.minimumQuadFill && shape.hullFill >= limits.minimumHullFill) {
-      const inset = Math.max(1, Math.round(limits.faceInset * Math.max(width, height) / 768));
-      const object = erode(Uint8Array.from(cut.alpha, v => (v >= 128 ? 1 : 0)), width, height, inset);
-      const around = erode(Uint8Array.from(outline, v => (v >= 128 ? 0 : 1)), width, height, inset);
-      // Edges alone do not make a face printed: a wooden board, a woven mat or a striped cloth under a product has them too.
-      return carriesLettering(working, object.map((on, i) => on & around[i]!)) ? { kind: 'panel', cut } : { kind: 'unsure' };
-    }
+    if (shape && shape.quadFill >= limits.minimumQuadFill && shape.hullFill >= limits.minimumHullFill) return true;
   }
   const shape = classical ? measureFourSided(classical, width, height) : null;
-  if (!shape || shape.quadFill < limits.minimumQuadFill) return { kind: 'none' };
+  if (!shape || shape.quadFill < limits.minimumQuadFill) return false;
   const { inside, share } = held(outline, i => insideCorners(shape.corners, (i % width) + 0.5, Math.floor(i / width) + 0.5));
-  if (inside < limits.minimumInside || share > limits.maximumHullShare) return { kind: 'none' };
-  return sideSupport(shape.corners, sourceGradient(working), width, height)[1]! >= limits.minimumSideSupport ? { kind: 'unsure' } : { kind: 'none' };
+  if (inside < limits.minimumInside || share > limits.maximumHullShare) return false;
+  return sideSupport(shape.corners, sourceGradient(working), width, height)[1]! >= limits.minimumSideSupport;
 }
