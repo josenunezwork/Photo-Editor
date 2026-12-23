@@ -266,7 +266,7 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
   function scoreDraft(candidate: RenderedLayerCandidate, matte: ResolvedMatte, scope: MatteWriteScope | undefined, id: string) {
     const nativeReplay = working === native ? null : replayRehearsalCandidate(candidate, matte, working, native, scope);
     const output = nativeReplay?.result ?? candidate.raster;
-    const nativeScope = nativeReplay?.admitted ?? nativeReplay?.envelope;
+    const nativeScope = nativeReplay?.envelope;
     const workingLimit = scope?.('working', matte.roi, working);
     const alpha = workingLimit ? candidate.alpha.map((a, i) => Math.min(a, workingLimit[i]!)) : candidate.alpha;
     const previewOutside = countOutside(working, candidate.raster, matte.roi, alpha);

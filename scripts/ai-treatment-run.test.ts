@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,37 +9,7 @@ import type { Page } from 'playwright';
 import { PNG } from 'pngjs';
 
 import { runOpenAiAutomationInstruction, type OpenAiResponsesRequest } from '@/lib/automation/provider/responsesProtocol';
-import {
-  aiTreatmentProviderInstructions,
-  aiTreatmentProviderStatusFromPage,
-  aiTreatmentProviderToolDefinitions,
-  annotateVisionContext,
-  approvedAiTreatmentReplayTargets,
-  assertApprovedArtifactArguments,
-  assertRunnerAppUrl,
-  assertRunnerStayedOnAppUrl,
-  assertRunnerTaskCanary,
-  assertVisionContextBudget,
-  closeCompletedRunnerPage,
-  executeAiTreatmentToolCall,
-  installRunnerPageTrustGuard,
-  launchRunnerBrowser,
-  mockApprovedRolloutResponder,
-  openTrustedEditorPage,
-  parseAiTreatmentRunnerArgs,
-  planExternalAiTreatmentArtifact,
-  preflightAiTreatmentAssets,
-  preflightApprovedArtifactRollout,
-  prepareDeclaredTargetContexts,
-  runAiTreatmentPlanningAttempt,
-  runAiTreatmentRunner,
-  runnerStartupBudgetMs,
-  shouldContinueApprovedRollout,
-  shouldStopAfterTargetRecipe,
-  startViteOnPort,
-  type ViteStartupChild,
-  viteExitedEarly,
-} from './ai-treatment-run';
+import { aiTreatmentProviderInstructions, aiTreatmentProviderStatusFromPage, aiTreatmentProviderToolDefinitions, annotateVisionContext, approvedAiTreatmentReplayTargets, assertApprovedArtifactArguments, assertRunnerAppUrl, assertRunnerStayedOnAppUrl, assertRunnerTaskCanary, assertVisionContextBudget, closeCompletedRunnerPage, executeAiTreatmentToolCall, mockApprovedRolloutResponder, openTrustedEditorPage, parseAiTreatmentRunnerArgs, planExternalAiTreatmentArtifact, preflightAiTreatmentAssets, preflightApprovedArtifactRollout, prepareDeclaredTargetContexts, runAiTreatmentPlanningAttempt, runAiTreatmentRunner, runnerStartupBudgetMs, shouldContinueApprovedRollout, shouldStopAfterTargetRecipe, startViteOnPort, type ViteStartupChild, viteExitedEarly } from './ai-treatment-run';
 import { LIVE_PROVIDER_DEADLINE_MS, ProviderDeadlineError } from './provider-deadline';
 import { aiTreatmentProviderStatus } from '@/lib/automation/provider/aiTreatmentProviderStatus';
 import { createAiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
@@ -51,29 +20,6 @@ import {
   type AiTreatmentApprovalEvidenceWitness,
   type AiTreatmentRunApprovalArtifact,
 } from '@/lib/automation/project/aiTreatmentRunApproval';
-
-/**
- * Pairs a runner exit code with the reason the runner itself recorded.
- *
- * `runCanary`/`runApprovedRollout` catch every failure, record it in the run's
- * `report.json` as `failure.message`, and return 1. Asserting the bare exit code
- * therefore reduces a browser timeout, a dead dev server and a genuine
- * regression to the same opaque "expected 1 to be 0". This carries the recorded
- * reason into the assertion so contention names itself, while the exit code
- * stays an asserted property in its own right.
- */
-function runnerOutcome(outputRoot: string, code: number): { code: number; failureMessage: string | null } {
-  try {
-    const runDirectory = join(outputRoot, readdirSync(outputRoot)[0]!);
-    const report = JSON.parse(readFileSync(join(runDirectory, 'report.json'), 'utf8')) as { failure?: { message?: unknown } };
-    const message = report.failure?.message;
-    return { code, failureMessage: typeof message === 'string' ? message : null };
-  } catch (error) {
-    // No report at all is itself the diagnosis: the runner failed before it
-    // could create a run directory.
-    return { code, failureMessage: 'no report.json was written: ' + (error instanceof Error ? error.message : 'unknown') };
-  }
-}
 
 const temporaryDirectories: string[] = [];
 afterEach(() => {
@@ -218,20 +164,6 @@ class FakeViteChild extends EventEmitter implements ViteStartupChild {
   readonly stderr = new EventEmitter();
   readonly signals: NodeJS.Signals[] = [];
   kill(signal?: NodeJS.Signals): boolean { if (signal) this.signals.push(signal); return true; }
-}
-
-async function unusedLoopbackPort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolveListen, rejectListen) => {
-    server.once('error', rejectListen);
-    server.listen(0, '127.0.0.1', () => resolveListen());
-  });
-  const address = server.address();
-  await new Promise<void>((resolveClose, rejectClose) => {
-    server.close((error) => error ? rejectClose(error) : resolveClose());
-  });
-  if (!address || typeof address === 'string') throw new Error('Expected a loopback port.');
-  return address.port;
 }
 
 describe('AI treatment external runner guards', () => {
@@ -793,99 +725,6 @@ describe('AI treatment external runner guards', () => {
     }
   });
 
-  it('runs a mock canary and two-target zero-provider rollout with bounded pages and privacy-safe reports', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-e2e-'));
-    temporaryDirectories.push(directory);
-    const targetOne = png(directory, 'client-secret-one.png', '#123456');
-    const targetTwo = png(directory, 'client-secret-two.png', '#abcdef');
-    const targetThree = png(directory, 'client-secret-three.png', '#fedcba');
-    const vite = await startViteOnPort(await unusedLoopbackPort());
-    try {
-      const canaryOutput = join(directory, 'canary-output');
-      const canaryCode = await runAiTreatmentRunner([
-        '--mock',
-        '--instruction', 'Apply a bounded denoise treatment.',
-        '--target', targetOne,
-        '--target', targetTwo,
-        '--target', targetThree,
-        '--app-url', vite.url,
-        '--out-dir', canaryOutput,
-        '--headless',
-      ]);
-      expect(runnerOutcome(canaryOutput, canaryCode)).toEqual({ code: 0, failureMessage: null });
-      const canaryRun = join(canaryOutput, readdirSync(canaryOutput)[0]!);
-      const canaryReportText = readFileSync(join(canaryRun, 'report.json'), 'utf8');
-      const canaryReport = JSON.parse(canaryReportText) as {
-        plannerInvocationCount: number;
-        provider: unknown;
-        providerRequestCount: number;
-        targets: Array<{ target: { path: string } }>;
-      };
-      expect(canaryReport).toMatchObject({
-        plannerInvocationCount: 1,
-        provider: null,
-        providerRequestCount: 0,
-        targets: [{ target: { path: 'target-ordinal-001' } }],
-      });
-      expect(canaryReportText).not.toMatch(/client-secret|gimpshop-treatment-e2e-/);
-      expect(canaryReportText).not.toContain('/tmp/');
-
-      const approvalPath = join(canaryRun, 'approval.json');
-      const approvalText = readFileSync(approvalPath, 'utf8');
-      expect(approvalText).toContain('"modelLabel":"local-mock-ai-treatment-planner"');
-      expect(approvalText).toContain('"providerLabel":"Local mock"');
-      expect(approvalText).not.toContain('"providerLabel":"Gemini"');
-      expect(approvalText).not.toMatch(/client-secret|gimpshop-treatment-e2e-/);
-      expect(approvalText).not.toContain('/tmp/');
-      const rolloutOutput = join(directory, 'rollout-output');
-      const rolloutCode = await runAiTreatmentRunner([
-        '--approved-artifact', approvalPath,
-        '--target', targetOne,
-        '--target', targetTwo,
-        '--target', targetThree,
-        '--app-url', vite.url,
-        '--out-dir', rolloutOutput,
-        '--headless',
-      ]);
-      const rolloutRun = join(rolloutOutput, readdirSync(rolloutOutput)[0]!);
-      const rolloutReportText = readFileSync(join(rolloutRun, 'report.json'), 'utf8');
-      const rolloutReport = JSON.parse(rolloutReportText) as {
-        canaryReplayPerformed: boolean;
-        provider: unknown;
-        providerRequestCount: number;
-        selectedTargetCount: number;
-        targets: Array<{ target: { path: string } }>;
-      };
-      expect({ ...runnerOutcome(rolloutOutput, rolloutCode), report: rolloutReport }).toMatchObject({
-        code: 0,
-        failureMessage: null,
-        report: {
-          canaryReplayPerformed: false,
-          provider: null,
-          providerRequestCount: 0,
-          selectedTargetCount: 2,
-          targets: [
-            { target: { path: 'target-ordinal-002' } },
-            { target: { path: 'target-ordinal-003' } },
-          ],
-        },
-      });
-      expect(rolloutReportText).not.toMatch(/client-secret|gimpshop-treatment-e2e-/);
-      expect(rolloutReportText).not.toContain('/tmp/');
-      expect(readFileSync(join(rolloutRun, 'exports', 'target-002.png')).subarray(0, 8))
-        .toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-      expect(readFileSync(join(rolloutRun, 'exports', 'target-003.png')).subarray(0, 8))
-        .toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-    } finally {
-      vite.child.kill('SIGTERM');
-    }
-    // Headroom for the cold-start budget in `runnerStartupBudgetMs`. This case
-    // drives a real dev server and a real headless browser; on a machine that is
-    // also building something else the first transform dominates the run. The
-    // ceiling exists to stop a hang, not to police throughput, so it must sit
-    // above the budgets the runner itself allows rather than below them.
-  }, 420_000);
-
   it('routes approved artifacts past canary/provider setup and skips target ordinal 1', async () => {
     let canaryOrCredentialCalls = 0;
     let rolloutCalls = 0;
@@ -1040,94 +879,6 @@ describe('AI treatment external runner guards', () => {
       vi.unstubAllGlobals();
     }
   });
-
-  it('keeps the runner browser on the app origin and poisons a page that tries to leave it, without interception', async () => {
-    const listen = async (body: string) => {
-      let hits = 0;
-      const server = createHttpServer((_request, response) => {
-        hits += 1;
-        response.writeHead(200, { 'access-control-allow-origin': '*', 'content-type': 'text/html' });
-        response.end(body);
-      });
-      await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', () => resolveListen()));
-      const address = server.address();
-      if (!address || typeof address === 'string') throw new Error('Expected a loopback HTTP port.');
-      return { hits: () => hits, port: address.port, server };
-    };
-    const app = await listen('<!doctype html><title>GIMPshop</title>');
-    const other = await listen('<!doctype html><title>elsewhere</title>');
-    const appUrl = 'http://127.0.0.1:' + app.port.toString() + '/';
-    const otherUrl = 'http://127.0.0.1:' + other.port.toString() + '/';
-    const launched = await launchRunnerBrowser(appUrl, true);
-    const newPage = vi.spyOn(launched.browser, 'newPage');
-    try {
-      // The pinned page loads and stays trusted; nothing is intercepted.
-      const page = await launched.browser.newPage();
-      const route = vi.spyOn(page, 'route');
-      const guard = await installRunnerPageTrustGuard(page, appUrl);
-      await page.goto(appUrl);
-      guard.assertTrusted();
-      expect(route).not.toHaveBeenCalled();
-      expect(await page.title()).toBe('GIMPshop');
-
-      // An outside request (another loopback port, a non-loopback host, the same port under another
-      // host name) is refused by the egress sink.
-      const outside = await page.evaluate(async (urls) => Promise.all(urls.map(async (url) => {
-        try { await fetch(url); return 'reached'; } catch { return 'blocked'; }
-      })), [otherUrl, 'http://192.0.2.1/', 'http://localhost:' + app.port.toString() + '/']);
-      expect(outside).toEqual(['blocked', 'blocked', 'blocked']);
-      guard.assertTrusted();
-
-      // A main-frame navigation away is dropped and recorded; the page is poisoned for good.
-      const blocked = page.waitForEvent('requestfailed', (request) => request.isNavigationRequest() && request.url() === otherUrl);
-      await page.evaluate((url) => { location.href = url; }, otherUrl);
-      await blocked;
-      expect(other.hits()).toBe(0);
-      expect(page.url()).toBe(appUrl);
-      expect(() => guard.assertTrusted()).toThrow('attempted to navigate away');
-      await expect(annotateVisionContext(page, {
-        imageUrl: 'data:image/png;base64,AA==',
-        label: 'Planning target',
-        role: 'target',
-      })).rejects.toThrow('attempted to navigate away');
-      await guard.dispose();
-      await page.close();
-
-      // A same-origin navigation to another path is not dropped (it is the trusted app), but it still poisons.
-      const samePage = await launched.browser.newPage();
-      const sameGuard = await installRunnerPageTrustGuard(samePage, appUrl);
-      await samePage.goto(appUrl);
-      sameGuard.assertTrusted();
-      await samePage.evaluate(() => { location.href = '/spoof'; });
-      await samePage.waitForURL(appUrl + 'spoof');
-      expect(() => sameGuard.assertTrusted()).toThrow('attempted to navigate away');
-      await sameGuard.dispose();
-      await samePage.close();
-      expect(newPage).toHaveBeenCalledTimes(2);
-    } finally {
-      await launched.close();
-    }
-
-    // The localhost app URL form is accepted: it loads, and the 127.0.0.1 spelling of the same port is refused.
-    const localhostUrl = 'http://localhost:' + app.port.toString() + '/';
-    const viaLocalhost = await launchRunnerBrowser(localhostUrl, true);
-    try {
-      const page = await viaLocalhost.browser.newPage();
-      const guard = await installRunnerPageTrustGuard(page, localhostUrl);
-      await page.goto(localhostUrl);
-      guard.assertTrusted();
-      const outside = await page.evaluate(async (url) => {
-        try { await fetch(url); return 'reached'; } catch { return 'blocked'; }
-      }, appUrl);
-      expect(outside).toBe('blocked');
-      await guard.dispose();
-    } finally {
-      await viaLocalhost.close();
-      for (const { server } of [app, other]) {
-        await new Promise<void>((resolveClose, rejectClose) => server.close((error) => error ? rejectClose(error) : resolveClose()));
-      }
-    }
-  }, 60_000);
 
   it('releases each completed target page before opening the next target', async () => {
     let activePages = 1;

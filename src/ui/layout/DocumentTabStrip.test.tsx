@@ -120,10 +120,4 @@ describe('DocumentTabStrip', () => {
       expect(closed(closeDocumentTab)).toEqual(['tab-b', 'tab-d', 'tab-a']);
     });
   });
-
-  describe('button tooltips', () => {
-  });
-
-  describe('keys and presses that belong to the tab, not the canvas', () => {
-  });
 });

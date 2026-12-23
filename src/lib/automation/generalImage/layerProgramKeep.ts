@@ -12,6 +12,7 @@ import {
 import { generalImageFrameExtensionMask, retainedFrameTransform, unwarpRetainedFrameMask, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto, warpRetainedFrameMaskOnto } from './framingRaster';
 import { unionLayerProgramPatchMask, type LayerProgramExecutionResult } from './layerProgramRunner';
 import type { PixelRect } from './layerProgramTypes';
+import { carryLinearSteps, eachWrittenPixel, startFromBytes, type WrittenPixels } from './layerProgramAdjustments';
 import {
   applyNativeRetainedAdjustment,
   applyRetainedMaskedPatch,
@@ -327,11 +328,15 @@ type RetainedPublicationLayer =
   | Readonly<{ kind: 'adjust'; adjustment: GeneralImageRetainedMaskedAdjustment }>
   | Readonly<{ kind: 'raster'; raster: RgbaImage; x: number; y: number; erase: boolean }>;
 
-function patchLayers(before: RgbaImage, after: RgbaImage): readonly RetainedPublicationLayer[] {
+/**
+ * The pixels of `after` that `before` lacks, and every one in `written`: the adjustments under this layer hold values past
+ * white, so a written pixel left out for having the same byte would show through a later darkening as a speck.
+ */
+function patchLayers(before: RgbaImage, after: RgbaImage, written?: Uint8Array): readonly RetainedPublicationLayer[] {
   const { width, height } = before;
   let left = width, top = height, right = -1, bottom = -1;
-  const changed = (offset: number) =>
-    before.data[offset] !== after.data[offset] || before.data[offset + 1] !== after.data[offset + 1]
+  const changed = (offset: number) => Boolean(written?.[offset >> 2])
+    || before.data[offset] !== after.data[offset] || before.data[offset + 1] !== after.data[offset + 1]
     || before.data[offset + 2] !== after.data[offset + 2] || before.data[offset + 3] !== after.data[offset + 3];
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -400,14 +405,15 @@ function* renderPublication(
   const hasExteriorPatch = steps.some(step => step.kind === 'masked-patch' && step.patch.frameExteriorOnly);
   const exterior = hasExteriorPatch && frame?.nativeExpansion && retainedTransform && framedSize
     ? generalImageFrameExtensionMask(retainedTransform, framedSize) : undefined;
-  let base = source, current = source;
+  let current = startFromBytes(source);
+  let base = current;
   let preReframe = source;
   let postReframe: RgbaImage | null = null;
   let postPermission: Uint8Array | undefined;
   let activePermission = permission;
   let hasAdjustment = false;
   const layers: RetainedPublicationLayer[] = [];
-  for (const step of steps) {
+  for (const [index, step] of steps.entries()) {
     if (step.kind === 'frame') {
       preReframe = current;
       current = yield* frameRaster(current);
@@ -422,7 +428,8 @@ function* renderPublication(
     } else if (step.kind === 'adjust') {
       const mask = nativeRetainedAdjustmentMask(step.adjustment, current, activePermission);
       if (!mask.some(Boolean)) continue;
-      current = applyNativeRetainedAdjustment(current, step.adjustment, mask);
+      current = applyNativeRetainedAdjustment(current, step.adjustment, mask,
+        { reuseSource: true, last: !steps.slice(index + 1).some(later => later.kind === 'adjust') });
       const projection = postReframe ? mask : frameMask(mask);
       if (projection.some(Boolean)) {
         layers.push({
@@ -433,11 +440,18 @@ function* renderPublication(
       }
     } else {
       const before = current;
+      const written: WrittenPixels[] = [];
       current = applyRetainedMaskedPatch(current, step.patch,
-        step.patch.frameExteriorOnly ? exterior : activePermission, false, postReframe ? frame : undefined);
+        step.patch.frameExteriorOnly ? exterior : activePermission, false, postReframe ? frame : undefined,
+        region => written.push(region));
+      carryLinearSteps(before, current, written);
       if (!hasAdjustment) base = current;
-      else if (postReframe) layers.push(...patchLayers(before, current));
-      else layers.push(...patchLayers(yield* frameRaster(before), yield* frameRaster(current)));
+      else if (before !== current) {
+        const mask = new Uint8Array(current.width * current.height);
+        eachWrittenPixel(current, written, pixel => { mask[pixel] = 255; });
+        if (postReframe) layers.push(...patchLayers(before, current, mask));
+        else layers.push(...patchLayers(yield* frameRaster(before), yield* frameRaster(current), frameMask(mask)));
+      }
     }
   }
   if (productInterior) {
