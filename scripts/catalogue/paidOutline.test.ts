@@ -9,7 +9,7 @@ import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import { keyWrapperNeverStarted, paidOutlineCandidates, runPaidOutline, type PaidOutlineWire } from './paidOutline';
 import { NANO_BANANA_3_OUTLINE_PRICING, openPaidOutlineLedger, paidOutlineSpendCap, type PaidOutlinePricing } from './paidOutlineSpend';
-import { combineReleaseReport, parseReleaseArgs, planCatalogueRelease, runCatalogueRelease } from './release';
+import { combineReleaseReport, parseReleaseArgs, planCatalogueRelease, releaseSummaryText, runCatalogueRelease } from './release';
 
 // Synthetic only: a striped ellipse on a light sweep, and a "provider reply" that is the sent canvas with the ellipse cut out.
 const W = 1024, H = 1024;
@@ -119,6 +119,20 @@ describe('paid outline: the flag', () => {
     expect(report.rows[0]).toMatchObject({ status: 'held', route: null, paidOutline: true, outputs: [], draft: { stage: 'outline', outputs: [{ path: 'outline/method/a.jpg' }] } });
     expect(report.rows[0]!.reasons.length).toBeGreaterThan(0);
     expect(report.rows[1]?.reasons).toContain('paid-outline-refused: split-subject');
+  });
+
+  it('counts a kept logo and a cut-off product on released photos only, not on a held draft that has them too', () => {
+    const cut = (source: string) => ({ ...prepared(source), exceptions: [{ reason: 'mark', blocking: true }, { reason: 'render:product-touches-photo-edge(bottom=0.402,limit=0.025)', blocking: false }] });
+    const written = (source: string): MethodRunRow => ({ ...held(source, 'a'.repeat(64), []), status: 'written', outputs: [{ path: source + '.png', sha256: 'f'.repeat(64), verified: true }],
+      execution: { catalogueLogo: { status: 'kept-unsafe' } } });
+    const summary = { model: 'm', revision: 'r', eligible: 1, sent: 1, admitted: 1, refused: 0, failed: 0, cached: 0, notSent: 0,
+      spend: { capMicros: 1_000_000, reservePerPhotoMicros: RESERVE, thisRunMicros: 0, ledgerMicros: 0 }, photos: [{ source: 'b.png', status: 'admitted' as const }] };
+    const report = combineReleaseReport([cut('a.png'), cut('b.png')], [written('a.png'), held('b.png', 'a'.repeat(64))], undefined, [], { summary, rows: [written('b.png')] });
+    expect(report.rows.map(row => [row.status, row.draft?.stage])).toEqual([['released', undefined], ['held', 'outline']]);
+    // The draft still says both to the person who looks at it.
+    for (const row of report.rows) expect(row.advisory).toMatch(/logo kept: removal unsafe; the photo cuts the product off at the bottom$/u);
+    expect(report).toMatchObject({ released: 1, held: 1, logoKeptUnsafe: 1, productCutOff: 1 });
+    expect(releaseSummaryText(report, 'report.json')).toContain('1 of 2 photos released, 1 held, 1 with a logo kept, 1 to check because the photo cuts the product off.');
   });
 
   it('leaves the report byte for byte as it was when no outline stage ran', () => {
