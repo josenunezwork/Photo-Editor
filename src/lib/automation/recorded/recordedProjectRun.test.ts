@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { defaultLevelsMap } from '@/engine/ops/registry';
+
 import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
@@ -79,6 +81,27 @@ describe('runRecordedProjectBatchV1 (rec-batchrun2)', () => {
     await runRecordedProjectBatchV1(automation([brighten, caption]), ['big'], read, (row, raster) => { visits.push({ row, raster }); });
     expect(visits[0]!.raster).toBeNull();
     expect(visits[0]!.row.holds).toContainEqual({ stepId: 't', reason: 'needs-the-app' });
+  });
+
+  it.each([
+    ['tritone', { shadowColor: '#102040', midtoneColor: '#a06030', highlightColor: '#fff0d0' }],
+    ['glow', { amount: 0.8, radius: 6, threshold: 0.2 }],
+    ['levels', { levels: { ...defaultLevelsMap(), alpha: { ...defaultLevelsMap().alpha, highOutput: 0.5 } } }],
+  ] as const)('holds the photo for a recorded %s, which the batch path cannot draw, instead of reporting it done without it', async (type, params) => {
+    const effect: RecordedStepV1 = {
+      id: 'fx', say: 'Effect on the whole photo', from: { historyIndex: 2, producer: 'operator-add-effect' }, kind: 'role-layer',
+      literal: { id: 'fx', kind: 'adjust', intent: 'Recorded effect', where: { role: 'full-frame' }, node: { type, params } },
+      binding: { kind: 'role', where: { role: 'full-frame' } }, status: 'decided',
+    };
+    for (const steps of [[effect], [brighten, effect]]) {
+      const visits: { row: RecordedProjectRunRowV1; raster: unknown }[] = [];
+      await runRecordedProjectBatchV1(automation(steps), ['p1'], read, (row, raster) => { visits.push({ row, raster }); });
+      expect(visits[0]!.row).toEqual({ photoId: 'p1', holds: [{ stepId: 'fx', reason: 'cannot-repeat' }], output: null });
+      expect(visits[0]!.raster).toBeNull();
+      const tryOn = await recordedReplayDraftPhotoV1(automation(steps), { photoId: 'p1', name: 'p1', pixels: photos.p1! });
+      expect(tryOn.after).toBeNull();
+      expect(tryOn.steps.at(-1)).toMatchObject({ stepId: 'fx', ok: false });
+    }
   });
 
   it('stops after photo 1 when aborted and delivers nothing further', async () => {

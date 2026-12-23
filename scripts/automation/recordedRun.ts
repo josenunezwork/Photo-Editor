@@ -328,7 +328,9 @@ export async function runRecordedAutomation(
     if (notReady.length) throw new Usage('This automation has ' + notReady.length.toString() + ' step(s) that cannot repeat or still need a decision. Open it in the app first.');
     const compiled = compileRecordedForReplayV1(automation);
     if (compiled.unrepeatable.length) {
-      throw new Usage('This automation has ' + compiled.unrepeatable.length.toString() + ' step(s) that cannot repeat as recorded. Open it in the app first.');
+      const held = new Set(compiled.unrepeatable.map(entry => entry.stepId));
+      const named = automation.steps.filter(step => held.has(step.id)).map(step => JSON.stringify(step.say)).join(', ');
+      throw new Usage('This automation has ' + held.size.toString() + ' step(s) that cannot repeat as recorded: ' + named + '. Open it in the app first.');
     }
     const needsApp = compiled.documentSteps.length > 0 || automation.steps.some(step => step.kind === 'document');
     if (!compiled.roleProgram && !needsApp) throw new Usage('This automation has nothing to repeat.');
