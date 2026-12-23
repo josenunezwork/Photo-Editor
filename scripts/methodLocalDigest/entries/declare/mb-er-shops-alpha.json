@@ -1,0 +1,10 @@
+{
+  "lane": "mb-er-shops-alpha",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalPixels.ts",
+    "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/lib/automation/project/jobs/projectMethodNativePixels.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Only photos with their own transparency change. Where the matte is the photo's own alpha, a Look's draft, full render and Keep now use the photo's straight edge colours and no studio backdrop; before, the edge was unmixed against the colour hidden under the clear pixels (up to 38 of 255 levels off on a soft edge, and different for different hidden colours). Opaque photos and model mattes take the same options and the same path as before (methodLocalPixels.sourceAlpha.test.ts)."
+}

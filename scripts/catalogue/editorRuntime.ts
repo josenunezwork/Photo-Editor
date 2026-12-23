@@ -49,6 +49,7 @@ import type { ApprovedCropAnchor } from '@/lib/automation/generalImage/framing';
 import type { BaselineEvidence } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { cutoutDoubt, flattenStraightAlphaOverColor, isCutoutPhoto, preparePixels, readTransparentBitmap, type PreparePixels } from './sourceAlpha';
 
 /**
  * Options every Prepare render passes to `frameSubjectOnBackground`, as the Method's renders do: a product's body is
@@ -212,27 +213,10 @@ function closeTexSource(bitmap: TexImageSource): void {
   }
 }
 
-function detectAlphaInput(rgba: Uint8Array): boolean {
-  let hasOpaque = false, hasTransparent = false;
-  for (let p = 3; p < rgba.length; p += 4) {
-    const a = rgba[p]!;
-    if (a > 0) hasOpaque = true;
-    if (a < 255) hasTransparent = true;
-    if (hasOpaque && hasTransparent) return true;
-  }
-  return false;
-}
-
-function flattenStraightAlphaOverColor(rgba: Uint8Array, bg: readonly [number, number, number]): Uint8Array {
-  const out = new Uint8Array(rgba.length);
-  for (let p = 0; p < rgba.length; p += 4) {
-    const a = rgba[p + 3]! / 255;
-    out[p] = Math.round(rgba[p]! * a + bg[0] * (1 - a));
-    out[p + 1] = Math.round(rgba[p + 1]! * a + bg[1] * (1 - a));
-    out[p + 2] = Math.round(rgba[p + 2]! * a + bg[2] * (1 - a));
-    out[p + 3] = 255;
-  }
-  return out;
+/** JPEG has no alpha channel, so the common photo skips the transparency readback. */
+async function isJpegBlob(blob: Blob): Promise<boolean> {
+  const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+  return head[0] === 0xff && head[1] === 0xd8;
 }
 
 async function fetchSourceDocument(
@@ -242,7 +226,7 @@ async function fetchSourceDocument(
 ): Promise<{
   readonly document: Document;
   readonly layerId: string;
-  readonly openedPixels: { width: number; height: number; data: Uint8Array } | null;
+  readonly openedPixels: PreparePixels | null;
   readonly resized: boolean;
   readonly originalWidth: number;
   readonly originalHeight: number;
@@ -262,9 +246,13 @@ async function fetchSourceDocument(
     height: opened.height,
     layers: [layer],
   });
+  let openedPixels: PreparePixels | null = opened.pixels && !opened.resized ? opened.pixels : null;
   try {
-    if (opened.pixels && !opened.resized) {
-      compositor.uploadPixelsToLayer(layer.id, opened.width, opened.height, opened.pixels.data);
+    // A bitmap alone says nothing about transparency: read on, its hidden colours would be cut as if they were the photo.
+    if (!openedPixels && !await isJpegBlob(blob)) openedPixels = readTransparentBitmap(opened.bitmap, opened.width, opened.height);
+    if (openedPixels) {
+      openedPixels = preparePixels(openedPixels);
+      compositor.uploadPixelsToLayer(layer.id, opened.width, opened.height, openedPixels.data);
     } else {
       compositor.uploadImageToLayer(layer.id, opened.bitmap);
     }
@@ -274,7 +262,7 @@ async function fetchSourceDocument(
   return {
     document: doc,
     layerId: layer.id,
-    openedPixels: opened.pixels && !opened.resized ? opened.pixels : null,
+    openedPixels,
     resized: opened.resized,
     originalWidth: opened.originalWidth,
     originalHeight: opened.originalHeight,
@@ -297,7 +285,7 @@ export function measureWorkingSweepAndEnvelope(working: { width: number; height:
 async function computeWorkingAnalysisForDocument(
   compositor: Compositor,
   doc: Document,
-  openedPixels: { width: number; height: number; data: Uint8Array } | null,
+  openedPixels: PreparePixels | null,
   originalWidth: number,
   originalHeight: number,
   colorProfile: ColorProfileSummary,
@@ -307,7 +295,7 @@ async function computeWorkingAnalysisForDocument(
 ): Promise<{ analysis: WorkingAnalysis; cutoutMs: number }> {
   const tCutout0 = performance.now();
 
-  if (openedPixels && detectAlphaInput(openedPixels.data)) {
+  if (openedPixels && isCutoutPhoto(openedPixels.data)) {
     const sample = compositor.captureCompositeSample(doc, 1500);
     const w = sample.width, h = sample.height;
     const workingAlpha = new Uint8Array(w * h);
@@ -318,7 +306,7 @@ async function computeWorkingAnalysisForDocument(
         workingAlpha[y * w + x] = openedPixels.data[(sy * doc.width + sx) * 4 + 3]!;
       }
     }
-    const flatWorking = flattenStraightAlphaOverColor(sample.data, [255, 255, 255]);
+    const flatWorking = flattenStraightAlphaOverColor(sample.data, [255, 255, 255]), doubt = cutoutDoubt(openedPixels);
     const toneSample = measureProductToneSample({
       id: cacheKey,
       width: w,
@@ -326,7 +314,7 @@ async function computeWorkingAnalysisForDocument(
       rgba: flatWorking,
       subjectAlpha: workingAlpha,
       sweep: null,
-      includeInSetMedian: true,
+      includeInSetMedian: doubt === null,
     });
     const floatWorking = new Float32Array(workingAlpha.length);
     for (let i = 0; i < workingAlpha.length; i += 1) floatWorking[i] = workingAlpha[i]! / 255;
@@ -349,12 +337,12 @@ async function computeWorkingAnalysisForDocument(
       details: null,
       sweep: null,
       sourceEnvelope: null,
-      segmentationStatus: 'ok',
-      segmentationReason: null,
+      segmentationStatus: doubt === null ? 'ok' : 'uncertain',
+      segmentationReason: doubt,
       sourceBorderContact: 0,
       subjectContrast: subjectEv.contrast ?? null,
       toneSample,
-      ...(hardwareTone ? { anchorEvidence: extractToneAnchors({ width: w, height: h, rgba: flatWorking, subjectAlpha: workingAlpha }) } : {}),
+      ...(hardwareTone && doubt === null ? { anchorEvidence: extractToneAnchors({ width: w, height: h, rgba: flatWorking, subjectAlpha: workingAlpha }) } : {}),
     };
     return { analysis, cutoutMs: performance.now() - tCutout0 };
   }
@@ -463,7 +451,7 @@ async function computeWorkingAnalysisForDocument(
 
   const review = reviewCatalogueSegmentation({
     method: cutoutMethod,
-    matteConfidence: assessSubjectMatteConfidenceV1({ width: workingW, height: workingH, rgba: workingRgba, subjectAlpha: workingAlpha, method: cutoutMethod, hasFace }),
+    matteConfidence: openedPixels?.unsureOutline ? 'low' : assessSubjectMatteConfidenceV1({ width: workingW, height: workingH, rgba: workingRgba, subjectAlpha: workingAlpha, method: cutoutMethod, hasFace }),
     sanity,
     sourceBorderContact,
     featureless,

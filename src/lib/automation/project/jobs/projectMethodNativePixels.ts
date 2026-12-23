@@ -1,5 +1,5 @@
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
-import { LOCAL_METHOD_PIXEL_OPTIONS } from '@/lib/automation/generalImage/methodLocalPixels';
+import { localMethodPixelOptions } from '@/lib/automation/generalImage/methodLocalPixels';
 import { estimateStudioSweepField, localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import { decontaminateSubjectForeground } from '@/lib/selection/subjectBackgroundFill';
 
@@ -12,6 +12,8 @@ export function prepareProjectMethodNativePixels(candidate: LocalMethodCandidate
   const { source, mask, background } = candidate;
   const { foreground, alpha } = decontaminateSubjectForeground({ width: source.width, height: source.height, rgba: source.rgba, subjectAlpha: mask,
     background: background ?? undefined, sweep: estimateStudioSweepField(localMethodWorkingSource(source)), refractiveTrimap,
-    ...LOCAL_METHOD_PIXEL_OPTIONS });
+    ...localMethodPixelOptions(source.rgba, mask) });
+  // A transparent photo's own colours come back with its alpha still on them; the mask already carries it.
+  for (let p = 3; p < foreground.length; p += 4) foreground[p] = 255;
   return { foreground, alpha };
 }
