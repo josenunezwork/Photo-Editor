@@ -1,8 +1,0 @@
-{
-  "lane": "cx-mb-f0-look-split-role",
-  "files": [
-    "src/lib/automation/generalImage/projectMethodSynthesis.ts"
-  ],
-  "kind": "identity-change",
-  "reason": "mb-op-refuse makes a stored role method hold every photo when it has an operation the renderer cannot draw; before, the photo was marked done without the step. The same lane draws Black & White for role programs. No saved Look runs this file, and its part, role, is not bound by one, so no Look goes stale; command-line runs in progress must not mix photos made before and after."
-}

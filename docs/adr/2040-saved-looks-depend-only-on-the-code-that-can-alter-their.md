@@ -1,4 +1,4 @@
-# Saved Looks depend only on the code that can alter their output
+# ADR 2040 — Saved Looks depend only on the code that can alter their output
 
 - Status: Accepted
 - Date: 2026-12-22
