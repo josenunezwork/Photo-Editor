@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "417e7242d7fdf7ea46b18976653c541d1defd1eb",
-  "editorRevision": "417e7242d7fdf7ea46b18976653c541d1defd1eb",
+  "qualifiedBase": "f8131e988af33ea45a6ac4cf809930a92f5514af",
+  "editorRevision": "f8131e988af33ea45a6ac4cf809930a92f5514af",
   "files": [
     {
       "path": "index.html",
@@ -11196,13 +11196,13 @@
     },
     {
       "path": "src/lib/run/contract/index.ts",
-      "sha256": "2dbb2741079b4cd30be5f60bd99a0c72cfc723c75814401d6421024c1c5a77e8",
-      "bytes": 269
+      "sha256": "7fbf6823ef88fdd6d8f57f9fc3af9b8c5da67f2fb5f9bcd9232094d4067dde4e",
+      "bytes": 297
     },
     {
       "path": "src/lib/run/contract/outcomes.ts",
-      "sha256": "f3f9b020da22bd7de478ef798bd66723c7aabb937106a816efd75c454731fd12",
-      "bytes": 17710
+      "sha256": "453d555f5795753e6b15d9c6609fc99003c38f3b6af304473ceb38103966be55",
+      "bytes": 19119
     },
     {
       "path": "src/lib/run/contract/read.ts",
@@ -11211,8 +11211,13 @@
     },
     {
       "path": "src/lib/run/contract/reasons.ts",
-      "sha256": "ba13136af505e94e0f23198f4ce33531a86ebd93bc3e71e9420c4270eec7f7f1",
-      "bytes": 6527
+      "sha256": "227b3758cda7aa0f52671d9a1befbd7c9257915bce402fab3cd4ddef07214da2",
+      "bytes": 6737
+    },
+    {
+      "path": "src/lib/run/contract/remedies.ts",
+      "sha256": "0cd068fe8933b150bfd9caf456c6ec635777da73cc7677f4fde054834d329f6b",
+      "bytes": 9371
     },
     {
       "path": "src/lib/run/contract/samples/photos.ndjson",
@@ -11226,18 +11231,18 @@
     },
     {
       "path": "src/lib/run/contract/types.ts",
-      "sha256": "b0958cd771700eae01c7af41eb88c129a98480907f36c89620a2443467b847e3",
-      "bytes": 5976
+      "sha256": "34652121c13355a2af92e9c2a3084f00c0943c485b09d8ba00657df41d67e8ac",
+      "bytes": 8920
     },
     {
       "path": "src/lib/run/contract/validate.ts",
-      "sha256": "eb6eb4e370113c8aee02646d3c823c4d6280311cd8e761dfb1bc584b72857ffb",
-      "bytes": 8854
+      "sha256": "23eda796ece1f0e24938945aae1e619c57996ddee1e40a4336600dabb84efd11",
+      "bytes": 11512
     },
     {
       "path": "src/lib/run/contract/write.ts",
-      "sha256": "3e226ddd037c94b3b6c5a34b5e82c3a94825e462724a5beaded24ddc110bfb07",
-      "bytes": 8372
+      "sha256": "bfb14abf95d6d9662d08040a17132be84f3e3ff79e6e9223a0777b8c2a6dd024",
+      "bytes": 8962
     },
     {
       "path": "src/lib/seamCarving.ts",

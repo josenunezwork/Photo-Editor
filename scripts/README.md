@@ -288,7 +288,8 @@ originals to Method with `create --remove-logo` and `run --catalogue-release`, a
 | `webDelivery/cli.ts` | `web:delivery` | Prepare native-size web derivatives, compare them offline and verify the selected delivery. [Web Delivery](../docs/WEB_DELIVERY.md). |
 | `featureProjects/workingSet/cli.mjs` | `studio:working-files` | Prepare and verify up to four selected editable native projects through the supervised local runtime. [Editable Feature Projects](../docs/FEATURE_PROJECTS.md). |
 | `featureProjects/cli.ts` | `studio:feature-projects` | Historical single-target native project route with its original qualified editor binding. [Historical qualification](../docs/FEATURE_PROJECTS.md#historical-single-target-qualification). |
-| `run/runFolder.ts` | *(imported)* | Keeps the [`run-v1`](../docs/run-contract.md) files of a run on disk: whole-file replacement and synced appends. |
+| `run/runFolder.ts` | *(imported)* | Keeps the [`run-v1`](../docs/run-contract.md) files of a run on disk: whole-file replacement, synced appends, and the last five records that a newer run replaced. |
+| `run/request.ts` | *(imported)* | Saves the command behind a [`run-v1`](../docs/run-contract.md#running-again) record, with copies of the small files it read. |
 | `photoCrops/cli.ts` | `studio:crops` | [Prepare multiple photo crops](../docs/PHOTO_CROPS.md) from explicit protected areas, with native-coordinate corrections and per-image review. |
 | `photoCrops/admission.ts`, `photoCrops/marks.ts` | *(imported)* | Decide which photos can be cropped, converting colour profiles to sRGB; read supplied masks and boxes; give each photo its verdict. |
 | `photoCrops/draftReuse.ts` | *(imported)* | Validate historical crop artifacts and seed fresh framing drafts for uniquely matched source photos. |
