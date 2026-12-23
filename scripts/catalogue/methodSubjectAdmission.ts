@@ -1,14 +1,14 @@
-import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { configuredSam31Encoder } from '../generalImageWorker/sam31Runner';
+import { LOOK_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
 import type { CatalogueSubjectSupport } from './localMethod';
 
 /** `encoder` is the SAM 3.1 image-encoder runtime this machine would use (absent when SAM is off): masks may differ by a pixel between them. */
 export function methodSubjectAdmission(support?: CatalogueSubjectSupport, encoder: () => string = configuredSam31Encoder) {
   const enabled = Boolean(support?.segmenter);
   return {
-    localMethodImplementationDigest: LOCAL_METHOD_IMPLEMENTATION_DIGEST,
+    localMethodImplementationDigest: LOOK_RUN_CODE_DIGEST,
     sam31: { enabled, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND, ...(enabled ? { encoder: encoder() } : {}) },
     isNet: { enabled: Boolean(support?.objectModel), modelId: SALIENT_OBJECT_MODEL.id, sha256: SALIENT_OBJECT_MODEL.sha256, url: SALIENT_OBJECT_MODEL.url },
   };
@@ -17,7 +17,7 @@ export function methodSubjectAdmission(support?: CatalogueSubjectSupport, encode
 export type MethodSubjectAdmission = ReturnType<typeof methodSubjectAdmission>;
 
 export const REQUALIFY_METHOD = 'Try the look on samples again in the current editor, then run with the updated method file in a new --out directory and omit --resume.';
-export const STALE_METHOD_FILE = 'This method file was made with an earlier version of the editor. Open it in Make These Consistent to try the look on samples again, save the updated method file, and run in a new --out directory without --resume. For a CLI-authored look without a reference tone, you can also run npm --silent run method -- upgrade --in OLD.look.json --out NEW.look.json.';
+export const STALE_METHOD_FILE = 'This method file was made with an earlier version of the editor. Open it in Make These Consistent to try the look on samples again, save the updated method file, and run in a new --out directory without --resume. For a CLI-authored look without a reference tone, you can also run npm --silent run method -- upgrade --in OLD.look.json --out NEW.look.json --sample PHOTO_DIR, which tries it on those photos first.';
 
 export class MethodSubjectAdmissionError extends Error {
   constructor(readonly changes: readonly string[], implementationChanged = false) {
