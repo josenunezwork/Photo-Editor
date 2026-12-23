@@ -1,4 +1,4 @@
-# Draft ADR ask-wholestop: a marked-area request asks before the whole photo leaves, whatever it costs
+# ADR 2066 — Draft ADR ask-wholestop: a marked-area request asks before the whole photo leaves, whatever it costs
 
 Status: draft (lane ask-wholestop, 2026-12-22). Amends ADR 0163 and ADR 0242.
 
