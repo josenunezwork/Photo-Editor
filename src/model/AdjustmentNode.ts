@@ -107,4 +107,6 @@ export interface AdjustmentNode {
    * clip it. Other nodes on the same layer still follow the live selection.
    */
   selection?: 'ignore';
+  /** On a look Ask kept: a fingerprint of its layer as Ask left it (`keptLookMemory.ts`). Changes nothing that is drawn. */
+  asLeft?: string;
 }

@@ -24,8 +24,8 @@ import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/ma
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
-import { createCreativePartnerKeptLookCompilerV1, createCreativePartnerKeptLookMemoryV1, idsAsKeptV1, keptLookFitsV1, keptLookModelV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
-import { keptProductLayerIdV1, newKeptLookEffectIdV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
+import { createCreativePartnerKeptLookCompilerV1, createCreativePartnerKeptLookMemoryV1, idsInPlaceV1, keptLookFitsV1, keptLookModelV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
+import { keptProductLayerIdV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import { publishLayerFromAreaRefusalV1 } from './layerFromAreaRefusal';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
@@ -653,13 +653,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         layerId: reusableLayer ? previous.layerId : region ? areaLayerId(region, 'cp-ordered-area') : createId('cp-ordered-adjustment'),
         effects: stage.operations.map(op => ({
           instanceId: op.instanceId,
-          effectId: previous?.effects.find(effect => effect.instanceId === op.instanceId)?.effectId ?? newKeptLookEffectIdV1('effect'),
+          effectId: previous?.effects.find(effect => effect.instanceId === op.instanceId)?.effectId ?? createId('cp-effect'),
         })),
       };
     }) : undefined;
     const globals = graph.operations.filter(op => op.scope.kind === 'whole-photo');
     const regions = graph.regions.filter(r => graph.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === r.regionId));
-    return { strategy: 'masked-adjustment-v1',
+    return idsInPlaceV1({ strategy: 'masked-adjustment-v1',
       protectionLayerId: graph.protection ? (() => {
         const priorLayerId = prior?.protectionLayerId; const retained = priorLayerId ? committedResources.get(priorLayerId) : null;
         const mask = graph.regions.find(region => region.regionId === graph.protection!.regionId);
@@ -668,15 +668,15 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       })() : null,
       // Only whole-photo work gets the layered source's global adjustment layer; an area Keep adds no empty one.
       adjustmentLayerId: !ordered && (tier === 'S3' || tier === 'S4') && globals.length > 0 ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId,
-      globalEffects: (ordered ? [] : globals).map(op => ({ instanceId: op.instanceId, effectId: prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId ?? newKeptLookEffectIdV1('global') })),
+      globalEffects: (ordered ? [] : globals).map(op => ({ instanceId: op.instanceId, effectId: prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-global') })),
       ...(orderedAdjustments ? { orderedAdjustments } : {}),
       regionAdjustments: (ordered ? [] : regions).map(region => {
         const previous = prior?.regionAdjustments.find(value => value.regionId === region.regionId);
         const retained = previous && committedResources.get(previous.layerId);
         return { regionId: region.regionId, layerId: retained?.acceptanceId === region.acceptanceId ? previous!.layerId : areaLayerId(region, 'cp-region-adjustment'),
           effects: graph.operations.filter(op => op.scope.kind === 'region' && op.scope.regionId === region.regionId)
-            .map(op => ({ instanceId: op.instanceId, effectId: previous?.effects.find(e => e.instanceId === op.instanceId)?.effectId ?? newKeptLookEffectIdV1('local') })) };
-      }) };
+            .map(op => ({ instanceId: op.instanceId, effectId: previous?.effects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-local') })) };
+      }) }, graph, keptLooks.looksIn(sourceDocument));
   }
   function output(c: Candidate): CreativeAssignmentNativeResultV1 {
     if (!c.frame || !c.proof || !displayedCurrent(c)) return refused('stale-frame');
@@ -1009,7 +1009,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (!rebaseGeometryKeep(c, publication.published, publication.historyAfter, p.review, c.proof?.nativeDigest ?? null, p.anchor, p.commitIds)) block();
         return;
       }
-      committedIds = idsAsKeptV1(p.commitIds, publication.published);
+      committedIds = p.commitIds;
       committedDraft = c.draft; committedPublicationId = p.review.reviewId; committedCommand = commandPublishedForDocument(publication.published) ?? null;
       if (!committedCommand) block();
       committedBranchId = c.draft.branchId; committedCaptureFrameId = createId('cp-kept-frame');

@@ -9,13 +9,13 @@ import { COLOR_RANGES } from './colorTreatments';
 import { scaleCreativeAssignmentNodeV1 } from './documentUnits';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { cloneLayerForest } from '@/state/layerStateHelpers';
-import { keptLookKeyV1, keptProductLayerIdV1, keptProductMaskIsUntouchedV1, layersAskMayChangeV1, newKeptLookEffectIdV1, readSavedLooksV1, withLayerFingerprintV1 } from './keptLookMemory';
+import { keptProductLayerIdV1, keptProductMaskIsUntouchedV1, layersAskMayChangeV1, layerWithoutKeepV1, readSavedLooksV1, withLayerFingerprintV1 } from './keptLookMemory';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 
 const WIDTH = 4032, HEIGHT = 3024;
 /** The effect a Keep writes for `value` on a 12 MP photo, as a saved project gives it back. */
 function kept(value: CreativeAssignmentOperationValueV1, name = '1', edge = WIDTH): AdjustmentNode {
-  const id = `cp-global-${'0'.repeat(16)}-${name}`;
+  const id = `cp-global-${name}`;
   const node = mapCreativeAssignmentTreatmentV1(value, id)!;
   scaleCreativeAssignmentNodeV1(node, edge / 1500);
   return parseEffects(JSON.parse(JSON.stringify([{ ...node, selection: 'ignore', params: withNewOpVersionedParams(node.type, node.params) }])))[0]!;
@@ -60,7 +60,7 @@ describe('looks read back from a saved document', () => {
   });
 
   it('finds the same looks each time the photo is opened, whose ids are all new, and gives two open copies no id in common', () => {
-    const saved = documentOf(photo([kept(exposure())]), look([kept(sepia)]), onProduct([kept(exposure(90))]));
+    const saved = documentOf(photo([kept(exposure())]), look([kept(sepia, '2')]), onProduct([kept(exposure(90), '3')]));
     const once = remapImportedDocumentIds(saved).document, twice = remapImportedDocumentIds(once).document, copy = remapImportedDocumentIds(once).document;
     for (const document of [saved, once, twice, copy]) {
       expect(values(document)).toEqual([exposure(), sepia, exposure(90)]);
@@ -73,7 +73,7 @@ describe('looks read back from a saved document', () => {
 
   it('renews every other id in full, whoever wrote the file', () => {
     const foreign = documentOf(photo([{ ...kept(exposure()), id: 'effect-1' }]), look([kept(sepia)], { id: 'cp-image-0123456789abcdef-1' }), look([], { id: 'cp-region-adjustment-3' }),
-      look([{ ...kept(exposure()), id: `cp-global-${'f'.repeat(400)}` }], { id: 'layer-cp-adjustment-1' }));
+      look([], { id: 'layer-cp-adjustment-1', effects: [{ ...kept(exposure()), id: `cp-global-${'f'.repeat(400)}` }] }));
     const { layers } = remapImportedDocumentIds(foreign).document;
     for (const layer of layers) expect(layer.id).toMatch(/^layer-[0-9a-f-]{36}$/u);
     expect(layers.map(layer => layer.effects[0]?.id.split('-')[0])).toEqual(['effect', 'cp', undefined, 'effect']);
@@ -169,12 +169,30 @@ describe('looks read back from a saved document', () => {
     expect(values(documentOf(photo([kept(exposure()), kept(exposure(0))])))).toEqual([exposure()]);
   });
 
-  it('gives a look the fingerprint of its layer and nothing else new', () => {
-    const id = newKeptLookEffectIdV1('global'), first = photo([{ ...kept(exposure()), id }]), again = asKept(first);
-    expect(first.effects[0]!.id).not.toBe(id);
-    expect(keptLookKeyV1(first.effects[0]!.id)).toBe(keptLookKeyV1(id));
+  it('marks a look with the fingerprint of its layer and never changes its id for it', () => {
+    const first = photo([kept(exposure())]), again = asKept(first), more = asKept({ ...first, effects: [...first.effects, kept(sepia)] });
+    expect(first.effects[0]).toEqual({ ...kept(exposure()), asLeft: first.effects[0]!.asLeft });
     expect(again).toEqual(first);
-    expect(asKept({ ...first, effects: [...first.effects, kept(sepia)] }).effects[0]!.id).not.toBe(first.effects[0]!.id);
+    expect(more.effects[0]!.id).toBe(first.effects[0]!.id);
+    expect(more.effects[0]!.asLeft).not.toBe(first.effects[0]!.asLeft);
+  });
+
+  it('still knows the looks of a project saved with the fingerprint in their ids, and marks them once it changes the layer', () => {
+    const older = (layer: Layer): Layer => ({ ...layer, effects: layer.effects.map(({ asLeft, ...effect }) => ({ ...effect, id: effect.id.replace('cp-global-', `cp-global-${asLeft}-`) })) });
+    const saved = older(photo(three())), opened = remapImportedDocumentIds(documentOf(saved)).document;
+    expect(values(opened)).toHaveLength(3);
+    const changed = asKept({ ...opened.layers[0]!, effects: [...opened.layers[0]!.effects, kept(sepia, 'new')] });
+    expect(changed.effects.slice(0, 3).map(effect => effect.id)).toEqual(opened.layers[0]!.effects.map(effect => effect.id));
+    expect(values(remapImportedDocumentIds(documentOf(changed)).document)).toHaveLength(4);
+    expect(read(documentOf({ ...saved, effects: saved.effects.slice(1) }))).toEqual([]);
+  });
+
+  it('knows what is left after it took a Keep off itself, but not after the person took a look away', () => {
+    const layer = photo(three()), [first, second] = layer.effects;
+    const left = layerWithoutKeepV1(layer, true, new Set([first!.id]), new Map([[second!.id, second!.params]]));
+    expect(read(documentOf(left)).map(look => look.effectId)).toEqual(layer.effects.slice(1).map(effect => effect.id));
+    const theirs = { ...layer, effects: layer.effects.slice(1) };
+    expect(read(documentOf(layerWithoutKeepV1(theirs, true, new Set([second!.id]), new Map())))).toEqual([]);
   });
 
   it('knows a product mask from the same mask with one pixel a level off', () => {

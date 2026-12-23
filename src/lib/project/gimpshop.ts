@@ -1410,6 +1410,8 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
       enabled: booleanValue(entry.enabled, true),
       opacity: Math.min(1, Math.max(0, numberValue(entry.opacity, 1))) * legacyMix,
       ...(entry.selection === 'ignore' ? { selection: 'ignore' as const } : {}),
+      // Additive with no version bump: a reader that drops it draws the same photo, and Ask takes the look for the person's.
+      ...(typeof entry.asLeft === 'string' && /^[0-9a-f]{16}$/u.test(entry.asLeft) ? { asLeft: entry.asLeft } : {}),
     });
   }
 

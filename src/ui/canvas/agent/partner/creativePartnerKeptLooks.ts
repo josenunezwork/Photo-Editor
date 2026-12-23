@@ -3,7 +3,7 @@ import type { Layer } from '@/model/Layer';
 import { creativePartnerDocumentModelV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { keptLookKeyV1, keptProductMaskIsUntouchedV1, layersAskMayChangeV1, readSavedLooksV1, withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
+import { keptProductMaskIsUntouchedV1, layersAskMayChangeV1, readSavedLooksV1, withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
 import { creativeAssignmentFieldRangesV1, parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { scaleCreativeAssignmentNodeV1 } from '@/lib/automation/agent/creativePartner/documentUnits';
@@ -67,25 +67,35 @@ export function createCreativePartnerKeptLookMemoryV1(readMask: (layer: Layer) =
     /** After a Keep that replaced the photo: `own` are its looks. Layers it added, or carried on untouched, are as Ask left them. */
     rebase(source: Document, published: Document, own: (prior: readonly CreativePartnerKeptLookV1[]) => readonly CreativePartnerKeptLookV1[]) {
       const { free, looks: prior } = read(source), before = new Set(source.layers.map(layer => layer.id));
-      // Ids carry the fingerprint of the layer, so a look left alone in one that changed has a new one.
-      const now = new Map(published.layers.flatMap(layer => layer.effects.map(effect => [keptLookKeyV1(effect.id), effect.id] as const)));
-      looks = own(prior).flatMap(look => { const effectId = now.get(keptLookKeyV1(look.effectId)); return effectId ? [{ ...look, effectId }] : []; });
+      const now = new Set(published.layers.flatMap(layer => layer.effects.map(effect => effect.id)));
+      looks = own(prior).filter(look => now.has(look.effectId));
       left = new Map(published.layers.filter(layer => free.has(layer.id) || !before.has(layer.id)).map(layer => [layer.id, structuredClone(layer)]));
       answer = null;
     },
   });
 }
 
-/** The ids Ask made a Keep with, as the published photo has them: each effect's carries the fingerprint of its layer. */
-export function idsAsKeptV1(ids: CreativeAssignmentNativeIdsV1, published: Document): CreativeAssignmentNativeIdsV1 {
-  const now = new Map(published.layers.flatMap(layer => layer.effects.map(effect => [keptLookKeyV1(effect.id), effect.id] as const)));
-  const effects = (made: CreativeAssignmentNativeIdsV1['globalEffects']) => made.map(effect => ({ ...effect, effectId: now.get(keptLookKeyV1(effect.effectId)) ?? effect.effectId }));
+type EffectIdV1 = CreativeAssignmentNativeIdsV1['globalEffects'][number];
+const withEffectIds = (ids: CreativeAssignmentNativeIdsV1, idOf: (effect: EffectIdV1) => string): CreativeAssignmentNativeIdsV1 => {
+  const effects = (made: readonly EffectIdV1[]) => made.map(effect => ({ ...effect, effectId: idOf(effect) }));
   return { ...ids, globalEffects: effects(ids.globalEffects), regionAdjustments: ids.regionAdjustments.map(stage => ({ ...stage, effects: effects(stage.effects) })),
     ...(ids.orderedAdjustments ? { orderedAdjustments: ids.orderedAdjustments.map(stage => ({ ...stage, effects: effects(stage.effects) })) } : {}) };
+};
+/** The ids of a draft's effects: one that changes a kept look keeps that look's id. */
+export function idsInPlaceV1(ids: CreativeAssignmentNativeIdsV1, graph: CreativeAssignmentGraphV1, looks: readonly CreativePartnerKeptLookV1[]): CreativeAssignmentNativeIdsV1 {
+  const now = new Map(graph.operations.flatMap(operation => {
+    const look = looks.find(value => answersV1(operation, value));
+    return look ? [[operation.instanceId, look.effectId] as const] : [];
+  }));
+  return now.size ? withEffectIds(ids, effect => now.get(effect.instanceId) ?? effect.effectId) : ids;
 }
+/** While a draft is compiled as if its looks were new, one that changes a kept look needs an id beside it. */
+const asNewId = (effectId: string) => `${effectId}-new`;
+const idsAsNew = (ids: CreativeAssignmentNativeIdsV1, inPlace: ReadonlySet<string>) =>
+  withEffectIds(ids, ({ effectId }) => inPlace.has(effectId) ? asNewId(effectId) : effectId);
 /** A document as text, whoever changed a look last: a value moved by hand leaves the fingerprint behind. */
 export const keptLookModelV1 = (document: Document): string => creativePartnerDocumentModelV1({ ...document,
-  layers: document.layers.map(layer => ({ ...layer, effects: layer.effects.map(effect => ({ ...effect, id: keptLookKeyV1(effect.id) })) })) });
+  layers: document.layers.map(layer => ({ ...layer, effects: layer.effects.map(({ asLeft: _asLeft, ...effect }) => effect) })) });
 
 const FRAMING = new Set<string>(['crop', 'straighten', 'frame-subject', 'floor-shadow']);
 /**
@@ -132,7 +142,7 @@ export function keptLooksAfterV1(input: Readonly<{
 export function createCreativePartnerKeptLookCompilerV1(compiler: CreativeAssignmentCompilerPortV1,
   memory: Pick<ReturnType<typeof createCreativePartnerKeptLookMemoryV1>, 'looksIn' | 'freeIn'>, automatic: (region: CreativeAssignmentRegionV1) => boolean): CreativeAssignmentCompilerPortV1 {
   /** A compiled draft before its looks were put in place, and where they went. A copy of the draft keeps its resource plan. */
-  const asNew = new WeakMap<object, Readonly<{ compiled: CreativeAssignmentCompiledV1; places: string }>>();
+  const asNew = new WeakMap<object, Readonly<{ compiled: CreativeAssignmentCompiledV1; places: string; inPlace: ReadonlySet<string> }>>();
   return Object.freeze<CreativeAssignmentCompilerPortV1>({
     compile(input) {
       let misplaced = false;
@@ -145,21 +155,21 @@ export function createCreativePartnerKeptLookCompilerV1(compiler: CreativeAssign
         return inPlaceV1(operation, look);
       });
       if (misplaced) return { code: 'refused', reason: 'unsupported' };
-      const compiled = compiler.compile(changed.length ? { ...input, graph: { ...input.graph, operations } } : input);
+      const inPlace = new Set(changed.map(([look]) => look.effectId)), ownedIds = idsAsNew(input.ownedIds, inPlace);
+      const compiled = compiler.compile(changed.length ? { ...input, ownedIds, graph: { ...input.graph, operations } } : input);
       if (compiled.code !== 'compiled') return compiled;
       const { document } = compiled, before = new Set(input.sourceDocument.layers.map(layer => layer.id));
-      const made = new Map([...input.ownedIds.globalEffects,
-        ...[...input.ownedIds.regionAdjustments, ...input.ownedIds.orderedAdjustments ?? []].flatMap(stage => stage.effects)].map(effect => [effect.instanceId, effect.effectId]));
+      const made = new Map([...ownedIds.globalEffects,
+        ...[...ownedIds.regionAdjustments, ...ownedIds.orderedAdjustments ?? []].flatMap(stage => stage.effects)].map(effect => [effect.instanceId, effect.effectId]));
       const nodes = new Map(document.layers.flatMap(layer => layer.effects.map(effect => [effect.id, effect] as const)));
       const placed = new Map(changed.flatMap(([look, instanceId]) => {
         const node = nodes.get(made.get(instanceId) ?? '');
         if (!node || !nodes.has(look.effectId)) return [];
         const { selection: _selection, ...next } = structuredClone(node), { selection } = nodes.get(look.effectId)!, scale = look.edge / longEdge(input.sourceDocument);
         if (scale !== 1) scaleCreativeAssignmentNodeV1(next, scale);
-        return [[look.effectId, { ...next, ...(selection ? { selection } : {}) }] as const];
+        return [[look.effectId, { ...next, id: look.effectId, ...(selection ? { selection } : {}) }] as const];
       }));
-      const moved = new Set([...placed.values()].map(node => node.id)), movedKeys = new Set([...moved].map(keptLookKeyV1));
-      const free = memory.freeIn(input.sourceDocument), own = new Set(made.values());
+      const moved = new Set([...placed.keys()].map(asNewId)), free = memory.freeIn(input.sourceDocument), own = new Set([...made.values(), ...placed.keys()]);
       const layers = document.layers.flatMap((layer, index) => {
         const effects = layer.effects.filter(effect => !moved.has(effect.id)).map(effect => placed.get(effect.id) ?? effect);
         if (!effects.length && layer.effects.length && !before.has(layer.id)) return [];
@@ -168,17 +178,19 @@ export function createCreativePartnerKeptLookCompilerV1(compiler: CreativeAssign
         return [effects.some(effect => own.has(effect.id)) ? withLayerFingerprintV1({ ...layer, effects }, index === 0 && layer.type === 'raster', id => whole || own.has(id)) : { ...layer, effects }];
       });
       const kept = new Set(layers.map(layer => layer.id));
-      const touched = layers.filter(layer => layer.effects.some(effect => movedKeys.has(keptLookKeyV1(effect.id)))).map(layer => layer.id);
+      const touched = layers.filter(layer => layer.effects.some(effect => placed.has(effect.id))).map(layer => layer.id);
       const resourcePlan = Object.freeze(compiled.resourcePlan.filter(resource => kept.has(resource.targetLayerId)));
-      asNew.set(resourcePlan, { compiled, places: JSON.stringify([...placed.keys()]) });
+      asNew.set(resourcePlan, { compiled, places: JSON.stringify([...placed.keys()]), inPlace });
       return Object.freeze({ ...compiled, resourcePlan, proofStages: Object.freeze(compiled.proofStages.filter(stage => kept.has(stage.adjustmentLayerId))),
         affectedLayerIds: Object.freeze([...new Set([...touched, ...compiled.affectedLayerIds.filter(id => kept.has(id))])]),
+        affectedEffectIds: Object.freeze(compiled.affectedEffectIds.map(id => [...placed.keys()].find(kept => asNewId(kept) === id) ?? id)),
         document: { ...document, layers } });
     },
     matchesPreparedGraph(preview, committed, remap) {
       const from = asNew.get(preview.resourcePlan), to = asNew.get(committed.resourcePlan);
       if (!from && !to) return compiler.matchesPreparedGraph(preview, committed, remap);
-      return !!from && !!to && from.places === to.places && compiler.matchesPreparedGraph(from.compiled, to.compiled, remap);
+      return !!from && !!to && from.places === to.places && compiler.matchesPreparedGraph(from.compiled, to.compiled,
+        { from: idsAsNew(remap.from, from.inPlace), to: idsAsNew(remap.to, to.inPlace) });
     },
   });
 }

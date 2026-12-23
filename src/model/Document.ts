@@ -128,18 +128,18 @@ export function createBlankDocument(width: number, height: number, name = 'Untit
 }
 
 /**
- * What Ask writes at the front of the id of a look it kept: that Ask made it, and a fingerprint of what it made
- * (`keptLookMemory.ts`). Only this part outlives a renewal; the rest is new every time, so two copies of one photo
- * never share an id.
+ * What Ask writes at the front of the id of a layer or look it kept (`keptLookMemory.ts`): that Ask made it, and for a
+ * product layer a fingerprint of its mask. Looks of older projects have a fingerprint there too; later ones have it in
+ * `asLeft`. Only this part outlives a renewal; the rest is new every time, so two copies of one photo never share an id.
  */
-const KEPT_LOOK_TAG = /^cp-(?:adjustment|ordered-adjustment|frame-effects|(?:global|effect|local|product)-[0-9a-f]{16})(?=-)/u;
-const renewedId = (id: string, prefix: string) => createId(KEPT_LOOK_TAG.exec(id)?.[0] ?? prefix);
+const KEPT_LAYER = /^cp-(?:adjustment|ordered-adjustment|frame-effects|product-[0-9a-f]{16})(?=-)/u;
+const KEPT_LOOK = /^cp-(?:global|effect|local)(?=-)/u, OLDER_KEPT_LOOK = /^cp-(?:global|effect|local)-[0-9a-f]{16}(?=-)/u;
 
 export function remapImportedDocumentIds(document: Document): {
   document: Document;
   sourceLayerIdByRuntimeId: Map<string, string>;
 } {
-  const layerIdMap = new Map(document.layers.map((layer) => [layer.id, renewedId(layer.id, 'layer')]));
+  const layerIdMap = new Map(document.layers.map((layer) => [layer.id, createId(KEPT_LAYER.exec(layer.id)?.[0] ?? 'layer')]));
   const sourceLayerIdByRuntimeId = new Map<string, string>();
   const layers = document.layers.map((layer) => {
     const id = layerIdMap.get(layer.id) ?? createId('layer');
@@ -148,7 +148,7 @@ export function remapImportedDocumentIds(document: Document): {
       ...layer,
       id,
       parentId: layer.parentId ? layerIdMap.get(layer.parentId) ?? null : null,
-      effects: layer.effects.map((effect) => ({ ...effect, id: renewedId(effect.id, 'effect') })),
+      effects: layer.effects.map((effect) => ({ ...effect, id: createId((OLDER_KEPT_LOOK.exec(effect.id) ?? (effect.asLeft ? KEPT_LOOK.exec(effect.id) : null))?.[0] ?? 'effect') })),
       styles: layer.styles.map((style) => ({ ...style, id: createId('style') })),
     };
   });

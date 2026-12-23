@@ -1,6 +1,5 @@
 import { graphBeforeKeptLooksV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
-import { keptLookKeyV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { plainBackgroundCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import {
@@ -17,7 +16,8 @@ import { createGimpshopArchive, parseGimpshopProject } from '@/lib/project/gimps
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
-import { replayAskPhotoRequests } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
+import { markAskPhotoKeepTakenOff, recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
+import { askEarlierKeepUndoTarget, askPhotoKeepMemory, replayAskPhotoRequests } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { askPreviousDraftLine } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -328,6 +328,7 @@ function createRealSessionHarness(options: {
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) rgba[(y * w + x) * 4] = Math.round(255 * data[(h - 1 - y) * w + x]!);
       return { width: w, height: h, data: rgba };
     }),
+    invalidateEffectCache: () => {},
   } as unknown as LayerResourceBridge;
 
   useEditorStore.getState().setResourceBridge(bridge);
@@ -1652,10 +1653,107 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       edit?.(h);
     }, mayRefuse);
   };
-  /** An effect whatever its layer holds: its id is that of the same look, less the fingerprint of the layer. */
-  const unmarked = (effect: AdjustmentNode) => ({ ...effect, id: keptLookKeyV1(effect.id) });
+  /** An effect whatever its layer holds. */
+  const unmarked = ({ asLeft: _asLeft, ...effect }: AdjustmentNode) => effect;
   const nodes = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects);
   const horizon = () => createTiltedHorizonPixels(400, 300, 2);
+
+  describe('"undo" on a reopened project photo', () => {
+    const stored = new Map<string, string>();
+    beforeEach(() => {
+      stored.clear();
+      vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); }, removeItem: (key: string) => { stored.delete(key); } });
+    });
+    afterEach(() => { vi.unstubAllGlobals(); });
+    /** One visit's Keep, remembered as the workspace does it. */
+    const visit = async (ask: Awaited<ReturnType<typeof conversing>>, name: string, words: string) => {
+      await ask.say(words);
+      const before = useEditorStore.getState().document!, graph = ask.view().currentDraft!.graph;
+      expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+      recordAskPhotoKeep('photo', askPhotoKeepMemory({ visit: name, graph, wordings: [words], before, after: useEditorStore.getState().document!, storageKey: 'photo' })!);
+    };
+    const undo = () => {
+      const { document, deleteEffects } = useEditorStore.getState();
+      const target = askEarlierKeepUndoTarget({ text: 'undo', keptUndoAvailable: false, hasDraft: false, undoStack: [], storageKey: 'photo', document });
+      if (!target) return false;
+      expect(deleteEffects('Take off', target.nodes, target.changed)).toBe(true);
+      markAskPhotoKeepTakenOff('photo', target.visit);
+      return true;
+    };
+    const values = () => nodes().map(({ type, params }) => ({ type, params }));
+
+    it.each([
+      { requests: ['make it warmer', 'add a vignette'] },
+      { requests: ['make it warmer and add a vignette', 'make it warmer'] },
+      { requests: ['make it warmer', 'add a vignette', 'make it warmer'] },
+      { requests: ['make it warmer', 'make it warmer', 'make it warmer'] },
+      // The last Keep has a layer of its own, which stays behind empty. Ask takes such a layer for the person's and lays the next look on top.
+      { requests: ['make it warmer', 'make it warmer and add a vignette', 'brighten it'], onTop: 1 },
+    ])('takes off one Keep at a time, newest first: $requests', async ({ requests, onTop = 0 }) => {
+      let ask = await conversing(horizon());
+      const after: ReturnType<typeof values>[] = [[]];
+      for (const [index, words] of requests.entries()) {
+        if (index) ask = await reopened(ask.h);
+        const ids = nodes().map(effect => effect.id);
+        await visit(ask, `visit-${index}`, words);
+        // A later Keep never changes the id of a look, not even of one it changes in place.
+        expect(nodes().map(effect => effect.id)).toEqual(expect.arrayContaining(ids));
+        after.push(values());
+      }
+      ask = await reopened(ask.h);
+      const whole = nodes();
+      for (const expected of after.slice(0, -1).reverse()) {
+        expect(undo()).toBe(true);
+        expect(values()).toEqual(expected);
+      }
+      expect(undo()).toBe(false);
+      // Undo puts each back, and then "undo" starts over from the newest.
+      for (const _ of after.slice(1)) useEditorStore.getState().undo();
+      expect(nodes()).toEqual(whole);
+      expect(undo()).toBe(true);
+      expect(values()).toEqual(after.at(-2));
+      // What is left in the layer is still Ask's: after another reload it changes in place.
+      const left = nodes();
+      ask = await reopened(ask.h);
+      await ask.say('make it warmer');
+      expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+      expect(nodes()).toHaveLength(left.length + onTop);
+    });
+  });
+
+  it('knows its looks in a project saved with the fingerprint in their ids', async () => {
+    const first = await conversing(horizon());
+    await first.say('make it warmer and add a vignette');
+    expect(await first.h.session.keep(first.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const { document } = useEditorStore.getState();
+    useEditorStore.getState().setDocument({ ...document!, layers: document!.layers.map(layer => ({ ...layer, effects: layer.effects.map(({ asLeft, ...effect }) =>
+      ({ ...effect, id: effect.id.replace(/^cp-(global|effect|local)-/u, `cp-$1-${asLeft}-`) })) })) });
+    const ask = await reopened(first.h), saved = nodes();
+    expect(saved.every(effect => /^cp-[a-z]+-[0-9a-f]{16}-/u.test(effect.id) && !effect.asLeft)).toBe(true);
+    await ask.say('make it warmer');
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(nodes().map(effect => effect.id)).toEqual(saved.map(effect => effect.id));
+    expect(nodes()[0]!.params).not.toEqual(saved[0]!.params);
+    const again = await reopened(ask.h);
+    await again.say('make it warmer');
+    expect(await again.h.session.keep(again.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(nodes()).toHaveLength(saved.length);
+  });
+
+  it('keeps the selected adjustment selected through the next Keep and its Undo', async () => {
+    const ask = await conversing(horizon());
+    for (const words of ['brighten it', 'add a vignette']) {
+      await ask.say(words);
+      expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    }
+    const vignette = nodes().find(effect => effect.type === 'vignette')!.id;
+    useEditorStore.setState({ selectedEffectId: vignette });
+    await ask.say('make it warmer');
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(useEditorStore.getState().selectedEffectId).toBe(vignette);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().selectedEffectId).toBe(vignette);
+  });
 
   it.each([
     { where: 'on the photo', photo: horizon, kept: ['brighten it'], again: 'brighten it', field: 'exposure' },

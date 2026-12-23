@@ -1,4 +1,4 @@
-import { keptLookKeyV1, withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
+import { withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import { planDocumentGeometryResources, transformDocumentGeometryResourceBundle, type DocumentGeometryResourceWork } from '@/engine/documentGeometryResources';
 import { disposeAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
@@ -358,10 +358,10 @@ export function installOrderedFrameEffectsV1(
 ): Document {
   const border = graph.operations.findIndex(op => op.kind === 'crop' || op.kind === 'straighten');
   const trailingInstances = new Set(graph.operations.slice(border + 1).map(op => op.instanceId));
-  const trailingIds = new Set(effectIds.filter(effect => trailingInstances.has(effect.instanceId)).map(effect => keptLookKeyV1(effect.effectId)));
+  const trailingIds = new Set(effectIds.filter(effect => trailingInstances.has(effect.instanceId)).map(effect => effect.effectId));
   const trailing: AdjustmentNode[] = [];
   const beforeOnly = (effects: readonly AdjustmentNode[]) => effects.filter(effect => {
-    if (!trailingIds.has(keptLookKeyV1(effect.id))) return true;
+    if (!trailingIds.has(effect.id)) return true;
     trailing.push(effect);
     return false;
   });

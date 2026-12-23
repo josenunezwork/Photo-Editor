@@ -1163,7 +1163,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   setEffectStackEnabled: (layerId: string, enabled: boolean) => void;
   deleteEffect: (layerId: string, nodeId: string) => void;
   /** Removes several effect nodes as one History command; false when none of them is on the document. */
-  deleteEffects: (label: string, removals: readonly Readonly<{ layerId: string; nodeId: string }>[]) => boolean;
+  /** Takes nodes off in one History step. `changed` nodes replace the ones with their ids in the same step. */
+  deleteEffects: (label: string, removals: readonly Readonly<{ layerId: string; nodeId: string }>[], changed?: readonly Readonly<{ layerId: string; node: AdjustmentNode }>[]) => boolean;
   reorderEffect: (layerId: string, nodeId: string, targetNodeId: string, position?: EffectDropPosition) => void;
   setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
   resetEffectParams: (layerId: string, nodeId: string) => void;
@@ -8152,14 +8153,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         selectedEffectId: state.selectedEffectId === nodeId ? null : state.selectedEffectId,
       }));
     },
-    deleteEffects: (label, requested) => {
+    deleteEffects: (label, requested, changes = []) => {
       const before = get().document;
       const removals = requested.filter(removal => findLayerById(before?.layers, removal.layerId)?.effects.some(effect => effect.id === removal.nodeId));
-      if (removals.length === 0) return false;
+      const changed = changes.filter(change => findLayerById(before?.layers, change.layerId)?.effects.some(effect => effect.id === change.node.id));
+      if (removals.length + changed.length === 0) return false;
       runDocumentCommand(
         label,
-        (document) => removals.reduce((next, removal) => removeEffect(next, removal.layerId, removal.nodeId), document),
-        () => { for (const removal of removals) get().resourceBridge?.invalidateEffectCache(removal.nodeId); },
+        (document) => changed.reduce((next, { layerId, node }) => updateLayer(next, layerId, layer => ({ ...layer, effects: layer.effects.map(effect => effect.id === node.id ? node : effect) })),
+          removals.reduce((next, removal) => removeEffect(next, removal.layerId, removal.nodeId), document)),
+        () => { for (const nodeId of [...removals.map(removal => removal.nodeId), ...changed.map(change => change.node.id)]) get().resourceBridge?.invalidateEffectCache(nodeId); },
       );
       const removed = new Set(removals.map(removal => removal.nodeId));
       set((state) => ({
