@@ -679,7 +679,7 @@ async function processRow(
                 canvasAlpha: renderedSize.canvasAlpha,
                 shadowFootprint: renderedSize.shadowFootprint,
                 markReference,
-                expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined,
+                expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : renderedSize.expectedFramingBox,
                 segmentationStatus: rendered.segmentationStatus,
                 segmentationReason: rendered.segmentationReason,
                 sourceBorderContact: rendered.sourceBorderContact,

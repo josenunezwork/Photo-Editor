@@ -201,6 +201,8 @@ export async function runPresentationFrame<T>(input: {
   readonly mark?: PresentationMarkBinding | null;
   readonly cropAnchor?: PresentationCropDecision;
   readonly baseline?: { readonly fraction: number; readonly admitted: boolean; readonly clipped: boolean; readonly markBox?: Rect | null };
+  /** Where the caller puts a product that casts a long shadow; an approved crop or a ground line wins over it. */
+  readonly placement?: LayoutTransform;
   readonly render: (source: Raster, frame: Frame, policies: RoleProgramPolicies, transform?: LayoutTransform) => Promise<{ raster: Raster; evidence: T }> | { raster: Raster; evidence: T };
 }): Promise<{ raster: Raster; evidence: T; continuation: PresentationFrameContinuation; baseline?: BaselineEvidence }> {
   const size = { width: input.source.width, height: input.source.height };
@@ -271,7 +273,7 @@ export async function runPresentationFrame<T>(input: {
     runSource,
     executeReframe: async (source, frame) => {
       if (frame.kind !== 'frame') throw new Error('Expected a presentation frame.');
-      const rendered = await input.render(source, frame, template.policies, linkedCrop?.transform ?? placement?.transform);
+      const rendered = await input.render(source, frame, template.policies, linkedCrop?.transform ?? placement?.transform ?? input.placement);
       captured.evidence = rendered.evidence;
       return { raster: rendered.raster, frame: null };
     },

@@ -545,6 +545,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/engine/ops/layerEffectCacheBudget.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/model/LutAsset.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/askSetWorkerOps.ts' },
+  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCastShadow.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalFraming.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalOperations.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalPixels.ts' },

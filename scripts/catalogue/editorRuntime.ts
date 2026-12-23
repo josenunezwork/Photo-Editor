@@ -46,7 +46,10 @@ import {
 } from './toneMatch';
 import { planPresentationCropVariants, runPresentationFrame, type PresentationFrameContinuation, type PresentationMarkBinding } from './presentationFrameProgram';
 import type { ApprovedCropAnchor } from '@/lib/automation/generalImage/framing';
-import type { BaselineEvidence } from '@/lib/automation/generalImage/methodLocalFraming';
+import { overlapsMarkClearance, type BaselineEvidence } from '@/lib/automation/generalImage/methodLocalFraming';
+import { placeProductBesideShadow, productBesideNativeShadow } from '@/lib/automation/generalImage/methodLocalCastShadow';
+import { localMethodWorkingSource, resampleAlphaArea } from '@/lib/automation/generalImage/methodLocalSubject';
+import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
@@ -70,6 +73,14 @@ export function prepareRenderHolds(outlineHolds: string[], evidence: { readonly 
 export function prepareRenderNotes(frameCuts: readonly FrameCut[] | null): string[] {
   return frameCuts?.length
     ? [`product-touches-photo-edge(${frameCuts.map(({ side, share }) => `${side}=${share.toFixed(3)}`).join(',')},limit=${FRAME_CUT_LIMIT})`] : [];
+}
+
+/** The placement of a product with a long shadow to one side, as the Method frames it; undefined leaves the frame as it was. */
+export function prepareShadowPlacement(source: Size, box: Rect, product: Rect, target: RenderSizeSpec, margin: number): LayoutTransform | undefined {
+  const canvas = { width: target.width, height: target.height };
+  const base = planLayout(box, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: 1 - 2 * margin }, exportCanvas: canvas });
+  const placed = placeProductBesideShadow(base, box, product, margin);
+  return target.markBox && overlapsMarkClearance(placed.placedBox, target.markBox, canvas) ? undefined : placed;
 }
 
 export interface AnalyzeSourceRequest {
@@ -130,6 +141,8 @@ export interface RenderCandidateSizeResult {
   readonly continuation: PresentationFrameContinuation;
   readonly baseline?: BaselineEvidence;
   readonly expectedSubjectCenterY?: number;
+  /** Where the outline belongs when the product alone is centred and its shadow is not. */
+  readonly expectedFramingBox?: LayoutTransform['placedBox'];
   /** Reasons the render itself must not be released, whatever produced them. */
   readonly renderHolds?: readonly string[];
   /** Reasons a person should look at the render, which can still be released (`prepareRenderNotes`). */
@@ -715,12 +728,22 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       mark: request.markBinding, markSize: request.markSize ?? null,
     });
 
+    let productBox: Rect | null = null;
+    if (productBounds && cached.segmentationStatus === 'ok' && cached.cutoutMethod !== 'alpha-input' && request.baseline === undefined) {
+      const working = localMethodWorkingSource({ width, height, rgba: fullRgba });
+      productBox = productBesideNativeShadow({ width, height }, productBounds, working,
+        resampleAlphaArea(fullAlpha, width, height, working.width, working.height), estimateStudioSweepField(working));
+    }
+
     // The speck check reads only the source outline: computed once, on the first size that needs it.
     let sourceSpeck: boolean | undefined;
     for (const target of request.sizes) {
       const targetSize: Size = { width: target.width, height: target.height };
       const shadow = cached.segmentationStatus === 'ok' ? request.shadow : 'none';
       const cropAnchor = cropVariants ? cropVariants.get(target.name) : undefined;
+      const linked = cropAnchor?.mode === 'linked';
+      const shadowPlacement = !linked && productBounds && productBox
+        ? prepareShadowPlacement({ width, height }, productBounds, productBox, target, request.margin) : undefined;
       const renderedProgram = await runPresentationFrame({
         source: { width, height, data: fullRgba },
         sourceSha256: request.cacheKey,
@@ -735,6 +758,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         ...(request.baseline !== undefined ? { baseline: { fraction: request.baseline, admitted: cached.cutoutMethod !== 'none' && cached.segmentationStatus === 'ok',
           clipped: sourceBorderContact > 0.025, markBox: target.markBox } } : {}),
         cropAnchor,
+        ...(shadowPlacement ? { placement: shadowPlacement } : {}),
         render(source, frame, policies, transform) {
           const padding = frame.padding;
           if (typeof padding === 'string') throw new Error('Presentation background must be a colour.');
@@ -756,7 +780,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         },
       });
       const framed = { ...renderedProgram.evidence, rgba: renderedProgram.raster.data };
-      const expectedBox = cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined;
+      const expectedBox = linked ? cropAnchor.transform.placedBox : shadowPlacement?.placedBox;
       const expectedFill = expectedBox
         ? Math.max((expectedBox.right - expectedBox.left) / target.width, (expectedBox.bottom - expectedBox.top) / target.height)
         : targetFill;
@@ -804,12 +828,13 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       await postRenderedOutput(target.outputPutUrl, [framed.rgba, framed.alpha, framed.shadowFootprint]);
       transferMs += performance.now() - tTransfer0;
 
-      const renderHolds = prepareRenderHolds(outlineRenderHolds({ cutoutMethod: cached.cutoutMethod, framedBySourceBounds: !expectedBox,
+      const renderHolds = prepareRenderHolds(outlineRenderHolds({ cutoutMethod: cached.cutoutMethod, framedBySourceBounds: !linked,
         speck: () => (sourceSpeck ??= speckSetsFraming(fullAlpha, { width, height })),
         output: { width: framed.width, height: framed.height }, outputAlpha: framed.alpha }), framed);
       renderedSizes.push({
         name: target.name,
         ...(renderHolds.length ? { renderHolds } : {}),
+        ...(shadowPlacement ? { expectedFramingBox: shadowPlacement.placedBox } : {}),
         ...(renderNotes.length ? { renderNotes } : {}),
         width: target.width,
         height: target.height,
