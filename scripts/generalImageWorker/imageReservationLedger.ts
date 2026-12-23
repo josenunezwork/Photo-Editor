@@ -1,3 +1,11 @@
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+// 1. Contracts — records, limits and the ledger interface
+// 2. Paths and the port lock — real path, links to nothing, the lock and its retry
+// 3. Reading and writing the record — versions, markers and atomic writes
+// 4. Spending rules — holds, settlements, caps and snapshots
+// 5. Opening and the live ledger — load after the lock, reservations, close
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
 import { createHash, randomBytes } from 'node:crypto';
 import { access, lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:net';
@@ -24,6 +32,8 @@ import {
 import type { GeneralImageImageUsage, GeneralImageOutboundDisclosure, GeneralImageUpstreamFailureReason, GeneralImageUsageStatus } from '@/lib/automation/generalImage/types';
 import { createSpendCapGate, parseSpendCapRaise, type SpendCapRaiseEntry } from './spendCapRaise';
 import { parseImageEscalationDisclosure, type ImageEscalationDisclosure, type ImageEscalationOutcome } from './imageEscalationReceipt';
+
+// ── 1. Contracts ──
 
 export type ImageReservationRecord = GeneralImageSpendCallEntry;
 
@@ -130,6 +140,8 @@ interface LedgerDiskState {
   spendCaps: WorkerSpendCaps | null;
   capRaises: SpendCapRaiseEntry[];
 }
+
+// ── 2. Paths and the port lock ──
 
 function errorCode(error: unknown): string | undefined {
   return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
@@ -305,6 +317,8 @@ export async function releaseLoopbackLock(server: Server): Promise<void> {
     server.close(() => resolveClose());
   });
 }
+
+// ── 3. Reading and writing the record ──
 
 async function removeLeftoverLockFiles(filePath: string): Promise<void> {
   await Promise.all([
@@ -549,6 +563,8 @@ async function ensureMarkerFile(filePath: string): Promise<void> {
   await rename(tempPath, marker);
 }
 
+// ── 4. Spending rules ──
+
 function isValidSettlementMicros(micros: unknown): micros is number {
   return typeof micros === 'number'
     && Number.isFinite(micros)
@@ -736,6 +752,8 @@ export async function readSpendLedgerFile(filePath: string): Promise<SpendLedger
 function addHold(state: LedgerDiskState, record: Readonly<{ reservationId: string; assignmentId: string; taskId: string; reservedMicros: number }>): void {
   state.records.set(record.reservationId, serializeGeneralImageSpendCallEntry({ ...record, heldAt: Date.now(), status: 'held' }));
 }
+
+// ── 5. Opening and the live ledger ──
 
 interface DiskBacking {
   readonly filePath: string;
