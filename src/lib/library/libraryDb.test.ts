@@ -219,6 +219,7 @@ const photoLeftOut = { documents: [], unreadablePhotos: [{ index: 0 }] };
 describe('libraryDb projects', () => {
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
   });
 
   it('lets Library writes use a reserved name and moves the drop to the next free name', async () => {

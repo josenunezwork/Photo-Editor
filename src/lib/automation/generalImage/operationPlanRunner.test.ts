@@ -40,13 +40,14 @@ describe('measured image operations', () => {
       }
       digests[node.type] = hash.digest('hex');
     }
-    // Keep stays on the node's native-pixel radii. Recorded again when the kernels took the editor shaders' blur;
+    // Keep stays on the node's native-pixel radii. Recorded again when the kernels took the editor shaders' blur,
+    // and when they cut each result to a half float before the byte (649 of 38,400 channels at most, by one level);
     // layerProgramAdjustments.parity.test.ts proves the pixels.
     expect(digests).toStrictEqual({
-      'gaussian-blur': '734b861eb06db3f5b52b47b05225e0f46c0baa29c9ab7218fe37f7f5624418a7',
-      'unsharp-mask': '4eb8253ddfa133436be78c3d67216cb7d4be5a1a204217e98a7af724508f2cd5',
-      sharpen: 'baf4539839c43c6245e6b0dbe1bb35edc4c42a305a002ca08eb61f85a2d5b927',
-      clarity: 'cb6253d8d7a8121f330b3ce259bc7191430d353c343dc776c1f8d6745f8909a1',
+      'gaussian-blur': '131b27d7d9c288adb91c3272d9f62eba0f5a74c5acb2f9bc30f11b9beadc61fd',
+      'unsharp-mask': '114fb42c75c00b1b1b253d3587e77d1001e4d75e75e080109350cf422dfca8fb',
+      sharpen: '8873cdf47ce40c2d0b7c2edfc20625a0b5add102389a0e39dde0876724521fca',
+      clarity: '27ae176393382b2609ee2c7d8678bb9c9f48ab5394be0a1ab4bad27b677e2218',
     });
   });
 

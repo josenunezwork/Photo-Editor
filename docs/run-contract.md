@@ -8,8 +8,11 @@ A tool that follows this contract writes two files in its output folder, the sam
 | `<out>/run-v1/run.json` | The run: which tool, when, how many photos, how many of each verdict, what it cost |
 | `<out>/run-v1/photos.ndjson` | One line of JSON for each photo |
 
-**Status, 22 December 2026:** the format is fixed, and no command writes it yet. Until a command's help says that it does,
-use that command's own report.
+**Status, 22 December 2026:** `catalogue:one-shape`, `catalogue:consistency`, `catalogue:fix`, `marketplace:batch` and
+`method run` write it, beside their own reports, which have not changed. `catalogue:fix` writes it with `--report`, and
+`method run` without `--layer-program`; their other modes do not. For any other command use its own report.
+
+To read a run yourself, use `npm run run:read -- <out>`: it shows what happened and every photo that needs you.
 
 ## Read `verdict` and `reason`, not whether a file exists
 
@@ -42,6 +45,9 @@ yours = [(p["source"]["path"], p["verdict"], p["reason"]) for p in photos.values
 ```
 
 ## Exit codes
+
+A command uses these codes only when you add `--exit-codes run-v1`. Without it, its own codes stay as they were, so
+check `state` in `run.json` instead of comparing the two.
 
 | Code | Meaning |
 | --- | --- |
@@ -81,6 +87,7 @@ Any other code, or a signal, means the same as 1. A tool that was killed leaves 
 | `code` | Why, as a word your program can compare. Null for a `pass` |
 | `reason` | Why, as a sentence for a person. The wording can change; do not compare it |
 | `outputs` | Files made: `path` relative to the output folder (not to `run-v1/`), `sha256`, and optionally `width`, `height`, `role`. Always empty for `failed` |
+| `replaced` | Earlier files made for this photo that a newer result took the place of (optional). They are kept, most of them in `<out>/.replaced-outputs/`, and are not the answer |
 | `ms` | Working time, or null |
 | `notes` | More codes and reasons (optional). They do not change the verdict, and a `pass` can have them |
 | `steps` | What was done, in order, each with its own `verdict`, `code`, `reason`, and optionally `ms`, `effect` and `cost` (optional). An `effect` of `sends` or `spends` means that something left this computer |
@@ -180,6 +187,7 @@ One that was sent on to the image engine has another entry in `steps`.
 
 What each tool's present words become. [`outcomes.ts`](../src/lib/run/contract/outcomes.ts) has the full list, with every
 reason word. A reason can make an answer stricter: a photo that a tool calls `held` because the file is damaged is `failed`.
+So is one that the tool broke on. A tool's own count of `held` is therefore `held` and `failed` here together.
 
 | Where | `pass` | `look` | `held` | `failed` |
 | --- | --- | --- | --- | --- |
