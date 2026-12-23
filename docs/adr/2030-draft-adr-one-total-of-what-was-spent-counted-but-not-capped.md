@@ -1,4 +1,4 @@
-# Draft ADR: one total of what was spent, counted but not capped
+# ADR 2030 — Draft ADR: one total of what was spent, counted but not capped
 
 Date: 2026-12-22
 
