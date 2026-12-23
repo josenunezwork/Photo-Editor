@@ -138,6 +138,9 @@ src/
     platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing
     project/         # native and interchange project codecs
     recent/          # recent files, colors, and commands
+    run/             # what happened in one run, photo by photo, for the app, the command line, and other programs
+      contract/      # the versioned run-v1 format: types, reason codes, checks, reader, and writer
+        samples/     # one small finished run in that format
     security/        # browser security, credential boundaries, and image worker origin admission
     segmentation/    # bounded data protocol for optional paired native SAM inference
     selection/       # selection adjust and HUD helpers

@@ -12,6 +12,7 @@ import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from './glassContentsIntent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, createGeneralImageWorkerClient, createProjectMethodAuthoringClient, parseGeneralImagePairing } from './client';
+import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER } from './engineProblem';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
 import { GeneralImageLayerSourceTransportError } from './layerSourceProtocol';
@@ -269,6 +270,16 @@ describe('paired image worker transport', () => {
       expect(error).not.toBeInstanceOf(GeneralImageModelTurnError);
       expect(error).toMatchObject({ message: 'The local image worker refused the request (422 model-turn-refused).' });
     }
+  });
+  it('says why a new task was not admitted, in the closed form only, so its hold can be released', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const client = createGeneralImageWorkerClient(uri);
+    const refuse = (header: string) => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'model-provider-unavailable' }), { status: 503, headers: { [GENERAL_IMAGE_ENGINE_PROBLEM_HEADER]: header } })));
+      return expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects;
+    };
+    await refuse('sandbox-recovering;checked').toMatchObject({ reason: 'model-provider-unavailable', receipt: null, problem: { kind: 'sandbox-recovering', checked: true } });
+    await refuse('sandbox-recovering;text').toMatchObject({ reason: 'model-provider-unavailable', problem: null });
   });
   it('quarantines malformed receipts instead of treating them as unknown spend', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

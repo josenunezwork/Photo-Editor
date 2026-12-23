@@ -16,6 +16,33 @@ const MAX_IFD_ENTRIES = 512;
 /** Bytes a caller reads from the head of a file before asking; a header past this is left alone. */
 export const JPEG_XMP_ORIENTATION_HEAD_BYTES = 256 * 1024;
 
+/** A real photo has about ten. Chromium gives up between 50 and 99 (measured 2026-12-22); other engines may not. */
+const MAX_JPEG_SCANS = 100;
+
+export class JpegScanLimitError extends Error {
+  constructor() {
+    super('This JPEG asks to be drawn in far more passes than a photo needs, so it was not opened.');
+    this.name = 'JpegScanLimitError';
+  }
+}
+
+/**
+ * Throws for a JPEG that asks for more passes over its pixels than any photo: a few bytes each, and every one costs a
+ * walk over the whole picture. Skips from marker to marker, so 85 MB takes milliseconds.
+ */
+export function assertJpegScanCount(bytes: Uint8Array): void {
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return;
+  let scans = 0;
+  for (let at = bytes.indexOf(0xff, 2); at >= 0 && at + 4 <= bytes.length; at = bytes.indexOf(0xff, at)) {
+    const marker = bytes[at + 1]!;
+    if (marker === 0xd9) return;
+    if (marker === 0xda && ++scans > MAX_JPEG_SCANS) throw new JpegScanLimitError();
+    if (marker === 0xff) at += 1;
+    else if (marker <= 1 || (marker >= 0xd0 && marker <= 0xd8)) at += 2;
+    else at += 2 + Math.max(2, (bytes[at + 2]! << 8) | bytes[at + 3]!);
+  }
+}
+
 interface JpegHeaderScan {
   /** Exif Orientation 1–8 when an Exif segment declares one. */
   readonly exifOrientation: number | null;
@@ -25,6 +52,8 @@ interface JpegHeaderScan {
   readonly insertAt: number;
   /** The scan reached SOS (or EOI) inside `bytes`, so nothing later in the header was missed. */
   readonly complete: boolean;
+  /** The first scan of a sequential JPEG holds every channel, so decoders stop after it. */
+  readonly oneScan: boolean;
 }
 
 function scanJpegHeader(bytes: Uint8Array): JpegHeaderScan | null {
@@ -33,13 +62,16 @@ function scanJpegHeader(bytes: Uint8Array): JpegHeaderScan | null {
   let xmpOrientation = null as number | null;
   let insertAt = 2;
   let leadingApp0 = true;
+  let sequentialChannels = 0;
   let offset = 2;
   while (offset + 4 <= bytes.length) {
     if (bytes[offset] !== 0xff) return null;
     const marker = bytes[offset + 1]!;
     if (marker === 0xff) { offset += 1; continue; }
     if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) { offset += 2; continue; }
-    if (marker === 0xda || marker === 0xd9) return { exifOrientation, xmpOrientation, insertAt, complete: true };
+    if (marker === 0xda || marker === 0xd9) {
+      return { exifOrientation, xmpOrientation, insertAt, complete: true, oneScan: sequentialChannels > 0 && bytes[offset + 4] === sequentialChannels };
+    }
     const length = (bytes[offset + 2]! << 8) | bytes[offset + 3]!;
     if (length < 2) return null;
     const payload = offset + 4;
@@ -52,11 +84,12 @@ function scanJpegHeader(bytes: Uint8Array): JpegHeaderScan | null {
         xmpOrientation ??= readXmpOrientation(bytes.subarray(payload + XMP_HEADER.length, end));
       }
     }
+    if (marker === 0xc0 || marker === 0xc1) sequentialChannels = bytes[payload + 5]!;
     if (leadingApp0 && marker === 0xe0) insertAt = end;
     else leadingApp0 = false;
     offset = end;
   }
-  return { exifOrientation, xmpOrientation, insertAt, complete: false };
+  return { exifOrientation, xmpOrientation, insertAt, complete: false, oneScan: false };
 }
 
 /**
@@ -90,13 +123,18 @@ export function withXmpOrientationAsExif(whole: Uint8Array, head: Uint8Array = w
 
 /**
  * `file` itself, or a File of the same name, type and modification time whose bytes carry its
- * XMP-only orientation as Exif. Reads the head first so an ordinary photo is never read whole here.
+ * XMP-only orientation as Exif. Reads the head first: an ordinary photo is read whole here only when it is
+ * drawn in several passes, which are counted before any decoder gets the file ({@link assertJpegScanCount}).
  */
 export async function jpegFileWithXmpOrientation(file: File): Promise<File> {
   const head = new Uint8Array(await file.slice(0, JPEG_XMP_ORIENTATION_HEAD_BYTES).arrayBuffer());
-  if (jpegXmpOnlyOrientation(head) === null) return file;
+  if (head[0] !== 0xff || head[1] !== 0xd8) return file;
+  const rewrite = jpegXmpOnlyOrientation(head) !== null;
+  const count = scanJpegHeader(head)?.oneScan !== true;
+  if (!rewrite && !count) return file;
   const whole = head.length >= file.size ? head : new Uint8Array(await file.arrayBuffer());
-  const rewritten = withXmpOrientationAsExif(whole, head);
+  if (count) assertJpegScanCount(whole);
+  const rewritten = rewrite ? withXmpOrientationAsExif(whole, head) : null;
   if (!rewritten) return file;
   return new File([rewritten as Uint8Array<ArrayBuffer>], file.name, { type: file.type, lastModified: file.lastModified });
 }

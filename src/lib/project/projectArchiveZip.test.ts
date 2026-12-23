@@ -1,3 +1,4 @@
+import { constants, deflateRawSync } from 'node:zlib';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
@@ -63,6 +64,19 @@ describe('openZipReader refuses hostile archives', () => {
     const grown = process.memoryUsage().arrayBuffers - before;
 
     expect(grown).toBeLessThan(8 * 1024 * 1024);
+  });
+
+  it('stops at the declared size instead of unpacking gigabytes behind it', async () => {
+    const block = deflateRawSync(Buffer.alloc(1 << 24), { finishFlush: constants.Z_SYNC_FLUSH });
+    const packed = new Uint8Array(Buffer.concat([...Array<Buffer>(192).fill(block), Buffer.from([3, 0])]));
+    const bytes = await written({ 'manifest.json': packed });
+    // Mark the stored 3 MB as deflated, holding 16 bytes; it holds 3 GB.
+    new DataView(bytes.buffer).setUint16(centralRecords(bytes)[0]! + 10, 8, true);
+    new DataView(bytes.buffer).setUint32(centralRecords(bytes)[0]! + 24, 16, true);
+    const reader = await open(bytes);
+    const from = performance.now();
+    await expect(reader.read('manifest.json')).rejects.toThrow(/damaged/i);
+    expect(performance.now() - from).toBeLessThan(5_000);
   });
 
   it('refuses an entry that inflates to fewer bytes than it declares', async () => {
