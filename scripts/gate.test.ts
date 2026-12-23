@@ -11,7 +11,7 @@ import {
   classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, unitFailureReasons, snapshotHintLines, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
-  retriesAfterFailure, artifactReason, desktopSteps, DESKTOP_INSTALL_HINT, agenticSteps, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
+  retriesAfterFailure, artifactReason, desktopSteps, DESKTOP_INSTALL_HINT, agenticSteps, agenticReason, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
 } from './gate.mjs';
 import type { GateStep } from './gate.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -852,6 +852,22 @@ it('releases skipped build consumers only after an isolated build recovery', asy
   expect(result.results.every(row => row.code === 0)).toBe(true);
 });
 
+it('never checks the folder an earlier landing left when the second build fails', async () => {
+  const steps = [{ name: 'build' }, { name: 'agentic:build', after: ['build'], needsBuild: true }, { name: 'agentic:privacy-inspection', after: ['agentic:build'], needsBuild: true }]
+    .map(step => ({ ...step, command: 'fixture', args: [], env: {}, overlapGroup: 'g' }));
+  const landing = async (failures: number) => {
+    let builds = 0;
+    const calls: string[] = [];
+    const result = await runSteps(steps, false, async step => {
+      calls.push(step.name);
+      return { code: step.name === 'agentic:build' && ++builds <= failures ? 1 : 0, output: '' };
+    });
+    return { calls, skipped: result.skipped, codes: result.results.map(row => row.code) };
+  };
+  expect(await landing(1)).toEqual({ calls: ['build', 'agentic:build', 'agentic:build', 'agentic:privacy-inspection'], skipped: [], codes: [0, 0, 0] });
+  expect(await landing(2)).toEqual({ calls: ['build', 'agentic:build', 'agentic:build'], skipped: ['agentic:privacy-inspection'], codes: [0, 1] });
+});
+
 it('collects thrown execution errors and rejects ambiguous or forward dependencies before work starts', async () => {
   const steps = ['a', 'b'].map(name => ({ name, command: 'fixture', args: [], env: {}, overlapGroup: 'g' }));
   const result = await runSteps(steps, false, async step => { if (step.name === 'a') throw new Error('spawn failed'); return { code: 0, output: '' }; });
@@ -1452,6 +1468,15 @@ describe('the agentic chunk step', () => {
       expect(agenticSteps({}, [file])).toEqual({ lines: ['SKIP agentic: no changed file reaches the agentic build or its checks'], steps: [] });
     }
     expect(agenticSteps({ only: 'editor-unit' }, [askSource])).toEqual({ lines: [], steps: [] });
+  });
+
+  it('counts a note or test that a source imports, a file outside src/ that one reads, and every public file', () => {
+    const root = temporaryRoot();
+    mkdirSync(resolve(root, 'src'), { recursive: true });
+    writeFileSync(resolve(root, 'src/a.ts'), "import './help.md?raw';\nimport { x } from './b.test';\nimport data from '../data/list.json';\n");
+    const files = ['src/help.md', 'src/b.test.ts', 'data/list.json', 'public/notes.md'];
+    expect(files.map(file => agenticReason({}, [file], root))).toEqual(files.map(file => `changed: ${file}`));
+    expect(['src/other.md', 'src/c.test.ts', 'data/other.json'].map(file => agenticReason({}, [file], root))).toEqual([null, null, null]);
   });
 
   it('builds the agentic artifact in its own folder after the web build, then checks every static cycle and the privacy boundary in it', () => {

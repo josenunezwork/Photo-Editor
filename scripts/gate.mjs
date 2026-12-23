@@ -678,12 +678,14 @@ export function desktopSteps(options, changed, root = ROOT, env = process.env) {
 
 /** What the agentic build and its two checks read outside src/; the scripts these import count too (importedFiles). */
 const AGENTIC_SCRIPTS = ['vite.config.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts'];
-/** Files under src/ that no build reads. Fixtures still count: a name is no proof that nothing imports them. */
-const NEVER_BUILT = /\.(?:md|snap)$/;
+/** Files under src/ that no build reads unless a source imports them (agenticReason looks). Fixtures always count. */
+const NOT_BUILT_ALONE = /^src\/.*\.(?:md|snap|(?:test|spec)\.[cm]?[jt]sx?)$/;
+const BUNDLE_PINS = /^scripts\/bundle-(?:baseline|growth-allowances)\.json$/;
 
 /**
- * Why this change needs the agentic build, or null. Every file the web build takes in counts, but not tests (Tailwind
- * scans them for the stylesheet, which no agentic check reads) and not the bundle pins (only the web budget reads them).
+ * Why this change needs the agentic build, or null. Every file the web build takes in counts, but not the bundle pins
+ * (only the web budget reads them) and not a test or note that no source imports (Tailwind scans tests for the
+ * stylesheet, which no agentic check reads).
  * There is no list of folders to keep, because a forgotten one lands green and breaks the desktop app: a project page
  * closed the cycle that stopped Ask opening there on 2026-12-22. Following imports from the entry would leave out only
  * 270 of 4,282 source files, and wrongly: `import.meta.glob` reaches some of them.
@@ -692,10 +694,12 @@ const NEVER_BUILT = /\.(?:md|snap)$/;
 export function agenticReason(options, changed, root = ROOT) {
   if (options.full) return 'full';
   if (changed === null) return 'changed files unknown';
-  const candidates = changed.filter(file => !INFRASTRUCTURE_TEST_FILE.test(file) && !NEVER_BUILT.test(file) && !/^scripts\/bundle-/.test(file));
+  const candidates = changed.filter(file => !BUNDLE_PINS.test(file));
+  const direct = candidates.find(file => ARTIFACT_INPUTS.test(file) && !NOT_BUILT_ALONE.test(file));
+  if (direct) return `changed: ${direct}`;
   if (!candidates.length) return null;
-  const imported = importedFiles(AGENTIC_SCRIPTS, root);
-  const trigger = candidates.find(file => ARTIFACT_INPUTS.test(file) || imported.has(file));
+  const imported = importedFiles([...AGENTIC_SCRIPTS, ...listFiles(root, 'src').filter(file => !NOT_BUILT_ALONE.test(file))], root);
+  const trigger = candidates.find(file => imported.has(file));
   return trigger ? `changed: ${trigger}` : null;
 }
 
@@ -954,6 +958,10 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
   const outputs = new Map();
   const settle = (/** @type {Awaited<ReturnType<typeof run>>} */ { output, ...row }) => { if (row.code) outputs.set(row.name, output); return row; };
   const buildFailed = (/** @type {typeof results} */ rows) => rows.some(row => row.name === 'build' && row.code !== 0);
+  // A second build (agentic:build) keeps its folder between landings, so a check that ran after it failed would pass on
+  // the previous commit's files and, being green, would not run again once the build recovered.
+  const ownBuildMissing = (/** @type {import('./gate.mjs').GateStep} */ step, /** @type {typeof results} */ rows) =>
+    (step.after ?? []).find(name => name.endsWith(':build') && !rows.some(row => row.name === name && row.code === 0));
   let extended = false;
   for (let index = 0; index < steps.length; index++) {
     const batch = [steps[index]];
@@ -978,6 +986,12 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
         }
         if (member.needsBuild && buildFailed([...results, ...completed.values()])) {
           console.log(`SKIP ${member.name}: build failed`);
+          skipped.push(member.name);
+          return;
+        }
+        const missing = ownBuildMissing(member, [...results, ...completed.values()]);
+        if (missing) {
+          console.log(`SKIP ${member.name}: ${missing} failed`);
           skipped.push(member.name);
           return;
         }
@@ -1026,7 +1040,7 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
     }
     // A build recovered in isolation releases its previously skipped consumers, also in isolation.
     if (!stoppedBy && !buildFailed([...results, ...completed.values()])) for (const member of batch) {
-      if (!skipped.includes(member.name)) continue;
+      if (!skipped.includes(member.name) || ownBuildMissing(member, [...results, ...completed.values()])) continue;
       skipped.splice(skipped.indexOf(member.name), 1);
       completed.set(member.name, settle(await run(member, true)));
     }

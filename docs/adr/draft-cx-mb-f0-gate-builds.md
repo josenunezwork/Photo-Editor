@@ -14,7 +14,9 @@ and passed, because no order read a value across the cycle yet. The static cycle
 ## Decision
 
 - `check-chunk-evaluation.ts` refuses a static import cycle on every build it is given, before it starts a browser.
-- Anything the web build takes in also selects the desktop build, except tests and the bundle pins. There is no list of folders.
+- Anything the web build takes in also selects the desktop build, except the bundle pins and any test, `.md` or `.snap` file
+  under `src/` that no source imports. There is no list of folders.
+- The desktop build's checks run only after that build succeeded, never on the folder an earlier landing left.
 - Following the import graph from the entry was tried and rejected: it takes 0.2 s, but it leaves out only 270 of 4,282
   source files and misses those loaded through `import.meta.glob`.
 - Every test under `scripts/gate/` runs on every landing (about 5 s).
