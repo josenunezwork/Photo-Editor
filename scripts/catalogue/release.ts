@@ -19,9 +19,9 @@ import { STALE_METHOD_FILE } from './methodSubjectAdmission';
 import type { PaidOutlineOutcome, PaidOutlineSummary } from './paidOutline';
 import { releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
 import { paidOutlineSpendCap } from './paidOutlineSpend';
-import { decisiveReading, newReleaseWork, readReleaseWork, RELEASE_WORK, releaseEngine, releaseMethodRows, saveReleaseWork,
+import { decisiveReading, newReleaseWork, readReleaseWork, releaseEngine, releaseMethodRows, saveReleaseWork,
   type ReleaseMethodRow, type ReleaseSource } from './releaseReuse';
-import { markRelease, refuseOtherForm, RELEASE_STAGES, RELEASE_STATE } from './releaseState';
+import { isReleaseEntry, markRelease, refuseForeignRelease, refuseOtherForm, RELEASE_STAGES, RELEASE_TREE_REPORT } from './releaseState';
 import { parseSpec } from './spec';
 import { atomic, directory, inside, json, message, outputPath } from './storage';
 
@@ -595,10 +595,7 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}) };
   const existed = await lstat(out).catch(error => { if (!missing(error)) throw error; });
   if (existed && (!existed.isDirectory() || existed.isSymbolicLink())) throw new Error('Unsafe release output directory.');
-  // A first run stopped before it saved its binding leaves only these, or one of them half written, and may start over.
-  const ownEntry = (name: string) => name !== '.batch-locks' && !tree?.nested.includes(name)
-    && name !== RELEASE_STATE && name !== RELEASE_WORK && !/^release-(?:state|work|run)\.json\.pending-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u.test(name);
-  return { input, out, sources, skipped, invocation, spec, listings, lastNumber, binding, existed: Boolean(existed), ownEntry,
+  return { input, out, sources, skipped, invocation, spec, listings, lastNumber, binding, existed: Boolean(existed),
     brandMarksPath, importedMarks, saveBrandMarksPath, limit,
     frame: { width: target.width, height: target.height },
     look: { background: target.background, margin, shadow: target.shadow, allowSmaller: !options.noSmaller,
@@ -747,7 +744,7 @@ async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) 
       changes = assertSameRelease(JSON.parse(saved.toString('utf8')), run.binding);
       await refusePaidChanges(options, run.out, changes);
       resumes = true;
-    } else if ((await readdir(run.out)).some(run.ownEntry)) throw new Error('Destination is not a release run; use a fresh --out.');
+    } else await refuseForeignRelease(run.out, tree?.nested ?? null);
   }
   const bytes = (await Promise.all(run.sources.map(async ({ source }) => (await lstat(join(run.input, source))).size))).reduce((a, b) => a + b, 0);
   const paid = options.paidOutlineCapMicros !== undefined;
@@ -788,7 +785,7 @@ async function settled(report: ReturnType<typeof combineReleaseReport>, prepared
 }
 
 async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependencies, tree?: ReleaseFolder) {
-  const { input, out, sources, skipped, invocation, spec, listings, lastNumber, binding, existed, ownEntry, frame: size, limit, brandMarksPath, saveBrandMarksPath } = await resolveRelease(options, tree);
+  const { input, out, sources, skipped, invocation, spec, listings, lastNumber, binding, existed, frame: size, limit, brandMarksPath, saveBrandMarksPath } = await resolveRelease(options, tree);
   const frame: ReleaseFrame = { ...size, fill: 1 - 2 * spec.framing.margin, limit };
   const smaller = options.noSmaller ? {} : { allowSmaller: true };
   const brandMarksOption = brandMarksPath ? { brandMarks: brandMarksPath } : {};
@@ -804,10 +801,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
     const saved = await batchRead(join(out, 'release-run.json')).catch(error => { if (!missing(error)) throw error; });
     const changes = saved ? assertSameRelease(JSON.parse(saved.toString('utf8')), binding) : null;
     await refusePaidChanges(options, out, changes);
-    if (!saved) {
-      const unexpected = (await readdir(out)).filter(ownEntry);
-      if (unexpected.length) throw new Error('Destination is not a release run; use a fresh --out.');
-    }
+    if (!saved) await refuseForeignRelease(out, tree?.nested ?? null);
     const engine = await ports.engine?.(invocation.method);
     let work = saved ? await readReleaseWork(out) : engine === undefined ? null : newReleaseWork(engine, false);
     // A folder from before this record existed goes on as it did, its stages checking themselves, until a photo changes.
@@ -917,8 +911,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
   } finally { await unlock(); }
 }
 
-/** The tree-level report of a recursive release; each folder's own `report.json` holds its rows. */
-export const RELEASE_TREE_REPORT = 'release-tree.json';
+export { RELEASE_TREE_REPORT };
 export type ReleaseTreeReport = ReturnType<typeof combineReleaseTree>;
 
 /**
@@ -953,14 +946,13 @@ async function releaseTree(options: ReleaseOptions) {
     folder, count: images.filter(image => folderOf(image) === folder).length,
     ...(edge !== undefined ? { edge } : {}),
     skipped: skipped.filter(entry => folderOf(entry.source.replace(/\/$/u, '')) === folder).map(entry => ({ ...entry, source: below(folder, entry.source) })),
-    nested: [...new Set(names.filter(other => other !== folder && under(folder, other)).map(other => below(folder, other).split('/')[0]!)),
-      ...(folder === '' ? [RELEASE_TREE_REPORT] : [])],
+    nested: [...new Set(names.filter(other => other !== folder && under(folder, other)).map(other => below(folder, other).split('/')[0]!))],
   }));
   for (const folder of folders) {
-    const conflict = folder.nested.find(child => RELEASE_STAGES.has(child));
+    const conflict = folder.nested.find(isReleaseEntry);
     if (conflict) {
       const where = folder.folder ? `folder "${folder.folder}"` : 'the input root';
-      throw new Error(`Recursive release cannot combine photos in ${where} with a subfolder named "${conflict}" because it collides with the "${conflict}" stage directory.`);
+      throw new Error(`Recursive release cannot combine photos in ${where} with a subfolder named "${conflict}" because it collides with the "${conflict}" ${RELEASE_STAGES.has(conflict) ? 'stage directory' : 'file or folder the release writes there'}.`);
     }
   }
   return { input, out, folders, skipped };

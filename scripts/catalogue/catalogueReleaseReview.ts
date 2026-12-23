@@ -137,8 +137,7 @@ export async function writeReleaseReview(release: string): Promise<{ folder: str
     // `'.'` is the tree root, listed only when the root itself held originals.
     const path = folder === '.' ? out : resolve(out, refuseHeldOutPath(folder));
     if (path !== out && !inside(out, path)) throw new Error('Release tree folder is outside the release: ' + folder);
-    // Only a folder with a saved binding: a release with release-run.json accepts extra entries on resume
-    // (release.ts runReleaseFolder), while a folder without one would refuse its next run as "not a release run".
+    // Only a folder that holds a run and its report: any other has nothing to show.
     if (!await hasFile(join(path, 'release-run.json')) || !await hasFile(join(path, 'report.json'))) continue;
     written.push(await writeFolderReview(path, answers));
   }

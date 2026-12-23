@@ -8,11 +8,9 @@ import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJourna
 import { hash } from './identity';
 import { readRegularMethodFile, writeVerifiedMethodArchive } from './methodFileIO';
 import { containedReleasePath, DISPUTED, readReleaseDecisions, releaseReviewMarks, rowIn, rowPictures, standingDecision, type DecidableRow } from './releaseDecisions';
-import { refuseWorkingRelease, releaseRoot as rootOf } from './releaseState';
+import { refuseWorkingRelease, RELEASE_TREE_REPORT, releaseRoot as rootOf } from './releaseState';
 import { directory, inside, message, outputPath } from './storage';
 
-/** Same filename as `RELEASE_TREE_REPORT` in `release.ts`; restated so packaging does not load the release pipeline. */
-const RELEASE_TREE_REPORT = 'release-tree.json';
 const GIMPSHOP_OUTPUT = /\.gimpshop$/iu;
 const SHA256_HEX = /^[a-f0-9]{64}$/u;
 const MAX_REPORT_BYTES = 64 * 1024 ** 2;
@@ -345,8 +343,8 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
 
   // One folder of a recursive release can be packaged too; its answers and its state are the whole release's.
   const whole = await rootOf(releaseRoot), within = relative(whole, releaseRoot).split(sep).join('/');
-  const refuseWorking = async () => { for (const folder of new Set([whole, releaseRoot])) await refuseWorkingRelease(folder); };
-  await refuseWorking();
+  const finished = async () => [await refuseWorkingRelease(whole), await refuseWorkingRelease(releaseRoot)].join();
+  const before = await finished();
   const decisions = await readReleaseDecisions(whole);
   const { folders, treeSkippedPhotos } = await readReleaseFolders(releaseRoot);
   const inputs: string[] = [];
@@ -418,7 +416,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
   }
 
   // A run that started while the reports were read could have left some of them old and some new.
-  await refuseWorking();
+  if (await finished() !== before) throw new Error('The release was run again while it was being packaged. Nothing was packaged; run catalogue:package again.');
 
   if (!releasedRows.length) {
     throw new Error('There are no released photos to package. Review the held photos first.'

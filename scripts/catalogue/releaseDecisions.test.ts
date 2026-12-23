@@ -14,6 +14,7 @@ import { main as reviewCliMain, parseReleaseReviewArgs } from './catalogueReleas
 import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import { planCatalogueRelease, runCatalogueRelease, type combineReleaseReport } from './release';
+import { isReleaseEntry, RELEASE_ENTRIES } from './releaseState';
 import { readReleaseDecisions, recordReleaseDecisions, RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA, REVIEW_PAGE, standingDecision, type ReleaseDecision } from './releaseDecisions';
 
 /** Every write of a run, counted. The run dies after the one numbered `at`, or `inside` it, and writes nothing more. */
@@ -30,8 +31,15 @@ vi.mock('./storage', async original => {
     () => writeFile(join(root, `${name}.pending-${randomUUID()}`), real.json(value).slice(0, 9))) };
 });
 
+/** Called before each file the release, the review and the package read. */
+const reads = vi.hoisted(() => ({ before: undefined as undefined | ((path: string) => Promise<void>) }));
+vi.mock('./batchJournal', async original => {
+  const real = await original<typeof import('./batchJournal')>();
+  return { ...real, batchRead: async (...args: Parameters<typeof real.batchRead>) => { await reads.before?.(args[0]); return real.batchRead(...args); } };
+});
+
 const roots: string[] = [];
-afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { reads.before = undefined; for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
 const picture = (shade: number, size = 24) => encodeRgba8Png({ width: size, height: size, data: new Uint8Array(size * size * 4).fill(shade) });
 
@@ -174,7 +182,7 @@ async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.p
     return { path, sha256: hash(bytes) };
   };
   const done = new Map<string, { path: string; sha256: string }>();
-  const run = async () => {
+  const run = async (paid: { paidOutlineCapMicros?: number } = {}) => {
     for (const list of Object.values(made)) list.length = 0;
     const ports: Parameters<typeof runCatalogueRelease>[1] = {
       engine: async () => set.engine,
@@ -217,9 +225,14 @@ async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.p
         }
         return rows;
       },
+      outline: async options => {
+        await mkdir(join(options.out, 'outline'), { recursive: true });
+        return { mattes: '', admittedSources: [], summary: { model: '', revision: '', eligible: 0, sent: 0, admitted: 0, refused: 0, failed: 0, cached: 0, notSent: 0,
+          spend: { capMicros: options.capMicros, reservePerPhotoMicros: 0, thisRunMicros: 0, ledgerMicros: 0 }, photos: [] } };
+      },
       personCheck: async options => { made.people.push(...options.sources); return new Map(options.sources.map(source => [source, { verdict: 'clear' as const }])); },
     };
-    return recursive ? runCatalogueRelease({ input, out, recursive: true }, ports) : runCatalogueRelease({ input, out }, ports);
+    return recursive ? runCatalogueRelease({ input, out, recursive: true }, ports) : runCatalogueRelease({ input, out, ...paid }, ports);
   };
   let count = 0;
   const pack = async () => (await packageCatalogueRelease({ release: out, dir: join(root, `package-${count++}`) }));
@@ -402,16 +415,120 @@ describe('a release whose photos change', () => {
     expect([packed.files.map(file => file.source), await stale(packed)]).toEqual([['p1.png', 'p2.png', 'p3.png'], []]);
   });
 
-  it('takes a folder with anything but its own unfinished files for no release', async () => {
-    const { input, out, run } = await changing(['p1.png']);
+  it('lists every name it writes in a release, and nothing else', async () => {
+    const seen = new Set<string>();
+    /** The entries of a release and its folders, a file the run stopped inside under its own name. What is in a stage or dot folder is that stage's business. */
+    const look = async (folder: string, photoFolders: string[] = []) => {
+      for (const name of await readdir(folder)) {
+        if (photoFolders.includes(name)) { await look(join(folder, name)); continue; }
+        expect(isReleaseEntry(name), name).toBe(true);
+        seen.add(name.replace(/\.pending-[\da-f-]{36}$/u, ''));
+      }
+    };
+    for (const recursive of [false, true]) {
+      const at = recursive ? 'A/' : '', world = await changing(['p1.png', at + 'p2.png', at + 'hold.png'], recursive);
+      await world.run();
+      await writeReleaseReview(world.out);
+      await answerRelease(world.out, { reject: ['p1.png'], accept: [at + 'hold.png'] });
+      await look(world.out, ['A']);
+      // A replaced held photo gets a Method run of its own.
+      await world.put(at + 'hold.png', 99);
+      await world.run();
+      await look(world.out, ['A']);
+    }
+    const paid = await changing(['hold.png']);
+    await paid.run({ paidOutlineCapMicros: 1 });
+    await look(paid.out);
+    // One photo that Prepare releases and one that it holds: every file a run writes, and each of them half written.
+    for (let at = 1, stopped = true; stopped; at++) {
+      const world = await changing(['p1.png', 'hold.png']);
+      Object.assign(writes, { at, inside: true, done: 0 });
+      await world.run().catch(() => null);
+      stopped = writes.done >= at;
+      writes.at = Infinity;
+      await look(world.out);
+    }
+    expect([...seen].sort()).toEqual(Object.keys(RELEASE_ENTRIES).sort());
+  });
+
+  it.each([false, true])('starts beside whatever it wrote, and in no folder that holds anything else (recursive: %s)', async recursive => {
+    const { input, out, run } = await changing(['p1.png'], recursive);
+    const start = [() => planCatalogueRelease({ input, out, ...(recursive ? { recursive } : {}) }), run];
     await mkdir(out);
-    for (const name of ['release-run.json.pending-mine', 'notes.txt']) {
+    // All it can leave in a folder without a run: an empty JSON file stands for a damaged one.
+    for (const [name, kind] of Object.entries(RELEASE_ENTRIES)) {
+      if (kind === 'folder') await mkdir(join(out, name));
+      if (kind === 'start' && !/tree|run/u.test(name)) for (const half of ['', '.pending-' + randomUUID()]) await writeFile(join(out, name + half), '{}');
+    }
+    await writeFile(join(out, 'release-run.json.pending-' + randomUUID()), '');
+    await writeFile(join(out, 'review.html'), '');
+    for (const name of ['notes.txt', 'release-run.json.pending-mine', 'report.json.bak', 'review.html.pending-' + randomUUID(), 'my-review.html', '.batch-other', '.DS_Store', 'prepared 2']) {
       await writeFile(join(out, name), '');
-      await expect(planCatalogueRelease({ input, out })).rejects.toThrow('not a release run');
-      await expect(run()).rejects.toThrow('not a release run');
+      for (const go of start) await expect(go(), name).rejects.toThrow('not a release run');
       await rm(join(out, name));
     }
+    // A folder is only a release's own when all in it is.
+    await mkdir(join(out, 'A/B'), { recursive: true });
+    await writeFile(join(out, 'A/B/notes.txt'), '');
+    for (const go of start) await expect(go()).rejects.toThrow('not a release run');
+    await rm(join(out, 'A'), { recursive: true });
+    // Finished work without the run it belongs to proves nothing, and may be somebody else's.
+    for (const [name, kind] of Object.entries(RELEASE_ENTRIES)) if (kind === 'run' || kind === 'stage') {
+      await writeFile(join(out, name), '');
+      for (const go of start) await expect(go(), name).rejects.toThrow(`holds "${name}" but no release-run.json`);
+      await rm(join(out, name));
+    }
+    expect(await run()).toMatchObject({ complete: true });
+  });
+
+  it.each([false, true])('takes the first photo of a folder that so far only held other folders (answered: %s)', async answered => {
+    const { input, out, put, made, run, pack, stale } = await changing(['A/B/p1.png', 'A/B/p2.png', 'C/p3.png'], true);
     await run();
+    if (answered) { await writeReleaseReview(out); await answerRelease(out, { reject: ['C/p3.png'] }); }
+    await put('p4.png', 88); await put('A/p5.png', 89);
+    await planCatalogueRelease({ input, out, recursive: true });
+    expect(await run()).toMatchObject({ complete: true, count: 5 });
+    expect(made.prepare).toEqual(['p4.png', 'p5.png']);
+    const done = await pack();
+    expect(done.files.map(file => file.source).sort()).toEqual([...(answered ? [] : ['C/p3.png']), 'A/B/p1.png', 'A/B/p2.png', 'A/p5.png', 'p4.png'].sort());
+    expect(await stale(done)).toEqual([]);
+  });
+
+  it('takes a rejected photo moved to the top from a folder that is now empty, still rejected', async () => {
+    const { input, out, run, pack } = await changing(['A/B/p1.png', 'C/p2.png'], true);
+    await run(); await writeReleaseReview(out); await answerRelease(out, { reject: ['A/B/p1.png'] });
+    await rename(join(input, 'A/B/p1.png'), join(input, 'p1.png'));
+    expect(await run()).toMatchObject({ complete: true, count: 2 });
+    const done = await pack();
+    expect(done.files.map(file => file.source)).toEqual(['C/p2.png']);
+    expect(done.leftOut.map(item => [item.source, item.why])).toEqual([['p1.png', 'rejected']]);
+  });
+
+  it.each([['stops', 3, 'This release is not finished'], ['finishes', Infinity, 'run again while it was being packaged']] as const)(
+  'packages nothing when a run starts while the package reads the reports, and %s', async (_, at, why) => {
+    const { out, put, run, pack } = await changing(['A/p1.png', 'B/p2.png'], true);
+    await run();
+    await put('A/p1.png', 101); await put('B/p2.png', 102);
+    reads.before = async path => {
+      if (path !== join(out, 'B', 'report.json')) return;
+      reads.before = undefined;
+      // Folder A's report is read; the run that stops does so before it reaches folder B.
+      Object.assign(writes, { at, inside: false, done: 0 });
+      await run().catch(() => null);
+      writes.at = Infinity;
+    };
+    await expect(pack()).rejects.toThrow(why);
+    expect(reads.before).toBeUndefined();
+    await run();
+    expect((await pack()).files).toHaveLength(2);
+  });
+
+  it('refuses a photo folder with a name it needs beside other photos', async () => {
+    for (const name of ['method', 'report.json']) {
+      const { input, out, run } = await changing(['p1.png', name + '/p2.png'], true);
+      await expect(planCatalogueRelease({ input, out, recursive: true })).rejects.toThrow(`a subfolder named "${name}"`);
+      await expect(run()).rejects.toThrow(`a subfolder named "${name}"`);
+    }
   });
 
   it('is only continued in the form it was started in, also when it stopped or is older than its state record', async () => {
