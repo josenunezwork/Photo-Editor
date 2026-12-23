@@ -163,6 +163,7 @@ const RUNNER_OFF_ROUTE: Readonly<Record<string, string>> = {
   [gi('operationRegistry')]: 'planner registry; the two constants the route reads (straighten clamp, studio-shadow defaults) are pinned below',
   [gi('nativeMarkGrounding')]: 'native-ROI part masks only; Tier-0 parts carry no nativeRoi',
   [gi('objectShadowGrounding')]: sceneTier1,
+  [gi('localRemovalShadow')]: 'getLocalRemovalExtra only, which Ask reads in layerProgramFlow; no file on a saved Look route calls it (asserted below)',
   [gi('markResidue')]: sceneTier1,
   [gi('scatteredSpecks')]: sceneTier1,
   [gi('colorRegionQuery')]: sceneTier1,
@@ -285,6 +286,20 @@ describe('saved-Look digest coverage', () => {
     const atlas = buildCataloguePartAtlas({ width: size, height: size, data }, '0'.repeat(64));
     expect('getGroundedMarkTargets' in atlas).toBe(false);
     expect(atlas.workingSize).toEqual(atlas.nativeSize);
+    // Only Ask's flow reads getLocalRemovalExtra, the one method that reaches localRemovalShadow. No file on any saved Look
+    // route names it but the two that define it, no route reaches the flow, and the builder calls it from nowhere else.
+    const flow = 'src/automationRuntime/generalImage/layerProgramFlow.ts';
+    const routes = [matteHoldClosure(), closure(ROUTE_SEEDS, ROUTE_MODULE), closure(CATALOGUE_SEEDS, CATALOGUE_MODULE), closure(RUNNER_SEEDS, RUNNER_MODULE)];
+    const reached = new Set([...routes.flatMap(route => [...route]), ...LOCAL_METHOD_IMPLEMENTATION_FILES, 'scripts/catalogue/methodWorker.ts']);
+    expect(reached.has(flow)).toBe(false);
+    expect([...reached].filter(file => /getLocalRemovalExtra/.test(readFileSync(join(root, file), 'utf8'))).sort())
+      .toEqual([gi('sceneModelBuilder'), gi('sceneModelTypes')]);
+    // Any form of import counts, and any call: the builder defines the method and never calls it itself.
+    expect([...reached].filter(file => /['"`][^'"`\n]*\/localRemovalShadow(?:\.\w+)?['"`]/.test(readFileSync(join(root, file), 'utf8'))))
+      .toEqual([gi('sceneModelBuilder')]);
+    const builder = readFileSync(join(root, gi('sceneModelBuilder')), 'utf8').replace(/^\s*(?:\/?\*|\/\/).*$/gm, '');
+    expect(builder.match(/\w*LocalRemovalExtra\b|\bmeasureLocalRemovalShadow\(|\bspread\(/g)).toEqual([
+      'getLocalRemovalExtra', 'measureLocalRemovalExtra', 'measureLocalRemovalExtra', 'spread(', 'measureLocalRemovalShadow(']);
     // Route constants read from the unlisted planner registry.
     expect(GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES).toBe(15);
     expect(GENERAL_IMAGE_STUDIO_SHADOW_DEFAULTS).toEqual({ light: 'top-front', strength: 0.5 });

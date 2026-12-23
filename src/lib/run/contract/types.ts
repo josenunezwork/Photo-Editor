@@ -74,6 +74,8 @@ export interface RunPhoto {
   readonly reason: string | null;
   /** Files made for this photo. A `held` photo's files are for inspection only; a `failed` one has none. */
   readonly outputs: readonly RunOutput[];
+  /** Earlier files made for this photo that a newer result took the place of. They are kept, and are not the answer. */
+  readonly replaced?: readonly RunOutput[];
   /** Working time, or null when it was not measured. */
   readonly ms: number | null;
   /** Everything else worth knowing, most important first. Never changes the verdict; a `pass` may carry notes. */

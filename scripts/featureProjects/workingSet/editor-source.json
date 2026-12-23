@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d02d9e8d4da1d5c13643e44dc0d2774bb929640b",
-  "editorRevision": "d02d9e8d4da1d5c13643e44dc0d2774bb929640b",
+  "qualifiedBase": "98d11714f41b3dfee16dba7505741290afad52e1",
+  "editorRevision": "98d11714f41b3dfee16dba7505741290afad52e1",
   "files": [
     {
       "path": "index.html",
@@ -756,8 +756,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "f16c70600a73723b153157b0c9b60698cb62b7cc44328985351addadabb550c2",
-      "bytes": 86321
+      "sha256": "0ac7f43ea353927137bd00d67ff431150f8f024d16d4296ef9d54796cf87a0db",
+      "bytes": 86380
     },
     {
       "path": "scripts/ci-unit-gate.ts",
@@ -1996,13 +1996,13 @@
     },
     {
       "path": "scripts/marketplaceBatch/args.ts",
-      "sha256": "21e743beac7f6447f118d981514d189fec8ee44604cb3ee66a5ad9966c1dfbba",
-      "bytes": 11804
+      "sha256": "80ee750d313c86f799a9fdea16c9d0157736e5cb38b64069459c7aec7e090894",
+      "bytes": 11931
     },
     {
       "path": "scripts/marketplaceBatch/cli.ts",
-      "sha256": "9e3924b4dde05f8d86cc53a4d12da0941e8431aaa271d038bf7bee137557c93d",
-      "bytes": 1936
+      "sha256": "ee40143e3095fa23680fe6d87787343f2d3a39be42629dd5dc2114d210aed6e7",
+      "bytes": 2098
     },
     {
       "path": "scripts/marketplaceBatch/contactSheet.ts",
@@ -2031,8 +2031,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/pipeline.ts",
-      "sha256": "b2a10879fca761f7d561d953e2747b7f5b0c0f00a4a58abb8a679de2bf06bf17",
-      "bytes": 53723
+      "sha256": "8d161abab22a005163d2cab9eadde713929dc4b2ba7e0d93f21b2b2b7263667f",
+      "bytes": 55310
     },
     {
       "path": "scripts/marketplaceBatch/pythonChild.ts",
@@ -2936,8 +2936,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "057680ac1dcf5d3d9cdef59ca51f143fb8376e96530e247aedaef11307189d1a",
-      "bytes": 506086
+      "sha256": "8dfd984a1438b4c851300ab39fc1229f554d593bb6a2f90dc9b31b36ea772870",
+      "bytes": 513012
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -5765,6 +5765,11 @@
       "bytes": 8320
     },
     {
+      "path": "src/lib/automation/generalImage/localRemovalShadow.ts",
+      "sha256": "0e8f0d375e7ef3a56fbb8cbcfeef0ed80dc6c54534e648769928af2c9cc8fd6f",
+      "bytes": 4732
+    },
+    {
       "path": "src/lib/automation/generalImage/localRepairInputProtocol.ts",
       "sha256": "93268c9875a038f6526947e071497a09d25e9d3e6645b4193ef8e3024ef26405",
       "bytes": 3987
@@ -6536,8 +6541,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "bd9e26e8acb0b7c9f9f3df9435ecfec7587de7f9fd3f8af7e43e5dce8a79e628",
-      "bytes": 210484
+      "sha256": "14a24905def638f0536bdbe47d4d6bca3adc0560f993fb7e353ae97ff719f2d0",
+      "bytes": 213614
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",
@@ -6546,8 +6551,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelTypes.ts",
-      "sha256": "42e55c8a9d140c6e8c55a451559bd2c2f22481f7a12af6fdad068006e11eaa77",
-      "bytes": 17170
+      "sha256": "d0067fe9937e523056c1274958fc41e8fc270b8a023e9710d987c5f6a3d1c081",
+      "bytes": 17623
     },
     {
       "path": "src/lib/automation/generalImage/sceneSamProtocol.ts",
@@ -6601,8 +6606,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "f7b996103df67543e46aadcd3d87c1d5710be853b83fc0a0cd6b82bce3433baa",
-      "bytes": 94530
+      "sha256": "fef0a8ee1762a86c66c59b0fc5fdca5946790cbf5d104604eade64a4f9aa3afd",
+      "bytes": 95005
     },
     {
       "path": "src/lib/automation/generalImage/sources/componentLocalFill.ts",
@@ -11116,8 +11121,8 @@
     },
     {
       "path": "src/lib/run/contract/outcomes.ts",
-      "sha256": "ca48902f78f593f1f1a92c5d2ab5c0fc201571b503b60173f1c8c48425e4359d",
-      "bytes": 16022
+      "sha256": "9483d68c9f528c6f7264ef1391147c6b604bf45d1632af6a9ee51407448583a0",
+      "bytes": 17586
     },
     {
       "path": "src/lib/run/contract/read.ts",
@@ -11141,13 +11146,13 @@
     },
     {
       "path": "src/lib/run/contract/types.ts",
-      "sha256": "67352dad883838483c962052cc2a7102eb3650da7d94e2484aabdcd21d487759",
-      "bytes": 5811
+      "sha256": "b0958cd771700eae01c7af41eb88c129a98480907f36c89620a2443467b847e3",
+      "bytes": 5976
     },
     {
       "path": "src/lib/run/contract/validate.ts",
-      "sha256": "ea29eb3754ed51408bf008ba175df47755088df040a2662c82bb93993881086d",
-      "bytes": 8776
+      "sha256": "eb6eb4e370113c8aee02646d3c823c4d6280311cd8e761dfb1bc584b72857ffb",
+      "bytes": 8854
     },
     {
       "path": "src/lib/run/contract/write.ts",
