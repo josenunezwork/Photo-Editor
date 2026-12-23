@@ -1,5 +1,6 @@
 import { useMemo, type MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
+import { ImageCopyRefusal, writeImageToClipboard } from '@/lib/clipboard/clipboardImageWrite';
 import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY, type ClipboardCopyScope, type ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryCopy';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
@@ -85,6 +86,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
       });
       return pending;
     };
+    let runningCopy = null as { document: EditorDocument; epoch: number; scale: ClipboardImageScale | undefined; scope: ClipboardCopyScope | undefined; done: Promise<void> } | null;
     const captureRequest = (request: InteractiveExportRequest): InteractiveExportRequest => {
       const { document, documentReplacementEpoch } = useEditorStore.getState();
       return request.sourceExpectation || !document ? request : {
@@ -140,16 +142,37 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
       quickExportPng: async () => {
         try { await exportComposite({ format: 'png', quality: 1 }); } catch { /* The export action reports failure. */ }
       },
-      copyCompositeToClipboard: async (scale, scope) => {
+      copyCompositeToClipboard: (scale, scope) => {
         const { document, documentReplacementEpoch } = useEditorStore.getState();
-        const actions = await load().catch(() => null);
-        if (!actions) return;
-        const current = useEditorStore.getState();
-        if (current.document !== document || current.documentReplacementEpoch !== documentReplacementEpoch) {
-          showToast(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.changed : CLIPBOARD_COPY_IMAGE_COPY.changed, 'info');
-          return;
-        }
-        return actions.copyCompositeToClipboard(scale, scope);
+        if (!document) return Promise.resolve();
+        // Holding the keys down repeats the press; a second read of the same picture would add nothing.
+        const running = runningCopy;
+        if (running && running.document === document && running.epoch === documentReplacementEpoch
+          && running.scale === scale && running.scope === scope) return running.done;
+        const prepared = load().catch(() => { throw new ImageCopyRefusal(''); }).then(actions => {
+          const current = useEditorStore.getState();
+          if (current.document !== document || current.documentReplacementEpoch !== documentReplacementEpoch) {
+            throw new ImageCopyRefusal(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.changed : CLIPBOARD_COPY_IMAGE_COPY.changed);
+          }
+          return actions.prepareClipboardCopy(document.id, scale, scope);
+        });
+        const written = writeImageToClipboard(prepared);
+        const done = (async () => {
+          try {
+            await written;
+            showToast((await prepared).message, 'success');
+          } catch (error) {
+            if (error instanceof ImageCopyRefusal) {
+              if (error.message) showToast(error.message, 'info');
+              return;
+            }
+            const actions = await load().catch(() => null);
+            if (actions) showToast(actions.clipboardCopyFailure(document.id, error), 'error');
+          }
+        })().finally(() => { if (runningCopy === copy) runningCopy = null; });
+        const copy = { document, epoch: documentReplacementEpoch, scale, scope, done };
+        runningCopy = copy;
+        return done;
       },
       deepColorExportAvailable: () => compositorRef.current?.deepColorReadbackSupported() ?? false,
       discardPreparedExport: handle => {

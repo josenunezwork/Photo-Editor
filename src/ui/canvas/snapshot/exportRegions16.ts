@@ -5,7 +5,7 @@ import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import type { RectShape } from '@/model/Selection';
 import { selectionValue } from '@/ui/canvas/pixelOps/coverage';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
-import { clippedIntegerBounds, withExactExport, opaquePixelBounds, layerBoundsForExport, isolatedActiveLayerDocument, scopedExportPixels, cropReadbackPixels } from '@/ui/canvas/snapshot/exportRegions';
+import { clippedIntegerBounds, withExactExport, opaquePixelBounds, layerBoundsForExport, isolatedActiveLayerDocument, cropReadbackPixels, selectedCompositePixels } from '@/ui/canvas/snapshot/exportRegions';
 import type { ClipboardCopyScope } from '@/lib/clipboard/clipboardImage';
 import { activeLayerOf } from '@/model/Layer';
 
@@ -77,33 +77,27 @@ function scopedExportPixels16Inner(compositor: Compositor, document: EditorDocum
  * The visible pixels to put on the clipboard and the document area they came from, so a paste into
  * the same photo can land in place. `null` when the active layer has nothing visible to copy. A
  * selection also limits a layer copy.
+ *
+ * The reader draws `document` and submits the whole read before it first yields, so an edit, Undo or
+ * tab switch while the pixels arrive cannot reach them.
  */
-
-export function clipboardCopyPixels(
+export async function clipboardCopyPixels(
   compositor: Compositor, document: EditorDocument, scope: ClipboardCopyScope
-): { pixels: ReadbackPixels; region: RectShape; } | null {
-  if (scope === 'document') {
-    return {
-      pixels: withExactExport(compositor, () => readPixelOnlyDocumentOutput(
-        'clipboard-copy', document, (target) => compositor.readCompositePixelsSrgb(target)
-      )),
-      region: { x: 0, y: 0, w: document.width, h: document.height },
-    };
-  }
+): Promise<{ pixels: ReadbackPixels; region: RectShape; } | null> {
   const active = activeLayerOf(document);
   if (scope === 'active-layer' && (!active || active.type === 'adjustment')) return null;
   const source = scope === 'active-layer'
     ? { ...isolatedActiveLayerDocument(document).isolated, selection: document.selection }
     : document;
-  if (document.selection?.bounds) {
-    return {
-      pixels: scopedExportPixels(compositor, source, 'selection'),
-      region: clippedIntegerBounds(document.selection.bounds, document.width, document.height),
-    };
-  }
-  const pixels = withExactExport(compositor, () => readPixelOnlyDocumentOutput(
-    'clipboard-copy', source, (target) => compositor.readCompositePixelsSrgb(target)
+  const composite = await readPixelOnlyDocumentOutput('clipboard-copy', source, (target) => (
+    compositor.readCompositePixelsSrgbAsync(target, undefined, { exactSpatialOps: true })
   ));
-  const region = opaquePixelBounds(pixels);
-  return region && { pixels: cropReadbackPixels(pixels, region), region };
+  if (!composite) throw new Error('The photo could not be read.');
+  if (scope === 'document') return { pixels: composite, region: { x: 0, y: 0, w: document.width, h: document.height } };
+  if (document.selection?.bounds) {
+    const region = clippedIntegerBounds(document.selection.bounds, document.width, document.height);
+    return { pixels: selectedCompositePixels(composite, document.selection, region), region };
+  }
+  const region = opaquePixelBounds(composite);
+  return region && { pixels: cropReadbackPixels(composite, region), region };
 }

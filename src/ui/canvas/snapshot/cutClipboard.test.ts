@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { CLIPBOARD_CUT_COPY } from '@/lib/clipboard/clipboardImage';
 import { lastCopiedRegion, rememberCopiedRegion } from '@/lib/clipboard/pastePlacement';
-import * as clipboardImageWrite from '@/lib/clipboard/clipboardImageWrite';
 import * as encode from '@/lib/export/encode';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -24,13 +23,17 @@ function cut(overrides: Partial<Parameters<typeof copyLayerPixelsForCut>[0]> = {
   });
 }
 
-let write: MockInstance<typeof clipboardImageWrite.copyImageBlobToClipboard>;
+let write: ReturnType<typeof vi.fn<(items: { items: Record<string, Promise<Blob>> }[]) => Promise<void>>>;
+let held: Blob[];
 beforeEach(() => {
   rememberCopiedRegion(null);
   vi.spyOn(encode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
-  write = vi.spyOn(clipboardImageWrite, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
+  held = [];
+  write = vi.fn(async (items) => { held.push(await items[0]!.items['image/png']!); });
+  vi.stubGlobal('navigator', { clipboard: { write } });
+  vi.stubGlobal('ClipboardItem', class { constructor(readonly items: Record<string, Promise<Blob>>) {} });
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('remembers where the cut pixels came from, but not for a scaled cut', async () => {
   await expect(cut()).resolves.toEqual({ copied: true, scale: 1 });
@@ -44,14 +47,14 @@ it('refuses transparent pixels and a selection off the layer without touching th
   const offLayer = createSelectionFromMask(4, 4, Float32Array.from({ length: 16 }, (_, index) => (index === 0 ? 1 : 0)));
   await expect(cut({ document: { ...document, selection: offLayer } }))
     .resolves.toEqual({ copied: false, message: CLIPBOARD_CUT_COPY.empty, tone: 'info' });
-  expect(write).not.toHaveBeenCalled();
+  expect(held).toHaveLength(0);
 });
 
 it.each([[1, CLIPBOARD_CUT_COPY.changedBefore, 0], [2, CLIPBOARD_CUT_COPY.changedBefore, 0], [3, CLIPBOARD_CUT_COPY.changedAfter, 1]] as const)(
   'says so when the photo changes at check %i', async (failAt, message, writes) => {
     let check = 0;
     await expect(cut({ stillCurrent: () => { check += 1; return check < failAt; } })).resolves.toEqual({ copied: false, message, tone: 'info' });
-    expect(write).toHaveBeenCalledTimes(writes);
+    expect(held).toHaveLength(writes);
   });
 
 it('says nothing was cut when the clipboard is blocked or fails', async () => {

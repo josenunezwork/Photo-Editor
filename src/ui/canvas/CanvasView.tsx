@@ -476,6 +476,7 @@ import { applySelectionEdit } from './pixelOps/selectionEdit';
 import { brushStampOptions } from './pixelOps/strokeSamples';
 import { createTransientGpuTrimController, type TransientGpuTrimController } from './transientGpuTrim';
 import { copyLayerPixelsForCut } from './snapshot/cutClipboard';
+import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
 import { scopedExportPixelsAsync, scopedExportPixels } from './snapshot/exportRegions';
 import {
   assertSnapshotResourcePixels,
@@ -971,6 +972,9 @@ function normalizeProjectFileName(name: string): string {
 }
 
 async function readImageFileFromClipboard(): Promise<File | null> {
+  const copying = imageCopyInProgress();
+  const copied = copying && await copying;
+  if (copied) return new File([copied], `${PASTED_IMAGE_NAME}.png`, { type: copied.type });
   if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
     throw new Error('Reading images from the clipboard is not supported in this browser.');
   }
