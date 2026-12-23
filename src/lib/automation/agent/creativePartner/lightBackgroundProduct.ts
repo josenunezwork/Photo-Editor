@@ -807,8 +807,11 @@ export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGr
   // Lifting the mask puts the look beside a crop in one scope, where a graph lists its operations by kind.
   const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
   if (input.graph.operationOrder !== 'request') operations.sort((a, b) => rank(a.scope) - rank(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
+  const reset = (clause: CreativeAssignmentBriefV1['clauses'][number]) =>
+    clause.operation?.kind === 'vignette' && clause.operation.vignettePermille === 0 && clause.scope.kind === 'whole-photo'
+    && !input.graph.operations.some(operation => operation.kind === 'vignette');
   return {
     ...input, graph: { ...input.graph, regions, operations },
-    brief: { ...input.brief, clauses: input.brief.clauses.map(clause => ({ ...clause, scope: stays(clause.operation?.kind) ? clause.scope : scope(clause.scope, clause.operation?.kind) })) }
+    brief: { ...input.brief, clauses: input.brief.clauses.map(clause => ({ ...clause, scope: stays(clause.operation?.kind) || reset(clause) ? clause.scope : scope(clause.scope, clause.operation?.kind) })) }
   };
 }

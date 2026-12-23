@@ -1735,7 +1735,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               ? { markedAreaBounds: askMarkedAreaBoundsV1(markedMask, request.attempt.source.width, request.attempt.source.height) } : {}),
             straightenProposal, stepOffset });
         // A look kept along with a crop, less noise or a shadow is in the photo itself. Asked for again, it changes there.
-        const keptLooks = request.attempt.origin === 'local' ? adapter?.readKeptLooks?.() ?? [] : [];
+        // Undo, first and reset already read stored steps aligned with `interpretGraph`, so lending an absent kept look
+        // here would put a beside value into an in-place slot and under-count it.
+        const followCtx = { ...unmasked, graph: interpretGraph, scope: interpretScope, conversation };
+        const stepFollow = request.attempt.origin === 'local'
+          ? (creativeAssignmentContextualFollowUpV1(wholeFrame.text, followCtx)
+            ?? (editWords.length > 1 ? creativeAssignmentContextualFollowUpV1(editWords[0]!, followCtx) : null))?.kind : undefined;
+        const keptLooks = request.attempt.origin === 'local' && stepFollow !== 'undo' && stepFollow !== 'first' && stepFollow !== 'reset'
+          ? adapter?.readKeptLooks?.() ?? [] : [];
         const withKept = graphWithKeptLooksV1(interpretGraph, keptLooks, markedAreaRegion);
         interpreted = interpretIn(withKept);
         if (withKept !== interpretGraph) {
@@ -1862,9 +1869,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         interpreted = await stages.interpretPhotoStep(request, signal, briefWhite);
       }
       if (interpreted.code !== 'interpreted') return interpreted;
-      const undone = ['undo', 'first', 'reset'].includes(creativeAssignmentContextualFollowUpV1(request.text, request)?.kind ?? '');
+      const followKind = creativeAssignmentContextualFollowUpV1(request.text, request)?.kind ?? null;
+      const undone = followKind === 'undo' || followKind === 'first' || followKind === 'reset';
+      const talk = (request as typeof request & { conversation?: CreativeAssignmentConversationV1 | null }).conversation;
+      const restoreFrom = followKind === 'undo' ? talk?.lastStep?.before
+        : followKind === 'first' ? talk?.firstStep?.after
+          : followKind === 'reset' ? talk?.baselineGraph ?? talk?.firstStep?.before : null;
       interpreted = settleMisplacedLooksV1(interpreted, request.graph, native?.readKeptLooks?.() ?? [],
-        (graph, instanceId) => native?.keptLookStaysBeside?.(graph, instanceId) ?? false, undone);
+        (graph, instanceId) => native?.keptLookStaysBeside?.(graph, instanceId) ?? false, undone, restoreFrom);
       if (!interpreted) return refused('unsupported');
       refusalCause = null;
       if (blockedByBrief(interpreted.graph, projectRules)) return refused('unsupported');
