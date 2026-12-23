@@ -1,4 +1,4 @@
-# Draft ADR mb-er-projects-seats: Review opens the photos it names, and Quick Look shows the result
+# ADR 2056 — Draft ADR mb-er-projects-seats: Review opens the photos it names, and Quick Look shows the result
 
 Status: draft (lane mb-er-projects-seats, 2026-12-23), decided by the engine round's manager under the owner's delegation.
 Replaces what commit 160c8562ab (2026-12-17) made the project page's Review do. No earlier record covers it.
