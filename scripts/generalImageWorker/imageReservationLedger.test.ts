@@ -90,10 +90,11 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
 
 /** Counts every change to the disk; from number `crashAt` on they all fail, as if the engine had died there. */
-const disk = vi.hoisted(() => ({ writes: 0, crashAt: Infinity }));
+const disk = vi.hoisted(() => ({ writes: 0, crashAt: Infinity, noMarkers: false }));
 vi.mock('node:fs/promises', async importOriginal => {
   const real = await importOriginal<typeof import('node:fs/promises')>();
   const guarded = Object.fromEntries((['writeFile', 'rename', 'symlink', 'mkdir', 'unlink'] as const).map(name => [name, async (...args: never[]) => {
+    if (disk.noMarkers && name === 'writeFile' && String(args[0]).includes('.initialized.')) throw Object.assign(new Error('no marker'), { code: 'ENOSPC' });
     if (++disk.writes >= disk.crashAt) throw Object.assign(new Error('crashed'), { code: 'EIO' });
     return await (real[name] as (...given: never[]) => Promise<unknown>)(...args);
   }]));
@@ -866,7 +867,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       await ledger.close();
       return ledger;
     };
-    afterEach(() => { disk.crashAt = Infinity; });
+    afterEach(() => { disk.crashAt = Infinity; disk.noMarkers = false; });
 
     it.each(Object.entries(rows).flatMap(([name, row]) => Object.entries(markers)
       .filter(([marker]) => !row.folderLost || marker === 'absent')
@@ -1014,6 +1015,51 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
         expect((await opening).health()).toBe('unreadable');
         await unlink(path);
         expect((await readSpendLedgerFile(path)).state).toBe('unreadable');
+      },
+      'the marker cannot be written: nothing opens for spending and the old record stays': async path => {
+        const engine = await openTracked(path);
+        await rm(`${path}.initialized`);
+        disk.noMarkers = true;
+        await expect(engine.resetUnreadable()).rejects.toThrow('no marker');
+        expect(engine.health()).toBe('unreadable');
+        expect(await readdir(join(path, '..'))).toEqual(['image-reservations.json', 'neighbour.txt']);
+        await engine.close();
+        for (const old of [spent.slice(0, -1), spent, version1, null]) {
+          await (old === null ? rm(path) : writeFile(path, old));
+          // A damaged record is only refused, so the engine may start without the marker.
+          if (old === spent.slice(0, -1)) expect((await openTracked(path)).health()).toBe('unreadable');
+          else await expect(openTracked(path)).rejects.toThrow('no marker');
+          if (old === null) expect(await readSpendLedgerFile(path)).toMatchObject({ state: 'ready', calls: [] });
+          else expect(await readFile(path, 'utf8')).toBe(old);
+          await Promise.all(openLedgers.map(ledger => ledger.close()));
+        }
+        disk.noMarkers = false;
+        const next = await openTracked(path);
+        await access(`${path}.initialized`);
+        disk.noMarkers = true;
+        await rm(`${path}.initialized`);
+        expect(await next.ensureAssignment('b', 1)).toBe(false);
+      },
+      'a link loses its target as the wait for the lock ends': async (path, kept) => {
+        const clock = performance.now.bind(performance);
+        for (const released of [true, false]) {
+          await Promise.all([rm(path, { force: true }), rm(`${path}.initialized`, { force: true })]);
+          await writeFile(kept, spent);
+          await symlink(kept, path);
+          const holder = (await acquireLoopbackLock(await realpath(kept)))!;
+          let late = 0;
+          const time = vi.spyOn(performance, 'now').mockImplementation(() => clock() + late);
+          try {
+            const opening = openTracked(path);
+            await new Promise(resume => { setTimeout(resume, 60); });
+            await unlink(kept);
+            if (released) await closeServer(holder);
+            late = 2_000;
+            expect((await opening).health()).toBe('unreadable');
+          } finally { time.mockRestore(); await closeServer(holder); }
+          await unlink(path);
+          expect((await readSpendLedgerFile(path)).state).toBe('unreadable');
+        }
       },
       'a lost target comes back after another engine started again': async (path, kept) => {
         await rm(path);

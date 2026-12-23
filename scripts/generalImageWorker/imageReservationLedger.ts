@@ -541,14 +541,20 @@ async function hasMarkerOrUnknown(filePath: string): Promise<boolean> {
 }
 
 /**
- * Writes the marker beside the real file and beside the path as given, where it is missing. A folder that refuses it must
- * not turn a refusal to spend into a crash.
+ * Writes the marker beside the real file and beside the path as given, where it is missing. It throws when it cannot, and
+ * then the record must not be written or spent from: its loss would read as a first run.
  */
-async function markSeen(...paths: readonly string[]): Promise<void> {
+async function requireMarkers(...paths: readonly string[]): Promise<void> {
   for (const path of new Set(paths)) {
-    if (await hasMarkerOrUnknown(path)) continue;
-    await replaceFile(markerPathFor(path), JSON.stringify({ version: 1, createdAt: Date.now() })).catch(() => undefined);
+    const marker = markerPathFor(path);
+    if (await lstat(marker).then(() => true, () => false)) continue;
+    await replaceFile(marker, JSON.stringify({ version: 1, createdAt: Date.now() }), true);
   }
+}
+
+/** For reading and refusing only: a folder that takes no marker must not turn either into a crash. */
+async function markSeen(...paths: readonly string[]): Promise<void> {
+  for (const path of paths) await requireMarkers(path).catch(() => undefined);
 }
 
 type DiskLedgerReadResult =
@@ -788,10 +794,10 @@ async function loadDiskLedgerAfterLock(disk: DiskBacking, signal?: AbortSignal):
   if (read.state === 'unreadable') return { state: 'opened', disk, health: 'unreadable', ledger: emptyState() };
   // No file and no marker: the first run, at zero.
   const ledger = read.state === 'ready' ? read.parsed : emptyState();
-  if (read.state === 'missing' || read.migrated) {
-    await atomicWriteState(disk.filePath, ledger);
-    await markSeen(disk.filePath, disk.openedPath);
-  }
+  if (read.state === 'ready') await requireMarkers(disk.filePath, disk.openedPath);
+  if (read.state === 'missing' || read.migrated) await atomicWriteState(disk.filePath, ledger);
+  // A first record comes before its marker: a crash in between leaves an empty record, not one that seems lost.
+  if (read.state === 'missing') await requireMarkers(disk.filePath, disk.openedPath);
   return { state: 'opened', disk, health: 'ready', ledger };
 }
 
@@ -818,6 +824,9 @@ async function openDiskLedger(filePath: string, signal?: AbortSignal): Promise<O
     }
     if (opened) return opened;
   } while (!signal?.aborted && performance.now() < deadline);
+  // Whatever is there now was seen, also when it was only waited for.
+  if (await resolveRecordPath(openedPath) === null) return await unreadable(openedPath);
+  await readDiskLedgerAtPath(openedPath, false);
   return { state: 'locked' };
 }
 
@@ -858,6 +867,8 @@ async function startNewRecord(
   signal: AbortSignal,
 ): Promise<Readonly<{ disk: DiskBacking; state: LedgerDiskState; archivedPath?: string }> | null> {
   const deadline = performance.now() + LOCK_RETRY_MS;
+  // Marks what is there before any way out below.
+  await readDiskLedgerAtPath(openedPath, false);
   const entry = await recordEntry(openedPath);
   const target = await resolveRecordPath(openedPath);
   const port = deriveSpendLedgerLockPort(entry.path);
@@ -873,11 +884,14 @@ async function startNewRecord(
       locks.set(deriveSpendLedgerLockPort(path), server);
     }
     const now = await recordEntry(openedPath);
-    if (now.path !== entry.path || now.kind !== entry.kind || await resolveRecordPath(openedPath) !== target || signal.aborted) return null;
+    if (now.path !== entry.path || now.kind !== entry.kind || await resolveRecordPath(openedPath) !== target || signal.aborted) {
+      await readDiskLedgerAtPath(openedPath, false);
+      return null;
+    }
 
     // Calls this engine still has open stay held; another engine's can no longer be settled by it.
     const read = await readDiskLedgerAtPath(openedPath, target !== held?.filePath);
-    if (read.state === 'missing') await unreadable(openedPath);
+    await requireMarkers(entry.path, openedPath);
     const text = target === null ? '' : await readFile(target, 'utf8').catch(() => '');
     const state = read.state === 'ready'
       ? { ...read.parsed, priorSpendUnknown: true, spendCaps: lowestCaps(knownCaps ?? DEFAULT_SPEND_CAPS, read.parsed.spendCaps ?? DEFAULT_SPEND_CAPS) }
@@ -972,7 +986,7 @@ function buildLedger(
         const { parsed } = read;
         const { changed, result } = apply(parsed);
         if (changed) {
-          try { await atomicWriteState(disk.filePath, parsed); }
+          try { await requireMarkers(disk.filePath, disk.openedPath); await atomicWriteState(disk.filePath, parsed); }
           catch { healthState = 'unreadable'; notify(); return onUnhealthy(); }
         }
         cache = parsed;
