@@ -365,7 +365,7 @@ export function layerWriteScope(
 
 /**
  * Share of a removal's target up to which what it may write is only the edge of an object that lies on a product. In
- * drawn scenes the shares fall apart: an edge is under 30%, an object the product leaves alone over 85%.
+ * drawn scenes the shares fall apart: an edge under 30%, an object the product leaves alone over 85%, hardly any between.
  */
 const EDGE_ONLY_WRITABLE = 0.5;
 
