@@ -21,6 +21,9 @@ completed with every photo requested or failed (then all but the failed ones). A
 run records nothing, because it does not say which photos were requested; those photos keep
 reading as changed, which errs toward exporting again.
 
+**Amended 2026-12-22** (draft-mb-er-originals): originals the person chose count as changed until an export has sent
+them; photos they left out never do.
+
 **Retention:** `localStorage` key `gimpshop.projectDeliveryLedger.v1`, versioned envelope, the 24 most
 recently delivered projects and at most 5,000 photos per project. A later delivery merges onto the
 earlier one. A record with any field outside the schema, a path-like id or a wrong version is

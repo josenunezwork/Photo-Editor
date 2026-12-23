@@ -10,8 +10,8 @@ export type ProjectMethodFixKind = 'by-hand' | 'ask' | 'original' | 'left-out';
 
 export const PROJECT_METHOD_FIX_KINDS: readonly ProjectMethodFixKind[] = Object.freeze(['by-hand', 'ask', 'original', 'left-out']);
 /**
- * Fixes whose saved photo is the deliverable. `original` and `left-out` are delivered by the Review group decisions
- * (the original file, or nothing), so the kept-look export never adds those photos as saved.
+ * Fixes that make a photo a result, so a look's own export may add it beside the kept photos. What the project's other
+ * exports send, originals included, is decided in `photoStanding.ts`.
  */
 export const PROJECT_METHOD_EXPORTED_FIX_KINDS: readonly ProjectMethodFixKind[] = Object.freeze(['by-hand', 'ask']);
 
@@ -48,7 +48,7 @@ export function projectMethodFixHead(ref: LibraryDocumentRef): ProjectMethodFixH
   };
 }
 
-function sameHead(left: ProjectMethodFixHead, right: ProjectMethodFixHead): boolean {
+export function sameProjectMethodFixHead(left: ProjectMethodFixHead, right: ProjectMethodFixHead): boolean {
   return left.tileDocumentId === right.tileDocumentId && left.revisionAtAdd === right.revisionAtAdd
     && left.versionCount === right.versionCount;
 }
@@ -69,7 +69,7 @@ export function validFixedPhotoIds(
     if (!kinds.includes(fix.kind)) continue;
     const ref = refs.get(fix.documentRefId);
     const head = ref && projectMethodFixHead(ref);
-    if (head && sameHead(head, fix.fixedHead)) fixed.add(fix.documentRefId);
+    if (head && sameProjectMethodFixHead(head, fix.fixedHead)) fixed.add(fix.documentRefId);
   }
   return fixed;
 }

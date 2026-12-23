@@ -11,8 +11,10 @@ import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import { isCatalogueSourceFileName } from './catalogueFolderInput';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { givenMethodRunAnswers, smallPhotosAnswerFits, type MethodRunAnswers } from '@/lib/automation/generalImage/methodRunAnswers';
+import type { SmallPhotoFraming } from '@/lib/automation/generalImage/methodSmallPhoto';
 import type { Size } from '@/lib/marketplace/types';
-import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { packCapabilitySetRasters } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import { buildCapabilityDefinitionFromBinding } from '@/lib/automation/generalImage/methodLocalRunner';
 import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
@@ -21,7 +23,7 @@ import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodL
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { applyLiteRtThreadsForWorkers } from '../marketplaceBatch/liteRtNode';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
-import { openCatalogueSubjectSupport, reportMethodExecutionError, type CatalogueFramingFallback } from './localMethod';
+import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
 import { photoReadingCodeDigest } from '../methodLocalDigest/runCode';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { methodRunSamWorkers, SAM_METHOD_WORKERS_PER_CHILD } from './samWorkerPlan';
@@ -36,7 +38,7 @@ import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
 import { LIFESTYLE_SOURCE_HOLD, lifestyleSourceGroup } from './lifestyleSource';
 import { refuseHeldOutPath } from './batchJournal';
 import { BatchStoppedError, WorkerLostError } from './batchSupervisor';
-import { methodRowVerdict } from './methodVerdict';
+import { methodRowVerdict, smallPhotosNote } from './methodVerdict';
 import { createRecoveringMethodWorker, METHOD_WORKER_LOST, MethodWorkerRecovery } from './methodWorkerRecovery';
 
 type RoleMethodOptions = Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>;
@@ -72,6 +74,8 @@ export interface MethodRunOptions {
   /** What to do about photos whose worker died; a run without one makes its own. */
   readonly workerRecovery?: MethodWorkerRecovery;
   readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;
+  /** What a person answered once for the whole run. */
+  readonly answers?: Pick<MethodRunAnswers, 'smallPhotos'>;
   readonly keepCaptions?: boolean;
   readonly catalogueRelease?: boolean;
   /** Approved output-height fraction for a run of the same product role and view. */
@@ -97,10 +101,15 @@ export interface MethodRunOptions {
   /** A new file to receive the set learned across `--in`; written once, after the run's reports. */
   readonly saveBrandMarks?: string;
   readonly onProgress?: (progress: { readonly completed: number; readonly count: number; readonly skipped: boolean; readonly row: MethodRunRow }) => void | Promise<void>;
+  /** Called with what the run learned from the whole set, before any photo is made; not called when a finished run is only read again. */
+  readonly onSetLearned?: (learned: MethodSetLearned) => void | Promise<void>;
   readonly captureProgram?: boolean;
   readonly onWorkResult?: (row: MethodRunRow, result: MethodWorkResult | undefined) => void | Promise<void>;
   /** In-process execution is available for small hosts and deterministic tests. */
   readonly execute?: (work: MethodWork) => Promise<MethodWorkResult>;
+}
+export interface MethodSetLearned {
+  readonly markSet?: BrandMarkSet; readonly captions?: { readonly digest: string | null; readonly overflow: boolean }; readonly capabilitySummariesDigest?: string;
 }
 export interface MethodRunRow {
   readonly source: string; readonly sourceSha256: string | null; readonly originalUnchanged: boolean | null;
@@ -109,12 +118,14 @@ export interface MethodRunRow {
   readonly outputs: readonly { readonly path: string; readonly sha256: string; readonly verified: true }[];
   readonly execution?: unknown;
   readonly thresholdDistance?: number | null;
-  readonly fallback?: CatalogueFramingFallback;
+  readonly fallback?: SmallPhotoFraming;
   readonly outputWidth?: number;
   readonly outputHeight?: number;
   /** Fraction of the output spanned by the product's limiting axis when kept at native size. */
   readonly outputFill?: number;
   readonly keptOwnSize?: true;
+  /** What the run's answer about small photos did here: the product's scale, and its distance from the frame as a fraction of it. */
+  readonly smallPhoto?: { readonly scale: number; readonly margin: number };
   readonly processingMs?: number;
   /** The matte `--mattes` held for this photo; absent when it held none. */
   readonly matteSha256?: string;
@@ -133,6 +144,12 @@ function methodLifestyleHoldGroups(rows: readonly MethodRunRow[]) {
   return photos.length ? { holdGroups: [lifestyleSourceGroup(photos)] } : {};
 }
 
+/** Nothing without an answer, so that the receipt of such a run stays byte for byte what it was. */
+function answersReport(rows: readonly MethodRunRow[], answers: MethodRunAnswers | undefined, baseline: number | undefined): { readonly answers?: MethodRunAnswers; readonly notes?: readonly string[] } {
+  const note = answers && smallPhotosNote(rows, { answers, baseline });
+  return answers ? { answers, ...(note ? { notes: [note] } : {}) } : {};
+}
+
 const RETRYABLE_METHOD_FAILURES = new Set([
   INTERNAL_METHOD_ERROR, 'execution-time-limit', 'local-segmenter-unavailable', 'local-object-model-unavailable',
 ]);
@@ -142,7 +159,12 @@ export function retryMethodHold(row: MethodRunRow, hasMattes: boolean) {
   return row.status === 'needs-check' && (row.outputs.length === 1
     || row.failures.some(failure => failure.startsWith('capability-') || failure.startsWith(METHOD_WORKER_LOST)
       || failure.split('; ').some(reason => RETRYABLE_METHOD_FAILURES.has(reason)))
-    || (hasMattes && row.outputs.length === 0 && row.execution !== undefined));
+    || (hasMattes && row.execution !== undefined && (row.outputs.length === 0 || heldBeforeChecks(row.execution))));
+}
+/** Held for its cutout or its logo before any check was measured, with or without a picture: another matte can change it. */
+function heldBeforeChecks(execution: unknown) {
+  const { checks } = execution as { readonly checks?: readonly { readonly status: string }[] };
+  return !!checks?.every(check => check.status === 'unavailable');
 }
 
 export const METHOD_REPORT_NAMES = ['exceptions.json', 'needs-check.html', 'receipt.json'] as const;
@@ -587,6 +609,9 @@ async function resolveMethodSourceEntries(input: string, sources: unknown): Prom
 
 async function resolveMethodInputs(options: MethodRunOptions, input: string, destination: string) {
   if (options.baseline !== undefined && !validBaselineFraction(options.baseline)) throw new Error('--baseline must be a fraction greater than 0 and at most 1.');
+  if (!smallPhotosAnswerFits(options.answers?.smallPhotos, options.baseline)) {
+    throw new Error("--small-photos finish cannot be combined with --baseline, which places the product inside the Look's own margin. Use larger or keep-size.");
+  }
   const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
     if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
     throw error;
@@ -608,6 +633,11 @@ async function resolveMethodInputs(options: MethodRunOptions, input: string, des
   if (matteDirectory && !(await lstat(matteDirectory)).isDirectory()) throw new Error('--mattes must be a directory.');
   return { invocation, entries, witnesses, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath };
 }
+
+const answersSetting = (options: MethodRunOptions) => {
+  const answers = givenMethodRunAnswers(options.answers);
+  return answers ? { answers } : {};
+};
 
 export async function planMethodFiles(options: MethodRunOptions) {
   methodWorkerCount(options.jobs);
@@ -631,6 +661,7 @@ export async function planMethodFiles(options: MethodRunOptions) {
     methodDigest: invocation.methodDigest,
     parameters: invocation.parameters,
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
+    ...answersSetting(options),
     count: photos.length,
     planned: photos.length - needsCheck,
     written: 0,
@@ -911,6 +942,7 @@ async function runMethodFilesWithWorkers(
     binding => binding.inputKind === 'photo-and-set-summary',
   );
   const learnsCaptions = !options.keepCaptions && invocation.method.artifact.marginText === undefined;
+  const answers = givenMethodRunAnswers(options.answers);
   const sortedParameters = Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b)));
   const currentCatalogueRelease = options.catalogueRelease
     ? { revision: 1, logos: invocation.method.artifact.logos?.policy ?? 'keep', fallback: 'keep-native-only' } : undefined;
@@ -924,6 +956,7 @@ async function runMethodFilesWithWorkers(
     if (!sameJson(savedBindingValue.parameters, sortedParameters)) mismatches.push('--parameters changed');
     if (!sameJson(savedBindingValue.sources, options.sources ? entries : undefined)) mismatches.push('--sources changed');
     if (!sameJson(savedBindingValue.witnessSources, options.witnessSources ? witnesses : undefined)) mismatches.push('--witness-sources changed');
+    if (!sameJson(savedBindingValue.answers, answers)) mismatches.push('--small-photos changed');
     if (savedBindingValue.photoReadingCode !== photoReadingCode) mismatches.push('The code that reads these photo formats changed');
     if (savedBindingValue.baseline !== options.baseline) mismatches.push('--baseline changed');
     if (!sameJson(savedBindingValue.catalogueRelease, currentCatalogueRelease)) mismatches.push('--catalogue-release changed');
@@ -961,6 +994,7 @@ async function runMethodFilesWithWorkers(
     ...(options.sources ? { sources: entries } : {}),
     ...(options.witnessSources ? { witnessSources: witnesses } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
+    ...(answers ? { answers } : {}),
     ...(photoReadingCode ? { photoReadingCode } : {}),
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
@@ -989,6 +1023,7 @@ async function runMethodFilesWithWorkers(
     written: rows.filter(row => row.status === 'written').length,
     needsCheck: rows.filter(row => row.status === 'needs-check').length, keptOwnSize: countOwnSizeWrites(rows), rows,
     ...methodLifestyleHoldGroups(rows),
+    ...answersReport(rows, answers, options.baseline),
   });
 
   /**
@@ -1107,6 +1142,8 @@ async function runMethodFilesWithWorkers(
           .map(([id, bytes]) => [id, hash(bytes)]),
       )))
     : undefined;
+  await options.onSetLearned?.({ ...(markSet ? { markSet } : {}), ...(recurringCaptions ? { captions: recurringCaptions.receipt } : {}),
+    ...(capabilitySummariesDigest ? { capabilitySummariesDigest } : {}) });
   const binding = makeBinding({
     ...(recurringCaptions ? { recurringCaptions: recurringCaptions.receipt } : {}),
     ...(brandMarksDigest ? { brandMarksDigest } : {}),
@@ -1177,6 +1214,7 @@ async function runMethodFilesWithWorkers(
     parameters: invocation.parameters,
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
+    ...(answers ? { answers } : {}),
     ...(matteDirectory ? { matteDirectory } : {}),
     ...(markSet ? { markSet } : {}),
     ...(capabilitySetSummaries ? { capabilitySetSummaries } : {}),
@@ -1217,8 +1255,8 @@ async function runMethodFilesWithWorkers(
     }
   };
 
+  // No check of the signal here: a stopped run starts no new photo, and still writes down those that were in hand.
   const publishPhoto = async (photo: PreparedPhoto, source: string, index: number) => {
-    options.signal?.throwIfAborted();
     if (photo.kind === 'prior') {
       const digest = photo.row.sourceSha256;
       if (digest !== null) {
@@ -1262,6 +1300,7 @@ async function runMethodFilesWithWorkers(
         ...(result.fallback && outputs.length === 2 ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight } : {}),
         ...(published && result.outputFill !== undefined ? { outputFill: result.outputFill } : {}),
         ...(published && result.keptOwnSize ? { keptOwnSize: result.keptOwnSize } : {}),
+        ...(published && result.smallPhoto ? { smallPhoto: result.smallPhoto } : {}),
       };
     } catch (error) {
       if (sourceSha256) {

@@ -1,15 +1,21 @@
 {
-  "base": "c1bb49a366e0ef195f240d4076a2a5b8b981e72cd0c8c66e073ee45784b038be",
-  "result": "068d91cbbc44c1d0d9b7e286802188dfda1c810eba6fad9d88a5964db8831ab9",
+  "base": "339800e3d1d6ded5c74e6a34eac56a10e179e3dcefafd4c80a261da467755ca4",
+  "result": "6298c2e60556b52743a6ee34ec74ddd125937df0667c7106efab6ce6381f2c50",
   "declarations": [
     {
-      "lane": "mb-er-loopfix",
+      "lane": "mb-er-looks-keepdraft",
       "files": [
-        "src/lib/marketplace/plainBackgroundCutout.ts",
-        "src/lib/selection/subjectBackgroundFill.ts"
+        "scripts/catalogue/methodRun.ts",
+        "src/lib/automation/generalImage/methodLocalRunner.ts",
+        "src/lib/automation/generalImage/methodSampleProof.ts",
+        "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
+        "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
+        "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
+        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
       ],
       "kind": "equivalent",
-      "reason": "A backdrop patch's first pixel is now remembered when the patch is found, instead of searched for. A patch with a pixel left starts from the same pixel and takes the same steps, so nothing after it changes; for a patch with none left the search never ended. Every photo that finished keeps its pixels and its holds: main's file and this one gave the same gap masks and the same framed results in every returned field on all 5,285 drawn pictures of one generator and all 8,561 of another that finished on main (1,844 and 1,447 of them report leftover backdrop, the same on both), and on the second set the same draft measure, with and without tone curves. Whether old backdrop shows at all is now asked of a function beside the sweep sampler in plainBackgroundCutout.ts, by the same colour distance and the same limit; nothing already in that file changed. The other 390 pictures never came back on main and now do. Only in such a photo does the rest act: openings that took something in keep their pixels instead of being cleared, and where the old backdrop there is 3 CIELAB or more from the new background, on white too, background-residual reads over 8, more than the 4 or 8 that the Looks the app writes allow, so the photo is held. Where it is less, the photo passes with that faint difference left in the opening. Such a photo had no picture before, only a batch hold for running out of time, so no saved Look can have been proven on one."
+      "reason": "Only photos that were already held change, and only by keeping the picture. In methodLocalRunner.ts the holds found on the finished raster (logo-residual, mark-overlap, product-body-altered, adjacent-text-or-marks, detached-ink-islands) are decided by the same tests in the same order and returned after the draft is built instead of before; failures and checks are the same (methodLocalRunner.heldPicture.test.ts), and no other path is touched. Such a hold's receipt names its picture only when the photo and the Look alone draw the same one again (same test file). methodSampleProof.ts leaves the picture of such a hold out of a sample trial, so a held trial is what it was; a passing trial, its acceptance and its proof are untouched (methodSampleProof.test.ts). The project files carry that picture beside the hold after it is stored; methodRun.ts keeps retrying the same held photos when --mattes is given. Evidence: the real-photo scoreboard's device run of 1c23616df5 against main ba1572ed51 (the receipt and trial rules came later, and act only on photos already held), 278 photos on both routes. All 186 Ready pictures of the saved Looks and all 222 released files have the same hash, and status, hold reasons and checks are the same on 278 of 278. The only new file is the picture of one photo held for adjacent-text-or-marks."
     }
   ]
 }

@@ -30,6 +30,7 @@ import {
   type VerifiedClaudeExecutable,
 } from './agyCliProcess';
 import { createGeneralImageMixedBackend } from './mixedBackend';
+import { UnsentModelTurnError } from './unsentModelTurnError';
 
 const warmCloseSpy = vi.hoisted(() => vi.fn(async () => undefined));
 const warmCloseSessionSpy = vi.hoisted(() => vi.fn(async (_key: string) => undefined));
@@ -528,6 +529,36 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
       detail: 'agy-cli:process:protocol-error (denied)',
     });
     expect(runAgyCliProcess).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the hold back only while no attempt of the turn may have been sent', async () => {
+    const attempt = (receipt: Partial<AgyProcessResult['receipt']>, extra: Partial<AgyProcessResult> = {}): AgyProcessResult =>
+      ({ stdout: new Uint8Array(), receipt: { ...processReceipt, exitCode: null, failure: 'protocol-error', ...receipt }, ...extra });
+    const neverSent = attempt({}, { promptNeverSent: true });
+    const ends = async (...attempts: AgyProcessResult[]) => {
+      vi.mocked(runAgyCliProcess).mockReset();
+      for (const result of attempts) vi.mocked(runAgyCliProcess).mockResolvedValueOnce(result);
+      const error: unknown = await backend().propose(request, signal()).catch((reason: unknown) => reason);
+      expect(runAgyCliProcess).toHaveBeenCalledTimes(attempts.length);
+      expect(error).toBeInstanceOf(GeneralImageModelTurnError);
+      return error instanceof UnsentModelTurnError ? 'unsent' : 'uncertain';
+    };
+    expect(await ends(neverSent, neverSent)).toBe('unsent');
+    // The first attempt's prompt may have reached agy: the second attempt's early refusal does not undo that.
+    expect(await ends(attempt({}), neverSent)).toBe('uncertain');
+    expect(await ends(attempt({ failure: 'inactivity' }), attempt({ failure: 'spawn-error', pid: null }))).toBe('uncertain');
+    // Timeouts and an unproved cleanup stay uncertain, whatever the runner says of the prompt.
+    expect(await ends(attempt({ failure: 'deadline' }, { promptNeverSent: true }))).toBe('uncertain');
+    expect(await ends(attempt({ failure: 'cleanup-uncertain', groupAbsent: false }, { promptNeverSent: true }))).toBe('uncertain');
+
+    // A runner that throws after naming its server may have written the prompt; one that throws before did not.
+    for (const started of [true, false]) {
+      vi.mocked(runAgyCliProcess).mockReset();
+      vi.mocked(runAgyCliProcess).mockImplementationOnce(async input => { if (started) input.onStart?.(7); throw new Error('disk full'); });
+      const error: unknown = await backend().propose(request, signal()).catch((reason: unknown) => reason);
+      expect(error).toMatchObject({ detail: 'agy-cli:process:setup', receipt: null });
+      expect(error instanceof UnsentModelTurnError).toBe(!started);
+    }
   });
 
   it('caps agy-cli repair turns at 240s by default, respects a lower turnTimeoutMs override, and reports refusalCause turn-deadline on deadline failure', async () => {
