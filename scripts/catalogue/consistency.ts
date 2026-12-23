@@ -26,7 +26,7 @@ export const CONSISTENCY_CLEAN_SOURCE_SUFFIX = '(needs-clean-source)';
 /** --keep-tone promises that no product pixel moves. Where whitening the backdrop may have reached one, a person looks. */
 export const KEEP_TONE_UNSURE_REASON = 'Pale or gray parts of the product may have been lightened with the backdrop';
 /** Without the switch, a lightened area that may be the product's is shown to a person from this share of the photo. */
-const TONE_UNSURE_SHARE = 0.003;
+const TONE_UNSURE_SHARE = 0.002;
 /** On a darker backdrop a pale rim of the product cannot be told from the backdrop beside it. */
 const KEEP_TONE_WHITE = 250;
 /** --keep-tone: the person asked for no change to light or color, so no tone target exists and nothing is missing. */

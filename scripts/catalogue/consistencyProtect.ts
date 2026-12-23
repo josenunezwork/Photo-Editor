@@ -36,6 +36,8 @@ const LONE_HOLE_SHARE = 0.01;
 const SEAM_PIXELS = 12;
 /** Steps of change a pixel may show before it counts as moved, and moved cells that are still noise. */
 const MOVED_MIN = 4, MOVED_CELLS = 16;
+/** Doubt counts only pixels lightened by more than this: side by side with the source, up to this no fault was seen. */
+const DOUBT_MIN = 10;
 /**
  * An opening shows the backdrop's own color through the product. White lettering and highlights are brighter, tinted or
  * uneven; these limits, in sRGB steps, part the two on 122 real photos with separate outlines.
@@ -245,7 +247,7 @@ function sortArea(rgba: Uint8Array, pixels: Int32Array, lighter: Uint8Array, nea
   const off = [0, 0, 0], light = [0, 0, 0];
   let count = 0;
   for (const i of pixels) {
-    if (lighter[i] !== 2) continue;
+    if (lighter[i]! < 2) continue;
     const x = i % width, j = Math.min(h - 1, Math.floor((i - x) / width / k)) * w + Math.min(w - 1, Math.floor(x / k));
     for (let c = 0; c < 3; c++) {
       off[c]! += rgba[i * 4 + c]! - field[j * 3 + c]!;
@@ -261,7 +263,7 @@ function sortArea(rgba: Uint8Array, pixels: Int32Array, lighter: Uint8Array, nea
 }
 
 /**
- * Gives product that `corrected` lightened its own tone back, and returns how many lightened pixels it left because they may
+ * Gives product that `corrected` lightened its own tone back, and returns how many visibly lightened pixels it left because they may
  * be product or backdrop. Only damage well inside the product counts, so a photo without any keeps every byte.
  */
 export function restoreDamaged(rgba: Uint8Array, tone: readonly Uint8Array[], corrected: Uint8Array, alpha: Uint8Array, width: number, height: number, { inner, k, nearEdge }: ProductGuard, judged: JudgedBackdrop | null): number {
@@ -270,11 +272,11 @@ export function restoreDamaged(rgba: Uint8Array, tone: readonly Uint8Array[], co
   for (let i = 0; i < n; i++) if (inner[i] && alpha[i]) {
     const p = i * 4, most = Math.max(corrected[p]! - tone[0]![rgba[p]!]!, corrected[p + 1]! - tone[1]![rgba[p + 1]!]!, corrected[p + 2]! - tone[2]![rgba[p + 2]!]!);
     if (most > 0) lighter[i] = 1;
-    if (most > MOVED_MIN && inner[i] === 255) { lighter[i] = 2; any++; }
+    if (most > MOVED_MIN && inner[i] === 255) { lighter[i] = most > DOUBT_MIN ? 3 : 2; any++; }
   }
   if (any <= MOVED_CELLS * k * k) return 0;
   // One clear area makes the photo a damaged one; then its smaller areas, such as single letters, are restored as well.
-  let found: { pixels: Int32Array; damaged: number; hole: boolean }[] = [];
+  let found: { pixels: Int32Array; damaged: number; doubt: number; hole: boolean }[] = [];
   const owned = (i: number, c: number): number => corrected[i * 4 + c]! + (tone[c]![rgba[i * 4 + c]!]! - corrected[i * 4 + c]!) * inner[i]! / 255;
   /** Pixels where repairing this area would end in a step that the source does not have, as beside a part judged backdrop. */
   const seam = (cells: Int32Array, count: number): number => {
@@ -291,17 +293,17 @@ export function restoreDamaged(rgba: Uint8Array, tone: readonly Uint8Array[], co
     return steps;
   };
   areas(lighter, width, height, (cells, count) => {
-    let damaged = 0, near = 0;
-    for (let s = 0; s < count; s++) { if (lighter[cells[s]!] === 2) damaged++; if (nearEdge[cells[s]!]) near++; }
+    let damaged = 0, doubt = 0, near = 0;
+    for (let s = 0; s < count; s++) { const level = lighter[cells[s]!]!; if (level > 1) damaged++; if (level > 2) doubt++; if (nearEdge[cells[s]!]) near++; }
     if (!damaged) return;
     const pixels = cells.slice(0, count), patch = seam(cells, count) > SEAM_PIXELS * k;
     const kind = patch ? 'backdrop' : judged ? sortArea(rgba, pixels, lighter, near > 0, width, height, judged) : 'product';
-    if (kind !== 'backdrop') found.push({ pixels, damaged, hole: kind === 'hole' });
-    else if (patch || near) unsure += damaged;
+    if (kind !== 'backdrop') found.push({ pixels, damaged, doubt, hole: kind === 'hole' });
+    else if (patch || near) unsure += doubt;
   });
-  let holes = 0, others = 0, largest = 0;
-  for (const { damaged, hole } of found) if (hole) { holes += damaged; largest = Math.max(largest, damaged); } else if (damaged > MOVED_CELLS * k * k) others += damaged;
-  if (holes > others && holes < n * (largest * 2 > holes ? LONE_HOLE_SHARE : HOLE_SHARE)) { found = found.filter(area => !area.hole); unsure += holes; }
+  let holes = 0, others = 0, largest = 0, doubtful = 0;
+  for (const { damaged, doubt, hole } of found) if (hole) { holes += damaged; doubtful += doubt; largest = Math.max(largest, damaged); } else if (damaged > MOVED_CELLS * k * k) others += damaged;
+  if (holes > others && holes < n * (largest * 2 > holes ? LONE_HOLE_SHARE : HOLE_SHARE)) { found = found.filter(area => !area.hole); unsure += doubtful; }
   if (found.some(area => area.damaged > MOVED_CELLS * k * k)) for (const { pixels } of found) for (const i of pixels) blendOwn(rgba, tone, corrected, i, inner[i]! / 255);
   return unsure;
 }

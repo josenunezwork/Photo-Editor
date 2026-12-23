@@ -81,7 +81,7 @@ change; only a band of a few pixels at the edge is blended. Pale or gray parts o
 the product, such as white lettering or cream cloth, are kept apart from the backdrop. Where that cannot be shown, and so
 on every photo with a gray backdrop that is made white, the photo is `corrected-partly` with that reason. Without the
 switch lightened parts of the product get their tone back too, apart from the match in brightness and white balance; a
-photo with more than 0.3% of its pixels in doubt is `corrected-partly` with the same reason. The switch cannot be combined with
+photo with more than 0.2% of its pixels in doubt and lightened by more than 10 steps is `corrected-partly` with the same reason. The switch cannot be combined with
 `--tone-anchors=hardware` or `--tone-scope=whole-set`.
 
 ## One shape with the photo's own backdrop
