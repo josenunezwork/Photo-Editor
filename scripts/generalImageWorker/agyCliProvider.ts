@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { currentGeneralImageProviderState, generalImageProviderStateKindForCause, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
-import { generalImageMissingCommandProblem, type GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
+import { generalImageMissingCommandProblem, type GeneralImageEnginePinSide, type GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
 import { GEMINI_4_CARBON_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -21,7 +21,7 @@ import {
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
-import { PlannerExecutableProfileError } from './claudeCliProcess';
+import { PlannerExecutableChangedError, PlannerExecutableProfileError, recheckClaudeExecutable } from './claudeCliProcess';
 import { formatInvalidJsonRetryMessage, formatInvalidProposalRetryMessage, formatSchemaTopLevelReminder } from './cliPlannerRetry';
 import {
   AGY_CLI_DEFAULT_MODEL,
@@ -135,6 +135,10 @@ export interface AgyCliGeneralImageProviderOptions {
   /** Maximum silence on the ACP output stream before retrying a hung turn once (default 120 s). */
   readonly inactivityTimeoutMs?: number;
   readonly executableProfile?: AgyCliExecutableProfile;
+  /** The profile was read from the installed build at this start, so a restart accepts an updated one; false for a fixed pin. */
+  readonly profileFollowsInstall?: boolean;
+  /** Set when accepting the installed build for this side in the saved settings surely clears a refusal (see acceptInstalledSides). */
+  readonly pinSide?: GeneralImageEnginePinSide;
   readonly onDiagnostic?: (value: AgyCliTurnDiagnostic) => unknown;
   readonly onProcessStart?: (pid: number) => unknown;
   readonly beforeDispatch?: () => void;
@@ -165,6 +169,8 @@ export function resolveAgySessionReuse(option: AgySessionReuseMode | undefined, 
 }
 
 export const AGY_CLI_HALT_COOLDOWN_MS = 60_000;
+/** Most time the start-up warm-up may take before it gives up and leaves the first turn to start agy itself. */
+const AGY_CLI_WARMUP_TIMEOUT_MS = 30_000;
 
 function bounded(value: number | undefined, fallback: number, min: number, max: number): number {
   if (value === undefined) return fallback;
@@ -286,6 +292,9 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   const inactivityTimeoutMs = bounded(options.inactivityTimeoutMs, AGY_CLI_INACTIVITY_TIMEOUT_MS, 50, 900_000);
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
   let inFlight = 0;
+  const warmRunner = createAgyAcpWarmRunner();
+  // A version check whose process was not proved gone; the runner never saw that process.
+  let checkUnproved = false;
   const haltCooldownMs = bounded(options.haltCooldownMs, AGY_CLI_HALT_COOLDOWN_MS, 1_000, 3_600_000);
   // An uncertain cleanup refuses turns for a cooling-off period, then re-verifies the executable instead of
   // refusing every later request for the life of the engine.
@@ -304,11 +313,20 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     haltedAt = performance.now();
     haltedAtEpoch = Date.now();
     halted = true;
+    // The runner owns every start, so a turn already past the checks here is stopped there.
+    warmRunner.halt?.();
   };
   const stillHalted = () => {
     if (halted && performance.now() - haltedAt >= cooldownNow()) {
-      halted = false;
-      verified = null;
+      if (warmRunner.resume?.() === false) {
+        // The old process is still there: another, longer cooling-off instead of a second process beside it.
+        consecutiveHalts += 1;
+        haltedAt = performance.now();
+        haltedAtEpoch = Date.now();
+      } else {
+        halted = false;
+        verified = null;
+      }
     }
     return halted;
   };
@@ -320,8 +338,37 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     }
   };
   let verified: VerifiedClaudeExecutable | null = null;
-  const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyAgyExecutable(path, signal, deadline, profile);
-  const warmRunner = createAgyAcpWarmRunner();
+  /**
+   * The approved executable. A file that is no longer the one verified (updated, reinstalled) is accepted again only by
+   * the same full check as at start: approved size, sha256 and version line. Different bytes are refused.
+   */
+  const executable = async (signal: AbortSignal, deadline: number): Promise<VerifiedClaudeExecutable> => {
+    const known = verified;
+    if (known) {
+      try {
+        await recheckClaudeExecutable(known, signal, deadline);
+        return known;
+      } catch (error) {
+        if (!(error instanceof PlannerExecutableChangedError)) throw error;
+        if (verified === known) verified = null;
+      }
+    }
+    const checked = await verifyAgyExecutable(path, signal, deadline, profile).catch((error: unknown) => {
+      if (error instanceof AgyCliCleanupUncertainError) { checkUnproved = true; halt(); }
+      throw error;
+    });
+    verified = checked;
+    return checked;
+  };
+  const executableProblem = (error: unknown): GeneralImageEngineProblem | null =>
+    error instanceof PlannerExecutableProfileError
+      // A fixed pin refuses this build after a restart too, so only a pin read at start may say that restarting helps.
+      ? options.profileFollowsInstall
+        ? { kind: 'cli-updated', tool: AGY_CLI_PLANNER_PROVIDER }
+        : { kind: 'cli-not-accepted', tool: AGY_CLI_PLANNER_PROVIDER, ...(options.pinSide ? { pin: options.pinSide } : {}) }
+      : generalImageMissingCommandProblem(error, AGY_CLI_PLANNER_PROVIDER);
+  const warmupAbort = new AbortController();
+  let warming = null as Promise<void> | null;
   const sessionReuse = resolveAgySessionReuse(options.sessionReuse, process.env);
   // Opt-in reuse bookkeeping: the live warm session per key and the full prompt its history starts with.
   const liveSessions = new Map<string, { sessionId: string; head: readonly AgyPromptBlock[] }>();
@@ -329,7 +376,10 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   const busyKeys = new Set<string>();
   const forgetSession = async (key: string) => {
     liveSessions.delete(key);
-    try { await warmRunner.closeSession?.(key); } catch { /* A failed close leaves the runner's own eviction rules in charge. */ }
+    try { await warmRunner.closeSession?.(key); } catch (error) {
+      // Any other failed close leaves the runner's own eviction rules in charge.
+      if (error instanceof AgyCliCleanupUncertainError) halt();
+    }
   };
   const reportedProviderState = (): GeneralImageProviderState | null => {
     if (halted) return { kind: 'halted', since: haltedAtEpoch, until: haltedAtEpoch + cooldownNow() };
@@ -348,7 +398,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         } catch (error) {
           if (error instanceof AgyCliCleanupUncertainError) halt();
           verified = null;
-          missing = generalImageMissingCommandProblem(error, AGY_CLI_PLANNER_PROVIDER);
+          missing = executableProblem(error);
           reportUnavailable(error);
         }
       }
@@ -409,16 +459,22 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         // Verified review contexts are keyed by the caller's request identity.
         const projectedMain = await runWorkerRaster(signal, () => projectAgyRequest(request));
         const projected = options.projectionVariant ? options.projectionVariant(projectedMain, request) : projectedMain;
-        let admitted: VerifiedClaudeExecutable;
-        try {
-          admitted = await executable(signal, deadline - 5000);
-        } catch (error) {
-          if (error instanceof AgyCliCleanupUncertainError) halt();
-          if (signal.aborted) throw aborted();
-          if (performance.now() >= deadline - 5000) throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:verify-deadline', 'turn-deadline');
-          verified = null;
-          throw new GeneralImageModelTurnError('model-provider-unavailable');
-        }
+        const admit = async (): Promise<VerifiedClaudeExecutable> => {
+          try {
+            return await executable(signal, deadline - 5000);
+          } catch (error) {
+            if (error instanceof AgyCliCleanupUncertainError) halt();
+            if (signal.aborted) throw aborted();
+            if (performance.now() >= deadline - 5000) throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:verify-deadline', 'turn-deadline');
+            verified = null;
+            reportUnavailable(error);
+            const problem = executableProblem(error);
+            if (problem) throw new GeneralImageModelTurnError('provider-refused', null, `agy-cli:${problem.kind}`, null, undefined, problem);
+            throw new GeneralImageModelTurnError('model-provider-unavailable');
+          }
+        };
+        let admitted = await admit();
+        let executableRechecked = false;
         let currentPromptBlocks: readonly AgyPromptBlock[] = projected.promptBlocks;
         let continuation = null as readonly AgyPromptBlock[] | null;
         if (sessionReuse === 'task-role') {
@@ -472,6 +528,15 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           if (!processReceipt.groupAbsent || !processReceipt.workspaceRemoved) halt();
           else if (!halted) consecutiveHalts = 0;
           if (processReceipt.failure === 'spawn-error' && processReceipt.pid === null) verified = null;
+          // The file changed after this turn's check and before anything was sent: verify it once more, then send the one prompt.
+          if (processReceipt.failure === 'executable-changed') {
+            verified = null;
+            if (!executableRechecked && !halted && !signal.aborted && performance.now() < deadline - 5000) {
+              executableRechecked = true;
+              admitted = await admit();
+              continue;
+            }
+          }
           if (signal.aborted) throw aborted();
           if (processReceipt.failure !== null || processReceipt.exitCode !== 0) {
             // A silent ACP hang detected by the inactivity watchdog retries once while time remains, distinct from slow streaming.
@@ -620,8 +685,23 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     async imageEdit() {
       throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.');
     },
+    warmup() {
+      warming ??= (async () => {
+        const deadline = performance.now() + AGY_CLI_WARMUP_TIMEOUT_MS;
+        try {
+          if (stillHalted()) return;
+          await warmRunner.warmup?.(await executable(warmupAbort.signal, deadline), warmupAbort.signal, deadline);
+        } catch (error) {
+          // Silent otherwise: the next status read or turn meets the same condition and reports it.
+          if (error instanceof AgyCliCleanupUncertainError) halt();
+        }
+      })();
+      return warming;
+    },
     async close() {
-      await warmRunner.close();
+      warmupAbort.abort();
+      try { await warmRunner.close(); } finally { await warming; }
+      if (checkUnproved) throw new AgyCliCleanupUncertainError();
     },
   };
 }

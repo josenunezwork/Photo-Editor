@@ -34,7 +34,7 @@ import { framedMaskCoversOriginal, prepareFramedImageEdit } from './framedImageE
 import { isIdentityGeneralImageFrameTransform, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_PASTE_ZONE_FEATURE, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
 import { formatGeneralImageProviderStateHeader, GENERAL_IMAGE_NEWER_MODELS_HEADER, GENERAL_IMAGE_PROVIDER_STATE_HEADER, parseGeneralImageNewerModelsHeader } from '@/lib/automation/generalImage/providerState';
-import { formatGeneralImageEngineProblemHeader, GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, generalImageEngineProblemForRefusal, generalImageEngineProblemForStatus } from '@/lib/automation/generalImage/engineProblem';
+import { formatGeneralImageEngineProblemHeader, GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, generalImageEngineProblemForRefusal, generalImageEngineProblemForStatus, type GeneralImageEngineProblem, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
 import { localWorkerComputePool, WorkerComputeCleanupUncertainError, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { imageProviderDispatchRefusal } from './imageProviderFallback';
@@ -172,6 +172,8 @@ import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, SAM31_MAX_WIRE_
 export interface GeneralImageWorkerBackend extends Partial<GeneralImageCollectionSampleBackend>, Partial<GeneralImageCollectionRepairBackend> {
   readonly orderedImageProviders?: true;
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
+  /** Readies a local model tool before the first request, with nothing about a photo or request; never rejects. */
+  warmup?(): Promise<void>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
   imageEditMany?(request: GeneralImageServiceRequest, count: 3, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<readonly GeneralImageServiceResult[]>;
@@ -202,6 +204,8 @@ export interface GeneralImageWorkerServiceOptions {
   /** Opt-in vent/louver guard that routes measured mark removal over repeating grilles to the legacy planner (default off). */
   readonly measuredRemovalVentGuard?: boolean;
   readonly computePool?: WorkerComputePool;
+  /** What a copied start or restart command does with settings typed for this start; sent with every problem. */
+  readonly restart?: GeneralImageEngineRestart;
   readonly maxActiveTasks?: number;
   readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; /** For a worker with no ledger on disk: the shared record its charges are also added to. Off unless named, so a test or stand-in engine never adds pretend charges. */ readonly uncappedSpendLogPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number; /** Tests inject a smaller memo; the service otherwise makes its own. */ readonly sceneSamMemo?: SceneSamMemo; /** Tests inject a smaller source store. */ readonly sceneSamSources?: SceneSamSourceStore }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void>; unconfirmedOnStartup?(): readonly ImageReservationRecord[]; spendLedgerSnapshot?(assignmentId: string): import('@/lib/automation/generalImage/types').GeneralImageSpendLedgerSnapshot; allUnconfirmedHolds?(): readonly ImageReservationRecord[] }
@@ -972,11 +976,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   };
   const requiresNamedImageService = (imageService: GeneralImageWorkerStatus['imageService']) =>
     options.backend.orderedImageProviders || imageService?.provider !== 'openai';
+  const setEngineProblem = (response: ServerResponse, problem: GeneralImageEngineProblem): void => { response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader({ ...problem, ...options.restart })); };
   const routingPolicy = async (signal: AbortSignal): Promise<Readonly<{ policy: GeneralImageModelRoutingPolicy; imageService: GeneralImageWorkerStatus['imageService']; originalReference:GeneralImageOriginalReferenceCapability|null }> | null> => {
     const status = await options.backend.status(signal);
     const policy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
     if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-    if (!status.providerReady) throw new GeneralImageModelTurnError('model-provider-unavailable');
+    if (!status.providerReady) throw new GeneralImageModelTurnError('model-provider-unavailable', null, null, null, undefined, generalImageEngineProblemForStatus(status, true));
     if (!policy || status.provider !== policy.plannerProvider || status.model !== policy.routine.model) return null;
     const imageService = status.imageService === null ? null : parseGeneralImageImageServiceDescriptor(status.imageService);
     if (status.imageService !== null && imageService === null) return null;
@@ -1760,7 +1765,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           // Why the engine cannot serve a request (a sign-in, a missing tool or key, a used-up quota, a stopped sandbox), in
           // the closed form only, so the Send card can say it before anything is sent.
           const engineProblem = generalImageEngineProblemForStatus(backendStatus, ready, Date.now(), options.runner.quarantineState?.() === 'recovering');
-          if (engineProblem) response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader(engineProblem));
+          if (engineProblem) setEngineProblem(response, engineProblem);
           const newerModels = parseGeneralImageNewerModelsHeader(backendNewerModels?.join(',') ?? null);
           if (newerModels) response.setHeader(GENERAL_IMAGE_NEWER_MODELS_HEADER, newerModels.join(','));
           response.setHeader(GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_PASTE_ZONE_FEATURE);
@@ -2439,7 +2444,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         // Refused before anything is reserved or any model is called: the plan could not be tried until the sandbox is back.
         const sandboxPause = grant ? null : options.runner.quarantineState?.() ?? null;
         if (sandboxPause !== null) {
-          response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader({ kind: sandboxPause === 'recovering' ? 'sandbox-recovering' : 'sandbox-down', checked: true }));
+          setEngineProblem(response, { kind: sandboxPause === 'recovering' ? 'sandbox-recovering' : 'sandbox-down', checked: true });
           send(response, 503, { code: 'model-provider-unavailable' }, origin); return;
         }
         if (!grant && (opensTaskForPlanning || opensTaskForLocalReview) && !revokedUnknown.has(parsed.taskId) && !ordinaryTaskIds.has(parsed.taskId) && !collection?.hasTask(parsed.taskId)) {
@@ -2662,7 +2667,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             process.stderr.write(`model-turn-refused ${error.reason}${detail ? `: ${detail}` : ''}\n`);
             // The page's words for this stop come from this closed problem, named for the tool that served the turn.
             const problem = generalImageEngineProblemForRefusal(error.problem, error.refusalCause, admittedPolicy[parsed.routing.route].provider ?? admittedPolicy.plannerProvider);
-            if (problem) response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader(problem));
+            if (problem) setEngineProblem(response, problem);
             send(response, 422, { code: 'model-turn-refused', reason: error.reason, receipt, ...(error.diagnostic ? { diagnostic: error.diagnostic } : {}), ...(error.refusalCause === null ? {} : { cause: error.refusalCause }) }, origin);
           } else send(response, 502, { code: 'worker-failed' }, origin);
         } finally { assignmentWatch.release(); }
@@ -3368,7 +3373,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         closing = true;
         for (const pendingOperation of operations) if (pendingOperation !== operation && pendingOperation.taskId !== null) pendingOperation.controller.abort();
       }
-      if (!controller.signal.aborted && error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable') { send(response, 503, { code: error.reason }, origin); return; }
+      if (!controller.signal.aborted && error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable') { if (error.problem) setEngineProblem(response, error.problem); send(response, 503, { code: error.reason }, origin); return; }
       send(response, controller.signal.aborted ? 409 : 502, { code: controller.signal.aborted ? 'task-cancelled' : 'worker-failed' }, origin);
     }
     finally {

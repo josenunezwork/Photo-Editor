@@ -1,6 +1,6 @@
 import type { CreativeAssignmentOperationValueV1, CreativeAssignmentSourceV1 } from './assignmentTypes';
 
-// Apart from geometryAndNoise so the set-pixels worker can read a crop without that file's word readers, which pull in Ask.
+// Apart from geometryAndNoise so the set-pixels worker can read a crop and find the product without that file's word readers, which pull in Ask.
 
 export type CropOperationValueV1 = Extract<CreativeAssignmentOperationValueV1, { kind: 'crop' }>;
 
@@ -86,4 +86,81 @@ export function cropOperationFromRectV1(
     aspectWidth: reduced.aspectWidth,
     aspectHeight: reduced.aspectHeight,
   });
+}
+
+export interface CreativeAssignmentSubjectBoundsV1 {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** An opaque sample supplies no alpha evidence for a crop warning. */
+export function subjectBoundsFromRgbaAlphaV1(
+  sample: Readonly<{ width: number; height: number; data: Uint8Array }>,
+  source: Readonly<Pick<CreativeAssignmentSourceV1, 'width' | 'height'>>,
+): CreativeAssignmentSubjectBoundsV1 | null {
+  const { width, height, data } = sample;
+  if (data.length !== width * height * 4) return null;
+  const alpha = new Uint8Array(width * height);
+  let transparent = 0;
+  for (let i = 0; i < alpha.length; i++) {
+    alpha[i] = data[i * 4 + 3]!;
+    if (alpha[i] === 0) transparent++;
+  }
+  if (transparent < Math.max(1, Math.floor(alpha.length * 0.01))) return null;
+  // A closely trimmed product can cover nearly all the canvas and still have genuine source alpha.
+  return subjectBoundsFromAlphaMaskV1(alpha, width, height, source.width, source.height, 0.01);
+}
+
+/**
+ * Extracts a document-space subject bounding box from an alpha8 foreground mask without triggering
+ * new segmentation work. Degenerate empty or full-frame masks return null so crop placement falls
+ * back to centred framing.
+ */
+export function subjectBoundsFromAlphaMaskV1(
+  alpha8: Uint8Array | null | undefined,
+  maskWidth: number,
+  maskHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+  minimumBackground = 0.04,
+): CreativeAssignmentSubjectBoundsV1 | null {
+  if (
+    !alpha8
+    || !Number.isSafeInteger(maskWidth) || !Number.isSafeInteger(maskHeight)
+    || maskWidth < 1 || maskHeight < 1 || alpha8.length !== maskWidth * maskHeight
+    || !Number.isSafeInteger(targetWidth) || !Number.isSafeInteger(targetHeight)
+    || targetWidth < 1 || targetHeight < 1
+  ) {
+    return null;
+  }
+  const total = maskWidth * maskHeight;
+  let minX = maskWidth;
+  let minY = maskHeight;
+  let maxX = -1;
+  let maxY = -1;
+  let count = 0;
+  for (let y = 0; y < maskHeight; y += 1) {
+    const row = y * maskWidth;
+    for (let x = 0; x < maskWidth; x += 1) {
+      if ((alpha8[row + x] ?? 0) >= 96) {
+        count += 1;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (count < Math.max(4, Math.floor(total * 0.002)) || count > Math.floor(total * (1 - minimumBackground)) || maxX < minX || maxY < minY) {
+    return null;
+  }
+  const scaleX = targetWidth / maskWidth;
+  const scaleY = targetHeight / maskHeight;
+  const x = Math.max(0, Math.min(targetWidth - 1, Math.floor(minX * scaleX)));
+  const y = Math.max(0, Math.min(targetHeight - 1, Math.floor(minY * scaleY)));
+  const right = Math.max(x + 1, Math.min(targetWidth, Math.ceil((maxX + 1) * scaleX)));
+  const bottom = Math.max(y + 1, Math.min(targetHeight, Math.ceil((maxY + 1) * scaleY)));
+  return Object.freeze({ x, y, width: right - x, height: bottom - y });
 }

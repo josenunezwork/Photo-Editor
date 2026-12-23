@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   computeWorkerEvaluatedClosures,
@@ -7,6 +10,7 @@ import {
   formatWorkerEvaluatedClosuresSummary,
   isEmittedWorkerEntryPath,
   WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES,
+  workerPageLoadErrors,
   type WorkerClosureBundleReport,
 } from './worker-closure-guard';
 
@@ -239,5 +243,29 @@ describe('worker-closure-guard', () => {
       computeWorkerEvaluatedClosures(report, restoredArtifacts),
     );
     expect(restoredErrors).toEqual([]);
+  });
+
+  it('names a worker that reaches React or Ask, at start or on first use, and a known load that is gone', () => {
+    const dist = mkdtempSync(join(tmpdir(), 'worker-page-loads-'));
+    const write = (path: string, code: string) => {
+      mkdirSync(dirname(join(dist, path)), { recursive: true });
+      writeFileSync(join(dist, path), code);
+    };
+    try {
+      write('worker-lazy/a.worker-AAAA1111.js', 'import"../assets/math-AAAA1111.js";');
+      write('assets/math-AAAA1111.js', 'const f=()=>import("./helper-AAAA1111.js");');
+      write('assets/helper-AAAA1111.js', 'export const x=1;');
+      expect(workerPageLoadErrors(dist, {})).toEqual([]);
+      write('assets/helper-AAAA1111.js', 'import{a}from"./ui-AAAA1111.js";');
+      write('assets/ui-AAAA1111.js', 'export const a=Symbol.for("react.transitional.element");');
+      const load = 'a.worker: math -> helper';
+      expect(workerPageLoadErrors(dist, {})).toEqual([expect.stringContaining(load)]);
+      expect(workerPageLoadErrors(dist, { [load]: 'reason' })).toEqual([]);
+      write('assets/math-AAAA1111.js', 'export*from"../agent-lazy/agent-run-AAAA1111.js";');
+      write('agent-lazy/agent-run-AAAA1111.js', '');
+      expect(workerPageLoadErrors(dist, { [load]: 'reason' })).toEqual([
+        expect.stringContaining(`gone: ${load}`), expect.stringContaining('a.worker: at start -> agent-run'),
+      ]);
+    } finally { rmSync(dist, { recursive: true, force: true }); }
   });
 });
