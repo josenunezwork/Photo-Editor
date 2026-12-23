@@ -2033,7 +2033,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       const { execution, publicationReview, refusal } = ask.view();
       expect(execution === 'idle' || execution === 'awaiting-choice').toBe(true);
       expect(refusal !== null || publicationReview !== null).toBe(true);
-    });
+    }, { timeout: 5_000 });
     return ask.view().refusal === null ? 'drafted' : ask.h.session.subjectBackground!.getFailure!() ?? `no reason given (${ask.view().refusal})`;
   };
   const keepDraft = async (ask: Asked) => expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
@@ -2124,6 +2124,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
 
   it.each([
     [['center the product on pure white at 150 x 150 with 6% margin', 'remove the background'], [0, 0, 0, 0]],
+    [['center the product on pure white at 150 x 150 with 6% margin and remove the background'], [0, 0, 0, 0]],
     [['remove the background and frame as a 150 x 150 product photo with 6% margin'], [0, 0, 0, 0]],
     [['make the background green', 'frame as a 150 x 150 product photo with 6% margin'], [46, 158, 91, 255]],
     [['make the background green', 'center the product on white at 150 x 150 with 6% margin'], [255, 255, 255, 255]],
@@ -2136,6 +2137,107 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     for (const picture of [draft, ask.h.composite(useEditorStore.getState().document!)]) {
       for (const [r, g, b, alpha] of cornerPixels(picture)) expect(alpha === 0 ? [0, 0, 0, 0] : [r, g, b, alpha]).toEqual(corner);
     }
+  });
+
+  // Finding 1: white is painted only when the sized white frame is actually in the plan; leaving it out beside
+  // crop, reduce noise, a look or straighten leaves a removed or coloured background untouched and names the drafted step.
+  const WHITE_FRAME = 'center the product on pure white at 150 x 150 with 6% margin';
+  it.each([
+    ['remove the background', true, 'crop to square', [0, 0, 0, 0], 'Cropped to 1:1'],
+    ['remove the background', false, 'crop to square', [0, 0, 0, 0], 'Cropped to 1:1'],
+    ['make the background green', true, 'crop to square', [46, 158, 91, 255], 'Cropped to 1:1'],
+    ['make the background green', false, 'crop to square', [46, 158, 91, 255], 'Cropped to 1:1'],
+    ['remove the background', true, 'reduce noise', [0, 0, 0, 0], 'Reduced noise'],
+    ['make the background green', true, 'reduce noise', [46, 158, 91, 255], 'Reduced noise'],
+    ['remove the background', true, 'make it warmer', [0, 0, 0, 0], 'Warmer'],
+    ['make the background green', true, 'make it warmer', [52, 158, 85, 255], 'Warmer'],
+    ['remove the background', false, 'rotate it 3 degrees', [0, 0, 0, 0], 'Straightened'],
+    ['make the background green', false, 'rotate it 3 degrees', [46, 158, 91, 255], 'Straightened'],
+  ] as const)('leaves a %s background (kept: %s) untouched when the sized white frame is left out beside "%s"', async (bg, kept, other, corner, changeText) => {
+    const ask = await largeProduct();
+    expect(await answered(ask, bg)).toBe('drafted');
+    if (kept) await keepDraft(ask);
+    expect(await answered(ask, `${other} and ${WHITE_FRAME}`)).toBe('drafted');
+    const reply = ask.view().reply!.text;
+    expect(reply).toContain(changeText);
+    expect(reply).toContain('Flatten Image');
+    expect(ask.h.session.subjectBackground!.getFailure!()).toBeNull();
+    const draft = shownDraft(ask);
+    await keepDraft(ask);
+    const saved = ask.h.composite(useEditorStore.getState().document!);
+    for (const picture of [draft, saved]) {
+      for (const [r, g, b, alpha] of cornerPixels(picture)) expect(alpha === 0 ? [0, 0, 0, 0] : [r, g, b, alpha]).toEqual(corner);
+    }
+    expect(farApart(draft, saved)).toBeLessThan(0.002);
+  });
+
+  it.each([
+    ['remove the background', [0, 0, 0, 0]],
+    ['make the background green', [46, 158, 91, 255]],
+  ] as const)('leaves a kept %s background untouched when a turn beside the sized white frame is refused', async (bg, corner) => {
+    const ask = await largeProduct();
+    expect(await answered(ask, bg)).toBe('drafted');
+    await keepDraft(ask);
+    const document = useEditorStore.getState().document!;
+    expect(await answered(ask, `rotate it 3 degrees and ${WHITE_FRAME}`)).not.toBe('drafted');
+    expect(useEditorStore.getState().document).toBe(document);
+    for (const [r, g, b, alpha] of cornerPixels(ask.h.composite(document))) expect(alpha === 0 ? [0, 0, 0, 0] : [r, g, b, alpha]).toEqual(corner);
+  });
+
+  it('leaves a removed background untouched when a masked look in the draft blocks the sized white frame', async () => {
+    const ask = await largeProduct();
+    expect(await answered(ask, 'make it warmer')).toBe('drafted');
+    expect(await answered(ask, 'remove the background')).toBe('drafted');
+    expect(await answered(ask, WHITE_FRAME)).toBe(PRODUCT_DRAFT_COPY.besideDraft);
+    for (const [r, g, b, alpha] of cornerPixels(shownDraft(ask))) expect(alpha === 0 ? [0, 0, 0, 0] : [r, g, b, alpha]).toEqual([0, 0, 0, 0]);
+  });
+
+  // Finding 2 + crop beside a refused product step: layered refusals always name Flatten Image, and other
+  // checkCreativePartnerProductDraftV1 refusals reach the reply instead of falling back to "One part wasn't applied here."
+  it.each([
+    ['remove the background', `make it warmer and ${WHITE_FRAME}`, 'Warmer'],
+    ['remove the background', `${WHITE_FRAME} and make it warmer`, 'Warmer'],
+    ['remove the background', 'make it warmer and add a contact shadow', 'Warmer'],
+    ['make the background green', 'make it warmer and add a contact shadow', 'Warmer'],
+    ['remove the background', `${WHITE_FRAME} and crop to square`, 'Cropped to 1:1'],
+    ['remove the background', 'add a contact shadow and crop to square', 'Cropped to 1:1'],
+  ] as const)('after keeping "%s", "%s" drafts the other part and names Flatten Image', async (kept, text, changeText) => {
+    const ask = await largeProduct();
+    expect(await answered(ask, kept)).toBe('drafted');
+    await keepDraft(ask);
+    expect(await answered(ask, text)).toBe('drafted');
+    const reply = ask.view().reply!.text;
+    expect(reply).toContain(changeText);
+    expect(reply).toContain('Flatten Image');
+    expect(ask.view().photoNeedsFlattening).toBe(true);
+    expect(ask.h.session.subjectBackground!.getFailure!()).toBeNull();
+  });
+
+  it.each([
+    ['make it warmer and center the product on pure white at 1000 x 1000 with 6% margin', 'Warmer', PRODUCT_DRAFT_COPY.enlargement],
+    ['center the product on pure white at 1000 x 1000 with 6% margin and crop to square', 'Cropped to 1:1', PRODUCT_DRAFT_COPY.enlargement],
+  ] as const)('names the product draft refusal in the reply for "%s"', async (text, changeText, reason) => {
+    const ask = await largeProduct();
+    expect(await answered(ask, text)).toBe('drafted');
+    const reply = ask.view().reply!.text;
+    expect(reply).toContain(changeText);
+    expect(reply).toContain(reason);
+    expect(ask.h.session.subjectBackground!.getFailure!()).toBeNull();
+  });
+
+  it.each([
+    ['make it warmer and add a contact shadow', 'Warmer'],
+    ['add a contact shadow and crop to square', 'Cropped to 1:1'],
+  ] as const)('names the missing floor in the reply for "%s"', async (text, changeText) => {
+    const pixels = largePixels();
+    for (let y = 200; y < 300; y++) for (let x = 80; x < 200; x++) pixels.set([60, 65, 75, 255], (y * 400 + x) * 4);
+    findProduct();
+    const ask = await conversing(pixels);
+    expect(await answered(ask, text)).toBe('drafted');
+    const reply = ask.view().reply!.text;
+    expect(reply).toContain(changeText);
+    expect(reply).toContain(PRODUCT_DRAFT_COPY.noFloor);
+    expect(ask.h.session.subjectBackground!.getFailure!()).toBeNull();
   });
 
   it.each(['add a contact shadow', 'reduce noise and make it warmer'])('after keeping "%s", which leaves a layer over the photo, centring says to flatten first', async kept => {

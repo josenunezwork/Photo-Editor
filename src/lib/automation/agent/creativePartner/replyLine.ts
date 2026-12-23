@@ -3,7 +3,7 @@ import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColo
 import { readWholeFrameLook } from './lightBackgroundProduct';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, readColorTreatment, type ColorRange } from './colorTreatments';
-import { describeColorFillLabelV1, describeRequestedFillV1, findSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
+import { describeColorFillLabelV1, describeRequestedFillV1, findSubjectBackdropV1, sizedProductFrameOnWhiteV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -355,6 +355,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   skipped?: readonly string[];
   /** Those of `skipped` that are centring or a floor shadow which could be drafted, only not with the rest. */
   skippedProductEdits?: readonly Readonly<{ wording: string; kind: 'frame-subject' | 'floor-shadow' }>[];
+  /** Specific refusal sentences for clauses left out of a compound draft, keyed by clause wording. */
+  skippedReasons?: Readonly<Record<string, string>>;
   /** The photo itself has to be flattened first, whatever this draft leaves behind. */
   photoNeedsFlattening?: boolean;
   overflow?: readonly string[];
@@ -419,11 +421,18 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const repairedText = input.undone === true ? scopedText : withSpellingRepairs(scopedText, repairedInput.repairs);
     const text = overflow.length > 0 ? copy.appliedPartialBudget(repairedText, overflow) : repairedText;
     if (skipped.length === 0) return Object.freeze({ kind: 'draft' as const, text, parts: replyParts });
+    const reasonMap = new Map(Object.entries(input.skippedReasons ?? {}).map(([key, value]) => [plainWording(key), value]));
     const engineParts = skipped.filter(isCompositeIntegrationRequestV1);
-    const otherSkipped = skipped.filter(item => !isCompositeIntegrationRequestV1(item) && !productWordings.has(item));
+    const reasonNotes = [...new Set(skipped.flatMap(item => {
+      if (isCompositeIntegrationRequestV1(item) || productWordings.has(item)) return [];
+      const reason = reasonMap.get(item);
+      return reason ? [reason] : [];
+    }))];
+    const otherSkipped = skipped.filter(item => !isCompositeIntegrationRequestV1(item) && !productWordings.has(item) && !reasonMap.has(item));
     const notes: string[] = [];
     if (engineParts.length > 0) notes.push(copy.skippedNeedsEngine(engineParts));
     if (otherSkipped.length > 0) notes.push(copy.skipped(otherSkipped));
+    if (reasonNotes.length > 0) notes.push(...reasonNotes);
     if (productEdits.length > 0) notes.push(copy.skippedProductEdit(productEdits.some(item => item.kind === 'frame-subject'), productEdits.some(item => item.kind === 'floor-shadow'), productEditNeedsFlatPhotoV1(after, input.photoNeedsFlattening)));
     const change = `${text.replace(/[.]+$/u, '')}.`;
     return Object.freeze({ kind: 'draft' as const, text: `${change} ${notes.join(' ')}`, change, parts: replyParts, skipped });
@@ -526,8 +535,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const frameOp = after.operations.find(op => op.kind === 'frame-subject');
   if (frameOp && frameOp.kind === 'frame-subject' && changes.some(change => change.kind === 'frame-subject')) {
     if (frameOp.squarePixels !== undefined) {
-      const plate = findSubjectBackdropV1(after);
-      const onWhite = !plate || plate.transparentPermille === 0 && plate.redByte === 255 && plate.greenByte === 255 && plate.blueByte === 255;
+      const onWhite = sizedProductFrameOnWhiteV1(after);
       const sentence = copy.squareProductFrame(frameOp.squarePixels, frameOp.marginPermille / 10, onWhite);
       return reply(onWhite ? sentence : onNewBackground(sentence), false);
     }

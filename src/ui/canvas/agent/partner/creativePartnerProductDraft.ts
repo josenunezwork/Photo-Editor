@@ -5,7 +5,7 @@ import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } fr
 import {
   isSizedProductFrameV1, PRODUCT_FRAME_MAX_ENLARGEMENT_V1, type SizedProductFrameV1,
 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
-import { findSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
+import { findSubjectBackdropV1, sizedProductFrameOnWhiteV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { DEFAULT_SHADOW_SOFTNESS_V1, isContactShadowV1, type ContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
 import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
@@ -44,24 +44,53 @@ export function shopEditsInGraphV1(graph: CreativeAssignmentGraphV1): ProductEdi
   const frame = graph.operations.find(op => op.kind === 'frame-subject');
   const shadow = graph.operations.find(op => op.kind === 'floor-shadow');
   if (!isSizedProductFrameV1(frame) && !isContactShadowV1(shadow)) return null;
-  const fill = findSubjectBackdropV1(graph), transparent = fill?.transparentPermille === 1000;
-  const backdrop = fill && !transparent ? [fill.redByte, fill.greenByte, fill.blueByte] as const : undefined;
+  const fill = findSubjectBackdropV1(graph);
+  const onWhite = isSizedProductFrameV1(frame) && sizedProductFrameOnWhiteV1(graph);
+  const transparent = !onWhite && fill?.transparentPermille === 1000;
+  const backdrop = onWhite ? WHITE : fill && !transparent ? [fill.redByte, fill.greenByte, fill.blueByte] as const : undefined;
   return { frame, shadow: shadow ? { ...shadow, softnessPermille: shadow.softnessPermille ?? DEFAULT_SHADOW_SOFTNESS_V1 } : undefined, backdrop, transparent };
 }
 
 /**
- * “Centre it on pure white at 1000 × 1000” after the background was removed or given a color: the later words ask for
- * white, so the background becomes white. A size asked for without naming white leaves the background as it was.
+ * “Centre it on pure white at 1000 × 1000” after the background was removed or given a color: only when that sized
+ * frame stays in the planned graph (and no later backdrop step in the same request replaces it) does the backdrop fill
+ * become white, so reply, draft and Keep read that one decision. When the framing step is left out, nothing changes.
  */
-export function productOnAskedWhiteV1<T extends ReturnType<typeof interpretCreativeAssignmentLocallyV1>>(text: string,
-  frame: CreativeAssignmentOperationValueV1, interpreted: T): T {
-  const fill = interpreted.code === 'interpreted' && isSizedProductFrameV1(frame) && /\bwhite\b/iu.test(text) ? findSubjectBackdropV1(interpreted.graph) : null;
-  if (!fill || interpreted.code !== 'interpreted') return interpreted;
+export function productOnAskedWhiteV1<T extends ReturnType<typeof interpretCreativeAssignmentLocallyV1>>(interpreted: T): T {
+  if (interpreted.code !== 'interpreted') return interpreted;
+  const frame = interpreted.graph.operations.find(op => op.kind === 'frame-subject');
+  const fill = isSizedProductFrameV1(frame) ? findSubjectBackdropV1(interpreted.graph) : null;
+  if (!fill) return interpreted;
+  const clauseById = new Map(interpreted.brief.clauses.map(clause => [clause.clauseId, clause]));
+  let frameAt = -1;
+  for (let i = interpreted.submittedClauseIds.length - 1; i >= 0; i--) {
+    const clause = clauseById.get(interpreted.submittedClauseIds[i]!);
+    if (clause?.support === 'executable' && isSizedProductFrameV1(clause.operation) && /\bwhite\b/iu.test(clause.wording)) {
+      frameAt = i;
+      break;
+    }
+  }
+  if (frameAt < 0) return interpreted;
+  const replacedLater = interpreted.submittedClauseIds.slice(frameAt + 1).some(id => {
+    const clause = clauseById.get(id);
+    return clause?.support === 'executable' && clause.operation?.kind === 'color-fill'
+      && clause.scope.kind === 'region' && clause.scope.regionId === fill.scope.regionId;
+  });
+  if (replacedLater) return interpreted;
   const white = { redByte: 255, greenByte: 255, blueByte: 255, transparentPermille: 0 };
-  return { ...interpreted,
+  return {
+    ...interpreted,
     graph: { ...interpreted.graph, operations: interpreted.graph.operations.map(operation => operation.instanceId === fill.instanceId ? { ...operation, ...white } : operation) },
-    brief: { ...interpreted.brief, clauses: interpreted.brief.clauses.map(clause => clause.operation?.kind === 'color-fill' && clause.scope.kind === 'region'
-      && clause.scope.regionId === fill.scope.regionId ? { ...clause, operation: { ...clause.operation, ...white } } : clause) } };
+    brief: {
+      ...interpreted.brief,
+      clauses: interpreted.brief.clauses.map(clause => clause.operation?.kind === 'color-fill' && clause.scope.kind === 'region'
+        && clause.scope.regionId === fill.scope.regionId ? { ...clause, operation: { ...clause.operation, ...white } } : clause),
+    },
+  };
+}
+
+export function documentIsFlatProductRasterV1(document: Document): boolean {
+  return productRaster(document) !== null;
 }
 
 function productRaster(document: Document): Layer | null {

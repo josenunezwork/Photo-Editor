@@ -93,6 +93,8 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   readonly isSubjectBackgroundFeatureless?: () => boolean;
   /** Whether centring or a floor shadow would have to wait for a flat photo, before anything is drafted on it. */
   readonly photoNeedsFlattening?: (graph: CreativeAssignmentGraphV1) => boolean;
+  /** Why a clause of the latest request was left out of the draft, when a specific reason was recorded. */
+  readonly reasonForSkippedClause?: (wording: string) => string | null;
   /**
    * `graph` with the looks a Keep left inside the photo that `like` changes, at the values they were kept with. Those
    * looks are in no graph until they are asked for again, so going back from there means going back to them.
@@ -898,8 +900,17 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             const skipped = ownClauses.filter((clause) => clause.support !== 'executable').map((clause) => clause.wording);
             const skippedProductEdits = ownClauses.flatMap(({ support, operation, wording }) => support === 'guided'
               && (operation?.kind === 'frame-subject' || operation?.kind === 'floor-shadow') ? [{ wording, kind: operation.kind }] : []);
+            const skippedReasons: Record<string, string> = {};
+            if (options.reasonForSkippedClause) {
+              for (const clause of ownClauses) {
+                if (clause.support === 'executable') continue;
+                const reason = options.reasonForSkippedClause(clause.wording);
+                if (reason) skippedReasons[clause.wording] = reason;
+              }
+            }
             reply = describeCreativeAssignmentDraftReplyV1({
               text: input.text, before: beforeGraph, after: settledGraph, skipped, skippedProductEdits,
+              ...(Object.keys(skippedReasons).length > 0 ? { skippedReasons } : {}),
               photoNeedsFlattening: options.photoNeedsFlattening?.(settledGraph) === true,
               ...(clauseBudgetOverflow ? { overflow: clauseBudgetOverflow } : {}),
               requestedScope: request.scope, targetForRegion: options.targetForSubjectBackgroundRegion,

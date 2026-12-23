@@ -1,9 +1,9 @@
 import { isSizedProductFrameV1, readProductCropIntentV1 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
 import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { isContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
-import { checkCreativePartnerProductDraftV1, productOnAskedWhiteV1, shopEditsInGraphV1 } from './creativePartnerProductDraft';
+import { checkCreativePartnerProductDraftV1, documentIsFlatProductRasterV1, productOnAskedWhiteV1, shopEditsInGraphV1 } from './creativePartnerProductDraft';
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
-import { PRODUCT_DRAFT_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
+import { ASK_REFUSAL_CAUSE_COPY, PRODUCT_DRAFT_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
 import { readCreativeAssignmentCompoundStepsV1, type CreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/host/askProjectContext';
@@ -363,6 +363,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let productDraftFailure: string | null = null;
   /** The centring or floor shadow the last step asked for on a photo that cannot take it. */
   let blockedProductEdit: ProductEditValue | null = null;
+  let shopProductBlockedByLayers = false;
+  const skippedStepReasons = new Map<string, string>();
   let refusalCause: AskRefusalCause | null = null;
   let publicationAbort: AbortController | null = null;
   let admission = 0;
@@ -945,16 +947,20 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (shopOperation) {
         if (shopOperation.kind === 'invalid-product-frame') {
           productDraftFailure = PRODUCT_DRAFT_COPY.invalidFrame;
+          skippedStepReasons.set(request.text, PRODUCT_DRAFT_COPY.invalidFrame);
           return refused('needs-clarification');
         }
         if (hasMarkedAskArea) refusalCause = 'marked-area';
         if (hasMarkedAskArea || request.scope.kind !== 'whole-photo') return refused('unsupported');
         if (photoBlocksProductEdit(request, shopOperation)) return refused('unsupported');
-        const local = productOnAskedWhiteV1(request.text, shopOperation, interpretCreativeAssignmentLocallyV1({ ...request, stepOffset }));
+        const local = interpretCreativeAssignmentLocallyV1({ ...request, stepOffset });
         const edits = local.code === 'interpreted' && shopEditsInGraphV1(local.graph);
-        if (!edits) return local;
-        const adapter = native;
         const live = read();
+        if (!edits) {
+          if (live && !documentIsFlatProductRasterV1(live.document)) shopProductBlockedByLayers = true;
+          return local;
+        }
+        const adapter = native;
         if (!adapter || !live) return refused('stale-source');
         const failure = await checkCreativePartnerProductDraftV1({
           document: live.document, renderer: live.renderer, context: subjectFrameContext, edits, signal,
@@ -962,7 +968,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (signal.aborted) return refused('cancelled');
         if (native !== adapter || !environmentCurrent()) return refused('stale-source');
         if (failure) {
-          productDraftFailure = PRODUCT_DRAFT_COPY[failure];
+          if (failure === 'layered') {
+            blockedProductEdit = shopOperation;
+            shopProductBlockedByLayers = true;
+            productDraftFailure = productEditNextStep(request);
+          } else {
+            productDraftFailure = PRODUCT_DRAFT_COPY[failure];
+            skippedStepReasons.set(request.text, PRODUCT_DRAFT_COPY[failure]);
+          }
           return refused('unsupported');
         }
         return local;
@@ -1319,6 +1332,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               return needsAreaInterpretation();
             }
             refusalCause = preparation.missingProductCause();
+            if (refusalCause && refusalCause !== 'project') skippedStepReasons.set(request.text, ASK_REFUSAL_CAUSE_COPY[refusalCause]);
             return refused('unsupported');
           }
           if (!working.sourceAlphaCutout && !findSubjectBackdropV1(request.graph)) {
@@ -1328,6 +1342,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const sweep = !border && sample?.sample ? estimateStudioSweepField(sample.sample) : null;
             if (!border && !sweep) {
               refusalCause = 'busy-background';
+              skippedStepReasons.set(request.text, ASK_REFUSAL_CAUSE_COPY['busy-background']);
               return refused('unsupported');
             }
           }
@@ -1794,6 +1809,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (briefWhite) automaticProtectionOff = false;
       productDraftFailure = null;
       refusalCause = null;
+      shopProductBlockedByLayers = false;
+      skippedStepReasons.clear();
       subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
       await yieldForLargePhotoPaint(request.attempt.source.width * request.attempt.source.height);
@@ -1820,7 +1837,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       } else {
         interpreted = await stages.interpretPhotoStep(request, signal, briefWhite);
       }
-      interpreted = leaveOutBlockedProductEdits(request, interpreted);
+      interpreted = productOnAskedWhiteV1(leaveOutBlockedProductEdits(request, interpreted));
       if (interpreted.code !== 'interpreted') return interpreted;
       // A part that was left out is named beside the draft; the request itself did not fail.
       refusalCause = null; productDraftFailure = null;
@@ -1928,7 +1945,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,
     withKeptLooks: (graph, like) => graphBeforeKeptLooksV1(graph, like, native?.readKeptLooks?.() ?? []),
     isSubjectBackgroundFeatureless: () => subjectBackground?.isBackgroundFeatureless() ?? false,
-    photoNeedsFlattening: graph => photoBlocks(graph, { kind: 'frame-subject', marginPermille: 75, square: 0 }),
+    photoNeedsFlattening: graph => shopProductBlockedByLayers || photoBlocks(graph, { kind: 'frame-subject', marginPermille: 75, square: 0 }),
+    reasonForSkippedClause: wording => skippedStepReasons.get(wording) ?? null,
     // CP02's displayed preview, read only: it mints no frame, review or Keep authority.
     progressiveDisplay: progressiveChannel,
     onSharingNeeded: request => { void provider.sharingNeeded(request); },

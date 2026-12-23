@@ -38,6 +38,12 @@ export function findSolidSubjectBackdropV1(graph: CreativeAssignmentGraphV1): Su
   return backdrop?.transparentPermille === 0 ? backdrop : null;
 }
 
+/** Whether a sized product frame in `graph` paints its background pure white (no backdrop fill, or a white one). */
+export function sizedProductFrameOnWhiteV1(graph: CreativeAssignmentGraphV1): boolean {
+  const fill = findSubjectBackdropV1(graph);
+  return !fill || fill.transparentPermille === 0 && fill.redByte === 255 && fill.greenByte === 255 && fill.blueByte === 255;
+}
+
 const PRODUCT_NOUN = '(?:(?:the )?(?:product|subject|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag|locker|mailbox)|it)';
 
 /** Recognizes single-photo product centring, even-margin framing, and 1:1 backdrop extension requests. */
