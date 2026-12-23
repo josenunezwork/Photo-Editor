@@ -1,3 +1,4 @@
+import { keptLookKeyV1, withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import { planDocumentGeometryResources, transformDocumentGeometryResourceBundle, type DocumentGeometryResourceWork } from '@/engine/documentGeometryResources';
 import { disposeAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
@@ -357,18 +358,18 @@ export function installOrderedFrameEffectsV1(
 ): Document {
   const border = graph.operations.findIndex(op => op.kind === 'crop' || op.kind === 'straighten');
   const trailingInstances = new Set(graph.operations.slice(border + 1).map(op => op.instanceId));
-  const trailingIds = new Set(effectIds.filter(effect => trailingInstances.has(effect.instanceId)).map(effect => effect.effectId));
+  const trailingIds = new Set(effectIds.filter(effect => trailingInstances.has(effect.instanceId)).map(effect => keptLookKeyV1(effect.effectId)));
   const trailing: AdjustmentNode[] = [];
   const beforeOnly = (effects: readonly AdjustmentNode[]) => effects.filter(effect => {
-    if (!trailingIds.has(effect.id)) return true;
+    if (!trailingIds.has(keptLookKeyV1(effect.id))) return true;
     trailing.push(effect);
     return false;
   });
   const layers = framedLayersWithLookV1(after, compiled, beforeOnly);
   // The frame's own look layer ignores a marquee drawn after Keep, as every other owned Ask layer does.
-  if (trailing.length) layers.push(createAdjustmentLayer({
+  if (trailing.length) layers.push(withLayerFingerprintV1(createAdjustmentLayer({
     id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects: trailing, adjustmentSelection: 'ignore',
-  }));
+  }), false, () => true));
   return { ...after, layers };
 }
 

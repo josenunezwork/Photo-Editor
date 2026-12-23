@@ -118,7 +118,9 @@ async function closeServer(server: Server): Promise<void> {
 }
 
 async function startMinimalWorkerService(ledgerPath: string): Promise<{ service: GeneralImageWorkerService; port: number; origin: string; token: string }> {
-  const probe = await listenOn(0);
+  // Below the ports macOS and Linux hand out, so no other program is given it while the service waits for the lock.
+  let probe: Server | null = null;
+  while (!probe) probe = await listenOn(20_000 + Math.floor(Math.random() * 12_000)).catch(() => null);
   const port = (probe.address() as AddressInfo).port;
   await closeServer(probe);
   const origin = 'http://127.0.0.1:38482';
@@ -166,6 +168,23 @@ async function raiseSpendCaps(ledger: ImageReservationLedger, caps: Parameters<I
   const asked = await ledger.setSpendCaps(caps);
   if (asked?.code !== 'confirmation-required') throw new Error('Expected the raise to need a confirmation.');
   expect(await ledger.setSpendCaps(caps, asked.confirmation)).toBeNull();
+}
+
+/** Whether no other program holds a lock port of these records. */
+async function lockPortsFree(folder: string, files: readonly string[]): Promise<boolean> {
+  const real = await resolveSpendLedgerRealPath(folder);
+  const locks = await Promise.all(files.map(file => acquireLoopbackLock(join(real, file))));
+  await Promise.all(locks.map(lock => lock && closeServer(lock)));
+  return locks.every(lock => lock !== null);
+}
+
+/** A temporary folder for these records, skipping any whose lock port some other program holds. */
+async function recordFolder(prefix: string, ...files: string[]): Promise<string> {
+  for (;;) {
+    const folder = await mkdtemp(join(tmpdir(), prefix));
+    if (await lockPortsFree(folder, files)) return folder;
+    await rm(folder, { recursive: true });
+  }
 }
 
 async function openTracked(filePath: string): Promise<ImageReservationLedger> {
@@ -282,7 +301,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it('persists changed worker caps and rechecks outstanding holds before dispatch', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-worker-caps-'));
+    tempDir = await recordFolder('gimpshop-worker-caps-', 'ledger.json');
     const path = join(tempDir, 'ledger.json');
     const ledger = await openTracked(path);
     await ledger.ensureAssignment('first', 3_000_000);
@@ -313,7 +332,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     }
 
     it('changes nothing until confirmed, applies once, and records every step on disk', async () => {
-      tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-cap-raise-'));
+      tempDir = await recordFolder('gimpshop-cap-raise-', 'ledger.json');
       const path = join(tempDir, 'ledger.json');
       const ledger = await openTracked(path);
       const confirmation = await ask(ledger);
@@ -367,7 +386,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     });
 
     it.each([120_000, -1])('refuses a confirmation once the clock has moved %i ms', async moved => {
-      tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-cap-expiry-'));
+      tempDir = await recordFolder('gimpshop-cap-expiry-', 'ledger.json');
       const path = join(tempDir, 'ledger.json');
       const ledger = await openTracked(path);
       const issuedAt = 1_800_000_000_000;
@@ -398,7 +417,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     });
 
     it('never raises a lowered cap when an unreadable ledger is reset', async () => {
-      tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-cap-reset-'));
+      tempDir = await recordFolder('gimpshop-cap-reset-', 'ledger.json');
       const path = join(tempDir, 'ledger.json');
       const lowered = { sessionMicros: 1_000_000, dailyMicros: 5_000_000 };
       const ledger = await openTracked(path);
@@ -421,7 +440,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     });
 
     it('keeps confirmed raises when a looping caller fills the record', async () => {
-      tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-cap-bound-'));
+      tempDir = await recordFolder('gimpshop-cap-bound-', 'ledger.json');
       const path = join(tempDir, 'ledger.json');
       const filler = Array.from({ length: 511 }, (_, at) => ({ at, event: 'requested', from: five, to: twenty }));
       await writeFile(path, JSON.stringify({
@@ -483,7 +502,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it('keeps unconfirmed holds counted across worker restart and requires exact assignmentId + reservationId to clear', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-restart-'));
+    tempDir = await recordFolder('gimpshop-ledger-restart-', 'image-reservations.json');
     const filePath = join(tempDir, 'image-reservations.json');
 
     // First worker process holds $1.50 and shuts down without settling.
@@ -522,7 +541,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it('Ruling 1: fails closed on truncated, field-missing, unknown-version, and missing-but-expected ledgers until explicit reset', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-corrupt-'));
+    tempDir = await recordFolder('gimpshop-ledger-corrupt-', 'image-reservations.json');
     const filePath = join(tempDir, 'image-reservations.json');
 
     // First-ever run creates marker and starts at zero.
@@ -609,7 +628,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it('Ruling 2: enforces one writer via a kernel-owned loopback listener, writes no lock file, and cleans up leftover lock files', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-lock-'));
+    tempDir = await recordFolder('gimpshop-ledger-lock-', 'image-reservations.json');
     const filePath = join(tempDir, 'image-reservations.json');
 
     const realPath = await resolveSpendLedgerRealPath(filePath);
@@ -647,7 +666,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it('refuses and never touches the ledger when a foreign program holds the derived loopback port', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-foreign-port-'));
+    tempDir = await recordFolder('gimpshop-ledger-foreign-port-', 'image-reservations.json');
     const filePath = join(tempDir, 'image-reservations.json');
     const realPath = await resolveSpendLedgerRealPath(filePath);
     const port = deriveSpendLedgerLockPort(realPath);
@@ -673,7 +692,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it('opens once another program that briefly held the lock port has let go of it', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-brief-port-'));
+    tempDir = await recordFolder('gimpshop-ledger-brief-port-', 'image-reservations.json');
     const filePath = join(tempDir, 'image-reservations.json');
     const port = deriveSpendLedgerLockPort(await resolveSpendLedgerRealPath(filePath));
 
@@ -692,7 +711,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it.runIf(process.platform === 'darwin')('opens while an ordinary outgoing connection uses the lock port', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-connection-'));
+    tempDir = await recordFolder('gimpshop-ledger-connection-', 'image-reservations.json');
     const filePath = join(tempDir, 'image-reservations.json');
     const port = deriveSpendLedgerLockPort(await resolveSpendLedgerRealPath(filePath));
     const remote = await listenOn(0);
@@ -707,7 +726,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it('lets exactly one of several engines have the record, and the next one after it is killed', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-engines-'));
+    tempDir = await recordFolder('gimpshop-ledger-engines-', 'record/image-reservations.json');
     const script = await engineScript(tempDir);
     const folder = join(tempDir, 'record');
     const alias = join(tempDir, 'alias');
@@ -727,7 +746,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   }, 20_000);
 
   it('excludes an older engine whichever starts first', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-older-'));
+    tempDir = await recordFolder('gimpshop-ledger-older-', 'image-reservations.json');
     const script = await engineScript(tempDir);
     const filePath = join(await realpath(tempDir), 'image-reservations.json');
 
@@ -741,7 +760,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   }, 20_000);
 
   it('keeps one lock for a record that is itself a symlink', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-link-'));
+    tempDir = await recordFolder('gimpshop-ledger-link-', 'target.json');
     const target = join(tempDir, 'target.json');
     const link = join(tempDir, 'link.json');
     await writeFile(target, JSON.stringify({ version: 2, assignments: [], records: [], unmatched: [] }), 'utf8');
@@ -754,7 +773,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('gives the lock back when the record cannot be written', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-readonly-'));
+    tempDir = await recordFolder('gimpshop-ledger-readonly-', 'image-reservations.json');
     const filePath = join(tempDir, 'image-reservations.json');
     await chmod(tempDir, 0o500);
     await expect(openTracked(filePath)).rejects.toThrow();
@@ -807,14 +826,8 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       tempDir ??= await mkdtemp(join(tmpdir(), 'gimpshop-ledger-states-'));
       // Hundreds of records mean hundreds of lock ports: skip a folder whose port some other program holds.
       let base: string;
-      let free: boolean;
-      do {
-        base = join(tempDir, String(made++));
-        const real = await resolveSpendLedgerRealPath(base);
-        const locks = [await acquireLoopbackLock(join(real, 'state', 'image-reservations.json')), await acquireLoopbackLock(join(real, 'kept.json'))];
-        free = locks.every(lock => lock !== null);
-        await Promise.all(locks.map(lock => lock && closeServer(lock)));
-      } while (!free);
+      do base = join(tempDir, String(made++));
+      while (!await lockPortsFree(base, ['state/image-reservations.json', 'kept.json']));
       const state = join(base, 'state');
       await mkdir(state, { recursive: true });
       await writeFile(join(state, 'neighbour.txt'), 'neighbour');
@@ -1126,7 +1139,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it('does not let a dangling symlink and its target both open ready concurrently', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-dangling-race-'));
+    tempDir = await recordFolder('gimpshop-ledger-dangling-race-', 'target.json');
     const target = join(tempDir, 'target.json');
     const link = join(tempDir, 'link.json');
     await symlink(target, link);
@@ -1137,7 +1150,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it('re-checks the real path after acquiring the lock so a record symlinked during the wait is not opened', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-toctou-'));
+    tempDir = await recordFolder('gimpshop-ledger-toctou-', 'target.json', 'entry.json');
     const target = join(tempDir, 'target.json');
     const entry = join(tempDir, 'entry.json');
 
@@ -1161,7 +1174,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it('stops waiting promptly on service close when a request is waiting in retryLock', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-close-service-'));
+    tempDir = await recordFolder('gimpshop-ledger-close-service-', 'close-reservations.json');
     const ledgerPath = join(tempDir, 'close-reservations.json');
     await listenOn(deriveSpendLedgerLockPort(await resolveSpendLedgerRealPath(ledgerPath)));
     const { service, port, origin, token } = await startMinimalWorkerService(ledgerPath);
@@ -1180,7 +1193,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it('does not mutate the ledger after an aborted request and isolates cancellation among shared retryLock callers', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-abort-service-'));
+    tempDir = await recordFolder('gimpshop-ledger-abort-service-', 'abort-reservations.json', 'shared-reservations.json');
     const ledgerPath = join(tempDir, 'abort-reservations.json');
     const foreign = await listenOn(deriveSpendLedgerLockPort(await resolveSpendLedgerRealPath(ledgerPath)));
     const { service, port, origin, token } = await startMinimalWorkerService(ledgerPath);
@@ -1223,7 +1236,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it('does not acquire the lock or write files when close() is called during retryLock', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-close-retry-'));
+    tempDir = await recordFolder('gimpshop-ledger-close-retry-', 'image-reservations.json');
     const filePath = join(tempDir, 'image-reservations.json');
     const foreign = await listenOn(deriveSpendLedgerLockPort(await resolveSpendLedgerRealPath(filePath)));
 
@@ -1344,7 +1357,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   });
 
   it('migrates v1 active holds on disk to unconfirmed on startup rather than silently releasing them', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-v1-'));
+    tempDir = await recordFolder('gimpshop-ledger-v1-', 'image-reservations.json');
     const filePath = join(tempDir, 'image-reservations.json');
     await writeFile(filePath, JSON.stringify({
       version: 1,
@@ -1375,7 +1388,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
 
 describe('shared image and model allowance', () => {
   it('reopens a shared disk allowance only when the last temporary block is proven unsent', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-shared-spend-'));
+    tempDir = await recordFolder('gimpshop-shared-spend-', 'ledger.json');
     const ledger = await openTracked(join(tempDir, 'ledger.json'));
     const assignmentId = 'batch';
     const { signal } = new AbortController();
@@ -1430,7 +1443,7 @@ describe('shared image and model allowance', () => {
   });
 
   it('restores persisted model holds without reinterpreting them as image spend', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-shared-spend-'));
+    tempDir = await recordFolder('gimpshop-shared-spend-', 'ledger.json');
     const file = join(tempDir, 'ledger.json');
     const ledger = await openTracked(file);
     const limits = { modelMicros: 400_000, totalMicros: 500_000 };
