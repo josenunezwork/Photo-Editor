@@ -7,6 +7,7 @@ export interface Records {
 }
 export interface Found { imports: Map<string, { kind: ImportKind; line: number }>; network: Map<string, number>; lines: number }
 export const SIZE_LIMIT: number;
+export const SIZE_ALLOWANCE: number;
 export const SIZE_SLACK: number;
 export function isChecked(file: string): boolean;
 export function layerOf(file: string): string | null;

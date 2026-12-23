@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inspect, problemsOf, SIZE_LIMIT, SIZE_SLACK, type Records } from './edges.mjs';
+import { inspect, problemsOf, SIZE_ALLOWANCE, SIZE_LIMIT, SIZE_SLACK, type Records } from './edges.mjs';
 
 const none = (): Records => ({ imports: new Map(), network: new Map(), size: new Map() });
 const check = (file: string, text: string, records = none()) => problemsOf(file, inspect(file, text), records).map(problem => problem.rule);
@@ -67,14 +67,14 @@ describe('package order', () => {
 });
 
 describe('giant files', () => {
-  it('may shrink but not grow, and the record follows a real cut', () => {
+  it('may pass their record only by the small-fix allowance, and the record follows a real cut', () => {
     const file = 'src/lib/planted.ts', lines = (count: number) => 'a;\n'.repeat(count);
     const records = none();
     records.size.set(file, SIZE_LIMIT + 500);
     expect(check(file, lines(SIZE_LIMIT))).toEqual([]);
-    expect(check(file, lines(SIZE_LIMIT + 1))).toEqual(['size']);
-    expect(check(file, lines(SIZE_LIMIT + 500), records)).toEqual([]);
-    expect(check(file, lines(SIZE_LIMIT + 501), records)).toEqual(['size']);
+    expect(check(file, lines(SIZE_LIMIT + SIZE_ALLOWANCE + 1))).toEqual(['size']);
+    expect(check(file, lines(SIZE_LIMIT + 500 + SIZE_ALLOWANCE), records)).toEqual([]);
+    expect(check(file, lines(SIZE_LIMIT + 501 + SIZE_ALLOWANCE), records)).toEqual(['size']);
     expect(check(file, lines(SIZE_LIMIT + 500 - SIZE_SLACK - 1), records)).toEqual(['size']);
   });
 });

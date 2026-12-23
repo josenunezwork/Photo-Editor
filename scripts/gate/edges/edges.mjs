@@ -4,13 +4,14 @@
 //
 //   npm run edges:check              whole tree (about 3 s)
 //   npm run edges:check -- --shrink  drop records the code no longer needs (never adds one)
-//   npm run edges:check -- --record  rewrite every import and size record from the code (first use, or a layer change)
+//   npm run edges:check -- --record  re-record imports and sizes from the code. Safe for an integrator to run: once main
+//                                    holds records it can only lower them, and it puts the files back if they would grow
 //
 // imports  A file may import its own layer and lower ones (layers.json). Type-only imports count too: a type that points
 //          up is still a file that cannot move without the upper layer. A record says which kind it was, so a recorded
 //          type import may not become a runtime one.
 // network  Network calls, provider hosts, provider packages and key names appear only in the files under network/.
-// size     A file over the limit may not grow past its recorded size.
+// size     A file over the limit may not pass its recorded size by more than a small allowance.
 //
 // Candidates come from a text search that over-matches; only files with a candidate are parsed, and the parse decides.
 // So a comment or a type never fails, and the whole tree takes seconds. A specifier or host put together at run time from
@@ -38,6 +39,9 @@ export const LAYERS = JSON.parse(readFileSync(join(HERE, 'layers.json'), 'utf8')
 const NETWORK = JSON.parse(readFileSync(join(HERE, 'network.json'), 'utf8'));
 
 export const SIZE_LIMIT = 2000;
+/** Lines a file may pass its record (or the limit) by, so a small fix lands. The record never rises, so this is shared by
+ * everyone who edits the file, not given again to each landing. */
+export const SIZE_ALLOWANCE = 20;
 /** Lines a giant may sit below its record before the record must follow: small cuts by two lanes then do not meet there. */
 export const SIZE_SLACK = 100;
 
@@ -243,7 +247,7 @@ function recordLines(dir) {
       .split('\n').filter(line => line && !line.startsWith('#')).map(line => /** @type {[string, string]} */ ([`${rule}/${name}`, line]))) : []);
 }
 
-const SHRINK = 'Run `npm run edges:check -- --shrink` and commit the result.';
+const SHRINK = `Run \`npm run edges:check -- --shrink\` and commit ${DIR}.`;
 
 /** Every way one file departs from its records, in both directions.
  * @param {string} file @param {ReturnType<typeof inspect>} found @param {Records} records @returns {Problem[]} */
@@ -259,8 +263,8 @@ export function problemsOf(file, found, records) {
   const known = records.imports.get(file);
   for (const [to, { kind, line }] of found.imports) {
     const recorded = known?.get(to);
-    if (!recorded) add('imports', line, `Imports ${to} the wrong way: ${wrongWay(file, to)}. Do not add a record for it.`);
-    else if (STRENGTH[kind] > STRENGTH[recorded]) add('imports', line, `${to} was a recorded ${recorded} import and is now a ${kind} one, which reaches further. Keep it a ${recorded} import, or remove the dependency.`);
+    if (!recorded) add('imports', line, `Imports ${to} the wrong way: ${wrongWay(file, to)}. Fix the import; an exception for a new one is refused. (Only if you moved this file or its target: change the path on its line in ${DIR}/imports/.)`);
+    else if (STRENGTH[kind] > STRENGTH[recorded]) add('imports', line, `${to} was a recorded ${recorded} import and is now a ${kind} one, which reaches further. Write it as ${recorded === 'type' ? '`import type`' : 'a lazy `import()`'} again, or remove the dependency. The record in ${DIR}/imports/${area}.txt may not be strengthened.`);
     else if (kind !== recorded) add('imports', line, `Good: ${to} is now only a ${kind} import, but ${DIR}/imports/${area}.txt still says ${recorded}. ${SHRINK}`);
   }
   for (const to of known?.keys() ?? []) {
@@ -271,7 +275,7 @@ export function problemsOf(file, found, records) {
   for (const [name, line] of found.network) {
     if (!door?.uses.has(name)) {
       add('network', line, `New network use (${name}) outside the allowed files. Go through a gateway that already checks consent, limits and keys (${NETWORK.gateways.join('; ')}). `
-        + `If this really is a new door, it changes what can leave the device: get that reviewed first, then record it with a reason in ${DIR}/network/${area}.txt.`);
+        + `If this really is a new door, it changes what can leave the device: get that reviewed first, then edit ${DIR}/network/${area}.txt: ${door ? `add ${name} to this file's line` : `add the line "${file} | ${name} | <why, in one sentence>"`}. The reason is required.`);
     }
   }
   for (const name of door?.uses ?? []) {
@@ -279,10 +283,10 @@ export function problemsOf(file, found, records) {
   }
 
   const limit = records.size.get(file);
-  if (found.lines > (limit ?? SIZE_LIMIT)) {
-    add('size', 1, limit
-      ? `${found.lines} lines, over its recorded ${limit}. This file may only get smaller: put the new code in its own file and import it, or move something out in the same change. Do not raise the record.`
-      : `${found.lines} lines, over the limit of ${SIZE_LIMIT}. Split it: a new giant file is not recorded.`);
+  if (found.lines > (limit ?? SIZE_LIMIT) + SIZE_ALLOWANCE) {
+    const over = found.lines - (limit ?? SIZE_LIMIT) - SIZE_ALLOWANCE;
+    add('size', 1, `${found.lines} lines: ${over} too many (${limit ? `recorded ${limit} in ${DIR}/size/${area}.txt` : `limit ${SIZE_LIMIT}`}, plus ${SIZE_ALLOWANCE} for small fixes). `
+      + `Move at least ${over} lines into a new file beside this one and import them. The record may not be raised${limit ? '' : ', and a new giant file may not be recorded'}.`);
   } else if (limit && (found.lines <= SIZE_LIMIT || found.lines < limit - SIZE_SLACK)) {
     add('size', 1, `Good: down to ${found.lines} lines, but ${DIR}/size/${area}.txt still allows ${limit}. ${SHRINK}`);
   }
@@ -304,11 +308,17 @@ function checkedFiles(root) {
   return [...new Set(listed.split('\0'))].filter(file => isChecked(file) && existsSync(join(root, file))).sort();
 }
 
+/** The commit this branch left main at, if main already held records there. @param {string} root */
+function recordedBase(root) {
+  const base = git(root, ['merge-base', 'HEAD', process.env.GATE_BASE || 'origin/main'])?.trim();
+  return base && git(root, ['ls-tree', base, `${DIR}/layers.json`]) ? base : null;
+}
+
 /** Records that grew since the branch left main. A move may rewrite lines, so totals are compared, not lines.
  * @param {string} root @returns {string[]} */
 function grownRecords(root) {
-  const base = git(root, ['merge-base', 'HEAD', process.env.GATE_BASE || 'origin/main'])?.trim();
-  if (!base || !git(root, ['ls-tree', base, `${DIR}/layers.json`])) return [];
+  const base = recordedBase(root);
+  if (!base) return [];
   const diff = git(root, ['diff', '--unified=0', '--no-renames', '--no-ext-diff', '--no-color', base, '--', `${DIR}/imports`, `${DIR}/size`]) ?? '';
   const untracked = (git(root, ['ls-files', '-z', '-o', '--exclude-standard', '--', `${DIR}/imports`, `${DIR}/size`]) ?? '').split('\0').filter(Boolean)
     .flatMap(file => readFileSync(join(root, file), 'utf8').split('\n').map(line => `+${line}`));
@@ -320,8 +330,8 @@ function grownRecords(root) {
     if (size) { files += sign; lines += sign * Number(size[1]); }
   }
   return [
-    ...(imports > 0 || runtime > 0 ? [`${DIR}/imports holds more wrong-way imports than main (${imports} more, ${runtime} of them runtime). Records may only shrink: remove the import instead.`] : []),
-    ...(files > 0 || lines > 0 ? [`${DIR}/size allows more than main (${files} more files, ${lines} more lines). Records may only shrink: split the file instead.`] : []),
+    ...(imports > 0 || runtime > 0 ? [`${DIR}/imports holds more wrong-way imports than main (${imports} more, ${runtime} of them runtime). Take the added lines out and fix the imports they allow: move the shared part to a lower layer.`] : []),
+    ...(files > 0 || lines > 0 ? [`${DIR}/size allows more than main (${files} more files, ${lines} more lines). Put the old numbers back and move code out of the file instead.`] : []),
   ];
 }
 
@@ -334,6 +344,14 @@ function writeAreas(rule, areas) {
   for (const [area, lines] of areas) writeFileSync(join(HERE, rule, `${area}.txt`), `${lines.sort().join('\n')}\n`);
 }
 
+const recordFiles = () => ['imports', 'network', 'size'].flatMap(rule => readdirSync(join(HERE, rule)).map(name => join(HERE, rule, name)));
+const snapshot = () => new Map(recordFiles().map(path => [path, readFileSync(path, 'utf8')]));
+/** @param {Map<string, string>} files */
+function restore(files) {
+  for (const path of recordFiles()) if (!files.has(path)) rmSync(path);
+  for (const [path, text] of files) writeFileSync(path, text);
+}
+
 /** @param {[string, string][]} rows file and line */
 function byArea(rows) {
   /** @type {Map<string, string[]>} */
@@ -342,8 +360,9 @@ function byArea(rows) {
   return areas;
 }
 
-/** @param {Map<string, ReturnType<typeof inspect>>} tree @param {Records} records @param {boolean} all */
-function rewrite(tree, records, all) {
+/** @param {Map<string, ReturnType<typeof inspect>>} tree @param {Records} records @param {boolean} all add what is missing too
+ * @param {boolean} first main holds no records yet, so a size may also be written higher */
+function rewrite(tree, records, all, first) {
   /** @type {[string, string][]} */
   const imports = [], network = [], size = [];
   for (const [file, found] of tree) {
@@ -357,8 +376,8 @@ function rewrite(tree, records, all) {
     const uses = [...door?.uses ?? []].filter(name => found.network.has(name));
     if (door && uses.length) network.push([file, `${file} | ${uses.join(' ')} | ${door.reason}`]);
     const limit = records.size.get(file);
-    if (found.lines > SIZE_LIMIT && (all || limit)) {
-      size.push([file, `${all || !limit || found.lines < limit - SIZE_SLACK ? found.lines : limit} ${file}`]);
+    if (found.lines > SIZE_LIMIT + (limit || first ? 0 : SIZE_ALLOWANCE) && (all || limit)) {
+      size.push([file, `${!limit || first || found.lines < limit - (all ? 0 : SIZE_SLACK) ? found.lines : limit} ${file}`]);
     }
   }
   writeAreas('imports', byArea(imports));
@@ -397,7 +416,13 @@ export function main(argv) {
   const tree = new Map(checkedFiles(ROOT).map(file => [file, inspect(file, readFileSync(join(ROOT, file), 'utf8'))]));
   let records = readRecords();
   if (argv.includes('--shrink') || argv.includes('--record')) {
-    rewrite(tree, records, argv.includes('--record'));
+    const all = argv.includes('--record');
+    const before = snapshot();
+    rewrite(tree, records, all, all && !recordedBase(ROOT));
+    if (all && grownRecords(ROOT).length) {
+      restore(before);
+      console.error('FAIL edges records: --record would allow more than main does, so nothing was written. Fix the problems below instead.');
+    }
     records = readRecords();
   }
   /** @type {Record<string, string[]>} */

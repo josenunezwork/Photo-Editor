@@ -17,10 +17,12 @@ lints only changed files, meets it before merge.
 - **Network doors.** `fetch`, sockets, beacons, Node network modules, provider packages, provider hosts and provider key
   names appear only in the files under `network/`, each with a reason. A new door needs a review of what leaves the
   device, then its own line.
-- **Size.** A file over 2,000 lines may not pass its recorded size, and no new one may appear. The record follows once a
+- **Size.** A file over 2,000 lines may pass its recorded size by at most 20 lines, so a small fix lands; a new
+  file gets the same 20 over 2,000. The record never rises, so the 20 lines are shared by all later landings. The record follows once a
   file is 100 lines smaller; the slack keeps two lanes that each trim a little from meeting in the record.
 - **Records only shrink.** Import and size records may not grow against main, by total, so a moved file can carry its
-  lines along. `npm run edges:check -- --shrink` removes what is no longer needed.
+  lines along. `npm run edges:check -- --shrink` removes what is no longer needed, and `-- --record`
+  re-records the tree; once main has records it writes nothing if they would grow.
 
 Limits: this detects, it does not block a request. Tests, fixtures, Python, `supabase/` and vendored files in `public/` are
 not read. An address or module name put together at run time is not seen, nor is a request made by an image or a link.
