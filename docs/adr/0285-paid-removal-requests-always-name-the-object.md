@@ -61,5 +61,7 @@ printed sheet behind the object; judge 2 did not, and neither saw clear damage w
 of 15 with no more damage and no worse a control, so the wording stands; that one reply is worth watching.
 
 The typed-words fallback was removed after this comparison. Nine of the ten requests are still word for word the ones
-tested. The tenth, one of the first five, now uses the text find's fuller name ("... can on the shelf" for "... can"); that
-wording has not been tried live.
+tested. The tenth, one of the first five, now uses the text find's fuller name ("... can on the shelf" for "... can").
+That wording was tried live on 2026-12-21 against the old one: 6 replies on the same crop, $0.23. The can was gone in 3 of
+3 with the new wording and still there in 3 of 3 with the old. One reader who knew which wording made each picture
+judged them; the part of the bag the can had hidden is invented, and differs from reply to reply.

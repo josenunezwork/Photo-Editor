@@ -1,0 +1,27 @@
+{
+ "baseInstructions": [
+  "<instructions>\n",
+  "\n",
+  "Answer with exactly one JSON object that matches the output schema, as your final message. ",
+  "Do not run commands, read or write files, browse, search, or call any tool."
+ ],
+ "prompt": [
+  "<input part 1>\n",
+  "<input part 2>\n",
+  "[Attached image 01 of 02: ",
+  "image-01.png]\n",
+  "<input part 4>\n",
+  "[Attached image 02 of 02: ",
+  "image-02.png]\n"
+ ],
+ "images": [
+  {
+   "name": "image-01.png",
+   "bytes": "<png 100x80>"
+  },
+  {
+   "name": "image-02.png",
+   "bytes": "<png 40x40>"
+  }
+ ]
+}
