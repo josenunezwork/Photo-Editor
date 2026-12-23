@@ -5,7 +5,7 @@ import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/ag
 import { findWholePhotoCropV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { featherSelection, rasterizeRectangle } from '@/model/Selection';
@@ -26,8 +26,12 @@ import { waitForState } from '@/test/waitForState';
 const mocked = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@/ui/canvas/agent/creativePartnerCandidateAdapter', () => ({ createCreativePartnerCandidateAdapterV1: mocked.create }));
 const subjectCutout = vi.hoisted(() => ({ compute: vi.fn() }));
+/** The on-device people check runs in a worker jsdom does not have. */
+const peopleCheck = vi.hoisted(() => ({ run: vi.fn() }));
+vi.mock('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient', async original => ({ ...await original<object>(), runPeopleCheckWorker: peopleCheck.run }));
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({ computeSubjectCutout: subjectCutout.compute }));
 const sessions: CreativePartnerCanvasSessionV1[] = [];
+beforeEach(() => { peopleCheck.run.mockReset().mockResolvedValue('clear'); });
 afterEach(() => { for (const session of sessions.splice(0)) session.dispose(); resetAskAreaState(); vi.clearAllMocks(); });
 
 function fixture(width = 9, height = 5, deferPreparation = false) {
@@ -618,6 +622,295 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(f.adapter.keep).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
+  describe('an everyday object named in the words', () => {
+    const width = 60, height = 40;
+    type Box = Readonly<{ at: readonly [left: number, top: number, right: number, bottom: number]; rgb: readonly [number, number, number] }>;
+    const BOTTLE: Box = { at: [8, 4, 26, 36], rgb: [40, 140, 60] };
+    const CHAIR: Box = { at: [42, 24, 52, 34], rgb: [190, 40, 40] };
+    const LONE_CHAIR: Box = { at: [18, 8, 42, 34], rgb: [190, 40, 40] };
+    const inside = ({ at: [left, top, right, bottom] }: Box, i: number) => i % width >= left && i % width < right && i >= top * width && i < bottom * width;
+    /** Draws the objects on a plain backdrop; the cutout finds only `found`, as a real one can with a small second object. */
+    const ask = async (text: string | null, drawn: readonly Box[], found: readonly Box[] = drawn.slice(0, 1), backdrop: (x: number, y: number) => readonly [number, number, number] = () => [238, 238, 238]) => {
+      const f = fixture(width, height);
+      const data = new Uint8Array(width * height * 4);
+      for (let i = 0; i < width * height; i++) data.set([...(drawn.find(box => inside(box, i))?.rgb ?? backdrop(i % width, Math.floor(i / width))), 255], i * 4);
+      f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
+      subjectCutout.compute.mockResolvedValue({ alpha: Uint8Array.from({ length: width * height }, (_, i) => found.some(box => inside(box, i)) ? 255 : 0), method: 'portrait' });
+      let capability: SubjectBackgroundCapabilityV1 | undefined;
+      const regions: CreativeAssignmentRegionV1[] = [];
+      vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8, target }) => {
+        const region = { regionId: `${target}-${regions.length}`, acceptanceId: `${target}-accepted-${regions.length}`, source: attempt.source,
+          referenceBranchId: 'named-source', referenceFrameId: 'named-frame', width, height, mapping: 'identity-v1' as const, maskGeneration: 0,
+          maskDigest: reviewedSelectionAlpha8DigestV1(width, height, alpha8)!, provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+        regions.push(region);
+        capability = issueSubjectBackgroundCapabilityV1(attempt, regions) ?? undefined;
+        return { code: 'accepted', region, capability: capability! };
+      });
+      f.adapter.getSubjectBackgroundCapability = () => capability;
+      await f.session.admitSource(f.document);
+      const submit = async (words = text!) => {
+        const { currentDraft, inputContext: context, viewRevision } = f.session.client.getView();
+        expect(f.session.client.dispatch(currentDraft ? { type: 'steer', text: words, context: context! } : { type: 'submit', text: words, context }).code).toBe('accepted');
+        await waitForState(() => {
+          const view = f.session.client.getView();
+          expect(view.viewRevision).toBeGreaterThan(viewRevision);
+          expect(['idle', 'awaiting-choice']).toContain(view.execution);
+          expect(view.publicationReview !== null || view.reply !== null || view.refusal !== null).toBe(true);
+        });
+        const view = f.session.client.getView();
+        expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+        return { view, operations: view.currentDraft?.graph.operations ?? [], adopted: vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls.map(call => call[0].alpha8) };
+      };
+      const clearThen = (words: string) => { clearAskMarkedArea(); return submit(words); };
+      const again = async (marked: Box | Float32Array, words = text!) => {
+        setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height }, marked instanceof Float32Array ? marked : Float32Array.from({ length: width * height }, (_, i) => inside(marked, i) ? 1 : 0));
+        return submit(words);
+      };
+      return { ...text === null ? { view: f.session.client.getView(), operations: [], adopted: [] } : await submit(), again, clearThen, adapter: f.adapter };
+    };
+
+    it.each(['make the chair blue', 'make the red chair blue', 'make the coffee teacup navy', 'make the bowl brighter', 'warm the clock'])('says which object it changed, and never that it was the one named: %s', async text => {
+      const { view, operations } = await ask(text, [LONE_CHAIR]);
+      expect(operations).toHaveLength(1);
+      expect(operations[0]!.scope.kind).toBe('region');
+      expect(view.reply).toMatchObject({ kind: 'draft', text: expect.stringMatching(/\bthe main product\b/u) });
+      expect(view.reply!.text).not.toMatch(/\bchair\b|\bteacup\b|\bbowl\b|\bclock\b|\bMade it\b/u);
+      expect(view.brief?.clauses.map(clause => clause.wording.toLowerCase())).toEqual([text]);
+    });
+
+    it.each(['make the chair blue', 'make the red chair blue', 'make the bowl navy', 'make the clock brighter', 'darken the sofa'])('asks which one when the photo shows two objects: %s', async text => {
+      const { view, operations, adopted } = await ask(text, [BOTTLE, CHAIR]);
+      expect(operations).toEqual([]);
+      expect(adopted).toEqual([]);
+      expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
+      expect(view.brief?.clauses).toMatchObject([{ support: 'needs-target' }]);
+    });
+
+    it('asks when the object it found is not the colour the words give', async () => {
+      const { view, operations } = await ask('make the red chair blue', [BOTTLE]);
+      expect(operations).toEqual([]);
+      expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
+    });
+
+    it('does not say it is done when only a detail of the object would change', async () => {
+      // A white bowl with broth: only the dark strip has a hue to move.
+      const { view, operations } = await ask('make the bowl blue', [{ at: [22, 10, 38, 14], rgb: [90, 30, 20] }, { ...LONE_CHAIR, rgb: [150, 150, 150] }], [LONE_CHAIR]);
+      expect(operations).toEqual([]);
+      expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
+    });
+
+    it('does not say it is done when the change would not show', async () => {
+      const { view, operations } = await ask('make the chair red', [{ ...LONE_CHAIR, rgb: [220, 38, 38] }]);
+      expect(operations).toEqual([]);
+      expect(view.reply?.kind).toBe('hint');
+    });
+
+    it.each([
+      ['make the chair navy', 'chair', 'Made it navy.'],
+      ['make the bowl brighter', 'bowl', 'Made the subject brighter, a little.'],
+      ['warm the clock', 'clock', 'Made the subject warmer, +48%.'],
+    ] as const)(
+      'changes the object the person then clicks, and only that one: %s', async (text, noun, reply) => {
+        const { view, operations, adopted, again } = await ask(text, [BOTTLE, CHAIR]);
+        expect(operations).toEqual([]);
+        expect(adopted).toEqual([]);
+        expect(view.reply).toMatchObject({ kind: 'hint', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject(noun) });
+        const picked = await again(CHAIR);
+        expect(picked.operations).toHaveLength(1);
+        expect(picked.adopted).toHaveLength(1);
+        expect(picked.adopted[0]!.some((coverage, i) => coverage > 0 && !inside(CHAIR, i))).toBe(false);
+        expect(picked.view.reply).toMatchObject({ kind: 'draft', text: reply });
+        expect(picked.view.brief?.clauses).toMatchObject([{ wording: text, support: 'executable' }]);
+      });
+
+    it.each(['make the chair blue', 'brighten the chair', 'make the bowl blue', 'darken the sofa'])('never changes a person the photo shows, nor when it cannot check for one: %s', async text => {
+      for (const check of [async () => 'detected', async () => { throw new Error('subject-cutout-unavailable'); }]) {
+        peopleCheck.run.mockImplementation(check);
+        const { view, operations, adopted } = await ask(text, [LONE_CHAIR]);
+        expect(operations).toEqual([]);
+        expect(adopted).toEqual([]);
+        expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
+      }
+    });
+
+    it.each(['make the chair blue', 'brighten the chair', 'darken the chair', 'warm the chair', 'make the chair brighter', 'make the chair warmer'])(
+      'changes only the clicked chair after a detected person made %s ask', async text => {
+        peopleCheck.run.mockResolvedValue('detected');
+        const { view, operations, adopted, again } = await ask(text, [BOTTLE, CHAIR]);
+        expect(operations).toEqual([]);
+        expect(adopted).toEqual([]);
+        expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('chair') });
+        const picked = await again(CHAIR);
+        expect(picked.operations.length).toBeGreaterThan(0);
+        expect(picked.adopted).toHaveLength(1);
+        expect(picked.adopted[0]!.some((coverage, i) => coverage > 0 && !inside(CHAIR, i))).toBe(false);
+        expect(picked.adopted[0]!.some((coverage, i) => coverage > 200 && inside(CHAIR, i))).toBe(true);
+        const regionId = picked.view.currentDraft?.graph.regions[0]?.regionId;
+        expect(regionId).toBeDefined();
+        expect(picked.operations.every(operation => operation.scope.kind === 'region' && operation.scope.regionId === regionId)).toBe(true);
+      });
+
+    it('asks on a busy backdrop for new names while keeping main names working with main replies everywhere', async () => {
+      const busy = (x: number, y: number) => {
+        const shade = (Math.floor(x / 4) * 37 + Math.floor(y / 3) * 53) % 200 + 30;
+        return [shade, shade, shade] as const;
+      };
+      const sofa = await ask('warm the sofa', [LONE_CHAIR], [LONE_CHAIR], busy);
+      expect(sofa.operations).toEqual([]);
+      expect(sofa.view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
+      // Main's names keep main's behaviour and replies on busy backdrops, several objects and people.
+      peopleCheck.run.mockClear();
+      const vase = await ask('warm the vase', [LONE_CHAIR], [LONE_CHAIR], busy);
+      expect(vase.operations).toHaveLength(1);
+      expect(vase.view.reply).toMatchObject({ kind: 'draft', text: 'Made the subject warmer, +48%.' });
+      const bottle = await ask('warm the bottle', [LONE_CHAIR], [LONE_CHAIR], busy);
+      expect(bottle.operations).toHaveLength(1);
+      expect(bottle.view.reply).toMatchObject({ kind: 'draft', text: 'Made the subject warmer, +48%.' });
+      peopleCheck.run.mockResolvedValue('detected');
+      const mug = await ask('make the mug blue', [BOTTLE, CHAIR]);
+      expect(mug.operations).toHaveLength(1);
+      expect(mug.view.reply).toMatchObject({ kind: 'draft', text: 'Made it blue.' });
+      expect(peopleCheck.run).not.toHaveBeenCalled();
+    });
+
+    it('edits a thin blue pen instead of taking it for a person', async () => {
+      const PEN: Box = { at: [42, 20, 56, 22], rgb: [30, 80, 210] };
+      const { operations } = await ask('make the pen red', [PEN]);
+      expect(operations).toHaveLength(1);
+    });
+
+    it.each(['make the chair blue', 'brighten the chair'])('asks when the colours look like a person the check did not see: %s', async text => {
+      const COAT: Box = { at: [20, 14, 40, 38], rgb: [190, 40, 40] }, FACE: Box = { at: [26, 5, 34, 14], rgb: [222, 178, 150] }, HAIR: Box = { at: [24, 2, 36, 14], rgb: [60, 38, 25] };
+      const { view, operations, again } = await ask(text, [COAT, FACE, HAIR], [COAT, FACE, HAIR]);
+      expect(operations).toEqual([]);
+      expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
+      // The person's own click still decides.
+      const picked = await again(COAT);
+      expect(picked.operations).toHaveLength(1);
+      expect(picked.adopted[0]!.some((coverage, i) => coverage > 0 && !inside(COAT, i))).toBe(false);
+    });
+
+    const whole = (...rgb: Box['rgb']): readonly Box[] => [{ ...LONE_CHAIR, rgb }];
+    const PHOTOS: Readonly<Record<string, readonly Box[]>> = {
+      'two-tone': [{ at: [18, 8, 42, 25], rgb: [25, 25, 25] }, { at: [18, 25, 42, 34], rgb: [190, 40, 40] }],
+      'multi-colour': [{ at: [18, 8, 30, 34], rgb: [195, 40, 40] }, { at: [30, 8, 42, 34], rgb: [40, 165, 60] }],
+      crimson: whole(200, 30, 40), grey: whole(120, 120, 120), 'light grey': whole(220, 220, 220), white: whole(246, 246, 246), black: whole(14, 14, 14), 'behind a mask': whole(190, 40, 40),
+    };
+    const FORMS = ['make the X blue', 'make the red X blue', 'make the green X blue', 'make the X red', 'make the X white', 'make the X black', 'recolor the X to navy', 'make the wooden X blue',
+      'make the white X navy', 'make the black X white', 'brighten the X', 'darken my X a bit', 'dim the X', 'make the X brighter', 'make the X a bit darker', 'warm the X', 'warm up the X', 'make the X warmer'];
+    /** Where main drafts nothing for its own "bottle" and the lane does what was asked. Any other difference is a defect. */
+    const MAIN_REFUSES: Readonly<Record<string, RegExp>> = {
+      'warming a marked object': /\bwarm(?:er)?\b/u, 'a marked white or black object to a colour': /^make the (?:white|black) X /u,
+    };
+    it.each(Object.keys(PHOTOS))('after the click a named object does all that main’s “bottle” does with the same mark, and never asks again: %s', async photo => {
+      const outcome = async (form: string, noun: string, clickFirst: boolean) => {
+        const text = form.replace('X', noun);
+        const first = await ask(clickFirst ? null : text, PHOTOS[photo]!, [LONE_CHAIR]);
+        if (photo === 'behind a mask') Object.assign(first.adapter, { maskHidesPhoto: true });
+        const question = first.view.reply?.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject(noun);
+        const { view, operations } = await first.again(LONE_CHAIR, text);
+        return { question, does: operations.length > 0 || view.refusal === 'mask-hides-photo', drafts: operations.length, reply: view.reply?.text, seen: JSON.stringify({ refusal: view.refusal, reply: view.reply,
+          operations: operations.map(({ instanceId: _id, ...operation }) => operation) }).replaceAll(new RegExp(`\\b${noun}\\b`, 'gu'), 'X') };
+      };
+      for (const form of FORMS) {
+        const main = await outcome(form, 'bottle', true);
+        const marked = await outcome(form, 'chair', true);
+        const clicked = await outcome(form, 'chair', false);
+        for (const lane of clicked.question ? [marked, clicked] : [marked]) {
+          expect(lane.reply, form).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('chair'));
+          if (main.drafts === 0 && lane.does && Object.values(MAIN_REFUSES).some(known => known.test(form))) continue;
+          expect(lane.seen, form).toBe(main.seen);
+        }
+      }
+    }, 60_000);
+
+    it('names the main product again when an unmarked recolour reuses the region of a cleared mark', async () => {
+      const { adopted, again, clearThen } = await ask('make the red chair blue', [LONE_CHAIR]);
+      const marked = await again(Float32Array.from(adopted[0]!, coverage => coverage / 255), 'make the red chair navy');
+      expect(marked.view.reply?.text).toBe('Made it navy.');
+      const cleared = await clearThen('make the red sofa green');
+      expect(cleared.adopted).toHaveLength(1);
+      expect(cleared.view.reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.mainProductRecolored('green'));
+    });
+
+    it.each([
+      ['darken the background', 'brighten the background', true, 350], ['make the bottle brighter', 'make the bottle darker', true, -350], ['make the bottle brighter', 'make the bottle brighter', true, 350],
+      ['make the bottle brighter', 'make the bottle darker', false, -350],
+    ] as const)('main’s words go on adjusting the draft on screen in its own area after its mark is removed: %s, then %s (product found: %s)', async (first, then, found, exposure) => {
+      const s = await ask(null, [BOTTLE, CHAIR], found ? [BOTTLE] : []);
+      const marked = await s.again(CHAIR, first);
+      const cleared = await s.clearThen(then);
+      expect(cleared.operations).toEqual([{ ...marked.operations[0]!, exposureMilliEv: exposure }]);
+      expect(cleared.adopted).toHaveLength(1);
+    });
+
+    it.each([['subject'], ['bottle'], ['clock'], ['chair']])('after a mark made for "%s" is removed, an everyday name asks for the click and main’s words go on', async drafted => {
+      for (const asked of ['it', 'subject', 'bottle', 'clock', 'armchair', 'chair']) for (const removed of [false, true]) {
+        const label = `${drafted} then ${asked}, mark ${removed ? 'removed' : 'present'}`;
+        const s = await ask(null, [BOTTLE, CHAIR]);
+        const marked = await s.again(CHAIR, `make the ${drafted} brighter`);
+        const words = asked === 'it' ? 'make it darker' : `make the ${asked} darker`;
+        const { view, operations } = removed ? await s.clearThen(words) : await s.again(CHAIR, words);
+        const everyday = ['clock', 'armchair', 'chair'].includes(asked);
+        if (removed && everyday) {
+          expect(view.reply?.text, label).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject(asked));
+          expect(operations, label).toEqual(marked.operations);
+        } else if (asked !== 'it') expect(operations, label).toEqual([{ ...marked.operations[0]!, exposureMilliEv: -350 }]);
+        else expect(view.reply?.kind, label).toBe('draft');
+      }
+    }, 60_000);
+
+    it.each(['make the red chair brighter', 'make the red chair blue'])('asks once more, then drafts on the whole clicked chair beside the draft on screen: %s', async first => {
+      const seat: Box = { at: [42, 29, 52, 34], rgb: [190, 40, 40] }, chair: Box = { ...CHAIR, rgb: [25, 25, 25] };
+      const s = await ask(null, [BOTTLE, seat, chair]);
+      const marked = await s.again(chair, first);
+      const asked = await s.clearThen('make the chair darker');
+      expect(asked.view.reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('chair'));
+      expect(asked.operations).toEqual(marked.operations);
+      const picked = await s.again(chair, 'make the chair darker');
+      expect(picked.view.reply?.text).toBe('Made the subject darker, a little.');
+      // An earlier look on the same area is set, not doubled; a recolour stays under the new look.
+      expect(picked.operations).toHaveLength(first.endsWith('blue') ? 2 : 1);
+      expect(picked.operations.find(operation => operation.kind === 'exposure')).toMatchObject({ exposureMilliEv: -350 });
+      expect(picked.adopted.at(-1)!.every((coverage, i) => (coverage > 127) === inside(chair, i))).toBe(true);
+    });
+
+    it('gives an unmarked name an area of its own when nothing on the photo speaks against it', async () => {
+      const HALF: Box = { ...LONE_CHAIR, at: [18, 8, 30, 34] };
+      const s = await ask(null, [LONE_CHAIR]);
+      await s.again(HALF, 'make the clock brighter');
+      const other = await s.clearThen('make the chair darker');
+      expect(other.operations.map(operation => operation.kind === 'exposure' && operation.exposureMilliEv)).toEqual([350, -350]);
+      expect(other.adopted).toHaveLength(2);
+      expect(other.view.reply!.text).toContain('the main product');
+    });
+
+    it.each(['make the chair blue', 'brighten the chair', 'brighten the bottle'])('refuses a photo whose mask hides part of it before it looks for a product: %s', async text => {
+      const hidden = await ask(null, [LONE_CHAIR]);
+      Object.assign(hidden.adapter, { maskHidesPhoto: true });
+      const { view, operations, adopted } = await hidden.clearThen(text);
+      expect(view.refusal).toBe('mask-hides-photo');
+      expect([operations, adopted]).toEqual([[], []]);
+    });
+
+    it('still looks for a person when the mark covers the whole photo and so points at nothing', async () => {
+      peopleCheck.run.mockResolvedValue('detected');
+      const everything = await ask(null, [LONE_CHAIR]);
+      const covered = await everything.again(new Float32Array(width * height).fill(1), 'make the chair blue');
+      expect(covered.operations).toEqual([]);
+      expect(covered.view.refusal).toBe('needs-target');
+    });
+
+    it.each(['make the chair red and blue', 'make the chair blue but not the handle', 'make the chair blue and warmer', 'darken it but not the chair'])('answers %s as it answers a name it does not know', async text => {
+      const outcome = async (words: string) => {
+        const { view, operations } = await ask(words, [LONE_CHAIR]);
+        return JSON.stringify({ operations: operations.map(({ instanceId: _id, ...operation }) => operation), refusal: view.refusal, reply: view.reply,
+          clauses: view.brief?.clauses.map(clause => [clause.wording, clause.support, clause.scope]) }).replaceAll(/\bspatula\b/gu, 'chair');
+      };
+      expect(await outcome(text)).toBe(await outcome(text.replace('chair', 'spatula')));
+    });
   });
 
   it('asks for a marked area instead of recolouring the whole product when the words name one part', async () => {
