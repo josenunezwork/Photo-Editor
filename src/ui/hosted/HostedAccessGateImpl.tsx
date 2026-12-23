@@ -949,7 +949,7 @@ function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
         </div>
         <DialogDetails summary="What gets erased">
           <p className="rounded-floating bg-control-fill px-3 py-2.5 text-[11px] leading-5 text-secondary">
-            Erase deletes from this browser: open photos and their undo history, crash recovery copies, runs with their prepared photos and activity, photo previews and cutouts, Ask conversations and what Ask remembers, saved looks, reference pictures, Check Consistency results, presets, brand kits, export destinations and folder access, recents, AI provider keys, and your preferences.
+            Erase deletes from this browser: open photos and their undo history, crash recovery copies, runs with their prepared photos and activity, photo previews and cutouts, imported originals of photos you removed from projects, Ask conversations and what Ask remembers, saved looks, reference pictures, Check Consistency results, presets, brand kits, export destinations and folder access, recents, AI provider keys, and your preferences.
           </p>
           <p className="mt-2 rounded-floating bg-control-fill px-3 py-2.5 text-[11px] leading-5 text-secondary">
             Saved projects stay, with their photos, edits, saved versions and any original files imported into them. Delete those from the Library if you also want them gone. Downloaded on-device models and the app’s own files stay too; they hold nothing of yours. Photo files and exports on your computer are never touched.

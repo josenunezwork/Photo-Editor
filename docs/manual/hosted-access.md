@@ -276,28 +276,39 @@ your own machine.
 **Erase local workspace and sign out.** Additionally clears the session data this browser has
 accumulated. **What gets erased** states the scope:
 
-> Erase removes the in-memory editor, recovery snapshots, automation history, Check Consistency
-> results, presets, brand kits, each project’s export destinations, recents (including their
-> thumbnails and remembered file access), and GIMPshop preferences from this browser. Saved Library
-> projects are kept — delete those from the Library if you also want them gone. Export anything
-> you need first; this cannot be undone.
+> Erase deletes from this browser: open photos and their undo history, crash recovery copies, runs with
+> their prepared photos and activity, photo previews and cutouts, imported originals of photos you removed
+> from projects, Ask conversations and what Ask remembers, saved looks, reference pictures, Check Consistency
+> results, presets, brand kits, export destinations and folder access, recents, AI provider keys, and your
+> preferences.
+>
+> Saved projects stay, with their photos, edits, saved versions and any original files imported into them.
+> Delete those from the Library if you also want them gone. Downloaded on-device models and the app’s own files
+> stay too; they hold nothing of yours. Photo files and exports on your computer are never touched.
+>
+> Close other GIMPshop tabs first, and export anything you need. This cannot be undone.
 
 Three properties of erase worth knowing:
 
 - **Your saved Library projects survive it, by design.** An account-level erase is not a
   project-deletion command. To remove projects, delete them in the Project Hub — see
   [The Project Hub](project-hub.md).
-- **It only touches GIMPshop's own data.** It clears storage keys prefixed `gimpshop:` /
-  `gimpshop.` and a fixed, named list of GIMPshop databases. It never enumerates and deletes
+- **It only touches GIMPshop's own data.** It clears storage keys that start with `gimpshop:`, `gimpshop.` or
+  `gimpshop-`, and a fixed, named list of GIMPshop databases and private folders. It never deletes
   whatever else happens to share the origin.
 - **The editor is torn down before the erase runs**, so nothing can rewrite the databases while
   they are being removed.
 
-If something still holds a database open — almost always another GIMPshop tab — the sign-out
-completes but reports:
+Erase says it is finished only when nothing is left. While another GIMPshop tab is open it never is: that
+tab still holds its work. It is told to stop storing, so its photo loses crash recovery until you reload that
+tab; save it first if you want it. The sign-out completes and names what is left, for example:
 
-> Signed out, but this browser could not erase every local database. Close other GIMPshop tabs
-> and clear this site's browser data before sharing the device.
+> Signed out, but some things are still in this browser: open photos, work in other open GIMPshop tabs. Close
+> other GIMPshop tabs, then clear this site’s data in your browser settings before sharing the device. That
+> also deletes your saved projects.
+
+An original photo that was imported less than a minute ago is also kept and named, because its project may
+still be saving.
 
 While either button is working, the dialog cannot be dismissed and the first button reads
 **Signing out…**.
@@ -487,13 +498,13 @@ away from the app. Save or export before opening billing from a live session. (C
 [Performance, storage, offline, and privacy](performance-and-privacy.md) — but it preserves
 visible 8-bit pixels, not undo history or full precision.)
 
-**"Signed out, but this browser could not erase every local database…"** Another GIMPshop tab is
-holding a database open. Close every other tab on this site, then use your browser's own "clear
-site data" before handing the device over.
+**"Signed out, but some things are still in this browser…"** Usually another GIMPshop tab is open. Close every
+other tab on this site, then either sign in and erase again, which keeps your saved projects, or use your
+browser's own "clear site data", which deletes them too.
 
 **I deleted my account and my projects are still here.** Correct and intended — deletion removes
-the hosted identity and billing link, not local data. Delete projects in the Project Hub, or use
-**Erase local workspace and sign out**, or clear site data.
+the hosted identity and billing link, not local data. Delete projects in the Project Hub, or clear site data.
+**Erase local workspace and sign out** keeps saved projects.
 
 **There is no Install action.** Expected in a hosted build; it must maintain a live lease, so the
 manifest and offline worker are removed at build time.
