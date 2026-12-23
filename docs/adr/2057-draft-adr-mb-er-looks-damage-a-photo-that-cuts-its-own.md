@@ -1,4 +1,4 @@
-# Draft ADR mb-er-looks-damage: a photo that cuts its own product off asks for a look
+# ADR 2057 — Draft ADR mb-er-looks-damage: a photo that cuts its own product off asks for a look
 
 Status: draft (lane mb-er-looks-damage, 2026-12-23), decided by the lane under the owner's delegation.
 Adds a review mark to the release beside the kept logo of ADR 0191; ADR 0349's damage check is not changed.
