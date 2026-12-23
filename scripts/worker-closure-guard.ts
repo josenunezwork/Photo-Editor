@@ -388,7 +388,7 @@ export function formatWorkerEvaluatedClosuresSummary(
  * list may only shrink: move what the worker needs into a chunk it already loads instead of adding an entry.
  */
 export const KNOWN_WORKER_PAGE_LOADS: Readonly<Record<string, string>> = Object.freeze({
-  'askPreparation.worker: agent-preparation-shared -> agent-run': 'Recolour works in the worker but its code still sits in Ask.',
+  'askPreparation.worker: agent-preparation-shared -> agent-ask-rules': 'Recolour works in the worker but its code still sits with the rest of Ask’s rules.',
   'askPreparation.worker: agent-preparation-shared -> project-method': 'Mark removal works; its patch code sits with the saved methods.',
   'pixelPreparation.worker: agent-pixel-math -> agent-image-core': 'Never runs in the worker: the call is behind a window check.',
   'pixelPreparation.worker: agent-pixel-math -> project-method-contracts': 'Never runs in the worker: the call is behind a window check.',

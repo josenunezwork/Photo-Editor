@@ -9,7 +9,7 @@ import { formatZoomPercent, nextZoomPercent, VIEWPORT_ZOOM_MAX, VIEWPORT_ZOOM_MI
 import type { Viewport } from '@/model/EditorValueTypes';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { TWO_UP_DEFAULT_SHARE, TWO_UP_WIDTH_VARIABLE, twoUpTabId, useTwoUpStore, type TwoUpView } from '@/state/twoUpStore';
+import { TWO_UP_DEFAULT_SHARE, twoUpTabId, useTwoUpStore, type TwoUpView } from '@/state/twoUpStore';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import { nextWheelRun, panWithinReach, wheelStep, type WheelRun } from '@/ui/canvas/hooks/canvasNavigation';
 import { useNativeWheelRef } from '@/ui/hooks/useNativeWheelRef';
@@ -18,17 +18,9 @@ import { Dropdown } from '@/ui/primitives/Dropdown';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { TWO_UP_COPY as COPY } from './twoUpCopy';
+import { publishTwoUpWidth, TWO_UP_CANVAS_MIN_PX, TWO_UP_PANE_MIN_PX, TWO_UP_SPLITTER_PX, twoUpPaneStyle } from './twoUpSeatLayout';
 import { fitView, viewFromViewport, viewportFromView, zoomViewportAt, type BoxSize } from './twoUpView';
 
-const PANE_MIN_PX = 280;
-/** Room for the canvas's own bottom row: the Jobs capsule beside its zoom bar. */
-const CANVAS_MIN_PX = 384;
-const SPLITTER_PX = 4;
-/** `min-width` wins over `max-width`, so on a stage too narrow for both the pane keeps two fifths. */
-const PANE_LIMITS = {
-  minWidth: `min(${PANE_MIN_PX.toString()}px, 40%)`,
-  maxWidth: `calc(100% - ${(CANVAS_MIN_PX + SPLITTER_PX).toString()}px)`,
-} as const;
 const KEY_STEP_PX = 16;
 const KEY_PAN_PX = 40;
 
@@ -50,19 +42,9 @@ export function TwoUpPane() {
   }), []);
 
   const shown = tabId !== null;
-  // Published like the view bar's width: chrome laid out from the window's edge (Jobs, the suggestion bar) steps over the pane.
   useLayoutEffect(() => {
     const pane = paneRef.current;
-    if (!shown || !pane) return;
-    const root = document.documentElement;
-    const publish = () => root.style.setProperty(TWO_UP_WIDTH_VARIABLE, `${(pane.offsetWidth + SPLITTER_PX).toString()}px`);
-    publish();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publish);
-    observer?.observe(pane);
-    return () => {
-      observer?.disconnect();
-      root.style.removeProperty(TWO_UP_WIDTH_VARIABLE);
-    };
+    return shown && pane ? publishTwoUpWidth(pane) : undefined;
   }, [shown, tabId]);
 
   if (tabId === null) return null;
@@ -82,7 +64,7 @@ function TwoUpDocument({ paneRef, share, tabId }: { paneRef: MutableRefObject<HT
   }));
   return (
     <section aria-label={COPY.pane(title)} className="flex min-h-0 shrink-0 flex-col bg-canvas" data-two-up-pane="true" ref={(node) => { paneRef.current = node; }}
-      style={{ width: `${(share * 100).toString()}%`, ...PANE_LIMITS }}>
+      style={twoUpPaneStyle(share)}>
       <TwoUpHeader tabId={tabId} title={title} />
       {preview && width > 0 && height > 0
         ? <TwoUpStage height={height} preview={preview} tabId={tabId} title={title} width={width} />
@@ -298,8 +280,8 @@ function TwoUpSplitter({ paneRef }: { paneRef: RefObject<HTMLElement> }) {
   const resize = (width: number) => {
     const stage = stageWidth();
     if (stage <= 0) return;
-    const least = Math.min(PANE_MIN_PX, stage * 0.4);
-    useTwoUpStore.getState().setShare(Math.max(least, Math.min(stage - CANVAS_MIN_PX - SPLITTER_PX, width)) / stage);
+    const least = Math.min(TWO_UP_PANE_MIN_PX, stage * 0.4);
+    useTwoUpStore.getState().setShare(Math.max(least, Math.min(stage - TWO_UP_CANVAS_MIN_PX - TWO_UP_SPLITTER_PX, width)) / stage);
   };
   const end = (event: PointerEvent<HTMLDivElement>) => {
     if (drag.current?.pointerId === event.pointerId) drag.current = null;

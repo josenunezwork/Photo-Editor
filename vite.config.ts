@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { argv as nodeArgv, env as nodeEnv } from 'node:process';
 import { defineConfig, type Plugin, type PreviewServer, type ViteDevServer } from 'vite';
-import { HEAD_SCRIPTS } from './scripts/offline-plan';
+import { HEAD_SCRIPTS, offlineTier } from './scripts/offline-plan';
 import { deriveCacheVersion, offlinePreloadPlugin, stampServiceWorker, standalonePrecachePaths } from './scripts/sw-build';
 import {
   isAgentRunOnDemandChunkName,
@@ -32,6 +32,7 @@ import {
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
+  iconFilesNamedBy,
   startupIconFiles,
   isLutPickerOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
@@ -483,7 +484,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['mask-reuse', 'src/ui/dialogs/layerMaskReviewConfirm.ts'],
     ['recorded-leaf', 'src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts'],
     ['agent-preparation-shared', 'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts'],
-    ['agent-run', 'src/lib/automation/agent/creativePartner/photoCorrection.ts'],
+    ['agent-ask-rules', 'src/lib/automation/agent/creativePartner/photoCorrection.ts'],
     ['agent-run', 'src/lib/shell/askKeys.ts'],
     ['agent-run', 'src/lib/shell/askEngineEntry.ts'],
     ['agent-leaf', 'src/ui/projects/projectMethodFixRecords.ts'],
@@ -2005,14 +2006,16 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/photoStatistics.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/lightBackground.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/operationOrder.ts' },
-  { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/' },
+  // How Ask reads a request and words its reply. A second file beside `agent-run`, which imports it: nothing in these two
+  // folders may import `agent-run` back.
+  { chunk: 'agent-ask-rules', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/' },
   // Keep Agent Run's UI entrypoints in an on-demand segment while Rollup owns
   // shared editor/runtime modules. `LocalAgentRunShortcut` remains eager: it is
   // rendered for every open document and has no Agent imports, so pinning it
   // would download the entire Agent Run segment on ordinary document opens.
   { chunk: 'agent-run', match: 'prefix', path: 'src/automationRuntime/creativePartner/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/partner/' },
-  { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creative/' },
+  { chunk: 'agent-ask-rules', match: 'prefix', path: 'src/lib/automation/agent/creative/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePlanner/' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
   // The existing sheet import runs only when a person chooses Apply to Other Photos.
@@ -2353,6 +2356,14 @@ export function manualChunkForPinnedSource(id: string, mode: CspBuildMode = 'sta
     if (pin.match === 'exact' ? id.endsWith(sourceId) : id.includes(sourceId)) return pin.chunk;
   }
   return undefined;
+}
+
+/** Pinned to a file the installed app stores later. A source without a pin may land in an installed file, so it answers false. */
+export function isBackgroundSource(id: string, mode: CspBuildMode = 'standalone'): boolean {
+  const chunk = manualChunkForPinnedSource(id, mode);
+  if (chunk === undefined) return false;
+  const tier = offlineTier(emittedChunkFileName(chunk).replace('[name]', chunk).replace('[hash]', 'AAAAAAAA'));
+  return tier === 'background' || tier === 'online-once';
 }
 
 /** Hosted-only dependencies that must not join the eager generic vendor chunk. */
@@ -2885,6 +2896,7 @@ export default defineConfig(({ command }) => {
   // One reachability memo per build (see scripts/chunk-policy.ts).
   const chunkPolicyCache = new Map<string, boolean>();
   let startupIcons: ReadonlySet<string> | 'unknown' | undefined;
+  let installedIcons: ReadonlySet<string> | 'unknown' | undefined;
   const sharedLazyWasmState = createSharedLazyWasmBuildState();
   const speed = buildSpeedOptions(process.env);
   return {
@@ -3012,8 +3024,13 @@ export default defineConfig(({ command }) => {
           if (id.includes('lucide-react')) {
             const icon = /\/dist\/esm\/icons\/([\w-]+)\.js$/u.exec(id)?.[1];
             if (icon && icon !== 'index') {
-              startupIcons ??= startupIconFiles(id.replace(/icons\/[\w-]+\.js$/u, 'lucide-react.js'), getModuleInfo, chunkPolicyCache);
-              if (startupIcons !== 'unknown') return startupIcons.has(icon) ? 'icons' : 'icons-lazy';
+              const barrelId = id.replace(/icons\/[\w-]+\.js$/u, 'lucide-react.js');
+              startupIcons ??= startupIconFiles(barrelId, getModuleInfo, chunkPolicyCache);
+              if (startupIcons !== 'unknown') {
+                if (startupIcons.has(icon)) return 'icons';
+                installedIcons ??= iconFilesNamedBy(barrelId, getModuleInfo, importer => !isBackgroundSource(importer, cspBuildMode));
+                return installedIcons === 'unknown' || installedIcons.has(icon) ? 'icons-lazy' : 'menu-rare-icons';
+              }
             }
             return isEagerReachable(id, getModuleInfo, chunkPolicyCache) ? 'icons' : 'icons-lazy';
           }

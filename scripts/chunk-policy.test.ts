@@ -22,6 +22,7 @@ import {
   type ChunkPolicyModuleInfo,
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
+  iconFilesNamedBy,
   startupIconFiles,
   agentExperienceOnDemandChunkRoot,
   agentLookOnDemandChunkRoot,
@@ -54,6 +55,7 @@ describe('isAgentRunOnDemandChunkName', () => {
   it('admits only reviewed exact chunk names', () => {
     expect([...AGENT_RUN_ON_DEMAND_CHUNK_NAMES]).toEqual([
       'agent-run',
+      'agent-ask-rules',
       'agent-leaf',
       'agent-reviewed-areas',
       'agent-ask-context',
@@ -283,6 +285,12 @@ describe('startupIconFiles', () => {
     ['unreadable source', null],
   ])('answers unknown for %s, so every icon stays preloaded', (_, code) => {
     expect(startupIconFiles('barrel', info(code), new Map())).toBe('unknown');
+  });
+
+  it('lists only the icons the chosen screens name', () => {
+    const lookup = info('import { SearchIcon as Find } from "lucide-react";');
+    expect([...iconFilesNamedBy('barrel', lookup, importer => importer === 'panel')]).toEqual(['curves']);
+    expect([...iconFilesNamedBy('barrel', lookup, () => false)]).toEqual([]);
   });
 });
 
