@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, onTestFinished } from 'vitest';
 import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImagePixels, GeneralImageTaskInput, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { LOCAL_FRAME_COPY, LOCAL_FRAME_ENLARGEMENT_LIMIT } from '@/lib/automation/generalImage/localFrameCopy';
 import { GENERAL_IMAGE_UPSCALE_COPY, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
@@ -795,5 +796,65 @@ describe('generalImageWorkerDeliveryGate', () => {
       expect(sent.frame).toEqual(framedCandidate.frame);
       expect(parseGeneralImageDeliveryGateEvaluateRequest(sent)).not.toBeNull();
     });
+  });
+});
+
+describe('a frame drawn on device is done only when it met the margins asked for', () => {
+  /** A dark product on a pale backdrop, with a hard shadow to its left when asked for. */
+  const product = (shadow = false): GeneralImageAsset => {
+    const width = 220, height = 200, rgba = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const inside = (dx: number, dy: number) => x >= 67 + dx && x < 137 + dx && y >= 54 + dy && y < 144 + dy;
+      rgba.set(inside(0, 0) ? [70, 32, 155, 255] : shadow && inside(-60, 8) ? [72, 52, 39, 255] : [240, 239, 238, 255], (y * width + x) * 4);
+    }
+    return { id: 'source', role: 'source', name: 'Product', ...encodeGeneralImagePixels(width, height, rgba)! };
+  };
+  const { enlargement, shadow } = LOCAL_FRAME_COPY.marginsMissed;
+  it.each([
+    ['make the background white and center the product', false, false, null],
+    ['Center the product. Resize to 240 × 200 px with 20 px margins.', false, false, null],
+    ['Center the product. Resize to 900 × 900 with 1 px margins. Replace the background with pure white.', false, false, enlargement],
+    // A connected engine would only accept the frame measured here, so it is not asked.
+    ['Center the product. Resize to 900 × 900 with 1 px margins. Replace the background with pure white.', false, true, enlargement],
+    ['Center the product. Resize to 260 × 260 with 10 px margins. Replace the background with pure white.', true, false, shadow],
+  ])('%s (shadow=%s, sharing=%s)', async (goal, cast, sharePreviews, missed) => {
+    const { controller, start, publish, remote } = setup();
+    await start({ goal, assets: [product(cast)], sharePreviews });
+    const view = controller.getSnapshot(), candidate = view.candidates[0]!;
+    expect(view.phase).toBe('partial');
+    expect(candidate.metRequirementIds.length > 0).toBe(missed === null);
+    expect(candidate.verificationNotes ?? []).toEqual(missed === null ? [] : [missed]);
+    expect(remote).not.toHaveBeenCalled();
+    await controller.keep('human');
+    expect(publish).toHaveBeenCalledOnce();
+    controller.dispose();
+  });
+
+  it('keeps the enlargement limit, copy wording, and runner cap aligned', async () => {
+    const capped = setup();
+    await capped.start({
+      goal: 'Center the product. Resize to 900 × 900 with 1 px margins. Replace the background with pure white.',
+      assets: [product(false)],
+      sharePreviews: false,
+    });
+    const capFrame = capped.controller.getSnapshot().candidates[0]!.frame!;
+    const runnerLimit = Math.round((capFrame.scale / Math.min(capFrame.output.width / 900, capFrame.output.height / 900)) * 1000) / 1000;
+    expect(runnerLimit).toBe(LOCAL_FRAME_ENLARGEMENT_LIMIT);
+    expect(enlargement).toContain(`enlarged ${runnerLimit} times at most`);
+    capped.controller.dispose();
+
+    // A shadowed product stopped between (limit - 1) and limit still reports the shadow reason, not enlargement.
+    const shadowed = setup();
+    await shadowed.start({
+      goal: 'Center the product. Resize to 700 × 700 with 10 px margins. Replace the background with pure white.',
+      assets: [product(true)],
+      sharePreviews: false,
+    });
+    const shadowCandidate = shadowed.controller.getSnapshot().candidates[0]!;
+    const shadowScale = shadowCandidate.frame!.scale / Math.min(shadowCandidate.frame!.output.width / 700, shadowCandidate.frame!.output.height / 700);
+    expect(shadowScale).toBeGreaterThan(LOCAL_FRAME_ENLARGEMENT_LIMIT - 1);
+    expect(shadowScale).toBeLessThan(LOCAL_FRAME_ENLARGEMENT_LIMIT - 1e-2);
+    expect(shadowCandidate.verificationNotes).toEqual([shadow]);
+    shadowed.controller.dispose();
   });
 });

@@ -1,8 +1,0 @@
-{
-  "lane": "hx-cardloop",
-  "files": [
-    "src/lib/selection/subjectBackgroundFill.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Only photos on which the search for enclosed backdrop never ended can come out differently, so no Look can hold a proof made on one. The changed verdict needs a patch that a larger one has taken, is ringed, small and not yet read: exactly the patch readCard then searched for without end. Every other taken patch keeps its verdict or had no pixels and no weight in the fleck count. More than 450 drawn photos with labels, lettering, holes, handles and shadows at 1024 and 2048 that ended before give the same bytes for the search and for the fill on white and on dark."
-}
