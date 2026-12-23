@@ -2034,19 +2034,22 @@ describe('compareRemovalDrafts', () => {
     residue: 0.05, seam: 5, contour: 5, phase: 0, texture: 5, smear: 0.2, explosion: 0, outside: 0.5, penalty: 0.5, ...over,
   });
 
-  it.each([
-    ['residue', { residue: 0.6 }, { residue: 0.05 }],
-    ['outside', { outside: 4 }, { outside: 0.5 }],
-  ] as const)('%s blocks a challenger and never swaps one in', (rule, worse, better) => {
-    expect(compareRemovalDrafts(draft(better), draft(worse))).toEqual({ challengerWins: false, decidedBy: rule });
+  it('lets leftover mark block a challenger, never swap one in', () => {
+    expect(compareRemovalDrafts(draft(), draft({ residue: 0.6 }))).toEqual({ challengerWins: false, decidedBy: 'residue' });
     // Kept without a ranker call: only 'tie' asks one.
-    expect(compareRemovalDrafts(draft(worse), draft(better))).toEqual({ challengerWins: false, decidedBy: rule });
+    expect(compareRemovalDrafts(draft({ residue: 0.6 }), draft())).toEqual({ challengerWins: false, decidedBy: 'residue' });
   });
 
-  it('still swaps when the collapse or penalty rule prefers the challenger as well', () => {
+  it('still swaps when another rule prefers the challenger as well', () => {
     expect(compareRemovalDrafts(draft({ residue: 0.6, penalty: 0.9 }), draft())).toEqual({ challengerWins: true, decidedBy: 'penalty' });
-    expect(compareRemovalDrafts(draft({ outside: 4, smear: 1.5, texture: 9, penalty: 0.9 }), draft({ explosion: 1 })))
+    expect(compareRemovalDrafts(draft({ residue: 0.6, smear: 1.5, texture: 9, penalty: 0.9 }), draft({ explosion: 1 })))
       .toEqual({ challengerWins: true, decidedBy: 'collapse' });
+    expect(compareRemovalDrafts(draft({ residue: 0.6, outside: 4 }), draft())).toEqual({ challengerWins: true, decidedBy: 'outside' });
+  });
+
+  it('lets outside change decide either way', () => {
+    expect(compareRemovalDrafts(draft({ outside: 4 }), draft())).toEqual({ challengerWins: true, decidedBy: 'outside' });
+    expect(compareRemovalDrafts(draft(), draft({ outside: 4 }))).toEqual({ challengerWins: false, decidedBy: 'outside' });
   });
 
   it('asks the ranker only when no rule has an opinion', () => {

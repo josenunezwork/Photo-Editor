@@ -3,6 +3,10 @@
  * main-arm competition rendered together with its truth loss. This file reads that dump back and scores a selector
  * by regret (chosen loss minus the best dumped loss), on CPU and without Docker.
  *
+ * Run it on the saved banks before and after any change to how a removal draft is chosen (`compareRemovalDrafts`,
+ * `chooseRemovalFinalist`, the physical ranking): the "live finalist replay" row and its table by rule go through that
+ * code. It scores the marked pixels only, so look at the changed pictures too.
+ *
  * A selector sees a `DraftChoiceView` only: the photo before the edit, the matte and the drafts. Truth losses live
  * on `DraftChoiceTruthCase`, which no selector is handed, so a selector cannot learn from the planted answer.
  */
