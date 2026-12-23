@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "495208481a15bb79a7ff29181344d486c3ca2fdc",
-  "editorRevision": "495208481a15bb79a7ff29181344d486c3ca2fdc",
+  "qualifiedBase": "35ad7d6ed92a0f5717ffba85d37c2b312959543a",
+  "editorRevision": "35ad7d6ed92a0f5717ffba85d37c2b312959543a",
   "files": [
     {
       "path": "index.html",
@@ -4055,6 +4055,11 @@
       "bytes": 1711
     },
     {
+      "path": "src/lib/automation/agent/creativePartner/regions/backdropReach.ts",
+      "sha256": "93083ac9d3aa14d31a731bb18052e89a30e8c4b86b56d414a99a22fd4b30b3c4",
+      "bytes": 27636
+    },
+    {
       "path": "src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts",
       "sha256": "ce960125d393202077e0803a9add5034bc1ee0d0d09f5ab3e0d14a1081d2f766",
       "bytes": 8943
@@ -4126,8 +4131,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts",
-      "sha256": "ae16cb84d52e8c57b3fc0a453440adbb058822680217b24815a7f8db6c21cbce",
-      "bytes": 44187
+      "sha256": "ab7a9d9364115b4db90c6e6726032e84fc4f690eac4ef0e932cb1b31751feec9",
+      "bytes": 45964
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest.ts",
@@ -12916,8 +12921,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "c43e62cd10ee1951af0c7a3125a06ec44a2b508e1f69cab80fa3aeae1f0a91ff",
-      "bytes": 186315
+      "sha256": "4f61e7eb916df437957a0b203ddf5f18cc6c60814a206d5e3e00e6827cd9fcd2",
+      "bytes": 186479
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskGlareOffer.tsx",
@@ -16146,8 +16151,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
-      "sha256": "9ec6a7a976e77d3a68750db205e00c14bd14e5473963c0ef994b8ffdb819df48",
-      "bytes": 208310
+      "sha256": "1731317b90d78e6fdc4ff8092b3f0c3d5076844a1cc121252eb6a26becf62e95",
+      "bytes": 208584
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",
@@ -16191,8 +16196,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy.ts",
-      "sha256": "758cf0201c6eda889dbb14f2801c933a937ff8ea4aecbbec510e743550aa10a9",
-      "bytes": 3514
+      "sha256": "85c96b632280913382a56ac5611b51918ecd306225f4df5181eb1dbf6ab0771b",
+      "bytes": 3565
     },
     {
       "path": "src/ui/canvas/agent/partner/frameFreeEffects.ts",
