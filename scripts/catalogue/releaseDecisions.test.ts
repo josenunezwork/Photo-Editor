@@ -160,15 +160,17 @@ async function changing() {
       engine: async () => set.engine,
       prepare: async options => {
         const { listings } = JSON.parse(await readFile(options.listings, 'utf8')) as { listings: { id: string; images: { path: string }[] }[] };
-        return Promise.all(listings.map(async ({ id, images: [image] }) => {
+        const rows = [];
+        for (const { id, images: [image] } of listings) {
           const name = image!.path, bytes = await readFile(join(input, name)), key = id + hash(bytes), approved = /p[1-4]/u.test(name);
           const kept = options.fresh ? undefined : done.get(key);
           const output = kept && await readFile(join(options.out, kept.path)).then(file => hash(file) === kept.sha256, () => false) ? kept
             : (made.prepare.push(name), await emit(options.out, `candidates/${id}-${hash(bytes).slice(0, 8)}.png`, bytes));
           done.set(key, output);
-          return { sourceImage: name, listingId: id, imageId: id, status: approved ? 'prepared' as const : 'held' as const, complete: true, approvedForRelease: approved,
-            sourceSha256: hash(bytes), outputs: approved ? [output] : [], exceptions: approved ? [] : [{ reason: 'halo', blocking: true }] };
-        }));
+          rows.push({ sourceImage: name, listingId: id, imageId: id, status: approved ? 'prepared' as const : 'held' as const, complete: true, approvedForRelease: approved,
+            sourceSha256: hash(bytes), outputs: approved ? [output] : [], exceptions: approved ? [] : [{ reason: 'halo', blocking: true }] });
+        }
+        return rows;
       },
       method: async options => {
         const rows: MethodRunRow[] = [];
