@@ -1,6 +1,6 @@
 /** Photo names from product data. A name is what the project shows and exports use; files on disk keep theirs. */
 import type { LibraryDocumentRef, LibraryProductShot } from '@/lib/library/types';
-import { photoShotId, type ProductRow } from './productSheet';
+import { photoShotId, type ProductRow } from '@/lib/library/productSheet';
 import type { PhotoNaming } from './productEdits';
 import { foldSearchText } from '@/lib/library/searchFold';
 

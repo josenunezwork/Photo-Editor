@@ -4,7 +4,7 @@ import { editProduct, invertedPatch, movePhotosToProduct, placeProducts, product
 import { matchPhotosToList, planPlacements } from './productListMatch';
 import { csvText, decodeListBytes, guessListColumns, listedProducts, parseListTable } from './productListTable';
 import { planPhotoNames } from './productNames';
-import { DEFAULT_SHOTS, productRows, readProductSheet } from './productSheet';
+import { DEFAULT_SHOTS, productRows, readProductSheet } from '@/lib/library/productSheet';
 import { editedShots } from './productShots';
 
 const photo = (id: string, title: string, extra: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef =>
