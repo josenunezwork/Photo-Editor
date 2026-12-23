@@ -49,6 +49,7 @@ import type { ApprovedCropAnchor } from '@/lib/automation/generalImage/framing';
 import type { BaselineEvidence } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { detectAlphaInput, flattenStraightAlphaOverColor, readTransparentBitmap } from './sourceAlpha';
 
 /**
  * Options every Prepare render passes to `frameSubjectOnBackground`, as the Method's renders do: a product's body is
@@ -212,27 +213,10 @@ function closeTexSource(bitmap: TexImageSource): void {
   }
 }
 
-function detectAlphaInput(rgba: Uint8Array): boolean {
-  let hasOpaque = false, hasTransparent = false;
-  for (let p = 3; p < rgba.length; p += 4) {
-    const a = rgba[p]!;
-    if (a > 0) hasOpaque = true;
-    if (a < 255) hasTransparent = true;
-    if (hasOpaque && hasTransparent) return true;
-  }
-  return false;
-}
-
-function flattenStraightAlphaOverColor(rgba: Uint8Array, bg: readonly [number, number, number]): Uint8Array {
-  const out = new Uint8Array(rgba.length);
-  for (let p = 0; p < rgba.length; p += 4) {
-    const a = rgba[p + 3]! / 255;
-    out[p] = Math.round(rgba[p]! * a + bg[0] * (1 - a));
-    out[p + 1] = Math.round(rgba[p + 1]! * a + bg[1] * (1 - a));
-    out[p + 2] = Math.round(rgba[p + 2]! * a + bg[2] * (1 - a));
-    out[p + 3] = 255;
-  }
-  return out;
+/** JPEG has no alpha channel, so the common photo skips the transparency readback. */
+async function isJpegBlob(blob: Blob): Promise<boolean> {
+  const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+  return head[0] === 0xff && head[1] === 0xd8;
 }
 
 async function fetchSourceDocument(
@@ -262,9 +246,12 @@ async function fetchSourceDocument(
     height: opened.height,
     layers: [layer],
   });
+  let openedPixels = opened.pixels && !opened.resized ? opened.pixels : null;
   try {
-    if (opened.pixels && !opened.resized) {
-      compositor.uploadPixelsToLayer(layer.id, opened.width, opened.height, opened.pixels.data);
+    // A bitmap alone says nothing about transparency: read on, its hidden colours would be cut as if they were the photo.
+    if (!openedPixels && !await isJpegBlob(blob)) openedPixels = readTransparentBitmap(opened.bitmap, opened.width, opened.height);
+    if (openedPixels) {
+      compositor.uploadPixelsToLayer(layer.id, opened.width, opened.height, openedPixels.data);
     } else {
       compositor.uploadImageToLayer(layer.id, opened.bitmap);
     }
@@ -274,7 +261,7 @@ async function fetchSourceDocument(
   return {
     document: doc,
     layerId: layer.id,
-    openedPixels: opened.pixels && !opened.resized ? opened.pixels : null,
+    openedPixels,
     resized: opened.resized,
     originalWidth: opened.originalWidth,
     originalHeight: opened.originalHeight,

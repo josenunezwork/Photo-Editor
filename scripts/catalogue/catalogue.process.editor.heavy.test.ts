@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { crc32 } from 'node:zlib';
 import { expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { hash } from './identity';
@@ -221,3 +222,50 @@ it.each([{ withBaseline: false }, { withBaseline: true }])('exports approved cro
     await rm(base, { recursive: true, force: true });
   }
 }, 370_000 * loadScale);
+
+it('never cuts or shows the colour hidden under the clear pixels of a transparent PNG, with or without an Exif chunk', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'catalogue-hidden-colour-'));
+  try {
+    const out = join(base, 'out'), assets = join(base, 'assets'), specFile = join(base, 'spec.json'), listings = join(base, 'listings.json');
+    await mkdir(assets);
+    const width = 320, height = 260;
+    // White with a dark block beside the product: read as the photo itself, the block was cut out and released.
+    const hides = { black: () => [0, 0, 0], white: () => [255, 255, 255], colour: () => [20, 190, 60],
+      block: (x: number, y: number) => x > 40 && x < 280 && y > 50 && y < 210 ? [150, 150, 145] : [255, 255, 255] };
+    const chunk = (type: string, data: Buffer) => {
+      const body = Buffer.concat([Buffer.from(type, 'latin1'), data]), head = Buffer.alloc(4), tail = Buffer.alloc(4);
+      head.writeUInt32BE(data.length); tail.writeUInt32BE(crc32(body));
+      return Buffer.concat([head, body, tail]);
+    };
+    // A big-endian TIFF header with an empty directory: with it, the editor opens the PNG as a bitmap only.
+    const exif = chunk('eXIf', Buffer.from([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0]));
+    const images: { id: string; path: string }[] = [];
+    for (const [name, hidden] of Object.entries(hides)) {
+      const data = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const alpha = Math.round(255 * Math.max(0, Math.min(1, Math.min(x - 70, 250 - x, y - 80, 180 - y) / 3)));
+        data.set(alpha ? [60, 90 + (x >> 3), 150, alpha] : [...hidden(x, y), 0], (y * width + x) * 4);
+      }
+      const png = Buffer.from(encodeRgba8Png({ width, height, data }));
+      for (const [kind, bytes] of [['plain', png], ['exif', Buffer.concat([png.subarray(0, 33), exif, png.subarray(33)])]] as const) {
+        await writeFile(join(assets, `${kind}-${name}.png`), bytes);
+        images.push({ id: `${kind}-${name}`, path: `${kind}-${name}.png` });
+      }
+    }
+    await writeFile(listings, JSON.stringify({ listings: [{ id: 'case', title: 'Case', images }] }));
+    await writeFile(specFile, JSON.stringify({ version: 1, background: '#ffffff', format: 'png', quality: 95, sizes: [{ name: 'shop', width: 300, height: 300 }],
+      framing: { rule: 'centre', margin: 0.1 }, mark: null, filename: '{imageId}-{size}.{ext}', blockingQc: ['segmentation'], stages: { separation: 'editor', tone: 'none' } }));
+    await cli(out, [], specFile, listings, assets);
+    const { rows } = await read(out);
+    expect(rows.map(row => row.status)).toEqual(images.map(() => 'prepared'));
+    for (const kind of ['plain', 'exif']) {
+      const digests = rows.filter(row => row.image.path?.startsWith(kind)).map(row => row.outputs[0]!.sha256);
+      expect(digests).toHaveLength(4);
+      expect(new Set(digests).size, kind).toBe(1);
+    }
+    const shown = redecode({ format: 'png', bytes: await readFile(join(out, rows.find(row => row.image.id === 'exif-block')!.outputs[0]!.path)), encoder: { name: 'disk-reopen' } });
+    expect([...shown.rgba.subarray((60 * 300 + 35) * 4, (60 * 300 + 35) * 4 + 4)]).toEqual([255, 255, 255, 255]);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+}, 55_000 * loadScale);
