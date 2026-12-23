@@ -24,7 +24,9 @@ import {
   parseCataloguePackageArgs,
   runCataloguePackageCommand,
 } from './cataloguePackage';
+import { answerRelease, releaseReviewRows, writeReleaseReview } from './catalogueReleaseReview';
 import { runCatalogueRelease } from './release';
+import { MODEL_OUTLINE_NOTE } from './releaseDecisions';
 
 it('refuses an empty package for an entirely held run', async () => {
   const root = await mkdtemp(join(tmpdir(), 'method-package-empty-'));
@@ -534,7 +536,7 @@ describe('catalogue:package', () => {
     expect(formatCataloguePackageSummary(result)).toContain('2 prepare, 1 method; 2 jpg, 1 png; exit 0');
   });
 
-  it('packages a partial release (including outline route) into --file ZIP with exit 2 and supports --include-gimpshop', async () => {
+  it('leaves out a picture with a paid outline until it is accepted, then packages it with the rest into a --file ZIP with exit 2 and supports --include-gimpshop', async () => {
     const { root, out } = await createFlatRelease(
       {
         'a.jpg': makePng([10, 20, 30]),
@@ -544,13 +546,35 @@ describe('catalogue:package', () => {
       },
       { prepare: ['a.jpg'], method: ['b.jpg'], outline: ['c.jpg'] },
     );
+    // Method passed the picture cut out with a model's outline. It is still only the draft of a held photo.
+    const report = JSON.parse(await readFile(join(out, 'report.json'), 'utf8')) as { rows: Record<string, unknown>[] };
+    expect(report).toMatchObject({ released: 2, held: 2, exitCode: 2, holdGroups: expect.arrayContaining([{ reason: 'not-separated', count: 2, photos: ['c.jpg', 'd.jpg'] }]) });
+    const drafted = report.rows[2]!;
+    expect(drafted).toMatchObject({ source: 'c.jpg', status: 'held', route: null, outputs: [], reasons: expect.arrayContaining(['not-separated']), advisory: MODEL_OUTLINE_NOTE,
+      draft: { stage: 'outline', outputs: [{ path: 'outline/method/c-result.png' }, { path: 'outline/method/c-result.gimpshop' }] } });
+    const without = await packageCatalogueRelease({ release: out, dir: join(root, 'without') });
+    expect(without.files.map(file => file.source)).toEqual(['a.jpg', 'b.jpg']);
+    expect(without.leftOut.map(({ source, why }) => [source, why])).toEqual([['c.jpg', 'held'], ['d.jpg', 'held']]);
+
+    // A report from before counted it as released, with nothing else to say that a person must look.
+    const { draft, advisory: _advisory, ...row } = drafted as { draft: { outputs: unknown } } & Record<string, unknown>;
+    const old = { ...report, released: 3, held: 1,
+      rows: report.rows.map(item => item === drafted ? { ...row, status: 'released', route: 'method', outputs: draft.outputs, reasons: [] } : item) };
+    await writeFile(join(out, 'report.json'), JSON.stringify(old));
+    expect((await packageCatalogueRelease({ release: out, dir: join(root, 'old') })).leftOut[0]).toEqual({ source: 'c.jpg', why: 'needs-review', reasons: [MODEL_OUTLINE_NOTE] });
+    expect((await releaseReviewRows(out)).rows[2]).toMatchObject({ status: 'review', rowReasons: expect.arrayContaining([MODEL_OUTLINE_NOTE]) });
+    await writeFile(join(out, 'report.json'), JSON.stringify(report));
+
+    await writeReleaseReview(out);
+    expect(await answerRelease(out, { accept: ['c.jpg'] })).toEqual({ recorded: ['c.jpg'], refused: [] });
     const zipPath = join(root, 'catalogue.zip');
     const result = await packageCatalogueRelease({ release: out, file: zipPath });
     expect(result).toMatchObject({
       mode: 'zip',
       count: 4,
-      released: 3,
-      held: 1,
+      released: 2,
+      held: 2,
+      accepted: 1,
       packagedFiles: 3,
       byRoute: { prepare: 1, method: 1, outline: 1 },
       byFormat: { jpg: 1, png: 2 },

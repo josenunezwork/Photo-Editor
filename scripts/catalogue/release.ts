@@ -19,6 +19,7 @@ import { STALE_METHOD_FILE } from './methodSubjectAdmission';
 import type { PaidOutlineOutcome, PaidOutlineSummary } from './paidOutline';
 import { releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
 import { paidOutlineSpendCap } from './paidOutlineSpend';
+import { MODEL_OUTLINE_NOTE } from './releaseDecisions';
 import { decisiveReading, newReleaseWork, readReleaseWork, releaseEngine, releaseMethodRows, saveReleaseWork,
   type ReleaseMethodRow, type ReleaseSource } from './releaseReuse';
 import { isReleaseEntry, markRelease, refuseForeignRelease, refuseOtherForm, RELEASE_STAGES, RELEASE_TREE_REPORT } from './releaseState';
@@ -253,9 +254,9 @@ interface ReleaseRow {
   reasons: string[];
   prepareReasons: string[];
   methodReasons: string[];
-  /** What a person should check on a released picture, in words: a kept logo, or a product the photo itself cuts off. */
+  /** What a person should check on a released picture or a model-outlined draft, in words: a kept logo, a product the photo itself cuts off, or the outline. */
   advisory?: string;
-  /** The product outline came from the paid provider; everything else about the output was made on device. */
+  /** The draft's product outline came from the paid provider; everything else about it was made on device. */
   paidOutline?: true;
   /**
    * The released picture is on a smaller frame, was enlarged only to the limit or kept at native scale, or shows its
@@ -406,15 +407,13 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
   const rows: ReleaseRow[] = [...bySource.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([source, entries]) => {
     const approved = entries.find(row => row.approvedForRelease);
     const fallback = method.find(row => sourceName(row.source) === source);
-    const outlined = fallback?.status === 'needs-check'
-      ? outline?.rows.find(row => row.status === 'written' && sourceName(row.source) === source) : undefined;
-    const made = fallback?.status === 'written' ? fallback : outlined;
+    const made = fallback?.status === 'written' ? fallback : undefined;
     const methodFolder = (fallback?.folder ?? 'method') + '/';
     const enlargedOnly = entries.find(heldForEnlargementOnly);
     // With --no-smaller a keep-size Look still shrinks the product inside Method and names no fallback. Prepare's
     // full-size picture is what that option asks for.
     const written = enlargedOnly && made?.keptOwnSize && !made.fallback ? undefined : made;
-    const sent = outlined ? undefined : outline?.summary.photos.find(photo => photo.source === source && photo.status !== 'admitted');
+    const sent = outline?.summary.photos.find(photo => photo.source === source && photo.status !== 'admitted');
     const prepareReasons = [...new Set(entries.flatMap(row => [
       ...(row.holdReason ? [row.holdReason] : []), ...row.exceptions.filter(e => e.blocking).map(e => e.reason),
       ...(!row.approvedForRelease && !row.exceptions.some(e => e.blocking) ? ['prepare:' + row.status] : []),
@@ -422,7 +421,6 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const methodReasons = fallback?.status === 'needs-check'
       ? [...new Set([...(fallback.holdReason ? [fallback.holdReason] : []), ...fallback.failures.map(failure => enlargementReason(failure, fallback.execution)),
         ...(sent ? ['paid-outline-' + sent.status + (sent.reason ? ': ' + sent.reason : '')] : [])].map(reasonText))] : [];
-    const execution = written?.execution as { catalogueLogo?: { status?: string } } | undefined;
     // Once the check ran, a released row it has no reading for is held, never released unchecked.
     const finished = approved ?? (written ? undefined : enlargedOnly);
     const reading = finished || written ? person && (person.get(source) ?? { verdict: 'unavailable', error: 'not checked' }) : undefined;
@@ -432,7 +430,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const size = !released ? undefined : finished ? preparedSize(finished) : methodSize(written!);
     const overEnlarged = size && overEnlargedRelease(size, frame, approved ? undefined : finished, methodReasons);
     const smaller = size && smallerRelease(size, finished ? undefined : written, frame);
-    const advisory = released ? [!approved && execution?.catalogueLogo?.status === 'kept-unsafe' ? LOGO_KEPT : '', cutOffByPhoto(entries)].filter(Boolean).join('; ') : '';
+    // Only ever a draft, also when it passed every Method check. Never let it into `made`: no check says that such a cut-out is whole.
     const second = outline?.rows.find(row => sourceName(row.source) === source);
     const drafted = finished ?? entries.find(row => row.outputs.length > 0);
     const draft = released ? undefined : heldDraft([
@@ -441,19 +439,23 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       ['outline', second?.outputs, second && methodSize(second)], ['method', fallback?.outputs, fallback && methodSize(fallback), methodFolder],
       ['prepare', drafted?.outputs, drafted && preparedSize(drafted)],
     ]);
+    const outlined = draft?.stage === 'outline';
+    const execution = (outlined ? second : written)?.execution as { catalogueLogo?: { status?: string } } | undefined;
+    const advisory = released || outlined ? [outlined ? MODEL_OUTLINE_NOTE : '', !approved && execution?.catalogueLogo?.status === 'kept-unsafe' ? LOGO_KEPT : '',
+      cutOffByPhoto(entries)].filter(Boolean).join('; ') : '';
     return {
       source, status: released ? 'released' : 'held', route: !released ? null : finished ? 'prepare' : 'method',
       listingIds: [...new Set(entries.map(row => row.listingId))], imageIds: entries.map(row => row.imageId),
       sourceSha256: finished?.sourceSha256 ?? fallback?.sourceSha256 ?? entries[0]!.sourceSha256,
       outputs: !released ? [] : finished ? finished.outputs.map(output => ({ path: 'prepared/' + output.path, sha256: output.sha256 }))
-        : written!.outputs.map(output => ({ path: (outlined ? 'outline/method/' : methodFolder) + output.path, sha256: output.sha256 })),
+        : written!.outputs.map(output => ({ path: methodFolder + output.path, sha256: output.sha256 })),
       ...(draft ? { draft } : {}),
       // Prepare's format refusal is not a reason to show once Method has taken the photo over.
       reasons: personHold ? [personHold] : released ? [] : [...new Set([...prepareReasons.filter(reason => !fallback || reason !== 'unsupported-extension'),
         ...methodReasons, ...(error && !fallback ? ['run-incomplete'] : [])])],
       prepareReasons, methodReasons,
       ...(advisory ? { advisory } : {}),
-      ...(released && !approved && outlined ? { paidOutline: true as const } : {}),
+      ...(outlined ? { paidOutline: true as const } : {}),
       ...(smaller ? { smaller } : {}),
       ...(overEnlarged ? { overEnlarged } : {}),
       ...(reading && reading.verdict !== 'clear' ? { personCheck: reading } : {}),
@@ -493,6 +495,8 @@ export function releaseSummaryText(report: ReturnType<typeof combineReleaseRepor
     const dollars = (micros: number, digits: number) => '$' + (micros / 1_000_000).toFixed(digits);
     lines.push(`  paid outline: ${paid.sent} sent, ${paid.admitted} admitted, ${paid.refused} refused, ${paid.cached} reused, ${paid.notSent} not sent; `
       + `${dollars(paid.spend.thisRunMicros, 4)} this run, ${dollars(paid.spend.ledgerMicros, 4)} of the ${dollars(paid.spend.capMicros, 2)} cap in all.`);
+    const drafts = report.rows.filter(row => row.paidOutline).length;
+    if (drafts) lines.push(`  ${drafts} held with a draft cut out this way: look at each with catalogue:review. Only one you accept is packaged.`);
   }
   if (report.error) lines.push('  ' + report.error);
   lines.push(`Report: ${path} (exit ${report.exitCode})`);

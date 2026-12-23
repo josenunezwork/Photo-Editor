@@ -2,7 +2,7 @@ import { basename, join, posix, relative, resolve, sep } from 'node:path';
 import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { writeBatchTriage, type TriageAnswer, type TriagePhoto, type TriageVariant } from './batchTriage';
 import { hash } from './identity';
-import { containedReleasePath, DISPUTED, parseReleaseDecisions, readReleaseDecisions, recordReleaseDecisions, releaseReviewMarks, rowIn, rowPictures, standingDecision, type DecisionOutcome, type ReleaseDecision } from './releaseDecisions';
+import { containedReleasePath, DISPUTED, oldModelOutline, parseReleaseDecisions, readReleaseDecisions, recordReleaseDecisions, releaseReviewMarks, rowIn, rowPictures, standingDecision, type DecisionOutcome, type ReleaseDecision } from './releaseDecisions';
 import { readRegularMethodFile } from './methodFileIO';
 import { releaseForm, releaseRoot } from './releaseState';
 import { parseSpec } from './spec';
@@ -86,7 +86,7 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
     for (const output of row.outputs.filter(output => !IMAGE_OUTPUT.test(output.path))) {
       if (await changed(root, output)) outputChanged.push('output-changed: ' + output.path);
     }
-    const extra = [...outputChanged, ...(row.advisory ? [row.advisory] : []), ...(row.smaller ? [row.smaller.note] : []), ...(row.overEnlarged ? [row.overEnlarged.note] : [])];
+    const extra = [...outputChanged, ...oldModelOutline(row), ...(row.advisory ? [row.advisory] : []), ...(row.smaller ? [row.smaller.note] : []), ...(row.overEnlarged ? [row.overEnlarged.note] : [])];
     const held = row.status === 'held';
     const marked = releaseReviewMarks(row).length > 0;
     const standing = standingDecision(rowIn(folder, row), decisions);
