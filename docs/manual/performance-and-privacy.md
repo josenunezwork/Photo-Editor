@@ -252,7 +252,7 @@ silently sweeps these stores.
 | `gimpshop-library-tiles` | Tiled pixel data for Library snapshot documents and saved versions. | **Yes.** |
 | `gimpshop-recovery` | Crash-recovery copies for dirty tabs. | No — deleted. |
 | `gimpshop-tile-checkpoints` | The 256 px tile store backing those copies. | No — deleted. |
-| `gimpshop-automation-jobs` | Runs with their prepared photos, and **Activity**. | No — deleted. |
+| `gimpshop-automation-jobs` | Runs with their prepared photos, and **Activity**. A run is deleted with its project. | No — deleted. |
 | `gimpshop-batch-result-previews` | Before and after previews of batch runs. | No — deleted. |
 | `gimpshop-project-prep` | Cutouts, brand marks and measurements worked out from project photos. | No — deleted; made again when needed. |
 | `gimpshop-library-grid-derivatives` | Larger previews of project photos. | No — deleted; made again when needed. |
@@ -604,8 +604,8 @@ family and major version when available, rather than the raw user-agent string.
 
 - **One document or project.** Use the Project Hub's per-document **Remove** and per-project
   delete actions. These are the only commands that delete saved Library projects. Deleting a project
-  permanently also deletes its cutouts and measurements, its imported originals
-  that no other project uses, and what Ask and the project page remember about it. If the tab closes before that
+  permanently also deletes its runs with their prepared photos and previews, its cutouts and measurements, its imported
+  originals that no other project uses, and what Ask and the project page remember about it. If the tab closes before that
   is done, it is finished the next time the app opens. Removing one photo keeps its imported original until the
   project is deleted permanently or you erase the workspace.
 - **Everything a session left behind (hosted builds).** Signing out opens **Sign Out of This Browser?** with a shared-browser warning — *"keeping the local workspace means the next person

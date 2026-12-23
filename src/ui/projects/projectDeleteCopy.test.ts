@@ -32,6 +32,7 @@ it('lists exactly three rows and says how many photos go', () => {
 it('says Delete Permanently leaves other projects, exports and Cloud backups alone', () => {
   expect(PROJECT_PERMANENT_DELETE_FACTS(2)).toEqual([
     { label: 'Its 2 photos, edits, saved versions, notes and saved looks', value: 'Deleted', tone: 'danger' },
+    { label: 'Any runs of this project, even one still working, and their prepared photos', value: 'Deleted', tone: 'danger' },
     { label: 'This cannot be undone', tone: 'warn' },
     { label: 'Photo files and exports on your computer', value: 'Untouched', tone: 'success' },
     { label: 'Other projects and Cloud backups', value: 'Untouched', tone: 'success' },

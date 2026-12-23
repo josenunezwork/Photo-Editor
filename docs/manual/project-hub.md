@@ -420,7 +420,7 @@ offers **Active**, **Archived** and **Recently deleted**. Each row shows the pho
 stores on this device when that is known, and when it was put away. **Unarchive** returns a project to Projects. **Restore** returns
 it to where it was: Projects, or Archived if it was archived first. **Delete Permanently…** deletes
 everything saved in the project, including its photos, edits, saved versions, notes and saved looks, and cannot be undone.
-Original files an agent imported into it go too, unless another project uses them. Photo files and exports
+Its runs go too, even one still working, with their prepared photos. Original files an agent imported into it go too, unless another project uses them. Photo files and exports
 on your computer, other projects (including duplicates) and Cloud backups stay where they are.
 
 **Looks…** opens the Saved Looks and catalog consistency workflow (needs at least 3 photos). To

@@ -19,6 +19,8 @@ export function PROJECT_DELETE_FACTS(photoCount: number): readonly DialogFact[] 
 export function PROJECT_PERMANENT_DELETE_FACTS(photoCount: number): readonly DialogFact[] {
   return [
     { label: photoCount === 0 ? 'The project, its notes and saved looks' : `Its ${countNoun(photoCount, 'photo')}, edits, saved versions, notes and saved looks`, value: 'Deleted', tone: 'danger' },
+    // Whether there are any is known only by reading the runs, so the row always shows.
+    { label: 'Any runs of this project, even one still working, and their prepared photos', value: 'Deleted', tone: 'danger' },
     { label: 'This cannot be undone', tone: 'warn' },
     { label: 'Photo files and exports on your computer', value: 'Untouched', tone: 'success' },
     { label: 'Other projects and Cloud backups', value: 'Untouched', tone: 'success' },

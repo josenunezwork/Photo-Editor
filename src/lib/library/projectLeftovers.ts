@@ -1,6 +1,6 @@
 /**
  * What a project deleted for good leaves outside its Library row: imported originals, photo preparation, Check
- * Consistency rows, and this device's records about it. The removal is
+ * Consistency rows, runs with their prepared photos and previews, and this device's records about it. The removal is
  * journaled in the transaction that deletes the project's row and leaves the journal only when every step worked, so a
  * closed tab or a refused store is finished at the next deletion or Library check. Rows are matched by project id and creation time, so nothing of
  * another project, or of this one restored later under the same id, is touched. Per-key formats live with their
@@ -10,10 +10,15 @@ import { isRecord } from '@/lib/guards';
 import { idbRequestResult, openExistingDatabase } from '@/lib/platform/indexedDb';
 import { programMemoryStorageKeyForProject } from '@/lib/automation/generalImage/programMemoryStorage';
 import { fileHandleNames, removeUnusedImportedOriginals, type OpenLibrary } from './importedOriginals';
+import { publishLibraryChange } from './libraryNotifications';
 import type { LibraryProject } from './types';
 
 const FAILED = 'What the deleted project left on this device could not be removed.';
+const JOBS_DATABASE = 'gimpshop-automation-jobs';
 const PREP_DATABASE = 'gimpshop-project-prep';
+/** The running total beside the prepared photos (`projectMethodStorage.ts`). */
+const CANDIDATE_TOTAL_ID = 'method-candidate-storage-total-v1';
+
 /** Rows beside the projects in the Library, keyed `[kind, project id, creation time]` like its other companion rows. */
 export const PROJECT_REMOVAL_ROW = 'project-removal-v1';
 const REMOVED_ORIGINALS_ROW = 'removed-photo-originals-v1';
@@ -24,6 +29,8 @@ interface Removal {
   readonly deletedAt: number;
   /** File names of the imported originals its photos used; the project row that named them is gone. */
   readonly originals: readonly string[];
+  /** Runs found at an earlier attempt. Their rows may be gone while something keyed by them is left. */
+  readonly jobIds: readonly string[];
 }
 
 const ask = <T>(request: IDBRequest<T>): Promise<T> => idbRequestResult(request, FAILED);
@@ -64,8 +71,19 @@ async function pendingRemovals(openLibrary: OpenLibrary): Promise<Removal[]> {
       if (!isRecord(row) || !Array.isArray(row.id) || typeof row.deletedAt !== 'number') return [];
       const [, projectId, projectCreatedAt] = row.id as unknown[];
       return typeof projectId === 'string' && typeof projectCreatedAt === 'number'
-        ? [{ projectId, projectCreatedAt, deletedAt: row.deletedAt, originals: strings(row.originals) }] : [];
+        ? [{ projectId, projectCreatedAt, deletedAt: row.deletedAt, originals: strings(row.originals), jobIds: strings(row.jobIds) }] : [];
     });
+  } finally { db.close(); }
+}
+
+/** Writes the runs into the journal before any of them goes, so a later attempt still knows their names. */
+async function journalJobs(openLibrary: OpenLibrary, removal: Removal, jobIds: readonly string[]): Promise<void> {
+  if (jobIds.every(id => removal.jobIds.includes(id))) return;
+  const db = await openLibrary();
+  try {
+    const { projectId, projectCreatedAt, deletedAt, originals } = removal;
+    await ask(db.transaction('projects', 'readwrite').objectStore('projects')
+      .put({ id: [PROJECT_REMOVAL_ROW, projectId, projectCreatedAt], deletedAt, originals, jobIds }));
   } finally { db.close(); }
 }
 
@@ -101,6 +119,70 @@ async function inStores<T>(name: string, wanted: readonly string[], mode: IDBTra
   } finally { db.close(); }
 }
 
+/** Calls `visit` for every row, one at a time: a jobs store can hold large plans. */
+function eachRow(store: IDBObjectStore, visit: (value: unknown, cursor: IDBCursorWithValue) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = store.openCursor();
+    request.onerror = () => reject(request.error ?? new Error(FAILED));
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) { resolve(); return; }
+      visit(cursor.value, cursor);
+      cursor.continue();
+    };
+  });
+}
+
+/** Look runs name the project's creation time. Older kinds do not, so they are matched by having existed at the deletion. */
+function isJobOf(removal: Removal, value: unknown): value is { id: string } {
+  if (!isRecord(value) || typeof value.id !== 'string' || !isRecord(value.plan)) return false;
+  const { target, projectMethod } = value.plan;
+  if (!isRecord(target) || target.kind !== 'project' || target.projectId !== removal.projectId) return false;
+  const createdAt = isRecord(projectMethod) ? projectMethod.projectCreatedAt : undefined;
+  return typeof createdAt === 'number' ? createdAt === removal.projectCreatedAt
+    : typeof value.createdAt === 'number' && value.createdAt >= removal.projectCreatedAt && value.createdAt <= removal.deletedAt;
+}
+
+async function projectJobIds(removal: Removal): Promise<string[]> {
+  return inStores(JOBS_DATABASE, ['jobs'], 'readonly', [], async store => {
+    const ids: string[] = [];
+    await eachRow(store('jobs')!, value => { if (isJobOf(removal, value)) ids.push(value.id); });
+    return ids;
+  });
+}
+
+/**
+ * Deletes the jobs with everything stored under them, in one transaction. A run still working loses its row, and every
+ * write a worker makes is refused once its job is missing, so it cannot store another prepared photo.
+ */
+async function removeJobs(removal: Removal, jobIds: readonly string[]): Promise<void> {
+  const ids = new Set(jobIds);
+  await inStores<void>(JOBS_DATABASE, ['jobs', 'events', 'jobItems', 'interactiveRunCheckpoints', 'methodCandidates', 'methodPublications'],
+    'readwrite', undefined, async store => {
+      let freed = 0;
+      for (const id of ids) {
+        const items = store('jobItems');
+        for (const item of items ? await ask<unknown[]>(items.index('byJobId').getAll(id)) : []) {
+          const bytes = isRecord(item) && isRecord(item.methodResult) ? item.methodResult.storageBytes : 0;
+          if (typeof bytes === 'number') freed += bytes;
+        }
+        for (const name of ['events', 'jobItems', 'methodCandidates']) {
+          const rows = store(name);
+          for (const key of rows ? await ask(rows.index('byJobId').getAllKeys(id)) : []) rows!.delete(key);
+        }
+        store('interactiveRunCheckpoints')?.delete(id);
+        store('jobs')?.delete(id);
+      }
+      const candidates = store('methodCandidates');
+      const total: unknown = candidates && freed ? await ask(candidates.get(CANDIDATE_TOTAL_ID)) : null;
+      if (isRecord(total) && typeof total.bytes === 'number') candidates!.put({ ...total, bytes: Math.max(0, total.bytes - freed) });
+      const publications = store('methodPublications');
+      if (publications) await eachRow(publications, (value, cursor) => {
+        if (isRecord(value) && typeof value.jobId === 'string' && ids.has(value.jobId)) cursor.delete();
+      });
+    });
+}
+
 /** The preparation store swallows its own failures, so the rows are counted afterwards. */
 async function removePrep(removal: Removal): Promise<void> {
   const { deleteProjectPrep } = await import('./projectPhotoPrepStore');
@@ -132,7 +214,7 @@ function rewriteList(storage: Storage, key: string, field: string | null, owned:
   if (kept) storage.setItem(key, JSON.stringify(field === null ? kept : { ...stored as object, [field]: kept }));
 }
 
-function removeKeys(removal: Removal, idInUse: boolean): void {
+function removeKeys(removal: Removal, jobIds: readonly string[], idInUse: boolean): void {
   const { projectId: id, projectCreatedAt: createdAt } = removal;
   const scoped = new Set([
     `gimpshop.projectMethodGroupDecisions:${JSON.stringify([id, createdAt])}`,
@@ -159,6 +241,7 @@ function removeKeys(removal: Removal, idInUse: boolean): void {
   const ofPhoto = (row: unknown) => isRecord(row) && typeof row.key === 'string' && row.key.startsWith(`[${JSON.stringify(id)},${createdAt},`);
   rewriteList(storage, 'gimpshop:ask-photo-conversations:v1', null, ofPhoto);
   rewriteList(storage, 'gimpshop:ask-photo-edit-memory:v1', 'photos', ofPhoto);
+  rewriteList(storage, 'gimpshop.runStoppedByQuit.v1', null, row => jobIds.includes(row as string));
   if (idInUse) return;
   rewriteList(storage, 'gimpshop.runSchedule.v1', null, row => isRecord(row) && row.projectId === id);
   rewriteList(storage, 'gimpshop.batchExportSeveralPresets.v1', null, row => Array.isArray(row) && row[0] === id);
@@ -182,9 +265,24 @@ async function removeOne(openLibrary: OpenLibrary, removal: Removal): Promise<bo
   if (current === removal.projectCreatedAt) return true;
   // A project this build cannot read may be the same one, so everything is kept and looked at again later.
   if (current === 'other') return false;
+  const jobIds = [...new Set([...removal.jobIds, ...await projectJobIds(removal)])];
   const { projectId, projectCreatedAt } = removal;
+  await journalJobs(openLibrary, removal, jobIds);
+  const removePreviews = async () => {
+    if (!jobIds.length) return;
+    const { deleteBatchResultPreviewsForJob } = await import('@/lib/automation/project/jobs/batchResultPreviews');
+    for (const id of jobIds) if (!await deleteBatchResultPreviewsForJob(id)) throw new Error(FAILED);
+  };
+  const removeRuns = async () => {
+    await removePreviews();
+    await removeJobs(removal, jobIds);
+    // Another tab that saw the run a moment ago may have written a preview since; now that the run is gone it takes back its own.
+    await removePreviews();
+    if (jobIds[0]) publishLibraryChange({ kind: 'look-results-changed', jobId: jobIds[0] });
+  };
   const steps = await Promise.allSettled([
-    (async () => removeKeys(removal, current !== null))(),
+    removeRuns(),
+    (async () => removeKeys(removal, jobIds, current !== null))(),
     removeUnusedImportedOriginals(openLibrary, removal.originals).then(done => { if (!done) throw new Error(FAILED); }),
     removePrep(removal),
     import('./projectConsistencyDatabase').then(({ deleteProjectConsistency }) => deleteProjectConsistency({ id: projectId, createdAt: projectCreatedAt })),
