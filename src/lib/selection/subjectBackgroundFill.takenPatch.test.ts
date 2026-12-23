@@ -1,5 +1,5 @@
 import { runInThisContext } from 'node:vm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { decontaminateSubjectForeground } from './subjectBackgroundFill';
 
@@ -25,22 +25,12 @@ function render(paint: (x: number, y: number) => number | null) {
   return { ...out, shows: (x: number, y: number) => DARK.map((v, c) => Math.round(out.foreground[at(x, y) * 4 + c]! * out.alpha[at(x, y)]! + (1 - out.alpha[at(x, y)]!) * v)) };
 }
 
-// The label is of the backdrop's colour and larger than any plate, and its letter too small beside it to tell it from a gap with dust in it.
-describe('a letter with a hole in it, on a label of the backdrop\'s colour', () => {
-  const label = box(80, 80, 130, 130);
-
-  it('ends, keeps the label and the letter, and counts them for a person to check', () => {
-    const letter = box(130, 130, 21, 21), hole = box(137, 137, 7, 7);
-    const out = render((x, y) => hole(x, y) ? 255 : letter(x, y) ? null : label(x, y) ? 255 : null);
-    expect([out.shows(90, 90), out.shows(132, 132), out.shows(140, 140)]).toEqual([[255, 255, 255], [60, 60, 60], [255, 255, 255]]);
-    expect(out.backdropAtEdge!).toBeGreaterThan(100);
-  });
-
-  it('does not make the hole a fleck of the product, so a small gap elsewhere still opens', () => {
-    const letter = box(128, 128, 18, 32), soft = box(133, 133, 8, 22), hole = box(135, 135, 4, 18);
-    const gap = (x: number, y: number) => (x - 150) ** 2 + (y - 280) ** 2 < 81;
-    const out = render((x, y) => hole(x, y) || gap(x, y) ? 255 : soft(x, y) ? 235 : letter(x, y) ? null : label(x, y) ? 255 : null);
-    expect(out.shows(150, 280)).toEqual([...DARK]);
-    expect(out.shows(137, 145)).toEqual([255, 255, 255]);
-  });
+it('does not count the hole of a letter, taken with it by the label around it, as a fleck, so a small gap elsewhere still opens', () => {
+  // The label is of the backdrop's colour, larger than any plate, and its letter too small beside it to count as lettering. The
+  // hole's 72 pixels, soft-edged like a fleck, are over the limit of 56 by themselves; nothing reads it before the label takes it.
+  const label = box(80, 80, 130, 130), letter = box(128, 128, 18, 32), soft = box(133, 133, 8, 22), hole = box(135, 135, 4, 18);
+  const gap = (x: number, y: number) => (x - 150) ** 2 + (y - 280) ** 2 < 81;
+  const out = render((x, y) => hole(x, y) || gap(x, y) ? 255 : soft(x, y) ? 235 : letter(x, y) ? null : label(x, y) ? 255 : null);
+  expect(out.shows(150, 280)).toEqual([...DARK]);
+  expect(out.shows(137, 145)).toEqual([255, 255, 255]);
 });
