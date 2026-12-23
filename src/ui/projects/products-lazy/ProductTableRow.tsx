@@ -151,7 +151,7 @@ export const ProductTableRow = memo(function ProductTableRow({ rowKey, row, cove
         : <span className="h-10 w-10 rounded border border-dashed border-control" />}
       <CellField label={COPY.name} limit={PRODUCT_LIMITS.name} onSave={name => actions.edit(row, { name })} readOnly={readOnly} required value={row.name} className={`${CELL_FIELD} font-medium`} />
       <CellField label={`${COPY.code}, ${row.name}`} limit={PRODUCT_LIMITS.code} onSave={code => actions.edit(row, { code })} placeholder={readOnly ? '' : COPY.code} readOnly={readOnly} value={row.code ?? ''} />
-      <CellField label={`${COPY.colour}, ${row.name}`} limit={PRODUCT_LIMITS.variant} onSave={variant => actions.edit(row, { variant })} placeholder={readOnly ? '' : COPY.colour} readOnly={readOnly} value={row.variant ?? ''} />
+      <CellField label={`${COPY.color}, ${row.name}`} limit={PRODUCT_LIMITS.variant} onSave={variant => actions.edit(row, { variant })} placeholder={readOnly ? '' : COPY.color} readOnly={readOnly} value={row.variant ?? ''} />
       {shots.map(shot => <ShotCell enabled={!readOnly} found={coverage.byShot.get(shot.id)} key={shot.id} onDrop={id => actions.drop(id, row, shot.id)} shot={shot} />)}
       <span className="numeric text-center text-[12px] text-secondary">{row.photos.length}</span>
       <span className="flex min-w-0 items-center gap-1 text-[12px]">
