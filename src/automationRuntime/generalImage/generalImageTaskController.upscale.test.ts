@@ -75,7 +75,7 @@ describe('on-device upscale delivery', () => {
       expect(fixture.publish).not.toHaveBeenCalled();
       expect(await fixture.controller.keep()).toEqual({ status: 'invalid' });
       expect((await fixture.controller.keep('human')).status).toBe('published');
-      expect(await fixture.controller.keep('human')).toEqual({ status: 'invalid' });
+      expect(await fixture.controller.keep('human')).toEqual({ status: 'already-kept' });
       expect(fixture.publish).toHaveBeenCalledOnce();
       expect(fixture.remote).not.toHaveBeenCalled();
       const args = fixture.publish.mock.calls[0]![0];

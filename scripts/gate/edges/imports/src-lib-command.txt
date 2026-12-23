@@ -1,0 +1,4 @@
+dynamic src/lib/command/commandPaletteRequestProbe.ts -> src/lib/automation/agent/creativePartner/intentCompiler.ts
+dynamic src/lib/command/commandPaletteRequestProbe.ts -> src/lib/automation/agent/creativePartner/replyLine.ts
+type src/lib/command/askProjectExport.ts -> src/lib/library/types.ts
+type src/lib/command/commandPaletteCore.ts -> src/lib/automation/recipe/editorCommands.ts

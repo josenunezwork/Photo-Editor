@@ -1,0 +1,48 @@
+{
+ "system": [
+  "<instructions>\n",
+  "Return the required proposal through exactly one StructuredOutput serialization call. ",
+  "Do not use any other tool, file, browser, shell, or delegation."
+ ],
+ "input": {
+  "type": "user",
+  "parent_tool_use_id": null,
+  "message": {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "<input part 1>"
+    },
+    {
+     "type": "text",
+     "text": "<input part 2>"
+    },
+    {
+     "type": "image",
+     "source": {
+      "type": "base64",
+      "media_type": "image/png",
+      "data": "<png 100x80>"
+     }
+    },
+    {
+     "type": "text",
+     "text": "<input part 4>"
+    },
+    {
+     "type": "image",
+     "source": {
+      "type": "base64",
+      "media_type": "image/png",
+      "data": "<png 40x40>"
+     }
+    },
+    {
+     "type": "text",
+     "text": ""
+    }
+   ]
+  }
+ }
+}

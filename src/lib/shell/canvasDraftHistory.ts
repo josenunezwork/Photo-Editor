@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 
-/** What Undo and Redo do while a canvas draft with steps of its own is open: a Pen path, a clicked lasso, or text. */
+/** What Undo and Redo do while text is being typed on the canvas. Every other draft is timed in canvasDraftUndo. */
 export interface CanvasDraftHistory {
-  /** One step of the draft as the menu names it: `Undo Pen anchor`. */
+  /** One step of the draft as the menu names it: `Undo Text edit`. */
   readonly stepLabel: string;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
@@ -11,7 +11,7 @@ export interface CanvasDraftHistory {
   readonly refuseDocumentUndo?: () => void;
 }
 
-/** Published by the canvas and read by Edit ▸ Undo and the History panel's buttons, so each does what the key does. */
+/** Published by the canvas and read by canvasDraftUndo, which the key, Edit ▸ Undo and the History panel all ask. */
 export const useCanvasDraftHistoryStore = create<{ draft: CanvasDraftHistory | null }>(() => ({ draft: null }));
 
 /**

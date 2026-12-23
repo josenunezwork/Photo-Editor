@@ -1,0 +1,34 @@
+{
+ "model": "gemini-nano-banana-2.1",
+ "input": [
+  {
+   "type": "text",
+   "text": [
+    "Edit the first image as requested while preserving its exact framing, object positions, scale and perspective. ",
+    "The entire first image is the edit target, with no padding to remove. ",
+    "It is a fixed full-frame rendering of the source, not a crop or reference. ",
+    "Do not reframe, zoom, crop, add borders or resize the returned image. ",
+    "Return exactly 2528 by 1696 pixels. ",
+    "Make the whole room look like evening."
+   ]
+  },
+  {
+   "type": "image",
+   "mime_type": "image/png",
+   "data": "<png 2528x1696>"
+  }
+ ],
+ "store": false,
+ "tools": [],
+ "generation_config": {
+  "max_output_tokens": 4096,
+  "thinking_level": "minimal",
+  "tool_choice": "none"
+ },
+ "response_format": {
+  "type": "image",
+  "mime_type": "image/jpeg",
+  "aspect_ratio": "3:2",
+  "image_size": "2K"
+ }
+}
