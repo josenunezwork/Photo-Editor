@@ -1,4 +1,4 @@
-# Draft ADR: a landing checks every build its change can break
+# ADR 2041 — Draft ADR: a landing checks every build its change can break
 
 Date: 2026-12-22
 
