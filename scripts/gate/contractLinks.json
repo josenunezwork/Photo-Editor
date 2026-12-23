@@ -439,6 +439,10 @@
       "reason": "Reads temporary product-features workflow directories created inside each test."
     },
     {
+      "test": "scripts/spendTotal/spendTotal.test.ts",
+      "reason": "Lists only the temporary spend-record folder created for each test."
+    },
+    {
       "test": "scripts/studioAssets/main.test.ts",
       "reason": "Reads temporary studio-assets output directories created inside each test."
     },

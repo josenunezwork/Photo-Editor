@@ -185,7 +185,7 @@
     {
       "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
       "row": "5911e6337d87802ccec3b482750008f88ece948ca6207887b99124f395cd1a44",
-      "accepted": "5911e6337d87802ccec3b482750008f88ece948ca6207887b99124f395cd1a44"
+      "accepted": "b86e81d3297ebc66c0e8230eec6e5c434480673da0ef71ecfe8337ece975aca9"
     },
     {
       "file": "src/lib/automation/generalImage/groundCompositeFrame.ts",
@@ -365,7 +365,7 @@
     {
       "file": "src/lib/automation/project/jobs/database.ts",
       "row": "40847ebf9e88cdce639645187308846c87f029e260d49fc30d529a24613d3fc6",
-      "accepted": "40847ebf9e88cdce639645187308846c87f029e260d49fc30d529a24613d3fc6"
+      "accepted": "ecee9a7b98bd3d9936eb27163bf325d66a4def3f3a35c69fec75a27b6fba95bf"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
@@ -630,7 +630,7 @@
     {
       "file": "src/lib/image/colorProfile.ts",
       "row": "c4ef5fc58f770ee105b46aaed6968e4ee9e271b91ec67ecc096b77b66bc623bc",
-      "accepted": "c4ef5fc58f770ee105b46aaed6968e4ee9e271b91ec67ecc096b77b66bc623bc"
+      "accepted": "08848075e1229e149c2582651e272ffd3de8c106a222b153614487c9e1286961"
     },
     {
       "file": "src/lib/image/decode.worker.ts",
@@ -675,7 +675,7 @@
     {
       "file": "src/lib/image/open.ts",
       "row": "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446",
-      "accepted": "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446"
+      "accepted": "117d13a41b789aaad7419af8336c822c3172da92dd36abb43f2154752cec8308"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
@@ -705,12 +705,12 @@
     {
       "file": "scripts/catalogue/methodRun.ts",
       "row": "13a8b9ce95dd4b827df854c8c0a55633a390e40b1bd8a69cf80f5ed6e0fe3fad",
-      "accepted": "13a8b9ce95dd4b827df854c8c0a55633a390e40b1bd8a69cf80f5ed6e0fe3fad"
+      "accepted": "4b74229be2f33912037890fc7b32d4414446821f403c1d278ecb3330293ab518"
     },
     {
       "file": "scripts/catalogue/methodRecurringCaptions.ts",
       "row": "634e5aba7c5123941729f6ee2c902837d3c9f42a0c33c0d5b760dfea12dce107",
-      "accepted": "634e5aba7c5123941729f6ee2c902837d3c9f42a0c33c0d5b760dfea12dce107"
+      "accepted": "81634eeb34e39100edac6a1fca4b90d467d09c8844e115782ea809060ee4787f"
     },
     {
       "file": "scripts/catalogue/methodSubjectAdmission.ts",
@@ -1125,7 +1125,7 @@
     {
       "file": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
       "row": "63bb7a228d0f5a4541719e532e7d7cf03bfc9c58e4f71d6f0a94dab7cfb61760",
-      "accepted": "63bb7a228d0f5a4541719e532e7d7cf03bfc9c58e4f71d6f0a94dab7cfb61760"
+      "accepted": "81545d25efa750b19e73016701340f689cbe75f56fe7af0d1e09a05fa2eb07c2"
     },
     {
       "file": "src/engine/ops/edgeSafeDetail.ts",
@@ -1221,6 +1221,10 @@
       "file": "src/lib/automation/generalImage/overlayStrokeMatte.ts",
       "row": "ff88750a35bab9b03a9175d053b405cd1707953750968ddb2573fd42164e7e6e",
       "accepted": "ff88750a35bab9b03a9175d053b405cd1707953750968ddb2573fd42164e7e6e"
+    },
+    {
+      "file": "src/lib/automation/generalImage/cpuAdjustmentOps.ts",
+      "accepted": "ac002e4a7733005730ac92c939e023a88120ad5fa0f9723aa5a1367b0170b90f"
     }
   ]
 }

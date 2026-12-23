@@ -548,7 +548,7 @@ src/ui/automation/jobs/                        durable-job and current-run prese
 src/ui/automation/projectMission/              project recipe runner and batch model
 src/ui/automation/shared/                      cross-lane navigation and presentation helpers
 src/ui/projects/batch-export-review-lazy/      batch export settings, SKU naming, export list, and zip delivery
-src/ui/projects/catalogue-check-lazy/          storefront preview and on-device catalogue findings
+src/ui/projects/catalogue-check-lazy/          on-device photo measurements and the Check Consistency dialog
 src/ui/projects/duplicates-lazy/               on-device duplicate matching and removal review
 src/ui/projects/deliverables-lazy/             project destinations: strip, export window, report (rules in src/lib/library/deliverables/)
 src/ui/projects/home-lazy/                     project templates and the long projects list
@@ -948,6 +948,11 @@ sampling, encoded dimensions, density, profile inspection, and source provenance
 owns native `.gimpshop` and interchange codecs. `src/lib/platform/` owns feature-detected browser
 APIs, preferences, diagnostics, service-worker state, allocation limits, tiled storage, and crash
 recovery plumbing.
+
+`src/lib/run/` holds what happened in one run, photo by photo. `src/lib/run/contract/` is the versioned `run-v1` format:
+types, reason codes, checks, reader and writer, with nothing imported from outside it; `src/lib/run/contract/samples/`
+has a small finished run. No tool writes the format yet, and it is not in the web bundle. See
+[run-contract.md](run-contract.md).
 
 `src/lib/referenceImages/` stores sanitized generated-reference records on-device, while
 `src/lib/hosted/` contains optional hosted access and explicit opt-in Cloud-backup clients.

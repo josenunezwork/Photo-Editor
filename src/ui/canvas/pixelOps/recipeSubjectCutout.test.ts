@@ -94,7 +94,7 @@ describe('recipe subject cutout', () => {
     if (kind === 'missing') matte.working.mockResolvedValue(null);
     if (kind === 'low') matte.low.mockReturnValue(true);
     if (kind === 'missing-full') matte.full.mockResolvedValue(null);
-    expect(await isolateRecipeSubject(() => f.renderer)).toEqual({ status: 'needs-check', reason: COPY.needsCheck });
+    expect(await isolateRecipeSubject(() => f.renderer)).toEqual({ status: 'needs-check', reason: kind === 'low' ? COPY.unclearEdge : COPY.needsCheck });
     expect(f.bridge.createMask).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(f.document);
     expect(useEditorStore.getState().history).toBe(history);

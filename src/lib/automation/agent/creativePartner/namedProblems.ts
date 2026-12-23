@@ -11,6 +11,7 @@ const wordsOf = (text: string) => text.toLowerCase().replace(/[’‘]/gu, "'").
  */
 const PHOTO_FAULTS: Readonly<Record<string, string>> = Object.freeze({
   flat: 'more contrast', dull: 'more contrast', 'washed out': 'more contrast', lifeless: 'more contrast',
+  grey: 'more contrast', gray: 'more contrast', drab: 'more contrast',
   hazy: 'more clarity', muddy: 'more clarity',
   soft: 'sharper', blurry: 'sharper', blurred: 'sharper', fuzzy: 'sharper', unfocused: 'sharper', unsharp: 'sharper', 'out of focus': 'sharper',
   harsh: 'softer', noisy: 'too noisy', grainy: 'too grainy',
@@ -19,7 +20,7 @@ const PHOTO_FAULTS: Readonly<Record<string, string>> = Object.freeze({
   ...Object.fromEntries(['yellow', 'blue', 'red', 'green', 'orange', 'magenta', 'pink', 'warm', 'cold', 'contrasty', 'saturated', 'glaring']
     .map(word => [word, `too ${word}`])),
 });
-const DEGREE = '(?:(a (?:little |tiny )?(?:bit|little|touch|tad)|slightly|a lot|way|far|much|really|very|so|pretty|quite|rather|kind of|kinda|just) )?';
+const DEGREE = '(?:(a (?:little |tiny )?(?:bit|little|touch|tad)|slightly|a lot|way|far|much|really|very|so|pretty|quite|rather|kind of|kinda|sort of|just) )?';
 const STATEMENT_RE = new RegExp(
   '^(?:(?:(?:(?:it|this|that|(?:(?:the|this|that|my) )?(?:photo|image|picture|shot|pic)) )?(still )?(?:looks?|is|seems?|feels?|came out|turned out)'
   + "|(?:it|that|(?:the|this|that|my) (?:photo|image|picture|shot|pic))'s|its) )?(still )?" + DEGREE + '(?:(too|overly) )?([a-z]+(?: [a-z]+){0,2})$', 'u');
@@ -124,7 +125,7 @@ export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality';
 export function readMeasuredWish(text: string): MeasuredWish | null {
   const words = wordsOf(text);
   const complaint = readPhotoComplaint(words);
-  if (complaint && /^(?:flat|dull|washed out|lifeless)$/u.test(complaint)) return 'vitality';
+  if (complaint && /^(?:flat|dull|washed out|lifeless|grey|gray|drab)$/u.test(complaint)) return 'vitality';
   if (/^(?:make it (?:look )?)?(?:pop|punchy|punchier)$/u.test(words)) return 'pop';
   if (/^make it (?:look )?professional$/u.test(words)) return 'professional';
   if (/^make it (?:look )?nicer$/u.test(words)) return 'nicer';

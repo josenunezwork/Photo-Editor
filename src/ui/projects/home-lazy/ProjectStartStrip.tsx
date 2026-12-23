@@ -6,7 +6,7 @@ import { setLookProposalDismissed } from '@/ui/projects/catalogue-flow/catalogue
 import { ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import type { ProjectStartLook } from '@/ui/projects/projectMethodsRequest';
 import { START_COPY as COPY } from './homeCopy';
-import { brandKitMissing, readSetupLookStates, setupLookKey, setupProblems, type SetupLookState } from './projectSetup';
+import { brandKitProblem, readSetupLookStates, setupLookKey, setupProblems, type SetupLookState } from './projectSetup';
 import { clearProjectStart, readProjectStart } from './projectTemplateStore';
 
 /** More buttons than this would wrap the strip; the rest are still in Looks, under looks from other projects. */
@@ -40,7 +40,7 @@ export function ProjectStartStrip({ project, hasLook, canTry, onTry, onGone }: {
   if (!start || hasLook || states === undefined) return null;
 
   const looks = start.looks.filter(look => (states?.get(setupLookKey(look)) ?? 'ready') === 'ready');
-  const kit = start.brandKit && !brandKitMissing(start.brandKit.id) ? start.brandKit : null;
+  const kit = start.brandKit && !brandKitProblem(start.brandKit) ? start.brandKit : null;
   const problems = setupProblems({ looks: start.looks, brandKit: start.brandKit, exportPresets: [] }, states);
   const choices: { readonly key: string; readonly name: string; readonly look: ProjectStartLook }[] = [
     ...looks.map(look => ({ key: setupLookKey(look), name: look.name,

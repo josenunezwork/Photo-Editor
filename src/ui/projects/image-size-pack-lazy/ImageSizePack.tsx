@@ -338,6 +338,8 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
       </section>
     </div>
     <footer role="group" className="flex shrink-0 flex-wrap items-center gap-3 border-t border-hairline bg-dialog-footer px-4 py-3 text-[12px]" aria-label={COPY.delivery}>
+      {/* At the far left, never where Prepare and the saves arrive: a late press on Stop must not start one. */}
+      {locked ? <button key="stop" ref={stopButton} className={secondary} type="button" onClick={() => { revoke(false); setNotice(busy ? COPY.closedDelivery : COPY.stopped); }}>{COPY.stop}</button> : null}
       <div className="min-w-0 flex-1 basis-60 space-y-1">
         <div role="status" aria-live="polite" className="space-y-1">
           {state.running && !busy ? <CountLine className="tabular-nums" done={done} text={COPY.progress(done, state.outcomes.length)} total={state.outcomes.length} />
@@ -354,7 +356,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         {!locked && blocked ? <p id="size-pack-prepare-why" className="text-secondary">{blocked}</p> : null}
       </div>
       <div className="ml-auto flex flex-wrap justify-end gap-2">
-        {locked ? <button key="stop" ref={stopButton} className={secondary} type="button" onClick={() => { revoke(false); setNotice(busy ? COPY.closedDelivery : COPY.stopped); }}>{COPY.stop}</button> : <>
+        {locked ? null : <>
           <button type="button" className={settled ? secondary : primary} aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? 'size-pack-prepare-why' : undefined} onClick={prepare}>{COPY.prepare(targets.length)}</button>
           {state.outcomes.length ? <>
             <button className={directorySupported ? secondary : primary} type="button" {...busyRefusal(!selectedRows.length, () => startDelivery('zip'), selectedRows.length ? undefined : COPY.selectFirst)}>{COPY.zip}</button>
