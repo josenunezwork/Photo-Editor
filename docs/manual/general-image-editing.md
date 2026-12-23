@@ -23,11 +23,17 @@ thumbnail of the photo (and of any reference), the image-service switch with its
 image limit, then optional marking and references. **Esc** or **Back to Ask** closes the card; nothing
 leaves this computer. Choose one of:
 
-- **Send with photo** — also sends previews to the named model provider.
-- **Send only words to the planner** — the planner receives only your words and metadata; an image
-  service that is on still receives the photo.
+- **Send with photo** — also sends previews and close-ups of the photo to the named model provider.
+- **Send only words to the planner** — the planner receives your words, the photo's
+  size, and the names, places and colours of things in it, but no picture; an
+  image service that is on still receives the photo.
 
-The card names the image service that may receive the whole photo or a crop when paid image
+When Looks from the open project go along, the planner gets their names and descriptions with either
+button. If an edit you kept before is close to this request, its steps and settings can go too, without your
+earlier words or photo. The card says so in both cases. If a press would send something the card had not
+named, such as a Look saved after the card opened, nothing is sent; the card names it and waits for you to press again.
+
+The card names the image service that may receive the whole photo or crops of it when paid image
 editing is enabled. This applies to either Send button. A short written instruction goes with the
 picture; for a removal it names the object to remove and up to three things beside it, and it no
 longer carries reviewer notes or follow-up text. The Send click captures the current

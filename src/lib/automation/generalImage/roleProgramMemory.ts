@@ -835,6 +835,34 @@ function scoreEntrySimilarity(
   return Math.max(0, Math.min(1, Math.round(raw * 1000) / 1000));
 }
 
+/** The scene roles `extractGoalShapeFromRequest` reads; every combination of them covers every scene a photo can have. */
+const GOAL_SCENE_ROLES = ['corner-marks', 'margin-text', 'subject', 'floor'] as const satisfies readonly RoleName[];
+
+/**
+ * Whether `retrieve` could return a kept edit for these words on some photo. The scene is known only after the photo has
+ * been read, so this scores each edit against its own scene (the best case) and never misses one `retrieve` returns.
+ */
+export function mayRecallKeptEdit(entries: readonly ProgramMemoryEntry[], request: Readonly<{
+  goal: string;
+  /** A checked recipe (`replayChecks`) may be used for this request. */
+  replayHere: boolean;
+  hasReference: boolean;
+}>): boolean {
+  const usable = entries.filter(entry => !entry.retired && (!entry.replayChecks || request.replayHere));
+  if (usable.length === 0) return false;
+  const shapes = Array.from({ length: 1 << GOAL_SCENE_ROLES.length }, (_, bits) => extractGoalShapeFromRequest(request.goal, {
+    backdrop: 'uncertain', subjectClass: 'full-frame', hasReferenceAsset: request.hasReference,
+    partRoles: GOAL_SCENE_ROLES.filter((_role, index) => bits & (1 << index)),
+  }));
+  return usable.some(entry => {
+    const comparable = entry.replayChecks ? comparableRecipeRequest : comparableLegacyRequest;
+    if (comparable(request.goal) === comparable(entry.roleProgram.description)) return true;
+    const scene = { ...entry.sceneSignature, hasReferenceAsset: request.hasReference };
+    return shapes.some(shape => scoreEntrySimilarity(entry, shape, scene, entry.sceneSignature.partRoles, request.goal)
+      >= PROGRAM_MEMORY_LIMITS.nearMatchScoreThreshold);
+  });
+}
+
 function isQualifiedForZeroPlanTokens(entry: ProgramMemoryEntry): boolean {
   if (entry.retired || entry.consecutiveFailures > 0) return false;
   if (entry.sourceKind === 'catalogue-method') return true;

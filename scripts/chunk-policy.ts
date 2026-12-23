@@ -499,6 +499,8 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
 export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/automationRuntime/generalImage/generalImageServiceAvailability.ts',
   'src/automationRuntime/generalImage/imageRouteAvailability.ts',
+  // Pure numbers the route check above reads while it loads; in the engine's core they would close an import cycle.
+  'src/lib/automation/generalImage/paidTurnCalls.ts',
   // Pure record shapes the image-engine group in Ask reads at its first paint (the sent row, the key checks and the
   // spot-check sample). The record database itself stays in the on-demand project-record chunk, behind `import()`.
   'src/lib/automation/project/groupEngine/groupSendRecord.ts',

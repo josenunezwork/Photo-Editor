@@ -1,0 +1,516 @@
+{
+ "instructions": [
+  "Compile the request into one LayerProgram: ",
+  "pre layers on the source grid, at most one reframe (frame, crop, straighten, or upscale), and post layers on the output grid. ",
+  "When a target is described by row, column, order, size, colour or count, preserve those words in the find noun so the device can check the mask. ",
+  "Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 to seed segmentation and bound writes; ",
+  "auto-hardware, interior-holes, auto-people, mark-stroke, or overlay-strokes for only the strokes of lettering printed over a surface). ",
+  "Use MatteExpr set algebra for where and protect; ",
+  "the device guarantees outside-matte pixels stay exact. ",
+  "Use non-destructive adjust nodes for ordinary tone and colour: ",
+  "levels for black and white points (midtone > 1 brightens), hue-saturation for one colour range, color-balance for separate shadow, midtone and highlight casts. ",
+  "Use deterministic on-device Sources such as fill, op, inpaint and asset. ",
+  "For remove-mark, inpaint and match-ring, ground where in a specific mark or patch with a numbered pick, find, or mark-stroke query. ",
+  "Never select the whole photo for a local removal. ",
+  "For lettering or a graphic printed across a product, ground where in an overlay-strokes query (near: ",
+  "a box around the lettering) so only its strokes are filled from the product beside them; ",
+  "never a box over the lettering. ",
+  "Use detail=\"none\" so the removed mark is not reintroduced as texture. ",
+  "A proven near-match startingProgram from program memory is already bound to this photo’s parts. ",
+  "Return a minimal layer-program-diff, retain unchanged layers, and set keepReframe true when geometry stays the same. ",
+  "If the starting program does not fit, use the diff to remove its layers and supply replacements. ",
+  "State each layer’s intent in plain words. ",
+  "Ask a question only if answering it resolves an ambiguity; ",
+  "return layer-program-cannot-meet only if no available capability can satisfy the request. ",
+  "For a tight product or detail crop, use reframe.kind=crop with a box enclosing the entire requested subject (0..10000 on the source). ",
+  "Margin is a fraction of the subject dimensions per side. ",
+  "Set width and height to requested pixels, native=true for an aspect-only pair, or both to 0 for an unconstrained native crop. ",
+  "Use padding=auto when the crop must keep the whole subject and its margin: ",
+  "the device adds plain backdrop only where that window leaves the photo, and a crop that fits is unchanged. ",
+  "Use the requested RGB for a named padding colour, and padding=refuse only when the person asks not to extend or pad the photo. ",
+  "For square or margin catalogue framing that keeps the whole product, use reframe.kind=frame, square=true, margin as a fraction, width=height=0, marginPixels=null, expand=null, and subject as the union of the product pick and any kept corner logo, and use expand only for fixed pixel padding with square=false and no subject or margin. ",
+  "Part luma/rgb are measured means: ",
+  "set exposure/tone deltas from them. ",
+  "Keep protect find nouns short (at most 120 characters), concrete and positive. ",
+  "Name visible objects with no negation or “excluding” clauses. ",
+  "SAM cannot exclude."
+ ],
+ "metadata": {
+  "json": {
+   "mode": "plan",
+   "goal": "Remove the charging cable.",
+   "directions": [
+    "Keep the mug."
+   ],
+   "feedback": "The plan left out part of the request.",
+   "scene": {
+    "native": {
+     "width": 1400,
+     "height": 1000
+    },
+    "working": {
+     "width": 1400,
+     "height": 1000
+    },
+    "backdrop": "plain",
+    "subject": null,
+    "tilt": null,
+    "corners": [],
+    "logoReference": false,
+    "upscale": false,
+    "parts": [
+     {
+      "pick": 1,
+      "id": "cable",
+      "kind": "object",
+      "label": "Charging cable",
+      "box": {
+       "left": 4300,
+       "top": 4200,
+       "right": 5000,
+       "bottom": 5800
+      },
+      "reliable": true,
+      "luma": 90,
+      "rgb": [
+       90,
+       80,
+       70
+      ]
+     },
+     {
+      "pick": 2,
+      "id": "n1",
+      "kind": "object",
+      "label": "Red mug",
+      "box": {
+       "left": 3600,
+       "top": 4200,
+       "right": 4250,
+       "bottom": 5800
+      },
+      "reliable": true,
+      "luma": 90,
+      "rgb": [
+       90,
+       80,
+       70
+      ]
+     },
+     {
+      "pick": 3,
+      "id": "n2",
+      "kind": "object",
+      "label": "Brass key",
+      "box": {
+       "left": 5050,
+       "top": 4200,
+       "right": 5700,
+       "bottom": 5800
+      },
+      "reliable": true,
+      "luma": 90,
+      "rgb": [
+       90,
+       80,
+       70
+      ]
+     },
+     {
+      "pick": 4,
+      "id": "n3",
+      "kind": "object",
+      "label": "Desk lamp",
+      "box": {
+       "left": 3700,
+       "top": 4200,
+       "right": 4200,
+       "bottom": 5800
+      },
+      "reliable": true,
+      "luma": 90,
+      "rgb": [
+       90,
+       80,
+       70
+      ]
+     },
+     {
+      "pick": 5,
+      "id": "n4",
+      "kind": "object",
+      "label": "Blue notebook",
+      "box": {
+       "left": 5100,
+       "top": 4200,
+       "right": 5500,
+       "bottom": 5800
+      },
+      "reliable": true,
+      "luma": 90,
+      "rgb": [
+       90,
+       80,
+       70
+      ]
+     }
+    ],
+    "qualifiedMethods": [
+     {
+      "methodId": "look-1",
+      "name": "zqlook spring shelf",
+      "summary": "zqlook for the harbour shop: warm shelf photos"
+     }
+    ]
+   },
+   "operations": {},
+   "adjustParams": {
+    "exposure": {
+     "exposure": {
+      "kind": "number",
+      "min": -8,
+      "max": 8
+     },
+     "blackLevel": {
+      "kind": "number",
+      "min": -0.25,
+      "max": 0.95
+     }
+    },
+    "brightness-contrast": {
+     "brightness": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "contrast": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     }
+    },
+    "shadows-highlights": {
+     "shadows": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "highlights": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "radius": {
+      "kind": "number",
+      "min": 0,
+      "max": 1500
+     }
+    },
+    "color-temperature": {
+     "temperature": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "tint": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     }
+    },
+    "vibrance": {
+     "vibrance": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "saturation": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     }
+    },
+    "levels": {
+     "blackPoint": {
+      "kind": "number",
+      "min": 0,
+      "max": 0.5
+     },
+     "midtone": {
+      "kind": "number",
+      "min": 0.25,
+      "max": 4
+     },
+     "whitePoint": {
+      "kind": "number",
+      "min": 0.5,
+      "max": 1
+     }
+    },
+    "hue-saturation": {
+     "range": {
+      "kind": "choice",
+      "values": [
+       "all",
+       "reds",
+       "yellows",
+       "greens",
+       "cyans",
+       "blues",
+       "magentas"
+      ]
+     },
+     "hue": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "saturation": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "lightness": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     }
+    },
+    "color-balance": {
+     "shadowsTemp": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "shadowsTint": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "midtonesTemp": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "midtonesTint": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "highlightsTemp": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "highlightsTint": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     }
+    },
+    "clarity": {
+     "amount": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "radius": {
+      "kind": "number",
+      "min": 1,
+      "max": 64
+     }
+    },
+    "sharpen": {
+     "stdDev": {
+      "kind": "number",
+      "min": 0.24,
+      "max": 4
+     },
+     "scale": {
+      "kind": "number",
+      "min": 0,
+      "max": 3
+     },
+     "threshold": {
+      "kind": "number",
+      "min": 0,
+      "max": 1
+     }
+    },
+    "unsharp-mask": {
+     "stdDev": {
+      "kind": "number",
+      "min": 0,
+      "max": 40
+     },
+     "scale": {
+      "kind": "number",
+      "min": 0,
+      "max": 10
+     },
+     "threshold": {
+      "kind": "number",
+      "min": 0,
+      "max": 1
+     }
+    },
+    "gaussian-blur": {
+     "stdDevX": {
+      "kind": "number",
+      "min": 0,
+      "max": 300
+     },
+     "stdDevY": {
+      "kind": "number",
+      "min": 0,
+      "max": 300
+     }
+    },
+    "vignette": {
+     "amount": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "midpoint": {
+      "kind": "number",
+      "min": 0,
+      "max": 1
+     },
+     "roundness": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "feather": {
+      "kind": "number",
+      "min": 0,
+      "max": 1
+     }
+    },
+    "black-white": {
+     "red": {
+      "kind": "number",
+      "min": -2,
+      "max": 3
+     },
+     "yellow": {
+      "kind": "number",
+      "min": -2,
+      "max": 3
+     },
+     "green": {
+      "kind": "number",
+      "min": -2,
+      "max": 3
+     },
+     "cyan": {
+      "kind": "number",
+      "min": -2,
+      "max": 3
+     },
+     "blue": {
+      "kind": "number",
+      "min": -2,
+      "max": 3
+     },
+     "magenta": {
+      "kind": "number",
+      "min": -2,
+      "max": 3
+     }
+    },
+    "desaturate": {
+     "mode": {
+      "kind": "choice",
+      "values": [
+       "luminance",
+       "luma",
+       "lightness",
+       "average",
+       "value"
+      ]
+     }
+    }
+   },
+   "refusedRungs": [],
+   "startingProgram": {
+    "programId": "lp-kept",
+    "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "steerEpoch": 0,
+    "intent": [
+     {
+      "id": "i1",
+      "say": "Reuse edit step 1 where it serves the current request.",
+      "layerId": "tone"
+     }
+    ],
+    "queries": [],
+    "pre": [
+     {
+      "id": "tone",
+      "kind": "adjust",
+      "where": {
+       "pick": 1
+      },
+      "node": {
+       "type": "exposure",
+       "params": {
+        "exposure": 0.3
+       },
+       "opacity": 1
+      }
+     }
+    ],
+    "reframe": null,
+    "post": [],
+    "attempts": []
+   },
+   "startingProgramInfo": {
+    "templateId": "remembered-edit",
+    "name": "Remembered edit",
+    "summary": "These steps are grounded on the current photo.",
+    "matchScore": 0.8,
+    "matchedRoles": [
+     "subject"
+    ]
+   }
+  }
+ },
+ "previews": [
+  {
+   "metadata": {
+    "json": {
+     "assetId": "source",
+     "role": "source",
+     "width": 100,
+     "height": 80,
+     "crop": null
+    }
+   },
+   "dataUrl": "<png 100x80>"
+  },
+  {
+   "metadata": {
+    "json": {
+     "assetId": "source",
+     "role": "source",
+     "width": 40,
+     "height": 40,
+     "crop": {
+      "x": 0,
+      "y": 0,
+      "width": 40,
+      "height": 40,
+      "sourceWidth": 1400,
+      "sourceHeight": 1000
+     }
+    }
+   },
+   "dataUrl": "<png 40x40>",
+   "detail": "high"
+  }
+ ],
+ "turnMetadata": "",
+ "turnGuidance": ""
+}

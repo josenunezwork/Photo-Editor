@@ -1,0 +1,267 @@
+{
+ "instructions": [
+  "Repair only the failing layer in the LayerProgram using the pinned doubt and visual evidence. ",
+  "Upstream layers in frozenLayerIds stay cached; ",
+  "downstream layers in replayLayerIds replay automatically. ",
+  "First decide whether an available, untried operation or genuinely distinct matte or query can fix the finding. ",
+  "Use triedRungs, refusedRungs and repair.failedSources to avoid repeating failed approaches. ",
+  "Choose a refined matte/query, a different on-device source, or a small touch-up layer with over set to the target layer id. ",
+  "For remove-mark, inpaint and match-ring, ground where in a specific mark or patch with a numbered pick, find, or mark-stroke query. ",
+  "Never select the whole photo for a local removal. ",
+  "For lettering or a graphic printed across a product, ground where in an overlay-strokes query (near: ",
+  "a box around the lettering) so only its strokes are filled from the product beside them; ",
+  "never a box over the lettering. ",
+  "Use detail=\"none\" so the removed mark is not reintroduced as texture. ",
+  "Queries may also be sam-points (foreground and background [x,y] clicks, at most 8 each, optional box) for a part find missed or overran; ",
+  "scattered-defects (specks or dust on a surface; ",
+  "one speck inside near is enough); ",
+  "attached-shadow (a grounded part’s cast shadow); ",
+  "color-region (a seed [x,y] on a stain and a near box around it that bounds writes). ",
+  "protect {ring:A,px:-k} on a layer whose where is A shrinks it by k px. ",
+  "Return layer-program-cannot-meet if no available option can fix the doubt, setting deliverBestDraft true and keeping reason and summary under 400 characters each. ",
+  "Keep protect find nouns short (at most 120 characters), concrete and positive. ",
+  "Name visible objects with no negation or “excluding” clauses. ",
+  "SAM cannot exclude."
+ ],
+ "metadata": {
+  "json": {
+   "mode": "repair",
+   "goal": "Remove the charging cable.",
+   "directions": [
+    "Keep the mug."
+   ],
+   "scene": {
+    "native": {
+     "width": 1400,
+     "height": 1000
+    },
+    "working": {
+     "width": 1400,
+     "height": 1000
+    },
+    "backdrop": "plain",
+    "subject": null,
+    "tilt": null,
+    "corners": [],
+    "logoReference": false,
+    "upscale": false,
+    "parts": [
+     {
+      "pick": 1,
+      "id": "cable",
+      "kind": "object",
+      "label": "Charging cable",
+      "box": {
+       "left": 4300,
+       "top": 4200,
+       "right": 5000,
+       "bottom": 5800
+      },
+      "reliable": true
+     },
+     {
+      "pick": 2,
+      "id": "n1",
+      "kind": "object",
+      "label": "Red mug",
+      "box": {
+       "left": 3600,
+       "top": 4200,
+       "right": 4250,
+       "bottom": 5800
+      },
+      "reliable": true
+     },
+     {
+      "pick": 3,
+      "id": "n2",
+      "kind": "object",
+      "label": "Brass key",
+      "box": {
+       "left": 5050,
+       "top": 4200,
+       "right": 5700,
+       "bottom": 5800
+      },
+      "reliable": true
+     },
+     {
+      "pick": 4,
+      "id": "n3",
+      "kind": "object",
+      "label": "Desk lamp",
+      "box": {
+       "left": 3700,
+       "top": 4200,
+       "right": 4200,
+       "bottom": 5800
+      },
+      "reliable": true
+     },
+     {
+      "pick": 5,
+      "id": "n4",
+      "kind": "object",
+      "label": "Blue notebook",
+      "box": {
+       "left": 5100,
+       "top": 4200,
+       "right": 5500,
+       "bottom": 5800
+      },
+      "reliable": true
+     }
+    ]
+   },
+   "operations": {},
+   "adjustParams": {
+    "exposure": {
+     "exposure": {
+      "kind": "number",
+      "min": -8,
+      "max": 8
+     },
+     "blackLevel": {
+      "kind": "number",
+      "min": -0.25,
+      "max": 0.95
+     }
+    },
+    "brightness-contrast": {
+     "brightness": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "contrast": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     }
+    },
+    "shadows-highlights": {
+     "shadows": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "highlights": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "radius": {
+      "kind": "number",
+      "min": 0,
+      "max": 1500
+     }
+    },
+    "color-temperature": {
+     "temperature": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "tint": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     }
+    },
+    "vibrance": {
+     "vibrance": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     },
+     "saturation": {
+      "kind": "number",
+      "min": -1,
+      "max": 1
+     }
+    }
+   },
+   "refusedRungs": [],
+   "currentProgram": {
+    "programId": "lp-sendline",
+    "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "steerEpoch": 0,
+    "intent": [
+     {
+      "id": "i1",
+      "say": "Remove the charging cable.",
+      "layerId": "fix"
+     }
+    ],
+    "queries": [],
+    "pre": [
+     {
+      "id": "fix",
+      "kind": "patch",
+      "where": {
+       "part": "cable"
+      },
+      "source": {
+       "inpaint": "lama"
+      },
+      "detail": "none"
+     }
+    ],
+    "reframe": null,
+    "post": [],
+    "attempts": []
+   },
+   "repair": {
+    "triedRungs": [],
+    "frozenLayerIds": [],
+    "replayLayerIds": [],
+    "targetLayerId": "fix",
+    "doubt": {
+     "layerId": "fix",
+     "primitive": "seam",
+     "about": "where",
+     "box": null,
+     "from": "review",
+     "gating": true,
+     "note": "Halo."
+    }
+   }
+  }
+ },
+ "previews": [
+  {
+   "metadata": {
+    "json": {
+     "assetId": "source",
+     "role": "source",
+     "width": 100,
+     "height": 80,
+     "crop": null
+    }
+   },
+   "dataUrl": "<png 100x80>"
+  },
+  {
+   "metadata": {
+    "json": {
+     "assetId": "source",
+     "role": "source",
+     "width": 40,
+     "height": 40,
+     "crop": {
+      "x": 0,
+      "y": 0,
+      "width": 40,
+      "height": 40,
+      "sourceWidth": 1400,
+      "sourceHeight": 1000
+     }
+    }
+   },
+   "dataUrl": "<png 40x40>",
+   "detail": "high"
+  }
+ ],
+ "turnMetadata": "",
+ "turnGuidance": ""
+}
