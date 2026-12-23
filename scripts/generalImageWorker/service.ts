@@ -57,7 +57,7 @@ import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, 
 import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { DESKTOP_APP_ORIGIN } from '@/lib/platform/host/desktopBridgeContract';
-import { createInMemoryImageReservationLedger, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
+import { createInMemoryImageReservationLedger, isSpendRecordDiskError, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
 import { withImageEscalationAudit } from './imageEscalationReceipt';
 import { withImageDispatchSize, type ImageDispatchSize } from './imageDispatchSize';
@@ -72,6 +72,7 @@ import {
   serializeGeneralImageSetAllowanceResponse,
   serializeGeneralImageWorkerSpendLedgerResponse,
   type GeneralImageSpendLedgerSnapshot,
+  SPEND_RECORD_BLOCKED,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 // 1. Contracts and request helpers — worker interfaces and bounded input helpers
@@ -2087,8 +2088,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           return;
         }
         if (allowanceMicros > 0 && reservationLedger.health() === 'locked') {
-          await reservationLedger.retryLock();
+          await reservationLedger.retryLock(controller.signal);
         }
+        if (!beforeDeadline()) return;
         if (reservationLedger.health() !== 'ready') {
           send(response, 409, {
             code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
@@ -2139,8 +2141,14 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           send(response, 400, { code: 'invalid-request' }, origin);
           return;
         }
-        const reset = await reservationLedger.resetUnreadable();
-        if (!reset.ok) { send(response, 409, { code: 'spend-ledger-not-unreadable' }, origin); return; }
+        const reset = await reservationLedger.resetUnreadable().catch((error: unknown) => {
+          if (isSpendRecordDiskError(error)) return { ok: false, blocked: SPEND_RECORD_BLOCKED.disk } as const;
+          throw error;
+        });
+        if (!reset.ok) {
+          send(response, 409, reset.blocked ? { code: 'spend-ledger-unreadable', message: reset.blocked } : { code: 'spend-ledger-not-unreadable' }, origin);
+          return;
+        }
         if (beforeDeadline()) send(response, 200, serializeGeneralImageResetUnreadableLedgerResponse({
           version: GENERAL_IMAGE_PROTOCOL,
           reset: true,
@@ -2454,8 +2462,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             ? { modelMicros: parsed.assignmentModelAllowanceMicros, totalMicros: parsed.assignmentTotalAllowanceMicros }
             : undefined;
           if (reservationLedger.health() === 'locked') {
-            await reservationLedger.retryLock();
+            await reservationLedger.retryLock(opSignal);
           }
+          if (!beforeDeadline()) return;
           if (reservationLedger.health() !== 'ready') {
             send(response, 409, {
               code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
@@ -2913,8 +2922,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const serviceCeiling = imageService?.maxCostMicrosPerCall ?? 0;
       const ceiling = parsed.cropOnly ? Math.min(parsed.maxCostMicros, serviceCeiling) : serviceCeiling;
       if (reservationLedger.health() === 'locked') {
-        await reservationLedger.retryLock();
+        await reservationLedger.retryLock(controller.signal);
       }
+      if (!beforeDeadline(grant)) { if (child) child.finish(); return; }
       if (reservationLedger.health() !== 'ready') {
         if (child) child.finish();
         send(response, 409, {
@@ -3453,7 +3463,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if(!cleanupError)cleanupError=collectionCleanup.find(result=>result.status==='rejected')?.status==='rejected'?(collectionCleanup.find(result=>result.status==='rejected') as PromiseRejectedResult).reason:undefined;
       if (!cleanupError) cleanupError = shutdown.find(result => result.status === 'rejected')?.status === 'rejected' ? (shutdown.find(result => result.status === 'rejected') as PromiseRejectedResult).reason : undefined;
       server.closeAllConnections();
-      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+      // Nothing to close when the start failed before listening, for example because the spending record could not be opened.
+      if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       if (cleanupError) throw cleanupError;
     },
   };

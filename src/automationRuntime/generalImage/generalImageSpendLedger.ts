@@ -6,7 +6,7 @@ import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { canAutoRetryPaidImageFailure, isVerifiedEmptyImageReply } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { nearMissSlotFits, paidTurnSlotFor, plannedExtraSlotHolds, type PaidTurnSlotKind } from '@/lib/automation/generalImage/paidTurnCalls';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
-import { SPEND_LEDGER_UNREADABLE_MESSAGE, effectiveSpendCallChargedMicros, effectiveSpendCallOverageMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
+import { SPEND_LEDGER_UNREADABLE_MESSAGE, SPEND_RECORD_BLOCKED, isSpendRecordBlockedMessage, effectiveSpendCallChargedMicros, effectiveSpendCallOverageMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type {
   GeneralImageImageReceipt,
   GeneralImageSpendCallEntry,
@@ -1094,7 +1094,13 @@ export function createGeneralImageSpendLedger(
       ports.set({ ledgerState: state.ledgerState, ledgerMessage: state.ledgerMessage, priorSpendUnknown: state.priorSpendUnknown });
       await syncFromWorkerLedger();
       return response.reset;
-    } catch {
+    } catch (error) {
+      // The record may be in use or readable by now, and then the panel has words for that.
+      await syncFromWorkerLedger();
+      if (!ports.disposed() && state.ledgerState === 'unreadable') {
+        state.ledgerMessage = error instanceof Error && isSpendRecordBlockedMessage(error.message) ? error.message : SPEND_RECORD_BLOCKED.other;
+        ports.set({ ledgerState: state.ledgerState, ledgerMessage: state.ledgerMessage });
+      }
       return false;
     }
   }
