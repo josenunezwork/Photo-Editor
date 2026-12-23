@@ -1,18 +1,17 @@
 {
-  "base": "745ea9f1237b56f31206fbaf1ef6bd7c5aaf2dd67acc9583d5f19ccc67804e9a",
-  "result": "4e45d8fd55a43940d5bff351ec0fe8127a02cdaace0a7ee5a554f453f69d3a9b",
+  "base": "4e45d8fd55a43940d5bff351ec0fe8127a02cdaace0a7ee5a554f453f69d3a9b",
+  "result": "dcf63c601dabe40fe512ea3d772a54c8f7de14edc141890300c57238f81d43aa",
   "declarations": [
     {
-      "lane": "mb-op-parity",
+      "lane": "mb-op-chain",
       "files": [
-        "src/engine/ops/curveMath.ts",
         "src/engine/ops/gaussianPyramid.ts",
-        "src/lib/automation/generalImage/cpuAdjustmentOps.ts",
         "src/lib/automation/generalImage/layerProgramAdjustments.ts",
-        "src/lib/automation/generalImage/layerProgramRunner.ts"
+        "src/lib/automation/generalImage/layerProgramRunner.ts",
+        "src/lib/automation/generalImage/sources/layerSourceComposite.ts"
       ],
       "kind": "identity-change",
-      "reason": "The CPU adjustment kernels were rewritten to compute what the editor's shaders compute, so pixels move for levels, curves, exposure, threshold, posterize, hue-saturation, color-balance, photo-filter, color-fill, split-toning, vignette, shadows-highlights, unsharp-mask, sharpen, clarity, brightness-contrast near full contrast, gaussian-blur on cut-outs and wide gaussian-blur. The only one a saved Look reaches is exposure, through match-catalogue-tone and match-set-tone (roleProgram.ts): without a black level it may round differently by one level, and it no longer clips before a soft mask or an opacity is mixed in. curveMath.ts changes a parameter type only; layerProgramRunner.ts keys a cached shadows-highlights layer by its scale; cpuAdjustmentOps.ts also refuses a short alpha curve and subject-safe fills and blurs. gaussianPyramid.ts is unchanged and joins the list because the kernels now read its plan for wide blurs."
+      "reason": "Adjustments in a row now keep the editor's half floats between them instead of rounding to bytes, and every result is cut to a half float before its byte. A saved Look draws at most one adjustment, an exposure under a soft mask (match-catalogue-tone, match-set-tone), so it can move by one level. layerProgramRunner.ts carries the half floats and keys cached layers by them; layerSourceComposite.ts only reports which pixels a studio shadow wrote. gaussianPyramid.ts is unchanged: it moves from the part every Look binds to the renderer code only adjustment layers reach, beside curveMath.ts and edgeSafeDetail.ts, because its one caller here is a wide blur, Clarity or Shadows-Highlights and no ordinary Look has one."
     }
   ]
 }

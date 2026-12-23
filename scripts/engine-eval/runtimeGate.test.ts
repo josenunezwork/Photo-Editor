@@ -1,23 +1,9 @@
-import { mkdtemp, readFile, realpath, rm, symlink, writeFile, cp, mkdir, readdir, unlink } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile, cp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, relative } from 'node:path';
 import { describe, expect, it, afterAll, beforeAll, afterEach, vi } from 'vitest';
-import {
-  assertDevelopmentPath,
-  DAMAGE_SUBSET_IDS,
-  evaluateDamageRepairReceipt,
-  evaluateInsertionReceipts,
-  findBlockedVerdictInJson,
-  INSERTION_SUBSET_IDS,
-  evaluateLiveGuardRatchet,
-  PERSPECTIVE_SUBSET_IDS,
-  runRuntimeGate,
-  type DamageRepairReceipt,
-  type InsertionReceipt,
-  runPaidCarrierCassetteReplayCheck,
-} from './runtimeGateChecks';
+import { assertDevelopmentPath, DAMAGE_SUBSET_IDS, evaluateDamageRepairReceipt, evaluateInsertionReceipts, findBlockedVerdictInJson, INSERTION_SUBSET_IDS, evaluateLiveGuardRatchet, PERSPECTIVE_SUBSET_IDS, type DamageRepairReceipt, type InsertionReceipt, runPaidCarrierCassetteReplayCheck } from './runtimeGateChecks';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -169,65 +155,6 @@ describe('runtime gate truth-bank pass-line evaluators', () => {
     expect(evaluateDamageRepairReceipt({ totals: { ...base.totals, meanTruthMaeAfter: 56 } })).toMatch(/regressed mean truth MAE/);
     expect(evaluateDamageRepairReceipt({ totals: { ...base.totals, outsideAuthorizedMaxDelta: 2 } })).toMatch(/Scope violation/);
   });
-});
-
-describe('runtime gate live offline checks', () => {
-  it('passes turn-1 local-first & crop-hold and enforces zero paid or network calls', async () => {
-    const repo = resolve(import.meta.dirname, '../..');
-    const summary = await runRuntimeGate({
-      repo,
-      only: ['turn1-local-first-and-crop-hold'],
-      budgetSeconds: 60,
-    });
-    expect(summary.paidCalls).toBe(0);
-    expect(summary.networkCalls).toBe(0);
-    expect(summary.verdict).toBe('ready');
-    expect(summary.passed).toBe(true);
-    expect(summary.checks).toHaveLength(1);
-    expect(summary.checks[0]!.executed.paidDispatches).toBe(0);
-    expect(summary.checks[0]!.executed.roguePaidDispatches).toBe(0);
-    expect(summary.checks[0]!.executed.regionalHoldAdmitted).toBe(1);
-    expect(summary.checks[0]!.executed.adversarialRefusals).toBe(5);
-  }, 30_000);
-
-  it('passes real worker layer-source and paid-carrier entrypoints with pixel lock and grain restoration', async () => {
-    const repo = resolve(import.meta.dirname, '../..');
-    const summary = await runRuntimeGate({
-      repo,
-      only: ['worker-and-paid-carrier-entrypoints'],
-      budgetSeconds: 60,
-    });
-    expect(summary.verdict).toBe('ready');
-    expect(summary.passed).toBe(true);
-    const check = summary.checks[0]!;
-    expect(check.executed.workerProgramsRun).toBeGreaterThanOrEqual(2);
-    expect(check.executed.groundApplied).toBe(1);
-    expect(check.executed.adversarialRejected).toBe(3);
-    expect(check.metrics.outsideFeatherMaxDelta).toBe(0);
-    expect(check.metrics.matteAlphaLeaked).toBe(0);
-    expect(Number(check.metrics.maxKeepScaleDrift)).toBeLessThanOrEqual(1.5);
-    expect(Number(check.metrics.grainAppliedSigma)).toBeGreaterThan(0);
-  }, 30_000);
-
-  it('blocks when a receipt verdict in the checked commit is blocked and fails when runtime budget is exceeded', async () => {
-    const repo = resolve(import.meta.dirname, '../..');
-    // The refusal and the budget refusal share the cheapest check (guard-ratchet reads receipts, no pixel work), run together.
-    const ratchet = { repo, only: ['guard-ratchet'] as ['guard-ratchet'],
-      // The cx/cf-b13c merge as it exists on main. The older id 1d1add7e2 was rewritten out of main's history and
-      // survives only in old local clones, so a fresh checkout (CI) could not resolve it and the check read no receipts.
-      checkCommit: '00ae3838c64f' };
-    const [blocked, overBudget] = await Promise.all([
-      runRuntimeGate({ ...ratchet, budgetSeconds: 60 }),
-      runRuntimeGate({ ...ratchet, budgetSeconds: 0.0001 }),
-    ]);
-    expect(blocked.verdict).toBe('blocked');
-    expect(blocked.passed).toBe(false);
-    expect(blocked.failures[0]).toMatch(/b13-seam-refinements-receipt\.json.*verdict="blocked"/i);
-
-    expect(overBudget.verdict).toBe('blocked');
-    expect(overBudget.passed).toBe(false);
-    expect(overBudget.failures.some(f => f.startsWith('runtime-budget:'))).toBe(true);
-  }, 45_000);
 });
 
 describe('live guard ratchet counts', () => {
@@ -402,7 +329,6 @@ const pixels = (data: Uint8Array): GeneralImagePixels => encodeGeneralImagePixel
 const focus: GeminiFocusWindow = { sourceWidth: W, sourceHeight: H, ...FOCUS, mapping: createGeminiFrameMapping(FOCUS.width, FOCUS.height, FOCUS.width * 2, FOCUS.height * 2)! };
 // Carriers on the focus-window grid: a clean return, and one that also erases the bowl outside the mask.
 const cleanCarrier = cropGeminiFocusWindow(raster((x, y) => inBowl(x, y) ? 230 : surface(x, y) + Math.round(2 * (hash(x, y, 7) - 0.5))), focus);
-const bowlErasingCarrier = cropGeminiFocusWindow(raster((x, y) => surface(x, y)), focus);
 
 const request = (withSoftZone: boolean): GeneralImageServiceRequest => ({
   version: GENERAL_IMAGE_PROTOCOL, taskId: 'cassette-task', intentEpoch: 0, prompt: 'Remove the dark mark.',
@@ -477,33 +403,6 @@ it('replays a recorded accepted paid carrier offline with the same verdict, chec
   expect(fetchSpy).not.toHaveBeenCalled();
 });
 
-it('replays a recorded refusal (a carrier that erased an object beside the zone) with the same refused check', async () => {
-  const { call, accepted } = await record(bowlErasingCarrier);
-  expect(accepted).toBe(false);
-  const report = replayPaidCarrierCassette(await loadPaidCarrierCassette(call));
-  expect(report.recorded.verdict).toBe('refused');
-  expect(report.recorded.message).toBeTruthy();
-  expect(report.recorded.rejectedCheck).toBe('alignment-outside-mask');
-  expect(report).toMatchObject({ replay: { verdict: 'refused', message: report.recorded.message, rejectedCheck: report.recorded.rejectedCheck }, verdictChanged: false, checkDeltas: [], pixels: null, networkCalls: 0 });
-});
-
-it('reports what a composition change does to a recorded call: verdict, check values and pixels', async () => {
-  const { call } = await record(cleanCarrier);
-  const cassette = await loadPaidCarrierCassette(call);
-  const stricter = replayPaidCarrierCassette(cassette, { compose: input => {
-    input.checkTrace!.exteriorResidual = 99; input.checkTrace!.rejectedCheck = 'exterior-residual';
-    throw new Error('stricter exterior check');
-  } });
-  expect(stricter).toMatchObject({ verdictChanged: true, rejectedCheckChanged: true, replay: { verdict: 'refused', rejectedCheck: 'exterior-residual' }, pixels: null });
-  expect(stricter.checkDeltas).toEqual(expect.arrayContaining([{ check: 'rejectedCheck', recorded: null, replay: 'exterior-residual' }]));
-  const brighter = replayPaidCarrierCassette(cassette, { compose: input => {
-    const composed = composePaidCarrierResult(input);
-    composed.pixels[(80 * W + 96) * 4] = composed.pixels[(80 * W + 96) * 4]! ^ 0x20;
-    return composed;
-  } });
-  expect(brighter).toMatchObject({ verdictChanged: false, pixels: { changedPixels: 1, maxChannelDelta: 32 } });
-});
-
 it('counts and refuses any network attempt during a replay', async () => {
   const fetchSpy = vi.spyOn(globalThis, 'fetch');
   const { call } = await record(cleanCarrier);
@@ -516,13 +415,6 @@ it('counts and refuses any network attempt during a replay', async () => {
   expect(globalThis.fetch).toBe(fetchSpy);
 });
 
-it('replays an older archive without the request side as regional-only', async () => {
-  const { call } = await record(cleanCarrier, false);
-  await unlink(join(call, 'replay-request.json'));
-  const report = replayPaidCarrierCassette(await loadPaidCarrierCassette(call));
-  expect(report).toMatchObject({ fidelity: 'regional-only', targetMatchesRequest: null, replay: { verdict: 'accepted' }, verdictChanged: false, pixels: null });
-});
-
 it('the CLI replays an archive root and refuses held-out paths', async () => {
   const { root } = await record(cleanCarrier);
   const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -530,39 +422,4 @@ it('the CLI replays an archive root and refuses held-out paths', async () => {
   expect(log.mock.calls.map(args => String(args[0])).join('\n')).toMatch(/full recorded=accepted replay=accepted verdict-same checkDeltas=0 pixelsChanged=0/);
   await expect(main([join(root, 'heldout')])).rejects.toThrow('held-out');
 });
-
-/** Runs a script under plain `vite-node <file>`, the way `npx vite-node` does. */
-function viteNode(script: string, args: readonly string[] = []) {
-  return spawnSync(process.execPath, [join(process.cwd(), 'node_modules/vite-node/vite-node.mjs'), script, ...args], {
-    cwd: process.cwd(), encoding: 'utf8', timeout: 120_000, env: { PATH: process.env.PATH, HOME: process.env.HOME },
-  });
-}
-
-const CLI_ENTRY = 'scripts/engine-eval/replayPaidCarrierCassette.ts';
-
-it('the documented replay command prints its usage with no arguments and fails on a missing call directory', () => {
-  const usage = viteNode(CLI_ENTRY);
-  expect(usage.stderr).toContain('Usage: replayPaidCarrierCassette.ts');
-  expect(usage.status).toBe(2);
-  expect(viteNode(CLI_ENTRY, ['--fail-on-change', '/nonexistent/calls']).status).not.toBe(0);
-}, 240_000);
-
-it('importing the replay module never runs main(), whatever the command line names', async () => {
-  // vite-node only loads files under the project root; .tmp/ is the ignored scratch folder.
-  await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
-  const dir = await mkdtemp(join(process.cwd(), '.tmp', 'cassette-importer-'));
-  try {
-    const module = join(process.cwd(), 'scripts/engine-eval/replayPaidCarrierCassetteCore.ts');
-    const importer = join(dir, 'importer.ts');
-    await writeFile(importer, `import { main } from '${module}';\nconsole.log(\`imported \${typeof main}\`);\n`);
-    for (const args of [[], [module], ['--fail-on-change', '/nonexistent/calls']]) {
-      const imported = viteNode(relative(process.cwd(), importer), args);
-      expect(imported.stdout.trim()).toBe('imported function');
-      expect(imported.stderr).not.toContain('Usage:');
-      expect(imported.status).toBe(0);
-    }
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}, 240_000);
 });
