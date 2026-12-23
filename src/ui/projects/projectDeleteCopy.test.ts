@@ -40,7 +40,7 @@ it('says Delete Permanently leaves other projects, exports and Cloud backups alo
 });
 it('says every photo removal deletes the stored copy too, and cannot be undone', () => {
   const local = { name: 'Campaign' };
-  expect(photoRemovalConsequence(local)).toBe('Any copy this project stores is deleted, with the edits and saved versions. This can’t be undone. Photo files and exports on your computer are not deleted.');
+  expect(photoRemovalConsequence(local)).toBe('Any saved copy in this project is deleted, with the edits and saved versions. Original files stay, linked or imported. This can’t be undone. Photo files and exports on your computer are not deleted.');
   expect(projectPhotoRemoveRejectsBody(local, 3)).toBe(`Remove all 3 rejected photos from “Campaign”, including those hidden by filters? ${photoRemovalConsequence(local)}`);
 });
 it('says a backed-up project loses the photos from Cloud at its next backup, in every removal sentence', () => {

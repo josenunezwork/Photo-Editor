@@ -39,24 +39,9 @@ function photo(id: string, original: string): LibraryDocumentRef {
 }
 const library = (key: Key, ...documents: LibraryDocumentRef[]): LibraryProject => ({ ...key, name: `${key.id}-${key.createdAt}`, updatedAt: 1, documents });
 
-/** What one project leaves in each database, keyed by database and store. The second run is an older kind that does not name the creation time. */
-function rowsOf({ id: projectId, createdAt: projectCreatedAt }: Key, tag: string, startedAt: number): Record<string, Rows> {
-  const run = { projectId, projectCreatedAt };
-  const jobs = [`job-${tag}`, `legacy-${tag}`];
-  const each = (row: (jobId: string) => object) => jobs.map(row);
+/** What one project leaves in each database, keyed by database and store. */
+function rowsOf({ id: projectId, createdAt: projectCreatedAt }: Key, tag: string): Record<string, Rows> {
   return {
-    'gimpshop-automation-jobs': {
-      jobs: [
-        { id: jobs[0], dedupeKey: jobs[0], updatedAt: 1, status: 'running', createdAt: startedAt, plan: { target: { kind: 'project', projectId }, projectMethod: run } },
-        { id: jobs[1], dedupeKey: jobs[1], updatedAt: 1, status: 'done', createdAt: startedAt, plan: { target: { kind: 'project', projectId } } },
-      ],
-      events: each(jobId => ({ jobId, sequence: 0 })),
-      jobItems: each(jobId => ({ jobId, ordinal: 0, status: 'done', methodResult: { storageBytes: 100 } })),
-      interactiveRunCheckpoints: each(jobId => ({ jobId, checkpointDigest: jobId, updatedAt: 1 })),
-      methodCandidates: each(jobId => ({ id: `candidate-${jobId}`, jobId, pixels: new Uint8Array([1, 2]) })),
-      methodPublications: each(jobId => ({ id: `publication-${jobId}`, operationId: jobId, jobId })),
-    },
-    'gimpshop-batch-result-previews': { targetPreviews: each(jobId => ({ id: `${jobId}:0`, jobId, updatedAt: 1 })) },
     'gimpshop-project-prep': {
       photoPrep: [{ prepKey: `prep-${tag}`, projectId, projectCreatedAt, docId: 'p' }],
       eviction: [{ prepKey: `prep-${tag}`, projectId, projectCreatedAt, docId: 'p', accessedAt: 1, bytes: 50 }],
@@ -133,8 +118,7 @@ async function everything() {
   return { databases, files: opfs.files(), keys };
 }
 
-const total = (bytes: number) => ({ 'gimpshop-automation-jobs': { methodCandidates: [{ id: 'method-candidate-storage-total-v1', bytes }] },
-  'gimpshop-project-prep': { eviction: [{ prepKey: 'totalBytes', bytes: bytes / 4 }] } });
+const total = (bytes: number) => ({ 'gimpshop-project-prep': { eviction: [{ prepKey: 'totalBytes', bytes }] } });
 
 /** Fills the device for these projects, so a run with A left out is exactly what a deletion of A must leave. */
 async function fill(projects: readonly (readonly [Key, string])[]): Promise<void> {
@@ -143,18 +127,17 @@ async function fill(projects: readonly (readonly [Key, string])[]): Promise<void
   await deleteProjectPrep('none', 0);
   await deleteProjectConsistency({ id: 'none', createdAt: 0 });
   for (const [key, tag] of projects) {
-    await put(rowsOf(key, tag, key === A_AGAIN ? A_AGAIN.createdAt : 2_000));
+    await put(rowsOf(key, tag));
     for (const name of keysOf(key)) localStorage.setItem(name, 'x');
     if (key !== A_AGAIN) for (const name of idKeysOf(key.id)) localStorage.setItem(name, 'x');
     opfs.write(ORIGINALS, original(tag));
   }
-  await put(total(projects.length * 200));
+  await put(total(projects.length * 50));
   opfs.write(ORIGINALS, SHARED);
   const row = ([key]: readonly [Key, string]) => ({ projectId: key.id, projectCreatedAt: key.createdAt });
   localStorage.setItem('gimpshop.projectExportActivity.v1', JSON.stringify({ v: 1, receipts: projects.map(row) }));
   localStorage.setItem('gimpshop.projectDeliveryLedger.v1', JSON.stringify({ v: 1, projects: projects.map(row) }));
   localStorage.setItem('gimpshop:ask-photo-conversations:v1', JSON.stringify(projects.map(([key]) => ({ key: JSON.stringify([key.id, key.createdAt, 'p']), messages: [] }))));
-  localStorage.setItem('gimpshop.runStoppedByQuit.v1', JSON.stringify(projects.map(([, tag]) => `job-${tag}`)));
   localStorage.setItem('gimpshop.runSchedule.v1', JSON.stringify(projects.filter(([key]) => key !== A_AGAIN).map(([key]) => ({ projectId: key.id }))));
 }
 
@@ -202,38 +185,10 @@ it('keeps a step that failed queued, and finishes it at the next Library check',
   await saveProject(library(A, photo('p', original('a'))));
   await saveProject(library(B, photo('p', original('b'))));
   opfs.locked.add(`${ORIGINALS}/${original('a')}`);
-  const remove = FakeObjectStore.prototype.delete;
-  const refused = vi.spyOn(FakeObjectStore.prototype, 'delete').mockImplementation(function (this: IDBObjectStore, key) {
-    if (this.name === 'methodCandidates') throw new Error('Refused.');
-    return remove.call(this as never, key as never) as never;
-  });
-
   await deleteProjectWithTileIntegrity(A.id);
-  // The run's rows go together or not at all, so what still has to go can be found again.
-  const jobs = (await everything()).databases['gimpshop-automation-jobs/jobs'];
-  expect(jobs).toHaveLength(4);
   expect(await journal()).toMatchObject([{ id: ['project-removal-v1', 'a', 1_000], originals: [original('a')] }]);
 
-  refused.mockRestore();
   opfs.locked.clear();
-  await reconcileTileIntegrity([]);
-  await vi.waitFor(async () => expect(await journal()).toEqual([]));
-  expect(await everything()).toEqual(expected);
-});
-
-it('still knows a deleted project’s runs when only a key could not be written', async () => {
-  const expected = await withoutA([[B, 'b']]);
-  await fill([[A, 'a'], [B, 'b']]);
-  await saveProject(library(A, photo('p', original('a'))));
-  await saveProject(library(B));
-  const setItem = localStorage.setItem.bind(localStorage);
-  const refused = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
-    if (key === 'gimpshop.runStoppedByQuit.v1') throw new Error('Refused.');
-    setItem(key, value);
-  });
-  await deleteProjectWithTileIntegrity(A.id);
-  expect(localStorage.getItem('gimpshop.runStoppedByQuit.v1')).toContain('job-a');
-  refused.mockRestore();
   await reconcileTileIntegrity([]);
   await vi.waitFor(async () => expect(await journal()).toEqual([]));
   expect(await everything()).toEqual(expected);
@@ -245,8 +200,7 @@ it('leaves what names a project by id alone when another project has that id now
   await putInLibrary({ id: ['project-removal-v1', 'a', A.createdAt], deletedAt: 3_000, originals: [] });
   await reconcileTileIntegrity([]);
   await vi.waitFor(async () => expect(await journal()).toEqual([]));
-  const { databases, keys } = await everything();
-  expect(databases['gimpshop-automation-jobs/jobs']).toMatchObject([{ id: 'job-again' }, { id: 'legacy-again' }]);
+  const { keys } = await everything();
   expect(Object.keys(keys)).toEqual(expect.arrayContaining([...idKeysOf('a'), ...keysOf(A_AGAIN)]));
   expect(keysOf(A).filter(key => key in keys)).toEqual([]);
 });
@@ -268,7 +222,7 @@ function closeTabAt(step: string): () => void {
   return () => { vi.restoreAllMocks(); opfs.onRemove = undefined; };
 }
 
-it.each(['drain', 'targetPreviews', 'jobs', 'methodCandidates', 'originals', 'keys', 'journal'])(
+it.each(['drain', 'photoPrep', 'originals', 'keys', 'journal'])(
   'finishes after a reload when the tab closed at the step "%s", even with no project left', async step => {
     const expected = await withoutA([]);
     await fill([[A, 'a']]);

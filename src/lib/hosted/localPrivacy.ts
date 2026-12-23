@@ -67,7 +67,7 @@ async function otherWindows(): Promise<OtherWindows> {
   const names = held.filter(({ clientId }) => clientId !== self).map(({ name = '' }) => name);
   const pageOwners = names.flatMap(name => PAGE_LOCKS.filter(start => name.startsWith(start)).map(start => name.slice(start.length)));
   // A window opened before an update holds only the locks of its work.
-  const windowLocks = [PROCESS_RESOURCE_NAMES.openWindow, PROCESS_RESOURCE_NAMES.recoverySessionOwner].map(scopedResourceName);
+  const windowLocks = [PROCESS_RESOURCE_NAMES.openWindow, PROCESS_RESOURCE_NAMES.recoverySessionOwner, PROCESS_RESOURCE_NAMES.automationExecution].map(scopedResourceName);
   return { open: pageOwners.length > 0 || names.some(name => windowLocks.some(start => name.startsWith(start))), pageOwners };
 }
 

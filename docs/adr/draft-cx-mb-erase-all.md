@@ -20,13 +20,13 @@ for good left its runs, prepared photos, imported originals and Ask words on the
 - When in doubt the data is kept and named. Erase says it is complete only when a second look finds nothing left, the
   browser could list its databases, and no other GIMPshop window is open.
 - Every window holds one shared lock and listens on one channel from start. A window told of an erase stops storing until
-  it is reloaded: opening an erased database fails there, so its run stops and autosave says the photo is not protected.
+  it is reloaded: opening an erased database or writing a key fails there, so its run stops, autosave says the photo is
+  not protected, and a brand kit or preset says it was not saved.
   Its photo, its undo steps and saving to a project go on working, and Erase reports them as left.
 - A project's removal is journaled in the Library, in the transaction that deletes its row, and leaves the journal only
   when every step worked. The Library check at start finishes it, also in an empty Library. A project that is back with
   the same id and creation time is not touched, nor is one this version cannot read.
-- Deleting a project for good deletes its runs, also one still working. ADR 0200 left freeing the prepared results of
-  deleted projects to the owner's word; this change does it as part of the person's own permanent delete.
+- The runs of a deleted project stay on the device, as ADR 0200 leaves them.
 - Removing one photo does not delete its imported original: it may be the only copy, and the dialog says files stay. Its
   random name is remembered beside the project, so the permanent delete, or Erase, removes it if no saved project uses
   it. The photo's preparation goes at once, because it is worked out from the pixels.

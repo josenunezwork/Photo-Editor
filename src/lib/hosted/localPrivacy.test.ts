@@ -161,17 +161,31 @@ describe('Erase local workspace', () => {
     peer.close();
 
     // The other window, once told.
-    class Storage { setItem(key: string, value: string) { localStorage.setItem(key, value); } }
+    class Storage {
+      getItem(key: string) { return localStorage.getItem(key); }
+      setItem(key: string, value: string) { localStorage.setItem(key, value); }
+    }
     vi.stubGlobal('Storage', Storage);
     vi.stubGlobal('window', new EventTarget());
     (await import('@/lib/platform/workspaceErasedElsewhere')).stopStoringWork();
     expect(() => indexedDB.open('gimpshop-recovery', 1)).toThrow('erased in another tab');
     expect(() => indexedDB.open('gimpshop-automation-jobs')).toThrow('erased in another tab');
-    new Storage().setItem('gimpshop:ask', 'words');
-    expect(localStorage.getItem('gimpshop:ask')).toBeNull();
+    const { saveBrandKit } = await import('@/lib/library/brandKitStore');
+    const told = new Storage();
+    expect(saveBrandKit({ name: 'Made after the erase', swatches: ['#112233'] }, told as never)).toEqual({ status: 'write-failed' });
+    expect(told.getItem('gimpshop.brandKits.v1')).toBeNull();
+    // Signing in again keeps its own key, which is not the app's.
+    told.setItem('sb-project-auth-token', 'session');
+    expect(told.getItem('sb-project-auth-token')).toBe('session');
     // Saving to a project, and the pixels of what is on its screen, go on.
     await expect(loadProjectsStrict()).resolves.toHaveLength(3);
     (await seedDatabase('gimpshop-undo-spill')).close();
+  });
+
+  it('is never complete while a tab from an older version runs a batch', async () => {
+    const { PROCESS_RESOURCE_NAMES, scopedResourceName } = await import('@/lib/platform/resourceScope');
+    held.push({ name: scopedResourceName(PROCESS_RESOURCE_NAMES.automationExecution), clientId: 'other-window' });
+    await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: false, remaining: ['work in other open GIMPshop tabs'] });
   });
 
   it('keeps and reports an original written a moment ago, whose project may not name it yet', async () => {

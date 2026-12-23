@@ -26,11 +26,11 @@ export function PROJECT_PERMANENT_DELETE_FACTS(photoCount: number): readonly Dia
 }
 /**
  * The end of every sentence that asks before removing photos from a project: one photo, a selection, or the rejects.
- * The project's copy may be the only one, so it is named. Removal advances `updatedAt`, so a backed-up project
+ * The project's copy may be the only one, so it is named. An imported original stays until the project is deleted for good. Removal advances `updatedAt`, so a backed-up project
  * pushes it: the Cloud copy loses the photos too, and "Cloud backups stay" would be false here.
  */
 export function photoRemovalConsequence(project: Pick<LibraryProject, 'name' | 'sync'>): string {
-  return removalConsequence('Any copy this project stores is deleted, with the edits and saved versions.', project);
+  return removalConsequence('Any saved copy in this project is deleted, with the edits and saved versions. Original files stay, linked or imported.', project);
 }
 /**
  * The same for one photo, whose kind is known. A linked photo's picture is the person's own file and is never touched; a

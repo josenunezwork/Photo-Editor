@@ -419,8 +419,8 @@ exports on your computer and Cloud backups stay where they are.
 offers **Active**, **Archived** and **Recently deleted**. Each row shows the photo count, what the project
 stores on this device when that is known, and when it was put away. **Unarchive** returns a project to Projects. **Restore** returns
 it to where it was: Projects, or Archived if it was archived first. **Delete Permanently…** deletes
-everything saved in the project, including its photos, edits, saved versions, notes and saved looks, and cannot be undone. Its runs go too, also one still working, with their
-prepared photos, and so do the original files an agent imported into it, unless another project uses them. Photo files and exports
+everything saved in the project, including its photos, edits, saved versions, notes and saved looks, and cannot be undone.
+Original files an agent imported into it go too, unless another project uses them. Photo files and exports
 on your computer, other projects (including duplicates) and Cloud backups stay where they are.
 
 **Looks…** opens the Saved Looks and catalog consistency workflow (needs at least 3 photos). To
@@ -576,8 +576,9 @@ The tile's action row offers:
 - **Versions (N)** — snapshot documents only; see *Version history*.
 - **Remove from project** — asks first. For a photo stored in the project: *"The copy stored in this project is deleted, with its
   edits and saved versions."* For a linked photo: *"The linked file stays on your device. Any edits and saved versions
-  this project has of it are deleted."* For a photo on another device, or several at once: *"Any copy this project stores
-  is deleted, with the edits and saved versions."* Each ends *"This can’t be undone. Photo files and exports on your
+  this project has of it are deleted."* For a photo on another device, or several at once: *"Any saved copy in this project
+  is deleted, with the edits and saved versions. Original files stay, linked or imported."* An imported original stays
+  until the project is deleted permanently. Each ends *"This can’t be undone. Photo files and exports on your
   computer are not deleted."* While Cloud backup is on
   for the project, it adds *"The next Cloud backup makes the same removal in your account."*
 

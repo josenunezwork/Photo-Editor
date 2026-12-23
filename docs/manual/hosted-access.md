@@ -300,8 +300,9 @@ Three properties of erase worth knowing:
   they are being removed.
 
 Erase says it is finished only when nothing is left. While another GIMPshop tab is open it never is: that
-tab still holds its work. It is told to stop storing, so its photo loses crash recovery until you reload that
-tab; save it first if you want it. The sign-out completes and names what is left, for example:
+tab still holds its work. It is told to stop storing until you reload it: its photo loses crash recovery, and a
+preset, brand kit or preference changed there is not saved. Save the photo first if you want it. The
+sign-out completes and names what is left, for example:
 
 > Signed out, but some things are still in this browser: open photos, work in other open GIMPshop tabs. Close
 > other GIMPshop tabs, then clear this site’s data in your browser settings before sharing the device. That
