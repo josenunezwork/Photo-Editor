@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8cebe86cc3851229260d3cb07e562f549de5e130",
-  "editorRevision": "8cebe86cc3851229260d3cb07e562f549de5e130",
+  "qualifiedBase": "d93d6a32f77f475e9934b7b0594098a8b5113e3a",
+  "editorRevision": "d93d6a32f77f475e9934b7b0594098a8b5113e3a",
   "files": [
     {
       "path": "index.html",
@@ -756,8 +756,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "4b70d0d7a20e8d777998dad797e31823da386ce55463be257d758b2e51ed49ad",
-      "bytes": 86612
+      "sha256": "ffe2f632f8c64089c5cd1e060e5aa567a318b4952242d3c35c170e96d3236716",
+      "bytes": 86791
     },
     {
       "path": "scripts/ci-unit-gate.ts",
@@ -2061,8 +2061,8 @@
     },
     {
       "path": "scripts/offline-plan.ts",
-      "sha256": "30722e4133c18db680cb241db57e39583931469c7f1ed7ccfadeae052f37e200",
-      "bytes": 18006
+      "sha256": "99a70952eb69b0d91c9aa0a1e998a02fc19ace43104dcccb43727c50e8c71677",
+      "bytes": 18014
     },
     {
       "path": "scripts/openai-automation-edit.ts",
@@ -13091,8 +13091,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx",
-      "sha256": "a6955218c820ecaa3bd43f2635dd962cf8943894edf64216bb3ba3d8a3b99aff",
-      "bytes": 17884
+      "sha256": "e58f98ed479fd7d620a537688511d2b506a2c10c4fc5a90b46f8f57bf0cb5225",
+      "bytes": 18012
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStartingPoints.tsx",
@@ -24056,8 +24056,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "7d9bcc3e4fc820c6e7f55f842c16fb36092b6356dd92cc4f84079964d41f4686",
-      "bytes": 236776
+      "sha256": "d546d129ddeb6e6659405c87b6828e6eb0429c279d00fdb8db4d846ca6bfd18a",
+      "bytes": 237032
     }
   ]
 }
