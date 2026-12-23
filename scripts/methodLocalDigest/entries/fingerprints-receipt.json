@@ -1,17 +1,15 @@
 {
-  "base": "6298c2e60556b52743a6ee34ec74ddd125937df0667c7106efab6ce6381f2c50",
-  "result": "0c6756caa548558763722f86d6b30598e0884876fb502e5195ff34cad142b416",
+  "base": "0c6756caa548558763722f86d6b30598e0884876fb502e5195ff34cad142b416",
+  "result": "cb2b881b10f3bf9f5aedbeb93a0eb518b888544c74d0a2c08175b61b89c46b96",
   "declarations": [
     {
-      "lane": "eng-leftinplace",
+      "lane": "hx-adjustselect",
       "files": [
-        "src/lib/automation/generalImage/layerProgramRunner.ts",
-        "src/lib/automation/generalImage/matteWriteScope.ts",
-        "src/lib/automation/generalImage/sceneModelAnalysis.ts",
-        "src/lib/automation/generalImage/sceneModelBuilder.ts"
+        "src/engine/ops/registry.ts",
+        "src/lib/library/projectDocuments.ts"
       ],
       "kind": "equivalent",
-      "reason": "The only behaviour change is in protectedMarkWriteScope: a found product gives up the finder's own pixels of a removed object to that object's local removal. That code runs only for parts of kind product or product-subpart that listPartMeta returns, and only for a target whose part meta carries objectFind on an atlas with getFoundMask. The atlases a saved Look, role method or recorded automation runs on (catalogueLayerRunner, methodLocalRunner, projectRoleBatch, recordedRoleAtlas) have none of the three, so the scopes are the ones they had. sceneModelBuilder.ts only adds the objectFind field to a part's meta and getFoundMask to its atlas (computed by new functions in sceneModelAnalysis.ts); its masks, parts and scopes are unchanged and nothing else reads either. In layerProgramRunner.ts a reframed atlas carries getFoundMask over when the atlas it wraps has one, and names the methods it leaves out as undefined; for these atlases it answers as before. localRemovalWriteScope is new and called only by the Ask flow."
+      "reason": "A saved Look stores no area and its steps cover the whole photo, so its nodes carry no `area`. registry.ts: effectsHash, a cache key, adds an `area` key only for a node that has one and drops the `selection` marker. projectDocuments.ts: a snapshot also carries the area records its document uses; with none, no field is added and the bytes are the same."
     }
   ]
 }

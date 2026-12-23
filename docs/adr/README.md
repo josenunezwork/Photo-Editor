@@ -389,3 +389,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2064 | [Draft ADR — A batch run says whether it lives, and one Ctrl+C stops it cleanly](2064-draft-adr-a-batch-run-says-whether-it-lives-and-one-ctrl-c.md) |
 | 2065 | [ADR — Draft — A look said with a crop or turn keeps a white background unless that would leave a seam in the product](2065-adr-draft-a-look-said-with-a-crop-or-turn-keeps-a-white.md) |
 | 2066 | [Draft ADR ask-wholestop: a marked-area request asks before the whole photo leaves, whatever it costs](2066-draft-adr-ask-wholestop-a-marked-area-request-asks-before.md) |
+| 2067 | [Draft ADR: an adjustment belongs to the area it was made in](2067-draft-adr-an-adjustment-belongs-to-the-area-it-was-made-in.md) |

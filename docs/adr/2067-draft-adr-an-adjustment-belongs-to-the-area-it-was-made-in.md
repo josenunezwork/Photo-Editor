@@ -1,4 +1,4 @@
-# Draft ADR: an adjustment belongs to the area it was made in
+# ADR 2067 — Draft ADR: an adjustment belongs to the area it was made in
 
 Status: draft (lane hx-adjustselect, 2026-12-22). A product ruling; the design was approved before it was built.
 Supersedes the live clip described in ADR 0248, whose node and layer markers now only say "whole layer".
