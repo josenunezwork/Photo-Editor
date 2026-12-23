@@ -1156,6 +1156,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/automationRuntime/generalImage/layerProgramFlow.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/paidPatchCache.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/plannerGenerativeAdmission.ts': ['agent-image-program', 'agent-image-task'],
+  'src/automationRuntime/generalImage/secondDraftRepeat.ts': ['agent-image-program', 'agent-image-task'],
   'src/engine/ops/layerEffectCacheBudget.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/automation/agent/agentExportRequest.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/agent/agentPolicyFeedback.ts': ['agent-leaf', 'agent-run'],

@@ -9,8 +9,10 @@
  * must fit a free extra slot, so a turn never sends more calls, or holds more, than was shown.
  *
  * A slot promises a count and an amount of money, nothing else: its kind only fixes how much it may hold, and any
- * paid call of the turn that fits the hold may take it. The one exception is the near-miss slot: only the near-miss
- * second call (`nearMissSlotFits`) may take it, and no other call can ever see it (`paidTurnSlotFor` skips it).
+ * paid call of the turn that fits the hold may take it. The one exception is the near-miss slot, the removal's second
+ * try: only a call the flow marked as that second try (`nearMissSlotFits`) may take it, and no other call can ever see
+ * it (`paidTurnSlotFor` skips it). Two calls are marked, whichever comes first: the second draft on a wider zone after
+ * the first patch was refused or lost, and the near-miss call on a small leftover after the first patch won.
  */
 
 /** Runaway stop: no turn has more paid image call slots than this, whatever its routes declare. */
@@ -21,7 +23,7 @@ export const PAID_REGIONAL_SLOT_HOLD_MICROS = 200_000;
 
 /**
  * The size of an extra call slot: it fixes the slot's worst-case hold and nothing else. A whole-photo call never fits a
- * regional slot. `near-miss` holds what a regional slot holds and is reserved for the near-miss second call alone.
+ * regional slot. `near-miss` holds what a regional slot holds and is reserved for a removal's one marked second try.
  */
 export type PaidTurnSlotKind = 'regional' | 'whole-photo' | 'near-miss';
 
@@ -36,9 +38,9 @@ export interface PaidTurnRouteCalls {
    */
   readonly graphicPrintRetry?: boolean;
   /**
-   * A reviewed paid removal with a small localized leftover may take ONE focused second regional call on it
-   * (`nearMissSecondPaid`, draft ADR w7-nearmiss); a crop-only call. Its slot is planned last (dropped first when the
-   * allowance is short) and is the near-miss call's own.
+   * A paid removal may take ONE second regional call (`nearMissSecondPaid`): a focused one on a small localized
+   * leftover of a patch that stands (ADR 0249), or a second draft when the first patch was refused or lost (draft ADR
+   * eng-secondtry); a crop-only call. Its slot is planned last (dropped first when the allowance is short).
    */
   readonly nearMissRefine?: boolean;
 }
@@ -108,8 +110,13 @@ export interface PaidTurnSlots {
   readonly freeExtraHolds: readonly number[];
   /** The hold shown for a first call of this kind; it may not reserve more. Null when the service's own per-call hold is the only bound, or before the turn is planned. */
   readonly firstHoldMicros?: number | null;
-  /** The hold of the turn's near-miss slot while it is free; only the near-miss second call may take it. */
+  /** The hold of the turn's near-miss slot while it is free; only a removal's marked second try may take it. */
   readonly nearMissHoldMicros?: number | null;
+  /**
+   * False while the turn's last call has brought back no picture: still out, failed, blocked or never answered. A second
+   * try answers a picture that came back wrong; it is not a way to pay again for a call that failed.
+   */
+  readonly lastReplyArrived?: boolean;
 }
 
 /**
@@ -136,12 +143,13 @@ export function mayDispatchPaidCallThisTurn(turn: PaidTurnSlots, holdMicros: num
 }
 
 /**
- * Whether the near-miss second call, reserving `holdMicros`, fits the turn's own near-miss slot: the turn's first call
- * has been taken and the near-miss slot shown for the turn is still free and covers the hold. No other slot counts.
+ * Whether a removal's marked second try (the second draft or the near-miss call), reserving `holdMicros`, fits the
+ * turn's near-miss slot: the turn's first call has been taken and brought back a picture, and the slot shown for the
+ * turn is still free and covers the hold. No other slot counts.
  */
 export function nearMissSlotFits(turn: PaidTurnSlots, holdMicros: number): boolean {
   const hold = turn.nearMissHoldMicros;
-  return holdMicros > 0 && !turn.firstFree && hold !== null && hold !== undefined && holdMicros <= hold;
+  return holdMicros > 0 && !turn.firstFree && turn.lastReplyArrived !== false && hold !== null && hold !== undefined && holdMicros <= hold;
 }
 
 /**

@@ -5,6 +5,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, productEditNeedsFlatPhotoV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -598,7 +599,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   // A Keep leaves its graph as `currentDraft` with the photo showing the document; a later request moves publication
   // off `committed` without a new draft, so open parts are listed only while the photo presents a draft.
   const draftPresented = view.presentation !== 'live-document';
-  const unmet = showDraftDetails && draftPresented && latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
+  const unmet = showDraftDetails && draftPresented && (latestMessage?.replyDrafted !== false || view.decision?.kind === 'partial' && view.reply?.kind === 'draft') && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
   const listed: readonly AskTurnMessage[] = acknowledged ? [...messages, { id: acknowledged.id, role: 'user', text: acknowledged.text }] : messages;
@@ -732,7 +733,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     {askReplied && !working && !question ? <AskProjectEarlierLine line={earlierLine} /> : null}
     {waiting || latestDiscarded ? null : nowBelow}
     <AskChangeList withdrawEnabled={view.actions['withdraw-clause'].enabled}
-      onAnswer={onUseWordsAsDraft} answerDisabledReason={wordsDraftDisabledReason} open={unmet.map(clause => ({ id: clause.clauseId, wording: clause.wording, note: ASK_SUPPORT_COPY[clause.support],
+      onAnswer={onUseWordsAsDraft} answerDisabledReason={wordsDraftDisabledReason} open={unmet.map(clause => ({ id: clause.clauseId, wording: clause.wording, note: clause.support === 'guided' && view.currentDraft && (clause.operation?.kind === 'frame-subject' || clause.operation?.kind === 'floor-shadow')
+        ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.productEditNext(productEditNeedsFlatPhotoV1(view.currentDraft.graph, view.photoNeedsFlattening)) : ASK_SUPPORT_COPY[clause.support],
         earlier: latestRequestWords !== null && wordingsOfLatest([clause.wording], latestRequestWords).length === 0,
         onWithdraw: withdrawable && askWithdrawableClause(clause) ? () => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); } : null }))} />
     {waiting ? null : followUps}

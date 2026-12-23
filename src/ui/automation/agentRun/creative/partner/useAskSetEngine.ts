@@ -208,7 +208,7 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
       const { pinGeneralImageFollowupWorker } = await import('@/automationRuntime/generalImage/generalImageFollowupController');
       const { acquireGeneralImageActiveItemSlot } = await import('@/automationRuntime/generalImage/generalImageActiveItemSlots');
       const { computeEngineBatchConcurrency } = await import('@/automationRuntime/generalImage/generalImageAssignmentCoordinator');
-      const { createAskSetEngineCanvas } = await import('./askSetEngineCanvas');
+      const { askSetEngineWorker, createAskSetEngineCanvas } = await import('./askSetEngineCanvas');
       const { sha256Bytes } = await import('@/lib/automation/core/digest');
       const { createGeneralImagePreview } = await import('@/lib/automation/generalImage/pixels');
       const { canKeepGeneralImageSelection } = await import('@/ui/automation/agentRun/generalImage/generalImageKeepable');
@@ -409,16 +409,7 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
               },
             });
             const dispatchCurrent = async () => taskCurrent() && await sourceCurrent() && taskCurrent();
-            const taskWorker = { ...pinnedWorker,
-              async propose(request: Parameters<typeof pinnedWorker.propose>[0], signal: AbortSignal) {
-                if (!await dispatchCurrent() || signal.aborted) throw new DOMException('Source changed.', 'AbortError');
-                return await pinnedWorker.propose(request, signal);
-              },
-              async imageEdit(request: Parameters<typeof pinnedWorker.imageEdit>[0], signal: AbortSignal, onPartial?: Parameters<typeof pinnedWorker.imageEdit>[2]) {
-                if (!await dispatchCurrent() || signal.aborted) throw new DOMException('Source changed.', 'AbortError');
-                return await pinnedWorker.imageEdit(request, signal, onPartial);
-              },
-            };
+            const taskWorker = askSetEngineWorker(pinnedWorker, dispatchCurrent);
             const controller = createGeneralImageTaskController(taskWorker, canvas, {
               ...(deliveryPolicy ? { deliveryPolicy } : {}),
             });

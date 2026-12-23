@@ -551,7 +551,11 @@ export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariant
   ): Promise<import('./sceneSamProtocol').GeneralImageSceneSamResult>;
   experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
   experimentBatch?(request: GeneralImageExperimentBatchRequest, signal: AbortSignal, onBranch?: GeneralImageExperimentBranchListener): Promise<GeneralImageExperimentBatchResult>;
-  imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener): Promise<GeneralImageServiceResult>;
+  /**
+   * `refuseRepeat`: an automatic second try, which the engine must not send when its final body equals any request already
+   * posted in the same run. `run`: caller's id for the person's run (new turn or Try Again); omitted by older callers.
+   */
+  imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener, options?: Readonly<{ refuseRepeat?: true; run?: string }>): Promise<GeneralImageServiceResult>;
   authorizeWholePhoto?(request: import('./editScope').GeneralImageWholePhotoGrantRequest, signal: AbortSignal): Promise<import('./editScope').GeneralImageWholePhotoGrantResult>;
   prepareMethodRegion?(request: GeneralImageMethodRegionPreparationRequest, signal: AbortSignal, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<GeneralImageMethodRegionPreparationResult>;
   region?(request: GeneralImageRegionRequest<GeneralImageAsset>, signal: AbortSignal): Promise<GeneralImageRegionResult>;

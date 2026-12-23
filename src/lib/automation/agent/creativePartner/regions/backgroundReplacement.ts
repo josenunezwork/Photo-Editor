@@ -22,15 +22,22 @@ export interface FloorShadowIntentV1 {
   readonly strengthPermille: number;
 }
 
-type SolidBackdropOperationV1 = Extract<CreativeAssignmentOperationV1, { kind: 'color-fill' }>
+type SubjectBackdropOperationV1 = Extract<CreativeAssignmentOperationV1, { kind: 'color-fill' }>
   & Readonly<{ scope: { kind: 'region'; regionId: string } }>;
 
-export function findSolidSubjectBackdropV1(graph: CreativeAssignmentGraphV1): SolidBackdropOperationV1 | null {
+/** The one fill that replaces the background whole: a solid colour (`transparentPermille` 0) or see-through (1000). */
+export function findSubjectBackdropV1(graph: CreativeAssignmentGraphV1): SubjectBackdropOperationV1 | null {
   const fills = graph.operations.filter(op => op.kind === 'color-fill');
   const fill = fills.length === 1 ? fills[0] : null;
   return fill?.kind === 'color-fill' && fill.scope.kind === 'region'
-    && fill.opacityPermille === 1000 && fill.transparentPermille === 0
+    && fill.opacityPermille === 1000 && (fill.transparentPermille === 0 || fill.transparentPermille === 1000)
     ? { ...fill, scope: fill.scope } : null;
+}
+
+/** Whether a sized product frame in `graph` paints its background pure white (no backdrop fill, or a white one). */
+export function sizedProductFrameOnWhiteV1(graph: CreativeAssignmentGraphV1): boolean {
+  const fill = findSubjectBackdropV1(graph);
+  return !fill || fill.transparentPermille === 0 && fill.redByte === 255 && fill.greenByte === 255 && fill.blueByte === 255;
 }
 
 const PRODUCT_NOUN = `(?:(?:(?:the|my|this|our) )?(?:subject|${SUBJECT_PRODUCT_NOUN_SOURCE})|it)`;
