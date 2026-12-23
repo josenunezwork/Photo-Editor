@@ -38,7 +38,11 @@ disagreed:
 - **The ledger drops first what a delivery decision repeats**, oldest first, and only then its oldest other records.
   The records of the press being saved count as repeated, because their decision is saved next. So a press of any size
   never pushes out an answer on a Ready card or a hand or Ask fix; what does not fit is the press's own, and every
-  reader takes that from its decision. Cmd+Z also gives back an earlier answer whose replacement did not fit.
+  reader takes that from its decision. Presses taken back newest first leave the ledger with exactly the answers it held
+  before them.
+- **An undo brings back a record that a decision repeated only while that decision stands.** The person may have taken
+  that answer back while its record was out of the ledger, and then its photos wait. This also holds for Ask's Undo of a
+  Keep on a photo that had an answer.
 - A tool or a model may suggest an answer. Only a person's press becomes one, and only through this writer.
 
 ## What a person will notice
@@ -72,8 +76,8 @@ a Keep is undone.
 New or still true:
 
 - More than 1,000 answers that only the ledger holds still push the oldest one out.
-- When a later press pushes an earlier press's repeated records out, taking back only the earlier one no longer returns
-  an answer it had replaced. Those photos wait for the person.
+- At the ledger's bound, presses taken back in another order than newest first can leave a photo without the answer its
+  press had replaced. It waits for the person.
 - A record write that failed is not tried again. The line stays until a later write succeeds.
 - Answers taken back before this change have no `undone` row, so they still count until the person answers those photos
   again.

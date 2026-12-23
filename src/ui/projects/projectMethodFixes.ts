@@ -134,21 +134,24 @@ export interface RecordProjectMethodFixEntry {
 /** What one ledger write did: the records it wrote, and the earlier records of the same results it took the place of. */
 export interface RecordedProjectMethodFixes {
   readonly records: readonly ProjectMethodFix[];
-  /** Exactly as they were saved. An undo of this write hands each back through `clearFixes`' `restore`. */
+  /** Exactly as they were saved. An undo of this write hands these very objects back through `clearFixes`' `restore`. */
   readonly replaced: readonly ProjectMethodFix[];
   /**
-   * Records this write took out because the ledger was at its bound: those it dropped, and those it replaced with a
-   * record that did not fit. Absent when there are none.
-   * An undo hands it to `clearFixes`, which puts them back only while the ledger is still exactly what this write
+   * What an undo needs to put a ledger at its bound back exactly as it was. Absent below it, or when this write took
+   * nothing out.
+   * An undo hands it to `clearFixes`, which uses it only while the ledger is still exactly what this write
    * saved: the ledger keeps no history, so after any later write a slot left empty could be one a person cleared
    * since, and putting an old decision back there would undo their clear.
    */
   readonly evicted?: EvictedProjectMethodFixes;
 }
 
-/** The records one write took out at the bound, oldest first, and the envelope that write saved (memory only). */
+/** What one write at the bound took out of the ledger, and the envelope it saved (memory only). */
 export interface EvictedProjectMethodFixes {
+  /** Those it dropped, and those it replaced with a record that did not fit, oldest first. Empty when every new record fitted. */
   readonly records: readonly ProjectMethodFix[];
+  /** The job and ordinal of every record in the ledger before that write, in the ledger's order. */
+  readonly order: readonly string[];
   readonly savedAs: string;
 }
 

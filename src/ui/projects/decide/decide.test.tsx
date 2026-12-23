@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
@@ -9,7 +10,9 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { clearProjectChanges, newestProjectChange, newestTakenBackChange } from '@/state/projectChangeOrder';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { recordAskSetHeldFix, undoAskSetHeldFix } from '@/ui/automation/agentRun/creative/partner/askSetHeldFix';
 import { NEED_YOU_COPY } from '@/ui/projects/catalogue-flow/needYouCopy';
+import { groupDecisionsKey } from '@/ui/projects/groupDecisionRecords';
 import { currentPhotoAnswers, standingAnswerKinds } from '@/ui/projects/photoAnswers';
 import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { MAX_PROJECT_METHOD_FIXES } from '@/ui/projects/projectMethodFixes';
@@ -43,7 +46,6 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodKeepHost', () => ({
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => ({ phase: 'absent' }), subscribe: () => () => undefined,
 } }));
-await import('fake-indexeddb/auto');
 const { projectRecord } = await import('@/lib/automation/project/record');
 const { clearNotedAnswer, decideAnswers, noteAnswer } = await import('./answers');
 const { ProjectMethodReview } = await import('@/ui/projects/project-methods-lazy/ProjectMethodReview');
@@ -85,23 +87,26 @@ const review = () => render(<ProjectMethodReview actions={{} as CanvasActions} f
 const page = () => render(<CatalogueNeedYou project={project} jobId="job" held={project.documents} runOrdinal={id => Number(id.slice(1))}
   renderTile={ref => ref.title} />);
 /** Opens Full Review's confirmation for the whole group. */
-async function open(kind: 'original' | 'omit') {
-  fireEvent.click(await screen.findByRole('button', { name: GROUP_COPY[kind](PHOTOS) }));
+async function open(kind: 'original' | 'omit', count = PHOTOS) {
+  fireEvent.click(await screen.findByRole('button', { name: GROUP_COPY[kind](count) }));
   return within(await screen.findByRole('alertdialog'));
 }
-async function pressInReview(kind: 'original' | 'omit') {
-  const dialog = await open(kind);
-  await act(async () => { fireEvent.click(dialog.getByRole('button', { name: GROUP_COPY[kind](PHOTOS) })); });
+async function pressInReview(kind: 'original' | 'omit', count = PHOTOS) {
+  const dialog = await open(kind, count);
+  await act(async () => { fireEvent.click(dialog.getByRole('button', { name: GROUP_COPY[kind](count) })); });
 }
 const pressOnPage = async (name: string) => {
   await waitFor(() => expect(document.querySelector('[data-need-you-group="cropped-at-edge"]')).not.toBeNull());
   fireEvent.click(screen.getByRole('button', { name }));
 };
 
-/** The answer every reader of the page, hub, Activity and exports goes by, for each photo. */
+/** The answer every reader of the page, hub, Activity and exports goes by, for each photo that has one, in order. */
 const run: ProjectPhotoOpenRun = { jobId: 'job', createdAt: 1, madeAt: 2, endedAt: 2, ready: false };
-const answers = () => [...standingAnswerKinds(currentPhotoAnswers(project),
-  { openRuns: new Map(project.documents.map(ref => [ref.id, [run]])), runCreatedAt: new Map([['job', 1]]) }).values()];
+const answers = () => {
+  const kinds = standingAnswerKinds(currentPhotoAnswers(project),
+    { openRuns: new Map(project.documents.map(ref => [ref.id, [run]])), runCreatedAt: new Map([['job', 1]]) });
+  return project.documents.flatMap(ref => kinds.get(ref.id) ?? []);
+};
 const recorded = async () => (await projectRecord().readEventsOfType({ projectId: project.id, projectCreatedAt: 1 }, 'choice-made')).rows
   .map(event => event.type === 'choice-made' ? `${event.ordinal}:${event.outcome}` : '');
 const each = (outcome: string) => project.documents.map((_, ordinal) => `${ordinal}:${outcome}`);
@@ -162,9 +167,9 @@ describe('a press while the Fix ledger is full', () => {
     const at = { tileDocumentId: on.id.replace('p', 't-'), revisionAtAdd: null, versionCount: 0 };
     return { jobId, ordinal, documentRefId: on.id, kind: 'left-out', recordedHead: at, fixedHead: at, decidedAt: 1 };
   };
-  /** Fills the ledger to its bound with such answers, `first` being the oldest. */
-  function fill(first: readonly ReturnType<typeof alone>[] = []) {
-    const earlier = Array.from({ length: MAX_PROJECT_METHOD_FIXES - first.length }, (_, n) => alone('earlier', n, photo(PHOTOS + n)));
+  /** Fills the ledger to its bound, less `room`, with such answers, `first` being the oldest. */
+  function fill(first: readonly ReturnType<typeof alone>[] = [], room = 0) {
+    const earlier = Array.from({ length: MAX_PROJECT_METHOD_FIXES - room - first.length }, (_, n) => alone('earlier', n, photo(PHOTOS + n)));
     localStorage.setItem(ledgerKey(), JSON.stringify({ v: 1, fixes: [...first, ...earlier] }));
     return localStorage.getItem(ledgerKey());
   }
@@ -191,6 +196,51 @@ describe('a press while the Fix ledger is full', () => {
     await act(async () => { await redoProjectGridChange(newestTakenBackChange(project.id, 1)!); });
     expect(answers()).toEqual(all('original'));
   });
+
+  /** The first photo is a group of its own, the others are another. */
+  const splitGroups = () => {
+    items.value = (items.value as object[]).map((item, ordinal) => ordinal ? { ...item, methodFailureJson: JSON.stringify({ failures: ['margin-text'] }) } : item);
+  };
+  const undoNewest = () => act(async () => { await undoProjectGridChange(newestProjectChange(project.id, 1)!); });
+
+  it.each([[[1]], [[0, 1]]])('gives back the earlier answers with Cmd+Z of two presses, newest first (earlier answers about photos %j)', async earlier => {
+    splitGroups();
+    const full = fill(earlier.map(ordinal => alone('job', ordinal, photo(ordinal))));
+    review();
+    await pressInReview('original', PHOTOS - 1);
+    await pressInReview('omit', 1);
+    await waitFor(() => expect(answers()).toEqual(['left-out', ...all('original').slice(1)]));
+    await undoNewest();
+    expect(answers()).toEqual([...earlier.includes(0) ? ['left-out'] : [], ...all('original').slice(1)]);
+    await undoNewest();
+    expect(localStorage.getItem(ledgerKey())).toBe(full);
+  });
+
+  it('does not give back with Cmd+Z an answer it pushed out that was taken back in Full Review since', async () => {
+    splitGroups();
+    const others = fill([], 1);
+    review();
+    await pressInReview('omit', 1);
+    await pressInReview('original', PHOTOS - 1);
+    const batch = screen.getByText('Photo 0', { selector: '[data-project-method-resolved] *' }).closest('div')!;
+    fireEvent.click(within(batch).getByRole('button', { name: GROUP_COPY.undo }));
+    await waitFor(() => expect(answers()).toEqual(all('original').slice(1)));
+    await undoNewest();
+    expect(answers()).toEqual([]);
+    expect(localStorage.getItem(ledgerKey())).toBe(others);
+  });
+});
+
+it.each(['taken back', 'unreadable'])('Ask’s Undo returns the answer its Keep replaced unless it was taken back since: in doubt a photo stays out (%s)', async since => {
+  page();
+  await pressOnPage(NEED_YOU_COPY.leaveOut(PHOTOS));
+  await waitFor(() => expect(newestProjectChange(project.id, 1)).not.toBeNull());
+  const recordedHead = { tileDocumentId: 't-0', revisionAtAdd: null, versionCount: 0 };
+  const kept = recordAskSetHeldFix(project, { jobId: 'job', ordinal: 0, recordedHead }, { ...photo(0), source: { kind: 'snapshot', tileDocumentId: 'kept' } })!;
+  if (since === 'unreadable') localStorage.setItem(groupDecisionsKey(project), '{');
+  else await act(async () => { await undoProjectGridChange(newestProjectChange(project.id, 1)!); });
+  expect(undoAskSetHeldFix(kept)).toBe(true);
+  expect(currentPhotoAnswers(project).get('p0')?.map(({ kind }) => kind) ?? []).toEqual(since === 'unreadable' ? ['left-out'] : []);
 });
 
 describe('what the project remembers', () => {
