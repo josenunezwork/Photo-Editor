@@ -91,6 +91,8 @@ function openDatabase(): Promise<IDBDatabase> {
         if (event.persisted) return;
         db.close(); indexedDB.deleteDatabase(name);
       });
+      // Erase Local Workspace (`WORKSPACE_ERASE_EVENT`, this window only) deletes this database; an open connection would block it.
+      globalThis.window?.addEventListener('gimpshop:workspace-erase', () => { db.close(); database = null; }, { once: true });
       resolve(db);
     };
   });

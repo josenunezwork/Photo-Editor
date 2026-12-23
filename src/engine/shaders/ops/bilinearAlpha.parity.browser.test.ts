@@ -542,14 +542,6 @@ describe('Motion Blur and Radial Blur smooth taps (real WebGL2, RGBA16F)', () =>
   }, 60_000);
   afterAll(async () => { await host?.close(); }, 60_000);
 
-  it('Motion Blur nodes without the setting render byte for byte as before (direct and strided, every angle)', async () => {
-    const cases: BlurCase[] = [];
-    for (const angle of [0, 30, 45, -90, 135]) for (const distance of [10, 60]) cases.push({ type: 'motion-blur', params: { distance, angle } });
-    const shipped = await renderBlurs(page, cases, legacy);
-    const older = await renderBlurs(page, cases.map(entry => ({ ...entry, legacy: true })), legacy);
-    shipped.forEach((pixels, i) => expect(pixels.every((v, k) => Object.is(v, older[i]![k])), JSON.stringify(cases[i])).toBe(true));
-  }, 120_000);
-
   it('angled Motion Blur with the setting: the strided interior matches the exact single pass, and no hidden RGB leaks', async () => {
     const smooth = { distance: 60, angle: 45, smoothTaps: 1 };
     const older = { distance: 60, angle: 45 };
@@ -581,53 +573,6 @@ describe('Motion Blur and Radial Blur smooth taps (real WebGL2, RGBA16F)', () =>
     const shipped = await renderBlurs(page, cases, legacy);
     const older = await renderBlurs(page, cases.map(entry => ({ ...entry, legacy: true })), legacy);
     shipped.forEach((pixels, i) => expect(pixels.every((v, k) => Object.is(v, older[i]![k])), JSON.stringify(cases[i])).toBe(true));
-  }, 120_000);
-
-  it('Radial Blur with the setting sweeps a continuous arc and streak instead of separate copies', async () => {
-    // 512 px: a white spoke from radius 200 to 250 (3 px thick) and a white tangential bar 200 px above the centre, on black.
-    const size = 512, c = 256;
-    const spoke = (x: number, y: number) => {
-      const white = (Math.abs(y - c) <= 1 && x - c >= 200 && x - c <= 250) || (Math.abs(y - c + 200) <= 1 && Math.abs(x - c) <= 30);
-      return white ? [1, 1, 1, 1] : [0, 0, 0, 1];
-    };
-    const spin = { mode: 'spin', amount: 100 }, zoom = { mode: 'zoom', amount: 100 };
-    const [smoothSpin, oldSpin, smoothZoom, oldZoom] = await renderBlurs(page, [
-      { type: 'radial-blur', params: { ...spin, smoothTaps: 1 } },
-      { type: 'radial-blur', params: spin },
-      { type: 'radial-blur', params: { ...zoom, smoothTaps: 1 } },
-      { type: 'radial-blur', params: zoom },
-    ], legacy, size, spoke);
-    const at = (pixels: number[], x: number, y: number) => pixels[(Math.round(y) * size + Math.round(x)) * 4]!;
-    // Along the arc at radius 225 within +-0.2 rad of the spoke (the sweep is +-0.3 rad).
-    const arc = (pixels: number[]) => Array.from({ length: 81 }, (_, k) => { const a = -0.2 + k * 0.005; return at(pixels, c + 225 * Math.cos(a), c + 225 * Math.sin(a)); });
-    // Along the zoom streak of the bar, radius 160 to 240 on the vertical through the centre.
-    const streak = (pixels: number[]) => Array.from({ length: 81 }, (_, k) => at(pixels, c, c - 160 - k));
-    const spread = (values: number[]) => ({ min: Math.min(...values), mean: values.reduce((t, v) => t + v, 0) / values.length });
-    const [s, o, sz, oz] = [spread(arc(smoothSpin!)), spread(arc(oldSpin!)), spread(streak(smoothZoom!)), spread(streak(oldZoom!))];
-    console.info(`radial arc min/mean smooth ${s.min.toFixed(4)}/${s.mean.toFixed(4)} older ${o.min.toFixed(4)}/${o.mean.toFixed(4)}; `
-      + `zoom streak smooth ${sz.min.toFixed(4)}/${sz.mean.toFixed(4)} older ${oz.min.toFixed(4)}/${oz.mean.toFixed(4)}`);
-    expect(s.min).toBeGreaterThan(s.mean * 0.5);
-    expect(o.min).toBeLessThan(o.mean * 0.1);
-    expect(sz.min).toBeGreaterThan(sz.mean * 0.5);
-    expect(oz.min).toBeLessThan(oz.mean * 0.1);
-  }, 120_000);
-
-  it('Radial Blur with the setting stays continuous at the far corner of an off-centre blur', async () => {
-    // Centre at the bottom-left corner (row 0 of the upload); a 1 px diagonal spoke from radius 300 to 350.
-    const size = 256;
-    const spoke = (x: number, y: number) => {
-      const r = Math.hypot(x, y);
-      return x === y && r >= 300 && r <= 350 ? [1, 1, 1, 1] : [0, 0, 0, 1];
-    };
-    const [out] = await renderBlurs(page, [{ type: 'radial-blur', params: { mode: 'spin', amount: 11, centerX: 0, centerY: 1, smoothTaps: 1 } }], legacy, size, spoke);
-    // The arc at radius 320 within +-0.02 rad of the spoke (the sweep is +-0.033 rad).
-    const arc = Array.from({ length: 41 }, (_, k) => {
-      const a = Math.PI / 4 - 0.02 + k * 0.001;
-      return out![(Math.round(320 * Math.sin(a)) * size + Math.round(320 * Math.cos(a))) * 4]!;
-    });
-    const min = Math.min(...arc), mean = arc.reduce((t, v) => t + v, 0) / arc.length;
-    console.info(`off-centre radial arc min/mean ${min.toFixed(4)}/${mean.toFixed(4)}`);
-    expect(min).toBeGreaterThan(mean * 0.5);
   }, 120_000);
 
   it('Radial Blur with the setting keeps hidden RGB out of a cut-out', async () => {

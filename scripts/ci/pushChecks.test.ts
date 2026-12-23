@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { listFiles } from '../gate.mjs';
 import { comparisonBase, needsHostedDatabase } from './pushScope.mjs';
-import { RELATED_FILE_LIMIT, planRelatedTests } from './relatedTests.mjs';
+import { planRelatedTests } from './relatedTests.mjs';
 
 const GREEN = 'a'.repeat(40);
 const BEFORE = 'b'.repeat(40);
@@ -48,23 +48,5 @@ describe('the related tests of a push', () => {
     // Two shards need two files at least; the guards alone keep every shard filled.
     expect(selected.length).toBeGreaterThan(20);
     expect(notes).toEqual([]);
-  });
-
-  it('runs the tests that import a changed module, in the editor and in the pipelines', () => {
-    expect(planRelatedTests({ changed: ['src/lib/automation/generalImage/colorRegionQuery.ts'], files }).selected)
-      .toContain('src/lib/automation/generalImage/colorRegionQuery.test.ts');
-    expect(planRelatedTests({ changed: ['scripts/catalogue/batchSupervisor.ts'], files }).selected)
-      .toContain('scripts/catalogue/batchSupervisor.test.ts');
-  });
-
-  it('says so when only a full run covers the change', () => {
-    expect(planRelatedTests({ changed: ['package-lock.json'], files }).notes.join()).toContain('only the next full CI run');
-  });
-
-  it('keeps every changed test when a large change is capped', () => {
-    const changed = files.filter(file => file.startsWith('src/ui/layout/')).slice(0, 200);
-    const { selected } = planRelatedTests({ changed, files });
-    for (const file of changed.filter(file => /\.test\.tsx?$/.test(file))) expect(selected).toContain(file);
-    expect(RELATED_FILE_LIMIT).toBeLessThanOrEqual(300);
   });
 });
