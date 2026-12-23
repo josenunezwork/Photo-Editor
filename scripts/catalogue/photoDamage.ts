@@ -93,7 +93,7 @@ function sample(raster: DamageRaster, xs: ReturnType<typeof spans>, ys: ReturnTy
   return out;
 }
 
-function soften(image: Float32Array, w: number, h: number): Float32Array {
+export function soften(image: Float32Array, w: number, h: number): Float32Array {
   const out = image.slice();
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) for (let c = 0; c < 3; c++) {
     const p = (y * w + x) * 3 + c;
@@ -105,7 +105,7 @@ function soften(image: Float32Array, w: number, h: number): Float32Array {
 }
 
 /** Largest channel step across two pixels, in either direction. */
-function edges(image: Float32Array, w: number, h: number): Float32Array {
+export function edges(image: Float32Array, w: number, h: number): Float32Array {
   const out = new Float32Array(w * h);
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
     const p = y * w + x;
@@ -117,7 +117,7 @@ function edges(image: Float32Array, w: number, h: number): Float32Array {
   return out;
 }
 
-function spread(mask: Uint8Array, w: number, h: number, r: number, keepAll = false): Uint8Array {
+export function spread(mask: Uint8Array, w: number, h: number, r: number, keepAll = false): Uint8Array {
   const pass = (from: Uint8Array, step: number, length: number, lines: number, lineStep: number) => {
     const out = new Uint8Array(from.length);
     for (let l = 0; l < lines; l++) {
@@ -133,9 +133,9 @@ function spread(mask: Uint8Array, w: number, h: number, r: number, keepAll = fal
   return pass(pass(mask, 1, w, h, w), w, h, w, 1);
 }
 
-interface Group { x0: number; y0: number; x1: number; y1: number; count: number }
+export interface Group { x0: number; y0: number; x1: number; y1: number; count: number }
 /** Joins marked pixels that `joined` connects; the largest group first. */
-function groups(mask: Uint8Array, joined: Uint8Array, w: number, h: number): Group[] {
+export function groups(mask: Uint8Array, joined: Uint8Array, w: number, h: number): Group[] {
   const seen = new Uint8Array(w * h), queue = new Int32Array(w * h), list: Group[] = [];
   for (let s = 0; s < joined.length; s++) {
     if (!joined[s] || seen[s]) continue;
@@ -154,7 +154,7 @@ function groups(mask: Uint8Array, joined: Uint8Array, w: number, h: number): Gro
 }
 
 /** Local colour of the source's own backdrop: medians of source pixels the result shows as background, spread across the frame. */
-function backdropOf(source: Float32Array, cleared: Uint8Array, w: number, h: number): (x: number, y: number, c: number) => number {
+export function backdropOf(source: Float32Array, cleared: Uint8Array, w: number, h: number): (x: number, y: number, c: number) => number {
   const n = 16, cell = new Float32Array(n * n * 3).fill(-1);
   for (let gy = 0; gy < n; gy++) for (let gx = 0; gx < n; gx++) {
     const x0 = Math.floor(gx * w / n), x1 = Math.floor((gx + 1) * w / n), y0 = Math.floor(gy * h / n), y1 = Math.floor((gy + 1) * h / n);

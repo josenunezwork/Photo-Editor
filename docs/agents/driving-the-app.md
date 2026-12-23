@@ -182,7 +182,8 @@ Chromium; without the variable it is skipped.
 | `failure-canceled-rollout` | A canceled run trying one adjustment across a project, in Activity, with its report open. |
 | `failure-canceled-series` | A canceled run of a reviewed series, in Activity, with its report open. |
 | `failure-canceled-steps` | A canceled run of recorded steps, in Activity, with its report open. |
-| `failure-export-stopped` | An export of many photos stopped partway. |
+| `failure-export-late-stop` | An export that finishes under the pointer on Stop Export, and one late click there: no second export starts. |
+| `failure-export-stopped` | An export of many photos stopped partway, and one more click where Stop Export was. |
 | `failure-linked-file-locked` | A photo linked to a file that was locked again: the browser no longer gives permission. |
 | `failure-linked-file-missing` | A photo linked to a file that was moved or deleted. |
 | `failure-look-sample-held` | The Looks preview on a device without the look model. Nobody presses Download. |
@@ -238,6 +239,7 @@ need updating when copy changes.
 | `still` | `caret?`, `scrollbars?`, `off?` | Freezes transitions and hides the caret; `"off": true` undoes it. |
 | `clearToasts` | none | Dismisses toasts. |
 | `click` | a target, `double?`, `ms?`, `timeoutMs?` | Moves the real mouse to the target (scrolling it into view) and clicks. |
+| `clickAgain` | none | Presses the mouse where it already is, at once: a late or second click after something changed under the pointer. |
 | `hover` | a target, `ms?`, `timeoutMs?` | Moves the real mouse to the target. |
 | `type` | `text`, `perCharMs?` | Types with the real keyboard, character by character. |
 | `key` | `key` | One key press such as `Enter`, `Escape`, `ArrowLeft`, `t` or `Meta+a`. |

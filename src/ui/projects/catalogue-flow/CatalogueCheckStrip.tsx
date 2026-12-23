@@ -457,6 +457,8 @@ export interface CatalogueNeedYouProps {
    * again). The page decides what it says; `again` is this row's own decision for that reason's photos.
    */
   readonly secondLine?: (reason: NeedYouReasonKind, row: NeedYouSecondLineRow) => ReactNode;
+  /** Why the page cannot take a decision right now, or null. */
+  readonly waitReason?: string | null;
 }
 
 /**
@@ -478,17 +480,17 @@ export interface NeedYouSecondLineRow {
  */
 export function CatalogueNeedYou({
   project, jobId, held, runOrdinal, renderTile, onOpenInAsk, onOpenFullReview, setAside, onPutBack, readyCount, renderThumb, renderGroupExtras,
-  onChoicesRecorded, secondLine,
+  onChoicesRecorded, secondLine, waitReason = null,
 }: CatalogueNeedYouProps) {
   const queue = useCatalogueCheckQueue(project, jobId);
   const { entries, lookDefinition } = queue;
-  const decisionsDisabledReason = queue.deliveryUnavailableReason === 'running'
+  const decisionsDisabledReason = waitReason ?? (queue.deliveryUnavailableReason === 'running'
     ? NEED_YOU_COPY.runningDecisionsRefusal
     : queue.deliveryUnavailableReason === 'paused'
       ? NEED_YOU_COPY.pausedDecisionsRefusal
       : queue.deliveryUnavailableReason === 'stopped'
         ? NEED_YOU_COPY.stoppedDecisionsRefusal
-        : null;
+        : null);
   // What the record says was last sent to the image engine for this run, for the line under the row.
   const lastSend = useLastGroupSend(project, jobId);
   const [lastMessage, setMessage] = useState<PressMessage | null>(null);
@@ -526,7 +528,7 @@ export function CatalogueNeedYou({
   };
   const choose = async (choice: PageChoice) => {
     const ordinals = choice === 'keep-size' ? keepSize : smaller;
-    if (ordinals.length === 0 || choosingNow.current) return;
+    if (ordinals.length === 0 || choosingNow.current || waitReason !== null) return;
     choosingNow.current = true;
     setChoosing(choice);
     modelNeed.clear();
@@ -550,7 +552,7 @@ export function CatalogueNeedYou({
   const extras = (group: NeedYouGroup<LibraryDocumentRef>) => {
     const page = renderGroupExtras?.(group) ?? null;
     const choices = group.reason === 'would-enlarge' && !queue.live && (keepSize.length > 0 || smaller.length > 0)
-      ? <NeedYouChoices keepOwnSize={keepSize.length} smallerResult={smaller.length} busy={choosing} disabled={choosing !== null}
+      ? <NeedYouChoices keepOwnSize={keepSize.length} smallerResult={smaller.length} busy={choosing} disabled={choosing !== null || waitReason !== null}
         onChoose={choice => { void choose(choice); }} />
       : null;
     const firstPhoto = group.refs[0];
@@ -566,7 +568,7 @@ export function CatalogueNeedYou({
     return { actions: <>{choices}{page?.actions}</>, below: <>{fullReviewButton}{second}{page?.below}</> };
   };
   const undo = () => {
-    if (!last?.length) return;
+    if (!last?.length || waitReason !== null) return;
     const taken = queue.undo(last);
     // Still standing after an Undo that took nothing back: storage refused the write, so the button stays.
     if (taken === 0 && !queue.undone(last)) { setMessage({ text: COPY.undoNotSaved, alert: true }); return; }
@@ -602,7 +604,7 @@ export function CatalogueNeedYou({
     <GroupEngineBoardLine projectId={project.id} jobId={jobId} lastSend={lastSend} />
     {message ? <div className="mo-reveal mt-1.5 flex min-w-0 flex-wrap items-center gap-2 px-0.5 text-[12px]" data-catalogue-need-you-message="true">
       <p aria-atomic="true" className="min-w-0 text-secondary" role={message.alert ? 'alert' : 'status'}>{message.text}</p>
-      {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" onClick={undo}>{COPY.needYouUndo}</button> : null}
+      {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" disabled={waitReason !== null} title={waitReason ?? undefined} onClick={undo}>{COPY.needYouUndo}</button> : null}
     </div> : null}
     <ObjectModelNeedLine need={modelNeed} />
     {!queue.live && modelNeed.photos === 0 ? <ObjectModelRunLine projectId={project.id} jobId={jobId} held={heldRows} /> : null}

@@ -1,7 +1,7 @@
 import type { CreativeAssignmentSourceV1 } from './assignmentTypes';
 import { isStraightenRequestV1, readCropIntentV1 } from './geometryAndNoise';
 import { canDraftCreativeAssignmentInRegionV1, splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
-import { readBareExcludedPartV1, readLookExclusionBesideLookV1, splitLookExclusionV1, type LookExclusionTargetV1, type LookExclusionV1 } from './regions/lookExclusion';
+import { readBareExcludedPartV1, readPartRemarkV1, readLookExclusionBesideLookV1, splitLookExclusionV1, splitLookPlacementV1, type LookExclusionTargetV1, type LookExclusionV1 } from './regions/lookExclusion';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 
 const PRESERVE = /^(?:(?:keep|leave|preserve|keeping|leaving|preserving) (?!only\b)|without (?:changing|affecting|touching)\b|(?:do not|don’t|don't) (?:change|affect|touch)\b|while (?:keeping|leaving|preserving)\b)/iu;
@@ -10,13 +10,39 @@ export interface CreativeAssignmentCompoundStepsV1 {
   readonly steps: readonly string[];
   /** Words that protect a part Ask cannot mask: nothing is drafted until the person says how. */
   readonly unboundProtection: string | null;
-  /** A part every look in the message leaves out. Absent when the message names none. */
+  /** A part every look in the message leaves out, or the one part they are all for. Absent when the message names none. */
   readonly exclusion?: Readonly<{ wording: string; target: LookExclusionTargetV1 }>;
 }
 
 /** A crop or turn moves the whole frame, so no part can be left out of it. */
 const isLook = (step: string): boolean => readCropIntentV1(step) === null && !isStraightenRequestV1(step)
   && canDraftCreativeAssignmentInRegionV1(step);
+
+export interface CreativeAssignmentPlacedStepV1 {
+  readonly text: string;
+  /** The look without its place, and the place. Null for a step that goes where it always goes. */
+  readonly placed: Readonly<{ look: string; wording: string; target: LookExclusionTargetV1 }> | null;
+}
+
+/**
+ * Several steps of which at least one names its own place: “brighter on the right and a bit warmer overall”. A step
+ * that says “it” after a remark about a part (“the mug looks grey, can you liven it up”) is for that part too. Null
+ * when no step has a place, so the message keeps its ordinary reading.
+ */
+export function readPlacedStepsV1(steps: readonly string[], size?: Pick<CreativeAssignmentSourceV1, 'width' | 'height'>): readonly CreativeAssignmentPlacedStepV1[] | null {
+  if (steps.length < 2) return null;
+  let remarked: LookExclusionTargetV1 | null = null;
+  const read = steps.map((text): CreativeAssignmentPlacedStepV1 => {
+    const own = readSubjectBackgroundRequest(text, 'local', size) ? null : splitLookPlacementV1(text);
+    if (own?.exclusion.target && isLook(own.look)) {
+      if (readPartRemarkV1(text)) remarked = own.exclusion.target;
+      return { text, placed: { look: own.look, wording: text, target: own.exclusion.target } };
+    }
+    return remarked && /\bit\b/iu.test(text) && isLook(text)
+      ? { text, placed: { look: text, wording: text, target: remarked } } : { text, placed: null };
+  });
+  return read.some(step => step.placed) ? read : null;
+}
 
 /** Keep qualifications bound to the edit they constrain; apply no edit whose protection cannot be expressed. */
 export function readCreativeAssignmentCompoundStepsV1(
@@ -77,6 +103,16 @@ export function readCreativeAssignmentCompoundStepsV1(
       partMayFollow = true;
     } else {
       unboundProtection = part;
+    }
+  }
+  // “More contrast only on the product”: one look and the place it is for. Several looks may each have a place of their
+  // own, which one mask cannot serve, so those keep their reading.
+  // “Warmer, only on the product” arrives as two steps and is the same request.
+  const placeable = steps.length === 1 ? steps[0]! : steps.length === 2 && /^(?:but )?(?:only|just)\b/iu.test(steps[1]!) ? steps.join(' ') : null;
+  if (placeable !== null && excluded.length === 0 && unboundProtection === null && !readSubjectBackgroundRequest(placeable, 'local', size)) {
+    const placed = splitLookPlacementV1(placeable);
+    if (placed?.exclusion.target && isLook(placed.look)) {
+      return { steps: [placed.look], unboundProtection: null, exclusion: { wording: placed.exclusion.wording, target: placed.exclusion.target } };
     }
   }
   const first = excluded[0];

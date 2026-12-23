@@ -1615,7 +1615,7 @@
   color: var(--text-primary);
 }
 
-:root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
+:root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true'], [data-swap-held]) {
   background-color: var(--button-disabled-fill);
   background-image: none;
   border-color: var(--button-edge);
@@ -1628,13 +1628,19 @@
 }
 
 /* A ghost has no fill to flatten: only its words go grey. */
-:root .btn.btn-ghost:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
+:root .btn.btn-ghost:is(:disabled, [aria-disabled='true']):not([aria-busy='true'], [data-swap-held]) {
   background-color: transparent;
   border-color: transparent;
 }
 
 :root .btn.btn[aria-busy='true'] {
   cursor: progress;
+  opacity: 1;
+}
+
+/* Refused for under a second after a swap in place (`useHeldAfterSwap`): grey and back would read as a broken button. */
+:root .btn.btn[data-swap-held] {
+  cursor: default;
   opacity: 1;
 }
 
