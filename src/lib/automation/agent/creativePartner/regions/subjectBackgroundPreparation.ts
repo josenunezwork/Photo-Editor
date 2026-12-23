@@ -46,6 +46,8 @@ export interface SubjectBackgroundPreparationPorts {
 
 export interface WorkingSubjectCutout {
   readonly guidedByRegion?: boolean;
+  /** Found by contrast alone, with no mark from the person: the outline may run through the product. */
+  readonly byContrast?: boolean;
   readonly sourceAlphaCutout?: boolean;
   readonly width: number;
   readonly height: number;
@@ -108,7 +110,7 @@ export function subjectCandidateBoxesV1(alpha: Uint8Array, width: number, height
     .map(({ x, y, width: w, height: h }) => Object.freeze({ x, y, width: w, height: h })));
 }
 
-type ReplacementMatteDetails = Readonly<{ tightened: Uint8Array; shadow: Uint8Array | null; floorShadow: FloorShadowParams | null; most: Uint8Array | null }>;
+type ReplacementMatteDetails = Readonly<{ tightened: Uint8Array; shadow: Uint8Array | null; floorShadow: FloorShadowParams | null; most: Uint8Array | null; least: Uint8Array | 'unsure' | null }>;
 /** By the working matte, which belongs to one version of one photo: trying a second colour then costs no second search. */
 const replacementDetails = new WeakMap<Uint8Array, ReplacementMatteDetails>();
 
@@ -117,18 +119,24 @@ async function replacementMatteDetails(
   pixels: Uint8Array | null,
   hasFace: boolean,
 ): Promise<ReplacementMatteDetails> {
-  if (pixels?.length !== work.width * work.height * 4) return { tightened: work.alpha, shadow: null, floorShadow: null, most: null };
+  if (work.byContrast) return { tightened: work.alpha, shadow: null, floorShadow: null, most: null, least: 'unsure' };
   const known = replacementDetails.get(work.alpha);
   if (known) return known;
+  // Without the pixels nobody can say what the matte left out, unless the rule below would not be asked anyway.
+  if (pixels?.length !== work.width * work.height * 4) return { tightened: work.alpha, shadow: null, floorShadow: null, most: null, least: work.guidedByRegion || hasFace ? null : 'unsure' };
   // Arms and hair around a face enclose skin-toned and blurred background that colour cannot settle.
-  const backdrop = hasFace ? null
-    : (await import('./replacementSubjectMatte')).findBackdropInMatte(work.width, work.height, pixels, work.alpha);
+  const [matte, reach] = hasFace ? [null, null] : await Promise.all([import('./replacementSubjectMatte'), import('./backdropReach')]);
+  // Marked by the person: their marks say what the product is.
+  const mayAddParts = !work.guidedByRegion;
+  const backdrop = matte?.findBackdropInMatte(work.width, work.height, pixels, work.alpha) ?? null;
+  const tightened = tightenSubjectEdgeSpill(work.width, work.height, pixels, work.alpha);
   const details = {
-    tightened: tightenSubjectEdgeSpill(work.width, work.height, pixels, work.alpha),
+    tightened,
     shadow: backdrop ? backdrop.shadow : extractGroundedContactShadowAlpha8(work.width, work.height, pixels, work.alpha, { hasFace }),
     // Only a shadow read off the fitted floor: what the helper finds may be hair or a soft edge.
     floorShadow: backdrop?.shadow ? floorShadowParams(work.width, work.height, backdrop.shadow) : null,
     most: backdrop?.most ?? null,
+    least: mayAddParts && reach?.leastProduct(work.width, work.height, pixels, releaseBackdrop(limitReplacementSpill(work.alpha, tightened), backdrop?.most ?? null)) || null,
   };
   replacementDetails.set(work.alpha, details);
   return details;
@@ -142,6 +150,12 @@ function groundSubject(subject: Uint8Array, shadow: Uint8Array): void {
 /** Lowers the product's share to `most`, where the matte covered backdrop. */
 function releaseBackdrop(subject: Uint8Array, most: Uint8Array | null): Uint8Array {
   if (most) for (let i = 0; i < subject.length; i += 1) if (most[i]! < subject[i]!) subject[i] = most[i]!;
+  return subject;
+}
+
+/** Raises the product's share to `least`, where the matte left out words and pale parts the backdrop does not reach. */
+function keepParts(subject: Uint8Array, least: Uint8Array | null): Uint8Array {
+  if (least) for (let i = 0; i < subject.length; i += 1) if (least[i]! > subject[i]!) subject[i] = least[i]!;
   return subject;
 }
 
@@ -159,6 +173,7 @@ type CachedCutoutVersion =
   | {
       readonly kind: 'ready';
       readonly guidedByRegion?: boolean;
+      readonly byContrast?: boolean;
       readonly sourceAlphaCutout?: boolean;
       readonly width: number;
       readonly height: number;
@@ -255,7 +270,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let pending: Promise<void> | null = null;
   let controller: AbortController | null = null;
   let mask: Uint8Array | null = null;
-  let working: { width: number; height: number; alpha: Uint8Array; guidedByRegion?: boolean; sourceAlphaCutout?: boolean } | null = null;
+  let working: { width: number; height: number; alpha: Uint8Array; guidedByRegion?: boolean; byContrast?: boolean; sourceAlphaCutout?: boolean } | null = null;
   let seed: Uint8Array | null = null;
   let seedGrid: SubjectCutoutGrid | null = null;
   let details: CutoutDetailMask | null = null;
@@ -315,7 +330,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       backgroundFeatureless = cached.backgroundFeatureless;
       lowConfidence = cached.lowConfidence;
       ambiguousReplacementSubject = cached.ambiguousReplacementSubject;
-      working = { guidedByRegion: cached.guidedByRegion, sourceAlphaCutout: cached.sourceAlphaCutout, width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha };
+      working = { guidedByRegion: cached.guidedByRegion, byContrast: cached.byContrast, sourceAlphaCutout: cached.sourceAlphaCutout, width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha };
       details = cached.details;
       faceGrid = cached.faceGrid;
       refusalReason = null;
@@ -418,6 +433,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         if (!isCurrent()) return;
         // Loaded while the cut-out runs, so the first background request does not wait for it.
         void import('./replacementSubjectMatte').catch(() => undefined);
+        void import('./backdropReach').catch(() => undefined);
         const [rawOutcome, { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1 }] = await Promise.all([
           ports.cutout(workingSource, rgba, abort.signal),
           import('./subjectCutoutRefinement'),
@@ -468,7 +484,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
             alpha = trimmed;
           }
         }
-        working = { width: workingSource.width, height: workingSource.height, alpha, guidedByRegion };
+        const byContrast = !guidedByRegion && faceGrid === null && cutoutMethod === 'contrast';
+        working = { width: workingSource.width, height: workingSource.height, alpha, guidedByRegion, byContrast };
         backgroundFeatureless = isBackgroundFeaturelessV1(workingSource.width, workingSource.height, rgba, alpha);
         if (!guidedByRegion && cutoutMethod === 'portrait' && faceGrid !== null && !backgroundFeatureless) {
           // A small person in a detailed scene may be incidental. Replacing everything outside
@@ -510,7 +527,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         }
         if (held.versionKey !== undefined) {
           writeVersionCache(scope, held.versionKey, {
-            kind: 'ready', guidedByRegion,
+            kind: 'ready', guidedByRegion, byContrast,
             width: held.width,
             height: held.height,
             workingWidth: workingSource.width,
@@ -580,13 +597,13 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       if (!current) { invalidate(); return null; }
       if (matches(source, current) && status === 'ready' && working) {
         if (reliableProductOnly && (lowConfidence || faceGrid !== null)) return null;
-        return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, sourceAlphaCutout: working.sourceAlphaCutout, backgroundFeatureless };
+        return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, byContrast: working.byContrast, sourceAlphaCutout: working.sourceAlphaCutout, backgroundFeatureless };
       }
       if (current.versionKey !== undefined) {
         const cached = readVersionCache(current.cacheScope ?? instanceScope, current.versionKey);
         if (cached?.kind === 'ready' && cached.width === current.width && cached.height === current.height) {
           if (reliableProductOnly && (cached.lowConfidence || cached.faceGrid !== null)) return null;
-          return { width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha, guidedByRegion: cached.guidedByRegion, sourceAlphaCutout: cached.sourceAlphaCutout, backgroundFeatureless: cached.backgroundFeatureless };
+          return { width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha, guidedByRegion: cached.guidedByRegion, byContrast: cached.byContrast, sourceAlphaCutout: cached.sourceAlphaCutout, backgroundFeatureless: cached.backgroundFeatureless };
         }
       }
       return null;
@@ -600,7 +617,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       try { await Promise.race([held, cancelled]); }
       finally { signal.removeEventListener('abort', cancel); }
       if (signal.aborted || disposed || !matches(expected, source) || !matches(source, ports.read()) || status !== 'ready' || !working) return null;
-      return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, sourceAlphaCutout: working.sourceAlphaCutout, backgroundFeatureless };
+      return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, byContrast: working.byContrast, sourceAlphaCutout: working.sourceAlphaCutout, backgroundFeatureless };
     },
     async get(target: SubjectBackgroundTarget, origin: CreativeAssignmentAttemptV1['origin'], signal: AbortSignal): Promise<Uint8Array | null> {
       if (disposed || origin !== 'local' || signal.aborted || target !== 'subject' && target !== 'background' && target !== 'face') return null;
@@ -732,9 +749,9 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           : ports.capturePreview?.(expected);
         if (!current()) return null;
         const pixels = preview?.width === width && preview.height === height ? preview.data : null;
-        const { tightened, shadow, most } = await replacementMatteDetails(work, pixels, faceGrid !== null);
-        if (!current()) return null;
-        subject = releaseBackdrop(limitReplacementSpill(work.alpha, tightened), most);
+        const { tightened, shadow, most, least } = await replacementMatteDetails(work, pixels, faceGrid !== null);
+        if (!current() || least === 'unsure') return null;
+        subject = keepParts(releaseBackdrop(limitReplacementSpill(work.alpha, tightened), most), least);
         if (shadow) groundSubject(subject, shadow);
       }
       const alpha = regionComplementMaskV1(subject);
@@ -760,7 +777,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const large = !regionGridIsAdmittedV1(expected.width, expected.height);
       const preview = (large || expected.sourceTier === 'S1') && ports.capturePreview ? ports.capturePreview(expected) : null;
       const workingPixels = preview ? preview.data : ports.capture(expected);
-      const { tightened, shadow, most } = await replacementMatteDetails(work, workingPixels, faceGrid !== null);
+      const { tightened, shadow, most, least } = await replacementMatteDetails(work, workingPixels, faceGrid !== null);
+      if (least === 'unsure') return null;
 
       let subjectFull = await preparation.forKeep('subject', 'local', signal);
       if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read())) return null;
@@ -768,6 +786,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const tightenedFull = upsampleAlpha8Bilinear(tightened, work.width, work.height, expected.width, expected.height);
       subjectFull = subjectFull ? limitReplacementSpill(subjectFull, tightenedFull) : tightenedFull;
       releaseBackdrop(subjectFull, most && upsampleAlpha8Bilinear(most, work.width, work.height, expected.width, expected.height));
+      keepParts(subjectFull, least && upsampleAlpha8Bilinear(least, work.width, work.height, expected.width, expected.height));
       if (shadow) groundSubject(subjectFull, upsampleAlpha8Bilinear(shadow, work.width, work.height, expected.width, expected.height));
       const bgMask = regionComplementMaskV1(subjectFull);
       if (!regionMaskIsAdmittedV1(bgMask, expected.width, expected.height, Number.MAX_SAFE_INTEGER)) return null;

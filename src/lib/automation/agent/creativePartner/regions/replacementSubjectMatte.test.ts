@@ -278,13 +278,13 @@ describe('the backdrop as one surface', () => {
 describe('what Ask asks of the correction', () => {
   const signal = new AbortController().signal;
   /** Ask's draft on a photo twice the working size. */
-  function preparing(options: { picture?: Picture; face?: boolean; preview?: () => Uint8Array; revision?: () => number } = {}) {
+  function preparing(options: { picture?: Picture; face?: boolean; matte?: Uint8Array; marked?: boolean; byContrast?: boolean; preview?: () => Uint8Array; revision?: () => number } = {}) {
     const picture = options.picture ?? mug, work = draw(picture), identity = {};
     return createSubjectBackgroundPreparation({
       read: () => ({ identity, width: SIZE * 2, height: SIZE * 2, revision: options.revision?.() ?? 1, sourceTier: 'S1' }),
       capture: () => null,
       capturePreview: () => ({ width: SIZE, height: SIZE, data: options.preview?.() ?? work.rgba }),
-      cutout: async () => ({ alpha: heldMatte(picture), method: options.face ? 'portrait' : 'plain-background', faceGrid: options.face ? { grid: new Float32Array(256 * 256), portraitEvidence: true,
+      cutout: async () => ({ alpha: options.matte ?? heldMatte(picture), guidedByRegion: options.marked === true, method: options.face ? 'portrait' : options.byContrast ? 'contrast' : 'plain-background', faceGrid: options.face ? { grid: new Float32Array(256 * 256), portraitEvidence: true,
         preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: SIZE, sourceHeight: SIZE, resizedWidth: 256, resizedHeight: 256, padLeft: 0, padTop: 0 } } : null }),
     });
   }
@@ -316,12 +316,61 @@ describe('what Ask asks of the correction', () => {
     expect((await uneven.getReplacementBackgroundDraft(signal))!.floorShadow).toBeNull();
   });
 
+  const WHITE: RGB = [250, 250, 250], crate = box(280, 120, 440, 400), letter = (x0: number, y0: number): Shape => (x, y) => box(x0, y0, x0 + 6, y0 + 34)(x, y) || box(x0, y0 + 28, x0 + 20, y0 + 34)(x, y);
+  const caption: Shape = (x, y) => [40, 70, 100, 130].some(at => letter(at, 240)(x, y)), words: Shape = (x, y) => [180, 230, 280].some(at => letter(at, 230)(x, y));
+  const plate = box(110, 150, 400, 350), face = box(122, 162, 388, 338), tub = box(170, 180, 340, 380), lid = box(170, 150, 340, 184), lidFace = box(174, 154, 336, 180);
+  const captioned: Picture = { backdrop: WHITE, product: (x, y) => crate(x, y) || caption(x, y), colour: (x, y) => crate(x, y) ? [70, 44, 34] : [168, 168, 170] };
+  const plaque: Picture = { backdrop: WHITE, product: plate, colour: (x, y) => words(x, y) ? [205, 205, 206] : face(x, y) ? [243, 244, 245] : [150, 151, 153] };
+  const lidded: Picture = { backdrop: [240, 238, 234], shadow: soft, product: (x, y) => tub(x, y) || lid(x, y), colour: (x, y) => lidFace(x, y) ? [246, 244, 240] : lid(x, y) ? [176, 160, 140] : [214, 190, 150] };
+
+  it.each([
+    ['words beside the product', captioned, crate, caption],
+    ['a pale face with words on it', plaque, (x: number, y: number) => plate(x, y) && !face(x, y), face],
+    ['a pale lid above a soft shadow', lidded, tub, lidFace],
+  ] as const)('keeps %s that the matte left out, alike in the draft and at full size', async (_, picture, matted, part) => {
+    const preparation = preparing({ picture, matte: heldMatte({ ...picture, product: matted }) });
+    const draft = (await preparation.getReplacementBackgroundDraft(signal))!.alpha, keep = (await preparation.getReplacementBackground(signal))!;
+    const atFull = (shape: Shape): Shape => (x, y) => shape(x / 2, y / 2), open = box(20, 20, 500, 100);
+    expect(meanOver(draft, SIZE, part)).toBeLessThan(0.05 * 255);
+    expect(meanOver(keep, SIZE * 2, atFull(part))).toBeLessThan(0.05 * 255);
+    expect(meanOver(draft, SIZE, open)).toBeGreaterThan(254);
+    expect(meanOver(keep, SIZE * 2, atFull(open))).toBeGreaterThan(254);
+  });
+
+  it('gives no result where pale product runs into the backdrop, alike in the draft and at full size, until the person marks it', async () => {
+    const tuft = (x: number, y: number): number => Math.max(0, 1 - Math.hypot((x - 180) / 95, (y - 250) / 120));
+    const picture: Picture = { backdrop: WHITE, product: (x, y) => crate(x, y) || tuft(x, y) > 0,
+      colour: (x, y) => { const t = tuft(x, y) * (0.7 + 0.3 * Math.sin((x + y) * 0.35)); return crate(x, y) ? [70, 44, 34] : [250 - 75 * t, 250 - 25 * t, 250 - 50 * t]; } };
+    const matte = heldMatte({ ...picture, product: crate });
+    const unmarked = preparing({ picture, matte }), marked = preparing({ picture, matte, marked: true });
+    expect(await unmarked.getReplacementBackgroundDraft(signal)).toBeNull();
+    expect(await unmarked.getReplacementBackground(signal)).toBeNull();
+    expect(await marked.getReplacementBackgroundDraft(signal)).not.toBeNull();
+    expect(await marked.getReplacementBackground(signal)).not.toBeNull();
+  });
+
+  it('gives no result from an outline found by contrast alone, alike in the draft and at full size, until the person marks it', async () => {
+    const unmarked = preparing({ byContrast: true }), marked = preparing({ byContrast: true, marked: true });
+    expect(await unmarked.getReplacementBackgroundDraft(signal)).toBeNull();
+    expect(await unmarked.getReplacementBackground(signal)).toBeNull();
+    expect(await marked.getReplacementBackgroundDraft(signal)).not.toBeNull();
+    expect(await marked.getReplacementBackground(signal)).not.toBeNull();
+  });
+
   it('looks once per photo, so a second colour costs no second search', async () => {
     const { rgba } = draw(mug), { rgba: other } = draw({ ...mug, clear: 0.8 });
     let pixels = rgba;
     const preparation = preparing({ preview: () => pixels }), draft = await preparation.getReplacementBackgroundDraft(signal);
     pixels = other;
     expect((await preparation.getReplacementBackgroundDraft(signal))!.alpha).toEqual(draft!.alpha);
+    // A read that fails later changes nothing; one that fails before the search leaves nothing to decide with.
+    pixels = new Uint8Array(0);
+    expect((await preparation.getReplacementBackgroundDraft(signal))!.alpha).toEqual(draft!.alpha);
+    pixels = rgba;
+    const unread = preparing({ preview: () => pixels });
+    await unread.getWorking(signal);
+    pixels = new Uint8Array(0);
+    expect(await unread.getReplacementBackgroundDraft(signal)).toBeNull();
   });
 
   it('drops the draft when the photo changed during the search', async () => {
