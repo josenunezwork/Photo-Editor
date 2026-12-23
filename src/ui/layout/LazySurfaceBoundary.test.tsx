@@ -201,7 +201,7 @@ describe('retryable lazy surfaces', () => {
     render() { return this.state.error ? <p data-testid="outer">{this.state.error.message}</p> : this.props.children; }
   }
 
-  it.each(['inline', 'seat-below', 'seat-above', 'page', 'corner'] as const)('keeps a defect in a surface with no Close at its %s seat and draws it again on Try Again', (presentation) => {
+  it.each(['inline', 'seat-below', 'seat-above', 'page', 'corner', 'stage'] as const)('keeps a defect in a surface with no Close at its %s seat and draws it again on Try Again', (presentation) => {
     let broken = true;
     const onRetry = vi.fn();
     function Bar() { if (broken) throw new Error('broken render'); return <p>Bar ready</p>; }
