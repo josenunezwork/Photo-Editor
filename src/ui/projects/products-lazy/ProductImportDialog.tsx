@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { MAX_LIST_BYTES, decodeListBytes, guessListColumns, listedProducts, parseListTable, type ListColumn, type ListMapping, type ListTable, type ListedProduct } from '@/lib/library/products-lazy/productListTable';
 import { matchPhotosToList, type MatchPhoto, type PhotoMatch } from '@/lib/library/products-lazy/productListMatch';
 import { FileSpreadsheet } from '@/ui/icons/moreIcons';
 import { Checkbox, Dialog, Select } from '@/ui/primitives';
-import { BUTTON_CHIP_TOGGLE, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
+import { BUTTON_CHIP, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_XL } from '@/ui/primitives/dialogLayout';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { SECONDARY } from '@/ui/projects/projectButtonStyles';
@@ -14,6 +15,8 @@ import { IMPORT_COPY as COPY } from './productsCopy';
 const COLUMNS: readonly ListColumn[] = ['name', 'code', 'variant', 'files', 'note'];
 const LISTED_AT_A_TIME = 100;
 const NONE = 'none';
+/** One answer of a few in a row of text: filled at rest, so it reads as something to press. */
+const ANSWER = `${BUTTON_CHIP} max-w-80 aria-pressed:border-accent aria-pressed:bg-accent-surface-strong`;
 const FIELD = TEXT_AREA_CLASS.dialog;
 
 interface Source { readonly table: ListTable; readonly mapping: ListMapping; readonly headings: boolean }
@@ -131,8 +134,8 @@ function PhotosStep({ documents, products, matches, answers, onAnswers }: {
     <ul className="max-h-[42vh] overflow-y-auto">
       {tab === 'sure' ? sure.slice(0, shown).map(match => line(byId.get(match.photoId)!, <span className="min-w-0 truncate">{label(match.options[0]!.key)}</span>)) : null}
       {tab === 'unsure' ? unsure.slice(0, shown).map(match => line(byId.get(match.photoId)!, <span className="flex min-w-0 flex-wrap gap-1.5">
-        {[...match.options.map(option => option.key), NONE].map(key => <button aria-pressed={answers.get(match.photoId) === key} className={`${BUTTON_CHIP_TOGGLE} max-w-80`} key={key}
-          onClick={() => onAnswers(new Map(answers).set(match.photoId, key))} type="button"><span className="truncate">{key === NONE ? COPY.notOne : label(key)}</span></button>)}</span>)) : null}
+        {[...match.options.map(option => option.key), NONE].map(key => <button aria-pressed={answers.get(match.photoId) === key} className={ANSWER} key={key}
+          onClick={() => onAnswers(new Map(answers).set(match.photoId, key))} type="button">{answers.get(match.photoId) === key ? <Check aria-hidden="true" className="h-3 w-3 shrink-0" /> : null}<span className="truncate">{key === NONE ? COPY.notOne : label(key)}</span></button>)}</span>)) : null}
       {tab === 'unmatched' ? unmatched.slice(0, shown).map(photo => line(photo, null)) : null}
       {tab === 'absent' ? absent.slice(0, shown).map(product => <li className="border-b border-hairline py-2 text-primary" key={product.key}>{label(product.key)}</li>) : null}
     </ul>

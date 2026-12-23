@@ -24,6 +24,7 @@ export const imageOpenProblemCopy = {
   empty: (name: string): string => `${imageSubject(name)} is empty (0 bytes), so there is nothing to open. Copy or download it again, then open that copy.`,
   tooLarge: (name: string, size: { readonly width: number; readonly height: number } | null): string =>
     `${imageSubject(name)} is ${size ? `${dimensionText(size.width, size.height)}, which is ` : ''}too large for this browser to open. The file is unchanged. Save a smaller copy, then open that.`,
+  tooManyPasses: (name: string): string => `${imageSubject(name)} asks to be drawn in far more passes than a photo needs, which could freeze the editor. The file is unchanged. Export it again as JPEG or PNG, then open that copy.`,
   bigTiff: (name: string): string => `${imageSubject(name)} is a BigTIFF, which the editor can’t read. The file is unchanged. Save it as a standard TIFF, PNG or JPEG, then open that copy.`,
   webPage: (name: string): string => `${imageSubject(name)} is a web page saved under an image name. The file is unchanged. Download the image again, then open it.`,
   video: (name: string): string => `${imageSubject(name)} is a video, not an image. The file is unchanged. Save a frame as JPEG or PNG, then open that.`,

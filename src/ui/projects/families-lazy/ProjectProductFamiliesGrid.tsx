@@ -20,6 +20,7 @@ import { AlertTriangle, MoreHorizontal } from 'lucide-react';
 import { isRecord } from '@/lib/guards';
 import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { isProductFamilyOverride } from '@/lib/library/libraryDb';
+import { productRows, readProductSheet } from '@/lib/library/products-lazy/productSheet';
 import type { LibraryDocumentRef, LibraryProductFamilyOverride } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore, type DocumentProductFamilyUpdate } from '@/state/libraryStore';
@@ -56,6 +57,7 @@ import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan
 
 import { buildProductFamilyLayout, productFamilyArrowTarget, productFamilyPhotosInBox, selectProductFamilyRows, productFamilyRevealOffset, type ProductFamilyRow, type ProductFamilyViewport } from './productFamilyWindow';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
+import { unreadablePhotosRefusal } from '@/ui/projects/unreadable-photos/unreadablePhotosCopy';
 
 type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => void;
 
@@ -244,6 +246,10 @@ export function ProjectProductFamiliesGrid({
   const hasProductsInPhotos = useMemo(() => photos.some(photo => Boolean(projectPhotoProductLabel(photo))), [photos]);
   const reserveProductSlot = showProductSlot ?? hasProductsInPhotos;
 
+  const project = useLibraryStore(state => state.projects.find(entry => entry.id === projectId));
+  const products = useMemo(() => readProductSheet({ productSheet: project?.productSheet }).products, [project?.productSheet]);
+  const unreadableRefusal = unreadablePhotosRefusal(project);
+
   const initialShapes = useMemo(() => {
     const map = new Map<string, ScannedProductShape>();
     for (const photo of projectPhotos) {
@@ -413,7 +419,10 @@ export function ProjectProductFamiliesGrid({
     return merged;
   }, [initialShapes, projectPhotos, shapes]);
 
-  const projection = useMemo(() => groupProductFamilies(projectPhotos, activeShapes, photos), [projectPhotos, activeShapes, photos]);
+  const projection = useMemo(() => groupProductFamilies(projectPhotos, activeShapes, photos, products), [projectPhotos, activeShapes, photos, products]);
+  // Counted as the Products page counts them, so both name the same number.
+  const emptyProducts = useMemo(() => photos.length < projectPhotos.length ? 0
+    : productRows(projectPhotos, products, projection.families).filter(row => row.photos.length === 0).length, [photos, products, projectPhotos, projection.families]);
   const documentsById = useMemo(() => new Map(projectPhotos.map(photo => [photo.id, photo])), [projectPhotos]);
   const familyPhotoCount = useMemo(
     () => projection.families.reduce((sum, family) => sum + family.photos.length, 0),
@@ -720,7 +729,8 @@ export function ProjectProductFamiliesGrid({
     restoreFocus: boolean | 'elsewhere',
     saved: string,
   ): Promise<boolean> => {
-    if (working || savingRef.current || updates.length === 0) return false;
+    if (unreadableRefusal !== null) setStatusNotice({ error: true, message: unreadableRefusal });
+    if (unreadableRefusal !== null || working || savingRef.current || updates.length === 0) return false;
     const hadFocusInside = restoreFocus === 'elsewhere' ? false : restoreFocus || Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
     savingRef.current = true;
     undonePhotoIdRef.current = null;
@@ -763,7 +773,7 @@ export function ProjectProductFamiliesGrid({
   useImperativeHandle(undoPort, () => ({ undo: undoOverride }));
 
   // One reason feeds both a refused control's name and its tooltip (see refusedProjectControlCopy).
-  const busyRefusal = working || saving ? PROJECT_BUSY_REFUSAL : null;
+  const busyRefusal = unreadableRefusal ?? (working || saving ? PROJECT_BUSY_REFUSAL : null);
   const makeRefusal = methodsRefusal ?? (working ? PROJECT_BUSY_REFUSAL : null);
   // Refused while working for the same reason the tile tick boxes are disabled then.
   const selectRefusal = working ? PROJECT_BUSY_REFUSAL : null;
@@ -805,9 +815,9 @@ export function ProjectProductFamiliesGrid({
     const ids = new Set(orderedPhotos.filter(photo => selectedIds.has(photo.id)).map(photo => photo.id));
     return ids.size > 1 ? [...ids] : [photoId];
   };
-  /** A product left with one photo is no longer one, and that photo goes to Not grouped: the line says why it moved. */
+  /** A product left with one photo is no longer one unless it is on the product list, and that photo goes to Not grouped: the line says why it moved. */
   const movedLine = (line: string, moving: readonly string[], targetId?: string): string => [line, ...projection.families
-    .filter(family => family.id !== targetId && family.memberIds.filter(id => !moving.includes(id)).length === 1)
+    .filter(family => family.id !== targetId && !family.listed && family.memberIds.filter(id => !moving.includes(id)).length === 1)
     .map(family => COPY.lastPhotoLeft(family.label))].join(' ');
   /**
    * Moves photos to a product, or out of every product with null, skipping those already there. Only the moved photos
@@ -1329,7 +1339,7 @@ export function ProjectProductFamiliesGrid({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-secondary">
         <p data-project-families-summary="true">
-          {COPY.summary(projection.families.length, familyPhotoCount, projection.loose.length, photos.length < projectPhotos.length)}
+          {COPY.summary(projection.families.length, familyPhotoCount, projection.loose.length, photos.length < projectPhotos.length, emptyProducts)}
         </p>
         {scanProgress ? (
           <ProgressStatus className="numeric text-[11px] text-secondary" data-project-families-scanning="true" phase="scanning"
@@ -1471,7 +1481,7 @@ export function ProjectProductFamiliesGrid({
               <div
                 className={`flex flex-wrap items-center justify-between gap-2 ${working || saving ? '' : 'cursor-grab'} ${isFolded ? '' : 'mb-2.5'}`}
                 data-product-group-header={family.id}
-                draggable={!working && !saving && renamingId !== family.id}
+                draggable={!working && !saving && unreadableRefusal === null && renamingId !== family.id}
                 onDragEnd={flushDrag}
                 onDragStart={event => beginDrag(event, family.memberIds, family.photos[0]!.id)}
               >
