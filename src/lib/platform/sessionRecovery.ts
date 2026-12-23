@@ -412,6 +412,14 @@ function savepointHolds(savepoint: RecoverySavepoint | undefined): savepoint is 
   }
 }
 
+/** Whether the save stored exactly this document and these named selections, whatever has happened to it since. */
+function savepointStored(savepoint: RecoverySavepoint, document: Document, savedSelections?: readonly SavedSelection[]): boolean {
+  if (savepoint.document !== document) return false;
+  // The checkpoint is the only copy of named selections the save did not store.
+  if (!savepoint.storesSavedSelections && (!savedSelections || savedSelections.length > 0)) return false;
+  return !savepoint.savedSelections || !savedSelections || savepoint.savedSelections === savedSelections;
+}
+
 /**
  * True only while `document` (and its named selections) is exactly what this tab
  * last saved and that save still stands. Pass it as `cleanupRecoveryCheckpoint`'s
@@ -423,11 +431,8 @@ export function recoverySavepointCovers(
   savedSelections?: readonly SavedSelection[],
 ): boolean {
   const savepoint = savepointByTab.get(tabId);
-  if (!document || savepoint?.document !== document || recoveryCopyIsHeld(tabId)) return false;
-  // The checkpoint is the only copy of named selections the save did not store.
-  if (!savepoint.storesSavedSelections && (!savedSelections || savedSelections.length > 0)) return false;
-  if (savepoint.savedSelections && savedSelections && savepoint.savedSelections !== savedSelections) return false;
-  return savepointHolds(savepoint);
+  if (!document || !savepoint || recoveryCopyIsHeld(tabId)) return false;
+  return savepointStored(savepoint, document, savedSelections) && savepointHolds(savepoint);
 }
 
 /**
@@ -905,7 +910,9 @@ async function runTiledRecoverySave({
       pendingRecoveryCapture = departureCandidate;
       const capturedSavedSelections = captureRecoverySavedSelections(savedSelections);
       const savepoint = savepointByTab.get(tabId);
-      const lastDocumentSaveAt = savepointHolds(savepoint) && savepoint.savedAt <= savedAt ? savepoint.savedAt : undefined;
+      // A copy made while a Save dialog is open can be the saved document itself; it holds no edits newer than the save.
+      const lastDocumentSaveAt = savepointHolds(savepoint) && savepoint.savedAt <= savedAt
+        && !savepointStored(savepoint, document, savedSelections) ? savepoint.savedAt : undefined;
       const initialSession: StoredTiledSession = {
         checkpointId,
         ...(lastDocumentSaveAt !== undefined ? { lastDocumentSaveAt } : {}),
@@ -2190,10 +2197,12 @@ export async function cleanupRecoveryCheckpoint(
       const initialRecord = witness ? null : await tileStore.loadDocument<unknown>(tileDocumentId);
       const initialSession = initialRecord ? tiledSessionFromRecord(initialRecord) : null;
       const legacyRetained = await hasRetainedLegacyRecovery(tabId);
+      // Asked again at the delete itself: the tab's file may have been lost during the reads above.
+      const admitted = () => !recoveryCopyIsHeld(tabId) && (!admit || admit());
       if (!witness && initialSession?.checkpointId) {
         witness = { checkpointId: initialSession.checkpointId, tabId, tileDocumentId };
       }
-      if (admit && !admit()) return { outcome: 'superseded', witness };
+      if (!admitted()) return { outcome: 'superseded', witness };
       let cleared = false;
       try {
         if (witness) {
@@ -2202,7 +2211,7 @@ export async function cleanupRecoveryCheckpoint(
             return session?.checkpointId === witness!.checkpointId
               && session.tabId === witness!.tabId
               && session.tileDocumentId === witness!.tileDocumentId
-              && (!admit || admit());
+              && admitted();
           });
         }
       } catch {
@@ -2215,7 +2224,7 @@ export async function cleanupRecoveryCheckpoint(
         return { outcome: 'failed', witness: null };
       }
       if (tiledRemains) return { outcome: witness && !cleared ? 'superseded' : 'failed', witness: witness && !cleared ? witness : null };
-      if (!admit || admit()) {
+      if (admitted()) {
         // The tiled checkpoint is gone, so its live protection state must not
         // linger merely because a separately retained compatibility archive needs
         // an explicit recovery-dialog decision.
@@ -2248,29 +2257,31 @@ export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
   // A clean or closed tab has nothing left to protect, so its last checkpoint
   // outcome stops describing anything the user needs to see.
   forgetAutosaveTab(tabId);
-  // Ahead of the IndexedDB early return: a browser with no IndexedDB still
-  // released the lock it never took, and a tab that clears its checkpoint stops
-  // owning a record that no longer exists.
-  releaseRecoverySessionOwnerLock(tabId);
 
   if (!idbAvailable()) {
     // No IndexedDB means nothing was ever stored, so nothing survives.
+    releaseRecoverySessionOwnerLock(tabId);
     return true;
   }
 
   try {
     return await enqueueRecoveryMutation(async () => {
+      if (recoveryCopyIsHeld(tabId)) return false;
       lastSavedDocumentByTab.delete(tabId);
       const [legacyCleared, tilesCleared] = await Promise.all([
         deleteWithOneRetry(() => runStore('readwrite', (store) => store.delete(tabId))),
         deleteWithOneRetry(() => tileStore.deleteDocument(recoveryTileDocumentId(tabId))),
       ]);
-      // Release again after the queued delete in case an in-flight save committed and took the lock ahead of us.
-      releaseRecoverySessionOwnerLock(tabId);
+      // Release only after the queued delete has really run; if a hold kept the copy, the lock stays held.
+      // A failed unheld delete still releases so a closed tab does not hold its lock forever.
+      if ((legacyCleared && tilesCleared) || !recoveryCopyIsHeld(tabId)) {
+        releaseRecoverySessionOwnerLock(tabId);
+      }
       return legacyCleared && tilesCleared;
     });
   } catch {
     /* best-effort cleanup: never surface storage errors to the editing flow */
+    if (!recoveryCopyIsHeld(tabId)) releaseRecoverySessionOwnerLock(tabId);
     return false;
   }
 }
