@@ -5,12 +5,13 @@
  */
 import type { Sha256Hex } from '@/lib/automation/core/digest';
 import type { ProjectAdjustmentOutcome } from '@/lib/automation/project/context/projectInference';
+import { actedStepsOf, type LookStepLike } from './actedSteps';
 import type { SourceWitnessKeyV1 } from './photoIdentity';
 import { isRecordHash, isRecordText, type ProjectKeyV1 } from './recordPrimitives';
 import {
   basisDigestOf, intentDigestOf, type BasisCodeV1, type BasisLookV1, type BasisSetInputsV1, type ResultBasisV1,
 } from './resultBasis';
-import { MAX_ACTED_STEPS, type ActedStepV1, type ResultEvidenceV1 } from './resultEvidence';
+import type { ResultEvidenceV1 } from './resultEvidence';
 import {
   MAX_VERIFIERS, VERIFIER_CATALOGUE, catalogueDigestOf, decodeVerifierResult, notCheckedOf, verifierFromLocalCheck,
   type LocalCheckLike, type VerifierResultV1, type VerifierStage, type VerifierUnit,
@@ -20,7 +21,7 @@ import {
 export interface LookReceiptLike {
   readonly checks: readonly LocalCheckLike[];
   readonly failures: readonly string[];
-  readonly appliedCapabilities?: readonly { readonly capabilityId: string }[];
+  readonly appliedCapabilities?: readonly { readonly capabilityId: string; readonly outputKind?: string; readonly acted?: boolean }[];
   readonly outputPixelDigest?: string;
   readonly maskDigest?: string;
   readonly subject?: { readonly route?: string };
@@ -59,6 +60,8 @@ export interface LookEvidenceInput {
   readonly checks: readonly LookCheckLike[];
   /** The run's resolved look parameters, for checks whose limit is a parameter. A limit that cannot be resolved is unknown. */
   readonly parameters?: Readonly<Record<string, unknown>> | null;
+  /** The steps the run's saved look binds. A step missing here is recorded with a null digest and never joins "Keep N". */
+  readonly steps?: readonly LookStepLike[];
   readonly basis: LookBasisFactsV1;
   readonly replacementEpoch: number;
   readonly writtenAt: number;
@@ -125,12 +128,6 @@ function guardVerifiers(receipt: LookReceiptLike, stage: VerifierStage): Verifie
   return out;
 }
 
-function actedStepsOf(receipt: LookReceiptLike): ActedStepV1[] {
-  const ids = [...new Set((receipt.appliedCapabilities ?? []).map(c => c.capabilityId).filter(id => isRecordText(id)))];
-  // No step digest yet: a null digest keeps a taught step out of "Keep N" until one is recorded.
-  return ids.slice(0, MAX_ACTED_STEPS).map(stepId => ({ stepId, stepDigest: null }));
-}
-
 /** Builds the evidence row for one look result at one stage. The caller writes it with `writeResultEvidence`. */
 export async function lookEvidenceFrom(input: LookEvidenceInput): Promise<ResultEvidenceV1> {
   const { project, refId, receipt, stage, basis: facts } = input;
@@ -141,7 +138,7 @@ export async function lookEvidenceFrom(input: LookEvidenceInput): Promise<Result
     seen.add(v.id);
     verifiers.push(v);
   }
-  const actedSteps = actedStepsOf(receipt);
+  const actedSteps = actedStepsOf(receipt.appliedCapabilities, input.steps ?? []);
   const resultClass = actedSteps.length > 0 ? 'computed-with-taught-step' as const : 'computed' as const;
   // Built as fresh literals: the digest refuses an object that appears twice.
   const basis: ResultBasisV1 = {

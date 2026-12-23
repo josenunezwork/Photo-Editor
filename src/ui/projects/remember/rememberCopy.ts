@@ -37,6 +37,8 @@ export const REMEMBER_COPY = Object.freeze({
   /** A choice is used only on runs started from this page that stay on this device (the run's binding), never on others. */
   remembered: 'Remembered. Used on photos that are too small, in runs you start here on this device.',
   failed: 'Couldn’t remember this. Nothing changed.',
+  /** The answer itself is saved; only what the project learns from it is behind. */
+  choiceFailed: 'Couldn’t update what this project remembers. Your last choice for these photos is saved.',
   forget: 'Forget',
 
   /** The question for an answer the app will not repeat by itself. */

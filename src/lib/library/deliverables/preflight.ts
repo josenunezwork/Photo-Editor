@@ -1,8 +1,8 @@
 /** What to know before a destination's photos go out. Pure but for the read check, which never asks for permission. */
-import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { isAnyLinkedSource, isLinkedSource } from '@/lib/library/linkedSource';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { DestinationRecipe } from './destination';
+import { photoStanding, type PhotoDecisions } from './photoStanding';
 
 export type PreflightCheckId = 'draft' | 'elsewhere' | 'unreadable' | 'permission' | 'unsaved' | 'small' | 'padded';
 
@@ -19,7 +19,7 @@ export interface PreflightInput {
   readonly wanted: readonly LibraryDocumentRef[];
   /** Photos of the project whose file is on another device. */
   readonly elsewhere: readonly LibraryDocumentRef[];
-  readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
+  readonly decisions: PhotoDecisions;
   readonly unsavedIds: ReadonlySet<string>;
   readonly access: ReadonlyMap<string, PhotoAccess>;
 }
@@ -46,15 +46,15 @@ export function needsPadding(ref: LibraryDocumentRef, recipe: DestinationRecipe)
   return recipe.width - ref.width * scale >= 1 || recipe.height - ref.height * scale >= 1;
 }
 
-export function preflight({ recipe, wanted, elsewhere, lookStates, unsavedIds, access }: PreflightInput): Preflight {
+export function preflight({ recipe, wanted, elsewhere, decisions, unsavedIds, access }: PreflightInput): Preflight {
   const ids: Record<PreflightCheckId, string[]> = {
     draft: [], elsewhere: elsewhere.map(ref => ref.id), unreadable: [], permission: [], unsaved: [], small: [], padded: [],
   };
   const ready: LibraryDocumentRef[] = [];
   for (const ref of wanted) {
-    const look = lookStates.get(ref.id);
-    // As every export of finished photos does: a result nobody has kept yet is not what the project would deliver.
-    if (look === 'ready' || look === 'needs-check') { ids.draft.push(ref.id); continue; }
+    const standing = photoStanding(ref.id, decisions);
+    if (standing === 'left-out') continue;
+    if (standing === 'undecided') { ids.draft.push(ref.id); continue; }
     if (access.get(ref.id) === 'unreadable') { ids.unreadable.push(ref.id); continue; }
     ready.push(ref);
     if (access.get(ref.id) === 'ask') ids.permission.push(ref.id);

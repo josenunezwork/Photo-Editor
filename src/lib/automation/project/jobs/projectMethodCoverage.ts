@@ -283,7 +283,7 @@ function itemLookStateRank(
 }
 
 /**
- * Visits every saved item of `project`'s method runs with the look-state rank `readProjectPhotoLookStates` gives it.
+ * Visits every saved item of `project`'s method runs with the look-state rank `readProjectPhotoLooks` gives it.
  * One walk for both readers below, so "held" means the same photo in the grid and in a fix recorded from Ask.
  */
 export async function visitProjectItemRanks(
@@ -325,20 +325,53 @@ export async function visitProjectItemRanks(
   }
 }
 
-/**
- * Summarizes each project photo's highest-settled look state across saved job ledgers.
- * Photos with no matching job record are absent from the returned map and read as `'none'`.
- */
-export async function readProjectPhotoLookStates(
+/** When a run ended: `Infinity` while it is going, paused or stopped, `-Infinity` for a finished record that does not say. */
+export function projectMethodRunEndedAt({ status, outcome }: Pick<AutomationJobRecord, 'status' | 'outcome'>): number {
+  return outcome?.completedAt ?? (isTerminalAutomationJob(status) ? -Infinity : Infinity);
+}
+
+/** A run that left the photo, as it is now, for the person to settle. */
+export interface ProjectPhotoOpenRun {
+  readonly jobId: string;
+  readonly createdAt: number;
+  /** `projectMethodRunEndedAt` of the run. */
+  readonly endedAt: number;
+  /** When the run finished with the photo; the run's own time for a record that does not say. */
+  readonly madeAt: number;
+  /** True for a result nobody has kept; false for a photo the run held for a check. */
+  readonly ready: boolean;
+}
+
+/** Each photo's look state, and the runs that left it to the person. */
+export interface ProjectPhotoLooks {
+  /** Photos with no matching job record are absent and read as `'none'`. */
+  readonly states: ReadonlyMap<string, ProjectPhotoLookState>;
+  /** By photo id; whether the person has answered since is not known here (`photoAnswers.ts`). */
+  readonly openRuns: ReadonlyMap<string, readonly ProjectPhotoOpenRun[]>;
+  /** When each run that was read was created, by job id. */
+  readonly runCreatedAt: ReadonlyMap<string, number>;
+}
+
+/** Summarizes each project photo's highest-settled look state across saved job ledgers. */
+export async function readProjectPhotoLooks(
   project: LibraryProject,
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
   signal?: AbortSignal,
-): Promise<ReadonlyMap<string, ProjectPhotoLookState>> {
+): Promise<ProjectPhotoLooks> {
   const ranks = new Map<string, number>();
-  await visitProjectItemRanks(project, database, signal, (_job, item, _target, rank) => {
-    if (rank > (ranks.get(item.documentRefId) ?? 0)) ranks.set(item.documentRefId, rank);
+  const openRuns = new Map<string, ProjectPhotoOpenRun[]>();
+  const runCreatedAt = new Map<string, number>();
+  await visitProjectItemRanks(project, database, signal, (job, { documentRefId, endedAt: madeAt }, _target, rank) => {
+    const { id: jobId, createdAt } = job;
+    runCreatedAt.set(jobId, createdAt);
+    if (rank > (ranks.get(documentRefId) ?? 0)) ranks.set(documentRefId, rank);
+    const ready = rank === LOOK_STATE_RANK.ready;
+    if (ready || rank === LOOK_STATE_RANK['needs-check']) {
+      openRuns.set(documentRefId, [...openRuns.get(documentRefId) ?? [],
+        { jobId, createdAt, endedAt: projectMethodRunEndedAt(job), madeAt: madeAt ?? createdAt, ready }]);
+    }
   });
-  return new Map([...ranks].map(([id, rank]) => [id, RANK_TO_LOOK_STATE[rank]!]));
+  return { states: new Map([...ranks].map(([id, rank]) => [id, RANK_TO_LOOK_STATE[rank]!])), openRuns, runCreatedAt };
 }
 
 /** The run result that holds a photo for the person: the newest run's needs-check item, with the head it recorded. */

@@ -57,7 +57,7 @@ function hasOwnEdit(ref: LibraryDocumentRef): boolean {
 }
 
 export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
-  const { documents, lookStates, resolvedStates, fixKinds, receipt, heads } = input;
+  const { documents, resolvedStates, fixKinds, receipt, heads } = input;
   const sameContent = input.sameContent ?? new Set<string>();
   const ids = { chosen: new Set<string>(), edited: new Set<string>(), checked: new Set<string>(), delivered: new Set<string>(), blocked: new Set<string>() };
   for (const ref of documents) {
@@ -75,8 +75,8 @@ export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
   }
   // The band's own count (`useCatalogueDelivery`), so the tile's number is the one Export Changed carries.
   const waiting = heads
-    ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, lookStates, heads), heads).changedOrNew, sameContent)
-    : withoutCulledRejects(projectDeliverableDocuments(documents, lookStates)).documents;
+    ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, input, heads), heads).changedOrNew, sameContent)
+    : withoutCulledRejects(projectDeliverableDocuments(documents, input)).documents;
   return {
     added: documents.length, ids,
     looksKnown: input.looksKnown,

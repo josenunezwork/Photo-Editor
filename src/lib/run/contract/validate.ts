@@ -1,7 +1,7 @@
 import { runReason } from './reasons';
 import {
   RESERVED_PHOTO_FIELDS, RESERVED_RUN_FIELDS, RUN_CONTRACT, RUN_EXIT, RUN_VERDICTS,
-  type RunExitCode, type RunPhoto, type RunRecord, type RunTotals, type RunVerdict,
+  type RunBox, type RunExitCode, type RunPhoto, type RunRecord, type RunSize, type RunTotals, type RunVerdict,
 } from './types';
 
 export type Checked<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly problem: string };
@@ -19,6 +19,8 @@ function checked<T>(value: unknown, check: (value: unknown) => void): Checked<T>
 
 const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value: unknown, max = 2048): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= max;
+/** The name of a question, such as `smallPhotos`. */
+const isName = (value: unknown): value is string => typeof value === 'string' && /^[a-z][A-Za-z0-9-]{0,63}$/u.test(value);
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const isMs = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const isSha256 = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value);
@@ -46,6 +48,28 @@ function cost(value: unknown, name: string): void {
   optional(value.unsureUsdMicros, isCount, `${name}.unsureUsdMicros`);
 }
 
+const isSize = (value: unknown): value is RunSize => isFields(value) && [value.width, value.height].every(side => isCount(side) && side > 0);
+function box(value: unknown, size: RunSize | undefined, name: string): void {
+  need(isFields(value) && [value.x, value.y].every(isMs) && [value.width, value.height].every(side => isMs(side) && side > 0), `${name} is not a box`);
+  const { x, y, width, height } = value as unknown as RunBox;
+  need(!size || (x + width <= size.width && y + height <= size.height), `${name} is outside the photo`);
+}
+/** Everything about places on the photo. All of it is optional, and lines from before it have none. */
+function places(value: Fields): void {
+  optional(value.size, isSize, 'size');
+  const size = value.size as RunSize | undefined;
+  if (value.at !== undefined) for (const place of list(value.at, 'at')) {
+    need(isFields(place) && isWord(place.code), 'a place has no code');
+    need(place.box !== undefined || place.value !== undefined, 'a place has neither a box nor a value');
+    if (place.box !== undefined) box(place.box, size, 'the box of a place');
+    optional(place.value, Number.isFinite, 'the value of a place'); optional(place.limit, Number.isFinite, 'the limit of a place');
+  }
+  if (value.cleared !== undefined) for (const area of list(value.cleared, 'cleared')) {
+    need(isFields(area) && isWord(area.what) && isWord(area.how), 'a cleared area needs what and how');
+    box(area.box, size, 'the box of a cleared area');
+  }
+}
+
 function answer(value: Fields, name: string): void {
   need(isVerdict(value.verdict), `${name}verdict is not one of ${RUN_VERDICTS.join(', ')}`);
   if (value.verdict === 'pass') need(value.code === null && value.reason === null, `${name}a pass has a code or a reason; use notes`);
@@ -64,12 +88,16 @@ function photo(value: unknown): void {
     need(isSha256(output.sha256), 'an output has no SHA-256');
     optional(output.width, isCount, 'an output width'); optional(output.height, isCount, 'an output height');
     optional(output.role, isText, 'an output role');
+    optional(output.placed, place => isFields(place) && [place.scale, place.x, place.y].every(Number.isFinite) && Number(place.scale) > 0, 'where an output is placed');
   }
   need(value.verdict !== 'failed' || (value.outputs as unknown[]).length === 0, 'a failed photo lists outputs');
   need(value.ms === null || isMs(value.ms), 'ms is not a time or null');
   if (value.notes !== undefined) for (const note of list(value.notes, 'notes')) {
     need(isFields(note) && isWord(note.code) && isText(note.reason), 'a note needs a code and a reason');
   }
+  places(value);
+  optional(value.from, entry => isFields(entry) && isText(entry.runId, 256) && isSha256(entry.sha256), 'from');
+  optional(value.question, entry => isFields(entry) && isName(entry.about) && (entry.text === undefined || isText(entry.text)), 'question');
   optional(value.detail, entry => typeof entry === 'string', 'detail');
   if (value.steps !== undefined) for (const step of list(value.steps, 'steps')) {
     need(isFields(step) && isText(step.step), 'a step has no name');
@@ -95,6 +123,8 @@ function record(value: unknown): void {
   cost(value.cost, 'cost');
   optional(value.problem, entry => isText(entry), 'problem');
   if (value.details !== undefined) need(list(value.details, 'details').every(isOutputPath), 'details holds a path that is not a plain relative path');
+  if (value.leftOut !== undefined) for (const item of list(value.leftOut, 'leftOut')) need(isFields(item) && isSourcePath(item.path) && isWord(item.why), 'an item of leftOut needs a relative path and why');
+  optional(value.answers, entry => isFields(entry) && Object.entries(entry).every(([name, given]) => isName(name) && isText(given)), 'answers');
   need(exit === null || (isFields(exit) && isCount(exit.code) && isText(exit.meaning)), 'exit is not valid');
   if (value.state === 'finished') {
     const counts = totals as unknown as RunTotals;
@@ -122,7 +152,7 @@ export const checkRunRecord = (value: unknown): Checked<RunRecord> => checked<Ru
 /** What a tool must meet on top, before it writes: codes from the list, on a verdict they fit, and no reserved field. */
 export const checkRunPhotoToWrite = (value: unknown): Checked<RunPhoto> => checked<RunPhoto>(value, line => {
   photo(line);
-  const { verdict, code, source, notes, steps } = line as RunPhoto;
+  const { verdict, code, source, notes, steps, at } = line as RunPhoto;
   for (const name of RESERVED_PHOTO_FIELDS) need(!(name in (line as Fields)), `${name} is reserved`);
   need(verdict === 'failed' || source.sha256 !== null, 'a judged photo needs source.sha256');
   for (const entry of [{ verdict, code }, ...steps ?? []]) if (entry.code !== null) {
@@ -131,6 +161,7 @@ export const checkRunPhotoToWrite = (value: unknown): Checked<RunPhoto> => check
     need((known.verdicts as readonly RunVerdict[]).includes(entry.verdict), `${entry.code} cannot explain ${entry.verdict}`);
   }
   for (const note of notes ?? []) need(runReason(note.code), `${note.code} is not in the list of reason codes`);
+  for (const place of at ?? []) need(place.code === code || notes?.some(note => note.code === place.code), `${place.code} has a place and is no reason of this photo`);
 });
 export const checkRunRecordToWrite = (value: unknown): Checked<RunRecord> => checked<RunRecord>(value, run => {
   record(run);

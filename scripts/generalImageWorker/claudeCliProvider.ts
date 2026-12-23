@@ -10,6 +10,7 @@ import type { GeneralImageProviderState } from '@/lib/automation/generalImage/pr
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoute, type GeneralImageModelRoutingPolicy, type GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { refusedBeforeSending, UnsentModelTurnError } from './unsentModelTurnError';
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
 import { admitClaudeStream, CLAUDE_CLI_DEFAULT_MODEL, claudeCliModelUsage, projectClaudeRequest, type ClaudeCliFailureDiagnostic, type ClaudeCliStreamDiagnostic } from './claudeCliProtocol';
 import {
@@ -125,13 +126,13 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
     },
     async propose(request, signal, deadlineAt) {
       if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw aborted();
-      if (halted) throw new GeneralImageModelTurnError('model-provider-unavailable');
+      if (halted) throw new UnsentModelTurnError('model-provider-unavailable');
       const route = request.routing.route;
-      if (!matchesProviderRoutingPolicy(request, policy.policyId) || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))) throw new GeneralImageModelTurnError('provider-refused');
+      if (!matchesProviderRoutingPolicy(request, policy.policyId) || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))) throw new UnsentModelTurnError('provider-refused');
       const selected = policy[route], { model, effort } = routes[route];
       const reservedMicros = selected.maxCostMicrosPerCall;
-      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new GeneralImageModelTurnError('provider-refused', null, 'claude-cli:allowance', 'allowance-exhausted');
-      if (inFlight >= policy.maxConcurrentModelCalls) throw new GeneralImageModelTurnError('provider-refused');
+      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new UnsentModelTurnError('provider-refused', null, 'claude-cli:allowance', 'allowance-exhausted');
+      if (inFlight >= policy.maxConcurrentModelCalls) throw new UnsentModelTurnError('provider-refused');
       const deadline = performance.now() + Math.min(turnTimeoutMs, deadlineAt === undefined ? turnTimeoutMs : deadlineAt - Date.now());
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
       let process: ClaudeProcessReceipt | null = null, stream: ClaudeCliStreamDiagnostic | null = null, failure: ClaudeCliFailureDiagnostic | null = null;
@@ -142,20 +143,22 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
       try {
         // The caller's own request object: verified review contexts (continuation, mask boundary and coverage, partial application)
         // are keyed by it, so a copy loses them and every continuation review was refused (wave 37: 11 expert reviews).
-        const projected = await runWorkerRaster(signal, () => projectClaudeRequest(request));
+        const projected = await refusedBeforeSending(() => runWorkerRaster(signal, () => projectClaudeRequest(request)));
         let admitted: VerifiedClaudeExecutable;
         try { admitted = await executable(signal, deadline - 5000); }
         catch {
           if (signal.aborted) throw aborted();
           // A turn whose deadline left no room for the digest is this turn's refusal, not a backend outage; keep any cached identity.
-          if (performance.now() >= deadline - 5000) throw new GeneralImageModelTurnError('provider-refused', null, 'claude-cli:verify-deadline');
-          verified = null; throw new GeneralImageModelTurnError('model-provider-unavailable');
+          if (performance.now() >= deadline - 5000) throw new UnsentModelTurnError('provider-refused', null, 'claude-cli:verify-deadline');
+          verified = null; throw new UnsentModelTurnError('model-provider-unavailable');
         }
         stage = 'process';
         let result: Awaited<ReturnType<typeof runClaudeCliProcess>>;
         // Setup refusals before any spawn (deadline, argv bound, workspace) are this turn's refusal with no hold, never a plain Error.
-        try { result = await runClaudeCliProcess({ executable: admitted, model, effort, maxOutputTokens: policy.maxOutputTokens, maxBudgetUsd, system: projected.system, schemaText: projected.schemaText, input: projected.input, deadline, captureFailureDiagnostic: true, onStart, beforeDispatch }, signal); }
-        catch (error) { if (signal.aborted) throw aborted(); if (error instanceof GeneralImageModelTurnError) throw error; throw new GeneralImageModelTurnError('provider-refused', null, 'claude-cli:process:setup'); }
+        // Once the CLI has started it may have sent the turn, so only a refusal without a process gives its hold back.
+        let started = false;
+        try { result = await runClaudeCliProcess({ executable: admitted, model, effort, maxOutputTokens: policy.maxOutputTokens, maxBudgetUsd, system: projected.system, schemaText: projected.schemaText, input: projected.input, deadline, captureFailureDiagnostic: true, onStart: pid => { started = true; return onStart?.(pid); }, beforeDispatch }, signal); }
+        catch (error) { if (signal.aborted) throw aborted(); if (error instanceof GeneralImageModelTurnError) throw error; throw new (started ? GeneralImageModelTurnError : UnsentModelTurnError)('provider-refused', null, 'claude-cli:process:setup'); }
         process = result.receipt; failure = result.failureDiagnostic ?? null;
         if (!process.groupAbsent || !process.workspaceRemoved) halted = true;
         if (process.failure === 'spawn-error' && process.pid === null) verified = null;
@@ -164,6 +167,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
           reportedCostUsd = failure?.reportedCostUsd ?? null;
           if (failure?.cliCause === 'not-signed-in') providerState = { kind: 'signed-out', since: Date.now() };
           if (failure?.cliCause === 'not-signed-in' && reported !== CLAUDE_CLI_NOT_SIGNED_IN) { reported = CLAUDE_CLI_NOT_SIGNED_IN; options.onUnavailable?.(CLAUDE_CLI_NOT_SIGNED_IN); }
+          if (process.pid === null && process.failure === 'spawn-error') throw new UnsentModelTurnError('provider-refused', null, 'claude-cli:process:spawn-error');
           throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `claude-cli:process:${process.failure ?? 'exit'}`, failure?.cliCause === 'not-signed-in' ? 'provider-auth' : process.failure === 'deadline' ? 'turn-deadline' : null);
         }
         stage = 'admission';

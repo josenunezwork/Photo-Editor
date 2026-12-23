@@ -108,6 +108,15 @@ function validSamples(samples: readonly MethodSampleWitness[]): boolean {
 function trialSnapshot(trial: MethodSampleTrial): string {
   return json({ sample: trial.sample, status: trial.result.status, receipt: trial.result.receipt });
 }
+/**
+ * A hold found on the finished picture comes before any check is measured. The sample screens take a draft to mean that its
+ * checks were measured: the card would list them in place of the reason (ProjectMethodProof.tsx) and the live preview would
+ * show the picture as one that passed (ProjectMethodLiveStage.tsx). So a trial leaves that picture out.
+ */
+function withoutUnmeasuredDraft(result: LocalMethodResult): LocalMethodResult {
+  return result.status === 'needs-check' && result.receipt.checks.every(check => check.status === 'unavailable')
+    ? { status: result.status, receipt: result.receipt } : result;
+}
 /** Only this runner handoff can supply trials; plain JSON or a model assertion cannot accept a sample. */
 export async function runMethodSampleTrial(version: GeneralImageMethodVersion, sample: MethodSampleWitness, source: LocalMethodSource,
   parameters: MethodProofContext['parameters'] = {}, options?: LocalMethodRunOptions): Promise<MethodSampleTrial | null> {
@@ -118,7 +127,7 @@ export async function runMethodSampleTrial(version: GeneralImageMethodVersion, s
     || await digestGeneralImageMethodDefinition(method.definition) !== method.contentDigest
     || json(await methodSampleWitness(witness.id, source)) !== json(witness)) return null;
   const { runLocalMethod } = await import('./methodLocalRunner');
-  const result = await runLocalMethod(method.definition, source, resolved, undefined, options);
+  const result = withoutUnmeasuredDraft(await runLocalMethod(method.definition, source, resolved, undefined, options));
   const trial = Object.freeze({ sample: freezeData(witness), result });
   issuedTrials.set(trial, trialSnapshot(trial));
   return trial;

@@ -39,6 +39,7 @@ const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: FAI
 beforeEach(async () => {
   localStorage.clear();
   resetPendingProjectMethodFixes();
+  useLibraryStore.setState({ projects: [project] });
   items.list = FAILURES.map((failure, ordinal) => ({ jobId: JOB, ordinal, attachmentId: `m:${String(ordinal)}`,
     documentRefId: refId(ordinal), startedAt: 1, endedAt: 2, exportCount: 0, status: 'skipped', needsCheck: true, skipReason: 'x',
     methodFailureSourceHead: head(refId(ordinal)), methodFailureJson: JSON.stringify({ failures: [failure] }) }));
