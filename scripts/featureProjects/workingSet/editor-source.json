@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "89371b2edc9b06e82e79d39da4020bfa49cf3163",
-  "editorRevision": "89371b2edc9b06e82e79d39da4020bfa49cf3163",
+  "qualifiedBase": "84ad829b7f21f6be70d1cbcaa66130e9ffb9b47e",
+  "editorRevision": "84ad829b7f21f6be70d1cbcaa66130e9ffb9b47e",
   "files": [
     {
       "path": "index.html",
@@ -756,8 +756,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "ffe2f632f8c64089c5cd1e060e5aa567a318b4952242d3c35c170e96d3236716",
-      "bytes": 86791
+      "sha256": "930d1036ef611d23f2dfe0b8f11233cdbd640256f487fe95c031b54135286e6e",
+      "bytes": 88375
     },
     {
       "path": "scripts/ci-unit-gate.ts",
@@ -2061,8 +2061,8 @@
     },
     {
       "path": "scripts/offline-plan.ts",
-      "sha256": "99a70952eb69b0d91c9aa0a1e998a02fc19ace43104dcccb43727c50e8c71677",
-      "bytes": 18014
+      "sha256": "2efa4512e66b19f5085314fee8776fd466879692ad60737b9073c521eb9a48fe",
+      "bytes": 18050
     },
     {
       "path": "scripts/openai-automation-edit.ts",
@@ -3116,8 +3116,8 @@
     },
     {
       "path": "src/engine/boundedDocumentGeometry.ts",
-      "sha256": "001fa6e62ffd8377b0b9d15da45317fcb6ae5d5b5432a2f98c84bf480fbef627",
-      "bytes": 34948
+      "sha256": "88ed9f07d0a7ebee48ed7bc396ad95600f25124de5c5cc67cce756414e024d0a",
+      "bytes": 35968
     },
     {
       "path": "src/engine/boundedGeometryCheckpoint.ts",
@@ -8941,8 +8941,8 @@
     },
     {
       "path": "src/lib/export/encoderWorker.ts",
-      "sha256": "b6f298da9b68ca6e07e5004ad4c177f16afb8f34117b690c132d5212d3186006",
-      "bytes": 12263
+      "sha256": "6f6702dd3f48702a352d03fde7b596fa9ef0d57cad3d8aa9bb9148dcd224249c",
+      "bytes": 12260
     },
     {
       "path": "src/lib/export/encoding.ts",
@@ -8976,8 +8976,8 @@
     },
     {
       "path": "src/lib/export/exportEncode.worker.ts",
-      "sha256": "d2a5dc58f180030b72d86401690e219c48b3e6fba6cb21db86095bee7d6238ef",
-      "bytes": 5788
+      "sha256": "2a8a170cf9c43c6eadc1e76fa01e1f9f41e17f6a84048446ffddf3897bc772d7",
+      "bytes": 6202
     },
     {
       "path": "src/lib/export/exportEncodeOptions.ts",
@@ -12646,8 +12646,8 @@
     },
     {
       "path": "src/state/twoUpStore.ts",
-      "sha256": "1c8f60df4744cd7e103418e2a029bd5203eb4bee92b7cf05354017518b47254f",
-      "bytes": 3122
+      "sha256": "de169ded53a0c73d6b19a0482eb5fb8d9ea049740dc7860fbfbe92749e65f192",
+      "bytes": 3507
     },
     {
       "path": "src/theme/energy.css",
@@ -19156,8 +19156,8 @@
     },
     {
       "path": "src/ui/layout/LazySurfaceBoundary.tsx",
-      "sha256": "1c324d056f93b76bdeaac5e5c39c43ef4493310bfb78dd61bee05c9061221fd5",
-      "bytes": 17350
+      "sha256": "1087391b16f47666794a25348f841105ac06e7dccbab2700322a3027b22f6f49",
+      "bytes": 17690
     },
     {
       "path": "src/ui/layout/LocalAgentRunShortcut.tsx",
@@ -19216,13 +19216,13 @@
     },
     {
       "path": "src/ui/layout/TwoUpPane.tsx",
-      "sha256": "1ee99092c956b13acee04503e90380ac842ee86275b11f96e51f5fa97e77b895",
-      "bytes": 18630
+      "sha256": "28635a2778c5c2e17e2ae4dd01a836c7c4e7c571268ca8e13170f90fd655fcf6",
+      "bytes": 17809
     },
     {
       "path": "src/ui/layout/TwoUpSeat.tsx",
-      "sha256": "71f438a681c4d9d184a1232f28deb84b1bb4e7ba44065ddd4889dcc8ada6eba1",
-      "bytes": 2171
+      "sha256": "2b0d85905ba3f455d029243c7222a7b21ca8f3dfc51c65d23f2c9e116ab013cd",
+      "bytes": 4434
     },
     {
       "path": "src/ui/layout/VectorAnchorGeometryHost.tsx",
@@ -19398,6 +19398,16 @@
       "path": "src/ui/layout/twoUpCopy.ts",
       "sha256": "ad64ca1b973aefd68d7826078b4f1264b8fb920d13cec7b31d0aa8efcc517303",
       "bytes": 888
+    },
+    {
+      "path": "src/ui/layout/twoUpSeatCopy.ts",
+      "sha256": "6e919d0f01a7a210300c86df72ab96583542aefc2b51bde3536b03f6877f8e9a",
+      "bytes": 297
+    },
+    {
+      "path": "src/ui/layout/twoUpSeatLayout.ts",
+      "sha256": "46264ac5341f765fe751f8874d60f6f3f96901fd680003794cb24030beb49fca",
+      "bytes": 1221
     },
     {
       "path": "src/ui/layout/twoUpView.ts",
@@ -24241,8 +24251,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "a343b2d0c963029530b8d6143b1aacf6172900415fa44afdefe1f454ed73e9b5",
-      "bytes": 237734
+      "sha256": "076ef7e7234c7f5d35d02fc2a2a7298d8dadf678cdb559700e04efbd5671e775",
+      "bytes": 238022
     }
   ]
 }
