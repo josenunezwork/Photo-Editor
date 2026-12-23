@@ -41,6 +41,7 @@ import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } 
 import { batchInput, batchJson, batchOutputRoot, batchRead, missing, refuseHeldOutPath } from '../catalogue/batchJournal';
 import { hash } from '../catalogue/identity';
 import { inside } from '../catalogue/storage';
+import { ROLE_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
 
 export type RecordedRunHoldReason = 'needs-the-app' | 'has-a-person' | 'needs-a-look' | 'could-not-read';
 
@@ -57,6 +58,8 @@ export interface RecordedRunRow {
 export interface RecordedRunReport {
   readonly schema: 'recorded-run-report-v1';
   readonly automation: { readonly name: string };
+  /** The code that made these photos (scripts/methodLocalDigest/runCode.ts). Reports written before it was recorded lack it. */
+  readonly code: string;
   readonly counts: { readonly photos: number; readonly released: number; readonly held: number };
   readonly heldByReason: Readonly<Record<string, number>>;
   readonly rows: readonly RecordedRunRow[];
@@ -302,7 +305,7 @@ export function recordedRunReport(name: string, rows: readonly RecordedRunRow[])
   for (const row of rows) if (row.reason) heldByReason[row.reason] = (heldByReason[row.reason] ?? 0) + 1;
   const released = rows.filter(row => row.status === 'released').length;
   return {
-    schema: 'recorded-run-report-v1', automation: { name },
+    schema: 'recorded-run-report-v1', automation: { name }, code: ROLE_RUN_CODE_DIGEST,
     counts: { photos: rows.length, released, held: rows.length - released },
     heldByReason: Object.fromEntries(Object.entries(heldByReason).sort(([a], [b]) => (a < b ? -1 : 1))),
     rows,
