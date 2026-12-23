@@ -2912,7 +2912,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             // all source resources when its tab correspondence cannot be proven.
             quarantineClose('publishing');
           }
-          showToast(IO_COPY.closeTab, 'error');
+          if (outcome.disposition === 'refused' && error instanceof Error && error.name === 'DocumentPagingStorageError') {
+            queueMicrotask(() => storageCloseRef.current(tabId));
+          } else showToast(IO_COPY.closeTab, 'error');
         }
       } catch (error) {
         observationError = error;

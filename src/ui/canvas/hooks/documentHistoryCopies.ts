@@ -1,10 +1,10 @@
 import type { Compositor } from '@/engine/Compositor';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import type { Document } from '@/model/Document';
-import type { HistoryState } from '@/state/history';
+import type { CommandSpillController, HistoryState } from '@/state/history';
 import { DOCUMENT_PAGING_COPY } from './documentPagingCopy';
 
-/** History that could not be written out and may stay in memory instead of refusing to leave the photo. */
+/** What all open photos together may keep in memory only because it could not be written; past it, leaving a photo refuses. */
 export const UNWRITTEN_HISTORY_LIMIT_BYTES = 128 * 1024 * 1024;
 
 /**
@@ -18,14 +18,67 @@ export function historyCopyMayWait(renderer: Compositor, document: Document, res
     && !renderer.isContextLost?.();
 }
 
-/** Writes out every History step it can. Resolves false when what is left would hold too much memory. */
-export async function spillHistorySteps(history: HistoryState): Promise<boolean> {
-  let kept = 0;
+const RGBA8_INTERNAL_FORMAT = 0x8058;
+interface HeldHistory { readonly steps: Set<CommandSpillController>; readonly copies: Set<string> }
+/** Per photo, what is in memory only because it could not be written. Sizes are read when counted, so freed memory never counts. */
+const held = new WeakMap<Compositor, Map<string, HeldHistory>>();
+
+function heldBy(renderer: Compositor, documentId: string): HeldHistory {
+  const photos = held.get(renderer) ?? new Map<string, HeldHistory>();
+  held.set(renderer, photos);
+  const photo = photos.get(documentId) ?? { steps: new Set(), copies: new Set() };
+  photos.set(documentId, photo);
+  return photo;
+}
+
+/** For a photo that is closing, or whose copies are about to be written again. */
+export function forgetHeldHistory(renderer: Compositor, documentId: string): void {
+  held.get(renderer)?.delete(documentId);
+}
+
+export function historyCopyHeld(renderer: Compositor, documentId: string, resourceId: string): void {
+  heldBy(renderer, documentId).copies.add(resourceId);
+}
+
+export function historyCopyWritten(renderer: Compositor, documentId: string, resourceId: string): void {
+  held.get(renderer)?.get(documentId)?.copies.delete(resourceId);
+}
+
+function copyBytes(renderer: Compositor, resourceId: string): number {
+  if (renderer.resources.isLayerResourcePaged(resourceId)) return 0;
+  const texture = renderer.resources.getTexture(resourceId);
+  if (!texture) return 0;
+  const mask = renderer.resources.getMask(resourceId);
+  return texture.width * texture.height * (texture.internalFormat === RGBA8_INTERNAL_FORMAT ? 4 : 8) + (mask ? mask.width * mask.height * 4 : 0);
+}
+
+/** One count for tile steps and whole copies, over every open photo. */
+export function heldHistoryFits(renderer: Compositor): boolean {
+  let bytes = 0;
+  for (const { steps, copies } of held.get(renderer)?.values() ?? []) {
+    for (const step of steps) bytes += step.residentMemoryBytes();
+    for (const id of copies) bytes += copyBytes(renderer, id);
+  }
+  return bytes <= UNWRITTEN_HISTORY_LIMIT_BYTES;
+}
+
+/** Tries once more to write what the photos in the background hold; a write that works now gives its memory back. */
+export async function retryHeldHistory(renderer: Compositor, leavingId: string): Promise<void> {
+  for (const [documentId, { steps, copies }] of [...held.get(renderer) ?? []]) {
+    if (documentId === leavingId) continue;
+    for (const step of [...steps]) if (await step.beginSpill().catch(() => false)) steps.delete(step);
+    for (const id of [...copies]) {
+      if (await renderer.resources.pageLayerResource(id, () => true, renderer.getSourceRevision(id)).catch(() => false)) copies.delete(id);
+    }
+  }
+}
+
+/** Writes out every History step it can and counts the rest as held. */
+export async function spillHistorySteps(renderer: Compositor, documentId: string, history: HistoryState): Promise<void> {
   for (const { spill } of [...history.undoStack, ...history.redoStack]) {
     if (!spill || spill.needsHydration()) continue;
-    if (!(await spill.beginSpill().catch(() => false))) kept += spill.residentMemoryBytes();
+    if (!(await spill.beginSpill().catch(() => false))) heldBy(renderer, documentId).steps.add(spill);
   }
-  return kept <= UNWRITTEN_HISTORY_LIMIT_BYTES;
 }
 
 const told = new WeakMap<Compositor, Set<string>>();

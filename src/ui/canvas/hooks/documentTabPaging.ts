@@ -4,7 +4,9 @@ import { estimateLayerEffectCacheBytes, estimateDocumentSessionBytes, type Docum
 import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
 import { estimateRetainedMemory, type HistoryState } from '@/state/history';
-import { historyCopyLoaded, historyCopyMayWait, spillHistorySteps } from './documentHistoryCopies';
+import {
+  forgetHeldHistory, heldHistoryFits, historyCopyHeld, historyCopyLoaded, historyCopyMayWait, historyCopyWritten, retryHeldHistory, spillHistorySteps,
+} from './documentHistoryCopies';
 import { DOCUMENT_PAGING_COPY } from './documentPagingCopy';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -59,17 +61,25 @@ export async function pageInactiveDocument(renderer: Compositor, document: Docum
   if (useEditorStore.getState().document?.id === document.id) return;
   const ids = documentResourceIds(renderer, document);
   renderer.prepareForDocumentPaging?.(document.id, ids);
+  let heldHere = false;
+  const fail = (error: unknown): never => {
+    const failures = failedPages.get(renderer) ?? new Map<string, Document>();
+    failures.set(document.id, document); failedPages.set(renderer, failures); throw error;
+  };
   for (const id of ids) {
     if (useEditorStore.getState().document?.id === document.id) return;
     if (renderer.resources.isLayerResourcePaged(id)) continue;
     try { await renderer.resources.pageLayerResource(id, () => useEditorStore.getState().document?.id !== document.id, renderer.getSourceRevision(id)); }
     catch (error) {
-      if (historyCopyMayWait(renderer, document, id, error)) continue;
-      const failures = failedPages.get(renderer) ?? new Map<string, Document>();
-      failures.set(document.id, document); failedPages.set(renderer, failures); throw error;
+      if (!historyCopyMayWait(renderer, document, id, error)) return fail(error);
+      historyCopyHeld(renderer, document.id, id);
+      heldHere = true;
+      continue;
     }
+    historyCopyWritten(renderer, document.id, id);
     renderer.invalidateLayerCache(id);
   }
+  if (heldHere && !heldHistoryFits(renderer)) fail(new DocumentPagingStorageError(null));
   renderer.releaseDocumentPagingResources?.(document.id, ids, false);
   failedPages.get(renderer)?.delete(document.id);
 }
@@ -81,9 +91,12 @@ export async function pageInactiveDocument(renderer: Compositor, document: Docum
 export function closedDocumentRelease(renderer: () => Compositor | null, document: Document): () => void {
   const opened = renderer();
   const ids = opened ? documentResourceIds(opened, document) : [];
+  // Closing the open photo is how a person makes room, so what it holds must not refuse its own close.
+  if (opened && useEditorStore.getState().document?.id === document.id) forgetHeldHistory(opened, document.id);
   return () => {
     const current = renderer();
     if (!current) return;
+    forgetHeldHistory(current, document.id);
     failedPages.get(current)?.delete(document.id);
     // `false`: another document is already showing, and its warm caches must stay.
     current.releaseDocumentPagingResources?.(document.id, [...new Set([...ids, ...document.layers.map(layer => layer.id)])], false);
@@ -110,9 +123,11 @@ export class DocumentPagingStorageError extends Error {
   }
 }
 
-/** Await every tile write before releasing source textures. Commands and cursor stay owned by the session. */
-export async function spillDocumentHistory(history: HistoryState): Promise<void> {
-  if (!(await spillHistorySteps(history))) throw new DocumentPagingStorageError(null);
+/** Refuses once the History all open photos keep in memory, for want of a place to write it, passes the limit. */
+async function requireHeldHistoryFits(renderer: Compositor, leavingId: string): Promise<void> {
+  if (heldHistoryFits(renderer)) return;
+  await retryHeldHistory(renderer, leavingId);
+  if (!heldHistoryFits(renderer)) throw new DocumentPagingStorageError(null);
 }
 
 /** Only the fenced document transition may page the still-published source. */
@@ -120,7 +135,11 @@ export async function pageTransitionDocument(renderer: Compositor, document: Doc
   try {
     if (!ownsTransition()) throw new Error('The document changed before preparing its local page.');
     releaseAskDocumentForPaging(document.id);
-    await spillDocumentHistory(history);
+    // Everything this photo holds is tried again below; only what fails again is counted.
+    forgetHeldHistory(renderer, document.id);
+    // Await every tile write before releasing source textures. Commands and cursor stay owned by the session.
+    await spillHistorySteps(renderer, document.id, history);
+    await requireHeldHistoryFits(renderer, document.id);
     const ids = [...new Set([...document.layers.filter(layer => layer.type === 'raster' || layer.hasMask).map(layer => layer.id), ...renderer.resources.residentLayerResourceIds(document.id),
       // Copies still stored because they did not load last time: forgetting them here would mean never trying again.
       ...(renderer.resources.documentResourceIds(document.id) ?? []).filter(id => renderer.resources.isLayerResourcePaged(id))])];
@@ -131,8 +150,10 @@ export async function pageTransitionDocument(renderer: Compositor, document: Doc
       let released: boolean;
       try { released = await renderer.resources.pageLayerResource(id, ownsTransition, renderer.getSourceRevision(id)); }
       catch (error) {
-        if (historyCopyMayWait(renderer, document, id, error)) continue;
-        throw error;
+        if (!historyCopyMayWait(renderer, document, id, error)) throw error;
+        historyCopyHeld(renderer, document.id, id);
+        await requireHeldHistoryFits(renderer, document.id);
+        continue;
       }
       if (released === false) throw new Error('The document changed while preparing its local page.');
       renderer.invalidateLayerCache(id);
@@ -144,6 +165,7 @@ export async function pageTransitionDocument(renderer: Compositor, document: Doc
   } catch (error) {
     // A multi-layer write can fail after earlier layers released their textures.
     // Restore them before the caller releases its editing fence.
+    forgetHeldHistory(renderer, document.id);
     await loadDocumentPages(renderer, document);
     throw error instanceof DocumentPagingStorageError ? error : new DocumentPagingStorageError(error);
   }

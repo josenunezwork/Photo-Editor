@@ -23,6 +23,8 @@ function renderer() {
       resident.delete(id); cold.add(id); return true;
     }),
     isLayerResourcePaged: (id: string) => cold.has(id),
+    getTexture: (id: string) => resident.has(id) ? { width: 16, height: 16, internalFormat: 0x881a } : null,
+    getMask: () => null,
   };
   const prepareForDocumentPaging = vi.fn();
   const releaseDocumentPagingResources = vi.fn();
