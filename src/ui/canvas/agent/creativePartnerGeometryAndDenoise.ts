@@ -1,3 +1,4 @@
+import { withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import { planDocumentGeometryResources, transformDocumentGeometryResourceBundle, type DocumentGeometryResourceWork } from '@/engine/documentGeometryResources';
 import { disposeAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
@@ -366,9 +367,9 @@ export function installOrderedFrameEffectsV1(
   });
   const layers = framedLayersWithLookV1(after, compiled, beforeOnly);
   // The frame's own look layer ignores a marquee drawn after Keep, as every other owned Ask layer does.
-  if (trailing.length) layers.push(createAdjustmentLayer({
+  if (trailing.length) layers.push(withLayerFingerprintV1(createAdjustmentLayer({
     id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects: trailing, adjustmentSelection: 'ignore',
-  }));
+  }), false, () => true));
   return { ...after, layers };
 }
 

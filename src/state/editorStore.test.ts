@@ -2739,6 +2739,21 @@ describe('editorStore.deleteEffects', () => {
     expect(activeLayer().effects.map((effect) => effect.id)).toEqual([first.id, second.id, third.id]);
     expect(useEditorStore.getState().deleteEffects('Take off', [{ layerId, nodeId: 'missing' }])).toBe(false);
   });
+
+  it('gives a remaining effect other settings in the same step', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    useEditorStore.getState().addEffectToActiveLayer('vibrance');
+    const before = activeLayer().effects, node = { ...before[0]!, params: { ...before[0]!.params, brightness: 0.4 } };
+    const steps = useEditorStore.getState().history.undoStack.length;
+    expect(useEditorStore.getState().deleteEffects('Take off', [{ layerId, nodeId: before[1]!.id }], [{ layerId, node }])).toBe(true);
+    expect(activeLayer().effects).toEqual([node]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(steps + 1);
+    useEditorStore.getState().undo();
+    expect(activeLayer().effects).toEqual(before);
+    expect(useEditorStore.getState().deleteEffects('Take off', [], [{ layerId, node: { ...node, id: 'missing' } }])).toBe(false);
+  });
 });
 
 describe('editorStore.setEffectStackEnabled', () => {
