@@ -391,3 +391,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2066 | [Draft ADR ask-wholestop: a marked-area request asks before the whole photo leaves, whatever it costs](2066-draft-adr-ask-wholestop-a-marked-area-request-asks-before.md) |
 | 2067 | [Draft ADR: an adjustment belongs to the area it was made in](2067-draft-adr-an-adjustment-belongs-to-the-area-it-was-made-in.md) |
 | 2068 | [In a follow-up chain, only the person's newest words may ask for a paid picture](2068-in-a-follow-up-chain-only-the-person-s-newest-words-may-ask.md) |
+| 2069 | [Draft ADR — A font counts as there only when the device draws it](2069-draft-adr-a-font-counts-as-there-only-when-the-device-draws.md) |

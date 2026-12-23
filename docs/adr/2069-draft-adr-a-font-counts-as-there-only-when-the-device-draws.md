@@ -1,4 +1,4 @@
-# Draft ADR — A font counts as there only when the device draws it
+# ADR 2069 — Draft ADR — A font counts as there only when the device draws it
 
 Date: 2026-12-23
 
