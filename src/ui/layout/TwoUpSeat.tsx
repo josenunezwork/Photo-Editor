@@ -7,10 +7,10 @@ import { fitViewport } from '@/state/slices/viewportSlice';
 import { canShowTwoUp, useTwoUpStore } from '@/state/twoUpStore';
 
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
-import { WaitBlock, WaitLine } from '@/ui/primitives/Waiting';
+import { WaitLine } from '@/ui/primitives/Waiting';
 
 import { retryableSurface } from './LazySurfaceBoundary';
-import { publishTwoUpWidth, twoUpPaneStyle } from './twoUpSeatLayout';
+import { publishTwoUpWidth, TWO_UP_SPLITTER_PX, twoUpPaneStyle } from './twoUpSeatLayout';
 import { TWO_UP_SEAT_COPY as COPY } from './twoUpSeatCopy';
 
 // `corner`: a failed load floats over the canvas in a notice of its own width, so the canvas keeps the whole stage.
@@ -43,16 +43,17 @@ function TwoUpOpening() {
     return () => { setOpening(false); unpublish?.(); };
   }, []);
   return (
-    <section aria-label={COPY.name} className="flex min-h-0 shrink-0 flex-col border-l border-strong bg-canvas" data-two-up-opening="true" ref={ref} style={twoUpPaneStyle(share)}>
-      <header className="flex h-9 shrink-0 items-center border-b border-hairline bg-panel pl-3 pr-1">
-        <span className="wait-quiet min-w-0 flex-1 truncate text-[12px] text-secondary">{COPY.opening}</span>
-        <button aria-label={COPY.close} className={BUTTON_ICON} onClick={closeTwoUp} title={COPY.close} type="button"><X aria-hidden="true" className="h-4 w-4" /></button>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-6">
-        <div className="wait-quiet flex min-h-0 flex-1 flex-col"><WaitBlock className="min-h-0 flex-1" /></div>
-        <WaitLine long={COPY.openingLong} status={COPY.opening} />
-      </div>
-    </section>
+    <>
+      <div aria-hidden="true" className="shrink-0 bg-panel" style={{ width: TWO_UP_SPLITTER_PX }} />
+      <section aria-label={COPY.name} className="flex min-h-0 shrink-0 flex-col bg-canvas" data-two-up-opening="true" ref={ref} style={twoUpPaneStyle(share)}>
+        <header className="flex h-9 shrink-0 items-center border-b border-hairline bg-panel pl-3 pr-1">
+          <span className="wait-quiet min-w-0 flex-1 truncate text-[12px] text-secondary">{COPY.opening}</span>
+          <button aria-label={COPY.close} className={BUTTON_ICON} onClick={closeTwoUp} title={COPY.close} type="button"><X aria-hidden="true" className="h-4 w-4" /></button>
+        </header>
+        {/* On a panel strip: the canvas behind the pane stays dark in the light theme. */}
+        <WaitLine className="border-b border-hairline bg-panel px-3 py-2" long={COPY.openingLong} status={COPY.opening} />
+      </section>
+    </>
   );
 }
 
