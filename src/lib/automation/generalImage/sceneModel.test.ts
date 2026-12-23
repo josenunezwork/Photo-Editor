@@ -529,7 +529,9 @@ describe('SceneModel ordinary grounding and uncertain grids', () => {
     const short = mask.map((value, i) => value && i % width >= 12 && i % width < 28 ? 255 : 0);
     const settled = sceneAnalysis.settleFoundOutline(short, { width, height, data });
     expect(Array.from({ length: width }, (_, x) => settled[15 * width + x] ? x : -1).filter(x => x >= 0)).toEqual(Array.from({ length: 20 }, (_, k) => k + 10));
-    expect(sceneAnalysis.settleFoundOutline(mask, { width, height, data: new Uint8Array(data.length).fill(120) })).toEqual(mask);
+    // Two things of one colour that touch: the outline cannot be trusted there, so it draws back.
+    const alike = sceneAnalysis.settleFoundOutline(mask, { width, height, data: new Uint8Array(data.length).fill(120) });
+    expect(Array.from({ length: width }, (_, x) => alike[15 * width + x] ? x : -1).filter(x => x >= 0)).toEqual(Array.from({ length: 16 }, (_, k) => k + 11));
   });
 
   it('tells a thing standing free inside an open frame from what is printed on a box or crosses it', () => {

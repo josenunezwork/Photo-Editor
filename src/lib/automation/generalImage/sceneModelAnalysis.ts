@@ -833,7 +833,7 @@ const OUTLINE_MIN_CONTRAST = 12;
  * A finder's mask with its outline moved onto the object's own, by at most `OUTLINE_REACH` pixels. A pixel inside that
  * looks like the picture past the outline and not like the object is a spill over a neighbour, and goes; a pixel outside
  * that is the object's colour, or a blend with what lies past it that is mostly the object, is its rim, and is taken in
- * (a third colour is a neighbour). An outline with no contrast stays as the finder drew it.
+ * (a third colour is a neighbour). Where nothing tells the object from what lies past it, the outline draws back.
  */
 export function settleFoundOutline(mask: Uint8Array, { data, width, height }: OutlineSource): Uint8Array {
   const out = mask.slice(), within = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height;
@@ -858,7 +858,12 @@ export function settleFoundOutline(mask: Uint8Array, { data, width, height }: Ou
     if (!within(x + dx * past, y + dy * past) || inside(x + dx * past, y + dy * past) || !inside(x + dx * core, y + dy * core)) continue;
     const i = y * width + x, outer = i + (dy * width + dx) * past, inner = i + (dy * width + dx) * core;
     const contrast = difference(outer, inner), toOuter = difference(i, outer), toInner = difference(i, inner);
-    if (contrast <= OUTLINE_MIN_CONTRAST) continue;
+    if (contrast <= OUTLINE_MIN_CONTRAST) {
+      const far = first + OUTLINE_REACH + 1, fx = x + dx * far, fy = y + dy * far;
+      if (!own || !within(fx, fy) || difference(fy * width + fx, inner) > OUTLINE_MIN_CONTRAST) continue;
+      out[i] = 0;
+      break;
+    }
     if (own ? toOuter * 2 < toInner : toInner < toOuter && toInner + toOuter <= contrast * 1.15 + OUTLINE_MIN_CONTRAST) { out[i] = own ? 0 : 255; break; }
   }
   return out;
@@ -868,6 +873,8 @@ export function settleFoundOutline(mask: Uint8Array, { data, width, height }: Ou
 const SURFACE_MIN_DIFFERENCE = 12;
 /** Least share of a finder's answer that a thing standing free inside it takes. */
 const FREE_THING_MIN_SHARE = 0.02;
+/** Least share of that answer through which the surface shows. */
+const OPEN_MIN_SHARE = 0.2;
 
 /**
  * The pixels of `object` that show against the surface expected there: unlike the nearest surface to the left, right,
@@ -909,6 +916,8 @@ export function pixelsUnlikeSurface(object: Uint8Array, covered: Uint8Array, { d
 export function holdsFreeStandingThing(found: Uint8Array, source: OutlineSource): boolean {
   const { width, height } = source, object = found.map(value => value >= 128 ? 1 : 0);
   const visible = pixelsUnlikeSurface(object, object, source), shows = new Uint8Array(object.length);
+  const pixels = object.reduce((sum, value) => sum + value, 0);
+  if (pixels - visible.length < OPEN_MIN_SHARE * pixels) return false;
   for (const i of visible) shows[i] = 1;
   const nearEdge = (i: number) => {
     const x = i % width, y = (i - x) / width;
@@ -929,7 +938,7 @@ export function holdsFreeStandingThing(found: Uint8Array, source: OutlineSource)
       stack.push(next);
     }
   }
-  return shows.reduce((sum, value) => sum + value, 0) >= FREE_THING_MIN_SHARE * object.reduce((sum, value) => sum + value, 0);
+  return shows.reduce((sum, value) => sum + value, 0) >= FREE_THING_MIN_SHARE * pixels;
 }
 
 /** Joins adjacent detections only when their distinct pixels account for one measured silhouette. */
