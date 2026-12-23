@@ -1949,6 +1949,12 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     // Ask cannot move a look to a part of the frame a crop makes: it says so, and the draft stays.
     { photo: 'scene', first: 'brighten it', then: ['crop to square and brighten it', 'only the top'], adds: [0.35, 0.35, 0.35], refused: true },
     { photo: 'scene', first: 'brighten it', then: ['crop to square and add a vignette', 'brighten it', 'brighten it'], adds: [0.7, 0.7, 0.7] },
+    // Each step of one message in its own place, and only the newest look moves when a place is named next.
+    { photo: 'scene', first: 'brighten it', then: ['brighter on the bottom and a bit warmer overall'], adds: [0, 0, 0.35] },
+    { photo: 'scene', first: 'brighten it', then: ['make it warmer', 'brighter on the top', 'the other side'], adds: [0, 0, 0.35] },
+    { photo: 'scene', first: 'brighten it', then: ['brighten it', 'warmer on the top', 'only the bottom'], adds: [0.35, 0.35, 0.35] },
+    // The first "brighter" a part gets is a measured mix, the same as on a photo with nothing kept.
+    { photo: 'scene', first: 'make the top half brighter', then: ['brighter on the bottom and a bit warmer overall'], adds: [0, 0, 0.188] },
   ].flatMap(item => [true, false].map(reload => ({ ...item, reload, name: item.then.join('", "') }))))('adds $adds to "$first" kept on a $photo: "$name" (after a reload: $reload)', async ({ photo, first, then, adds, reload, ...item }) => {
     const start = await conversing(photo === 'product' ? productPhoto(400, 300).pixels : horizon());
     await keepsSaying(start, first);
