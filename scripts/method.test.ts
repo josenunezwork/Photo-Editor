@@ -97,10 +97,9 @@ it.concurrent('runs only the two named photos and reads a JSON source list for d
   const list = join(input, 'sources.json');
   const sources = [second, 'product/good.png'];
   await writeFile(list, JSON.stringify(sources));
-  const [plan, result] = await Promise.all([
-    run('--dry-run', '--sources', '@' + list),
-    run('--json', '--jobs', '1', '--sources', sources.join(',')),
-  ]);
+  // One after the other: a run makes its output folder at once, and a dry run needs a new one.
+  const plan = await run('--dry-run', '--sources', '@' + list);
+  const result = await run('--json', '--jobs', '1', '--sources', sources.join(','));
   expect(plan.code, plan.stderr).toBe(0);
   expect(JSON.parse(plan.stdout).photos.map((photo: { source: string }) => photo.source)).toEqual(sources);
   expect(result.code, result.stderr).toBe(0);
