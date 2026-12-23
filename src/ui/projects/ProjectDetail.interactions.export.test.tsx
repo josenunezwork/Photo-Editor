@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import * as batchExportSettings from '@/lib/library/batchExportSettings';
 import * as batchExportNamePlanner from '@/lib/library/batchExportNamePlanner';
-import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
@@ -22,22 +22,27 @@ import { sortDocuments } from './browserModel';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { BATCH_EXPORT_REVIEW_COPY } from './batch-export-review-lazy/batchExportReviewCopy';
 import * as batchExportDelivery from './batch-export-review-lazy/batchExportDelivery';
+import { exportLeftOutText } from './batch-export-review-lazy/export-record/exportRecordCopy';
+import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
 import { recordFix } from './projectMethodFixRecords';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
+import { PROJECT_CARD_COPY } from './projectCardCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodReturn, requestProjectInstructions, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import type { ProjectMethodsDialogProps } from './project-methods-lazy/ProjectMethodsDialog';
+import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './project-methods-lazy/projectMethodFixCopy';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './project-methods-lazy/projectMethodGroupDecisionCopy';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './project-methods-lazy/projectMethodHandBuilt';
 import * as selectionPort from './useProjectDocumentSelection';
+import { useProjectWaiting } from './useProjectWaiting';
 import * as projectDocuments from '@/lib/library/projectDocuments';
 import * as exportEncoder from '@/lib/export/encode';
 import { createDocument } from '@/model/Document';
 import { forgetProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
-import { createProjectMethodGroupDecisions } from './project-methods-lazy/projectMethodGroupDecisions';
+import { captureGroupDecision, createProjectMethodGroupDecisions } from './project-methods-lazy/projectMethodGroupDecisions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installProjectDetailHarness, versionedDocument, project, InstallActions, renderDetail, RoutedProjectDetail } from './ProjectDetail.interactions.harness';
 
@@ -112,15 +117,15 @@ const headerLooks = () => {
   return header;
 };
 
+beforeEach(() => {
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.releasePointerCapture ??= () => undefined;
+});
+
 describe('Project Detail export naming snapshot', () => {
   const selectedIds = ['041-7', '042-7', 'unmatched'];
   const expectedNames = ['SKU-041_7.jpg', 'SKU-042_7.jpg', 'unmatched.jpg'];
   const copy = BATCH_EXPORT_REVIEW_COPY;
-
-  beforeEach(() => {
-    Element.prototype.hasPointerCapture ??= () => false;
-    Element.prototype.releasePointerCapture ??= () => undefined;
-  });
 
   function catalogue() {
     const skuDocs: LibraryDocumentRef[] = ['041', '042'].flatMap(code => Array.from({ length: 7 }, (_, index) => ({
@@ -503,8 +508,8 @@ describe('Project Detail reviewed selection export', () => {
     return run;
   }
 
-  async function reviewedCatalogue() {
-    const ids = ['kept', 'original', 'omit', 'unresolved'];
+  /** One finished run: `kept` was kept, every other photo is held for the person. */
+  async function catalogueFixture(ids: readonly string[]) {
     const readOldOriginal = vi.fn().mockRejectedValue(new Error('Old original handle was read'));
     const docs = ids.map((id): LibraryDocumentRef => ({
       ...versionedDocument(), id, title: id + '.png',
@@ -516,7 +521,7 @@ describe('Project Detail reviewed selection export', () => {
     const shown = project('reviewed-catalogue', docs);
     const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'White Catalogue', request: 'Center the product' });
     const job = {
-      id: 'reviewed-job', status: 'succeeded', updatedAt: 200, createdAt: 100,
+      id: 'reviewed-job', status: 'succeeded', updatedAt: 200, createdAt: 100, outcome: { kind: 'succeeded', completedAt: 200 },
       plan: {
         kind: PROJECT_METHOD_JOB_KIND,
         target: { kind: 'project', projectId: shown.id },
@@ -542,6 +547,11 @@ describe('Project Detail reviewed selection export', () => {
     vi.spyOn(automationJobsDatabase, 'listItems').mockResolvedValue({ items, corruptCount: 0 });
     useLibraryStore.setState({ projects: [shown], hubProjectId: shown.id });
     useAutomationJobsStore.setState({ jobs: [job], hydrationState: 'ready' });
+    return { shown, job, items, readOldOriginal };
+  }
+
+  async function reviewedCatalogue() {
+    const { shown, job, items, readOldOriginal } = await catalogueFixture(['kept', 'original', 'omit', 'unresolved']);
     const showToast = vi.fn();
     renderDetail(shown, { showToast } as unknown as CanvasActions);
     act(() => requestProjectMethodReview(shown.id, job.id));
@@ -637,23 +647,263 @@ describe('Project Detail reviewed selection export', () => {
     act(() => clearProjectChanges(shown.id));
   });
 
-  it('delivers a Use the Original fix and drops a newer Leave It Out fix in the reviewed export', async () => {
-    const run = observeSelectionRun();
-    const { shown, user } = await reviewedCatalogue();
-    const photo = (id: string) => shown.documents.find(ref => ref.id === id)!;
-    const later = Date.now() + 60_000;
-    const ledgerHead = (id: string) => ({ tileDocumentId: `input-${id}`, revisionAtAdd: 1, versionCount: 0 });
-    // `unresolved` has no group decision; `original` has an older group decision that the newer fix replaces.
-    expect(recordFix(shown, { jobId: 'reviewed-job', ordinal: 3, kind: 'original', recordedHead: ledgerHead('unresolved') },
-      photo('unresolved'), undefined, later)).toBe(true);
-    expect(recordFix(shown, { jobId: 'reviewed-job', ordinal: 1, kind: 'left-out', recordedHead: ledgerHead('original') },
-      photo('original'), undefined, later)).toBe(true);
-    await openExportReviewed();
-    const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
+  it.each([['delivers a Ready card’s', 'ready', 2], ['holds back a held photo’s undone', 'held', 1]] as const)(
+    '%s Use the Original and drops a newer Leave It Out fix in the reviewed export', async (_name, state, sent) => {
+      const run = observeSelectionRun();
+      const { shown, items, user } = await reviewedCatalogue();
+      const photo = (id: string) => shown.documents.find(ref => ref.id === id)!;
+      const later = Date.now() + 60_000;
+      const ledgerHead = (id: string) => ({ tileDocumentId: `input-${id}`, revisionAtAdd: 1, versionCount: 0 });
+      // Only the ledger holds an answer about `unresolved`: how a Ready card saves it, and all an earlier Undo left of
+      // one about a held photo. `original` has an older group decision that the newer fix replaces.
+      if (state === 'ready') items[3] = { ...items[3]!, status: 'succeeded', methodResult: { candidateId: 'unresolved' } } as unknown as AutomationJobItem;
+      expect(recordFix(shown, { jobId: 'reviewed-job', ordinal: 3, kind: 'original', recordedHead: ledgerHead('unresolved') },
+        photo('unresolved'), undefined, later)).toBe(true);
+      expect(recordFix(shown, { jobId: 'reviewed-job', ordinal: 1, kind: 'left-out', recordedHead: ledgerHead('original') },
+        photo('original'), undefined, later)).toBe(true);
+      await openExportReviewed();
+      const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
+      await user.click(dialog.getByRole('button', { name: copy.confirm(sent) }));
+      await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+      expect(JSON.stringify(run.mock.calls[0]).includes('input-unresolved')).toBe(state === 'ready');
+      expect(JSON.stringify(run.mock.calls[0])).not.toContain('input-original');
+    });
+
+  /** What the page and Review save when the person answers about a held photo: the Fix ledger and Review's decision. */
+  function answerHeld(shown: LibraryProject, jobId: string, ordinal: number, kind: 'original' | 'left-out') {
+    const ref = shown.documents[ordinal]!;
+    const head = { revisionAtAdd: 1, versionCount: 0 };
+    expect(recordFix(shown, { jobId, ordinal, kind, recordedHead: { tileDocumentId: `input-${ref.id}`, ...head } }, ref)).toBe(true);
+    expect(createProjectMethodGroupDecisions(shown).setGroupDecision(captureGroupDecision(jobId, 'margin-text', kind === 'original' ? 'original' : 'omit',
+      [{ ordinal, documentRefId: ref.id, recordedHead: { headTileDocumentId: `input-${ref.id}`, ...head } }]))).toEqual({ ok: true });
+  }
+
+  it('sends the originals the person chose and never a photo they left out, in one click and as All photos', async () => {
+    const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
+    const { shown, job, items } = await catalogueFixture(['kept', 'original', 'omit']);
+    answerHeld(shown, job.id, 1, 'original');
+    answerHeld(shown, job.id, 2, 'left-out');
+    expect(items).toHaveLength(3);
+    const user = userEvent.setup();
+    renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+    const quick = await waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-catalogue-band-quick-export]');
+      expect(button?.textContent).toBe(CATALOGUE_BAND_COPY.exportNow(2));
+      return button!;
+    }, { timeout: 10_000 });
+    expect(quick.getAttribute('aria-label')).not.toContain('need');
+    await user.click(document.querySelector<HTMLButtonElement>('[data-catalogue-band-export-change]')!);
+    const dialog = within(await screen.findByRole('dialog', { name: copy.projectTitle }));
+    await user.click(dialog.getByRole('combobox', { name: copy.scopeLabel }));
+    await user.click(await screen.findByRole('option', { name: copy.scopeOption(PROJECT_BATCH_EXPORT_COPY.photoScopes.all, 2) }));
     await user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-    expect(JSON.stringify(run.mock.calls[0])).toContain('input-unresolved');
-    expect(JSON.stringify(run.mock.calls[0])).not.toContain('input-original');
+    expect(run.mock.calls[0]![0].refs.map(ref => ref.id)).toEqual(['kept', 'original']);
+  });
+
+  /** One of the band's export buttons, once the look records have been read. */
+  const bandButton = (hook: string) => waitFor(() => {
+    const button = document.querySelector<HTMLButtonElement>(`[data-catalogue-band-${hook}]`);
+    expect(button).toBeTruthy();
+    return button!;
+  });
+
+  /** Full Review on a run with a kept photo and two held ones, and the real buttons that answer for a held photo there. */
+  async function openReview(status?: 'paused' | 'interrupted') {
+    const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
+    const { shown, job } = await catalogueFixture(['kept', 'original', 'omit']);
+    const setJob = (change: object) => useAutomationJobsStore.setState({ jobs: [{ ...job, ...change } as AutomationJobRecord], hydrationState: 'ready' });
+    if (status) setJob({ status, outcome: null });
+    const user = userEvent.setup();
+    renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+    act(() => requestProjectMethodReview(shown.id, job.id));
+    const heading = () => screen.findByRole('heading', { name: 'original.png' });
+    return {
+      user,
+      /** The run ends after everything answered so far. */
+      finish: () => act(() => setJob({ updatedAt: 300, outcome: { kind: 'succeeded', completedAt: Date.now() + 1 } })),
+      label: async () => (await heading()).closest('[data-project-method-result]')!.querySelector('[data-project-method-fix-recorded]')?.textContent,
+      sent: async () => {
+        await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+        return run.mock.calls[0]![0].refs.map(ref => ref.id);
+      },
+      fromMenu: async (choice: 'original' | 'left-out') => {
+        const card = (await heading()).closest<HTMLElement>('[data-project-method-result]')!;
+        await user.click(card.querySelector<HTMLButtonElement>('[data-project-method-fix-menu]')!);
+        await user.click(await waitFor(() => {
+          const item = document.querySelector<HTMLElement>(`[data-project-method-fix-choice="${choice}"]`);
+          expect(item).toBeTruthy();
+          return item!;
+        }));
+      },
+      undo: async () => {
+        const resolved = await waitFor(() => {
+          const section = document.querySelector<HTMLElement>('[data-project-method-resolved]');
+          expect(section).toBeTruthy();
+          return section!;
+        });
+        fireEvent.click(within(resolved).getByRole('button', { name: GROUP_COPY.undo, hidden: true }));
+        await waitFor(() => expect(document.querySelector('[data-project-method-resolved]')).toBeNull());
+      },
+      forGroup: async (kind: 'original' | 'omit') => {
+        const group = within((await heading()).closest('details')!);
+        await user.click(group.getByRole('button', { name: GROUP_COPY[kind](1) }));
+        await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: GROUP_COPY[kind](1) }));
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      },
+      pressExport: async () => {
+        await user.keyboard('{Escape}');
+        await user.click(await bandButton('quick-export'));
+      },
+    };
+  }
+
+  it.each(['undone', 'left out after that'] as const)('holds back a Use the Original that Full Review has %s', async change => {
+    const review = await openReview();
+    await review.fromMenu('original');
+    await review.undo();
+    if (change !== 'undone') await review.forGroup('omit');
+    await review.pressExport();
+    expect(await review.sent()).toEqual(['kept']);
+  });
+
+  it('waits for the person again after a Leave It Out from the menu is undone in Full Review', async () => {
+    const review = await openReview();
+    const leftOut = (...why: readonly ('need-you' | 'left-out')[]) => waitFor(() => expect(document.querySelector('[data-catalogue-band]')?.textContent)
+      .toContain(exportLeftOutText(why.map((reason, index) => ({ id: String(index), title: '', why: reason })))!));
+    await review.fromMenu('left-out');
+    await leftOut('need-you', 'left-out');
+    await review.undo();
+    await leftOut('need-you', 'need-you');
+    await review.user.keyboard('{Escape}');
+  });
+
+  it.each(['paused', 'interrupted'] as const)('sends an original chosen in Full Review while the run was %s, as its card says', async status => {
+    const review = await openReview(status);
+    await review.fromMenu('original');
+    await waitFor(async () => expect(await review.label()).toBe(FIX_COPY.recorded.original));
+    review.finish();
+    await waitFor(() => expect(document.querySelector('[data-catalogue-band-quick-export]')?.textContent).toBe(CATALOGUE_BAND_COPY.exportNow(2)));
+    expect(await review.label()).toBe(FIX_COPY.recorded.original);
+    await openExportReviewed();
+    const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
+    await review.user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
+    expect(await review.sent()).toEqual(['kept', 'original']);
+  });
+
+  it('sends an original chosen in Full Review over an earlier Leave It Out', async () => {
+    const review = await openReview();
+    await review.fromMenu('left-out');
+    await review.undo();
+    await review.forGroup('original');
+    await openExportReviewed();
+    const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
+    await review.user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
+    expect(await review.sent()).toEqual(['kept', 'original']);
+  });
+
+  it('never sends a photo left out with Full Review’s own button, also as All photos', async () => {
+    const review = await openReview();
+    await review.forGroup('omit');
+    await review.user.keyboard('{Escape}');
+    await review.user.click(await bandButton('export-change'));
+    const dialog = within(await screen.findByRole('dialog', { name: copy.projectTitle }));
+    await review.user.click(dialog.getByRole('combobox', { name: copy.scopeLabel }));
+    await review.user.click(await screen.findByRole('option', { name: copy.scopeOption(PROJECT_BATCH_EXPORT_COPY.photoScopes.all, 2) }));
+    await review.user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
+    expect(await review.sent()).toEqual(['kept', 'omit']);
+  });
+
+  it('opens no sheet for a selection of nothing but photos left out, and says why', async () => {
+    const { shown, job } = await catalogueFixture(['kept', 'original', 'omit']);
+    answerHeld(shown, job.id, 2, 'left-out');
+    const showToast = vi.fn();
+    renderDetail(shown, { showToast } as unknown as CanvasActions);
+    await waitFor(() => expect(document.querySelector('[data-catalogue-band]')?.textContent).toContain('left out'));
+    fireEvent.click(document.querySelector('[data-project-photo-target="omit"]')!, { metaKey: true });
+    fireEvent.click(await screen.findByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.export }));
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(PROJECT_BATCH_EXPORT_COPY.onlyLeftOut(1), 'info');
+    expect(screen.queryByRole('dialog', { name: copy.title })).toBeNull();
+  });
+
+  it('counts the photos to export again after a Full Review group press and after its Undo', async () => {
+    const review = await openReview();
+    const count = (photos: number) => waitFor(() => expect(document.querySelector('[data-catalogue-band-quick-export]')?.textContent)
+      .toBe(CATALOGUE_BAND_COPY.exportNow(photos)));
+    await count(1);
+    await review.forGroup('original');
+    await count(2);
+    await review.undo();
+    await count(1);
+    // An open Review would leave the page behind it unclickable for the next test.
+    await review.user.keyboard('{Escape}');
+  });
+
+  /** A Use the Original that an earlier version's Undo took back: Review's decision is gone, the Fix ledger's record stays. */
+  async function undoneByAnEarlierVersion() {
+    const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
+    const { shown, job, items } = await catalogueFixture(['kept', 'original']);
+    answerHeld(shown, job.id, 1, 'original');
+    const store = createProjectMethodGroupDecisions(shown);
+    const read = store.load(job.id);
+    expect(read.ok && store.undo({ jobId: job.id, entries: [...read.records.values()] })).toEqual({ ok: true });
+    return { run, shown, job, items };
+  }
+
+  it('holds back an original that Full Review undid in an earlier version, and says it waits', async () => {
+    const { run, shown, job } = await undoneByAnEarlierVersion();
+    // The strip's and the hub card's own reading of the run: the photo needs the person, until they answer again.
+    const inputs = { jobs: [job] };
+    const strip = renderHook(() => useProjectWaiting(shown, inputs));
+    await waitFor(() => expect(strip.result.current.waiting?.label).toBe(PROJECT_CARD_COPY.checks(1)));
+    const user = userEvent.setup();
+    renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+    const quick = await bandButton('quick-export');
+    await waitFor(() => expect(document.querySelector('[data-catalogue-band]')?.textContent).toContain(exportLeftOutText([{ id: 'original', title: '', why: 'need-you' }])!));
+    await user.click(quick);
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run.mock.calls[0]![0].refs.map(ref => ref.id)).toEqual(['kept']);
+  });
+
+  it.each([
+    ['still held, from Full Review', 'held', 'review'],
+    ['made into a result by the same run since, from the page', 'result', 'page'],
+    ['made into a result by the same run since, from Full Review', 'result', 'review'],
+  ] as const)('never calls or sends such a photo as an original: %s', async (_name, state, from) => {
+    const { run, shown, job, items } = await undoneByAnEarlierVersion();
+    // Use a Smaller Size, Keep Size and the others make a result for a held photo in the run that held it.
+    if (state === 'result') items[1] = { ...items[1]!, status: 'succeeded', endedAt: Date.now() + 1_000, methodResult: { candidateId: 'smaller' }, methodFailureJson: undefined } as unknown as AutomationJobItem;
+    const user = userEvent.setup();
+    renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+    if (from === 'page') await user.click(await bandButton('quick-export'));
+    else {
+      act(() => requestProjectMethodReview(shown.id, job.id));
+      const card = (await screen.findByRole('heading', { name: 'original.png' })).closest('[data-project-method-result]')!;
+      expect(card.querySelector('[data-project-method-fix-menu]')).toBeTruthy();
+      expect(card.querySelector('[data-project-method-fix-recorded]')).toBeNull();
+      await openExportReviewed();
+      await user.click(within(await screen.findByRole('dialog', { name: copy.lookTitle })).getByRole('button', { name: /^Export \d/ }));
+    }
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run.mock.calls[0]![0].refs.map(ref => ref.id)).toEqual(['kept']);
+  });
+
+  it('holds back an original while a newer run’s result for it waits', async () => {
+    const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
+    const { shown, job, items } = await catalogueFixture(['kept', 'original', 'omit']);
+    answerHeld(shown, job.id, 1, 'original');
+    const scope = job.plan.projectMethod!;
+    const newer = { ...job, id: 'newer-job', createdAt: 500, updatedAt: 600,
+      plan: { ...job.plan, projectMethod: { ...scope, targets: [scope.targets[1]!] } } } as AutomationJobRecord;
+    vi.spyOn(automationJobsDatabase, 'listItems').mockImplementation(async id => ({ corruptCount: 0, items: id === newer.id
+      ? [{ jobId: newer.id, ordinal: 0, documentRefId: 'original', status: 'succeeded', endedAt: Date.now() + 60_000, methodResult: { candidateId: 'newer' } } as unknown as AutomationJobItem]
+      : items }));
+    useAutomationJobsStore.setState({ jobs: [newer, job], hydrationState: 'ready' });
+    const user = userEvent.setup();
+    renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+    await user.click(await bandButton('quick-export'));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run.mock.calls[0]![0].refs.map(ref => ref.id)).toEqual(['kept']);
   });
 
   it.each(['omit', 'unresolved'])('refuses an injected %s export claim', async id => {

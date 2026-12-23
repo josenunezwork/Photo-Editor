@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useLayoutEffect } from 'react';
+import { useContext, useLayoutEffect } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
@@ -20,10 +20,13 @@ import { ASK_ENGINE_TURN_COPY } from '@/ui/automation/agentRun/creative/partner/
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { noteAskAreaClickPick, resetAskAreaFinderQuestionForTests } from '@/ui/automation/agentRun/creative/partner/area/askAreaFinderQuestion';
-import { clearAskMarkedArea, resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { resetAskReferenceAttachmentState, stageAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+import { ASK_REFERENCE_DROP_COPY } from '@/ui/automation/agentRun/creative/partner/askReferenceDropCopy';
+import { clearAskMarkedArea, resetAskAreaState, resolveActiveAskArea, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { GeneralImageThreadContext, type GeneralImageThreadSeat } from '@/ui/automation/agentRun/generalImage/generalImageThreadSeat';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import { EditorCommandRegistryProvider, useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -48,7 +51,11 @@ const effects = vi.hoisted(() => ({
   connection: null as null | { phase: 'found' | 'connected'; worker: GeneralImageWorkerStatus | null; needsReconnect: boolean },
   connectionListeners: new Set<() => void>(),
   onKept: null as ((result: never) => void) | null,
+  onOpenChange: undefined as ((open: boolean) => void) | undefined,
+  seat: null as unknown,
   keptBefore: null as (() => unknown) | null,
+  /** The panel's read of an added picture waits for this. */
+  pictureRead: Promise.resolve() as Promise<void>,
 }));
 
 const status: GeneralImageWorkerStatus = {
@@ -112,6 +119,8 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', async imp
     // The host's own Keep hand-back and the editor History mark a Keep starts from, for a kept engine result.
     const keptUndo = useGeneralImageKeptUndo();
     effects.onKept = props.onKept as never;
+    effects.onOpenChange = props.onOpenChange;
+    effects.seat = useContext(GeneralImageThreadContext);
     effects.keptBefore = keptUndo.before;
     record('open', props.openRequest);
     record('express', props.expressRequest);
@@ -127,6 +136,14 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImagePhotoWarmup', async i
     <actual.GeneralImagePhotoWarmup {...props} capture={signal => { effects.warmups.add(signal); return props.capture(signal); }} /> };
 });
 vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPreparePixelsInWorker: () => false }));
+// jsdom decodes no image: the engine's panel gets the added picture as a finished asset, when `effects.pictureRead` lets it.
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageAsset', async importOriginal => ({
+  ...await importOriginal<object>(),
+  readGeneralImageAsset: async (file: File, role: GeneralImageAsset['role']): Promise<GeneralImageAsset> => {
+    await effects.pictureRead;
+    return { id: `picture-${file.name}`, name: file.name, role, width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
+  },
+}));
 
 function RegisteredTools() {
   const registry = useEditorCommandRegistry();
@@ -249,6 +266,7 @@ afterEach(() => {
   engineFailFastGuard.clear();
   generalImageSessionSetup.clear();
   resetAskAreaState();
+  resetAskReferenceAttachmentState();
   useProjectContextHandoffStore.setState({ pending: null, assignmentOccupied: false });
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
   useEditorStore.setState({ document: null, hubOpen: false });
@@ -263,6 +281,9 @@ afterEach(() => {
   effects.log.length = 0;
   effects.inputs.length = 0;
   effects.connection = null;
+  effects.pictureRead = Promise.resolve();
+  effects.onOpenChange = undefined;
+  effects.seat = null;
   effects.seen.clear();
 });
 
@@ -830,6 +851,357 @@ describe('Ask Again after a Send card closed unsent', { timeout: 60_000 }, () =>
     await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
     await settle(20);
     expect(handOffs()).toEqual(['open:Put it on a beach', 'open:Put it on a beach']);
+    expect(started()).toBe(false);
+  });
+});
+
+describe('an added picture stays with its request', { timeout: 60_000 }, () => {
+  const LOOK = 'Match the look of this image.';
+  const card = () => document.querySelector<HTMLElement>('[data-general-image-send-card]');
+  const pictures = () => [...document.querySelectorAll('[data-general-image-send-reference-item]')].map(item => item.textContent);
+  const addPicture = (name = 'warm-room.png') => act(() => stageAskReference(useEditorStore.getState().document!.id,
+    { file: new File(['x'], name, { type: 'image/png' }), name, width: 640, height: 480 }));
+  const cardShown = async () => {
+    await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+    await settle(20);
+  };
+  const closeCard = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Ask' }));
+    await settle();
+    expect(card()).toBeNull();
+  };
+  /** A photo with Ask open and, for the turns Ask answers before it opens the engine, a draft on it already. */
+  const start = async (engine: Family['engine'], first: readonly string[] = []) => run({ name: 'none', engine, words: first }, false);
+  const button = (name: string | RegExp) => screen.getByRole('button', { name });
+  const againButton = () => document.querySelector<HTMLButtonElement>('[data-ask-latest-actions] [data-ask-turn-again]')!;
+  const bubbles = () => [...document.querySelectorAll('[data-ask-turn-bubble]')].map(bubble => bubble.textContent);
+  const box = () => screen.getByRole('textbox') as HTMLTextAreaElement;
+  const PUT = 'Put this image in the photo.', ON_WALL = 'Put this image in the photo, on the wall.';
+  const editOnCard = async (from: string, to: string) => {
+    fireEvent.click(within(card()!).getByRole('button', { name: 'Full setup' }));
+    await settle();
+    fireEvent.click(button('Change Request'));
+    fireEvent.change(screen.getByDisplayValue(from), { target: { value: to } });
+  };
+
+  it.each([
+    ['its offer in the thread', 'offered', () => fireEvent.click(button(ASK_OFFER_COPY.reviewInEngine))],
+    ['its offer with a remembered setup, which would have started at once', 'remembered', () => fireEvent.click(button(ASK_OFFER_COPY.reviewInEngine))],
+    ['Ask Again', 'offered', () => fireEvent.click(againButton())],
+  ] as const)('comes back by %s, with the edited words and the mark, and nothing is sent', async (_way, engine, goBack) => {
+    await start(engine, ['Make it brighter']);
+    const photo = useEditorStore.getState().document!;
+    const mark = new Float32Array(photo.width * photo.height).fill(0.8, 0, 40);
+    addPicture();
+    await sendWords(PUT);
+    act(() => setAskMarkedArea({ documentId: photo.id, revision: photo.revision, width: photo.width, height: photo.height }, mark));
+    await cardShown();
+    expect(pictures()).toHaveLength(1);
+    await editOnCard(PUT, ON_WALL);
+    await closeCard();
+    const said = bubbles();
+    goBack();
+    await cardShown();
+    expect(pictures()).toEqual([expect.stringContaining('warm-room.png')]);
+    expect(card()!.textContent).toContain(ON_WALL);
+    expect(resolveActiveAskArea(useEditorStore.getState().document).featheredMask).toBe(mark);
+    expect(document.querySelector<HTMLInputElement>('[data-general-image-send-reference-toggle]')?.checked ?? false).toBe(false);
+    expect(bubbles()).toEqual(said);
+    expect(started()).toBe(false);
+  });
+
+  it('comes back once the engine is connected again', async () => {
+    await start('offered', ['Make it brighter']);
+    addPicture();
+    await sendWords(PUT);
+    await cardShown();
+    await editOnCard(PUT, ON_WALL);
+    await closeCard();
+    act(() => { generalImageSessionSetup.clear(); effects.connection = { phase: 'found', worker: null, needsReconnect: false }; });
+    await settle();
+    const said = bubbles();
+    fireEvent.click(againButton());
+    await settle();
+    expect(card()).toBeNull();
+    act(() => { generalImageSessionSetup.offer(token); });
+    fireEvent.click(button('Connect Image Engine'));
+    await cardShown();
+    expect(pictures()).toHaveLength(1);
+    expect(card()!.textContent).toContain(ON_WALL);
+    expect(bubbles()).toEqual(said);
+    expect(started()).toBe(false);
+  });
+
+  it('comes back when the same words are sent again', async () => {
+    await start('remembered');
+    addPicture();
+    await sendWords('Place our logo on the mug');
+    await cardShown();
+    await closeCard();
+    await sendWords('Place our logo on the mug');
+    await cardShown();
+    expect(pictures()).toHaveLength(1);
+    expect(started()).toBe(false);
+    // Other words are another request: they never take the first one's picture.
+    await closeCard();
+    await sendWords('Put it on a beach');
+    await settle(20);
+    expect(pictures()).toEqual([]);
+  });
+
+  it('goes with a request that waited while the engine was paused', async () => {
+    await start('remembered');
+    pause();
+    addPicture();
+    await sendWords(LOOK);
+    expect(pausedBlock()).not.toBeNull();
+    act(() => { engineFailFastGuard.clear(); });
+    await settle();
+    fireEvent.click(within(pausedBlock()!).getByRole('button', { name: ENGINE_FAILURE_COPY.actions.sendAgain }));
+    await cardShown();
+    expect(pictures()).toHaveLength(1);
+    expect(started()).toBe(false);
+  });
+
+  it('goes with the part of the request that only the engine can do', async () => {
+    await start('offered');
+    addPicture();
+    await sendWords('Make it brighter and put this image in the photo');
+    // It was sent with that request, so words written since do not claim it.
+    fireEvent.change(box(), { target: { value: 'Crop it a little' } });
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-engine-remainder] button')!);
+    await cardShown();
+    expect(pictures()).toHaveLength(1);
+    expect(started()).toBe(false);
+  });
+
+  it('comes back when the card closed before the picture was read', async () => {
+    let read = () => {};
+    effects.pictureRead = new Promise<void>(resolve => { read = resolve; });
+    await start('offered');
+    addPicture();
+    await sendWords(LOOK);
+    await cardShown();
+    expect(pictures()).toEqual([]);
+    await closeCard();
+    read();
+    fireEvent.click(againButton());
+    await cardShown();
+    expect(pictures()).toHaveLength(1);
+    expect(started()).toBe(false);
+  });
+
+  it.each(['offered', 'remembered'] as const)('words that mean a picture are not sent without one (%s)', async engine => {
+    await start(engine);
+    await sendWords(LOOK);
+    expect(handOffs()).toEqual([]);
+    expect(effects.inputs).toEqual([]);
+    expect(started()).toBe(false);
+    expect(box().value).toBe(LOOK);
+    expect(document.body.textContent).toContain(ASK_REFERENCE_DROP_COPY.missing);
+    addPicture();
+    await sendWords(LOOK);
+    await cardShown();
+    expect(pictures()).toHaveLength(1);
+    expect(document.body.textContent).not.toContain(ASK_REFERENCE_DROP_COPY.missing);
+    expect(started()).toBe(false);
+  });
+
+  it.each(['Use this photo as the background, and add a big SALE title', 'Make the reference photo look like a painting',
+  ])('words that may be about the open photo go as they are: %s', async words => {
+    await start('remembered');
+    await sendWords(words);
+    expect(handOffs()).toEqual([`express:${words}`]);
+    expect(document.body.textContent).not.toContain(ASK_REFERENCE_DROP_COPY.missing);
+  });
+
+  it('the sentence the box wrote for a picture is not sent once that picture is removed', async () => {
+    await start('remembered');
+    addPicture();
+    fireEvent.change(box(), { target: { value: 'Keep the mug sharp' } });
+    fireEvent.click(await screen.findByRole('button', { name: ASK_REFERENCE_DROP_COPY.uses['match-look'].label }));
+    const words = box().value;
+    expect(words).toContain('Keep the mug sharp');
+    fireEvent.click(button(/^Remove .*warm-room/u));
+    await sendWords(words);
+    expect(handOffs()).toEqual([]);
+    expect(box().value).toBe(words);
+    expect(document.body.textContent).toContain(ASK_REFERENCE_DROP_COPY.missing);
+  });
+
+  describe('a follow-up on a kept result', () => {
+    const MORE_LIKE_IT = 'Make it look more like this image';
+    /** The engine's task ends in a Keep, as the panel reports one: the result first, then that the panel closed. */
+    const keepResult = async () => {
+      const before = effects.keptBefore!();
+      act(() => { useEditorStore.getState().addLayer({ name: 'Kept result' }); });
+      act(() => { effects.onKept!({ outcome: 'kept', before, layerId: useEditorStore.getState().activeLayerId! } as never); effects.onOpenChange!(false); });
+      await settle();
+      effects.log.length = 0;
+    };
+
+    it('goes on with the picture its task began with, until that task is gone', async () => {
+      await start('offered');
+      addPicture();
+      await sendWords('Place our logo on the mug');
+      await cardShown();
+      await keepResult();
+      await sendWords(MORE_LIKE_IT);
+      expect(handOffs()).toEqual([`continue:${MORE_LIKE_IT}`]);
+      expect(document.body.textContent).not.toContain(ASK_REFERENCE_DROP_COPY.missing);
+      // Closed without a Keep, the follow-up took the task with it: the next one would start afresh, without the picture.
+      act(() => { effects.onOpenChange!(false); });
+      await settle();
+      await sendWords(MORE_LIKE_IT);
+      expect(handOffs()).toEqual([`continue:${MORE_LIKE_IT}`]);
+      expect(box().value).toBe(MORE_LIKE_IT);
+      expect(document.body.textContent).toContain(ASK_REFERENCE_DROP_COPY.missing);
+    });
+
+    it('is not sent when its task left the box at once without one', async () => {
+      // The photo is never read, so the task stays as it was sent and no card asks again.
+      effects.capture.mockReturnValue(new Promise(() => {}));
+      await start('remembered');
+      await sendWords('Put it on a beach');
+      expect(handOffs()).toEqual(['express:Put it on a beach']);
+      await keepResult();
+      await sendWords(MORE_LIKE_IT);
+      expect(handOffs()).toEqual([]);
+      expect(box().value).toBe(MORE_LIKE_IT);
+      expect(document.body.textContent).toContain(ASK_REFERENCE_DROP_COPY.missing);
+      // Any other follow-up goes on as it did.
+      await sendWords('Make the sand whiter');
+      expect(handOffs()).toEqual(['continue:Make the sand whiter']);
+    });
+  });
+
+  it('words refused for want of a picture leave a discarded result its Undo, until the picture is added', async () => {
+    effects.connection = { phase: 'connected', worker: status, needsReconnect: false };
+    await start('remembered');
+    const seat = () => effects.seat as GeneralImageThreadSeat;
+    const undo = vi.fn(), finish = vi.fn(() => { seat().onDiscardWaiting!(null); effects.onOpenChange!(false); });
+    act(() => { effects.onOpenChange!(true); seat().onDiscardWaiting!({ finish, undo }); });
+    await settle();
+    await sendWords(LOOK);
+    expect(finish).not.toHaveBeenCalled();
+    expect(undo).not.toHaveBeenCalled();
+    expect(box().value).toBe(LOOK);
+    expect(document.body.textContent).toContain(ASK_REFERENCE_DROP_COPY.missing);
+    expect(handOffs()).toEqual([]);
+    // Asking whether the words may go hands nothing over: the picture is still in the box when they do.
+    addPicture();
+    fireEvent.click(box().closest('form')!.querySelector('button[type="submit"]')!);
+    await cardShown();
+    expect(finish).toHaveBeenCalledTimes(1);
+    expect(pictures()).toHaveLength(1);
+    expect(started()).toBe(false);
+  });
+
+  it('a card whose picture was taken off takes the one added since, whatever else its words ask for', async () => {
+    await start('offered');
+    addPicture();
+    await sendWords('Match the look of this image but keep the mug sharp');
+    await cardShown();
+    fireEvent.click(within(card()!).getByRole('button', { name: /^Remove .*warm-room/u }));
+    await closeCard();
+    addPicture('cool-room.png');
+    fireEvent.click(againButton());
+    await cardShown();
+    expect(pictures()).toEqual([expect.stringContaining('cool-room.png')]);
+    expect(started()).toBe(false);
+  });
+
+  describe('a picture added for the words in the box', () => {
+    const OWN = 'Place our logo on the mug', type = (value: string) => fireEvent.change(box(), { target: { value } });
+    const addLogo = () => { addPicture('our-logo.png'); type(OWN); };
+    const inBox = () => screen.queryByRole('button', { name: /^Remove .*our-logo/u }) !== null;
+    const sendBox = async () => { fireEvent.click(box().closest('form')!.querySelector('button[type="submit"]')!); await settle(); };
+
+    const OTHER = 'Match the lighting of this photo, and add a lamp on the desk';
+    it.each([
+      ['Send Again on a paused one', 'remembered', async () => {
+        pause();
+        await sendWords(OTHER);
+        act(() => { engineFailFastGuard.clear(); });
+        await settle();
+        return () => within(pausedBlock()!).getByRole('button', { name: ENGINE_FAILURE_COPY.actions.sendAgain });
+      }],
+      ['Ask Again on a closed card', 'offered', async () => {
+        await sendWords(OTHER);
+        await cardShown();
+        await closeCard();
+        return againButton;
+      }],
+    ] as const)('is not taken by another request: %s', async (_way, engine, sendOther) => {
+      await start(engine, engine === 'offered' ? ['Make it brighter'] : []);
+      const other = await sendOther();
+      addLogo();
+      fireEvent.click(other());
+      await cardShown();
+      expect(pictures()).toEqual([]);
+      await closeCard();
+      expect(inBox()).toBe(true);
+      type(OWN);
+      await sendBox();
+      await cardShown();
+      expect(pictures()).toEqual([expect.stringContaining('our-logo.png')]);
+      expect(started()).toBe(false);
+    });
+
+    it('stays when another request cannot go without one, which takes only a picture added for it or left with no words', async () => {
+      await start('remembered');
+      await sendWords('Make it brighter and match the lighting of this photo');
+      effects.log.length = 0;
+      const other = () => document.querySelector<HTMLButtonElement>('[data-ask-engine-remainder] button')!;
+      const refused = (line: string) => {
+        expect(handOffs()).toEqual([]);
+        expect(document.body.textContent).toContain(line);
+      };
+      addLogo();
+      fireEvent.click(other());
+      await settle();
+      refused(ASK_REFERENCE_DROP_COPY.taken);
+      expect(inBox()).toBe(true);
+      expect(box().value).toBe(OWN);
+      // With no picture there the box asks for one, and the one added then is for that request, not for its own words.
+      fireEvent.click(button(/^Remove .*our-logo/u));
+      fireEvent.click(other());
+      await settle();
+      refused(ASK_REFERENCE_DROP_COPY.missing);
+      addPicture();
+      fireEvent.click(other());
+      await cardShown();
+      expect(pictures()).toEqual([expect.stringContaining('warm-room.png')]);
+      expect(started()).toBe(false);
+    });
+
+    it('goes with the other request once its own words are cleared', async () => {
+      await start('remembered');
+      await sendWords('Make it brighter and match the lighting of this photo');
+      addLogo();
+      type('');
+      fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-engine-remainder] button')!);
+      await cardShown();
+      expect(pictures()).toEqual([expect.stringContaining('our-logo.png')]);
+      expect(started()).toBe(false);
+    });
+  });
+
+  it('a picture taken off the card is asked for before the card comes back', async () => {
+    await start('offered');
+    addPicture();
+    await sendWords(LOOK);
+    await cardShown();
+    fireEvent.click(within(card()!).getByRole('button', { name: /^Remove .*warm-room/u }));
+    await closeCard();
+    fireEvent.click(againButton());
+    await settle(20);
+    expect(card()).toBeNull();
+    expect(document.body.textContent).toContain(ASK_REFERENCE_DROP_COPY.missing);
+    addPicture('cool-room.png');
+    fireEvent.click(againButton());
+    await cardShown();
+    expect(pictures()).toEqual([expect.stringContaining('cool-room.png')]);
     expect(started()).toBe(false);
   });
 });

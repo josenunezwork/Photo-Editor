@@ -46,17 +46,22 @@ describe('catalogueExportSummary', () => {
 });
 
 describe('catalogueExportLeftOut', () => {
-  const lookStates = new Map([['a', 'kept' as const], ['b', 'needs-check' as const]]);
+  const decisions = { lookStates: new Map([['a', 'kept' as const], ['b', 'needs-check' as const]]), fixKinds: new Map() };
   const project = [photos[0]!, photos[1]!, { ...photos[2]!, flag: 'reject' as const }, photos[3]!];
 
   it('names every photo one click leaves behind, those on another device included', () => {
-    expect(catalogueExportLeftOut({ documents: [photos[0]!], project, lookStates, changedOnly: false }))
+    expect(catalogueExportLeftOut({ documents: [photos[0]!], project, decisions, changedOnly: false }))
       .toBe('3 left out: 1 still needs you, 1 rejected, 1 on another device');
-    expect(catalogueExportLeftOut({ documents: photos.slice(0, 3), project: photos.slice(0, 3), lookStates, changedOnly: false })).toBeNull();
+    expect(catalogueExportLeftOut({ documents: photos.slice(0, 3), project: photos.slice(0, 3), decisions, changedOnly: false })).toBeNull();
+  });
+
+  it('names a photo the person left out as their own choice, not as one that still needs them', () => {
+    expect(catalogueExportLeftOut({ documents: [photos[0]!], project, decisions: { ...decisions, fixKinds: new Map([['b', 'left-out' as const]]) }, changedOnly: false }))
+      .toBe('3 left out: 1 by your choice, 1 rejected, 1 on another device');
   });
 
   it('names only the photos still waiting for the person when it sends just what changed', () => {
-    expect(catalogueExportLeftOut({ documents: [photos[0]!], project, lookStates, changedOnly: true })).toBe('1 left out: still needs you');
+    expect(catalogueExportLeftOut({ documents: [photos[0]!], project, decisions, changedOnly: true })).toBe('1 left out: still needs you');
   });
 });
 

@@ -16,6 +16,7 @@ import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
+import { bandExport, exportSplit, finishedPhotos, ownFixPhotoIds, withoutLeftOut } from './projectExportPlan';
 import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, catalogueStatusCounts, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
@@ -33,7 +34,8 @@ import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/u
 import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
-import { PROJECT_METHOD_EXPORTED_FIX_KINDS, reviewedExportKeepsRequest } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { projectMethodRunEndedAt } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { reviewedExportKeepsRequest } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
@@ -156,6 +158,7 @@ import {
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
 import { useProjectRecord } from './useProjectRecord';
 import { useKeepJoin } from './keep-join/useKeepJoin';
+import { spotCheckWait } from './keep-join/spotCheckWait';
 import { useKeepSettle } from './catalogue-flow/useKeepSettle';
 import { joinable } from '@/lib/automation/project/keepJoin/keepJoinPick';
 import { useProjectFullSizePass } from './catalogue-flow/useProjectFullSizePass';
@@ -188,9 +191,11 @@ import { useSpotCheckCounts } from './first-row/useSpotCheckCounts';
 import { restStops, walkStops, type WalkStop } from './first-row/walkOrder';
 import { useLookScope } from './catalogue-flow/useLookScope';
 import { projectMethodReviewIsLive } from './projectMethodReviewModel';
+import { usePageSeats } from './page-frame/pageSeats';
+import type { QuickLookResultSource } from './page-frame/useQuickLookResult';
 import type { RunDetailsInput } from './catalogue-flow/RunDetails';
 import { loadFixes } from './projectMethodFixes';
-import { useProjectFixKinds, useProjectFixedPhotoIds, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
+import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectPhotoFilterEmpty } from './ProjectPhotoFilterEmpty';
 import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls';
@@ -742,13 +747,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     actions?.showToast(PROJECT_BUSY_REFUSAL, 'info');
     return true;
   }, [actions]);
-  const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
-    if (value && waitsForKeep()) return;
+  const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null): boolean => {
+    if (value && waitsForKeep()) return false;
     methodsFlowRevision.current++;
     rememberProjectMethodsFlow(project.id, value);
     if (value) setReviewReturn(null);
     setMethodsOpenState(value);
+    return true;
   }, [project.id, waitsForKeep]);
+  const seats = usePageSeats(project.id, {
+    openMethods: flow => { const opened = setMethodsOpen(flow); if (opened) setMethodReviewVisit(visit => visit + 1); return opened; },
+    openRunFolder: () => setCommandLine('results'),
+    sayAskPhotosGone: () => actions?.showToast(PROJECT_DOCUMENT_SELECTION_COPY.askPhotosUnavailable, 'error'),
+  });
   const focusCatalogueBand = useCallback(() => {
     window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band]')?.focus({ preventScroll: true }));
   }, []);
@@ -791,15 +802,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (request.repeatGoal) {
         setMethodReviewVisit(visit => visit + 1);
         setMethodsOpen({ reviewJobId: null, repeatGoal: request.repeatGoal });
-      } else if (request.targetPhotoIds?.length) {
-        setMethodReviewVisit(visit => visit + 1);
-        setMethodsOpen({ reviewJobId: null, targetPhotoIds: request.targetPhotoIds });
-      } else if (request.looks) openLooksDialogRef.current();
+      } else if (request.targetPhotoIds?.length) seats.runLookOn({ photoIds: request.targetPhotoIds });
+      else if (request.looks) openLooksDialogRef.current();
       else openMethods();
     };
     openRequestedMethods();
     return subscribeProjectMethodsRequest(openRequestedMethods);
-  }, [project.id, openMethods, setMethodsOpen]);
+  }, [project.id, openMethods, seats, setMethodsOpen]);
   useEffect(() => {
     const openRequestedReview = () => {
       const reviewJobId = takeProjectMethodReview(project.id);
@@ -911,16 +920,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const photoLookStates = photoLookSnapshot.states;
   // The grid, its filters and the search-hit check show a fix as `fixed`; exports keep the recorded states.
   const photoResolvedStates = photoLookSnapshot.resolvedStates;
-  const photoFixKinds = useProjectFixKinds(project);
+  const photoFixKinds = photoLookSnapshot.fixKinds;
+  const photoDecisions = useMemo(() => ({ lookStates: photoLookStates, fixKinds: photoFixKinds }), [photoFixKinds, photoLookStates]);
   /** The photo's look state in the grid's own word, or null when it has none. */
   const photoStatusWord = (id: string): string | null => {
     const state = photoResolvedStates.get(id) ?? 'none';
     return state === 'none' ? null : projectLookStateWord(state, photoFixKinds.get(id));
   };
-  const exportFixedPhotoIds = useProjectFixedPhotoIds(project, PROJECT_METHOD_EXPORTED_FIX_KINDS);
-  // A photo without a kept look goes out as the original only while it has no edits of its own: no saved version and
-  // no fix by hand or with Ask. Otherwise the band and Ask say it goes "without the look".
-  const isUneditedPhoto = (ref: LibraryDocumentRef) => (ref.versions?.length ?? 0) === 0 && !exportFixedPhotoIds.has(ref.id);
+  const exportFixedPhotoIds = useMemo(() => ownFixPhotoIds(photoFixKinds), [photoFixKinds]);
   // The newest look run on this project: its record, its full-size pass and the photos left out of its look.
   const resultRunJob = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id));
   // Remember this: offers, asked-again lines, active choices and the results they made (all from the record).
@@ -998,11 +1005,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     () => sortDocuments(project.documents, docSort).filter(ref => ref.source.kind !== 'placeholder'),
     [project.documents, docSort],
   );
-  const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
+  const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoDecisions);
   const changedPhotoIds = useMemo(() => new Set((delivery?.changed ?? []).map(ref => ref.id)), [delivery?.changed]);
   const [destinationsOpen, setDestinationsOpen] = useState(false);
   const [destinationShownIds, setDestinationShownIds] = useState<ReadonlySet<string> | null>(null);
-  const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, photoFixKinds, delivery?.sameContent);
+  const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, delivery?.sameContent);
   const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, destinationShownIds ?? usualShownIds ?? leftAloneIds, changedPhotoIds, overview.ids);
   const showingDestination = photoQuery.query.lookState === 'destination';
   useEffect(() => {
@@ -1133,7 +1140,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const resultRunId = resultRunJob?.id ?? null;
   const projectRecordView = useProjectRecord(project, resultRunId);
   // Which ready results may join Keep N: a result waiting for its spot check, or one the record says not to join, waits.
-  const keepJoin = useKeepJoin(project, resultRunId);
+  const [spotCheckVersion, setSpotCheckVersion] = useState(0);
+  const keepJoin = useKeepJoin(project, resultRunId, spotCheckVersion);
   // The run's photos by ordinal, stable while the run's targets are the same.
   const resultRunTargetKey = (resultRunJob?.plan.projectMethod?.targets ?? []).map(target => target.documentRefId).join('\n');
   const resultRunTargetIds = useMemo(() => resultRunTargetKey ? resultRunTargetKey.split('\n') : NO_TARGET_IDS, [resultRunTargetKey]);
@@ -1142,7 +1150,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // "Not This One": a Review Hold set from the grid, which Keep already skips; the record row is written behind it.
   const setAside = useSetAside({ project, jobId: resultRunId, targetIds: resultRunTargetIds, photoOf: projectPhotoOf,
     states: photoResolvedStates, ownStates: photoLookStates, evidence: projectRecordView.evidence });
-  const [spotCheckVersion, setSpotCheckVersion] = useState(0);
   const spotChecks = useSpotCheckCounts({ project, jobId: resultRunId, evidence: projectRecordView.evidence, version: spotCheckVersion });
   const [resultWalk, setResultWalk] = useState<ResultWalkOpen | null>(null);
   // Away: the watched folder, the person's tick for it, re-shot files, room and when the person left this project.
@@ -1204,7 +1211,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   });
   // Keep N's one list: what the full-size pass passed (or every ready draft), less what may not join yet.
   const keepSource = useMemo(() => joinable([...fullSize.keepAllOrdinals ?? readyOrdinals], keepJoin), [fullSize.keepAllOrdinals, readyOrdinals, keepJoin]);
-  const spotCheckCount = keepJoin.status === 'ready' ? readyOrdinals.filter(ordinal => keepJoin.openEach.has(ordinal)).length : 0;
   // A project Ask set paints its drafts on this grid while the page is on screen (askSetGridBridge); it takes the
   // grid's result seat ahead of a finished look run, which comes back once the set is kept or discarded.
   useEffect(() => triageResult ? undefined : hostAskSetGrid(project.id), [project.id, triageResult]);
@@ -1249,7 +1255,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const visibleById = useMemo(() => new Map(visibleDocuments.map(ref => [ref.id, ref])), [visibleDocuments]);
   const firstRow = useFirstRow({
     jobId: resultRunId, defined: resultGrid !== null && !askedHere && resultRunJob != null && !projectMethodReviewIsLive(resultRunJob),
-    targetIds: resultRunTargetIds, photoOf: id => visibleById.get(id), states: photoResolvedStates, evidence: projectRecordView.evidence,
+    targetIds: resultRunTargetIds, photoOf: id => visibleById.get(id), states: photoResolvedStates, evidence: projectRecordView.evidence, counted: keepJoin.status === 'ready' ? keepJoin.counted : undefined,
   });
   // The windowed grid holds everything below the pinned row and the first row.
   const windowedDocuments = useMemo(() => resultGrid
@@ -2343,8 +2349,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       progress,
     });
   };
-  const reviewExport = (request: BatchExportReviewRequest, guard?: ReviewedExportGuard) => {
-    if (!actions || documentWorkRef.current || (request.documents.length === 0 && !request.scopeOptions)) return false;
+  const reviewExport = (asked: BatchExportReviewRequest, guard?: ReviewedExportGuard) => {
+    // Every export sheet opens here, so a photo left out is in none of its choices.
+    const request = withoutLeftOut({ ...asked, fixKinds: photoFixKinds });
+    if (!actions || documentWorkRef.current) return false;
+    if (request.documents.length === 0 && !request.scopeOptions) {
+      if (asked.documents.length > 0) actions.showToast(PROJECT_BATCH_EXPORT_COPY.onlyLeftOut(asked.documents.length), 'info');
+      return false;
+    }
     const namingUniverse = guard?.namingUniverse ?? exportableProjectDocuments;
     const tabs = useDocumentTabsStore.getState();
     const editor = useEditorStore.getState();
@@ -2402,7 +2414,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   ) => reviewExport({
     documents: refs.filter(ref => ref.source.kind !== 'placeholder'),
     namingUniverse: exportableProjectDocuments,
-    lookStates: photoLookStates, fixKinds: photoFixKinds, initialSettings, lookName, scope,
+    lookStates: photoLookStates, initialSettings, lookName, scope,
     ...(lookName && exportFixedPhotoIds.size ? { fixedPhotoIds: exportFixedPhotoIds } : {}),
   }, guard);
 
@@ -2451,14 +2463,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         return () => {
           const job = getJob();
           const freshProject = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
-          if (!job || job.plan !== initialJob.plan || job.fencingEpoch !== initialJob.fencingEpoch
+          if (!job || job.fencingEpoch !== initialJob.fencingEpoch
             || job.lease || (job.status !== 'succeeded' && job.status !== 'failed' && job.status !== 'cancelled')
             || !freshProject || freshProject.createdAt !== project.createdAt
             || methodsFlowRevision.current !== expectedFlow || !selection.isCurrentView()) return null;
           // The Fix ledger may add Use the Original photos and omit Leave It Out ones; unreadable reads as no fixes.
           const savedFixes = loadFixes(freshProject);
           const photos = decisionModel.captureReviewedDelivery(freshProject, scope, items, rows, store.load(jobId), kept, originals,
-            { jobId, fixes: savedFixes.ok ? savedFixes.fixes : [] });
+            { jobId, fixes: savedFixes.ok ? savedFixes.fixes : [], endedAt: projectMethodRunEndedAt(job) });
           return photos ? { photos, freshProject } : null;
         };
       };
@@ -2485,11 +2497,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           }
         },
       };
-      const label = PROJECT_METHOD_GROUP_DECISION_COPY.exportScope(lookName, captured.photos.filter(photo => 'originalDecision' in photo.disposition).length);
+      // A photo of this run left out under a newer one does not go out; `reviewExport` drops it and says so when none is left.
+      const going = captured.photos.filter(photo => photoFixKinds.get(photo.ref.id) !== 'left-out');
+      const label = PROJECT_METHOD_GROUP_DECISION_COPY.exportScope(lookName, going.filter(photo => 'originalDecision' in photo.disposition).length);
       exportReturnRef.current = returnToReview;
       if (!reviewSelectedExport(captured.photos.map(photo => photo.ref), lookBatchExportSettings(hasTransparency), lookName, label, guard)) {
         exportReturnRef.current = null;
-        refuse();
+        if (going.length > 0) refuse();
         return;
       }
       setReviewReturn(returnToReview);
@@ -2512,9 +2526,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     // Re-read against the live list so a photo removed since the bar rendered is not exported.
     const changedExportable = changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
     if (changedIds && changedExportable.length === 0) return;
-    const editedKept = exportableProjectDocuments.filter(
-      ref => photoLookStates.get(ref.id) === 'kept' || earlierVersionCount(ref) > 0,
-    );
     const selectedExportable = captureSelectedDocuments().filter(ref => ref.source.kind !== 'placeholder');
     const scopeOptions = [
       ...(changedIds ? [{ id: 'changed' as const, documents: changedExportable }] : []),
@@ -2524,7 +2535,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         label: photoQuery.query.flag === 'pick' ? PROJECT_BATCH_EXPORT_COPY.shownPicks : PROJECT_BATCH_EXPORT_COPY.photoScopes.shown,
       }] : []),
       { id: 'all' as const, documents: exportableProjectDocuments },
-      { id: 'edited-kept' as const, documents: editedKept },
+      { id: 'edited-kept' as const, documents: finishedPhotos(exportableProjectDocuments, photoDecisions) },
       ...(selectedExportable.length > 0
         ? [{ id: 'selected' as const, documents: selectedExportable }]
         : []),
@@ -3010,12 +3021,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const openFullReview = (
     destination: Extract<ProjectWaitingDestination, { kind: 'review' }>,
     opener: HTMLButtonElement,
-    reviewPhotoId?: string,
   ) => {
-    const flow = projectWaitingMethodsFlow(destination);
-    if (!flow) return;
     rememberDialogOpener(opener);
-    setMethodsOpen(reviewPhotoId ? { ...flow, reviewPhotoId } : flow);
+    setMethodsOpen(projectWaitingMethodsFlow(destination));
   };
   /** An overview number: exactly its photos, so every other filter and a triage list end. */
   const showStage = (set: ProjectStageSet | 'added') => {
@@ -3033,11 +3041,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       return;
     }
     if (destination.kind === 'new-photos' && (ingestOwnerRef.current || cardIngest?.hasRequest(project.id))) return;
-    // Photos needing a check are settled on the grid, by group: the first group's first button takes focus.
-    if (destination.kind === 'review' && destination.section === 'checks') {
-      const first = document.querySelector<HTMLElement>('[data-project-detail] [data-need-you-row] [data-need-you-action]');
-      if (first) { first.scrollIntoView?.({ block: 'nearest' }); first.focus({ preventScroll: true }); return; }
-    }
+    if (destination.kind === 'review' && destination.section === 'checks') { seats.openReviewDesk({ jobId: destination.jobId, opener }); return; }
     rememberDialogOpener(opener);
     setMethodsOpen(projectWaitingMethodsFlow(destination));
   };
@@ -3066,17 +3070,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }, () => actions.showToast(CATALOGUE_BAND_COPY.keepUnavailable, 'error'))
       .finally(() => { endCatalogueKeepAll(project.id); focusCatalogueBand(); });
   };
-  /** Opens Ask beside this project on one photo. Review's `Fix with Ask` and the check strip share it. */
-  const openPhotoInAsk = __AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? (refId: string): boolean => {
-    const current = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
-    if (!current?.documents.some(ref => ref.id === refId && ref.source.kind !== 'placeholder')) {
-      actions?.showToast(PROJECT_DOCUMENT_SELECTION_COPY.askPhotosUnavailable, 'error');
-      return false;
-    }
-    if (!openHubAskEntry(__AGENT_RUNS__, project.id)) return false;
-    selectProjectReviewPhotos(project.id, [refId]);
-    return true;
-  } : undefined;
+  /** `Fix with Ask`, on the page's lines and in Review; absent in a build without Ask, which then draws no button. */
+  const openPhotoInAsk = __AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? (refId: string): boolean => seats.askAbout([refId]) : undefined;
   // Ask beside this page sends an engine request's photo here to open, as a double-click on its tile does.
   const openForAskEngine = useRef(handleOpenDocument);
   openForAskEngine.current = handleOpenDocument;
@@ -3122,7 +3117,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const finishedRunId = waiting?.destination.kind === 'review' && waiting.destination.section === 'ready' ? waiting.destination.jobId : null;
   const measuredRun = !runJob && finishedRunId !== null && finishedRunId === resultRunId
     ? { ready: readyOrdinals.length, held: resultPinned.length, stopping: false, measured: fullSize.keepAllOrdinals?.size ?? readyOrdinals.length,
-      keepable: keepSource.length, ...(spotCheckCount > 0 ? { spotCheck: spotCheckCount } : {}),
+      keepable: keepSource.length, ...spotCheckWait(keepJoin, readyOrdinals, firstRow.plan),
       ...(fullSize.unavailable ? { checkedWhenKept: true } : {}) } : null;
   const leftAloneCount = leftAloneIds.size;
   // Keep and Save: the watched folder would write every ready photo of the run on Keep.
@@ -3173,8 +3168,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     return resultRunTargetIds.some((id, ordinal) => photoResolvedStates.get(id) === 'ready' && !view.lookedResultIds.has(resultIdOf(ordinal)));
   }, [spotChecks.view, resultRunId, firstRow.plan, setAside.count, setAside.ids, resultRunTargetIds, photoResolvedStates]);
   // What the band's one-click Export sends, kept photos and photos left alone alike: the band and Ask both name this count.
-  const deliverableExport = useMemo(() => withoutCulledRejects(projectDeliverableDocuments(exportableProjectDocuments, photoLookStates)),
-    [exportableProjectDocuments, photoLookStates]);
+  const deliverableExport = useMemo(() => withoutCulledRejects(projectDeliverableDocuments(exportableProjectDocuments, photoDecisions)),
+    [exportableProjectDocuments, photoDecisions]);
   const exportCanRetryRemaining = selection.result?.operation.kind === 'export' && retrySelectedAvailable;
   const retryRemainingExport = () => {
     const operation = selection.result?.operation;
@@ -3218,16 +3213,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     cullWaiting,
     withLook: [...photoLookStates.values()].filter(state => state === 'kept').length,
     keptCount: statusCounts.kept,
-    leftAsTheyWere: statusCounts.leftAsTheyWere,
-    exportCount: deliverableExport.documents.length,
-    exportWithoutLook: deliverableExport.documents.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
-    ...(deliverableExport.documents.some(ref => photoLookStates.get(ref.id) !== 'kept' && !isUneditedPhoto(ref)) ? { exportWithoutLookEdited: true } : {}),
-    ...(leftAloneCount > 0 ? { leftAloneInExport: deliverableExport.documents.filter(ref => leftAloneIds.has(ref.id)).length } : {}),
-    ...(deliverableExport.documents.some(ref => leftAloneIds.has(ref.id) && !isUneditedPhoto(ref)) ? { leftAloneEdited: true } : {}),
+    originals: statusCounts.originals,
+    leftOut: statusCounts.leftOut,
+    ...bandExport(deliverableExport.documents, photoDecisions, leftAloneIds),
     delivery: hasPhotos && delivery ? {
       when: formatRecentRelativeTime(delivery.receipt.at),
       summary: projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
       changed: delivery.changed?.length ?? null,
+      originalsToSend: delivery.originalsToSend,
     } : null,
     canChooseLook: methodsRefusal === null,
     firstRun: shouldShowFirstRunHint(project.documents.length),
@@ -3293,9 +3286,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     onShowProposal: askForLookProposal,
     // Ask passes the count its own step named, so its Keep N keeps N even if the band moved since Ask drew it.
     onKeepReady: (jobId, count) => keepReadyFromBand(jobId, count ?? bandKeepCount(stageModel.primary)),
-    onShowHeld: () => {
-      const first = document.querySelector<HTMLElement>('[data-project-detail] [data-need-you-row] [data-need-you-action]');
-      if (first) { first.scrollIntoView?.({ block: 'nearest' }); first.focus({ preventScroll: true }); } else focusCatalogueBand();
+    onShowHeld: jobId => {
+      if (!seats.openReviewDesk({ jobId: jobId || (resultRunId ?? ''), opener: methodsTriggerRef.current })) focusCatalogueBand();
     },
     onChangeLook: () => { rememberDialogOpener(methodsTriggerRef.current); setMethodsOpen({ reviewJobId: null }); },
     onExport: () => beginProjectExportReview(),
@@ -3337,9 +3329,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // What one click would leave behind, said beside the button and again on the receipt.
   const quickExportLeftOut = useMemo(() => quickExportCode && quickExportKind && photoLookSnapshot.status === 'ready'
     ? quickExportCode.catalogueExportLeftOut({
-      documents: quickExportDocuments, project: project.documents, lookStates: photoLookStates,
-      fixedPhotoIds: new Set([...exportFixedPhotoIds, ...photoFixKinds.keys()]), changedOnly: quickExportKind === 'export-changed',
-    }) : null, [exportFixedPhotoIds, photoFixKinds, photoLookSnapshot.status, photoLookStates, project.documents, quickExportCode, quickExportDocuments, quickExportKind]);
+      documents: quickExportDocuments, project: project.documents, decisions: photoDecisions, changedOnly: quickExportKind === 'export-changed',
+    }) : null, [photoDecisions, photoLookSnapshot.status, project.documents, quickExportCode, quickExportDocuments, quickExportKind]);
   // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
   const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
@@ -3348,10 +3339,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       quickExportDocuments.length,
       quickExportCode.catalogueExportPresets(project.id),
     )].filter(Boolean).join(' · '),
-    withoutLook: quickExportDocuments.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
-    // Only a plain Export of photos with no edits sends "originals"; Export Changed sends photos changed by definition.
-    asOriginals: quickExportKind === 'export'
-      && quickExportDocuments.every(ref => photoLookStates.get(ref.id) === 'kept' || isUneditedPhoto(ref)),
+    split: CATALOGUE_BAND_COPY.exportSplit(exportSplit(quickExportDocuments, photoDecisions)),
   } : null;
   const unsavedPhotoIdsNow = () => {
     const tabs = useDocumentTabsStore.getState();
@@ -3549,7 +3537,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     {
       key: 'command-line-results', label: COMMAND_LINE_RESULTS_MENU_COPY.open, detail: COMMAND_LINE_RESULTS_MENU_COPY.openDetail,
       dataAttribute: 'data-project-command-line-results',
-      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('results'); },
+      onSelect: () => { seats.openRunFolder({ opener: archiveExportTriggerRef.current }); },
     },
   ], [
     {
@@ -3680,6 +3668,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onUndo={selection.undoable ? () => void selection.undoMarks(selection.undoable!) : undefined} /></Suspense> : null;
   // One tile, shared by the pinned row and the windowed grid.
   // A pinned tile sits outside the grid's roving focus, so each one is its own Tab stop.
+  /** The unkept result this photo's tile shows, for Quick Look: an Ask draft, or the Look run's unless an unsaved edit covers it. */
+  const tileResult = (ref: LibraryDocumentRef): QuickLookResultSource => {
+    const ask = askResults?.byRef.get(ref.id), state = photoResolvedStates.get(ref.id);
+    if (ask && ask.state !== 'none') return ask.state === 'ready' ? { askUrl: ask.afterUrl } : {};
+    return { fromRun: (state === 'ready' || state === 'held') && !projectUnsavedSessionPreview(ref, editSession(ref)) };
+  };
   const renderGridTile = (ref: LibraryDocumentRef, pinned = false, size: { readonly width: number; readonly height: number } = grid.size, compact = false) => {
     const session = editSession(ref);
     const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
@@ -4042,10 +4036,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
           return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned} waitReason={keepingDrafts ? PROJECT_BUSY_REFUSAL : null}
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
-            onOpenFullReview={(photoId, opener) => openFullReview({ kind: 'review', jobId: resultRunId, section: 'checks' }, opener, photoId)}
+            onOpenFullReview={(photoId, opener) => { seats.openReviewDesk({ jobId: resultRunId, photoId, opener }); }}
             setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={bandKeepCount(stageModel.primary)}
             renderThumb={ref => <Suspense fallback={null}><NeedYouThumb photo={ref} /></Suspense>}
-            onChoicesRecorded={remembered.refresh} secondLine={needYouSecondLine}
+            secondLine={needYouSecondLine}
             renderTile={ref => <div style={{ width: grid.size.width }}>{renderGridTile(ref, true)}</div>} /></Suspense> : plainRow;
         })() : null}
         {firstRow.mode !== 'none' ? <Suspense fallback={null}><FirstRow view={firstRow}
@@ -4517,7 +4511,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onDone={() => selection.clearMarkNotice(selection.markNoticeId)} srOnly />
       ) : null}
 
-      {hasPhotos ? <Suspense fallback={null}><ProjectDeliverables project={project} lookStates={photoLookStates} lookReady={photoLookSnapshot.status === 'ready'}
+      {hasPhotos ? <Suspense fallback={null}><ProjectDeliverables project={project} decisions={photoDecisions} lookReady={photoLookSnapshot.status === 'ready'}
         open={destinationsOpen} onOpenChange={setDestinationsOpen} showing={showingDestination}
         onShow={ids => { setDestinationShownIds(ids); photoQuery.change({ lookState: ids ? 'destination' : 'any' }); }}
         selectedIds={selection.ids} unsavedIds={unsavedPhotoIdsNow} refusal={exportPhotosRefusal} onExport={exportToDestinations} /></Suspense> : null}
@@ -4652,7 +4646,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {photoRename.notice}
       {photoRename.dialog}
       {grid.quickLook ? <ProjectQuickLook count={grid.quickLookCount} ofSelection={grid.quickLookSelection} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook}
-        onFlag={value => gridMetadata.flag(grid.quickLook!.id, value)} onRate={value => gridMetadata.rate(grid.quickLook!.id, value)} markError={gridMetadata.status?.error ? gridMetadata.status.message : null} photo={grid.quickLook} nameNumber={nameNumbers.get(grid.quickLook.id)} status={photoStatusWord(grid.quickLook.id)} /> : null}
+        onFlag={value => gridMetadata.flag(grid.quickLook!.id, value)} onRate={value => gridMetadata.rate(grid.quickLook!.id, value)} markError={gridMetadata.status?.error ? gridMetadata.status.message : null} photo={grid.quickLook} projectId={project.id} result={tileResult(grid.quickLook)} nameNumber={nameNumbers.get(grid.quickLook.id)} status={photoStatusWord(grid.quickLook.id)} /> : null}
       {grid.info ? <Suspense fallback={null}><PhotoInfoDialog onClose={grid.closeInfo} photo={grid.info} status={photoStatusWord(grid.info.id)} /></Suspense> : null}
       <ProjectDocumentOpenStatus
         busy={working}

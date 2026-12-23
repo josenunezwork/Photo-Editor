@@ -282,6 +282,38 @@ describe('Agy warm ACP server runner', () => {
     step: 1,
   };
 
+  it('marks a turn as never sent only when agy was refused before its prompt was written', async () => {
+    const log = join(await mkdtemp(join(tmpdir(), 'gia-agy-log-')), 'methods');
+    roots.push(join(log, '..'));
+    // The first system text picks the step agy refuses; the log is what agy itself received.
+    const executable = await fixture(`
+      const fs = require('node:fs');
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      let refuse = '';
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        fs.appendFileSync(${JSON.stringify(log)}, msg.method + '\\n');
+        if (msg.method === 'session/new') refuse = msg.params._meta.antigravity.systemPrompt.append;
+        const reply = msg.method === refuse ? { error: { code: -32000, message: 'authentication required' } }
+          : { result: msg.method === 'session/new' ? { sessionId: 'sess', configOptions: [] } : {} };
+        console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, ...reply }));
+      });
+    `);
+    for (const [refused, sent] of [['session/new', false], ['session/set_model', false], ['session/prompt', true]] as const) {
+      const runner = createAgyAcpWarmRunner();
+      await writeFile(log, '');
+      try {
+        const result = await runner.runTurn({ executable, model: 'gemini-4-neon-low', effort: 'low', systemAppend: refused,
+          promptBlocks: [{ type: 'text', text: 'photo' }], deadline: performance.now() + 8000 }, new AbortController().signal);
+        expect(result).toMatchObject({ receipt: { failure: 'protocol-error', pid: expect.any(Number) }, notSignedIn: true });
+        expect((await readFile(log, 'utf8')).includes('session/prompt')).toBe(sent);
+        expect(result.promptNeverSent === true).toBe(!sent);
+      } finally {
+        await runner.close();
+      }
+    }
+  });
+
   it('reuses one warm ACP server across sequential and concurrent turns, routes updates strictly by sessionId, closes each session, and shuts down cleanly', async () => {
     const executable = await fixture(`
       const rl = require('node:readline').createInterface({ input: process.stdin });

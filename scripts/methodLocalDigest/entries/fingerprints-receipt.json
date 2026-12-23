@@ -1,14 +1,21 @@
 {
-  "base": "068d91cbbc44c1d0d9b7e286802188dfda1c810eba6fad9d88a5964db8831ab9",
-  "result": "49dd7138755a4e5bf05a5d432c49a5b42b9fe430e6a015cb4b499858b8f2b6f2",
+  "base": "339800e3d1d6ded5c74e6a34eac56a10e179e3dcefafd4c80a261da467755ca4",
+  "result": "6298c2e60556b52743a6ee34ec74ddd125937df0667c7106efab6ce6381f2c50",
   "declarations": [
     {
-      "lane": "bat-replace",
+      "lane": "mb-er-looks-keepdraft",
       "files": [
-        "scripts/catalogue/methodRun.ts"
+        "scripts/catalogue/methodRun.ts",
+        "src/lib/automation/generalImage/methodLocalRunner.ts",
+        "src/lib/automation/generalImage/methodSampleProof.ts",
+        "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
+        "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
+        "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
+        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds an optional callback that reports the logos and captions a run learned. No picture, hold or receipt changes."
+      "reason": "Only photos that were already held change, and only by keeping the picture. In methodLocalRunner.ts the holds found on the finished raster (logo-residual, mark-overlap, product-body-altered, adjacent-text-or-marks, detached-ink-islands) are decided by the same tests in the same order and returned after the draft is built instead of before; failures and checks are the same (methodLocalRunner.heldPicture.test.ts), and no other path is touched. Such a hold's receipt names its picture only when the photo and the Look alone draw the same one again (same test file). methodSampleProof.ts leaves the picture of such a hold out of a sample trial, so a held trial is what it was; a passing trial, its acceptance and its proof are untouched (methodSampleProof.test.ts). The project files carry that picture beside the hold after it is stored; methodRun.ts keeps retrying the same held photos when --mattes is given. Evidence: the real-photo scoreboard's device run of 1c23616df5 against main ba1572ed51 (the receipt and trial rules came later, and act only on photos already held), 278 photos on both routes. All 186 Ready pictures of the saved Looks and all 222 released files have the same hash, and status, hold reasons and checks are the same on 278 of 278. The only new file is the picture of one photo held for adjacent-text-or-marks."
     }
   ]
 }

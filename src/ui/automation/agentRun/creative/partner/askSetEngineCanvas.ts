@@ -1,3 +1,4 @@
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { rebindGeneralImageKeep, sameGeneralImageCapture, type GeneralImageKeepRequest } from '@/lib/automation/generalImage/keepAgain';
 import type {
   GeneralImageCanvasPort,
@@ -22,10 +23,15 @@ export interface AskSetEngineCanvas extends GeneralImageCanvasPort {
   readonly publishAgain: (signal: AbortSignal) => Promise<GeneralImagePublication>;
 }
 
-/** One photo's worker in a set: a model or image call goes out only while the photo is still the one the run was started on. */
-export function askSetEngineWorker<Worker extends GeneralImageWorkerPort>(worker: Worker, sourceCurrent: () => Promise<boolean>): Worker {
+/**
+ * One photo's worker in a set: a model or image call goes out only while the photo is still the one the run was started
+ * on, and never on an allowance the set has moved on from (`allowanceClosed`).
+ */
+export function askSetEngineWorker<Worker extends GeneralImageWorkerPort>(worker: Worker, sourceCurrent: () => Promise<boolean>,
+  allowanceClosed: () => boolean = () => false): Worker {
   const requireCurrent = async (signal: AbortSignal) => {
     if (!await sourceCurrent() || signal.aborted) throw new DOMException('Source changed.', 'AbortError');
+    if (allowanceClosed()) throw new GeneralImageModelTurnError('model-allowance-unconfirmed');
   };
   return {
     ...worker,

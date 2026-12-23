@@ -1,11 +1,13 @@
+import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { PNG } from 'pngjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { planGeminiOutlineCanvas, renderGeminiOutlineCarrier, type GeminiOutlineBody } from '../generalImageWorker/geminiOutlineRequest';
 import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
-import { paidOutlineCandidates, runPaidOutline, type PaidOutlineWire } from './paidOutline';
+import { keyWrapperNeverStarted, paidOutlineCandidates, runPaidOutline, type PaidOutlineWire } from './paidOutline';
 import { NANO_BANANA_3_OUTLINE_PRICING, openPaidOutlineLedger, paidOutlineSpendCap, type PaidOutlinePricing } from './paidOutlineSpend';
 import { combineReleaseReport, parseReleaseArgs, planCatalogueRelease, runCatalogueRelease } from './release';
 
@@ -179,6 +181,47 @@ describe('paid outline: spend', () => {
     expect(unpriced.summary.admitted).toBe(1);
   });
 
+  it.each([
+    ['a lost reply', async (): Promise<PaidOutlineWire> => { throw new Error('socket'); }],
+    ['a server error', async (): Promise<PaidOutlineWire> => ({ httpStatus: 503, body: null })],
+  ] as const)('sends a photo once across four runs after %s, and again only when told to', async (_, lose) => {
+    const { input, out, rows } = await folder(['a.png']);
+    const send = vi.fn(lose), run = { input, out, rows, capMicros: 5_000_000, pricing, send };
+    expect((await runPaidOutline(run)).summary.photos).toMatchObject([{ source: 'a.png', status: 'outcome-unknown' }]);
+    for (let i = 0; i < 3; i++) {
+      const { summary } = await runPaidOutline(run);
+      expect(summary).toMatchObject({ sent: 0, notSent: 1, unknown: 1, photos: [{ source: 'a.png', status: 'outcome-unknown', earlier: true }],
+        spend: { thisRunMicros: 0, ledgerMicros: RESERVE } });
+    }
+    expect(send).toHaveBeenCalledTimes(1);
+    // The person's explicit repeat: a second charge beside the first, and a clear answer then ends the doubt.
+    const answered = provider();
+    const { summary } = await runPaidOutline({ ...run, send: answered, retryUnknown: true });
+    expect(summary).toMatchObject({ sent: 1, admitted: 1 });
+    expect(summary.spend.ledgerMicros).toBe(RESERVE + summary.spend.thisRunMicros);
+    expect((await runPaidOutline({ ...run, send: answered, retryUnknown: true })).summary).toMatchObject({ sent: 0, cached: 1 });
+    expect(answered).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send a photo again when the earlier run was killed during its call, or lost its reply before receipts existed', async () => {
+    const { input, out, rows } = await folder(['killed.png', 'charged.png', 'refused.png']);
+    await mkdir(join(out, 'outline'));
+    const [killed, charged, refused] = rows.map(row => row.sourceSha256!) as [string, string, string];
+    const line = (event: string, id: string, micros: number, status?: string) => JSON.stringify({ event, id, micros, capMicros: 5_000_000, at: '2026-12-22T00:00:00.000Z', status }) + '\n';
+    await writeFile(join(out, 'outline', 'spend-ledger.jsonl'), line('reserved', killed, RESERVE) + line('reserved', charged, RESERVE)
+      + line('settled', charged, RESERVE, 'upper-bound') + line('reserved', refused, RESERVE) + line('settled', refused, 0, 'no-charge'));
+    const send = provider(), run = { input, out, rows, capMicros: 5_000_000, pricing, send };
+    const first = await runPaidOutline(run);
+    // The refused request cost nothing and was answered, so that photo is asked again as before.
+    expect(first.summary.photos.filter(photo => photo.status === 'outcome-unknown').map(photo => photo.source)).toEqual(['charged.png', 'killed.png']);
+    expect(send).toHaveBeenCalledTimes(1);
+    const again = await runPaidOutline({ ...run, retryUnknown: true });
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(again.summary).toMatchObject({ sent: 2 });
+    // The killed run's open reservation is charged in full beside the repeat.
+    expect(again.summary.spend.ledgerMicros).toBe(2 * RESERVE + 3 * Math.ceil(1100 * 1.5 + 1120 * 30 + 900 * 7.5));
+  });
+
   it('charges nothing for a refused request and stops on an account refusal', async () => {
     const { input, out, rows } = await folder(['a.png']);
     const send = vi.fn(async (): Promise<PaidOutlineWire> => ({ httpStatus: 403, body: null }));
@@ -186,6 +229,12 @@ describe('paid outline: spend', () => {
     expect(result.summary).toMatchObject({ sent: 1, failed: 1 });
     expect(result.summary.spend.thisRunMicros).toBe(0);
     expect(result.summary.photos[0]).toMatchObject({ status: 'failed', reason: 'provider-http-403' });
+  });
+
+  it('calls a request unsent only when the key wrapper never became a process', async () => {
+    const end = (path: string, args: string[]) => promisify(execFile)(path, args).then(() => null, (error: unknown) => error);
+    expect(keyWrapperNeverStarted(await end(resolve('.tmp/no-such-wrapper'), []))).toBe(true);
+    expect(keyWrapperNeverStarted(await end(process.execPath, ['-e', 'process.exit(2)']))).toBe(false);
   });
 
   it('sends nothing when the model has no price', async () => {

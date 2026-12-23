@@ -109,13 +109,14 @@ function reportSection(
 ): ReportSection {
   const { destination } = delivery;
   const delivered = new Set(part?.delivered);
+  const originals = new Set(delivery.photos.filter(photo => photo.original).map(photo => photo.ref.id));
   const rows = photos.map((ref): ReportRow => {
     const photo = titleOf(ref);
     if (delivered.has(ref.id)) {
       const name = part?.names.get(ref.id);
+      const reason = [originals.has(ref.id) ? COPY.report.original : '', part?.overCap.has(ref.id) ? COPY.report.overCap : ''].filter(Boolean).join('. ');
       return {
-        photo, outcome: 'exported', ...(name ? { file: folder ? `${folder}/${name}` : name } : {}),
-        ...(part?.overCap.has(ref.id) ? { reason: COPY.report.overCap } : {}),
+        photo, outcome: 'exported', ...(name ? { file: folder ? `${folder}/${name}` : name } : {}), ...(reason ? { reason } : {}),
       };
     }
     const problem = part?.problems.get(ref.id);
@@ -130,7 +131,7 @@ function reportSection(
   }
   for (const id of skippedIds) leftOut(titles.get(id) ?? id, COPY.report.skipped);
   for (const { ref, state, why } of delivery.photos) {
-    if (state === 'left-out') leftOut(ref.title, why === 'reject' ? COPY.report.held.reject : COPY.report.leftOutByChoice);
+    if (state === 'left-out') leftOut(ref.title, why === 'reject' ? COPY.report.held.reject : why === 'project' ? COPY.report.leftOutOfProject : COPY.report.leftOutByChoice);
   }
   const elsewhere = preflight.checks.find(check => check.id === 'elsewhere')?.photoIds.length ?? 0;
   const again = photos.filter(ref => delivery.photos.some(photo => photo.ref === ref && photo.state === 'current')).length;

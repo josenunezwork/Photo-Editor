@@ -18,7 +18,7 @@ vi.mock('@/lib/automation/project/keepJoin/keepJoin', () => ({
   },
 }));
 vi.mock('@/lib/automation/project/record/projectRecordHandle', () => ({ projectRecord: () => ({}) }));
-vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: { listItems: async () => ({ items: [] }) } }));
+vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: { listItems: async () => ({ items: [] }), load: async () => ({ job: null, corrupt: false }) } }));
 
 const project = { id: 'project-1', name: 'P', createdAt: 7, updatedAt: 8, documents: [] } as unknown as LibraryProject;
 const ready: KeepJoinRead = { status: 'ready', join: new Set([0]), openEach: new Set([1]), held: new Set() };
@@ -53,5 +53,15 @@ describe('useKeepJoin', () => {
     putResultBack({ setHold: () => true, record: async () => true },
       { project: { id: project.id, createdAt: project.createdAt }, jobId: 'job-1', ordinal: 0, documentRefId: 'p0' });
     await waitFor(() => expect(mocks.calls).toHaveLength(2), { timeout: 500 });
+  });
+
+  it('reads again once a look is written while results wait for spot checks, so the last one lets Keep take them', async () => {
+    const { useKeepJoin } = await import('./useKeepJoin');
+    const released: KeepJoinRead = { status: 'ready', join: new Set([0, 1]), openEach: new Set(), held: new Set() };
+    mocks.answers = [ready, released, released];
+    const { result, rerender } = renderHook(({ looks }) => useKeepJoin(project, 'job-1', looks), { initialProps: { looks: 0 } });
+    await waitFor(() => expect(result.current).toBe(ready));
+    rerender({ looks: 1 });
+    await waitFor(() => expect(result.current).toBe(released), { timeout: 500 });
   });
 });
