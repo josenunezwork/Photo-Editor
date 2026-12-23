@@ -8,7 +8,7 @@ import type { PhotoContextInput } from '@/lib/automation/project/context/photoCo
 import type { ProjectMethodMarkError, ProjectMethodSkip } from './projectMethodPrepareItem';
 import type { ProjectMethodSourceInput } from './projectMethodSourceReader';
 import type { ProjectMethodMaterialization } from './projectMethodCandidate';
-import type { EncodedStoredCandidate } from './projectMethodCandidateCodec';
+import type { EncodedStoredCandidate, StoredHeldPicture } from './projectMethodCandidateCodec';
 import type { ProjectMethodCandidateRecord } from './projectMethodTypes';
 import type { AutomationJobPlan } from './types';
 
@@ -29,7 +29,9 @@ export interface ProjectMethodWorkerConfig {
  */
 interface WithPhotoContext { readonly context?: PhotoContextInput }
 
-export type ProjectMethodWorkerOutcome = (ProjectMethodSkip & WithPhotoContext) | ProjectMethodMarkError
+export type ProjectMethodWorkerOutcome =
+  /** `heldPicture` is what the Look drew for a photo it then held, compressed where it was drawn. */
+  | (ProjectMethodSkip & { readonly heldPicture?: StoredHeldPicture } & WithPhotoContext) | ProjectMethodMarkError
   /** `stored` is the row the worker compressed for `record`; staging re-checks it and older replies omit it. */
   | ({ readonly kind: 'candidate'; readonly record: ProjectMethodCandidateRecord; readonly stored?: EncodedStoredCandidate }
     & WithPhotoContext);

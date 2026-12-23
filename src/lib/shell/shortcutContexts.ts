@@ -2,7 +2,7 @@
 // here; the sheet and the screen's own hint text read the same rows. Adding a row here documents a key, it does not
 // bind one: the handler stays in the screen.
 
-export type ShortcutContext = 'editor' | 'hub' | 'project' | 'quicklook' | 'checking' | 'review' | 'ask';
+export type ShortcutContext = 'editor' | 'hub' | 'project' | 'quicklook' | 'review' | 'ask';
 
 export interface ShortcutHint {
   readonly action: string;
@@ -49,18 +49,6 @@ export const QUICK_LOOK_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Keyboard shortcuts', shortcut: '?' },
 ];
 
-/** Keys while the project page's check strip has focus (`CatalogueCheckStrip`, `catalogueCheckKeys`). */
-export const CHECK_STRIP_SHORTCUT_HINTS: readonly ShortcutHint[] = [
-  { action: 'Use the original for this photo', shortcut: 'O' },
-  { action: 'Leave this photo out', shortcut: 'L' },
-  { action: 'Use the original for every photo held for the same reason', shortcut: 'Shift+O' },
-  { action: 'Leave out every photo held for the same reason', shortcut: 'Shift+L' },
-  { action: 'Fix this photo with Ask', shortcut: 'A' },
-  { action: 'Previous or next photo', shortcut: 'Arrow keys / J / K' },
-  { action: 'Undo the last decision', shortcut: 'U' },
-  { action: 'Close the checks', shortcut: 'Esc' },
-];
-
 /** Keys in Review's photo list (`ProjectMethodReview`, `ProjectMethodNeedCheckGroups`). */
 export const REVIEW_PHOTO_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Previous or next photo', shortcut: 'J / K' },
@@ -93,7 +81,6 @@ export const SHORTCUT_CONTEXT_LABELS: Readonly<Record<ShortcutContext, string>> 
   hub: 'Project Hub',
   project: 'Project photos',
   quicklook: 'Quick Look',
-  checking: 'Checking photos',
   review: 'Review',
   ask: 'Ask',
 };
@@ -109,14 +96,12 @@ function hasFocusedElement(root: ParentNode, selector: string): boolean {
 
 /**
  * Which screen the keyboard is in right now, read from the markers the screens already carry. Quick Look sits over
- * everything, Review over the project page, the check strip inside it, focused Ask over any open screen (including
+ * everything, Review over the project page, focused Ask over any open screen (including
  * Hub/Project pages), a project page over the rest of the Hub, and open Ask beside the editor.
  */
 export function detectShortcutContext(root: ParentNode, hubOpen: boolean): ShortcutContext {
   if (root.querySelector('[data-project-quick-look]')) return 'quicklook';
   if (root.querySelector('[data-project-method-review]')) return 'review';
-  // The strip's keys work only while focus is inside it, so that is when the sheet should list them.
-  if (hasFocusedElement(root, '[data-catalogue-check-strip]')) return 'checking';
   if (hasFocusedElement(root, '[data-ask-open="true"]')) return 'ask';
   if (hubOpen) return root.querySelector('[data-project-detail]') !== null ? 'project' : 'hub';
   if (root.querySelector('[data-ask-stage="true"]')) return 'ask';

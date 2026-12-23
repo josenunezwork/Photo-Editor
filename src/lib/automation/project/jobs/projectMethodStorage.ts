@@ -19,7 +19,10 @@ import {
   type AutomationJobMutationResult,
 } from './database';
 import { methodCandidateByteLength, validateMethodCandidate } from './projectMethodCandidate';
-import { adoptEncodedCandidate, decodeStoredCandidate, encodeStoredCandidate, takeEncodedCandidate, type EncodedStoredCandidate } from './projectMethodCandidateCodec';
+import {
+  adoptEncodedCandidate, decodeHeldPicture, decodeStoredCandidate, encodeHeldPicture, encodeStoredCandidate, takeEncodedCandidate,
+  type EncodedStoredCandidate, type RawHeldPicture, type StoredHeldPicture,
+} from './projectMethodCandidateCodec';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { projectMethodTargetCurrent, projectMethodTargetHead, sameProjectMethodSourceHead } from './projectMethodPlan';
 import { classifyProjectMethodStorage } from './projectMethodStorageReclaim';
@@ -32,6 +35,7 @@ import {
   PROJECT_METHOD_JOB_KIND,
   projectMethodSource,
   type ProjectMethodCandidateRecord,
+  type ProjectMethodHeldDraft,
   type ProjectMethodKeepJournal,
   type ProjectMethodMarkLearningOutcome,
   type ProjectMethodReviewOverride,
@@ -178,6 +182,36 @@ export interface CapturedMethodJournalWrite extends Omit<MethodJournalWrite, 'ex
 const CANDIDATE_STORAGE_TOTAL_ID = 'method-candidate-storage-total-v1';
 const MAX_CANDIDATE_STORAGE_BYTES = 4 * 1024 ** 3;
 
+type StoredHeldDraft = Omit<ProjectMethodHeldDraft, 'picture'> & { readonly picture: StoredHeldPicture };
+interface HeldDraftSize { readonly id: string; readonly bytes: number }
+
+/** Room for every project's held pictures together, inside `MAX_CANDIDATE_STORAGE_BYTES`. */
+export const MAX_HELD_DRAFT_BYTES = 256 * 1024 ** 2;
+/**
+ * The stored held pictures and their sizes, oldest first. Kept apart from the results' total, which every build lowers
+ * only by the results it deletes: a held picture counted there would be room that never came back.
+ */
+const HELD_DRAFT_INDEX_ID = 'method-held-draft-index-v1';
+const heldDraftId = (jobId: string, ordinal: number) => `held:${jobId}:${ordinal}`;
+const heldDraftBytes = (rows: readonly HeldDraftSize[]) => rows.reduce((sum, row) => sum + row.bytes, 0);
+
+/**
+ * Deletes the oldest held pictures until the rest fit in `room`, and returns the rest. Deleting a project, here or in an
+ * older build, takes its pictures without touching the index, so the index is first read against the keys still stored.
+ */
+async function fitHeldDrafts(candidates: IDBObjectStore, rows: readonly HeldDraftSize[], room: number,
+  requestResult: ProjectMethodStoragePorts['requestResult']): Promise<HeldDraftSize[]> {
+  const keys = new Set(await requestResult(candidates.getAllKeys()));
+  const kept = rows.filter(row => keys.has(row.id));
+  while (kept.length && heldDraftBytes(kept) > room) await requestResult(candidates.delete(kept.shift()!.id));
+  await requestResult(candidates.put({ id: HELD_DRAFT_INDEX_ID, rows: kept }));
+  return kept;
+}
+
+async function readHeldDraftSizes(candidates: IDBObjectStore, requestResult: ProjectMethodStoragePorts['requestResult']): Promise<readonly HeldDraftSize[]> {
+  return (await requestResult(candidates.get(HELD_DRAFT_INDEX_ID)) as { readonly rows: readonly HeldDraftSize[] } | undefined)?.rows ?? [];
+}
+
 /** Staging adds one refusal of its own: the prepared-results limit, with the sizes a person needs to act on it. */
 export type ProjectMethodStageResult = AutomationJobMutationResult
   | { status: 'storage-full'; neededBytes: number; heldByOtherJobs: number };
@@ -291,6 +325,34 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
   };
   const { requestResult, canonicalJson, bumpedTime, isLeaseCurrent, validateRecord } = ports;
   const readProject = ports.readProject ?? loadProjectStrict;
+  /** True when it freed anything. */
+  const dropHeldDrafts = () => ports.transact(AUTOMATION_METHOD_CANDIDATES_STORE, 'readwrite', async ({ store }) => {
+    const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
+    const rows = await readHeldDraftSizes(candidates, requestResult);
+    if (rows.length) await fitHeldDrafts(candidates, rows, 0, requestResult);
+    return rows.length > 0;
+  });
+  /**
+   * Keeps the picture behind a photo that is held for `failureJson` right now, and says whether it did. It changes no
+   * other row: the hold is already stored, and stands without its picture when there is no room for one.
+   */
+  const storeHeldMethodDraft = async (jobId: string, ordinal: number, failureJson: string, input: RawHeldPicture | StoredHeldPicture): Promise<boolean> => {
+    const picture = await encodeHeldPicture(input);
+    if (!picture) return false;
+    const row: StoredHeldDraft = { id: heldDraftId(jobId, ordinal), jobId, ordinal, state: 'held', failureDigest: await sha256Text(failureJson), picture };
+    const bytes = picture.rgba.deflateRaw.byteLength;
+    return ports.transact([AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
+      const items = store(AUTOMATION_JOB_ITEMS_STORE), candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
+      const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
+      if (item?.status !== 'skipped' || !item.needsCheck || item.methodFailureJson !== failureJson) return false;
+      const room = Math.min(MAX_HELD_DRAFT_BYTES, MAX_CANDIDATE_STORAGE_BYTES - await readCandidateStorageTotal(items, candidates, requestResult));
+      if (bytes > room) return false;
+      await requestResult(candidates.put(row));
+      const others = (await readHeldDraftSizes(candidates, requestResult)).filter(held => held.id !== row.id);
+      await fitHeldDrafts(candidates, [...others, { id: row.id, bytes }], room, requestResult);
+      return true;
+    });
+  };
   return {
     /** The exact prior row is stored before the Library transaction, never in portable method metadata. */
     async writeMethodPublicationData(data: ProjectMethodPublicationData): Promise<boolean> {
@@ -389,6 +451,13 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         if (storedBytes + bytes > MAX_CANDIDATE_STORAGE_BYTES || jobBytes + bytes > MAX_CANDIDATE_STORAGE_BYTES) {
           return { status: 'storage-full', neededBytes: bytes, heldByOtherJobs: Math.max(0, storedBytes - jobBytes) };
         }
+        // A result a person can keep comes before any held picture, and replaces the one its own photo had.
+        const heldPictures = await readHeldDraftSizes(candidates, requestResult);
+        if (heldPictures.length) {
+          await requestResult(candidates.delete(heldDraftId(jobId, candidate.ordinal)));
+          const room = MAX_CANDIDATE_STORAGE_BYTES - storedBytes - bytes;
+          if (heldDraftBytes(heldPictures) > room) await fitHeldDrafts(candidates, heldPictures, room, requestResult);
+        }
         const methodResult = {
           candidateId: candidate.id,
           payloadDigest: candidate.payloadDigest,
@@ -415,10 +484,19 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         await requestResult(jobs.put(next));
         committedAt = now;
         return { status: 'updated', job: next };
-      }).catch((error: unknown) => {
-        if (isQuotaExceededError(error)) throw new StorageFullError(STORAGE_FULL_OPERATION.draft, bytes);
-        throw error;
       });
+      const stage = async (): Promise<ProjectMethodStageResult> => {
+        try {
+          // A device with no room left gives up its held pictures before it refuses a result.
+          return await runCommit().catch(async (error: unknown) => {
+            if (!isQuotaExceededError(error) || !await dropHeldDrafts().catch(() => false)) throw error;
+            return runCommit();
+          });
+        } catch (error) {
+          if (isQuotaExceededError(error)) throw new StorageFullError(STORAGE_FULL_OPERATION.draft, bytes);
+          throw error;
+        }
+      };
       let result: ProjectMethodStageResult;
       if (reviewing) {
         const scope = checkedPlan.projectMethod;
@@ -429,11 +507,11 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const locked = await withProjectPhotoWrite<ProjectMethodStageResult>(projectId, target.documentRefId, async () => {
           const currentProject = await readProject(projectId);
           if (!projectMethodTargetCurrent(currentProject, scope, target)) return { status: 'invalid-transition' };
-          return runCommit();
+          return stage();
         });
         result = typeof locked === 'string' ? { status: 'invalid-transition' } : locked;
       } else {
-        result = await runCommit();
+        result = await stage();
       }
       if (result.status === 'updated' && reviewing) {
         // After the commit resolved, never inside it: a rolled-back promotion never reaches the ledger, and a ledger
@@ -511,10 +589,31 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       return result;
     },
 
-    /** Called under the photo write lock. A full-raster refusal has no publication intent to reconcile. */
+    storeHeldMethodDraft,
+
+    /** The picture behind a photo that is still held for the failure it was stored with, or null. Never a result. */
+    async readHeldMethodDraft(jobId: string, ordinal: number): Promise<ProjectMethodHeldDraft | null> {
+      const { item, row } = await ports.transact([AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readonly', async ({ store }) => ({
+        item: decodeAutomationJobItem(await requestResult(store(AUTOMATION_JOB_ITEMS_STORE).get([jobId, ordinal]))),
+        row: await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(heldDraftId(jobId, ordinal))) as StoredHeldDraft | undefined,
+      }));
+      if (!row || item?.status !== 'skipped' || !item.needsCheck || !item.methodFailureJson
+        || row.failureDigest !== await sha256Text(item.methodFailureJson)) return null;
+      const picture = await decodeHeldPicture(row.picture);
+      return picture && { ...row, picture };
+    },
+
+    /**
+     * Called under the photo write lock. A full-raster refusal has no publication intent to reconcile. The result goes;
+     * its picture stays as the photo's held picture.
+     */
     async recordMethodRasterFailure(plan: AutomationJobPlan, jobId: string, ordinal: number, payloadDigest: string,
       receipt: LocalMethodReceipt, reason: string): Promise<AutomationJobMutationResult> {
       const failureJson = canonicalJson(receipt);
+      const refused = await ports.transact(AUTOMATION_METHOD_CANDIDATES_STORE, 'readonly', async ({ store }) =>
+        await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(`method:${jobId}:${ordinal}`)) as {
+          readonly payloadDigest: string; readonly candidate: { readonly preview: RawHeldPicture | StoredHeldPicture };
+        } | undefined).catch(() => undefined);
       const result = await ports.transact<AutomationJobMutationResult>(
         [AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
           const jobs = store(AUTOMATION_JOBS_STORE);
@@ -551,7 +650,10 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           await requestResult(jobs.put(next));
           return { status: 'updated', job: next };
         });
-      if (result.status === 'updated') publishLibraryChange({ kind: 'look-results-changed', jobId });
+      if (result.status === 'updated') {
+        if (refused?.payloadDigest === payloadDigest) await storeHeldMethodDraft(jobId, ordinal, failureJson, refused.candidate.preview).catch(() => false);
+        publishLibraryChange({ kind: 'look-results-changed', jobId });
+      }
       return result;
     },
 

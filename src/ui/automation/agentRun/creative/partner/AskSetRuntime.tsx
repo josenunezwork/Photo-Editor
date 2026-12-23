@@ -118,7 +118,7 @@ export function AskSetRuntime(props: {
     onFixTileAtPoint={(id, point) => { void controller.fixTileAtPoint(id, point); }}
     onCloseInspection={controller.closeInspection} onChangeScope={controller.changeScope}
     onChangeFidelity={controller.setFidelity} onStop={controller.stop} onClose={controller.close}
-    onStartEngine={key => { void controller.startEngine(key); }}
+    onStartEngine={(key, press) => { void controller.startEngine(key, undefined, press); }}
     onAuthorizeEngineWholePhoto={(id, question) => { void controller.authorizeEngineWholePhoto(id, question); }}
     onAnswerEngineQuestion={(id, question, answer) => { void controller.answerEngineQuestion(id, question, answer); }}
     onEnginePreviewPresented={controller.markEnginePreviewPresented}

@@ -278,6 +278,16 @@ export function sameLookCounter(a: LookCounterKeyV1, b: LookCounterKeyV1): boole
 type LookedEvent = Extract<RecordEventV1, { type: 'result-looked' }>;
 
 /**
+ * In `shownReasons` of a look planned because a taught step changed the result. Such a look is not `sampled`: it was
+ * chosen for what was done to the photo, so it may not enter the sample's estimate for the whole run.
+ */
+export const TAUGHT_STEP_TOKEN = 'taught-step';
+
+/** A look the run planned: one of its sample, or one of a taught step's own spot checks. */
+export const isSpotCheckLook = (look: Pick<LookedEvent, 'sampled' | 'shownReasons'>): boolean =>
+  look.sampled || look.shownReasons.includes(TAUGHT_STEP_TOKEN);
+
+/**
  * Counted looks under one counter. Only the newest look at each result picture counts. A change with no stated
  * reason counts as changed; a 'taste' change does not. Sample and every-look are reported apart, never summed.
  */

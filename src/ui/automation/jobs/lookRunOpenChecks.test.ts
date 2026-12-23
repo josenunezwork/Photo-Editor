@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { projectMethodFixHead } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import * as fixes from '@/ui/projects/projectMethodFixes';
+import { captureGroupDecision, createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { recordFix } from '@/ui/projects/projectMethodFixRecords';
 import { activityRunSummary } from './automationJobsCopy';
 import { automationJobStatCounts } from './automationJobsViewModel';
 import { watchLookRunOpenChecks } from './lookRunOpenChecks';
@@ -32,19 +32,13 @@ function watch(runs: readonly ReturnType<typeof run>[], projects: readonly Libra
   const stop = watchLookRunOpenChecks(runs.map(entry => entry.job), projects, onCounts, read);
   return { onCounts, read, stop, latest: () => onCounts.mock.lastCall?.[0] };
 }
-let saved: ReturnType<typeof fixes.loadFixes>;
-let changed: () => void;
-beforeEach(() => {
-  saved = { ok: true, fixes: [] };
-  vi.spyOn(fixes, 'loadFixes').mockImplementation(() => saved);
-  vi.spyOn(fixes, 'subscribeFixes').mockImplementation((listener) => { changed = listener; return () => { changed = () => undefined; }; });
-});
+beforeEach(() => { localStorage.clear(); });
 afterEach(() => { vi.restoreAllMocks(); });
-const leaveOut = (ref: LibraryDocumentRef) => {
-  const head = projectMethodFixHead(ref)!;
-  saved = { ok: true, fixes: [...(saved.ok ? saved.fixes : []), { jobId: 'run', ordinal: 0, documentRefId: ref.id, kind: 'left-out', recordedHead: head, fixedHead: head, decidedAt: 1 }] };
-  changed();
-};
+const runHead = (ref: LibraryDocumentRef) => ({ tileDocumentId: `tile-${ref.id}`, revisionAtAdd: 1, versionCount: 0 });
+/** The photo's place in every run of these tests that holds it. */
+const ordinalOf = (ref: LibraryDocumentRef) => photos.findIndex(({ id }) => id === ref.id);
+const leaveOut = (ref: LibraryDocumentRef) => expect(recordFix(project,
+  { jobId: 'run', ordinal: ordinalOf(ref), kind: 'left-out', recordedHead: runHead(ref) }, ref)).toBe(true);
 
 it('counts down as the person resolves the photos a run left them, and never past the recorded number', async () => {
   const one = run('run', 10, photos, ['a', 'b']);
@@ -87,4 +81,21 @@ it('never calls a photo resolved because the ledger lost it', async () => {
   await vi.waitFor(() => expect(empty.latest()?.get('run')).toBe(2));
   const short = watch([{ ...one, items: one.items.slice(1) }]);
   await vi.waitFor(() => expect(short.latest()?.get('run')).toBe(2));
+});
+
+it('counts a photo settled with Full Review’s own buttons, and one taken back there, as the project page does', async () => {
+  const { latest } = watch([run('run', 10, photos, ['a', 'b'])]);
+  await vi.waitFor(() => expect(latest()?.get('run')).toBe(2));
+  const store = createProjectMethodGroupDecisions(project);
+  const [ref] = photos as [LibraryDocumentRef];
+  const { tileDocumentId, ...head } = runHead(ref);
+  expect(store.setGroupDecision(captureGroupDecision('run', 'margin-text', 'original',
+    [{ ordinal: 0, documentRefId: ref.id, recordedHead: { headTileDocumentId: tileDocumentId, ...head } }]))).toEqual({ ok: true });
+  expect(latest()?.get('run')).toBe(1);
+  // An earlier version's Undo took back the decision and left the Fix ledger's copy of the answer.
+  expect(recordFix(project, { jobId: 'run', ordinal: 0, kind: 'original', recordedHead: runHead(ref) }, ref)).toBe(true);
+  expect(latest()?.get('run')).toBe(1);
+  const read = store.load('run');
+  expect(read.ok && store.undo({ jobId: 'run', entries: [...read.records.values()] })).toEqual({ ok: true });
+  expect(latest()?.get('run')).toBe(2);
 });

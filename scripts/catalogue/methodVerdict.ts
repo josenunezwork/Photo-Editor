@@ -1,5 +1,7 @@
+import { smallPhotosAnswerFits } from '@/lib/automation/generalImage/methodRunAnswers';
+import { heldForSize } from '@/lib/automation/generalImage/methodSmallPhoto';
 import type { Size } from '@/lib/marketplace/types';
-import type { MethodRunRow } from './methodRun';
+import type { MethodRunOptions, MethodRunRow } from './methodRun';
 import { METHOD_WORKER_LOST } from './methodWorkerRecovery';
 import { METHOD_EXCEPTION_ACTION_TEXT, methodExceptionReport } from './report';
 
@@ -29,4 +31,38 @@ export function methodRowVerdict(row: MethodRunRow, target?: Size): { verdict: '
   // Some checks explain themselves after their name, such as a damaged file.
   const detail = row.failures.find(failure => failure.startsWith(reason + ': '))?.slice(reason.length + 2);
   return { verdict, reason: PLAIN_REASONS[reason] ?? (step ? `${reason}: ${METHOD_EXCEPTION_ACTION_TEXT[step]}` : detail || reason) };
+}
+
+const range = (values: readonly number[], text: (value: number) => string) => {
+  const low = text(Math.min(...values)), high = text(Math.max(...values));
+  return low === high ? low : `${low} to ${high}`;
+};
+
+/**
+ * One line for the whole run about the photos whose product is too small for the Look: which answer is missing, or what the
+ * answer did. Null when the run has no such photo. `command` is what else the person typed: the line names a change to that
+ * command, so it may only name one that the command accepts.
+ */
+export function smallPhotosNote(
+  rows: readonly MethodRunRow[], { answers, allowSmaller, baseline }: Pick<MethodRunOptions, 'answers' | 'allowSmaller' | 'baseline'>,
+  command: { readonly makesAgain?: boolean; readonly savesMarks?: boolean } = {},
+): string | null {
+  const held = rows.filter(row => heldForSize({ status: row.status, receipt: row })).length;
+  const made = rows.flatMap(row => row.smallPhoto ?? []);
+  const [photos, them] = held === 1 ? ['1 photo is', 'it'] : [`${held} photos are`, 'them'];
+  const given = answers?.smallPhotos;
+  const next = smallPhotosAnswerFits('finish', baseline) ? 'finish' : 'keep-size';
+  const replaced = given ? `--small-photos ${given}` : allowSmaller ? '--allow-smaller' : null;
+  const change = `${replaced ? `Replace ${replaced} with` : 'Add'} --small-photos ${next}${command.makesAgain ? '' : ' --resume'} to finish ${them} at the size the Look asks for, `
+    + `with the product ${next === 'finish' ? 'smaller in the frame' : 'at the size it has in the photo'}.`
+    + (command.savesMarks ? ' Leave out --save-brand-marks: its file is there now and is never replaced.' : '');
+  if (!given || given === 'ask') {
+    return held ? `${photos} held only because the product is too small for the Look. ${change} ${next === 'finish' ? 'The other answers are larger and keep-size.' : 'The other answer is larger.'}` : null;
+  }
+  const lines = [
+    ...(made.length ? [`${made.length} small photo${made.length === 1 ? '' : 's'} finished: the product is at ${range(made.map(item => item.scale), scale => scale.toFixed(2))} times its size and fills `
+      + `${range(made.map(item => 1 - 2 * item.margin), fill => `${Math.round(fill * 100)}%`)} of the frame.`] : []),
+    ...(held ? [`${photos} still held as too small.${given === next ? '' : ` ${change}`}`] : []),
+  ];
+  return lines.join(' ') || null;
 }
