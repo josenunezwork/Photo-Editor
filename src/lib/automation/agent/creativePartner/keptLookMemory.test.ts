@@ -4,7 +4,7 @@ import { parseEffects } from '@/lib/project/gimpshop';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument, remapImportedDocumentIds, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
-import type { CreativeAssignmentOperationV1, CreativeAssignmentOperationValueV1 } from './assignmentTypes';
+import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { COLOR_RANGES } from './colorTreatments';
 import { scaleCreativeAssignmentNodeV1 } from './documentUnits';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
