@@ -1022,19 +1022,16 @@ export function createGeneralImageTaskController(
       if (remainder < 0 || modelRemainder < 0) return;
       const continuationPace = view.pace;
       const continuityChanged = capture.sourceKey === null || lifecycle.currentSourceKey === null || capture.sourceKey !== lifecycle.currentSourceKey;
-      const carriedMaskIsWholePhoto =
-        protectedMask !== null
-        && (() => {
-          const decoded = decodeGeneralImagePixels(protectedMask);
-          if (!decoded) return true;
-          return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, protectedMask.width * protectedMask.height));
-        })();
-      const carriedCanonicalIsWholePhoto =
-        input.canonicalRegion != null
-        && isWholePhotoEngineRegionCoverage(
-          input.canonicalRegion.editablePixels / (input.canonicalRegion.width * input.canonicalRegion.height),
-        );
-      const stripCarriedArea = carriedMaskIsWholePhoto || carriedCanonicalIsWholePhoto;
+      const stripCarriedArea = input.canonicalRegion != null
+        ? isWholePhotoEngineRegionCoverage(
+            input.canonicalRegion.editablePixels / (input.canonicalRegion.width * input.canonicalRegion.height),
+          )
+        : protectedMask !== null
+          && (() => {
+            const decoded = decodeGeneralImagePixels(protectedMask);
+            if (!decoded) return true;
+            return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, protectedMask.width * protectedMask.height));
+          })();
       const continuationAssets = stripCarriedArea
         ? input.assets.filter(asset => asset.role !== 'mask').map(asset => (asset.role === 'source' ? detachAsset(capture.asset) : asset))
         : input.assets.map(asset => (asset.role === 'source' ? detachAsset(capture.asset) : asset));
@@ -1060,7 +1057,9 @@ export function createGeneralImageTaskController(
         sourceKey: capture.sourceKey,
         ...(capture.scaledPhoto
           ? { nativeSourceSize: { width: capture.scaledPhoto.documentWidth, height: capture.scaledPhoto.documentHeight } }
-          : !matchesKeptFrame && previousNativeSize ? { nativeSourceSize: previousNativeSize } : {}),
+          : stripCarriedArea && capture.areaEdit
+            ? { nativeSourceSize: { width: capture.areaEdit.documentWidth, height: capture.areaEdit.documentHeight } }
+            : !matchesKeptFrame && previousNativeSize ? { nativeSourceSize: previousNativeSize } : {}),
         ...(nextCanonicalKey !== undefined ? { canonicalRegionKey: nextCanonicalKey } : {}),
         ...(nextCanonicalRegion !== undefined ? { canonicalRegion: nextCanonicalRegion } : {}),
         ...(nextAreaEdit !== undefined ? { areaEdit: nextAreaEdit } : {}),

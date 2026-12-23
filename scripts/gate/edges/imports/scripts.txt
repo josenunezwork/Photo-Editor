@@ -1,0 +1,1 @@
+value scripts/check-ui-contract.ts -> src/theme/proseAdmission.ts

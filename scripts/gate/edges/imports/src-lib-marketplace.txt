@@ -1,0 +1,7 @@
+type src/lib/marketplace/sharedOverlay.ts -> src/lib/automation/generalImage/layerProgramTypes.ts
+value src/lib/marketplace/busySceneCutout.ts -> src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts
+value src/lib/marketplace/productSeparation.ts -> src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts
+value src/lib/marketplace/qualification.ts -> src/lib/automation/agent/agentColorDifference.ts
+value src/lib/marketplace/sharedOverlay.ts -> src/lib/automation/generalImage/sources/fillSource.ts
+value src/lib/marketplace/subject.ts -> src/lib/automation/agent/agentColorDifference.ts
+value src/lib/marketplace/toneAnchors.ts -> src/lib/automation/agent/agentColorDifference.ts

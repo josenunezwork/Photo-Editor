@@ -1,0 +1,3 @@
+dynamic scripts/generalImageWorker/engine.ts -> scripts/engine-eval/dryRunWorker.ts
+value scripts/generalImageWorker/geminiBatchImageService.ts -> scripts/engine-eval/imggenCoreFlowPilot.ts
+value scripts/generalImageWorker/liveTask.ts -> scripts/engine-eval/frozenCapture.ts

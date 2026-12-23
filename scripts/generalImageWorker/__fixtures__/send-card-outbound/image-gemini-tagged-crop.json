@@ -1,0 +1,56 @@
+{
+ "model": "gemini-nano-banana-3",
+ "input": [
+  {
+   "type": "text",
+   "text": [
+    "Edit Image 1 in place to return the 512x576 px photograph. ",
+    "Inside the white mask of Image 2, remove the charging cable, together with any shadow, leaving the red mug, the brass key and the desk lamp untouched. ",
+    "Fill the space with the surface already visible around it, continuing its lines, texture and grain in the same light. ",
+    "Keep every other object, any other text and the framing exactly as they are."
+   ]
+  },
+  {
+   "type": "text",
+   "text": "Image 1: source photograph crop (512x576 px)."
+  },
+  {
+   "type": "image",
+   "mime_type": "image/png",
+   "data": "<png 512x576>",
+   "annotations": [
+    {
+     "type": "image_metadata",
+     "reference_type": "base_image"
+    }
+   ]
+  },
+  {
+   "type": "text",
+   "text": "Image 2: edit mask for Image 1 (white = editable region, black = locked unchanged)."
+  },
+  {
+   "type": "image",
+   "mime_type": "image/png",
+   "data": "<png 512x576>",
+   "annotations": [
+    {
+     "type": "image_metadata",
+     "reference_type": "mask"
+    }
+   ]
+  }
+ ],
+ "store": false,
+ "tools": [],
+ "generation_config": {
+  "thinking_level": "minimal",
+  "tool_choice": "none"
+ },
+ "response_format": {
+  "type": "image",
+  "mime_type": "image/png",
+  "image_size": "1K",
+  "background": "opaque"
+ }
+}

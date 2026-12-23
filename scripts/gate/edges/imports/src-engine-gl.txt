@@ -1,0 +1,3 @@
+value src/engine/gl/creativePartnerGpuProof.ts -> src/lib/automation/agent/creativePartner/resources/nativeSourceDigest.ts
+value src/engine/gl/creativePartnerTileReadback.ts -> src/lib/automation/agent/creativePartner/resources/proofBufferPool.ts
+value src/engine/gl/creativePartnerTileReadback.ts -> src/lib/automation/agent/creativePartner/resources/tileCoverage.ts

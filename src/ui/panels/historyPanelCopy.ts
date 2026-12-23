@@ -1,7 +1,6 @@
 /** Every sentence the History panel shows; bookmark identifiers and storage keep their existing names. */
 
 import { historyStateLabel } from '@/lib/history/historySummary';
-import type { CanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const HISTORY_BOOKMARKS_HEADING = 'Bookmarks';
@@ -163,12 +162,11 @@ export function historyStepLimitNote(limit: number): string {
   return 'History keeps the last ' + countNoun(limit, 'step') + '. Older ones can’t be undone.';
 }
 
-/** The Undo and Redo buttons while an unfinished path, lasso or text edit takes them. */
-export function historyDraftActionMeta(action: 'undo' | 'redo', draft: Omit<CanvasDraftHistory, 'step'>) {
+/** The Undo and Redo buttons while something unfinished on the canvas takes them; `step` is '' when it has none left. */
+export function historyDraftActionMeta(action: 'undo' | 'redo', step: string) {
   const label = action === 'undo' ? 'Undo' : 'Redo';
-  const available = action === 'undo' ? draft.canUndo : draft.canRedo;
   // Only text can be open with nothing of its own to undo, so the sentence may name it.
-  const tooltip = available ? label + ' ' + draft.stepLabel
+  const tooltip = step ? label + ' ' + step
     : action === 'undo' ? 'Finish or cancel this text to undo earlier steps' : 'Nothing to redo';
   return { ariaLabel: tooltip, label, tooltip };
 }

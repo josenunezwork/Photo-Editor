@@ -1,0 +1,52 @@
+[
+ [
+  "model",
+  "gpt-image-2.6-sunburst"
+ ],
+ [
+  "prompt",
+  [
+   "The photo occupies x=4, y=12, width=1400, height=1000 in this edge-extended canvas. ",
+   "Keep that exact frame and every object position. ",
+   "Return a full-bleed photograph, never a border, transparency grid, letterbox or inset. ",
+   "Do not zoom, crop, rotate, or reframe. ",
+   "Apply this edit: ",
+   "Make the whole room look like evening.\n",
+   "Image 2 is a read-only reference for this purpose only: ",
+   "Use this reference photo only for visual appearance cues (interior look, lighting, materials); ",
+   "preserve the target photo layout and never copy the reference layout or logo."
+  ]
+ ],
+ [
+  "n",
+  "1"
+ ],
+ [
+  "output_format",
+  "png"
+ ],
+ [
+  "background",
+  "opaque"
+ ],
+ [
+  "size",
+  "1408x1024"
+ ],
+ [
+  "image[]",
+  {
+   "file": "source.png",
+   "type": "image/png",
+   "bytes": "<png 1408x1024>"
+  }
+ ],
+ [
+  "image[]",
+  {
+   "file": "reference-1.png",
+   "type": "image/png",
+   "bytes": "<png 64x64>"
+  }
+ ]
+]
