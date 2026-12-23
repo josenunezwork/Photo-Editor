@@ -1,17 +1,15 @@
 {
-  "base": "4e45d8fd55a43940d5bff351ec0fe8127a02cdaace0a7ee5a554f453f69d3a9b",
-  "result": "dcf63c601dabe40fe512ea3d772a54c8f7de14edc141890300c57238f81d43aa",
+  "base": "dcf63c601dabe40fe512ea3d772a54c8f7de14edc141890300c57238f81d43aa",
+  "result": "c1bb49a366e0ef195f240d4076a2a5b8b981e72cd0c8c66e073ee45784b038be",
   "declarations": [
     {
-      "lane": "mb-op-chain",
+      "lane": "eng-which",
       "files": [
-        "src/engine/ops/gaussianPyramid.ts",
-        "src/lib/automation/generalImage/layerProgramAdjustments.ts",
-        "src/lib/automation/generalImage/layerProgramRunner.ts",
-        "src/lib/automation/generalImage/sources/layerSourceComposite.ts"
+        "src/lib/automation/generalImage/sceneModelBuilder.ts",
+        "src/lib/automation/generalImage/sceneModelTypes.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Adjustments in a row now keep the editor's half floats between them instead of rounding to bytes, and every result is cut to a half float before its byte. A saved Look draws at most one adjustment, an exposure under a soft mask (match-catalogue-tone, match-set-tone), so it can move by one level. layerProgramRunner.ts carries the half floats and keys cached layers by them; layerSourceComposite.ts only reports which pixels a studio shadow wrote. gaussianPyramid.ts is unchanged: it moves from the part every Look binds to the renderer code only adjustment layers reach, beside curveMath.ts and edgeSafeDetail.ts, because its one caller here is a wide blur, Clarity or Shadows-Highlights and no ordinary Look has one."
+      "kind": "equivalent",
+      "reason": "Adds one lazily measured read, getLocalRemovalExtra, whose only caller is layerProgramFlow.ts (Ask). Parts, mattes, write scopes and getAttachedShadow are unchanged, and no saved-Look runner reads the new method."
     }
   ]
 }

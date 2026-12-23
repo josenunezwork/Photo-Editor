@@ -10,6 +10,8 @@
  * - A selection produces no step of its own; the next adjustment or effect
  *   becomes one `role-layer` step whose area comes from the selection active
  *   in its before-document ("select the product, then brighten it").
+ * - A look on an adjustment layer takes its area from its layer (`lookAreaV1`), not from the selection while tuning.
+ *   When the recording cannot say that area exactly, the look is a "can't be repeated" step that says why.
  * - Paint strokes and moves are kept as "can't be repeated" steps (D11).
  * - Commands with no witness at all are listed in `unrecorded`, as the mint
  *   lists them as `missing-exact-step`.
@@ -19,16 +21,22 @@
 import type { GeneralizeLayerProgramInput } from '@/lib/automation/generalImage/roleProgram';
 import type { RoleLayer } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { AdjustmentNodeValue } from '@/lib/automation/generalImage/layerProgramTypes';
-import { historyRecordedWitnessV1, readHistoryRecipeMintWitnessV1, readHistoryRecordedPayloadV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
+import { historyRecordedWitnessV1, readHistoryRecipeMintTransitionV1, readHistoryRecipeMintWitnessV1, readHistoryRecordedPayloadV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { HistoryRecipeRangeV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
 import type { AutomationRecipe, AutomationRecipeStep, AutomationTextLayerStep } from '@/lib/automation/recipe/recipeTypes';
+import { lookAreaV1, type LookAreaInexactWhyV1, type LookAreaV1 } from '@/lib/automation/recipe/lookArea';
 import { AUTOMATION_MINTED_RECIPE_TAG, isAutomationMintedStepType, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
+import type { Document } from '@/model/Document';
+import type { Layer } from '@/model/Layer';
 import type { Command } from '@/state/history';
 import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
-import { RECORDED_AUTOMATION_LIMITS, type RecordedStepProducerV1, type RecordedStepV1 } from './recordedAutomationTypes';
-import { generalizeKeptLayerProgramStepsV1, generalizeRecordedV1, sayRoleLayerV1, type RecordedStepContextsV1 } from './recordedGeneralize';
+import { RECORDED_AUTOMATION_LIMITS, type RecordedBindingV1, type RecordedStepProducerV1, type RecordedStepV1 } from './recordedAutomationTypes';
+import { generalizeKeptLayerProgramStepsV1, generalizeRecordedV1, generalizeSelectionV1, sayRoleLayerV1, type RecordedStepContextsV1 } from './recordedGeneralize';
+import type { RecordedStepContextV1 } from './recordedStepContext';
 
 export interface RecordedFromHistoryOptionsV1 {
+  /** The photo as it is when recording stops; without it a look is judged as its last tuning left it. */
+  readonly document?: Document;
   /** Local lookup of a kept LayerProgram by the digest its Keep witness retained. */
   readonly resolveLayerProgram?: (programDigest: string) => GeneralizeLayerProgramInput | null;
 }
@@ -36,6 +44,8 @@ export interface RecordedFromHistoryOptionsV1 {
 export interface RecordedFromHistoryResultV1 {
   /** Generalized steps, at most 40. */
   readonly steps: readonly RecordedStepV1[];
+  /** The contexts to show with the steps: each at its step's own entry, with the area the step was recorded on. */
+  readonly contexts: RecordedStepContextsV1;
   /** Commands that kept no witness (nothing to repeat or describe). */
   readonly unrecorded: readonly Readonly<{ historyIndex: number; label: string }>[];
   /** True when the range held more steps than an automation may carry; the rest were left out. */
@@ -100,6 +110,64 @@ function textStep(
   return { type: 'add-text-layer', text };
 }
 
+interface AdjustmentAreaV1 {
+  readonly area: LookAreaV1;
+  /** The look's layer and the groups around it, nearest first. */
+  readonly layers: readonly Layer[];
+}
+
+/** Where a look on an adjustment layer applies once recording stops; null for a look anywhere else. */
+function adjustmentAreaV1(command: Command, key: string | null, document: Document | undefined, entries: readonly Command[]): AdjustmentAreaV1 | null {
+  const after = key ? readHistoryRecipeMintTransitionV1(command.recipeMintWitness, command)?.successor : undefined;
+  const layer = after?.layers.find((candidate) => candidate.type === 'adjustment' && candidate.effects.some((effect) => effect.id === key));
+  if (!after || !layer) return null;
+  const shown = document?.layers.some((candidate) => candidate.id === layer.id) ? document : after;
+  const layers: Layer[] = [];
+  for (let id: string | null = layer.id; id; ) {
+    const next = shown.layers.find((candidate) => candidate.id === id);
+    if (!next || layers.includes(next)) break;
+    layers.push(next);
+    id = next.parentId;
+  }
+  return { area: lookAreaV1(document ?? after, layer.id, entries, key!), layers };
+}
+
+/** The layers whose opacity, blend mode or visibility this command changed. */
+function restyledLayerIdsV1(command: Command): string[] {
+  const transition = readHistoryRecipeMintTransitionV1(command.recipeMintWitness, command);
+  if (!transition) return [];
+  const before = new Map(transition.before.layers.map((layer) => [layer.id, layer]));
+  return transition.successor.layers.filter((layer) => {
+    const was = before.get(layer.id);
+    return was && (was.opacity !== layer.opacity || was.blendMode !== layer.blendMode || was.visible !== layer.visible);
+  }).map((layer) => layer.id);
+}
+
+const INEXACT_SAY = {
+  mask: 'its mask was changed, or its area is not known',
+  'not-shown': 'it is hidden, switched off or removed',
+  merged: 'it was merged or flattened',
+  opacity: 'its layer is not at full opacity',
+  'blend-mode': 'its layer has its own blend mode',
+  'blend-if': 'its layer uses Blend If',
+  clipped: 'it is clipped to the layer below',
+  layer: 'its layer has settings that cannot be repeated',
+  group: 'it is in a group that limits it',
+} as const satisfies Record<LookAreaInexactWhyV1, string>;
+
+const LAYER_CHANGE_REFUSED = "Change the layer: the look on it can't be repeated";
+
+/** Offers what was selected while a whole-photo look was tuned; asks when a selection is still live at Stop. */
+function withSelectionOffered(step: RecordedStepV1, context: RecordedStepContextV1, liveSelection: boolean): RecordedStepV1 {
+  const offered = generalizeSelectionV1(context.selection, context).binding;
+  if (JSON.stringify(offered) === JSON.stringify(step.binding)) return step;
+  return {
+    ...step,
+    ...(liveSelection ? { status: 'needs-decision' as const } : {}),
+    candidates: JSON.parse(JSON.stringify([step.binding, offered])) as RecordedBindingV1[],
+  } as RecordedStepV1;
+}
+
 export function recordedFromHistoryV1(
   undoStack: readonly Command[],
   range: HistoryRecipeRangeV1,
@@ -111,12 +179,21 @@ export function recordedFromHistoryV1(
   const unrecorded: { historyIndex: number; label: string }[] = [];
   const seen = new Set<Command>();
   const lastSupersessionOffset = new Map<string, number>();
+  // The whole stack, not only the range: a recording may tune a look whose mask was made before it started.
+  const entries = undoStack.slice(0, range.endIndex + 1);
+  const stepContexts = new Map(contexts);
+  const tunedOver = new Map<string, RecordedStepContextV1>();
+  /** The layers and groups of refused looks, and the layers each layer-property step changed. */
+  const refusedOn = new Set<string>();
+  const restyled = new Map<string, readonly string[]>();
   let counter = 0;
   const nextId = (): string => 's' + (++counter).toString();
 
   commands.forEach((command, offset) => {
-    const key = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command)?.lineage.supersedesKey;
-    if (key) lastSupersessionOffset.set(key, offset);
+    const minted = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command);
+    const key = minted?.lineage.supersedesKey;
+    if (!key) return;
+    lastSupersessionOffset.set(key, offset);
   });
 
   commands.forEach((command, offset) => {
@@ -136,10 +213,29 @@ export function recordedFromHistoryV1(
         const id = nextId();
         const literal = roleLayerFromMinted(id, step);
         const binding = { kind: 'role', where: { role: 'full-frame' } } as const;
+        const adjusted = adjustmentAreaV1(command, key, options.document, entries);
+        const area = adjusted?.area;
+        const own = contexts.get(historyIndex);
+        const source = area?.kind === 'area' && area.fromSelection ? contexts.get(area.entryIndex) : undefined;
+        if (area && area.kind !== 'whole-photo' && !source?.selection) {
+          const op = step.op.replace(/-/g, ' ');
+          const say = op.charAt(0).toUpperCase() + op.slice(1) + ': ' + INEXACT_SAY[area.kind === 'inexact' ? area.why : 'mask'];
+          steps.push({ ...cannotRepeat(id, historyIndex, producer), say });
+          for (const layer of adjusted!.layers) refusedOn.add(layer.id);
+          return;
+        }
+        // The step stays at its own entry; only the area comes from where the mask was made.
+        if (source) stepContexts.set(historyIndex, { ...source, layers: (own ?? source).layers, moreLayers: (own ?? source).moreLayers });
+        else if (area && own?.selection) {
+          stepContexts.set(historyIndex, { ...own, selection: null });
+          // A layer that ignores the live selection was never held to it, so there is nothing to choose.
+          if (adjusted!.layers[0]!.adjustmentSelection !== 'ignore') tunedOver.set(id, own);
+        }
         steps.push({ id, say: sayRoleLayerV1(literal, binding), from: { historyIndex, producer }, kind: 'role-layer', literal, binding, status: 'decided' });
         return;
       }
       const id = nextId();
+      if (step.type === 'minted-layer-property') restyled.set(id, restyledLayerIdsV1(command));
       steps.push(documentStepOk(step)
         ? { id, say: historyStepSay(step), from: { historyIndex, producer }, kind: 'document', literal: step, binding: { kind: 'literal' }, status: 'decided' }
         : cannotRepeat(id, historyIndex, producer));
@@ -186,9 +282,25 @@ export function recordedFromHistoryV1(
     }
   });
 
+  // A layer change replays on the active layer. Without its look, that is some other layer, such as the photo itself.
+  steps.forEach((step, index) => {
+    if (restyled.get(step.id)?.some((layerId) => refusedOn.has(layerId))) {
+      steps[index] = { ...cannotRepeat(step.id, step.from.historyIndex, step.from.producer), say: LAYER_CHANGE_REFUSED };
+    }
+  });
+
   const truncated = steps.length > RECORDED_AUTOMATION_LIMITS.maxSteps;
+  const liveSelection = Boolean(options.document?.selection?.bounds);
+  const generalized = generalizeRecordedV1(steps.slice(0, RECORDED_AUTOMATION_LIMITS.maxSteps), stepContexts).map((step) => {
+    const own = tunedOver.get(step.id);
+    if (!own) return step;
+    const offered = withSelectionOffered(step, own, liveSelection);
+    if (offered.status === 'needs-decision') stepContexts.set(offered.from.historyIndex, own);
+    return offered;
+  });
   return {
-    steps: generalizeRecordedV1(steps.slice(0, RECORDED_AUTOMATION_LIMITS.maxSteps), contexts),
+    steps: generalized,
+    contexts: stepContexts,
     unrecorded,
     truncated,
   };
