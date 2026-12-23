@@ -70,3 +70,5 @@ transaction over the jobs, job-items and `methodCandidates` stores (the same thr
 Open questions for the owner: whether `kept` results are freed at all or only on request; whether
 `project-deleted` results are freed automatically when a project is deleted; and whether a storage-full pause
 offers the action or only shows the numbers.
+
+Answered by the owner on 2026-12-22, for `project-deleted` results only: a permanent project delete frees them with the project's runs (`draft-cx-mb-erase-all.md`).
