@@ -553,7 +553,7 @@ its human label, for example *Apply photo action: Denoise* or *Export social-squ
 
 | Recipe (`id`) | What it does |
 | --- | --- |
-| **Social Pack Starter** (`social-pack-starter`) | `vivid` look, your headline in dark letters with the white `sticker` layer style, then a square JPEG (`social-square`, white background) and a 2× transparent PNG (`social-retina`) |
+| **Social Pack Starter** (`social-pack-starter`) | Crops the photo to a centered square as large as its shorter side, then the `vivid` look, your headline in dark letters with the white `sticker` layer style, a square JPEG (`social-square`, white background) and a 2× transparent PNG (`social-retina`) |
 | **Product Cleanup White BG** (`product-cleanup-white-bg`) | Cuts out the product on this device, a cropping note, then a `marketplace-white` JPEG and a `transparent-source` PNG |
 | **Thumbnail Cover System** (`thumbnail-cover-system`) | `vivid` look, your title in white letters with the dark `outline` layer style, then a `thumbnail` JPEG on black |
 | **Brand Watermark Export** (`brand-watermark-export`) | Your brand name in the corner with the `sticker` layer style, a `client-proof` JPEG, and a note to replace the placeholder with the real logo |

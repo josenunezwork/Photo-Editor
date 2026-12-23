@@ -1,4 +1,4 @@
-import { getLayerStylePreset, loadCustomLayerStylePresets, persistCustomLayerStylePresets, type LayerStylePreset } from '@/engine/layerStylePresets';
+import { getLayerStylePreset, loadCustomLayerStylePresets, persistCustomLayerStylePresets, scaleLayerStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { OP_PRESETS, getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
 import { getTextStylePreset, loadCustomTextStylePresets, persistCustomTextStylePresets, TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { captureLayerStylePreset, detachLayerStylePreset } from '@/lib/layer/layerStylePresetCapture';
@@ -67,7 +67,7 @@ function sameLookPreset(a: OpPreset, b: OpPreset): boolean {
 
 export interface LayerStylePresetSlice {
   customLayerStylePresets: LayerStylePreset[];
-  applyLayerStylePreset(presetId: string, options?: PresetMutationOptions): void;
+  applyLayerStylePreset(presetId: string, options?: PresetMutationOptions, scale?: number): void;
   saveCurrentLayerStylesAsPreset(label?: string): void;
   saveLayerStylePreset(candidate: LayerStylePreset): LayerStylePresetSaveResult;
   deleteCustomLayerStylePreset(presetId: string): StylePresetDeleteResult;
@@ -182,9 +182,9 @@ export function createLayerStylePresetSlice<State extends PresetSliceState>(port
   };
   return {
     customLayerStylePresets: loadCustomLayerStylePresets(),
-    applyLayerStylePreset: (presetId, options) => {
+    applyLayerStylePreset: (presetId, options, scale = 1) => {
       const preset = getLayerStylePreset(presetId) ?? get().customLayerStylePresets.find((entry) => entry.id === presetId);
-      if (preset?.styles.length) applyLayerStylePreset(preset, options);
+      if (preset?.styles.length) applyLayerStylePreset(scaleLayerStylePreset(preset, scale), options);
     },
     saveCurrentLayerStylesAsPreset: label => {
       const layer = activeLayerOf(get().document);

@@ -137,11 +137,12 @@ it('a save never closes a form opened after it, and Cancel works again once it l
   expect(nameField().value).toBe('Storefront B');
   expect(kitsOf(storage)).toHaveLength(1);
 
-  // Not busy: Cancel closes it.
+  // Not busy: Cancel asks about what was typed, then closes it.
   const cancel = screen.getByRole('button', { name: COPY.cancel });
   expect(cancel.getAttribute('aria-disabled')).toBeNull();
   fireEvent.click(cancel);
-  expect(screen.queryByRole('form', { name: COPY.formNewTitle })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: COPY.discardConfirm }));
+  await waitFor(() => expect(screen.queryByRole('form', { name: COPY.formNewTitle })).toBeNull());
   expect(kitsOf(storage)).toHaveLength(1);
 });
 

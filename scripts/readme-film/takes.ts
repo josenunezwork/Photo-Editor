@@ -307,8 +307,6 @@ export const TAKES = {
       await s.click(s.role('button', 'Run on this project'), 600);
       await s.mark('project');
       await s.pause(2500);
-      await s.click(s.role('button', 'Brighter products'));
-      await s.pause(1200);
       await s.mark('samples');
       for (const name of ['Ceramic mug', 'Water bottle', 'Honey jar']) await s.click(s.role('checkbox', name), 500);
       await s.click(s.role('button', 'Preview Samples'), 700);
@@ -319,7 +317,7 @@ export const TAKES = {
       for (const index of [0, 1, 2]) await s.click(approvals.nth(index), 550);
       await s.pause(300);
       await s.click(s.role('button', 'Save for This Project'), 800);
-      const check = s.role('button', 'Check Other Photos');
+      const check = s.role('button', 'Check Photos');
       await check.waitFor({ timeout: 30_000 });
       await s.mark('check');
       await s.pause(700);
@@ -329,7 +327,7 @@ export const TAKES = {
       await s.mark('checked');
       await s.pause(900);
       await s.click(exportReady, 900);
-      await s.page.getByText('Exported 3 photos as a zip.').first().waitFor({ timeout: 60_000 });
+      await s.page.getByText('Exported 6 photos as a zip.').first().waitFor({ timeout: 60_000 });
       await s.mark('exported');
       await s.pause(2600);
     },
@@ -467,8 +465,8 @@ export const CLIPS = {
       { take: 'automation', from: 'stop', to: 'save', caption: 'Stop: the edit becomes a step' },
       { take: 'automation', from: 'save', to: 'samples', caption: 'Save it, run it on the project' },
       { take: 'automation', from: 'samples', to: 'check', caption: 'Preview three samples, approve them' },
-      { take: 'automation', from: 'check', to: 'checked', caption: 'Check the other photos' },
-      { take: 'automation', from: 'checked', to: 'end', caption: 'Export the three that are ready' },
+      { take: 'automation', from: 'check', to: 'checked', caption: 'Check every photo' },
+      { take: 'automation', from: 'checked', to: 'end', caption: 'Export the six that are ready' },
     ],
   },
   teaser: {

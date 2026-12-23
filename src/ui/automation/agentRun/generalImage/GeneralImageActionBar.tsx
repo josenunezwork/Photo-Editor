@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { ASK_ARIA_KEYS, askComposerEnterKeeps, askEscapeClosesOverlay, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
 import type { KeyboardEvent } from 'react';
 import type { GeneralImageCandidate, GeneralImageTaskPhase, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { AskTip } from '@/ui/automation/agentRun/creative/partner/AskTip';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
@@ -88,6 +90,24 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
   const keepAccent = (props.keepPrimary ?? true) && !props.criticWarning && !(result && props.checkedAlternative);
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;
   const directionLabel = active && view?.pendingDirection ? ACTION_COPY.replaceQueuedDirection : COPY.sendDirection;
+  // One button beside the box sends, answers, resumes or continues as the run moves on; a press aimed at one must not
+  // do the next. Only presses on the button: Enter in the box is what submits the words there, and stays as it was.
+  const directionHeld = useHeldAfterSwap(!inputVisible ? null : held ? 'resume' : answering ? 'answer' : continuesRequest ? 'continue' : 'send');
+  const refuseHeldDirection = (event: MouseEvent<HTMLButtonElement>): boolean => {
+    if (!directionHeld || (event.detail === 0 && document.activeElement !== event.currentTarget)) return false;
+    event.preventDefault();
+    return true;
+  };
+  const pauseOffered = active && !props.selected && !props.stopInProgress;
+  // Cancelling the pause lets the run go on, so it is held; Pause itself answers at once, as Stop does.
+  const pauseHeld = useHeldAfterSwap(!pauseOffered ? null : view?.holdRequested ? 'cancel-pause' : 'pause');
+  const stopOffered = phase !== 'idle' && showStop && !props.stopInProgress && !result;
+  // What arrives in the row where Stop was must not start, spend or keep under the press that was meant for Stop. A Keep
+  // that already stood beside Stop is the same Keep, and is not held.
+  const keepOffered = (held || result || active || phase === 'stopped') && canKeep && !props.resultOnPhoto;
+  const keepHeld = useHeldAfterSwap(keepOffered ? 'keep' : stopOffered ? 'stop' : null);
+  const startOffered = continuation && view?.canContinue && (someRemain || props.refiningResult) || result && !freshTaskRequired && view?.canProceed || retry;
+  const startHeld = useHeldAfterSwap(startOffered ? 'start' : stopOffered ? 'stop' : null);
   // One Stop control renders either among decisions or, while answering, beside the answer field.
   const stopAction = showStop && !props.stopInProgress && !result ? <button type="button" className={answering && !freshTaskRequired ? `${ASK_CONTROL_CLASS} shrink-0` : ASK_CONTROL_CLASS} onClick={props.onStop}>{COPY.stop}</button> : null;
 
@@ -263,19 +283,19 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     {hasDecisionActions && !props.resultOnPhoto && props.criticWarning && canKeep ? <p data-general-image-critic-warning="true" role="status" className="rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{props.criticWarning}</p> : null}
     {hasDecisionActions ? <div className="flex flex-wrap gap-2">
       {/* While the progress rail shows Stop it also shows the pause, so the run has one control group. */}
-      {active && !props.selected && !props.stopInProgress ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
+      {pauseOffered ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} {...busyRefusal(view?.holdRequested ? pauseHeld : false, view?.holdRequested ? props.onCancelHold : props.onHold)}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
       {!answering || freshTaskRequired ? stopAction : null}
       {result && !props.resultOnPhoto ? <AskTip content={askKeyTitle(COPY.discardResult, 'Esc')}><button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onDiscard}
         aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discardResult}</button></AskTip> : null}
       {newTaskAvailable && !result ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view?.imageVariantsPending} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
       {result && props.selected && !retry && !providerRefused && !props.resultOnPhoto && props.onRequestRetry ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || props.resultSwapPending} onClick={props.onRequestRetry}>{RESULT_COPY.fixSomething}</button> : null}
-      {continuation && view?.canContinue && someRemain ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinueNow || direction.length > 0} onClick={() => props.onContinue(true)}>{COPY.continueRemaining}</button> : null}
-      {continuation && props.refiningResult && view?.canContinue ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinueNow} onClick={() => props.onContinue(false)}>{COPY.continueAssignment}</button> : null}
-      {result && !freshTaskRequired && view?.canProceed ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onProceed}>{ACTION_COPY.keepGoing}</button> : null}
-      {(held || result || active || phase === 'stopped') && canKeep && !props.resultOnPhoto ? <AskTip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)}><button type="button" {...(props.keepDescriptionId ? { 'aria-describedby': props.keepDescriptionId } : {})} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}
+      {continuation && view?.canContinue && someRemain ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinueNow || direction.length > 0} {...busyRefusal(startHeld, () => props.onContinue(true))}>{COPY.continueRemaining}</button> : null}
+      {continuation && props.refiningResult && view?.canContinue ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinueNow} {...busyRefusal(startHeld, () => props.onContinue(false))}>{COPY.continueAssignment}</button> : null}
+      {result && !freshTaskRequired && view?.canProceed ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} {...busyRefusal(startHeld, props.onProceed)}>{ACTION_COPY.keepGoing}</button> : null}
+      {keepOffered ? <AskTip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)}><button type="button" {...(props.keepDescriptionId ? { 'aria-describedby': props.keepDescriptionId } : {})} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} disabled={fenced} {...busyRefusal(keepHeld, () => props.onKeep(modelAccepted ? undefined : 'human'))}
         aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{COPY.keep}</button></AskTip> : null}
       {result && props.checkedAlternative && !props.resultOnPhoto ? <button type="button" data-general-image-checked-alternative="true" className={ASK_PRIMARY_CLASS} disabled={fenced} onClick={props.checkedAlternative.onShow}>{props.checkedAlternative.label}</button> : null}
-      {retry ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || props.startDisabledReason !== null} onClick={props.onRetry}>{ACTION_COPY.tryAgain}</button> : null}
+      {retry ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || props.startDisabledReason !== null} {...busyRefusal(startHeld, props.onRetry)}>{ACTION_COPY.tryAgain}</button> : null}
     </div> : null}
 
     {/* The continuation's cost sits directly above the box whose button starts it, once for the whole group. */}
@@ -296,8 +316,8 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
           onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onKeyDown={directionKeyDown}
           onFocus={() => setDirectionFocused(true)} onBlur={() => setDirectionFocused(false)}
           onChange={event => props.onDirectionChange(event.target.value)} />
-        <button type={held ? 'button' : 'submit'} className={`${directionActionClass} shrink-0`} disabled={directionDisabled}
-          onClick={held ? () => { if (!composing) props.onResume(direction || null); } : undefined}>{held ? direction ? COPY.resumeWithDirection : COPY.resume : answering ? COPY.answer : continuesRequest ? direction ? ACTION_COPY.continueWithDirection : COPY.continueAssignment : directionLabel}</button>
+        <button type={held ? 'button' : 'submit'} className={`${directionActionClass} shrink-0`} disabled={directionDisabled} aria-disabled={Boolean(directionHeld) || undefined} data-swap-held={directionHeld ? 'true' : undefined}
+          onClick={event => { if (!refuseHeldDirection(event) && held && !composing) props.onResume(direction || null); }}>{held ? direction ? COPY.resumeWithDirection : COPY.resume : answering ? COPY.answer : continuesRequest ? direction ? ACTION_COPY.continueWithDirection : COPY.continueAssignment : directionLabel}</button>
         {answering ? stopAction : null}
       </form> : null}
   </section>;

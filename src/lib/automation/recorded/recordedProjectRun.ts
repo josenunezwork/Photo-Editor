@@ -13,6 +13,7 @@ import { recordedProjectRunHoldsV1 } from './recordedBatch';
 import type { RecordedTextPainterV1 } from './recordedDocumentRender';
 import type { RecordedCompiledPlanV1 } from './recordedCompile';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
+import { recordedOnWholePhotoV1 } from './recordedWholePhoto';
 import type { RecordedReplayHoldV1 } from './recordedReplay';
 import type { RecordedRoleSampleV1 } from './recordedRoleAtlas';
 import { recordedJudgeFrameV1, recordedPeopleCheckNeededV1, recordedTryOnRenderV1, type RecordedPeopleCheckV1 } from './useRecordedReplayDraft';
@@ -39,12 +40,15 @@ export interface RecordedProjectRunRowV1 {
 export interface RecordedProjectRunOptionsV1 {
   /** Draws text steps; omitted: the page painter (text.ts). Tests pass a synthetic one. */
   readonly textPainter?: RecordedTextPainterV1 | null;
+  /** This run places text recorded on a part (the product) on the whole photo instead (`recordedOnWholePhotoV1`). */
+  readonly wholePhoto?: boolean;
 }
 
 interface PhotoResult { readonly row: RecordedProjectRunRowV1; readonly raster: RecordedProjectRasterV1 | null }
 
-async function runPhoto(compiled: RecordedCompiledPlanV1, automation: RecordedAutomationV1, photoId: string, pixels: RecordedProjectPhotoV1, signal?: AbortSignal,
+async function runPhoto(plan: RecordedCompiledPlanV1, automation: RecordedAutomationV1, photoId: string, pixels: RecordedProjectPhotoV1, signal?: AbortSignal,
   options: RecordedProjectRunOptionsV1 = {}): Promise<PhotoResult> {
+  const compiled = options.wholePhoto ? recordedOnWholePhotoV1(plan, pixels) : plan;
   // Try on's own render (facts, role tier, document steps on a detached copy), so the output equals its after picture.
   const sourceDigest = await recordedPixelDigestV1(pixels.width, pixels.height, pixels.data);
   signal?.throwIfAborted();

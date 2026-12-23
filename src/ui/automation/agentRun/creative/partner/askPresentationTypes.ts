@@ -148,6 +148,8 @@ export interface AskPhotoPorts {
   /** Repositions an unkept whole-photo crop draft on the canvas. */
   readonly onRepositionCrop?: (position: Readonly<{ x: number; y: number }>) => boolean | void;
   readonly peekSquareCropChoice?: () => SquareCropChoiceV1 | null;
+  /** The graph these words would leave the open draft with, read on this device; it changes nothing. */
+  readonly previewLocalWords?: (text: string) => CreativeAssignmentGraphV1 | null;
 }
 
 export interface AskSlots {

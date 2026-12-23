@@ -1,10 +1,10 @@
 import { isSizedProductFrameV1, readProductCropIntentV1 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
 import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
-import { isContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
+import { isContactShadowV1, readContactShadowIntentV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
 import { checkCreativePartnerProductDraftV1, shopEditsInGraphV1 } from './creativePartnerProductDraft';
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
 import { PRODUCT_DRAFT_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
-import { readCreativeAssignmentCompoundStepsV1, type CreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
+import { readCreativeAssignmentCompoundStepsV1, readPlacedStepsV1, type CreativeAssignmentCompoundStepsV1, type CreativeAssignmentPlacedStepV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/host/askProjectContext';
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
@@ -15,6 +15,8 @@ import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
   readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
+import { subjectBackgroundCapabilityAdmitsV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
+import { LOOK_EXCLUSION_SCOPE_WORDS } from '@/lib/automation/agent/creativePartner/regions/lookExclusion';
 import { findSolidSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { namedObjectFitV1, namedProductLooksLikePersonV1, namedProductV1, namedRecolorShowsV1, namedThingV1, readNamedObjectRequestV1, type NamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
@@ -131,8 +133,19 @@ const WHITE_BACKDROP_MIN_CHANNEL = 245;
 const FRAME_OPERATION_KINDS: ReadonlySet<CreativeAssignmentOperationValueV1['kind']> = new Set([
   'crop', 'straighten', 'frame-subject', 'floor-shadow', 'mark-removal', 'layer-from-area',
 ]);
-/** The follow-up wording that builds each exclusion's mask. */
-const LOOK_EXCLUSION_SCOPE_WORDS = { subject: 'only the subject', background: 'only the background', 'non-sky': 'not the sky' } as const;
+const OPPOSITE_SIDE: Partial<Record<DraftScopeRegionTargetV1 | 'whole-photo', DraftScopeRegionTargetV1>> = {
+  left: 'right', right: 'left', top: 'bottom', bottom: 'top',
+};
+/** Which two kinds of change one draft cannot hold together, once the renderer has refused the draft. */
+function draftMixRefusalCause({ operations, regions }: CreativeAssignmentGraphV1): AskRefusalCause | null {
+  const has = (...kinds: readonly CreativeAssignmentOperationValueV1['kind'][]) => operations.some(operation => kinds.includes(operation.kind));
+  const inPart = operations.some(operation => operation.scope.kind === 'region');
+  if (has('floor-shadow') && inPart) return 'shadow-with-part';
+  if (has('floor-shadow', 'frame-subject') && has('crop', 'straighten')) return 'crop-with-product-frame';
+  if (has('frame-subject') && inPart) return 'margins-with-part';
+  if (has('crop', 'straighten') && inPart) return 'crop-with-part';
+  return regions.length > 3 ? 'too-many-places' : null;
+}
 /** Past every clause number one message can use, so a moved look never takes another clause's identity. */
 const LOOK_EXCLUSION_CLAUSE_OFFSET = CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1 ** 2;
 
@@ -352,6 +365,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let automaticProtectionOff = false;
   /** Area regions whose cached mask was intersected with the protection; reused only while that still holds. */
   const protectedScopeRegions = new Set<DraftScopeRegionTargetV1>();
+  /** Sides cut from an area already in the draft (“only the left side” of the mug): never reused as the whole side. */
+  const narrowedRegionIds = new Set<string>();
   let bound: Environment | null = null;
   let boundModel = '';
   let disposed = false;
@@ -768,6 +783,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     };
   };
 
+  /** The adapter admits only the parts its latest draft had: one from an earlier, dropped draft has to be adopted again. */
+  const forgetUnadmittedRegion = (target: DraftScopeRegionTargetV1): void => {
+    const region = subjectBackgroundRegions.get(target);
+    if (region && native && !subjectBackgroundCapabilityAdmitsV1(native.getSubjectBackgroundCapability(), 'local', region)) subjectBackgroundRegions.delete(target);
+  };
   const askHowToProtect = (request: PhotoStepRequest, wording: string): ReturnType<typeof interpretCreativeAssignmentLocallyV1> => {
     const clauseId = `intent-${request.attempt.intentRevision}-protection`;
     const clauses = consolidateCreativeAssignmentClausesV1({
@@ -782,17 +802,67 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       : refused(recordCreativeAssignmentRefusalV1('protected-brief', creativeAssignmentParseRefusalV1({ clauses })));
   };
 
+  const placeOfRegion = (regionId: string): DraftScopeRegionTargetV1 | null =>
+    [...subjectBackgroundRegions].find(([, region]) => region.regionId === regionId)?.[0] ?? null;
+  /** A look with a new place of its own starts from the photo; only one for the place just edited goes on from there. */
+  const withoutLastPlace = (request: PhotoStepRequest, target: DraftScopeRegionTargetV1): PhotoStepRequest => {
+    const last = request.conversation?.lastChange;
+    if (!last) return request;
+    const same = creativeAssignmentFieldChangesV1(last.before, last.after)
+      .every(change => change.scope.kind === 'region' && placeOfRegion(change.scope.regionId) === target);
+    return same ? request : { ...request, conversation: { ...request.conversation!, lastChange: null, steeringTrail: [] } };
+  };
+  /**
+   * What “only the left side” leaves where it is. With looks in several places, only the newest change moves, or the one
+   * on the opposite side when the words name that; everything moves while the draft works in one place.
+   */
+  const lookToMoveBase = (request: PhotoStepRequest, base: CreativeAssignmentGraphV1 | null, target: DraftScopeRegionTargetV1 | 'whole-photo'): CreativeAssignmentGraphV1 | null => {
+    const changes = creativeAssignmentFieldChangesV1(base ?? { ...request.graph, operations: [] }, request.graph);
+    const places = new Set(changes.map(change => change.scope.kind === 'region' ? change.scope.regionId : ''));
+    if (places.size < 2) return base;
+    const opposite = [...places].find(id => id !== '' && placeOfRegion(id) === OPPOSITE_SIDE[target]);
+    if (opposite !== undefined) {
+      const { regions, operations } = request.graph;
+      return { ...request.graph, regions: regions.filter(region => region.regionId !== opposite), operations: operations.filter(item => item.scope.kind !== 'region' || item.scope.regionId !== opposite) };
+    }
+    const last = request.conversation?.lastStep;
+    if (!last || creativeAssignmentFieldChangesV1(last.after, request.graph).length > 0) return base;
+    const newest = new Set(creativeAssignmentFieldChangesV1(last.before, last.after).map(change => change.scope.kind === 'region' ? change.scope.regionId : ''));
+    return newest.size === 1 ? last.before : base;
+  };
+  /** “Brighter on the right and a bit warmer overall”: each step in its own place, all or nothing. */
+  const interpretPlacedSteps = async (request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean,
+    steps: readonly CreativeAssignmentPlacedStepV1[]): Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>> => {
+    const limit = CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1;
+    let { graph, brief } = request;
+    const submitted = new Set<string>();
+    for (const [index, { text, placed }] of steps.slice(0, limit).entries()) {
+      const step = { ...request, graph, brief, text };
+      const result = placed ? await interpretLookExclusion(step, signal, briefWhite, [placed.look], placed, index * limit)
+        : await stages.interpretPhotoStep(step, signal, briefWhite, index * limit);
+      if (result.code !== 'interpreted') return result;
+      ({ graph, brief } = result);
+      for (const id of result.submittedClauseIds) submitted.add(id);
+    }
+    const present = new Set(brief.clauses.map(clause => clause.clauseId));
+    return { code: 'interpreted', graph, brief, submittedClauseIds: [...submitted].filter(id => present.has(id)).slice(0, limit) };
+  };
+
   /**
    * “Darken it, but not the background”: drafts the looks, then moves what this message changed off the part it leaves
    * out. All or nothing: where that part cannot be told apart, nothing is drafted and Ask says so.
    */
   const interpretLookExclusion = async (request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean,
-    steps: readonly string[], exclusion: NonNullable<CreativeAssignmentCompoundStepsV1['exclusion']>): Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>> => {
+    steps: readonly string[], exclusion: NonNullable<CreativeAssignmentCompoundStepsV1['exclusion']>, clauseOffset?: number): Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>> => {
     const { target } = exclusion;
     const area = resolveActiveAskArea(bound?.document ?? read()?.document ?? null);
     const marked = isAskMarkedArea(area);
     // A mark says where the look goes, so it already leaves the background out. No other part can be cut from a mark or
     // selection here, and a project that keeps its background white cannot take a look on the background.
+    if (target !== 'subject' && marked && !briefWhite) {
+      refusalCause = 'marked-area';
+      return refused('unsupported');
+    }
     if (target !== 'subject' ? area.hasArea || briefWhite : area.hasArea && !marked) return askHowToProtect(request, exclusion.wording);
     const protectionWasOff = automaticProtectionOff;
     // The automatic protection keeps a look on the product, the opposite of leaving the product out.
@@ -804,7 +874,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     const looks = steps.some(text => readCreativeAssignmentShopOperationV1(text, request)
       || readSubjectBackgroundRequest(text, 'local', request.attempt.source))
       ? await interpretCompoundPhoto(request, signal, briefWhite, steps)
-      : await stages.interpretPhotoStep({ ...request, text: steps.join(', ') }, signal, briefWhite);
+      : await stages.interpretPhotoStep({ ...withoutLastPlace(request, target), text: steps.join(', ') }, signal, briefWhite, clauseOffset);
     if (looks.code !== 'interpreted') { automaticProtectionOff = protectionWasOff; return looks; }
     if (marked) return looks;
 
@@ -816,7 +886,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     const allowed = (regionId: string): boolean => {
       if (target === 'subject' && regionId === lightBackgroundRegion?.regionId) return true;
       const named = [...subjectBackgroundRegions].find(([, region]) => region.regionId === regionId)?.[0];
-      return target === 'background' ? named === 'background' : target === 'non-sky' ? named === 'non-sky' : named === 'subject' || named === 'face';
+      return target === 'subject' ? named === 'subject' || named === 'face' : named === target;
     };
     // A look that went on from an earlier area may cover the part this message leaves out.
     if (changed.some(change => change.scope.kind === 'region' && !allowed(change.scope.regionId))) return unserved();
@@ -828,15 +898,25 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // A look taken back to nothing leaves the graph; its zero is still this message's change.
     const cleared = earlier.filter(operation => !looks.graph.operations.some(item => sameSlot(item, operation)))
       .map(operation => ({ ...operation, ...CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1[operation.kind] }) as Operation);
-    const baseline = { ...looks.graph, operations: [...earlier, ...looks.graph.operations.filter(operation => !moves(operation))] };
+    // A graph out of the drawing order does not parse, and the move would be refused as unsupported.
+    const place = ({ scope }: Operation) => scope.kind === 'whole-photo' ? -1 : looks.graph.regions.findIndex(region => region.regionId === scope.regionId);
+    const inOrder = (operations: readonly Operation[]): readonly Operation[] => looks.graph.operationOrder === 'request' ? operations
+      : [...operations].sort((a, b) => place(a) - place(b)
+        || CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1.indexOf(a.kind) - CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1.indexOf(b.kind));
+    const baseline = { ...looks.graph, operations: inOrder([...earlier, ...looks.graph.operations.filter(operation => !moves(operation))]) };
     const movedClause = (clause: CreativeAssignmentClauseV1) => clause.operation !== null && moves({ kind: clause.operation.kind, scope: clause.scope });
     const clauses = [...request.brief.clauses.filter(movedClause), ...looks.brief.clauses.filter(clause => !movedClause(clause))];
     const scoped = await stages.interpretPhotoStep({ ...request, brief: { ...looks.brief, clauses },
-      graph: { ...looks.graph, operations: [...looks.graph.operations, ...cleared] }, text: LOOK_EXCLUSION_SCOPE_WORDS[target] },
-    signal, briefWhite, undefined, { baseline, wording: request.text });
+      graph: { ...looks.graph, operations: inOrder([...looks.graph.operations, ...cleared]) }, text: LOOK_EXCLUSION_SCOPE_WORDS[target] },
+    signal, briefWhite, undefined, { baseline, wording: request.text, clauseOffset: LOOK_EXCLUSION_CLAUSE_OFFSET + (clauseOffset ?? 0) });
     if (signal.aborted) return refused('cancelled');
     if (scoped.code === 'refused') {
       if (scoped.reason === 'stale-source' || scoped.reason === 'cancelled') return scoped;
+      if (new Set(looks.graph.operations.flatMap(item => item.scope.kind === 'region' ? [item.scope.regionId] : [])).size >= 3) {
+        automaticProtectionOff = protectionWasOff;
+        refusalCause = 'too-many-places';
+        return refused('unsupported');
+      }
       return unserved();
     }
     // Checked on the graph itself: no route may leave a look on the part the person asked to leave alone.
@@ -857,7 +937,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     } catch { return null; }
   };
 
-  type LookExclusionStep = Readonly<{ baseline: CreativeAssignmentGraphV1; wording: string }>;
+  type LookExclusionStep = Readonly<{ baseline: CreativeAssignmentGraphV1; wording: string; clauseOffset: number }>;
   const stages: CreativeAssignmentStagePortsV1 & Readonly<{
     interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep, namedObject?: NamedObjectRequestV1 | null)
       : Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>>;
@@ -888,6 +968,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const activeAskArea = request.attempt.origin === 'local' ? resolveActiveAskArea(liveDoc) : null;
       const hasMarkedAskArea = activeAskArea !== null && isAskMarkedArea(activeAskArea);
       const shopOperation = request.attempt.origin === 'local' ? readCreativeAssignmentShopOperationV1(request.text, request) : null;
+      if (hasMarkedAskArea && readContactShadowIntentV1(request.text)) {
+        refusalCause = 'marked-area';
+        return refused('unsupported');
+      }
       if (shopOperation) {
         if (shopOperation.kind === 'invalid-product-frame') {
           productDraftFailure = PRODUCT_DRAFT_COPY.invalidFrame;
@@ -1102,12 +1186,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       }
       if (draftScope && native && hasUnkeptDraftOperationsV1(request.graph, baseGraph)) {
         const adapter = native;
+        const scopeBase = exclusion ? baseGraph : lookToMoveBase(request, baseGraph, draftScope);
         const directional = draftScope === 'left' || draftScope === 'right' || draftScope === 'top' || draftScope === 'bottom';
-        const changedScopes = directional ? creativeAssignmentFieldChangesV1(baseGraph ?? { ...request.graph, operations: [] }, request.graph).map(change => change.scope) : [];
+        const changedScopes = directional ? creativeAssignmentFieldChangesV1(scopeBase ?? { ...request.graph, operations: [] }, request.graph).map(change => change.scope) : [];
         const originalRegion = changedScopes[0]?.kind === 'region' ? changedScopes[0].regionId : null;
         const within = originalRegion !== null && changedScopes.every(scope => scope.kind === 'region' && scope.regionId === originalRegion)
+          && OPPOSITE_SIDE[draftScope] !== placeOfRegion(originalRegion) && draftScope !== placeOfRegion(originalRegion)
           ? request.graph.regions.find(item => item.regionId === originalRegion) : undefined;
-        if (directional && !within && changedScopes.some(scope => scope.kind === 'region')) return refused('needs-clarification');
+        if (directional && !within && changedScopes.some(scope => scope.kind === 'region' && scope.regionId !== originalRegion)) return refused('needs-clarification');
         // Naming the background, the subject, the face or the whole photo is the person's own area choice and
         // replaces the automatic protection; any other area (a side, the sky) is narrowed by it instead.
         const explicitArea = draftScope === 'whole-photo' || draftScope === 'subject' || draftScope === 'background' || draftScope === 'face';
@@ -1124,8 +1210,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (draftScope !== 'whole-photo') {
           const draggedFace = draftScope === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
           const draggedDigest = draggedFace ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, draggedFace) : null;
+          forgetUnadmittedRegion(draftScope);
           region = protectedScopeRegions.has(draftScope) === (protection !== null)
             && (!within || subjectBackgroundRegions.get(draftScope)?.regionId === within.regionId)
+            && (within !== undefined || !narrowedRegionIds.has(subjectBackgroundRegions.get(draftScope)?.regionId ?? ''))
             && (!draggedDigest || subjectBackgroundRegions.get('face')?.maskDigest === draggedDigest)
             && (hasMarkedAskArea || !markedObjectRegions.has(subjectBackgroundRegions.get(draftScope)?.acceptanceId ?? ''))
             ? subjectBackgroundRegions.get(draftScope) ?? null : null;
@@ -1216,13 +1304,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               }, signal);
               if (admitted.code !== 'accepted') return admitted;
               region = admitted.region; subjectBackgroundRegions.set(draftScope, region);
+              if (within) narrowedRegionIds.add(region.regionId);
             }
           }
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
         interpreted = relocateDraftOperationsToScopeV1({
-          request, baselineGraph: baseGraph, target: draftScope, region,
-          ...(exclusion ? { exclusion: { wording: exclusion.wording, clauseOffset: LOOK_EXCLUSION_CLAUSE_OFFSET } } : {}),
+          request, baselineGraph: scopeBase, target: draftScope, region,
+          ...(exclusion ? { exclusion: { wording: exclusion.wording, clauseOffset: exclusion.clauseOffset } } : {}),
           subjectBackgroundCapability: adapter.getSubjectBackgroundCapability(),
         });
         if (interpreted?.code === 'interpreted' && lightBackgroundRegion && !automaticProtectionOff) {
@@ -1450,6 +1539,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const precomputed = letteringSafeBackground ? undefined : replacementBg?.precomputed;
           const customDigest = precomputed?.digest
             ?? (customAlpha ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, customAlpha) : null);
+          forgetUnadmittedRegion(target.target);
           let region = subjectBackgroundRegions.get(target.target);
           if (customDigest ? region?.maskDigest !== customDigest : region && markedObjectRegions.has(region.acceptanceId)) region = undefined;
           // Darkening and replacement can share working coverage but require different full-size mattes.
@@ -1788,10 +1878,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         && !readSubjectBackgroundRequest(request.text, 'local', request.attempt.source)
         ? readCreativeAssignmentCompoundStepsV1(request.text, request.attempt.source) : null;
       let interpreted: Awaited<ReturnType<typeof stages.interpretPhotoStep>>;
+      const placedSteps = compound && !compound.unboundProtection && !compound.exclusion && request.scope.kind === 'whole-photo'
+        && !resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea ? readPlacedStepsV1(compound.steps, request.attempt.source) : null;
       if (compound?.unboundProtection) {
         interpreted = askHowToProtect(request, compound.unboundProtection);
       } else if (compound?.exclusion) {
         interpreted = await interpretLookExclusion(request, signal, briefWhite, compound.steps, compound.exclusion);
+      } else if (placedSteps) {
+        interpreted = await interpretPlacedSteps(request, signal, briefWhite, placedSteps);
       } else if (compound && compound.steps.length > 1
         && compound.steps.some(text => readCreativeAssignmentShopOperationV1(text, request)
           || readSubjectBackgroundRequest(text, 'local', request.attempt.source))) {
@@ -1833,11 +1927,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!native || !environmentCurrent()) return refused('stale-source');
       const support = creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source,
         subjectBackgroundCapability: native?.getSubjectBackgroundCapability(), attemptOrigin: request.attempt.origin });
-      if (support.support !== 'executable') return refused(support.support === 'needs-target' ? 'needs-target' : 'unsupported');
+      if (support.support !== 'executable') {
+        refusalCause ??= draftMixRefusalCause(request.draft.graph);
+        return refused(support.support === 'needs-target' ? 'needs-target' : 'unsupported');
+      }
       if (!context.register(request)) return refused('stale-context');
       await yieldForLargePhotoPaint(request.attempt.source.width * request.attempt.source.height);
       if (signal.aborted || !native || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
       const result = await native.native.prepare(request.attempt, request.draft, signal);
+      if (result.code === 'refused' && result.reason === 'unsupported') refusalCause ??= draftMixRefusalCause(request.draft.graph);
       if (result.code === 'draft-ready') registerFrame(request.attempt, result.frame);
       return result;
     },
@@ -2595,7 +2693,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (previousBound && previousBound.document !== expectedDocument) subjectBackground?.invalidate();
       pendingSubjectCorrection = null;
       subjectBackgroundRegions.clear(); backgroundRegionIds.clear(); paleBackgroundRegionIds.clear(); subjectRecolors.clear(); markedObjectRegions.clear(); inferredBackdropAcceptanceIds.clear(); cropBounds = null; cropAlternative = null;
-      markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
+      markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear(); narrowedRegionIds.clear();
       native = next; bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       if (typeof next.audition === 'function') {
         starterAudition.transferTo((graph, presentation, mask) => next.audition(graph, presentation, mask));
@@ -2798,6 +2896,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         ...(curCrop.outputSquarePixels === undefined ? {} : { outputSquarePixels: curCrop.outputSquarePixels }) };
       return controller.host.repositionCrop?.(nextCrop) ?? false;
     },
+    previewLocalWords: text => disposed || recovering || publishing ? null : controller.host.previewLocalWords?.(text) ?? null,
     refersToKeep: text => !disposed && (controller.host.refersToKeep?.(text) ?? false),
     peekRestorableKeep: () => {
       const held = disposed ? null : controller.host.peekRestorableKeep?.() ?? null;

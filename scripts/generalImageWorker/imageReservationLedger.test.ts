@@ -85,6 +85,13 @@ const openLedgers: ImageReservationLedger[] = [];
 const openServers: Server[] = [];
 let tempDir: string | null = null;
 
+/** Raises caps the way the app does: ask, then send the confirmation back with the same amounts. */
+async function raiseSpendCaps(ledger: ImageReservationLedger, caps: Parameters<ImageReservationLedger['setSpendCaps']>[0]): Promise<void> {
+  const asked = await ledger.setSpendCaps(caps);
+  if (asked?.code !== 'confirmation-required') throw new Error('Expected the raise to need a confirmation.');
+  expect(await ledger.setSpendCaps(caps, asked.confirmation)).toBeNull();
+}
+
 async function openTracked(filePath: string): Promise<ImageReservationLedger> {
   const ledger = await openImageReservationLedger(filePath);
   openLedgers.push(ledger);
@@ -153,7 +160,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     const hold = { reservationId: 'a', assignmentId: 'first', taskId: 'first', reservedMicros: 3_000_000 };
     expect(await ledger.reserve(hold)).toBe(true);
     const caps = { sessionMicros: 4_000_000, dailyMicros: 2_000_000 };
-    expect(await ledger.setSpendCaps(caps)).toBe(true);
+    expect(await ledger.setSpendCaps(caps)).toBeNull();
     expect(await ledger.admitForDispatch('a')).toBe(false);
     expect(ledger.get('a')).toMatchObject({ status: 'released' });
     await ledger.close();
@@ -161,8 +168,143 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     const reopened = await openTracked(path);
     expect(reopened.spendCaps()).toEqual(caps);
     expect(await reopened.reserve({ ...hold, reservationId: 'b' })).toBe(false);
-    expect(await reopened.setSpendCaps({ ...caps, dailyMicros: 4_000_000 })).toBe(true);
+    await raiseSpendCaps(reopened, { ...caps, dailyMicros: 4_000_000 });
     expect(await reopened.reserve({ ...hold, reservationId: 'b' })).toBe(true);
+  });
+
+  describe('raising a spend cap', () => {
+    const five = { sessionMicros: 5_000_000, dailyMicros: 5_000_000 };
+    const twenty = { sessionMicros: 5_000_000, dailyMicros: 20_000_000 };
+    const refused = { code: 'confirmation-refused' };
+    async function ask(ledger: ImageReservationLedger, caps = twenty): Promise<string> {
+      const answer = await ledger.setSpendCaps(caps);
+      if (answer?.code !== 'confirmation-required') throw new Error('Expected the raise to need a confirmation.');
+      expect(answer).toMatchObject({ from: ledger.spendCaps(), to: caps });
+      return answer.confirmation;
+    }
+
+    it('changes nothing until confirmed, applies once, and records every step on disk', async () => {
+      tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-cap-raise-'));
+      const path = join(tempDir, 'ledger.json');
+      const ledger = await openTracked(path);
+      const confirmation = await ask(ledger);
+      expect(ledger.spendCaps()).toEqual(five);
+      expect(await ledger.setSpendCaps(twenty, 'f'.repeat(64))).toEqual(refused);
+      expect(ledger.spendCaps()).toEqual(five);
+      expect(await ledger.setSpendCaps(twenty, confirmation)).toBeNull();
+      expect(ledger.spendCaps()).toEqual(twenty);
+      expect(await ledger.setSpendCaps(five)).toBeNull();
+      expect(await ledger.setSpendCaps(twenty, confirmation)).toEqual(refused);
+      expect(ledger.spendCaps()).toEqual(five);
+      const raises = [
+        { event: 'requested', from: five, to: twenty }, { event: 'refused', from: five, to: twenty },
+        { event: 'confirmed', from: five, to: twenty }, { event: 'refused', from: five, to: twenty },
+      ];
+      const written = await readFile(path, 'utf8');
+      expect(JSON.parse(written).capRaises).toEqual(raises.map(raise => ({ ...raise, at: expect.any(Number) })));
+      expect(written).not.toContain(confirmation);
+      await ledger.close();
+      const reopened = await openTracked(path);
+      const next = await ask(reopened);
+      expect(JSON.parse(await readFile(path, 'utf8')).capRaises).toHaveLength(5);
+      await reopened.close();
+      const restarted = await openTracked(path);
+      expect(await restarted.setSpendCaps(twenty, next)).toEqual(refused);
+      expect(restarted.spendCaps()).toEqual(five);
+    });
+
+    it('refuses a confirmation for another amount and spends it', async () => {
+      const ledger = createInMemoryImageReservationLedger();
+      const confirmation = await ask(ledger);
+      expect(await ledger.setSpendCaps({ ...twenty, dailyMicros: 20_000_001 }, confirmation)).toEqual(refused);
+      expect(await ledger.setSpendCaps(twenty, confirmation)).toEqual(refused);
+      expect(ledger.spendCaps()).toEqual(five);
+    });
+
+    it('ends an open confirmation when the caps change or a newer raise is asked for', async () => {
+      const ledger = createInMemoryImageReservationLedger();
+      const three = { sessionMicros: 3_000_000, dailyMicros: 5_000_000 };
+      const beforeLowering = await ask(ledger);
+      expect(await ledger.setSpendCaps(three)).toBeNull();
+      expect(await ledger.setSpendCaps(twenty, beforeLowering)).toEqual(refused);
+      // Back to the first amounts: the old answer must still not count.
+      await raiseSpendCaps(ledger, five);
+      expect(await ledger.setSpendCaps(twenty, beforeLowering)).toEqual(refused);
+      const older = await ask(ledger);
+      const newer = await ask(ledger, { ...twenty, dailyMicros: 50_000_000 });
+      expect(await ledger.setSpendCaps(twenty, older)).toEqual(refused);
+      expect(await ledger.setSpendCaps({ ...twenty, dailyMicros: 50_000_000 }, newer)).toBeNull();
+      expect(ledger.spendCaps().dailyMicros).toBe(50_000_000);
+    });
+
+    it.each([120_000, -1])('refuses a confirmation once the clock has moved %i ms', async moved => {
+      tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-cap-expiry-'));
+      const path = join(tempDir, 'ledger.json');
+      const ledger = await openTracked(path);
+      const issuedAt = 1_800_000_000_000;
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(issuedAt);
+      try {
+        const confirmation = await ask(ledger);
+        clock.mockReturnValue(issuedAt + moved);
+        expect(await ledger.setSpendCaps(twenty, confirmation)).toEqual({ code: 'confirmation-expired' });
+        clock.mockReturnValue(issuedAt + 1);
+        expect(await ledger.setSpendCaps(twenty, confirmation)).toEqual(refused);
+      } finally { clock.mockRestore(); }
+      expect(ledger.spendCaps()).toEqual(five);
+      const raises = JSON.parse(await readFile(path, 'utf8')).capRaises as { event: string }[];
+      expect(raises.map(raise => raise.event)).toEqual(['requested', 'expired', 'refused']);
+    });
+
+    it('refuses a late confirmation when the wall clock was set back meanwhile', async () => {
+      const ledger = createInMemoryImageReservationLedger();
+      const wall = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
+      const ticks = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+      try {
+        const confirmation = await ask(ledger);
+        wall.mockReturnValue(1_800_000_000_000 + 60_000);
+        ticks.mockReturnValue(1_000 + 120_000);
+        expect(await ledger.setSpendCaps(twenty, confirmation)).toEqual({ code: 'confirmation-expired' });
+      } finally { wall.mockRestore(); ticks.mockRestore(); }
+      expect(ledger.spendCaps()).toEqual(five);
+    });
+
+    it('never raises a lowered cap when an unreadable ledger is reset', async () => {
+      tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-cap-reset-'));
+      const path = join(tempDir, 'ledger.json');
+      const lowered = { sessionMicros: 1_000_000, dailyMicros: 5_000_000 };
+      const ledger = await openTracked(path);
+      await raiseSpendCaps(ledger, twenty);
+      expect(await ledger.setSpendCaps({ ...lowered, dailyMicros: 20_000_000 })).toBeNull();
+      const raw = await readFile(path, 'utf8');
+      await ledger.close();
+      // Damaged on disk before a restart: only the text of the file still knows the caps.
+      await writeFile(path, raw.slice(0, -1));
+      const damaged = await openTracked(path);
+      expect(damaged.health()).toBe('unreadable');
+      expect((await damaged.resetUnreadable()).ok).toBe(true);
+      expect(damaged.spendCaps()).toEqual(lowered);
+      // Deleted while the engine runs: only the running engine still knows them.
+      await unlink(path);
+      expect(await damaged.setSpendCaps(five)).toEqual({ code: 'spend-caps-unavailable' });
+      expect((await damaged.resetUnreadable()).ok).toBe(true);
+      await damaged.close();
+      expect((await openTracked(path)).spendCaps()).toEqual(lowered);
+    });
+
+    it('keeps confirmed raises when a looping caller fills the record', async () => {
+      tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-cap-bound-'));
+      const path = join(tempDir, 'ledger.json');
+      const filler = Array.from({ length: 511 }, (_, at) => ({ at, event: 'requested', from: five, to: twenty }));
+      await writeFile(path, JSON.stringify({
+        version: 2, assignments: [], records: [], capRaises: [{ at: 0, event: 'confirmed', from: five, to: five }, ...filler],
+      }));
+      const ledger = await openTracked(path);
+      await ask(ledger);
+      const raises = JSON.parse(await readFile(path, 'utf8')).capRaises as { at: number; event: string }[];
+      expect(raises).toHaveLength(512);
+      expect(raises[0]!.event).toBe('confirmed');
+      expect(raises[1]!.at).toBe(1);
+    });
   });
 
   it('enforces allowance - settled - held - unconfirmed per assignment and refuses mismatched start allowances', async () => {
@@ -403,7 +545,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
 
   it('Ruling 3: checks admission at dispatch time against assignment totals including overages and releases queued options that no longer fit', async () => {
     const ledger = createInMemoryImageReservationLedger();
-    await ledger.setSpendCaps({ sessionMicros: 7_000_000, dailyMicros: 7_000_000 });
+    await raiseSpendCaps(ledger, { sessionMicros: 7_000_000, dailyMicros: 7_000_000 });
     await ledger.checkOrCreateAssignment('asg-over-queue', 6_000_000);
     expect(await ledger.reserve({ reservationId: 'res-run', assignmentId: 'asg-over-queue', taskId: 't-1', reservedMicros: 1_500_000 })).toBe(true);
     expect(await ledger.admitForDispatch('res-run')).toBe(true);
@@ -1136,7 +1278,7 @@ describe('paidImageCall', () => {
   describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
     it('Ruling 3: refuses dispatch and releases a queued hold as notSent when a prior overage put the assignment over budget', async () => {
       const ledger = createInMemoryImageReservationLedger();
-      await ledger.setSpendCaps({ sessionMicros: 7_000_000, dailyMicros: 7_000_000 });
+      await raiseSpendCaps(ledger, { sessionMicros: 7_000_000, dailyMicros: 7_000_000 });
       await ledger.checkOrCreateAssignment('asg-1', 6_000_000);
       const runner = createPaidImageCallRunner(() => ledger, 5_000);
 

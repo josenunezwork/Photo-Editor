@@ -10,7 +10,7 @@
  */
 
 import { isProductFamilyOverride } from '@/lib/library/libraryDb';
-import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProductDetails } from '@/lib/library/types';
 import { productToneGroup } from '@/lib/marketplace/toneMatch';
 import {
   assessFamilyFraming,
@@ -48,6 +48,8 @@ export interface ProductFamilyGroup {
   readonly memberIds: readonly string[];
   readonly framingFinding: FamilyFramingFinding | null;
   readonly custom: boolean;
+  /** On the project's product list, so it stays a product with one photo. */
+  readonly listed: boolean;
 }
 
 export interface ProductFamiliesProjection {
@@ -350,11 +352,14 @@ const SCENES_SUFFIX = ':scenes';
  * A photo a person moved still counts here as evidence for where it came from: automatic groups are formed from every
  * photo first, and moved photos are taken out of them after. Dropping moved photos before grouping would change which
  * of the photos left behind belong together, and so would grouping only what a filter shows.
+ *
+ * `listed` is the project's saved products: one of those with a single photo is still a product, not an ungrouped photo.
  */
 export function groupProductFamilies(
   photos: readonly LibraryDocumentRef[],
   shapes: ReadonlyMap<string, ScannedProductShape> = new Map(),
   shown: readonly LibraryDocumentRef[] = photos,
+  listed: readonly Pick<LibraryProductDetails, 'id'>[] = [],
 ): ProductFamiliesProjection {
   if (photos.length === 0) {
     return { families: [], loose: [], flaggedFamilies: [] };
@@ -549,10 +554,12 @@ export function groupProductFamilies(
     else placed.set(target.id, { id: target.id, label: target.label, members: [item], autoCount: 0 });
   }
 
+  const listedIds = new Set(listed.map(product => product.id));
+  const isListed = (family: PlacedFamily) => listedIds.has(family.id) || family.members.some(({ photo }) => listedIds.has(forcedFamily.get(photo.id)?.id ?? ''));
   const familyOf = new Map<string, PlacedFamily>();
   for (const family of placed.values()) {
-    // A family of one is not a family; singletons always belong in Not grouped.
-    if (family.members.length < 2) continue;
+    // One photo is not a group unless a person listed its product.
+    if (family.members.length < 2 && !isListed(family)) continue;
     for (const member of family.members) familyOf.set(member.photo.id, family);
   }
 
@@ -573,6 +580,7 @@ export function groupProductFamilies(
     memberIds: family.members.map(member => member.photo.id),
     framingFinding: assessFamilyFraming(members.map(photo => ({ width: photo.width, height: photo.height, shape: shapeOf.get(photo.id) ?? null }))),
     custom: family.autoCount < 2,
+    listed: isListed(family),
   }));
 
   const flaggedFamilies = families.filter(family => family.framingFinding !== null);

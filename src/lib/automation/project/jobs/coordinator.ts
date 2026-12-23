@@ -104,6 +104,13 @@ export interface AutomationJobCoordinatorOptions {
    * continuing by itself. Absent or throwing means no: a crash or forced kill still continues when safe.
    */
   stoppedByQuit?: (job: AutomationJobRecord) => boolean;
+  /**
+   * The lock on the open documents, taken by the caller that already holds the run-host lock (never the other way
+   * round; see `AutomationExecutionLock`). It covers recovery, cleanup and the claim for every job, and the whole run
+   * of a job that drives the editor. A saved Look makes its photos off the page and stores them as results, so it
+   * lets this lock go once claimed. Absent means the caller already holds whatever the run needs.
+   */
+  editorGate?: { runExclusive<T>(work: () => Promise<T>): Promise<T> };
 }
 
 /** The lease heartbeat's timer: `set` starts a repeating tick, `clear` stops it with the handle `set` returned. */
@@ -385,105 +392,125 @@ export class AutomationJobCoordinator {
 
   /**
    * Pass `AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE` only from inside
-   * `automationExecutionGate.runExclusive`: it tells recovery that no other
+   * `automationRunHostGate.runExclusive`: it tells recovery that no other
    * owner can hold a live runner, so another owner's running job is
    * interrupted at once (`recoverStaleRunning({ exclusiveOwnerId })`).
+   *
+   * Recovery also needs `editorGate`: a tab still open on a build without the
+   * run-host lock holds the editor lock for its whole run, and must finish
+   * before its running job may be taken for an orphan.
    */
   async runNext(exclusive?: AutomationExecutionAlreadyExclusive): Promise<AutomationCoordinatorRunResult> {
     if (this.running) return { status: 'blocked' };
     this.running = true;
     try {
-      let orphanedLookRuns = null as AutomationJobRecoveredRun[] | null;
-      if (exclusive === AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE) {
-        const exclusiveOwnerId = this.options.ownerId;
-        if (this.options.canAutoResume && this.options.projectMethod) {
-          // The control each run carried is read inside its recovery
-          // transaction, so a Stop that lands just before recovery is kept.
-          orphanedLookRuns = (await this.options.database.recoverStaleRunningReporting({ exclusiveOwnerId })).runs
-            .filter((run) => run.kind === PROJECT_METHOD_JOB_KIND && run.ownerId !== exclusiveOwnerId && run.status === 'interrupted');
-        } else await this.options.database.recoverStaleRunning({ exclusiveOwnerId });
-      } else await this.options.database.recoverStaleRunning();
-      // The provider holds automationExecutionGate.runExclusive around the
-      // entire runNext call. Keep cleanup in that same lock window: otherwise
-      // a second tab could prune receipts while this worker is recovering,
-      // choosing, or executing a candidate. Avoid re-running bounded cleanup
-      // for every completed job in the provider's pump loop.
-      const now = this.now();
-      if (
-        this.lastGarbageCollectionAt === null ||
-        now - this.lastGarbageCollectionAt >= GARBAGE_COLLECTION_INTERVAL_MS
-      ) {
-        // The memory and mask store sweep is loaded here rather than inside
-        // garbageCollect, so the Method Keep worker (which bundles the jobs
-        // database) does not carry those stores.
-        await import('@/lib/automation/project/memory/maintenance').then((module) => module.collectLocalAutomationStores()).catch(() => undefined);
-        await this.options.database.garbageCollect();
-        this.lastGarbageCollectionAt = now;
-      }
-      const listing = await this.options.database.list();
-      // Interrupted records are not candidates: a person resumes or reviews
-      // them after an uncertain side effect. The one exception (draft ADR
-      // pn2-auto-resume): a Look run this call just took over from a closed
-      // tab, at a safe ledger boundary, is resumed here before candidates are
-      // chosen, so the same claim path below picks it up.
-      const jobs = orphanedLookRuns && orphanedLookRuns.length > 0
-        ? await this.autoResumeOrphans(orphanedLookRuns, listing.jobs)
-        : listing.jobs;
-      const queuedProjectJobs = jobs
-        .filter(
-          (job) =>
-            job.status === 'queued' && (job.plan.kind === 'project-batch-v1' || job.plan.kind === PROJECT_METHOD_JOB_KIND && !!this.options.projectMethod)
-            && (job.notBeforeAt === undefined || job.notBeforeAt <= now),
-        );
-      // CR9 — a rollout job becomes a candidate only while its session grant
-      // is alive in THIS tab. Everything else about it — the plan, the ledger,
-      // the receipts — survives a reload; the permission does not.
-      const grantedRollouts = jobs.filter(
-        (job) => job.status === 'queued' && (job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || job.plan.kind === CREATIVE_SERIES_JOB_KIND)
-          && (job.notBeforeAt === undefined || job.notBeforeAt <= now)
-          && this.options.projectLookRolloutGate?.hasLiveGrant(job.id) === true,
-      );
-      const unsupportedAdaptive = queuedProjectJobs.find((job) => job.plan.goalEnvelopeSnapshot !== undefined && (this.options.adaptiveExecutionCapability !== true || !adaptivePlanSupported(job)));
-      const candidate = [
-        ...queuedProjectJobs
-          .filter((job) => (job.plan.goalEnvelopeSnapshot === undefined) || (this.options.adaptiveExecutionCapability === true && adaptivePlanSupported(job))),
-        ...grantedRollouts,
-      ]
-        .filter(job => job.attempts.length < this.options.database.policy.maxAttemptsPerJob)
-        .sort(
-          (left, right) =>
-            left.createdAt - right.createdAt || left.id.localeCompare(right.id),
-        )[0];
-      // Keep an unsupported record queued: its source cannot be replayed or
-      // silently downgraded by a rollback reader.
-      if (!candidate) return unsupportedAdaptive
-        ? { status: 'blocked', jobId: unsupportedAdaptive.id }
-        : { status: 'idle' };
-      // Keep a queued job queued while the editor surface is temporarily absent.
-      if (candidate.plan.kind !== PROJECT_METHOD_JOB_KIND && !this.options.getRuntime())
-        return { status: 'blocked', jobId: candidate.id };
-      if (this.options.canClaim?.(candidate) === false) return { status: 'ineligible', jobId: candidate.id };
-      const claim = await this.options.database.claim(
-        candidate.id,
-        this.options.ownerId,
-        this.leaseMs,
-      );
-      if (claim.status === 'blocked' || claim.status === 'busy')
-        return { status: 'blocked', jobId: candidate.id };
-      if (claim.status !== 'claimed')
-        return { status: 'ineligible', jobId: candidate.id };
-      this.changed(candidate.id);
-      if (this.autoResumeNotePending.delete(candidate.id)) {
-        try {
-          await this.options.database.appendEvent(candidate.id, claim.fence, { type: 'info', message: AUTO_RESUME_CONTINUED_MESSAGE });
-        } catch {
-          // The note is a record for the person, not a condition of running.
-        }
-      }
-      return this.runClaimed(claim.job, claim.fence);
+      const { editorGate } = this.options;
+      const step = editorGate
+        ? await editorGate.runExclusive(() => this.claimNext(exclusive))
+        : await this.claimNext(exclusive);
+      return 'look' in step ? await this.runClaimed(step.look, step.fence) : step;
     } finally {
       this.running = false;
     }
+  }
+
+  /**
+   * Recovers, cleans up and claims the next job. A claimed Look run is handed back for the caller to run once the
+   * editor lock is free; every other kind drives the editor, so it runs here, inside the lock.
+   */
+  private async claimNext(exclusive?: AutomationExecutionAlreadyExclusive):
+  Promise<AutomationCoordinatorRunResult | { look: AutomationJobRecord; fence: AutomationJobFence }> {
+    let orphanedLookRuns = null as AutomationJobRecoveredRun[] | null;
+    if (exclusive === AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE) {
+      const exclusiveOwnerId = this.options.ownerId;
+      if (this.options.canAutoResume && this.options.projectMethod) {
+        // The control each run carried is read inside its recovery
+        // transaction, so a Stop that lands just before recovery is kept.
+        orphanedLookRuns = (await this.options.database.recoverStaleRunningReporting({ exclusiveOwnerId })).runs
+          .filter((run) => run.kind === PROJECT_METHOD_JOB_KIND && run.ownerId !== exclusiveOwnerId && run.status === 'interrupted');
+      } else await this.options.database.recoverStaleRunning({ exclusiveOwnerId });
+    } else await this.options.database.recoverStaleRunning();
+    // The provider holds the run-host lock around the entire runNext call.
+    // Keep cleanup in that same lock window: otherwise a second tab could
+    // prune receipts while this worker is recovering, choosing, or executing
+    // a candidate. The editor lock, held here too, keeps the sweep apart from
+    // a document change that is writing the same stores. Avoid re-running
+    // bounded cleanup for every completed job in the provider's pump loop.
+    const now = this.now();
+    if (
+      this.lastGarbageCollectionAt === null ||
+      now - this.lastGarbageCollectionAt >= GARBAGE_COLLECTION_INTERVAL_MS
+    ) {
+      // The memory and mask store sweep is loaded here rather than inside
+      // garbageCollect, so the Method Keep worker (which bundles the jobs
+      // database) does not carry those stores.
+      await import('@/lib/automation/project/memory/maintenance').then((module) => module.collectLocalAutomationStores()).catch(() => undefined);
+      await this.options.database.garbageCollect();
+      this.lastGarbageCollectionAt = now;
+    }
+    const listing = await this.options.database.list();
+    // Interrupted records are not candidates: a person resumes or reviews
+    // them after an uncertain side effect. The one exception (draft ADR
+    // pn2-auto-resume): a Look run this call just took over from a closed
+    // tab, at a safe ledger boundary, is resumed here before candidates are
+    // chosen, so the same claim path below picks it up.
+    const jobs = orphanedLookRuns && orphanedLookRuns.length > 0
+      ? await this.autoResumeOrphans(orphanedLookRuns, listing.jobs)
+      : listing.jobs;
+    const queuedProjectJobs = jobs
+      .filter(
+        (job) =>
+          job.status === 'queued' && (job.plan.kind === 'project-batch-v1' || job.plan.kind === PROJECT_METHOD_JOB_KIND && !!this.options.projectMethod)
+          && (job.notBeforeAt === undefined || job.notBeforeAt <= now),
+      );
+    // CR9 — a rollout job becomes a candidate only while its session grant
+    // is alive in THIS tab. Everything else about it — the plan, the ledger,
+    // the receipts — survives a reload; the permission does not.
+    const grantedRollouts = jobs.filter(
+      (job) => job.status === 'queued' && (job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || job.plan.kind === CREATIVE_SERIES_JOB_KIND)
+        && (job.notBeforeAt === undefined || job.notBeforeAt <= now)
+        && this.options.projectLookRolloutGate?.hasLiveGrant(job.id) === true,
+    );
+    const unsupportedAdaptive = queuedProjectJobs.find((job) => job.plan.goalEnvelopeSnapshot !== undefined && (this.options.adaptiveExecutionCapability !== true || !adaptivePlanSupported(job)));
+    const candidate = [
+      ...queuedProjectJobs
+        .filter((job) => (job.plan.goalEnvelopeSnapshot === undefined) || (this.options.adaptiveExecutionCapability === true && adaptivePlanSupported(job))),
+      ...grantedRollouts,
+    ]
+      .filter(job => job.attempts.length < this.options.database.policy.maxAttemptsPerJob)
+      .sort(
+        (left, right) =>
+          left.createdAt - right.createdAt || left.id.localeCompare(right.id),
+      )[0];
+    // Keep an unsupported record queued: its source cannot be replayed or
+    // silently downgraded by a rollback reader.
+    if (!candidate) return unsupportedAdaptive
+      ? { status: 'blocked', jobId: unsupportedAdaptive.id }
+      : { status: 'idle' };
+    // Keep a queued job queued while the editor surface is temporarily absent.
+    if (candidate.plan.kind !== PROJECT_METHOD_JOB_KIND && !this.options.getRuntime())
+      return { status: 'blocked', jobId: candidate.id };
+    if (this.options.canClaim?.(candidate) === false) return { status: 'ineligible', jobId: candidate.id };
+    const claim = await this.options.database.claim(
+      candidate.id,
+      this.options.ownerId,
+      this.leaseMs,
+    );
+    if (claim.status === 'blocked' || claim.status === 'busy')
+      return { status: 'blocked', jobId: candidate.id };
+    if (claim.status !== 'claimed')
+      return { status: 'ineligible', jobId: candidate.id };
+    this.changed(candidate.id);
+    if (this.autoResumeNotePending.delete(candidate.id)) {
+      try {
+        await this.options.database.appendEvent(candidate.id, claim.fence, { type: 'info', message: AUTO_RESUME_CONTINUED_MESSAGE });
+      } catch {
+        // The note is a record for the person, not a condition of running.
+      }
+    }
+    return claim.job.plan.kind === PROJECT_METHOD_JOB_KIND
+      ? { look: claim.job, fence: claim.fence }
+      : this.runClaimed(claim.job, claim.fence);
   }
 
   /** The reason the last automatic resume of this job was refused in this tab, if any. */
