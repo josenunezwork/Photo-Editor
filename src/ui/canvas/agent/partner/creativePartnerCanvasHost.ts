@@ -47,7 +47,7 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoCorrection';
-import { CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentContextualFollowUpV1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentLayerFromAreaV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentContextualFollowUpV1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentChangeToUndoV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentLayerFromAreaV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
 import {
   cropOperationFromRectV1,
@@ -1624,7 +1624,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const conversation = talk && region ? { ...talk,
           lastChange: unmaskStep(talk.lastChange) ?? null, lastStep: unmaskStep(talk.lastStep) ?? null,
           steeringTrail: talk.steeringTrail?.map(step => unmaskStep(step)!),
-          ...(talk.firstStep ? { firstStep: unmaskStep(talk.firstStep) } : {}),
+          ...(talk.firstStep ? { firstStep: unmaskStep(talk.firstStep) } : {}), draftSteps: talk.draftSteps?.map(step => unmaskStep(step)!),
           ...(talk.baselineGraph ? { baselineGraph: unmaskGraph(talk.baselineGraph) } : {}),
         } : talk;
         let straightenProposal: CreativeAssignmentStraightenProposalV1 | null = null;
@@ -1697,7 +1697,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const back = request.attempt.origin === 'local' && editWords[0]
           ? creativeAssignmentContextualFollowUpV1(editWords[0], { ...unmasked, graph: interpretGraph, scope: interpretScope, conversation })?.kind : undefined;
         const step = back === 'undo' ? conversation?.lastStep?.before : back === 'first' ? conversation?.firstStep?.after : null;
-        const keptLooks = request.attempt.origin === 'local' && back !== 'undo' && back !== 'first' && back !== 'reset' ? adapter?.readKeptLooks?.() ?? [] : [];
+        // Taking a change back is about the draft alone: a kept look shown there would pass for one of its own.
+        const keptLooks = request.attempt.origin === 'local' && back !== 'undo' && back !== 'first' && back !== 'reset' && !editWords.some(namesCreativeAssignmentChangeToUndoV1) ? adapter?.readKeptLooks?.() ?? [] : [];
         interpreted = keptLooks.length ? readWithKeptLooksV1(interpretGraph, unmasked.brief, keptLooks, markedAreaRegion, interpretIn) : interpretIn(interpretGraph);
         if (step) interpreted = withStepIdsV1(interpreted, step);
         if (interpreted.code === 'interpreted') {

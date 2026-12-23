@@ -801,18 +801,18 @@ export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGr
   const regions = input.graph.regions.filter(value => value.regionId !== region.regionId);
   const stays = (kind: string | undefined) => protect && !forceProtection && wholePhoto.some(look => look.kind === kind
     && input.graph.operations.some(operation => operation.instanceId === look.instanceId));
+  // A zero vignette with none in the draft says a look was taken off, which the check proves on the whole photo only:
+  // there is no look to move, and moved to the product it could never be proven or kept.
+  const takenOff = (value: CreativeAssignmentBriefV1['clauses'][number]['operation']) => value?.kind === 'vignette' && value.vignettePermille === 0
+    && !input.graph.operations.some(operation => operation.kind === 'vignette' && operation.scope.kind === 'whole-photo');
   const operations = input.graph.operations.map(operation => ({ ...operation, scope: stays(operation.kind) ? operation.scope : scope(operation.scope, operation.kind) }));
   if (protect && operations.some(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId)) regions.push(region);
   const rank = (value: CreativeAssignmentScopeV1) => value.kind === 'whole-photo' ? -1 : regions.findIndex(item => item.regionId === value.regionId);
   // Lifting the mask puts the look beside a crop in one scope, where a graph lists its operations by kind.
   const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
   if (input.graph.operationOrder !== 'request') operations.sort((a, b) => rank(a.scope) - rank(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
-  // Taking the last look back leaves a clause that asks for no vignette on the whole photo, which no part of it can meet.
-  const reset = (clause: CreativeAssignmentBriefV1['clauses'][number]) =>
-    clause.operation?.kind === 'vignette' && clause.operation.vignettePermille === 0 && clause.scope.kind === 'whole-photo'
-    && !input.graph.operations.some(operation => operation.kind === 'vignette');
   return {
     ...input, graph: { ...input.graph, regions, operations },
-    brief: { ...input.brief, clauses: input.brief.clauses.map(clause => ({ ...clause, scope: stays(clause.operation?.kind) || reset(clause) ? clause.scope : scope(clause.scope, clause.operation?.kind) })) }
+    brief: { ...input.brief, clauses: input.brief.clauses.map(clause => ({ ...clause, scope: stays(clause.operation?.kind) || takenOff(clause.operation) ? clause.scope : scope(clause.scope, clause.operation?.kind) })) }
   };
 }

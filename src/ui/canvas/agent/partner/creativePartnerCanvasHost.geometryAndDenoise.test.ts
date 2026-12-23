@@ -2115,8 +2115,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     'less sharp', 'darken it', 'add a vignette', 'including the background', 'only the top', 'go back to the first and make it warmer', 'undo that and make it warmer'];
   /** Chains that were found to lose track of a kept look, each over the look it was found with. */
   const FOUND: Readonly<Record<string, readonly (readonly string[])[]>> = {
-    'add a vignette': [['make it warmer', 'start over', 'make it warmer'], ['add a vignette', 'undo that', 'darken it']],
-    'make it warmer': [['make it warmer', 'sharpen it', 'the whole photo instead'], ['make it warmer', 'darken it', 'the whole photo instead', 'undo that']],
+    'add a vignette': [['make it warmer', 'start over', 'make it warmer'], ['add a vignette', 'undo that', 'darken it'], ['make it warmer', 'undo the warmth', 'add contrast']],
+    'make it warmer': [['make it warmer', 'sharpen it', 'the whole photo instead'], ['make it warmer', 'darken it', 'the whole photo instead', 'undo that'], ['make it warmer', 'add contrast', 'undo the warmth and the contrast', 'make it warmer']],
     'sharpen it': [['less sharp', 'sharpen it', 'including the background', 'go back to the first and make it warmer'], ['less sharp', 'sharpen it', 'including the background', 'undo that', 'undo that and make it warmer']],
     'add film grain': [['less grain', 'add film grain', 'only the top', 'go back to the first and make it warmer']],
     'brighten it': [['brighten it', 'darken it', 'start over'], ['brighten it', 'darken it', 'including the background']],
