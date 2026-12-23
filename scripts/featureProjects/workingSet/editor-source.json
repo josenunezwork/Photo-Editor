@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "180a4d11ed1c15e45eb7b6c674eda5f7aca532f8",
-  "editorRevision": "180a4d11ed1c15e45eb7b6c674eda5f7aca532f8",
+  "qualifiedBase": "7b7e0b77f5f3dcc927d883c24c31cf92bd5a5fd9",
+  "editorRevision": "7b7e0b77f5f3dcc927d883c24c31cf92bd5a5fd9",
   "files": [
     {
       "path": "index.html",
@@ -12801,13 +12801,13 @@
     },
     {
       "path": "src/tools/select/quickSelect/quickSelectController.ts",
-      "sha256": "1e8204b6364e31c6383ff1da2432639e4677c464b22ff126cdec62e2e80ee4b5",
-      "bytes": 8764
+      "sha256": "c4f88e0d678c0496c9063b74a3d6552f1f9e86de0a66de5c97d326316cad727d",
+      "bytes": 8955
     },
     {
       "path": "src/tools/select/quickSelect/quickSelectKernel.ts",
-      "sha256": "08bac25299dd68321ad8d6f64f091f62f5e424bf987eb1a0894b7ed062d490f9",
-      "bytes": 24893
+      "sha256": "60108e5a5d8441711bcddf1b18cb7a7a6b3810ff008e15dd57368f32b086b87d",
+      "bytes": 30433
     },
     {
       "path": "src/tools/select/quickSelect/quickSelectProtocol.ts",
@@ -16906,8 +16906,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useQuickSelectGesture.ts",
-      "sha256": "03fafbe2dbc8a9d753496a84ff15b56c25c4a038b1af21be868aeb8f9ecec081",
-      "bytes": 5428
+      "sha256": "a59a069430784bbab7d289ccd1cc54693d01507534c861c07e6bfad2ae0cb412",
+      "bytes": 5778
     },
     {
       "path": "src/ui/canvas/hooks/useRecoveryCheckpointsWaiting.ts",
