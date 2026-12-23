@@ -5,6 +5,7 @@ import { createRasterLayer, createTextContent, startingTextFontSize, type TextCo
 import type { RectShape } from '@/model/Selection';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
+import { dropCanvasDrag } from '@/lib/shell/canvasDraftUndo';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { createTextDraftSession, redoTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
@@ -62,6 +63,9 @@ function streamOf(patch: TextDraftLayout): string | null {
   return kinds.size === 1 ? [...kinds][0]! : null;
 }
 
+const sameText = (a: TextContent, b: TextContent) => [...new Set([...Object.keys(a), ...Object.keys(b)])]
+  .every((key) => Object.is(a[key as keyof TextContent], b[key as keyof TextContent]));
+
 /** Box and type-size changes belong to the same local transaction as typing. */
 export function useInlineTextBox({ editRef, inputRef, onStyleRefused, readUnder, sessionRef, setEdit }: Ports) {
   // The session a streamed change produced. Typing, Undo, Redo or another change replaces the
@@ -92,6 +96,16 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, readUnder,
     const edit = editRef.current;
     const session = sessionRef.current;
     if (!edit || !session) return;
+    if (intent === 'undo' && dropCanvasDrag()) {
+      // The handle put the text back as part of the drag's own step, which now changes nothing: it goes too.
+      const put = sessionRef.current;
+      const earlier = put?.past.at(-1)?.currentText;
+      if (put && put !== session && earlier && sameText(earlier, put.current.currentText)) {
+        sessionRef.current = { ...put, past: put.past.slice(0, -1) };
+        setEdit({ ...editRef.current ?? edit });
+      }
+      return;
+    }
     const before = atLiveSelection(session, inputRef?.current);
     const next = intent === 'undo' ? undoTextDraft(before) : redoTextDraft(before);
     if (next === before) return;
