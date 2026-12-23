@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f8131e988af33ea45a6ac4cf809930a92f5514af",
-  "editorRevision": "f8131e988af33ea45a6ac4cf809930a92f5514af",
+  "qualifiedBase": "a44d1f2e0a1f268246e15cb5b3660996a48e4f7b",
+  "editorRevision": "a44d1f2e0a1f268246e15cb5b3660996a48e4f7b",
   "files": [
     {
       "path": "index.html",
@@ -11716,8 +11716,8 @@
     },
     {
       "path": "src/lib/shell/engineOffer.ts",
-      "sha256": "ee9c54f678c9eb091f615f13f23e010022cf2f4dcc97ba2bc78007c827fc54ac",
-      "bytes": 1435
+      "sha256": "29f4cdc6bd55021ed5ca83f5672b18d72c8bda6090d32b5ead8f07f71a311998",
+      "bytes": 2654
     },
     {
       "path": "src/lib/shell/experienceMode.ts",
@@ -12266,8 +12266,8 @@
     },
     {
       "path": "src/main.tsx",
-      "sha256": "5047f0777e110b2e2e91383129d9707e7783e007f33b6dfc14d8c672b6da2a74",
-      "bytes": 5556
+      "sha256": "ee6af97291513b4e84fe02fa7a30cea4c21aa038ac6f690bc07feeb863e7d045",
+      "bytes": 6106
     },
     {
       "path": "src/model/AdjustmentNode.ts",
@@ -15166,8 +15166,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnection.ts",
-      "sha256": "f4433f25738d014d953485f31d41a28f56ce57ab7155620e76c5eab17125ffd1",
-      "bytes": 9211
+      "sha256": "78d167dc29c5e0b479d81a3bcb6460097a0dc0c5476a886a8d075cdbddae3b8d",
+      "bytes": 16538
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnection.worker.ts",
@@ -15386,8 +15386,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts",
-      "sha256": "d246c18021706189d1c6641e3d4d68af31146b5c516d4ef38db9e069ab1a6b5c",
-      "bytes": 8270
+      "sha256": "8da3976c2a045b602cedee99ecbfc76181bd2067e703aaff0a499b6961f787c8",
+      "bytes": 9101
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts",
