@@ -100,6 +100,15 @@ What this means for some options:
 
 A resumed run keeps the `--no-smaller` setting it started with.
 
+A photo whose product runs out of its own frame is released with the advisory `the photo cuts the product off at the
+bottom` (or `top`, `right`, `left`), and `productCutOff` counts them. It is a note, not a hold: the picture is the same
+as without it, and the exit code does not change. The review sheet lists the photo under Needs review, and the package
+leaves it out until you accept it. Prepare measures it on the photo's outermost row and column of pixels: the product
+must cover more than 2.5% of one side. A product that only comes near the frame does not count, nor does a soft shadow
+that runs out of it. `catalogue:prepare` shows the finding as
+`render:product-touches-photo-edge(bottom=0.402,limit=0.025)` and lists the photo for review. Not checked: a photo with
+its own transparency, one that Prepare cannot read (WebP, HEIC), and a saved Look run with `npm run method`.
+
 A photo with a person or a hand in it is not released as a main image: it is held as a lifestyle photo
 (`room-scene:lifestyle-source`, grouped under `room-scene`), whichever stage would have released it. Before the
 report is written, every photo about to be released is checked on device with the bundled person model. A person
@@ -113,7 +122,8 @@ The command saves its listings, presentation spec, Look and exact `prepare-held-
 list beside the `prepared/` and `method/` stage folders. `report.json` gives one row per photo,
 released paths relative to the output directory, original stage reasons, holds grouped by the check
 that held them (including `room-scene` and `source-too-small`; measured details stay in each row's
-reasons), and `logo kept: removal unsafe` advisories. A photo that needs a larger original is listed only under
+reasons), and an `advisory` on released photos: `logo kept: removal unsafe`, or `the photo cuts the product off at the …`
+(see above). A photo that needs a larger original is listed only under
 `source-too-small`, and a room scene Method read as a busy scene only under `room-scene`; other groups can overlap,
 so use the top-level `held` count for the number of held photos. Originals with Prepare errors
 stay held. Method sees only held originals that Prepare has not already released.
@@ -402,8 +412,9 @@ without writing into the release or overwriting existing files. By default it ke
 path with the real output extension (`.jpg` from Prepare, `.png` from Method or paid outline) and skips `.gimpshop`
 editable projects; pass `--include-gimpshop` to copy them too, or `--sku-map FILE` (a JSON object from
 release-relative source paths to unique portable SKUs) to name outputs by SKU. No format conversion is performed.
-It leaves out held photos, released pictures still marked for review (`smaller` or `overEnlarged` with `review`, or a
-logo kept because removing it was unsafe), pictures you rejected, and photos whose picture changed after you answered.
+It leaves out held photos, released pictures still marked for review (`smaller` or `overEnlarged` with `review`, a
+logo kept because removing it was unsafe, or a product the photo cuts off), pictures you rejected, and photos whose
+picture changed after you answered.
 A held draft or a marked picture goes in once you accept it on the review page. The receipt lists the photos left out
 under `leftOut`, with the reason, and the summary names them.
 It prints the JSON receipt to stdout and a short summary to stderr; exit **0** means every photo is in the package,

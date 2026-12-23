@@ -100,7 +100,8 @@ progress for `--resume`. Exit 0 means all rows were written, 2 means one or more
 and 1 means invalid invocation or fatal delivery failure. `run-v1/` has the same answers in the form
 every batch command shares ([reading a run](run-contract.md)), and `--exit-codes run-v1` uses the shared exit codes.
 
-`--allow-smaller` lets an enlargement-only hold try one smaller frame at the same aspect ratio.
+`--small-photos finish|larger|keep-size` answers once for every photo held only because its product is too small for the Look
+([what each answer does](manual/saved-look-cli.md)). `--allow-smaller` lets an enlargement-only hold try one smaller frame at the same aspect ratio.
 The output must pass the look's checks at the smaller size. Use the same setting on resume.
 `exceptions.json` groups holds by reason and lists suggested actions. `needs-check.html` shows
 each held photo. Escalation proposes requests for possible or confirmed on-product text overlays.

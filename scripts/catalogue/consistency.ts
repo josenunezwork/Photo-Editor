@@ -34,13 +34,19 @@ export const KEEP_TONE_REASON = 'Light and color kept as asked';
 export const keepToneTarget = (target: SetTarget): SetTarget => ({
   ...target, exposure: null, whiteBalance: null, frameExposure: null, exposureReason: KEEP_TONE_REASON,
 });
-export const EVIDENCE_ONLY_TONE_REASONS: ReadonlySet<string> = new Set([
+const EVIDENCE_ONLY_TONE_REASONS: ReadonlySet<string> = new Set([
   CLIPPED_BACKDROP,
   WB_KEPT_NO_REFERENCE,
   TONE_KEPT_NO_PEERS,
   TONE_KEPT_FOLDER_UNVERIFIED,
   KEEP_TONE_REASON,
 ]);
+/**
+ * Whether what was said about a photo sends it to a person. Reasons and measurements for which this is false only say that
+ * light or color was left alone: they never decide an answer, and are told after what does.
+ */
+export const needsPerson = (said: string | Pick<Finding, 'metric'>): boolean => typeof said === 'string' ? !EVIDENCE_ONLY_TONE_REASONS.has(said)
+  : said.metric !== 'white-balance-unmeasurable' && said.metric !== 'exposure-unmeasurable';
 
 export interface ConsistencyPolicy { width: number; height: number; margin: number }
 export interface Measurement {
@@ -861,7 +867,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
   const empty = !alpha.some(value => value > 0);
   const status = empty ? 'skipped' : backgroundApplied && withheld.length === 0 ? 'corrected-fully' : 'corrected-partly';
   if (empty) {
-    withheld.push('No visible pixels in source alpha');
+    withheld.unshift('No visible pixels in source alpha');
     for (const grade of Object.values(grades)) { grade.applied = false; grade.confidence = 'unavailable'; grade.reason = 'Skipped: no visible pixels in source alpha'; }
   }
   const renderedHero = !empty && heroBackground && spec ? frameSubjectOnBackground({
