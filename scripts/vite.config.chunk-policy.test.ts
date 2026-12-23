@@ -1336,6 +1336,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/continuationAdmission.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/continuationReviewProtocol.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/continuationReviewTypes.ts': ['project-method-contracts', 'agent-image-core'],
+  'src/lib/automation/generalImage/cpuAdjustmentOps.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/criticCoverageKernel.ts': ['agent-pixel-math', 'agent-image-core'],
   'src/lib/automation/generalImage/currentRegionInputProtocol.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/currentRegionInputTypes.ts': ['project-method-contracts', 'agent-image-core'],
