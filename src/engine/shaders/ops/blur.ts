@@ -1,4 +1,4 @@
-import { colorManagementGLSL, premultipliedMixGLSL } from '@/engine/shaders/common';
+import { colorManagementGLSL, halfFloatRangeGLSL, premultipliedMixGLSL } from '@/engine/shaders/common';
 import { bilinearGLSL } from './shared';
 
 // Unsharp Mask and per-channel Sharpen: never darker than zero (or than an already-negative input) and alpha-0
@@ -13,13 +13,14 @@ export const unsharpFragmentShader = [
   'uniform float uScale;',
   'uniform float uThreshold;',
   'out vec4 outColor;',
+  halfFloatRangeGLSL,
   'void main() {',
   '  vec4 base = texture(uBase, vUv);',
   '  if (base.a <= 0.0) { outColor = base; return; }',
   '  vec4 blurred = texture(uBlurred, vUv);',
   '  vec3 diff = base.rgb - blurred.rgb;',
   '  vec3 gate = (uThreshold <= 0.0) ? vec3(1.0) : step(vec3(uThreshold), abs(diff));',
-  '  outColor = vec4(max(base.rgb + uScale * diff * gate, min(base.rgb, 0.0)), base.a);',
+  '  outColor = vec4(half_range(max(base.rgb + uScale * diff * gate, min(base.rgb, 0.0))), base.a);',
   '}',
 ].join('\n');
 
@@ -373,6 +374,7 @@ uniform sampler2D uBlurred;
 uniform float uAmount;
 out vec4 outColor;
 ${colorManagementGLSL}
+${halfFloatRangeGLSL}
 void main() {
   vec4 base = texture(uBase, vUv);
   vec3 blur = texture(uBlurred, vUv).rgb;
@@ -380,7 +382,7 @@ void main() {
   float luma = dot(linear_to_srgb(clamp(base.rgb, 0.0, 1.0)), vec3(0.2126, 0.7152, 0.0722));
   float midWeight = 1.0 - abs(luma * 2.0 - 1.0);
   vec3 o = base.rgb + uAmount * detail * (0.5 + 0.5 * midWeight) * 2.0;
-  outColor = vec4(max(o, 0.0), base.a);
+  outColor = vec4(half_range(max(o, 0.0)), base.a);
 }`;
 
 export const highPassFragmentShader = `#version 300 es
