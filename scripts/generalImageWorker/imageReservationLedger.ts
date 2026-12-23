@@ -554,6 +554,21 @@ async function atomicWriteState(filePath: string, state: LedgerDiskState): Promi
   await rename(tempPath, filePath);
 }
 
+async function hasMarkerOrUnknown(filePath: string): Promise<boolean> {
+  try {
+    await lstat(markerPathFor(filePath));
+    return true;
+  } catch (error) {
+    return errorCode(error) !== 'ENOENT';
+  }
+}
+
+async function hasAnyInitializationMarker(realPath: string, openedPath: string): Promise<boolean> {
+  if (await hasMarkerOrUnknown(realPath)) return true;
+  if (openedPath !== realPath && await hasMarkerOrUnknown(openedPath)) return true;
+  return false;
+}
+
 async function ensureMarkerFile(filePath: string): Promise<void> {
   const marker = markerPathFor(filePath);
   if (await fileExists(marker)) return;
@@ -561,6 +576,52 @@ async function ensureMarkerFile(filePath: string): Promise<void> {
   const tempPath = `${marker}.${randomBytes(6).toString('hex')}.tmp`;
   await writeFile(tempPath, JSON.stringify({ version: 1, createdAt: Date.now() }), { encoding: 'utf8', mode: 0o600 });
   await rename(tempPath, marker);
+}
+
+/** Writes the initialization marker beside both the canonical real file and the path as given. */
+async function ensureMarkerFiles(realPath: string, openedPath: string): Promise<void> {
+  await ensureMarkerFile(realPath);
+  if (openedPath !== realPath) {
+    await ensureMarkerFile(openedPath);
+  }
+}
+
+type DiskLedgerReadResult =
+  | Readonly<{ state: 'missing'; realPath: string; openedPath: string }>
+  | Readonly<{ state: 'ready'; realPath: string; openedPath: string; parsed: LedgerDiskState; migrated: boolean }>
+  | Readonly<{ state: 'unreadable' }>;
+
+/**
+ * Single shared reader for on-disk spending records. Resolves symlinks at every path level, checks
+ * initialization markers beside both the canonical target and the path as given, and fails closed
+ * as unreadable whenever the path, marker, or file state is missing-but-expected or unknown.
+ */
+async function readDiskLedgerAtPath(
+  filePath: string,
+  transitionHeldToUnconfirmed: boolean,
+  resolved?: Extract<ResolvedLedgerTarget, { kind: 'resolved' }>,
+): Promise<DiskLedgerReadResult> {
+  const openedPath = resolve(filePath);
+  const target = resolved ?? await resolveSpendLedgerTarget(filePath);
+  if (target.kind === 'unreadable') return { state: 'unreadable' };
+
+  const markerExists = await hasAnyInitializationMarker(target.realPath, openedPath);
+
+  let raw: string | null = null;
+  try {
+    raw = await readFile(target.realPath, 'utf8');
+  } catch (error) {
+    if (errorCode(error) !== 'ENOENT') return { state: 'unreadable' };
+  }
+
+  if (raw === null) {
+    if (markerExists || target.existed) return { state: 'unreadable' };
+    return { state: 'missing', realPath: target.realPath, openedPath };
+  }
+
+  const parsed = parseLedgerDiskRaw(raw, transitionHeldToUnconfirmed);
+  if (!parsed.ok) return { state: 'unreadable' };
+  return { state: 'ready', realPath: target.realPath, openedPath, parsed: parsed.state, migrated: parsed.migrated };
 }
 
 // ── 4. Spending rules ──
@@ -723,16 +784,9 @@ export type SpendLedgerFile =
  * are atomic renames. Never open the ledger for this instead: opening turns another process's live holds unconfirmed.
  */
 export async function readSpendLedgerFile(filePath: string): Promise<SpendLedgerFile> {
-  let raw: string;
-  try {
-    raw = await readFile(filePath, 'utf8');
-  } catch (error) {
-    const absent = error instanceof Error && 'code' in error && error.code === 'ENOENT';
-    return { state: absent && !await fileExists(markerPathFor(filePath)) ? 'missing' : 'unreadable' };
-  }
-  const parsed = parseLedgerDiskRaw(raw, false);
-  if (!parsed.ok) return { state: 'unreadable' };
-  const { records, unmatched, modelReservations, spendCaps, priorSpendUnknown } = parsed.state;
+  const read = await readDiskLedgerAtPath(filePath, false);
+  if (read.state !== 'ready') return { state: read.state };
+  const { records, unmatched, modelReservations, spendCaps, priorSpendUnknown } = read.parsed;
   const calls = [...records.values()].map((record): SpendLedgerCall => {
     const open = record.status === 'held' || record.status === 'unconfirmed';
     return {
@@ -757,64 +811,43 @@ function addHold(state: LedgerDiskState, record: Readonly<{ reservationId: strin
 
 interface DiskBacking {
   readonly filePath: string;
+  readonly openedPath: string;
   readonly lockServer: Server;
 }
 
 async function loadDiskLedgerAfterLock(
   filePath: string,
-  openedPath: string,
-  existedBeforeLock: boolean,
+  verified: Extract<ResolvedLedgerTarget, { kind: 'resolved' }>,
   signal?: AbortSignal,
 ): Promise<Readonly<{ health: 'ready' | 'unreadable'; state: LedgerDiskState }> | null> {
   if (signal?.aborted) return null;
   // Ignore and remove any leftover lock files from the older file-lock scheme.
-  await removeLeftoverLockFiles(filePath);
-  if (signal?.aborted) return null;
-  const markerExists = await fileExists(markerPathFor(filePath))
-    || (openedPath !== filePath && await fileExists(markerPathFor(openedPath)));
+  await removeLeftoverLockFiles(verified.realPath);
   if (signal?.aborted) return null;
 
-  let raw: string | null = null;
-  let readErrorNonEnoent = false;
-  try {
-    raw = await readFile(filePath, 'utf8');
-  } catch (error) {
-    if (errorCode(error) !== 'ENOENT') {
-      readErrorNonEnoent = true;
-    }
-  }
+  const read = await readDiskLedgerAtPath(filePath, true, verified);
   if (signal?.aborted) return null;
 
-  if (readErrorNonEnoent) {
+  if (read.state === 'unreadable') {
     return { health: 'unreadable', state: emptyState(false) };
   }
 
-  if (raw === null) {
-    if (markerExists || existedBeforeLock) {
-      // Ledger file is missing-but-expected: fail closed and never treat as zero spent.
-      return { health: 'unreadable', state: emptyState(false) };
-    }
-    // First-ever run with no ledger file and no marker: initialize at zero and write marker beside the ledger.
+  if (read.state === 'missing') {
+    // First-ever run with no ledger file and no marker: initialize at zero and write markers beside both paths.
     const initial = emptyState(false);
     if (signal?.aborted) return null;
-    await atomicWriteState(filePath, initial);
-    await ensureMarkerFile(filePath);
+    await atomicWriteState(read.realPath, initial);
+    await ensureMarkerFiles(read.realPath, read.openedPath);
     return { health: 'ready', state: initial };
   }
 
-  const parsed = parseLedgerDiskRaw(raw, true);
-  if (!parsed.ok) {
-    // Unreadable, truncated, unknown version, or corrupt record: leave the file untouched and fail closed.
-    return { health: 'unreadable', state: emptyState(false) };
-  }
-
-  if (parsed.migrated) {
+  if (read.migrated) {
     if (signal?.aborted) return null;
-    await atomicWriteState(filePath, parsed.state);
+    await atomicWriteState(read.realPath, read.parsed);
   }
   if (signal?.aborted) return null;
-  await ensureMarkerFile(filePath);
-  return { health: 'ready', state: parsed.state };
+  await ensureMarkerFiles(read.realPath, read.openedPath);
+  return { health: 'ready', state: read.parsed };
 }
 
 type OpenDiskLedgerResult =
@@ -859,13 +892,13 @@ async function openDiskLedger(filePath: string, signal?: AbortSignal): Promise<O
         if (signal?.aborted || performance.now() >= deadline) return { kind: 'locked' };
         shouldRetryWithNewPath = true;
       } else {
-        const loaded = await loadDiskLedgerAfterLock(verified.realPath, openedPath, verified.existed, signal);
+        const loaded = await loadDiskLedgerAfterLock(filePath, verified, signal);
         if (!loaded || signal?.aborted) {
           await releaseLoopbackLock(lockServer);
           return { kind: 'locked' };
         }
         // The record is written at the path the lock names, so a symlink to the record is never replaced by a second one.
-        const disk: DiskBacking = { filePath: verified.realPath, lockServer };
+        const disk: DiskBacking = { filePath: verified.realPath, openedPath, lockServer };
         return { kind: 'opened', disk, loaded };
       }
     } catch (error) {
@@ -1417,7 +1450,7 @@ function buildLedger(
           }
           const fresh = { ...emptyState(true), spendCaps };
           await atomicWriteState(disk.filePath, fresh);
-          await ensureMarkerFile(disk.filePath);
+          await ensureMarkerFiles(disk.filePath, disk.openedPath);
           cache = fresh;
           healthState = 'ready';
           return { ok: true, ...(archivedPath ? { archivedPath } : {}), priorSpendUnknown: true };

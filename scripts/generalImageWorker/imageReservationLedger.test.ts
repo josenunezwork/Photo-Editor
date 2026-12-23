@@ -15,9 +15,11 @@ import {
   createInMemoryImageReservationLedger,
   deriveSpendLedgerLockPort,
   openImageReservationLedger,
+  readSpendLedgerFile,
   resolveSpendLedgerRealPath,
   type ImageReservationLedger,
 } from './imageReservationLedger';
+import { readSpendRecords, rollingDayMicros, wouldExceedCombinedDailyLimit } from '../spendTotal/read';
 import {
   GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
   GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE,
@@ -788,6 +790,148 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     const inDanglingDir = await openTracked(join(dirLink, 'sub', 'image-reservations.json'));
     expect(inDanglingDir.health()).toBe('unreadable');
     expect((await lstat(dirLink)).isSymbolicLink()).toBe(true);
+  });
+
+  it('keeps open, readSpendLedgerFile, readSpendRecords and wouldExceedCombinedDailyLimit consistent across symlink and missing-marker cases', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-symlink-readers-'));
+    const spentLedgerJson = (micros = 5_000_000) => JSON.stringify({
+      version: 2,
+      assignments: [{ assignmentId: 'asg-cap', allowanceMicros: micros }],
+      records: [{
+        reservationId: 'res-spent', assignmentId: 'asg-cap', taskId: 't-1',
+        reservedMicros: micros, heldAt: Date.now(), status: 'settled',
+        chargedMicros: micros, costStatus: 'actual', estimated: false, settledAt: Date.now(),
+      }],
+      unmatched: [],
+    });
+    const assertAllUnreadable = async (stateDir: string, ledgerPath: string) => {
+      const reopened = await openTracked(ledgerPath);
+      expect(reopened.health()).toBe('unreadable');
+      expect(await reopened.reserve({
+        reservationId: 'res-over', assignmentId: 'asg-cap', taskId: 't-over', reservedMicros: 1_500_000,
+      })).toBe(false);
+      await reopened.close();
+      expect((await readSpendLedgerFile(ledgerPath)).state).toBe('unreadable');
+      const records = await readSpendRecords(stateDir, { receipts: false });
+      expect(records.unreadable).toBe(true);
+      expect(records.problems.length).toBeGreaterThan(0);
+      expect(await wouldExceedCombinedDailyLimit(1_000_000, stateDir)).toBeNull();
+    };
+
+    // 0. First run in an empty folder still starts at $0 across all readers.
+    {
+      const stateDir = join(tempDir, 'empty-first-run');
+      await mkdir(stateDir);
+      const ledgerPath = join(stateDir, 'image-reservations.json');
+      expect((await readSpendLedgerFile(ledgerPath)).state).toBe('missing');
+      expect(await readSpendRecords(stateDir, { receipts: false })).toMatchObject({ calls: [], unreadable: false, problems: [] });
+      expect(await wouldExceedCombinedDailyLimit(1_000_000, stateDir)).toBe(false);
+      const opened = await openTracked(ledgerPath);
+      expect(opened.health()).toBe('ready');
+      await opened.close();
+      expect((await readSpendLedgerFile(ledgerPath)).state).toBe('ready');
+      expect(await wouldExceedCombinedDailyLimit(1_000_000, stateDir)).toBe(false);
+    }
+
+    // 1. Target deleted after opening through a symlink (ATTACK 1A): both link and target paths fail closed.
+    {
+      const stateDir = join(tempDir, 'target-deleted');
+      await mkdir(stateDir);
+      const target = join(tempDir, 'target-deleted-backing.json');
+      const link = join(stateDir, 'image-reservations.json');
+      await writeFile(target, spentLedgerJson(), 'utf8');
+      await symlink(target, link);
+      const first = await openTracked(link);
+      expect(first.health()).toBe('ready');
+      await first.close();
+      await unlink(target);
+      await assertAllUnreadable(stateDir, link);
+      expect((await lstat(link)).isSymbolicLink()).toBe(true);
+      expect((await readSpendLedgerFile(target)).state).toBe('unreadable');
+      const targetReopened = await openTracked(target);
+      expect(targetReopened.health()).toBe('unreadable');
+      await targetReopened.close();
+    }
+
+    // 2. Link deleted after opening (ATTACK 1B): link-side marker still blocks restarting at $0.
+    {
+      const stateDir = join(tempDir, 'link-deleted');
+      await mkdir(stateDir);
+      const target = join(tempDir, 'link-deleted-backing.json');
+      const link = join(stateDir, 'image-reservations.json');
+      await writeFile(target, spentLedgerJson(2_000_000), 'utf8');
+      await symlink(target, link);
+      const first = await openTracked(link);
+      expect(first.health()).toBe('ready');
+      expect(first.remainingMicros('asg-cap')).toBe(0);
+      await first.close();
+      await unlink(link);
+      await assertAllUnreadable(stateDir, link);
+    }
+
+    // 2b. Marker main wrote earlier beside a link still counts after the link is deleted.
+    {
+      const stateDir = join(tempDir, 'main-marker-only');
+      await mkdir(stateDir);
+      const link = join(stateDir, 'image-reservations.json');
+      await writeFile(`${link}.initialized`, JSON.stringify({ version: 1, createdAt: Date.now() }), 'utf8');
+      await assertAllUnreadable(stateDir, link);
+    }
+
+    // 3. A link that never had a target (dangling symlink with no markers).
+    {
+      const stateDir = join(tempDir, 'never-had-target');
+      await mkdir(stateDir);
+      const link = join(stateDir, 'image-reservations.json');
+      await symlink(join(tempDir, 'never-existed.json'), link);
+      await assertAllUnreadable(stateDir, link);
+      expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    }
+
+    // 4. Parent folder that is a dangling link (ATTACK 1C).
+    {
+      const dirLink = join(tempDir, 'dangling-state-dir');
+      await symlink(join(tempDir, 'missing-state-target'), dirLink);
+      const ledgerPath = join(dirLink, 'image-reservations.json');
+      await assertAllUnreadable(dirLink, ledgerPath);
+      expect((await lstat(dirLink)).isSymbolicLink()).toBe(true);
+    }
+
+    // 5a. A link pointed at another valid ledger file reads its spend and writes markers beside both paths.
+    {
+      const stateDir = join(tempDir, 'link-to-other-valid');
+      await mkdir(stateDir);
+      const other = join(tempDir, 'other-valid-ledger.json');
+      const link = join(stateDir, 'image-reservations.json');
+      await writeFile(other, spentLedgerJson(), 'utf8');
+      await symlink(other, link);
+      const opened = await openTracked(link);
+      expect(opened.health()).toBe('ready');
+      expect(opened.remainingMicros('asg-cap')).toBe(0);
+      await opened.close();
+      await access(`${link}.initialized`);
+      await access(`${other}.initialized`);
+      expect((await lstat(link)).isSymbolicLink()).toBe(true);
+      const fileRead = await readSpendLedgerFile(link);
+      expect(fileRead.state).toBe('ready');
+      const records = await readSpendRecords(stateDir, { receipts: false });
+      expect(records.unreadable).toBe(false);
+      expect(rollingDayMicros(records.calls)).toBe(5_000_000);
+      expect(await wouldExceedCombinedDailyLimit(1_000_000, stateDir)).toBe(true);
+    }
+
+    // 5b. A link pointed at another non-ledger file fails closed as unreadable.
+    {
+      const stateDir = join(tempDir, 'link-to-other-nonledger');
+      await mkdir(stateDir);
+      const other = join(tempDir, 'not-a-ledger.txt');
+      const link = join(stateDir, 'image-reservations.json');
+      await writeFile(other, 'not a spending record', 'utf8');
+      await symlink(other, link);
+      await assertAllUnreadable(stateDir, link);
+      expect((await lstat(link)).isSymbolicLink()).toBe(true);
+      expect(await readFile(other, 'utf8')).toBe('not a spending record');
+    }
   });
 
   it('does not let a dangling symlink and its target both open ready concurrently', async () => {
