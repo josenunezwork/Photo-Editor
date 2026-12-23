@@ -1004,9 +1004,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       // With an object marked, “make it green” or a bare “green” names it as plainly as “make this green”.
       const markedRecolor = hasMarkedAskArea && !correctedWording && !readSubjectBackgroundRequest(request.text, 'local')
         ? readMarkedSubjectRecolorWordingV1(request.text) : null;
-      // One everyday object, named in one plain sentence: the photo's main product, checked below before anything is drafted.
-      // With an object marked, that is the one: nothing is left to check.
-      const named = namedObject && !correctedWording && native?.maskHidesPhoto !== true && (!activeAskArea?.hasArea || hasMarkedAskArea) ? namedObject : null;
+      // One everyday object, named in one plain sentence: the marked object, or else the photo's main product.
+      const named = namedObject && !correctedWording && (hasMarkedAskArea || native?.maskHidesPhoto !== true && !activeAskArea?.hasArea) ? namedObject : null;
+      // The one place that says whether Ask must still check the object. A click settles which one is meant: after it nothing
+      // below may ask for the click again, and what cannot be drafted is refused in the words main's own names get.
+      const unsettled = hasMarkedAskArea ? null : named;
       const subjectRequest = named ? { ...request, text: named.wording } : correctedWording ? { ...request, text: correctedWording } : markedRecolor ? { ...request, text: markedRecolor } : request;
       let targets = readSubjectBackgroundRequest(subjectRequest.text, request.attempt.origin, request.attempt.source);
       const palette = !targets && request.attempt.origin === 'local' && stepOffset === undefined && request.currentDraft
@@ -1118,7 +1120,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           : refused(recordCreativeAssignmentRefusalV1('needs-area-brief', creativeAssignmentParseRefusalV1({ clauses: consolidated })));
       };
       // One everyday object from namedObject.ts: never act on a person, a busy backdrop, or one of several objects; ask for a click instead.
-      if (named && targets && !hasMarkedAskArea) {
+      if (unsettled && targets) {
         const [preparation, statistics] = await Promise.all([loadSubjectBackground(), readSample()]);
         const sample = statistics?.sample ?? null;
         const people = sample && await photoPeople(sample, signal);
@@ -1128,10 +1130,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const { width, height } = request.attempt.source;
         if (people !== 'clear') return needsAreaInterpretation();
         if (subject && sample && namedProductLooksLikePersonV1(sample, namedProductV1(sample, subject, width, height))) return needsAreaInterpretation();
-        const fit = subject && sample ? namedObjectFitV1({ request: named, sample, subject, width, height })
+        const fit = subject && sample ? namedObjectFitV1({ request: unsettled, sample, subject, width, height })
           : preparation.subjectNeedsPick() || preparation.getRefusalReason() === 'more-than-one-product' ? 'several' : null;
         // With no product found, a look keeps the reading it has for any other name; a colour needs its object.
-        if (fit === null && !named.recolor) targets = null;
+        if (fit === null && !unsettled.recolor) targets = null;
         else if (fit !== 'unknown') return needsAreaInterpretation();
       }
       type LayoutOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'frame-subject' | 'floor-shadow' | 'crop' }>;
@@ -1479,7 +1481,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (target.recolor.namesPart && !confirmedTargetAlpha) return needsAreaInterpretation();
             const subject = confirmedTargetAlpha ?? (await preparation.resolvePrepared('subject', signal, false))?.alpha8;
             if (signal.aborted) return refused('cancelled');
-            if (!subject) return named || preparation.subjectNeedsPick() ? needsAreaInterpretation() : refused('unsupported');
+            if (!subject) return unsettled || preparation.subjectNeedsPick() ? needsAreaInterpretation() : refused('unsupported');
             const env = bound;
             if (!env || native !== adapter || !environmentCurrent()) return refused('stale-source');
             const { width, height } = request.attempt.source;
@@ -1493,12 +1495,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
             if (sample?.width !== width || sample.height !== height) return refused('proof-unavailable');
             // Read before the matte is handed to the worker, which keeps it.
-            const namedSample = named ? (await readSample())?.sample ?? null : null;
+            const namedSample = unsettled ? (await readSample())?.sample ?? null : null;
             const namedLook = namedSample && { sample: namedSample, product: namedProductV1(namedSample, subject, width, height) };
             const prepared = await askPreparationWorkerClient.prepareRecolor(target.recolor, sample, subject, signal, confirmedTargetAlpha !== null);
             if (signal.aborted) return refused('cancelled');
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
-            if (named && (!prepared || namedLook && !namedRecolorShowsV1({ prepared, destination: target.recolor.destinationRgb, ...namedLook, width, height }))) return needsAreaInterpretation();
+            if (unsettled && (!prepared || namedLook && !namedRecolorShowsV1({ prepared, destination: target.recolor.destinationRgb, ...namedLook, width, height }))) return needsAreaInterpretation();
             if (!prepared) return refused('unsupported');
             // Revisions keep the published scope of the draft even if a mark or detected matte has moved.
             if (recolorRevision && prepared.digest !== recolorRevision.region.maskDigest) return needsAreaInterpretation();
@@ -1513,7 +1515,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               region = admitted.region;
             }
             if (!recolorRevision) subjectRecolors.set(region.acceptanceId, target.recolor);
-            if (confirmedTargetAlpha) markedObjectRegions.add(region.acceptanceId);
+            // A later request without the mark can reuse the region: then it is no longer the marked object.
+            if (confirmedTargetAlpha) markedObjectRegions.add(region.acceptanceId); else markedObjectRegions.delete(region.acceptanceId);
             const recolorOperation = prepared.operation.kind === 'recolor' && recolorRevision?.amountPermille !== undefined
               ? { ...prepared.operation, amountPermille: recolorRevision.amountPermille } : prepared.operation;
             bindings.push({ target: 'subject', region, recolorOperation });

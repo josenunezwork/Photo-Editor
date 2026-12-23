@@ -632,7 +632,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     const LONE_CHAIR: Box = { at: [18, 8, 42, 34], rgb: [190, 40, 40] };
     const inside = ({ at: [left, top, right, bottom] }: Box, i: number) => i % width >= left && i % width < right && i >= top * width && i < bottom * width;
     /** Draws the objects on a plain backdrop; the cutout finds only `found`, as a real one can with a small second object. */
-    const ask = async (text: string, drawn: readonly Box[], found: readonly Box[] = drawn.slice(0, 1), backdrop: (x: number, y: number) => readonly [number, number, number] = () => [238, 238, 238]) => {
+    const ask = async (text: string | null, drawn: readonly Box[], found: readonly Box[] = drawn.slice(0, 1), backdrop: (x: number, y: number) => readonly [number, number, number] = () => [238, 238, 238]) => {
       const f = fixture(width, height);
       const data = new Uint8Array(width * height * 4);
       for (let i = 0; i < width * height; i++) data.set([...(drawn.find(box => inside(box, i))?.rgb ?? backdrop(i % width, Math.floor(i / width))), 255], i * 4);
@@ -650,7 +650,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       });
       f.adapter.getSubjectBackgroundCapability = () => capability;
       await f.session.admitSource(f.document);
-      const submit = async (words = text) => {
+      const submit = async (words = text!) => {
         const { currentDraft, inputContext: context, viewRevision } = f.session.client.getView();
         expect(f.session.client.dispatch(currentDraft ? { type: 'steer', text: words, context: context! } : { type: 'submit', text: words, context }).code).toBe('accepted');
         await waitForState(() => {
@@ -664,11 +664,11 @@ describe('source-bound subject proposals through the canvas host', () => {
         return { view, operations: view.currentDraft?.graph.operations ?? [], adopted: vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls.map(call => call[0].alpha8) };
       };
       const clearThen = (words: string) => { clearAskMarkedArea(); return submit(words); };
-      const again = async (marked: Box, words = text) => {
-        setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height }, Float32Array.from({ length: width * height }, (_, i) => inside(marked, i) ? 1 : 0));
+      const again = async (marked: Box | Float32Array, words = text!) => {
+        setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height }, marked instanceof Float32Array ? marked : Float32Array.from({ length: width * height }, (_, i) => inside(marked, i) ? 1 : 0));
         return submit(words);
       };
-      return { ...await submit(), again, clearThen };
+      return { ...text === null ? { view: f.session.client.getView(), operations: [], adopted: [] } : await submit(), again, clearThen, adapter: f.adapter };
     };
 
     it.each(['make the chair blue', 'make the red chair blue', 'make the coffee teacup navy', 'make the bowl brighter', 'warm the clock'])('says which object it changed, and never that it was the one named: %s', async text => {
@@ -790,6 +790,49 @@ describe('source-bound subject proposals through the canvas host', () => {
       const picked = await again(COAT);
       expect(picked.operations).toHaveLength(1);
       expect(picked.adopted[0]!.some((coverage, i) => coverage > 0 && !inside(COAT, i))).toBe(false);
+    });
+
+    const whole = (...rgb: Box['rgb']): readonly Box[] => [{ ...LONE_CHAIR, rgb }];
+    const PHOTOS: Readonly<Record<string, readonly Box[]>> = {
+      'two-tone': [{ at: [18, 8, 42, 25], rgb: [25, 25, 25] }, { at: [18, 25, 42, 34], rgb: [190, 40, 40] }],
+      'multi-colour': [{ at: [18, 8, 30, 34], rgb: [195, 40, 40] }, { at: [30, 8, 42, 34], rgb: [40, 165, 60] }],
+      crimson: whole(200, 30, 40), grey: whole(120, 120, 120), 'light grey': whole(220, 220, 220), white: whole(246, 246, 246), black: whole(14, 14, 14), 'behind a mask': whole(190, 40, 40),
+    };
+    const FORMS = ['make the X blue', 'make the red X blue', 'make the green X blue', 'make the X red', 'make the X white', 'make the X black', 'recolor the X to navy', 'make the wooden X blue',
+      'make the white X navy', 'make the black X white', 'brighten the X', 'darken my X a bit', 'dim the X', 'make the X brighter', 'make the X a bit darker', 'warm the X', 'warm up the X', 'make the X warmer'];
+    /** Where main drafts nothing for its own "bottle" and the lane does what was asked. Any other difference is a defect. */
+    const MAIN_REFUSES: Readonly<Record<string, RegExp>> = {
+      'warming a marked object': /\bwarm(?:er)?\b/u, 'a marked white or black object to a colour': /^make the (?:white|black) X /u,
+    };
+    it.each(Object.keys(PHOTOS))('after the click a named object does all that main’s “bottle” does with the same mark, and never asks again: %s', async photo => {
+      const outcome = async (form: string, noun: string, clickFirst: boolean) => {
+        const text = form.replace('X', noun);
+        const first = await ask(clickFirst ? null : text, PHOTOS[photo]!, [LONE_CHAIR]);
+        if (photo === 'behind a mask') Object.assign(first.adapter, { maskHidesPhoto: true });
+        const question = first.view.reply?.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject(noun);
+        const { view, operations } = await first.again(LONE_CHAIR, text);
+        return { question, does: operations.length > 0 || view.refusal === 'mask-hides-photo', drafts: operations.length, reply: view.reply?.text, seen: JSON.stringify({ refusal: view.refusal, reply: view.reply,
+          operations: operations.map(({ instanceId: _id, ...operation }) => operation) }).replaceAll(new RegExp(`\\b${noun}\\b`, 'gu'), 'X') };
+      };
+      for (const form of FORMS) {
+        const main = await outcome(form, 'bottle', true);
+        const marked = await outcome(form, 'chair', true);
+        const clicked = await outcome(form, 'chair', false);
+        for (const lane of clicked.question ? [marked, clicked] : [marked]) {
+          expect(lane.reply, form).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('chair'));
+          if (main.drafts === 0 && lane.does && Object.values(MAIN_REFUSES).some(known => known.test(form))) continue;
+          expect(lane.seen, form).toBe(main.seen);
+        }
+      }
+    }, 60_000);
+
+    it('names the main product again when an unmarked recolour reuses the region of a cleared mark', async () => {
+      const { adopted, again, clearThen } = await ask('make the red chair blue', [LONE_CHAIR]);
+      const marked = await again(Float32Array.from(adopted[0]!, coverage => coverage / 255), 'make the red chair navy');
+      expect(marked.view.reply?.text).toBe('Made it navy.');
+      const cleared = await clearThen('make the red sofa green');
+      expect(cleared.adopted).toHaveLength(1);
+      expect(cleared.view.reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.mainProductRecolored('green'));
     });
 
     it.each(['warm the sofa', 'warm the subject'])('does not reuse the area of a mark that was cleared: %s', async text => {
