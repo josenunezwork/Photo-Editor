@@ -1,3 +1,4 @@
+import { initializeCanvas, writePsdUint8Array } from 'ag-psd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { executeAgentManageLayerMaskV1 } from '@/lib/automation/agent/layer/agentLayerMaskExecution';
@@ -8,6 +9,7 @@ import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyR
 import { LOOK_AREA_LAYER_RULES, lookAreaV1 } from '@/lib/automation/recipe/lookArea';
 import { automationEditorStatus, type AutomationEditorStatusInput } from '@/lib/automation/recipe/status';
 import { recordedReplayDraftPhotoV1 } from '@/lib/automation/recorded/useRecordedReplayDraft';
+import { parsePhotoshopBuffer } from '@/lib/project/photoshop';
 import {
   createLayerStyle,
   createSmartObjectContent,
@@ -242,7 +244,7 @@ describe('a recording keeps where each look applied', () => {
     const area = () => lookAreaV1(store().document!, id, store().history.undoStack);
     expect(area()).toMatchObject({ kind: 'area', fromSelection: true });
     store().setLayerOffset(id, { x: 8, y: 0 });
-    expect(area()).toEqual({ kind: 'inexact', why: 'mask' });
+    expect(area()).toEqual({ kind: 'inexact', why: 'layer' });
   });
 
   it('leaves each step at its own entry, with the context of the area it was recorded on', () => {
@@ -337,6 +339,83 @@ describe('a recording keeps where each look applied', () => {
         expect(lookAreaV1(withLayer(groupId, mutate[key]), lookId, stack), `group.${key}`).toEqual({ kind: 'whole-photo' });
       }
     }
+  });
+
+  /** Changes a layer the way an opened file brings it in, outside History. */
+  const patch = (id: string, change: Partial<Layer>) => {
+    const document = store().document!;
+    store().setDocument({ ...document, layers: document.layers.map((layer) => (layer.id === id ? { ...layer, ...change } : layer)) });
+  };
+  const blendIf = structuredClone(DEFAULT_BLEND_IF);
+  Object.assign(blendIf.underlying, { whiteFade: 20, whiteFull: 40 });
+
+  it.each<[string, (look: string, group: string) => void, string]>([
+    ['opacity', (look) => store().setLayerOpacity(look, 0.5), 'its layer is not at full opacity'],
+    ['opacity 0', (look) => store().setLayerOpacity(look, 0), 'its layer is not at full opacity'],
+    ['blend mode', (look) => patch(look, { blendMode: 'multiply' }), 'its layer has its own blend mode'],
+    ['Blend If', (look) => store().setLayerBlendIf(look, blendIf), 'its layer uses Blend If'],
+    ['clipping', (look) => patch(look, { clipToBelow: true, adjustmentScope: 'clipping-base' }), 'it is clipped to the layer below'],
+    ['Normal group', (_look, group) => store().setLayerBlendMode(group, 'normal'), 'it is in a group that limits it'],
+    ['group opacity', (_look, group) => store().setLayerOpacity(group, 0.5), 'it is in a group that limits it'],
+    ['anything else', (look) => patch(look, { offset: { x: 4, y: 0 } }), 'its layer has settings that cannot be repeated'],
+  ])('names the real reason when a look without a mask is refused: %s', (_name, change, reason) => {
+    openPhoto();
+    store().addGroup({ name: 'Group' });
+    const group = store().document!.activeLayerId!;
+    store().addLayer();
+    const look = addLook();
+    expect(store().document!.layers.find((layer) => layer.id === look)!.parentId).toBe(group);
+    change(look, group);
+    store().clearHistory();
+    const recording = record();
+    tune(look, 0.4);
+    expect(recording.stop().steps[0]).toMatchObject({ status: 'cannot-repeat', say: `Exposure: ${reason}` });
+  });
+
+  it('refuses the layer change together with the look it belongs to, and leaves other layer changes alone', () => {
+    openPhoto();
+    const photo = store().document!.layers[0]!.id;
+    store().addGroup({ name: 'Group' });
+    const group = store().document!.activeLayerId!;
+    const look = addLook();
+    const statusesAfter = (edits: () => void) => {
+      const recording = record();
+      edits();
+      return recording.stop().steps.map(({ say, status }) => [say, status]);
+    };
+    const refusedChange = ["Change the layer: the look on it can't be repeated", 'cannot-repeat'];
+    // On a new photo the active layer is the photo itself, so a kept opacity step would fade the photo.
+    expect(statusesAfter(() => { store().setLayerOpacity(look, 0.5); tune(look, 0.4); store().setLayerOpacity(photo, 0.9); })).toEqual([
+      refusedChange, ['Exposure: its layer is not at full opacity', 'cannot-repeat'], ['Change the layer', 'decided'],
+    ]);
+    store().setLayerOpacity(look, 1);
+    expect(statusesAfter(() => { tune(look, 0.5); store().setLayerBlendMode(group, 'normal'); })).toEqual([
+      ['Exposure: it is in a group that limits it', 'cannot-repeat'], refusedChange,
+    ]);
+  });
+
+  it('records a Levels layer opened from a PSD on the whole photo, and never asks about a selection that does not hold it', () => {
+    initializeCanvas(() => { throw new Error('No canvas is needed for raw pixels.'); },
+      (width, height) => ({ colorSpace: 'srgb', data: new Uint8ClampedArray(width * height * 4), width, height } as ImageData));
+    const plain = { shadowInput: 0, highlightInput: 255, shadowOutput: 0, highlightOutput: 255, midtoneInput: 1 };
+    const pixels = { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(120) };
+    const opened = parsePhotoshopBuffer(writePsdUint8Array({
+      width: 8, height: 8, imageData: pixels,
+      children: [
+        { name: 'Photo', imageData: pixels },
+        { name: 'Levels', adjustment: { type: 'levels', rgb: { ...plain, midtoneInput: 2 }, red: plain, green: plain, blue: plain } },
+      ],
+    }, { noBackground: true })).document;
+    openPhoto();
+    store().setDocument(opened);
+    const look = looks()[0]!;
+    expect(look).toMatchObject({ hasMask: false, adjustmentSelection: 'ignore' });
+    const recording = record();
+    store().setSelectionDirect(createSelectionFromMask(8, 8, Float32Array.from({ length: 64 }, (_, index) => (index % 8 < 4 ? 1 : 0))));
+    store().setEffectOpacity(look.id, look.effects[0]!.id, 0.5);
+    const step = recording.stop().steps[0]!;
+    expect(step).toMatchObject({ status: 'decided', binding: WHOLE });
+    expect(step.candidates).toBeUndefined();
   });
 
   it('does not leak a mask origin after a failed upload or cancelled agent command onto white, black, inverted or pasted masks', async () => {

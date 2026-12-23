@@ -24,9 +24,10 @@ import type { AdjustmentNodeValue } from '@/lib/automation/generalImage/layerPro
 import { historyRecordedWitnessV1, readHistoryRecipeMintTransitionV1, readHistoryRecipeMintWitnessV1, readHistoryRecordedPayloadV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { HistoryRecipeRangeV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
 import type { AutomationRecipe, AutomationRecipeStep, AutomationTextLayerStep } from '@/lib/automation/recipe/recipeTypes';
-import { lookAreaV1, type LookAreaV1 } from '@/lib/automation/recipe/lookArea';
+import { lookAreaV1, type LookAreaInexactWhyV1, type LookAreaV1 } from '@/lib/automation/recipe/lookArea';
 import { AUTOMATION_MINTED_RECIPE_TAG, isAutomationMintedStepType, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import type { Document } from '@/model/Document';
+import type { Layer } from '@/model/Layer';
 import type { Command } from '@/state/history';
 import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
 import { RECORDED_AUTOMATION_LIMITS, type RecordedBindingV1, type RecordedStepProducerV1, type RecordedStepV1 } from './recordedAutomationTypes';
@@ -109,18 +110,52 @@ function textStep(
   return { type: 'add-text-layer', text };
 }
 
+interface AdjustmentAreaV1 {
+  readonly area: LookAreaV1;
+  /** The look's layer and the groups around it, nearest first. */
+  readonly layers: readonly Layer[];
+}
+
 /** Where a look on an adjustment layer applies once recording stops; null for a look anywhere else. */
-function adjustmentAreaV1(command: Command, key: string | null, document: Document | undefined, entries: readonly Command[]): LookAreaV1 | null {
+function adjustmentAreaV1(command: Command, key: string | null, document: Document | undefined, entries: readonly Command[]): AdjustmentAreaV1 | null {
   const after = key ? readHistoryRecipeMintTransitionV1(command.recipeMintWitness, command)?.successor : undefined;
   const layer = after?.layers.find((candidate) => candidate.type === 'adjustment' && candidate.effects.some((effect) => effect.id === key));
-  return after && layer ? lookAreaV1(document ?? after, layer.id, entries, key!) : null;
+  if (!after || !layer) return null;
+  const shown = document?.layers.some((candidate) => candidate.id === layer.id) ? document : after;
+  const layers: Layer[] = [];
+  for (let id: string | null = layer.id; id; ) {
+    const next = shown.layers.find((candidate) => candidate.id === id);
+    if (!next || layers.includes(next)) break;
+    layers.push(next);
+    id = next.parentId;
+  }
+  return { area: lookAreaV1(document ?? after, layer.id, entries, key!), layers };
+}
+
+/** The layers whose opacity, blend mode or visibility this command changed. */
+function restyledLayerIdsV1(command: Command): string[] {
+  const transition = readHistoryRecipeMintTransitionV1(command.recipeMintWitness, command);
+  if (!transition) return [];
+  const before = new Map(transition.before.layers.map((layer) => [layer.id, layer]));
+  return transition.successor.layers.filter((layer) => {
+    const was = before.get(layer.id);
+    return was && (was.opacity !== layer.opacity || was.blendMode !== layer.blendMode || was.visible !== layer.visible);
+  }).map((layer) => layer.id);
 }
 
 const INEXACT_SAY = {
   mask: 'its mask was changed, or its area is not known',
   'not-shown': 'it is hidden, switched off or removed',
   merged: 'it was merged or flattened',
-} as const;
+  opacity: 'its layer is not at full opacity',
+  'blend-mode': 'its layer has its own blend mode',
+  'blend-if': 'its layer uses Blend If',
+  clipped: 'it is clipped to the layer below',
+  layer: 'its layer has settings that cannot be repeated',
+  group: 'it is in a group that limits it',
+} as const satisfies Record<LookAreaInexactWhyV1, string>;
+
+const LAYER_CHANGE_REFUSED = "Change the layer: the look on it can't be repeated";
 
 /** Offers what was selected while a whole-photo look was tuned; asks when a selection is still live at Stop. */
 function withSelectionOffered(step: RecordedStepV1, context: RecordedStepContextV1, liveSelection: boolean): RecordedStepV1 {
@@ -148,6 +183,9 @@ export function recordedFromHistoryV1(
   const entries = undoStack.slice(0, range.endIndex + 1);
   const stepContexts = new Map(contexts);
   const tunedOver = new Map<string, RecordedStepContextV1>();
+  /** The layers and groups of refused looks, and the layers each layer-property step changed. */
+  const refusedOn = new Set<string>();
+  const restyled = new Map<string, readonly string[]>();
   let counter = 0;
   const nextId = (): string => 's' + (++counter).toString();
 
@@ -175,25 +213,29 @@ export function recordedFromHistoryV1(
         const id = nextId();
         const literal = roleLayerFromMinted(id, step);
         const binding = { kind: 'role', where: { role: 'full-frame' } } as const;
-        const area = adjustmentAreaV1(command, key, options.document, entries);
+        const adjusted = adjustmentAreaV1(command, key, options.document, entries);
+        const area = adjusted?.area;
         const own = contexts.get(historyIndex);
         const source = area?.kind === 'area' && area.fromSelection ? contexts.get(area.entryIndex) : undefined;
         if (area && area.kind !== 'whole-photo' && !source?.selection) {
           const op = step.op.replace(/-/g, ' ');
           const say = op.charAt(0).toUpperCase() + op.slice(1) + ': ' + INEXACT_SAY[area.kind === 'inexact' ? area.why : 'mask'];
           steps.push({ ...cannotRepeat(id, historyIndex, producer), say });
+          for (const layer of adjusted!.layers) refusedOn.add(layer.id);
           return;
         }
         // The step stays at its own entry; only the area comes from where the mask was made.
         if (source) stepContexts.set(historyIndex, { ...source, layers: (own ?? source).layers, moreLayers: (own ?? source).moreLayers });
         else if (area && own?.selection) {
           stepContexts.set(historyIndex, { ...own, selection: null });
-          tunedOver.set(id, own);
+          // A layer that ignores the live selection was never held to it, so there is nothing to choose.
+          if (adjusted!.layers[0]!.adjustmentSelection !== 'ignore') tunedOver.set(id, own);
         }
         steps.push({ id, say: sayRoleLayerV1(literal, binding), from: { historyIndex, producer }, kind: 'role-layer', literal, binding, status: 'decided' });
         return;
       }
       const id = nextId();
+      if (step.type === 'minted-layer-property') restyled.set(id, restyledLayerIdsV1(command));
       steps.push(documentStepOk(step)
         ? { id, say: historyStepSay(step), from: { historyIndex, producer }, kind: 'document', literal: step, binding: { kind: 'literal' }, status: 'decided' }
         : cannotRepeat(id, historyIndex, producer));
@@ -237,6 +279,13 @@ export function recordedFromHistoryV1(
       case 'move-layer':
         steps.push(cannotRepeat(nextId(), historyIndex, producer));
         return;
+    }
+  });
+
+  // A layer change replays on the active layer. Without its look, that is some other layer, such as the photo itself.
+  steps.forEach((step, index) => {
+    if (restyled.get(step.id)?.some((layerId) => refusedOn.has(layerId))) {
+      steps[index] = { ...cannotRepeat(step.id, step.from.historyIndex, step.from.producer), say: LAYER_CHANGE_REFUSED };
     }
   });
 

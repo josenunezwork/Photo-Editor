@@ -23,6 +23,8 @@ export const LOOK_AREA_LAYER_RULES: Readonly<Record<keyof Layer, LookAreaLayerRu
   collapsed: 'harmless',
   colorLabel: 'harmless',
   sourceProvenance: 'harmless',
+  // 'ignore' only says that a live selection never limits the layer; its own mask still does.
+  adjustmentSelection: 'harmless',
 
   type: 'checked',
   visible: 'checked',
@@ -48,7 +50,6 @@ export const LOOK_AREA_LAYER_RULES: Readonly<Record<keyof Layer, LookAreaLayerRu
   text: 'must-be-default',
   vector: 'must-be-default',
   clipToBelow: 'must-be-default',
-  adjustmentSelection: 'must-be-default',
 });
 
 const MUST_BE_DEFAULT_KEYS = (Object.keys(LOOK_AREA_LAYER_RULES) as Array<keyof Layer>)
@@ -58,10 +59,16 @@ export type LookAreaV1 =
   | Readonly<{ kind: 'whole-photo' }>
   /** Exactly the area its mask was made from: `before.selection` of `entries[entryIndex]` when `fromSelection`. */
   | Readonly<{ kind: 'area'; entryIndex: number; before: Document; fromSelection: boolean }>
-  /** `mask`: some other area or layer modifier we cannot name. `not-shown`: hidden, off or removed. `merged`: baked into pixels. */
-  | Readonly<{ kind: 'inexact'; why: 'mask' | 'not-shown' | 'merged' }>;
+  | Readonly<{ kind: 'inexact'; why: LookAreaInexactWhyV1 }>;
+
+/**
+ * `mask`: a mask whose area we cannot name. `not-shown`: hidden, off or removed. `merged`: baked into pixels.
+ * `opacity` to `layer`: a setting of the look's own layer. `group`: a group around it.
+ */
+export type LookAreaInexactWhyV1 = 'mask' | 'not-shown' | 'merged' | 'opacity' | 'blend-mode' | 'blend-if' | 'clipped' | 'layer' | 'group';
 
 const OTHER_AREA: LookAreaV1 = Object.freeze({ kind: 'inexact', why: 'mask' });
+const GROUPED: LookAreaV1 = Object.freeze({ kind: 'inexact', why: 'group' });
 const NOT_SHOWN: LookAreaV1 = Object.freeze({ kind: 'inexact', why: 'not-shown' });
 const MERGED: LookAreaV1 = Object.freeze({ kind: 'inexact', why: 'merged' });
 
@@ -87,11 +94,18 @@ function sameValue(a: unknown, b: unknown): boolean {
   return keys.length === Object.keys(bRecord).length && keys.every((key) => key in bRecord && sameValue(aRecord[key], bRecord[key]));
 }
 
-function layerAllowsPlainArea(layer: Layer, document: Document): boolean {
+const WHY_BY_KEY: Partial<Record<keyof Layer, LookAreaInexactWhyV1>> = {
+  opacity: 'opacity', blendMode: 'blend-mode', blendIf: 'blend-if', clipToBelow: 'clipped',
+};
+
+/** The layer setting that keeps the look from covering a plain area; null when there is none. */
+function settingInTheWay(layer: Layer, document: Document): LookAreaInexactWhyV1 | null {
   const defaults = defaultLayerFor(layer, document);
-  if (!defaults) return false;
-  if (layer.adjustmentScope !== defaults.adjustmentScope) return false;
-  return MUST_BE_DEFAULT_KEYS.every((key) => sameValue(layer[key], defaults[key]));
+  if (!defaults) return 'layer';
+  const changed = MUST_BE_DEFAULT_KEYS.filter((key) => !sameValue(layer[key], defaults[key]));
+  const named = changed.find((key) => WHY_BY_KEY[key]);
+  if (named) return WHY_BY_KEY[named]!;
+  return changed.length > 0 || layer.adjustmentScope !== defaults.adjustmentScope ? 'layer' : null;
 }
 
 /** Adjustment and group masks lie on the canvas; any other layer carries its mask along when it is moved or reshaped. */
@@ -114,15 +128,16 @@ export function lookAreaV1(document: Document, layerId: string, entries: readonl
   const groups: Layer[] = [];
   for (let parentId = layer.parentId; parentId; ) {
     const group = byId.get(parentId);
-    if (!group || groups.includes(group)) return OTHER_AREA;
+    if (!group || groups.includes(group)) return GROUPED;
     groups.push(group);
     parentId = group.parentId;
   }
-  if ([layer, ...groups].some((each) => !each.visible || each.opacity <= 0)) return NOT_SHOWN;
+  if ([layer, ...groups].some((each) => !each.visible)) return NOT_SHOWN;
   if (nodeId !== undefined && !layer.effects.some((effect) => effect.id === nodeId && effect.enabled)) return NOT_SHOWN;
 
-  if (![layer, ...groups].every((each) => layerAllowsPlainArea(each, document))) return OTHER_AREA;
-  if (groups.some((group) => !passThroughGroupEligibility(group).eligible || layerMaskInEffect(group))) return OTHER_AREA;
+  const own = settingInTheWay(layer, document);
+  if (own) return { kind: 'inexact', why: own };
+  if (groups.some((group) => settingInTheWay(group, document) || !passThroughGroupEligibility(group).eligible || layerMaskInEffect(group))) return GROUPED;
   if (!layerMaskInEffect(layer)) return { kind: 'whole-photo' };
   const { inverted, density, feather, offset } = layer.maskProperties ?? {};
   if (inverted || (density ?? 1) !== 1 || feather || offset?.x || offset?.y) return OTHER_AREA;

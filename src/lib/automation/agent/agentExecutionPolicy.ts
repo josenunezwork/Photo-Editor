@@ -1611,6 +1611,24 @@ const NON_AREA_PHRASE = new RegExp(
   'gu',
 );
 
+/**
+ * Ordinary phrases that hold an area word but name no part of the photo ("half a stop", "as part of", "edge to edge").
+ * Stripped before the check. Only these exact shapes count, and never after a word that points at a part ("the left
+ * half a stop"), so every other use of an area word still asks.
+ */
+const ORDINARY_PHRASES = [
+  /as\s+(?:a\s+)?part\s+of/u, /for\s+the\s+most\s+part/u, /a\s+(?:small\s+)?portion\s+of\s+a\s+stop/u,
+  /in\s+the\s+(?:area|region)\s+of(?=\s+\d+(?:\.\d+)?\s*(?:stops?\b|ev\b|percent\b|%))/u,
+  /described\s+in\s+section\s+\d+/u, /spot\s+on(?=\s*(?:[.,;!]|$))/u, /pixel\s+perfect/u, /(?:the\s+)?zone\s+system/u, /patch\s+up/u,
+  /corner\s+to\s+corner/u, /(?:a\s+)?side\s+by\s+side/u, /edge\s+to\s+edge/u, /in\s+one\s+piece/u,
+];
+const ORDINARY_PHRASE = new RegExp([
+  /(?<=\b(?:by|about|around|roughly|nearly|almost|just|only|another|add|up|at|of|exposure|it|everything)\s+)half\s+(?:an?\s+)?(?:stops?|ev)\b/u.source,
+  /\b(?:stop|ev|one)\s+and\s+a\s+half\b/u.source,
+  /(?<!\b(?:an?|the|this|that|these|those|its|each|every|one|left|right|top|bottom|upper|lower|outer|inner|middle|front|back|selected)\s+)/u.source
+    + String.raw`\b(?:${ORDINARY_PHRASES.map((phrase) => phrase.source).join('|')})\b`,
+].join('|'), 'gu');
+
 /** Any selection or area word left anywhere in the goal asks; a wrong match only asks, a miss could edit the whole photo. */
 const NAMES_AN_AREA = new RegExp(String.raw`\b(?:selected|selections?|i\s+select|lasso(?:ed)?|marquee|${AREA_WORD})\b`, 'u');
 
@@ -1626,7 +1644,7 @@ function goalNamesMissingSelection(options: AgentExecutionPolicyOptions, target:
   const layer = options.status.activeLayer;
   if (target === 'layer' && layer?.maskConfines && (layer.type === 'adjustment' || planProven)) return false;
   const goal = options.goal.normalize('NFKC').toLocaleLowerCase('en-US').replace(/[-_\u2010\u2011]/gu, ' ');
-  return NAMES_AN_AREA.test(goal.replace(NON_AREA_PHRASE, ' '));
+  return NAMES_AN_AREA.test(goal.replace(NON_AREA_PHRASE, ' ').replace(ORDINARY_PHRASE, ' '));
 }
 
 function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {

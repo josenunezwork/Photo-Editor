@@ -311,6 +311,31 @@ describe('agent goals that name the selected area after it was cleared', () => {
     }
   });
 
+  it.each([
+    ['area', 'the lower area', 'in the area of 0.2 stops'],
+    ['region', 'the dark region', 'in the region of 0.2 stops'],
+    ['part', 'the lower part', 'as part of the edit'],
+    ['portion', 'the lower portion', 'by a portion of a stop'],
+    ['section', 'the lower section', 'as described in section 2'],
+    ['spot', 'the spot on the left', 'until it is spot on'],
+    ['pixel', 'the dark pixels', 'and keep it pixel perfect'],
+    ['zone', 'the dark zone', 'with the zone system'],
+    ['patch', 'a patch up there', 'to patch up the exposure'],
+    ['corner', 'the left corner', 'corner to corner'],
+    ['side', 'the left side', 'for a side by side comparison'],
+    ['half', 'the left half a stop', 'by half a stop'],
+    ['edge', 'the left edge', 'edge to edge'],
+    ['piece', 'the left piece', 'in one piece'],
+  ])('reads "%s" as an area only when it names a part of the photo', (_word, area, ordinary) => {
+    const classify = (goal: string) => classifyAgentExecutionCall(adjust('document'), {
+      status: makeStatus('raster'), basedOnStatus: makeStatus('raster'), goal,
+      approvedPlanStep: { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'exposure' },
+    }).disposition;
+    expect(classify(`Brighten ${area}.`), area).toBe('local-region-review-required');
+    expect(classify(`Brighten the whole photo ${ordinary}.`), ordinary).toBe('reversible-recipe-auto-executable');
+    expect(classify(`Brighten the selected area ${ordinary}.`), `both: ${ordinary}`).toBe('local-region-review-required');
+  });
+
   it('still allows the selected photo, image or document', () => {
     const clearedStatus = makeStatus('raster', false);
     const adjCall = {
