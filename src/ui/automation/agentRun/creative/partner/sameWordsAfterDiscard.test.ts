@@ -173,6 +173,7 @@ describe('the same words after Discard', () => {
   it.each([
     ['Enter', () => enter()],
     ['the Send button', () => fireEvent.click(sendButton())],
+    ['a double Enter', () => { enter(); enter(); }],
     ['a double press of Send', () => { const button = sendButton(); fireEvent.click(button); fireEvent.click(button); }],
   ])('runs one new request by %s while Discard still offers Undo', async (_how, send) => {
     const first = await discardFirstResult();

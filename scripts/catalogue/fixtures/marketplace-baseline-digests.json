@@ -38,9 +38,11 @@
   ],
   "cli": {
     "report-default": "12eb8aefa4f57be7c87cbff23a2511ac397aa59e6bd2a62c177f645545db30c5",
+    "fix-default": "bb031486984f61f41f5a0e92b31dd44d850242697e98bca0dedd4cce680deeb6",
     "prepare-default-none": "f86998f507d2ed798fc1e4e2f5d51c5f661bdb12f072ebb07db99d32bfa944de",
     "prepare-default-match": "30aec3e60c7a541c09f5d81a9e597cc2ad666ff840d75d3131c727c9472ad559",
     "report-whole-set": "0a878a3b14aff027e2befeadf38a2012ff15c54201c2b98511d78945f94a3f49",
+    "fix-whole-set": "ad41c1aff919fef2c3d4a215147a02bed597b745ebc7d7729bec2dde93173c27",
     "prepare-whole-set-none": "f86998f507d2ed798fc1e4e2f5d51c5f661bdb12f072ebb07db99d32bfa944de",
     "prepare-whole-set-match": "9966b13f6eab35ee2baaab41d2dd998406ae3f510adbe92d1d90cfb82168f06b"
   }

@@ -5,8 +5,9 @@
 //   npm run test:heavy -- --changed [base]  only heavy tests a change since [base] (default origin/main) can affect
 //   npm run test:heavy -- --list [...]      print the files and run nothing
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { matchingContractTests } from './gate/contractLinks.mjs';
 import { referencedFiles } from './gate/relatedTests.mjs';
@@ -55,8 +56,38 @@ export function relatedHeavyTests({ tests, changed, root = process.cwd() }) {
 export function onlyReportTimeouts(output) {
   const caught = Number(/Vitest caught (\d+) unhandled errors?/.exec(output)?.[1] ?? 0);
   const timeouts = output.match(/^Error: \[vitest-worker\]: Timeout calling "onTaskUpdate"/gm)?.length ?? 0;
-  const files = /^ *Test Files +(.*)$/m.exec(output)?.[1] ?? 'failed';
-  return caught > 0 && timeouts === caught && files.includes('passed') && !files.includes('failed');
+  // `2 passed (3)`: the third file never reported, so it is not known to have passed.
+  const files = /^ *Test Files +(.*) \((\d+)\)$/m.exec(output);
+  const count = (/** @type {string} */ state) => Number(new RegExp(`(\\d+) ${state}`).exec(files?.[1] ?? '')?.[1] ?? 0);
+  return caught > 0 && timeouts === caught && count('passed') > 0 && count('failed') === 0
+    && count('passed') + count('skipped') === Number(files?.[2]);
+}
+
+/**
+ * The files a red run must blame, from Vitest's JSON report: those that failed and those that never reported. All of
+ * them when there is no report.
+ * @param {string[]} files
+ * @param {string} report
+ * @param {string} root
+ */
+export function failedHeavyFiles(files, report, root) {
+  /** @type {{ name: string, status: string }[]} */
+  let results = [];
+  try { results = JSON.parse(report).testResults ?? []; } catch { return files; }
+  const passed = new Set(results.filter(result => result.status === 'passed').map(result => relative(root, result.name)));
+  return files.filter(file => !passed.has(file));
+}
+
+/**
+ * Stops a process and everything it started. A wrapper around npx may give its child a process group of its own, so the
+ * tree is walked instead of signalling one group.
+ * @param {number} pid
+ */
+function killTree(pid) {
+  const rows = spawnSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).stdout.trim().split('\n').map(row => row.trim().split(/\s+/).map(Number));
+  const tree = [pid];
+  for (const parent of tree) for (const [child, of] of rows) if (of === parent && child) tree.push(child);
+  for (const id of tree) try { process.kill(id, 'SIGKILL'); } catch { /* already gone */ }
 }
 
 async function main() {
@@ -74,13 +105,38 @@ async function main() {
   if (!files.length) { console.log('No heavy test applies to this change.'); return; }
   console.log(`Heavy tests: ${files.length}\n${files.join('\n')}`);
   if (list) return;
-  const run = spawn('npx', ['vitest', 'run', ...files, '--maxWorkers=2'], { stdio: ['inherit', 'pipe', 'pipe'], env: { ...process.env, HEAVY_TESTS: '1', NO_COLOR: '1' } });
-  let output = '';
-  run.stdout.on('data', chunk => { output += chunk; process.stdout.write(chunk); });
-  run.stderr.on('data', chunk => { output += chunk; process.stderr.write(chunk); });
+  const folder = mkdtempSync(join(tmpdir(), 'heavy-tests-')), report = join(folder, 'report.json');
+  const stallMs = Number(process.env.HEAVY_TESTS_STALL_SECONDS ?? 1800) * 1000;
+  const run = spawn('npx', ['vitest', 'run', ...files, '--maxWorkers=2', '--reporter=default', '--reporter=json', `--outputFile.json=${report}`],
+    { stdio: ['inherit', 'pipe', 'pipe'], env: { ...process.env, HEAVY_TESTS: '1', NO_COLOR: '1' } });
+  let output = '', stalled = false;
+  // A test stuck in a synchronous loop blocks Vitest's own timeout, so silence is judged from outside.
+  // Waiting for a machine-wide test slot is not a stall until it has lasted six times as long.
+  let waits = 0;
+  const stall = () => {
+    if (output.trimEnd().split('\n').at(-1)?.startsWith('heavy: waiting for') && ++waits < 6) { timer = setTimeout(stall, stallMs); return; }
+    stalled = true;
+    if (run.pid) killTree(run.pid);
+  };
+  let timer = setTimeout(stall, stallMs);
+  const heard = (/** @type {NodeJS.WriteStream} */ to) => (/** @type {Buffer} */ chunk) => {
+    output += chunk; to.write(chunk); waits = 0;
+    clearTimeout(timer); timer = setTimeout(stall, stallMs);
+  };
+  run.stdout.on('data', heard(process.stdout));
+  run.stderr.on('data', heard(process.stderr));
   const code = await new Promise(done => run.on('close', status => done(status ?? 1)));
-  if (code !== 0 && onlyReportTimeouts(output)) console.log('Heavy tests: every test passed; only Vitest\'s own report timeout fired.');
-  else process.exitCode = code;
+  clearTimeout(timer);
+  const written = existsSync(report) ? readFileSync(report, 'utf8') : '';
+  rmSync(folder, { recursive: true, force: true });
+  if (code === 0) return;
+  if (!stalled && onlyReportTimeouts(output)) { console.log('Heavy tests: every test passed; only Vitest\'s own report timeout fired.'); return; }
+  process.exitCode = code;
+  if (stalled) console.log(`Heavy tests: STALL, no output for ${stallMs / 1000} s; stopped.`);
+  const failed = failedHeavyFiles(files, written, process.cwd());
+  // The landing gate reads these lines to name what broke.
+  for (const file of failed) console.log(`FAIL heavy-tests: ${file}`);
+  if (!failed.length) console.log(`FAIL heavy-tests: vitest exit ${code} with every file passed (an error outside the tests, above)`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main();

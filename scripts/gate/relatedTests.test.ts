@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { onlyReportTimeouts, relatedHeavyTests } from '../test-heavy.mjs';
+import { failedHeavyFiles, onlyReportTimeouts, relatedHeavyTests } from '../test-heavy.mjs';
 import { pythonImports, referencedFiles, relatedScriptTests } from './relatedTests.mjs';
 
 const roots: string[] = [];
@@ -76,7 +76,16 @@ it('forgives a heavy run only when nothing but the report timeout went wrong', (
   expect(onlyReportTimeouts(run('3 passed (3)', timeout, timeout))).toBe(true);
   expect(onlyReportTimeouts(run('3 passed (3)', timeout, 'self is not defined'))).toBe(false);
   expect(onlyReportTimeouts(run('1 failed | 2 passed (3)', timeout))).toBe(false);
+  expect(onlyReportTimeouts(run('2 passed | 1 skipped (3)', timeout))).toBe(true);
+  expect(onlyReportTimeouts(run('2 passed (3)', timeout)), 'a file never reported').toBe(false);
   expect(onlyReportTimeouts('killed')).toBe(false);
+});
+
+it('blames the heavy files that failed or never reported', () => {
+  const report = JSON.stringify({ testResults: [{ name: '/repo/a.heavy.test.ts', status: 'passed' }, { name: '/repo/b.heavy.test.ts', status: 'failed' }] });
+  const files = ['a.heavy.test.ts', 'b.heavy.test.ts', 'c.heavy.test.ts'];
+  expect(failedHeavyFiles(files, report, '/repo')).toEqual(['b.heavy.test.ts', 'c.heavy.test.ts']);
+  expect(failedHeavyFiles(files, '', '/repo')).toEqual(files);
 });
 
 describe('Python imports', () => {

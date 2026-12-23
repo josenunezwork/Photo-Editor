@@ -1,5 +1,6 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity, GeneralImagePixelLockViolationError, inwardFeatherWeights, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { srgbLuma709 } from '@/lib/marketplace/color';
 import {
   composePaidCarrierResult,
@@ -9,6 +10,7 @@ import {
   weightGenerativeSoftZone,
 } from './composePaidCarrierResult';
 import { registerGeminiCarrierFrame } from './geminiFrameMapping';
+import { inside, HELD, MARK, scene, SENT, WIDE } from './composePaidCarrierResult.pasteZone.testFixture';
 import { createHash } from 'node:crypto';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
 
@@ -1080,4 +1082,18 @@ describe('composePaidCarrierResult.softZone', () => {
     for (let y = 138; y < 146; y++) for (let x = 70; x < 100; x++) { pull += result.generated[(y * width + x) * 4]! - carrier[(y * width + x) * 4]!; n++; }
     expect(Math.abs(pull / n)).toBeLessThan(1.5);
   });
+});
+
+// The other provider, the larger photos and the other zone forms: composePaidCarrierResult.heavy.test.ts.
+it('sends the same bytes and holds and charges the same with a paste-back area wider than the sent mask', async () => {
+  // Smaller than 1024 x 768 the crop is enlarged for sending, and this fixture's grain fails the alignment check.
+  const { pasteZone, send, changed } = scene(1024, 768);
+  const past = (x: number, y: number) => inside(MARK, x, y) && !inside(SENT, x, y);
+  const before = await send('gemini', {}), after = await send('gemini', { pasteZone: pasteZone((x, y) => inside(WIDE, x, y) && !inside(HELD, x, y)) });
+  expect(before.sent.length).toBeGreaterThan(1000);
+  expect(after.sent === before.sent, 'the same bytes are sent').toBe(true);
+  expect(before.result.reservedMicros).toBeGreaterThan(0);
+  expect([after.result.reservedMicros, after.result.chargedMicros, after.result.disclosure]).toEqual([before.result.reservedMicros, before.result.chargedMicros, before.result.disclosure]);
+  expect(changed(decodeGeneralImagePixels(before.result.pixels)!, MARK, past)).toBe(0);
+  expect(changed(decodeGeneralImagePixels(after.result.pixels)!, MARK, past), 'the wider area is in use').toBeGreaterThan(0);
 });
