@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup } from '@testing-library/react';
 import { waitForHook as waitFor } from '@/test/waitForHook';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
@@ -17,6 +17,7 @@ import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { renderHookStrict } from './testing/renderStrict';
 import { useAskSetController } from './useAskSetController';
 
 const transport = vi.hoisted(() => ({ worker: null as unknown }));
@@ -109,7 +110,7 @@ async function engineSet({ photos = 1, holds = 10 }: { photos?: number; holds?: 
         asset: { id: 'source', name: doc.name, role: 'source' as const, width: 1, height: 1, rgbaBase64: 'CgAA/w==' } };
     }) },
   } as unknown as CanvasActions;
-  const { result } = renderHook(() => useAskSetController({ actions }));
+  const { result } = renderHookStrict(() => useAskSetController({ actions }));
   await act(() => result.current.startSetDraft(readAskSetRequest('replace the background in all open photos with a beach', { hasOpenDocument: true, availableSetCount: photos })!));
   const tile = (index = 0) => result.current.view.tiles[index]!;
   const spend = () => result.current.view.engineSpend;
