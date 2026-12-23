@@ -1,4 +1,4 @@
-# Draft ADR eng-secondtry: a removal's second try goes to whichever call needs it first
+# ADR 2049 — Draft ADR eng-secondtry: a removal's second try goes to whichever call needs it first
 
 Status: draft (lane eng-secondtry, 2026-12-22). Amends ADR 0249 and ADR 0251.
 
