@@ -98,8 +98,8 @@ function lifecycle(compositor: Compositor) {
   const mounted = renderHook(() => {
     const notices = useNoticesOnScreen();
     ({ cards } = notices);
-    showToast.mockImplementation(notices.showToast);
-    return useDocumentLifecycle(ports);
+    // As in the editor, an open under way keeps the notice function of the document it started from.
+    return useDocumentLifecycle({ ...ports, showToast: (...notice) => { showToast(...notice); notices.showToast(...notice); } });
   });
   return { showToast, handles, cards: () => cards, ...mounted };
 }
@@ -158,6 +158,7 @@ describe('opening a project file over the size limit', () => {
     const files = unzipSync(await createGimpshopArchive({ document: { ...added.document, selection: null }, viewport: { zoom: 1, panX: 0, panY: 0 },
       readLayerPixels: () => noise(SIDE, SIDE), readMaskPixels: () => null }));
     for (const name of Object.keys(files)) if (name.startsWith('areas/')) files[name] = files[name]!.slice(1);
+    useEditorStore.getState().setDocument(createDocument({ id: 'before', name: 'Before', width: SIDE, height: SIDE, layers: [] }));
     const { result, cards } = lifecycle(engine().compositor);
     const opening = result.current.openProjectInDocumentTab(new NodeFile([zipSync(files) as Uint8Array<ArrayBuffer>], 'poster.gimpshop') as unknown as File);
     await answer(true);
