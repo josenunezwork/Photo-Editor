@@ -17,12 +17,14 @@ export const BUSY_REFUSED_CLASS = 'aria-disabled:cursor-default aria-disabled:bg
 
 export interface BusyRefusalProps<T extends Element> {
   'aria-disabled': 'true' | undefined;
+  /** Refused only for the moment after a swap (`useHeldAfterSwap`): `.btn` keeps its own colours, so nothing flashes grey. */
+  'data-swap-held'?: 'true';
   onClick: MouseEventHandler<T>;
   title?: string;
 }
 
 export function busyRefusal<T extends Element = HTMLButtonElement>(
-  busy: boolean,
+  busy: boolean | 'held',
   onClick?: MouseEventHandler<T>,
   reason?: string,
 ): BusyRefusalProps<T> {
@@ -36,6 +38,7 @@ export function busyRefusal<T extends Element = HTMLButtonElement>(
       onClick?.(event);
     },
   };
+  if (busy === 'held') props['data-swap-held'] = 'true';
   if (reason !== undefined) props.title = reason;
   return props;
 }
