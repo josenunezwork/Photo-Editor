@@ -12,6 +12,9 @@
  * budget stays green.
  */
 
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+
 const KB = 1000;
 
 /**
@@ -378,4 +381,57 @@ export function formatWorkerEvaluatedClosuresSummary(
     );
   }
   return lines;
+}
+
+/**
+ * Loads that already bring page code into a worker, `worker: importing chunk -> loaded chunk`, with the reason. The
+ * list may only shrink: move what the worker needs into a chunk it already loads instead of adding an entry.
+ */
+export const KNOWN_WORKER_PAGE_LOADS: Readonly<Record<string, string>> = Object.freeze({
+  'askPreparation.worker: agent-preparation-shared -> agent-run': 'Recolour works in the worker but its code still sits in Ask.',
+  'askPreparation.worker: agent-preparation-shared -> project-method': 'Mark removal works; its patch code sits with the saved methods.',
+  'pixelPreparation.worker: agent-pixel-math -> agent-image-core': 'Never runs in the worker: the call is behind a window check.',
+  'pixelPreparation.worker: agent-pixel-math -> project-method-contracts': 'Never runs in the worker: the call is behind a window check.',
+  'projectThumbnail.worker: projectThumbnail.worker -> gimpshop': 'Thumbnails of .gimpshop files use the editor document reader.',
+  'projectThumbnail.worker: projectThumbnail.worker -> openRaster': 'Thumbnails of .ora files use the editor document reader.',
+  'projectThumbnail.worker: projectThumbnail.worker -> photoshopLoader': 'Thumbnails of .psd files use the editor document reader.',
+});
+
+/**
+ * Follows every emitted worker's static and first-use imports and names each one that reaches page code: Ask
+ * (`agent-run`), `editor-core`, or a chunk with the React runtime, known by the marker React leaves in its own code.
+ * Also names known loads that are gone, so their entries are removed. The walk does not go past a page load.
+ */
+export function workerPageLoadErrors(dist: string, known: Readonly<Record<string, string>> = KNOWN_WORKER_PAGE_LOADS): string[] {
+  const code = new Map(readdirSync(dist, { recursive: true, encoding: 'utf8' }).map(path => path.replace(/\\/gu, '/'))
+    .filter(path => path.endsWith('.js')).map(path => [path, readFileSync(join(dist, path), 'utf8')]));
+  const name = (path: string): string => posix.basename(logicalStem(path));
+  const isPage = (path: string): boolean => /^(?:agent-run|editor-core)$/u.test(name(path)) || /Symbol\.for\(["'`]react\./u.test(code.get(path)!);
+  const emitted = (from: string, specifiers: readonly string[]): string[] =>
+    specifiers.map(specifier => posix.join(posix.dirname(from), specifier)).filter(path => code.has(path));
+  const closure = (entry: string): Set<string> => {
+    const seen = new Set([entry]);
+    for (const path of seen) for (const next of emitted(path, parseStaticImportSpecifiersLocal(code.get(path)!))) seen.add(next);
+    return seen;
+  };
+  const found = new Set<string>();
+  const workers = [...code.keys()].filter(isEmittedWorkerEntryPath);
+  for (const worker of workers) {
+    const reached = closure(worker);
+    for (const path of reached) if (isPage(path)) found.add(`${name(worker)}: at start -> ${name(path)}`);
+    for (const path of reached) {
+      if (isPage(path)) continue;
+      const firstUse = [...code.get(path)!.matchAll(/\bimport\(\s*["'`]([^"'`]+)["'`]\s*\)/gu)].map(match => match[1]!);
+      for (const loaded of emitted(path, firstUse)) {
+        const members = [...closure(loaded)];
+        if (members.some(isPage)) found.add(`${name(worker)}: ${name(path)} -> ${name(loaded)}`);
+        else for (const member of members) reached.add(member);
+      }
+    }
+  }
+  const present = new Set(workers.map(name));
+  return [
+    ...[...found].filter(load => !Object.hasOwn(known, load)).map(load => `Worker loads page code: ${load}. Move what it needs into a chunk the worker already loads.`),
+    ...Object.keys(known).filter(load => present.has(load.split(':')[0]!) && !found.has(load)).map(load => `Known worker load is gone: ${load}. Remove it from KNOWN_WORKER_PAGE_LOADS.`),
+  ].sort();
 }
