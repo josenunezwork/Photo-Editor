@@ -2031,6 +2031,11 @@ it('continues an interrupted run, makes only a changed output again and keeps th
   expect(execute).toHaveBeenCalledTimes(1);
   expect(await readFile(output)).toEqual(made);
   expect(await readFile(join(fixture.out, '.replaced-outputs', receipt.rows[0]!.outputs[0]!.path), 'utf8')).toBe('edited by hand');
+  // A second replacement of the same file does not overwrite the first.
+  await writeFile(output, 'edited again');
+  await continueMethodRun(options, quiet);
+  expect((await Promise.all((await readdir(join(fixture.out, '.replaced-outputs'))).map(name => readFile(join(fixture.out, '.replaced-outputs', name), 'utf8')))).sort())
+    .toEqual(['edited again', 'edited by hand']);
   // The delivery commands read the same journal strictly.
   expect((await openCompletedMethodRun(options)).written).toBe(2);
 });
@@ -2058,3 +2063,46 @@ it('leaves the folder untouched when the Look changed or no method run made it, 
   }
   expect(await readdir(own)).toEqual(['notes.txt']);
 });
+
+it('makes photos again when what they depend on outside their own file changed: a witness, a matte, or a photo the scans lost', async () => {
+  const { options, execute, started, restore } = await workerRun(4);
+  const quiet = { log: () => {} };
+  const again = async (changed: Parameters<typeof continueMethodRun>[0], out: string) => {
+    execute.mockClear();
+    const { receipt } = await continueMethodRun(changed, quiet);
+    const made = execute.mock.calls.length;
+    const clean = await continueMethodRun({ ...changed, out: join(options.root, out) }, quiet);
+    const untimed = (rows: typeof receipt.rows) => rows.map(({ processingMs: _time, ...row }) => row);
+    expect({ ...receipt, rows: untimed(receipt.rows) }).toEqual({ ...clean.receipt, rows: untimed(clean.receipt.rows) });
+    return made;
+  };
+  try {
+    const witnessed = { ...options, out: join(options.root, 'witnessed'), sources: ['1.png'], witnessSources: ['1.png', '2.png', '3.png'] };
+    await continueMethodRun(witnessed, quiet);
+    const other = localMethodPixels();
+    other.rgba[4] = 250;
+    await writeFile(join(options.input, '3.png'), encodeRgba8Png({ ...other, data: other.rgba }));
+    expect(await again(witnessed, 'clean-witnessed')).toBe(1);
+
+    const mattes = join(options.root, 'mattes'), matted = { ...options, out: join(options.root, 'matted'), mattes, sources: ['3.png'] };
+    await mkdir(mattes);
+    await continueMethodRun(matted, quiet);
+    await writeFile(join(mattes, hash(await readFile(join(options.input, '3.png'))) + '.png'), options.bytes);
+    expect(await again(matted, 'clean-matted')).toBe(1);
+
+    const ports = started.getMockImplementation()!;
+    let lost = 0;
+    started.mockImplementation(() => ({ ...ports(), prepare: async photo => {
+      if (hash(photo.bytes) === hash(await readFile(join(options.input, '3.png'))) && lost++ < 2) throw new Error('method-worker-exited');
+      return ports().prepare(photo);
+    } }));
+    const scanned = { ...options, out: join(options.root, 'scanned') };
+    expect((await continueMethodRun(scanned, quiet)).receipt.brandMarks).toMatchObject({ unreadablePhotos: 1 });
+    expect(await again(scanned, 'clean-scanned')).toBe(4);
+    // A strict caller (catalogue:release) can only start over, so its run ends before it writes anything.
+    lost = 0;
+    const strict = { ...options, out: join(options.root, 'strict') };
+    await expect(runMethodFiles(strict)).rejects.toThrow('worker process ended');
+    await expect(readdir(strict.out)).rejects.toThrow('ENOENT');
+  } finally { restore(); }
+}, 120_000);

@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readdir, rename, rmdir } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { lstat, mkdir, readdir, realpath, rename, rmdir } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, normalize, parse, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { batchLock, batchRead, batchWrite, clearPendingBatchWrites, missing } from './batchJournal';
 import { BatchStoppedError } from './batchSupervisor';
 import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import { readRegularMethodFile } from './methodFileIO';
 import {
-  directory, isDigest, METHOD_REPORT_NAMES, photoOutputBase, readOutput, resolveMethodPaths, retryMethodHold,
-  runMethodFiles, type MethodContinuation, type MethodReportName, type MethodRunOptions, type MethodRunRow,
+  directory, exists, isDigest, METHOD_REPORT_NAMES, photoOutputBase, readOutput, resolveMethodPaths, retryMethodHold,
+  runMethodFiles, suppliedMatteDigest, type MethodContinuation, type MethodReportName, type MethodRunOptions, type MethodRunRow,
 } from './methodRun';
 import { methodRowVerdict } from './methodVerdict';
 import { MethodWorkerRecovery } from './methodWorkerRecovery';
@@ -46,8 +46,9 @@ function parseJournal(bytes: Uint8Array | undefined): { rows: Map<string, Method
     if (!line) continue;
     try {
       const row = JSON.parse(line) as MethodRunRow;
-      if (typeof row.source !== 'string' || !['written', 'needs-check'].includes(row.status)
-        || !Array.isArray(row.failures) || row.failures.some(reason => typeof reason !== 'string') || !Array.isArray(row.outputs)) throw new Error('row');
+      // The folders of these photos are searched for earlier outputs, so a path may not lead out of --out.
+      if (typeof row.source !== 'string' || isAbsolute(row.source) || normalize(row.source) !== row.source || row.source.split(sep)[0] === '..' || !['written', 'needs-check'].includes(row.status)
+        || !Array.isArray(row.failures) || row.failures.some(reason => typeof reason !== 'string') || !Array.isArray(row.outputs) || !row.outputs.every(isRecord)) throw new Error('row');
       // The strict reader (method package) refuses a journal that replaces a written row.
       if (rows.get(row.source)?.status === 'written') damaged = true;
       rows.set(row.source, row);
@@ -77,9 +78,23 @@ async function holdsRun(root: string, input: string): Promise<boolean> {
 }
 
 async function setAside(root: string, path: string): Promise<void> {
-  const kept = join(root, REPLACED, path);
+  let kept = join(root, REPLACED, path);
   await directory(dirname(kept));
+  // The same output may have been replaced before, and rename would overwrite that earlier copy.
+  const { dir, name, ext } = parse(kept);
+  for (let copy = 2; await exists(kept); copy++) kept = join(dir, `${name} (${copy})${ext}`);
   await rename(join(root, path), kept);
+}
+
+/** Says how much earlier runs left behind, since the folder is hidden and only the person may delete it. */
+async function logReplaced(root: string, log: (line: string) => void): Promise<void> {
+  const entries = await absent(readdir(join(root, REPLACED), { recursive: true, withFileTypes: true })) ?? [];
+  const files = entries.filter(entry => entry.isFile());
+  if (!files.length) return;
+  let bytes = 0;
+  for (const file of files) bytes += (await lstat(join(file.parentPath, file.name))).size;
+  log(`Replaced files of earlier runs: ${files.length} (${(bytes / 1e6).toFixed(1)} MB), kept in ${join(basename(root), REPLACED)}. `
+    + 'Delete that folder when you no longer need them.');
 }
 
 const RUN_OUTPUT = /^\d{4,}-.+-result\.(?:png|gimpshop)$/u;
@@ -89,13 +104,13 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
   /** Folders an earlier run may have delivered into, for photos that are no longer in the input. */
   const folders = new Set<string>();
   let journalChanged = false;
-  let moved = 0;
   const recorded = parseJournal(await absent(batchRead(join(root, JOURNAL))));
   const holdsPhotos = [...recorded.rows.values()].some(row => !retryMethodHold(row, false));
 
-  async function stillMatches(row: MethodRunRow, input: string, number: number, maximumBytes: number): Promise<boolean> {
+  async function stillMatches(row: MethodRunRow, input: string, number: number, maximumBytes: number, matteDirectory?: string): Promise<boolean> {
     const original = await readRegularMethodFile(join(input, row.source), maximumBytes).catch(() => null);
     if ((original && hash(original)) !== row.sourceSha256) return false;
+    if (await suppliedMatteDigest(matteDirectory, row.sourceSha256) !== row.matteSha256) return false;
     const base = photoOutputBase(row.source, number, row.status !== 'written');
     if (row.status === 'written' ? row.outputs.length !== 2 : !original && row.outputs.length > 0) return false;
     const seen = new Set<string>();
@@ -123,7 +138,7 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
         + 'Use --resume to make the photos again with the new settings, --fresh to make every photo again, or another --out.');
     },
 
-    async read(input, numbers, maximumBytes, target) {
+    async read(input, numbers, maximumBytes, target, matteDirectory) {
       const reports = new Map<MethodReportName, Uint8Array>();
       for (const name of METHOD_REPORT_NAMES) {
         const bytes = await absent(readOutput(root, name));
@@ -136,7 +151,7 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
       if (!options.fresh && !accepted) {
         for (const row of rows.values()) {
           const number = numbers.get(row.source);
-          if (number === undefined || !await stillMatches(row, input, number, maximumBytes)) { journalChanged = true; continue; }
+          if (number === undefined || !await stillMatches(row, input, number, maximumBytes, matteDirectory)) { journalChanged = true; continue; }
           if (!row.verdict) journalChanged = true;
           previous.set(row.source, row.verdict ? row : { ...row, ...methodRowVerdict(row, target) });
         }
@@ -176,7 +191,7 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
     async deliver(path, bytes, digest) {
       const before = await absent(readOutput(root, path));
       if (before && hash(before) === digest) return;
-      if (before) { await setAside(root, path); moved++; }
+      if (before) await setAside(root, path);
       await batchWrite(root, path, bytes);
       if (hash(await readOutput(root, path)) !== digest) throw new Error('output-readback-hash-mismatch');
     },
@@ -185,14 +200,14 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
       const current = new Set(rows.flatMap(row => row.outputs.map(output => output.path)));
       for (const row of rows) folders.add(dirname(row.source));
       for (const folder of folders) for (const parent of [folder, join('needs-check', folder)]) {
-        for (const name of await absent(readdir(join(root, parent))) ?? []) {
+        const path = join(root, parent);
+        if (await absent(realpath(path)) !== path) continue;
+        for (const name of await readdir(path)) {
           const path = join(parent, name);
           if (!RUN_OUTPUT.test(name) || current.has(path) || !(await lstat(join(root, path))).isFile()) continue;
           await setAside(root, path);
-          moved++;
         }
       }
-      if (moved) log(`Files of the earlier run that are no longer part of the result: ${moved}, kept in ${join(basename(root), REPLACED)}.`);
     },
   };
 }
@@ -227,6 +242,7 @@ export async function continueMethodRun(options: Omit<MethodRunOptions, 'resume'
         },
       });
       log(tallyText(tally));
+      await logReplaced(root, log);
       return { receipt, tally };
     } catch (error) {
       if (error instanceof BatchStoppedError) log(tallyText(tally));

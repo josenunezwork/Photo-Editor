@@ -20,6 +20,8 @@ const METHOD_PHOTO_TIMEOUT_MS = 15 * 60_000;
 export class MethodWorkerRecovery {
   /** Photos that needed a fresh worker, with how many. */
   readonly retried = new Map<string, number>();
+  /** Photos the shared marks or captions were learned without. */
+  readonly unscanned = new Set<string>();
   readonly losses: WorkerLosses;
 
   constructor(log?: (line: string) => void, readonly timeoutMs = METHOD_PHOTO_TIMEOUT_MS) {
@@ -37,8 +39,10 @@ const lossText: Readonly<Record<WorkerLossKind, string>> = {
  * `createMethodWorker` already replaces a dead process on the next request; this sends the photo that was lost with it
  * once more, and ends whatever browser or model process the dead worker started. A photo the worker answers with an
  * error is not repeated: it would fail the same way.
+ *
+ * `scanWithout`: a photo lost during the set scans is left out of them and noted in `unscanned`, instead of ending the run.
  */
-export function createRecoveringMethodWorker(options: MethodWorkerOptions, recovery: MethodWorkerRecovery) {
+export function createRecoveringMethodWorker(options: MethodWorkerOptions, recovery: MethodWorkerRecovery, scanWithout: boolean) {
   let live = null as LiveWorker | null;
   // Settles when a dead worker's own children are gone, so its replacement does not share the memory with them.
   let ended: Promise<unknown> = Promise.resolve();
@@ -108,8 +112,9 @@ export function createRecoveringMethodWorker(options: MethodWorkerOptions, recov
   }
   /** The set scans learn from the other photos; the photo itself is still run, and fails on its own if it must. */
   const unlessLost = <T>(photo: string, run: () => Promise<T>, absent: T) => request(photo, run).catch((error: unknown) => {
-    if (error instanceof WorkerLostError) return absent;
-    throw error;
+    if (!scanWithout || !(error instanceof WorkerLostError)) throw error;
+    recovery.unscanned.add(photo);
+    return absent;
   });
 
   return {

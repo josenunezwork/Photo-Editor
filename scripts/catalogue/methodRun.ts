@@ -54,7 +54,7 @@ export interface MethodContinuation {
   /** Told of every changed setting before any photo is read; throws unless the change was accepted. */
   changed(changes: readonly string[]): void;
   /** The rows whose original, settings and outputs still match, and the reports as they are on disk. */
-  read(input: string, numbers: ReadonlyMap<string, number>, maximumBytes: number, target: Size): Promise<{
+  read(input: string, numbers: ReadonlyMap<string, number>, maximumBytes: number, target: Size, matteDirectory?: string): Promise<{
     readonly previous: Map<string, MethodRunRow>; readonly reports: Map<MethodReportName, Uint8Array>;
     readonly receiptRows: readonly MethodRunRow[] | undefined;
   }>;
@@ -115,6 +115,8 @@ export interface MethodRunRow {
   readonly outputFill?: number;
   readonly keptOwnSize?: true;
   readonly processingMs?: number;
+  /** The matte `--mattes` held for this photo; absent when it held none. */
+  readonly matteSha256?: string;
   /** pass: use it. look: made, but a person should look at it. held: do not use it. Absent in rows from before 2026-12-22. */
   readonly verdict?: 'pass' | 'look' | 'held';
   /** Why the verdict is not pass, in plain words. */
@@ -241,6 +243,11 @@ async function deliver(destination: string, path: string, bytes: Uint8Array, dig
     return;
   }
   await writeVerified(join(destination, path), bytes, digest);
+}
+
+export async function suppliedMatteDigest(directory: string | undefined, sourceSha256: string | null): Promise<string | undefined> {
+  if (!directory || !sourceSha256) return undefined;
+  return readOriginal(join(directory, sourceSha256 + '.png'), Number.MAX_SAFE_INTEGER).then(hash, () => undefined);
 }
 
 export function photoOutputBase(source: string, number: number, review: boolean) {
@@ -835,10 +842,10 @@ export async function runMethodFiles(options: MethodRunOptions) {
       while (workers.length < count) {
         const segmenter = segmenters?.forWorker(workers.length);
         const objectModel = objectModels?.forWorker(workers.length);
-        workers.push(options.execute ? undefined : createRecoveringMethodWorker({ ...(segmenter ? { segmenter } : {}), ...(objectModel ? { objectModel } : {}) }, recovery));
+        workers.push(options.execute ? undefined : createRecoveringMethodWorker({ ...(segmenter ? { segmenter } : {}), ...(objectModel ? { objectModel } : {}) }, recovery, Boolean(options.continuation)));
       }
       return workers;
-    }, shared);
+    }, shared, recovery);
   } finally {
     restoreThreads();
     await Promise.all(workers.map(worker => worker?.close()));
@@ -854,6 +861,7 @@ async function runMethodFilesWithWorkers(
   requestedJobs: number | undefined,
   openWorkers: (count: number) => readonly MethodWorkerSlot[],
   shared: { subject?: Awaited<ReturnType<typeof openCatalogueSubjectSupport>> },
+  recovery: MethodWorkerRecovery,
 ) {
   options.signal?.throwIfAborted();
   const { input, destination, existing } = await resolveMethodPaths(options);
@@ -936,7 +944,7 @@ async function runMethodFilesWithWorkers(
   const numbers = numberMethodInputs(entries);
   const journalPath = join(destination, 'rows.ndjson');
   const { previous, reports, receiptRows, truncateTo } = continuation
-    ? { ...await continuation.read(input, numbers, maximumBytes, target), truncateTo: undefined }
+    ? { ...await continuation.read(input, numbers, maximumBytes, target, matteDirectory), truncateTo: undefined }
     : existing && options.resume
     ? await readMethodJournal(destination, journalPath, input, numbers, maximumBytes)
     : { previous: new Map<string, MethodRunRow>(), reports: new Map<MethodReportName, Uint8Array>(), receiptRows: undefined, truncateTo: undefined };
@@ -956,6 +964,8 @@ async function runMethodFilesWithWorkers(
       : importedMarks ? { brandMarks: 'file' as const, brandMarksDigest: prepared.brandMarksDigest }
         : prepared.brandMarksDigest ? { brandMarksDigest: prepared.brandMarksDigest } : {}),
     ...(prepared.capabilitySummariesDigest ? { capabilitySummariesDigest: prepared.capabilitySummariesDigest } : {}),
+    // Keeps such a run from counting as finished: the next one scans again and, if that succeeds, makes every photo again.
+    ...(recovery.unscanned.size ? { unscanned: [...recovery.unscanned].sort() } : {}),
     subjectAdmission });
   type AutoBrandMarksReceipt = {
     readonly mode: 'auto'; readonly photos: number; readonly distinctPhotos?: number; readonly unreadablePhotos?: number;
@@ -986,6 +996,8 @@ async function runMethodFilesWithWorkers(
   const resumeCompletedRun = async () => {
     if (!savedBinding || !receiptRows || truncateTo !== undefined || saveMarksPath
       || reports.size !== METHOD_REPORT_NAMES.length) return null;
+    // Only the run's own photos were read, not the others the marks and captions were learned from.
+    if (continuation && options.witnessSources) return null;
     let saved: unknown, savedReceipt: unknown;
     try {
       saved = JSON.parse(new TextDecoder().decode(savedBinding));
@@ -1039,7 +1051,7 @@ async function runMethodFilesWithWorkers(
     preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, witnesses, scanWorkers, options.signal);
   } catch (error) {
     options.signal?.throwIfAborted();
-    if (!learnBrandMarks || error instanceof BatchStoppedError) throw error;
+    if (!learnBrandMarks || error instanceof BatchStoppedError || error instanceof WorkerLostError) throw error;
     const preparationError = formatPreparationError(error);
     const failedRows: MethodRunRow[] = entries.map(name => ({
       source: name,
@@ -1168,8 +1180,8 @@ async function runMethodFilesWithWorkers(
 
   type PreparedPhoto =
     | { readonly kind: 'prior'; readonly row: MethodRunRow }
-    | { readonly kind: 'new'; readonly sourceSha256: string; readonly result: MethodWorkResult; readonly distance: number | null; readonly started: number }
-    | { readonly kind: 'failed'; readonly sourceSha256: string | null; readonly error: unknown; readonly started: number };
+    | { readonly kind: 'new'; readonly sourceSha256: string; readonly result: MethodWorkResult; readonly distance: number | null; readonly started: number; readonly matteSha256: string | undefined }
+    | { readonly kind: 'failed'; readonly sourceSha256: string | null; readonly error: unknown; readonly started: number; readonly matteSha256: string | undefined };
 
   const preparePhoto = async (name: string, worker: MethodWorkerSlot): Promise<PreparedPhoto> => {
     options.signal?.throwIfAborted();
@@ -1177,16 +1189,18 @@ async function runMethodFilesWithWorkers(
     if (prior && !retryMethodHold(prior, matteDirectory !== undefined)) return { kind: 'prior', row: prior };
     const path = join(input, name);
     let sourceSha256: string | null = null;
+    let matteSha256: string | undefined;
     const started = performance.now();
     try {
       const bytes = await readOriginal(path, maximumBytes);
       sourceSha256 = hash(bytes);
+      matteSha256 = await suppliedMatteDigest(matteDirectory, sourceSha256);
       if (!isSupportedInput(name)) throw new Error('unsupported-input-format');
       const subjectOverride = subjects?.get(sourceSha256) ?? subjects?.get(name);
       const photo = { bytes, ...(subjectOverride ? { subjectOverride } : {}) };
       try {
         const result = worker ? await worker.execute(photo, { run, subjectAdmission }, name) : await options.execute!({ ...run, ...photo });
-        return { kind: 'new', sourceSha256, result, distance: thresholdDistance(result, invocation), started };
+        return { kind: 'new', sourceSha256, result, distance: thresholdDistance(result, invocation), started, matteSha256 };
       } catch (error) {
         if (error instanceof MethodSubjectAdmissionError || error instanceof BatchStoppedError) throw error;
         if (error instanceof WorkerLostError) throw new Error(`${METHOD_WORKER_LOST}: ${error.message}`);
@@ -1195,7 +1209,7 @@ async function runMethodFilesWithWorkers(
       }
     } catch (error) {
       if (error instanceof MethodSubjectAdmissionError || error instanceof BatchStoppedError) throw error;
-      return { kind: 'failed', sourceSha256, error, started };
+      return { kind: 'failed', sourceSha256, error, started, matteSha256 };
     }
   };
 
@@ -1255,7 +1269,8 @@ async function runMethodFilesWithWorkers(
         ...(options.sources ? { processingMs: Math.round(performance.now() - photo.started) } : {}),
         ...(execution === undefined ? {} : { execution }) };
     }
-    row = { ...row, ...methodRowVerdict(row, target) };
+    const matteSha256 = photo.matteSha256;
+    row = { ...row, ...(matteSha256 ? { matteSha256 } : {}), ...methodRowVerdict(row, target) };
     rows[index] = row;
     const line = JSON.stringify(row);
     const skipped = line === JSON.stringify(previous.get(source));
