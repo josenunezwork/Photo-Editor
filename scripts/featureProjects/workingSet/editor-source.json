@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "823b8f93c771060b7ac75fd67caad1e23e46c372",
-  "editorRevision": "823b8f93c771060b7ac75fd67caad1e23e46c372",
+  "qualifiedBase": "69419103c809e157f36961eb84eb23477efe5fa1",
+  "editorRevision": "69419103c809e157f36961eb84eb23477efe5fa1",
   "files": [
     {
       "path": "index.html",
@@ -23411,8 +23411,8 @@
     },
     {
       "path": "src/ui/projects/scheduledRunStart.ts",
-      "sha256": "358971232fbf76873d9c557be8ad53e462849a208259bd74e12bd9a83eef6220",
-      "bytes": 10835
+      "sha256": "7cc50e7d46aa347a4ddc7385467af7f1f3775ae61e7d087b543bc24f5b8caa11",
+      "bytes": 10918
     },
     {
       "path": "src/ui/projects/snapshot-open-lazy/ProjectSnapshotOpenDialog.tsx",
@@ -23736,8 +23736,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "40ecc592afc9f5c4b3671bca69b0cd2db4f549f3ccd58bffc9eb0f65939663f8",
-      "bytes": 234542
+      "sha256": "8b1b206cca40d0b346dbd958e6782a66e4e30d16d51c85c20cd2b8d14dea4b44",
+      "bytes": 234811
     }
   ]
 }
