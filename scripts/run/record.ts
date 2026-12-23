@@ -6,6 +6,7 @@ import { runAnswer, runInputText, RunWriter, type RunBox, type RunCost, type Run
 import { batchDigest, batchRead } from '../catalogue/batchJournal';
 import type { PhotoAnswer } from './answers';
 import { noteRun } from './exitCodes';
+import { liveRunIn } from './live';
 import { replacedFiles } from './replaced';
 import { saveRequest } from './request';
 import { openRunFolder } from './runFolder';
@@ -103,6 +104,7 @@ export async function openRunRecord(out: string, run: ToolRun): Promise<OpenRunR
     }
   };
   noteRun('open');
+  await liveRunIn(out)?.expects(run.photos.map(photo => photo.key));
   await attempt(async () => {
     const photos = run.photos.map(photo => ({ ...photo, key: slashed(photo.key) }));
     writer = await RunWriter.open(await openRunFolder(out), {
