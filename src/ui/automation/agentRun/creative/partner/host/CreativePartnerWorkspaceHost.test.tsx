@@ -1756,6 +1756,41 @@ describe('Ask production workspace host', () => {
     }
   });
 
+  it('takes off the Keeps of earlier visits one "undo" at a time, a changed look going back to its earlier value', async () => {
+    const { askPhotoConversationKey } = await import('@/lib/library/askPhotoConversations');
+    const { askAdjustmentPrint, clearAskPhotoEditMemory, recordAskPhotoKeep } = await import('@/lib/library/askPhotoEditMemory');
+    const { forgetProjectDocumentLink } = await import('@/ui/projects/projectDocumentLinkage');
+    sessionFixture();
+    const warm = (temperature: number) => ({ id: 'warm', type: 'color-temperature' as const, params: { temperature, tint: 0 }, enabled: true });
+    const vignette = { id: 'edge', type: 'vignette' as const, params: { amount: -0.35 }, enabled: true };
+    const blank = createBlankDocument(9, 5, 'Reopened');
+    const photo = { ...blank, layers: blank.layers.map((layer, index) => index ? layer : { ...layer, effects: [warm(0.48), vignette] }) };
+    const project = { id: 'undo-test', name: 'Photos', createdAt: 1, updatedAt: 1, documents: [{ id: 'photo', title: photo.name, width: 9, height: 5,
+      layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: 'photo-tiles' } }] };
+    const key = askPhotoConversationKey(project.id, 1, 'photo'), { projects } = useLibraryStore.getState();
+    const temperature = [{ kind: 'temperature', values: { temperaturePermille: 240, tintPermille: 0 } }];
+    recordAskPhotoKeep(key, { visit: 'one', wordings: ['make it warmer'], operations: temperature, effects: [{ id: 'a', type: 'color-temperature', print: askAdjustmentPrint(warm(0.24)) }] });
+    recordAskPhotoKeep(key, { visit: 'two', wordings: ['make it warmer'], operations: temperature,
+      effects: [{ id: 'b', type: 'color-temperature', print: askAdjustmentPrint(warm(0.48)), earlier: { params: warm(0.24).params, print: askAdjustmentPrint(warm(0.24)) } }] });
+    recordAskPhotoKeep(key, { visit: 'three', wordings: ['add a vignette'], operations: [{ kind: 'vignette', values: { vignettePermille: -350 } }],
+      effects: [{ id: 'c', type: 'vignette', print: askAdjustmentPrint(vignette) }] });
+    const effects = () => useEditorStore.getState().document!.layers[0]!.effects;
+    try {
+      act(() => { useLibraryStore.setState({ projects: [project] }); rememberProjectDocumentLink(photo.id, { projectId: project.id, refId: 'photo' }); useEditorStore.setState({ document: photo }); });
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      for (const left of [[warm(0.48)], [warm(0.24)], []]) {
+        const composer = await screen.findByRole('textbox');
+        fireEvent.change(composer, { target: { value: 'undo' } });
+        fireEvent.keyDown(composer, { key: 'Enter' });
+        await waitFor(() => expect(effects()).toEqual(left));
+      }
+    } finally {
+      clearAskPhotoEditMemory(key);
+      forgetProjectDocumentLink(photo.id);
+      useLibraryStore.setState({ projects });
+    }
+  });
+
   it('answers a bare "undo" with no eligible Keep without preparing a photo that would be refused', async () => {
     const { dispatch, admitSource } = sessionFixture();
     admitSource.mockResolvedValue({ code: 'refused', reason: 'unsupported', source: 'translucent' });
