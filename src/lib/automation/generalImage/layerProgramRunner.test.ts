@@ -155,6 +155,47 @@ it.each(['preview', 'native-keep'] as const)('draws adjustments in a row the sam
   expect(renderRetainedOperationRaster(again.raster, lower).data).toEqual(renderRetainedOperationRaster(reopened, lower).data);
 });
 
+it.each(['preview', 'native-keep'] as const)('reads a patch over a brightened photo as one even layer, whichever bytes it wrote (%s)', async target => {
+  const size = { width: 24, height: 16 };
+  const source = { ...size, data: new Uint8Array(size.width * size.height * 4).fill(230).map((value, i) => i % 4 === 3 ? 255 : value) };
+  const roi = { x: 4, y: 3, width: 12, height: 8 };
+  const atlas = makeTestAtlas(size, { mark: roi, 'whole-photo': { x: 0, y: 0, ...size } });
+  const tone = (id: string, exposure: number, opacity = 1) =>
+    ({ id, kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure }, opacity } }) as const;
+  const patch = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: [255, 255, 255] }, detail: 'none' } as const;
+  const program = (...pre: LayerProgram['pre']): LayerProgram => ({
+    programId: 'patched', sourceSha256: 'a'.repeat(64), steerEpoch: 0, reframe: null, intent: [], queries: [], attempts: [], pre, post: [] });
+  // White beside almost white, under a soft edge.
+  const speckled: RunSourceFn = (_source, crop) =>
+    ({ ...crop, data: crop.data.map((_, i) => i % 4 === 3 ? 255 : (i >> 2) % 2 ? 254 : 255) });
+  const soft: ResolveMatteFn = (...args) => {
+    const matte = resolveTestMatte(...args);
+    return matte.roi.width === roi.width ? { ...matte, alpha: matte.alpha.map((value, i) => value && (i % roi.width < 3 ? 90 : 255)) } : matte;
+  };
+  const run = (layers: LayerProgram['pre'], cache = createLayerRenderCache()) => executeLayerProgram({
+    program: program(...layers), cache, workingSource: source, atlas, resolveMatte: soft, runSource: speckled, target });
+  const drawn = await run([tone('up', 1), patch, tone('down', -1)]);
+  const red = (data: Uint8Array, x: number, y: number) => data[(y * size.width + x) * 4]!;
+  const inside = Array.from({ length: roi.width * roi.height }, (_, i) => red(drawn.raster.data, roi.x + i % roi.width, roi.y + Math.floor(i / roi.width)));
+  expect(Math.max(...inside)).toBeLessThanOrEqual(188);
+  expect(Math.min(...inside)).toBeGreaterThanOrEqual(186);
+  expect(red(drawn.raster.data, 0, 0)).toBe(230);
+
+  // Keep hands the editor the patch as its own layer, so that layer must hold every written pixel too.
+  const publication = renderLayerProgramPublication(source, buildLayerProgramOperationRaster(drawn).programSteps!);
+  expect(publication.after.data).toEqual(drawn.raster.data);
+  const layer = publication.layers.find(item => item.kind === 'raster')!;
+  expect(layer).toMatchObject({ x: roi.x, y: roi.y, raster: { width: roi.width, height: roi.height } });
+  expect(layer.kind === 'raster' && layer.raster.data.every((value, i) => i % 4 !== 3 || value === 255)).toBe(true);
+
+  // A step at no strength keeps what the step before it held, or says that it did not.
+  const cache = createLayerRenderCache();
+  const off = tone('off', 0.5, 0);
+  await run([tone('up', 1), off], cache);
+  const layers = [tone('up', 1), off, tone('down', -1)];
+  expect((await run(layers, cache)).raster.data).toEqual((await run(layers)).raster.data);
+});
+
 it('replays a post-resize alternative after the same cached retained framing', async () => {
   const source = makePhoto(80, 80);
   const size = { width: 40, height: 40 };

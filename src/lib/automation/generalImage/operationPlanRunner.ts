@@ -9,7 +9,7 @@ import { compositeDetailTransferPatch, sliceDestinationRoi } from './detailTrans
 import { compressionRepairNativeWindow, repairCompressionNativeRegion } from './compressionRepair';
 import { generalImageFramePreviewSize, mirrorGeneralImageFrameRgba, parseGeneralImageFrameTransform, sameFrameSize, validGeneralImageFrameMirror, type GeneralImageRetainedFrame } from './framing';
 import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, warpGeneralImageFrameMask } from './framingRaster';
-import { applyAdjustmentNodeToRaster, carryLinearSteps, startFromBytes, type AdjustmentStepOptions } from './layerProgramAdjustments';
+import { applyAdjustmentNodeToRaster, carryLinearSteps, startFromBytes, type AdjustmentStepOptions, type WrittenPixels } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
 import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from './matteExpr';
@@ -174,11 +174,18 @@ function expansionPatchSample(edge: number, low: number, high: number, start: nu
 /**
  * Composites a retained masked patch step onto `current` at native resolution using linear-light
  * clamped Catmull-Rom resampling and detail transfer. Pixels outside the matte stay byte-exact.
+ * `onWrite` hears which pixels it wrote, for `carryLinearSteps`; an edge fit may also change some past them.
  */
 export function applyRetainedMaskedPatch(
   current: RgbaImage, step: GeneralImageMaskedPatchStep, permission?: Uint8Array, tileEdge = false, expansion?: GeneralImageRetainedFrame,
+  onWrite?: (written: WrittenPixels) => void,
 ): RgbaImage {
-  if (step.nativeRoi) return replayNativeRoi(current, step.nativeRoi, permission);
+  if (step.nativeRoi) {
+    const { roi, writes } = step.nativeRoi;
+    onWrite?.({ roi, alpha: Uint8Array.from(writes, (value, i) =>
+      value && (permission?.[(roi.y + Math.floor(i / roi.width)) * current.width + roi.x + i % roi.width] ?? 255) === 255 ? 255 : 0) });
+    return replayNativeRoi(current, step.nativeRoi, permission);
+  }
   const workingRoi: PixelRect = step.roi ?? { x: 0, y: 0, width: step.sourceSize.width, height: step.sourceSize.height };
   const sameGrid = sameFrameSize(current, step.sourceSize)
     && (!expansion?.nativeExpansion || expansion.transform.scale === 1
@@ -233,6 +240,8 @@ export function applyRetainedMaskedPatch(
     return out;
   };
   const limit = step.nativeWriteLimit?.(nativeRoi, current);
+  const wrote = (roi: PixelRect, alpha: Uint8Array | null, allowed?: Uint8Array) => onWrite?.({ roi,
+    alpha: alpha && allowed ? limitWriteAlpha(alpha, allowed) : alpha ?? allowed ?? new Uint8Array(roi.width * roi.height).fill(255) });
   const constrain = (result: RgbaImage) =>
     constrainMatteWrites(current, result, nativeRoi, limit, step.preserveAlpha);
   const scale = Math.max(1, Math.min(current.width / step.sourceSize.width, current.height / step.sourceSize.height));
@@ -249,13 +258,13 @@ export function applyRetainedMaskedPatch(
     const { donorRegion, donorDetail, declined, seed, excluded } = stepReplay;
     const cells = workingRoi.width * workingRoi.height;
     if (mapping || step.mask?.length !== cells || donorRegion.length !== cells) {
-      return applyRetainedMaskedPatch(current, { ...step, nativeReplay: undefined }, permission, tileEdge, expansion);
+      return applyRetainedMaskedPatch(current, { ...step, nativeReplay: undefined }, permission, tileEdge, expansion, onWrite);
     }
     const donor = applyRetainedMaskedPatch(current, { ...step, detail: donorDetail ?? step.detail, nativeReplay: declined },
-      permission, tileEdge, expansion);
+      permission, tileEdge, expansion, onWrite);
     const healed = applyRetainedMaskedPatch(current, {
       ...step, mask: step.mask.map((value, i) => donorRegion[i] ? 0 : value), nativeReplay: { kind: 'component-local', seed, excluded },
-    }, permission, tileEdge, expansion);
+    }, permission, tileEdge, expansion, onWrite);
     const inDonor = project(donorRegion);
     const data = healed.data.slice();
     for (let i = 0; i < inDonor.length; i += 1) {
@@ -287,10 +296,11 @@ export function applyRetainedMaskedPatch(
           destination: current, roi: nativeRoi, alpha, patch: healed, workingSource: null, detail: 'none', inwardFeatherPx: 0,
         }).raster;
         const healedKeep = blend(constrainMatteWrites(current, composited, nativeRoi, limit, step.preserveAlpha), nativeRoi, alpha, limit);
+        wrote(nativeRoi, alpha, limit);
         const mask = step.mask;
         if (!interior.some((value, i) => value !== mask[i])) return healedKeep;
         // The fit grew the matte: the edge replay writes the whole step, then the native heal replaces the interior.
-        const rim = applyRetainedMaskedPatch(current, { ...step, nativeReplay: declined }, permission, tileEdge, expansion);
+        const rim = applyRetainedMaskedPatch(current, { ...step, nativeReplay: declined }, permission, tileEdge, expansion, onWrite);
         const data = rim.data.slice();
         for (let i = 0; i < alpha.length; i += 1) {
           if (!alpha[i]) continue;
@@ -303,7 +313,7 @@ export function applyRetainedMaskedPatch(
   }
   if (stepReplay?.kind === 'guided-patch') {
     return keepGuidedPatchNative(current, step, stepReplay, nativeRoi, workingRoi, project, limit, permission, mapping !== null,
-      () => applyRetainedMaskedPatch(current, { ...step, nativeReplay: undefined }, permission, tileEdge, expansion));
+      () => applyRetainedMaskedPatch(current, { ...step, nativeReplay: undefined }, permission, tileEdge, expansion, onWrite));
   }
   // A native mask that is no longer a set of specks, a cluster without clean native source, or protection that
   // cannot answer for the collar keeps the replay this step had before the component-local one existed.
@@ -319,6 +329,7 @@ export function applyRetainedMaskedPatch(
       }
     }
     const crop = { ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) };
+    wrote(nativeRoi, alpha);
     return blend(renderPhysicalRecolor(current, crop, alpha, replay.settings).raster, nativeRoi, alpha);
   }
   if (replay?.kind === 'compression-repair') {
@@ -337,6 +348,7 @@ export function applyRetainedMaskedPatch(
     const repaired = repairCompressionNativeRegion(
       { width: window.width, height: window.height, data: sliceDestinationRoi(current, window) }, window, nativeRoi);
     if (!repaired) return current;
+    wrote(nativeRoi, alpha);
     const data = current.data.slice();
     for (let i = 0; i < alpha.length; i += 1) {
       const a = alpha[i]!;
@@ -428,6 +440,7 @@ export function applyRetainedMaskedPatch(
           destination: current, roi, alpha, patch: replaced,
           workingSource: null, detail: 'none', inwardFeatherPx: 0,
         }).raster;
+        wrote(roi, alpha, stepLimit);
         return blend(constrainMatteWrites(current, composited, roi, stepLimit, step.preserveAlpha), roi, alpha, stepLimit);
       }
       const ring = !assetAlphaNarrowed && resolvedNative?.band
@@ -451,6 +464,7 @@ export function applyRetainedMaskedPatch(
         destination: current, roi, alpha, patch: replayed,
         workingSource: null, detail: 'none', inwardFeatherPx: 0,
       }).raster;
+      wrote(roi, alpha, stepLimit);
       return blend(constrainMatteWrites(current, composited, roi, stepLimit, step.preserveAlpha), roi, alpha, stepLimit);
     }
     const band = resolvedNative!.band;
@@ -478,12 +492,13 @@ export function applyRetainedMaskedPatch(
       if (error instanceof SourceUnavailableError) return current;
       throw error;
     }
+    wrote(roi, fillAlpha, effectiveLimit);
     return blend(constrainMatteWrites(current, composited, roi, effectiveLimit, step.preserveAlpha), roi, alpha, effectiveLimit);
   }
   if (replay?.kind === 'silhouette') {
     const baseline = applyRetainedMaskedPatch(current, {
       ...step, patch: replay.fallback.patch, mask: replay.fallback.alpha, nativeReplay: replay.fallback.replay, nativeWriteLimit: undefined, blend: undefined,
-    }, permission, true, expansion);
+    }, permission, true, expansion, onWrite && (({ roi, alpha }) => wrote(roi, alpha, limit)));
     const protection = replay.protection('native-roi', nativeRoi);
     if (protection || replay.coverage.some(value => value & 256)) {
       refineSilhouette(current, nativeRoi, project(replay.alpha), baseline, replay.backdrop, replay.softness, protection,
@@ -527,6 +542,7 @@ export function applyRetainedMaskedPatch(
       return protection?.[i] ? 0 : Math.min(value, permission?.[y * current.width + x] ?? 255);
     });
     const fill = renderSmoothSurface(crop, fitAlpha, allowed, witness, mapX, mapY);
+    if (fill) wrote(nativeRoi, fill.alpha, allowed);
     return fill ? blend(compositeDetailTransferPatch({
       destination: current, roi: nativeRoi, alpha: fill.alpha, patch: fill.crop, detail: 'none',
     }).raster, nativeRoi, fill.alpha, allowed) : current;
@@ -630,6 +646,7 @@ export function applyRetainedMaskedPatch(
     const renderEdge = tileEdge ? replayNativeMatteEdgeTiles : replayNativeMatteEdge;
     renderEdge(current, result, nativeRoi, nativeAlpha, fitAlpha, nativeBand, replay, mapX, mapY);
   }
+  wrote(nativeRoi, shadow?.alpha ?? nativeAlpha, limit);
   return blend(constrain(result), nativeRoi, nativeAlpha, limit);
 }
 
@@ -871,9 +888,10 @@ export function renderRetainedOperationRaster(source: RgbaImage, raster: General
         }
         current = renderRetainedOperationFrame(current, output, step.frame);
       } else if (step.kind === 'masked-patch') {
+        const written: WrittenPixels[] = [];
         const patched = applyRetainedMaskedPatch(current, step.patch, step.patch.frameExteriorOnly ? exterior : undefined,
-          false, expansion);
-        carryLinearSteps(current, patched);
+          false, expansion, region => written.push(region));
+        carryLinearSteps(current, patched, written);
         current = patched;
       } else {
         current = applyNativeRetainedAdjustment(current, step.adjustment, nativeRetainedAdjustmentMask(step.adjustment, current),

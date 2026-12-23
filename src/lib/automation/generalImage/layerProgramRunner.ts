@@ -640,7 +640,7 @@ export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Read
   const keyOf = (parentDigest: string, layerHash: string) => `${parentDigest}|${layerHash}`;
   const copyRaster = (raster: Raster, bytesOnly = false): Raster => {
     const copy = { width: raster.width, height: raster.height, data: raster.data.slice() };
-    carryLinearSteps(raster, copy, bytesOnly);
+    carryLinearSteps(raster, copy, [], bytesOnly);
     return copy;
   };
   const copyEntry = ({ raster, reframe, patch, patchAlpha, placedAssetBox, nativeReplay, nativeRoi, preserveCoverage, bytesOnly }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
@@ -1786,6 +1786,15 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   let linearKey = '';
   const linearKeyAfter = async (drawn: Raster, layerHash: string) => hasLinearSteps(drawn)
     ? sha256Bytes(new TextEncoder().encode(`${parentDigest}|${linearKey}|${layerHash}`)) : '';
+  /** `drawn` is `before` with a patch on top: what the next adjustment reads there also depends on which pixels it wrote. */
+  const carryPatch = async (before: Raster, drawn: Raster, roi: PixelRect, alpha: Uint8Array, limit?: Uint8Array) => {
+    const written = { roi, alpha: limit ? limitWriteAlpha(alpha, limit) : alpha };
+    // Without steps under it this clears what a cached copy brought from the run that stored it.
+    carryLinearSteps(before, drawn, [written]);
+    if (!hasLinearSteps(before) || !written.alpha.some(Boolean)) return;
+    linearKey = await sha256Bytes(new TextEncoder().encode(
+      `${linearKey}|${roi.x},${roi.y},${roi.width},${roi.height}|${await sha256Bytes(written.alpha.map(value => value ? 1 : 0))}`));
+  };
   let cacheHits = 0;
   let cacheMisses = 0;
   const traces: LayerExecutionTrace[] = [];
@@ -2323,7 +2332,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           outsideMatteMaxDelta: 0,
         }));
         cacheHits += 1;
-        if (layer.kind === 'patch') carryLinearSteps(current, cached.raster);
+        if (layer.kind === 'patch') {
+          await carryPatch(current, cached.raster, effectiveMatte.roi, cached.patchAlpha ?? effectiveMatte.alpha,
+            paidScope ? effectiveMatte.alpha : writeLimit);
+        }
         if (layer.kind === 'adjust') linearKey = await linearKeyAfter(cached.raster, layerHash);
         current = cached.raster;
         parentDigest = outputDigest;
@@ -2345,6 +2357,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       let nativeReplay: LayerEdgeReplay | undefined;
       let nativeRoi: NativeRoiPatch | undefined;
       let toneKey = '';
+      let writtenAlpha: Uint8Array | undefined;
       if (effectiveMatte.roi.width === 0 || effectiveMatte.roi.height === 0
         || ((generative || measuredCollar || markTarget) && writeLimit && !effectiveMatte.alpha.some(Boolean))) {
         // Empty matte (e.g. fully masked out by `protect` or `userPermissionMask`): no-op without throwing on 0x0 crops.
@@ -2445,6 +2458,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           const changed = markWriteFootprint(rgbCrop, next);
           for (let i = 0; i < retainedAlpha.length; i++) if (!changed[i]) retainedAlpha[i] = 0;
         }
+        writtenAlpha = composited.written ?? retainedAlpha;
         const patchWriteLimit = scopedNativeLimit(retainedAlpha);
         nativeReplay = composited.nativeReplay;
         nativeRoi = composited.nativeRoi;
@@ -2473,7 +2487,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }));
       }
 
-      if (layer.kind === 'patch' && !referenceTone) carryLinearSteps(current, next);
+      if (writtenAlpha) {
+        if (next === current) next = { ...current, data: current.data.slice() };
+        await carryPatch(current, next, effectiveMatte.roi, writtenAlpha, paidScope ? effectiveMatte.alpha : writeLimit);
+      }
       if (cacheable) {
         // The next adjustment of a Keep writes over these half floats, so a cached copy must not share them.
         cache.set(parentDigest, layerHash, { raster: next, ...(stepOptions.reuseSource ? { bytesOnly: true as const } : {}),
