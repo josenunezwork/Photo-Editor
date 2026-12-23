@@ -5,17 +5,17 @@ import { litBackdropCutout } from '@/lib/marketplace/litBackdropCutout';
 import { studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { preserveProductInteriors, type HolePolicy, type ProductSeparation, type ProductSeparationEvidence, type SubjectPolicy } from '@/lib/marketplace/productSeparation';
 
-import { CUT_LIMITS, cutDifference, cutDoubt, cutUsable, measureCut, type CutConfidence } from './cutConfidence';
+import { CUT_LIMITS, cutDifference, cutDoubt, cutUsable, measureCut, suppliedDoubt, type CutConfidence } from './cutConfidence';
 import type { CoarseMask, Raster } from './segmentation';
 import { suppliedCutout } from './suppliedMask';
 
 /** Joins each photo's resume key: a photo answered by an older cutter, or older limits, is made again once. */
-export const PLAIN_CUT_REVISION = 'marketplace-plain-cut-v1';
+export const PLAIN_CUT_REVISION = 'marketplace-plain-cut-v2';
 
 export interface JudgedCut { readonly coarse: CoarseMask; readonly confidence: CutConfidence | null }
 
 function edgeBounded(source: Raster, holes: HolePolicy | undefined): { alpha: Uint8Array; confidence: CutConfidence; loose: boolean } | null {
-  // The second keeps a rim of backdrop a few pixels wide round the product, too thin for the measures: it is never passed.
+  // The second keeps a rim of backdrop a few pixels wide round the product, too thin for the measures.
   const photo = { width: source.width, height: source.height, data: source.rgba };
   for (const cutter of [litBackdropCutout, studioSweepCutout]) {
     const found = cutter(photo)?.alpha;
@@ -49,16 +49,20 @@ export function plainCuts(source: Raster, coarse: CoarseMask, policy: { readonly
     && policy.subject !== 'thin' && policy.subject !== 'reflective';
   let made: ReturnType<typeof edgeBounded> | undefined;
   const second = () => made === undefined ? made = edgeBounded(source, policy.holes) : made;
-  /** The second cutter's cutout, or null when it is not sure enough to be shown. */
+  /** The second cutter's cutout, or null when it is not sure enough to be shown. Never passed: no other cutter confirms it. */
   const other = (): JudgedCut | null => {
     const cut = applies ? second() : null;
     if (!cut) return null;
-    const doubt = cutDoubt(cut.confidence) ?? (cut.loose ? 'a rim of the backdrop may be left round the product' : cut.confidence.pieces > 1 ? 'the cutout is in more than one piece' : null);
-    const local = separation(source, cut.alpha, cut.confidence, doubt ? [doubt] : []);
-    return { confidence: cut.confidence, coarse: { route: 'edge-bounded-backdrop', local, mask: cut.alpha, status: doubt ? 'uncertain' : 'ok', reason: doubt, notes: ['cut along the photo\'s own edges on a plain backdrop'] } };
+    const doubt = cutDoubt(cut.confidence) ?? (cut.loose ? 'a rim of the backdrop may be left round the product' : cut.confidence.pieces > 1 ? 'the cutout is in more than one piece' : 'only one way of cutting it out worked');
+    const local = separation(source, cut.alpha, cut.confidence, [doubt]);
+    return { confidence: cut.confidence, coarse: { route: 'edge-bounded-backdrop', local, mask: cut.alpha, status: 'uncertain', reason: doubt, notes: ['cut along the photo\'s own edges on a plain backdrop'] } };
   };
   /** The first answer: a whole photo gives way to a usable cutout; an existing cutout keeps its pixels and passes when both cutters agree on it. */
   const first = (): JudgedCut => {
+    if (coarse.route === 'alpha-input' && coarse.mask) {
+      const doubt = suppliedDoubt(source, coarse.mask);
+      return { confidence: null, coarse: doubt ? { ...coarse, status: 'uncertain', reason: doubt } : coarse };
+    }
     if (!applies) return { coarse, confidence: null };
     if (coarse.route === 'source-retained') return other() ?? { coarse, confidence: null };
     const confidence = measureCut(source, coarse.mask!), doubt = cutDoubt(confidence);

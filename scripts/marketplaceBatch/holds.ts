@@ -41,8 +41,8 @@ export function answerPhoto(image: MarketplaceReportImage, hold: PhotoHold | und
   if (hold) return { verdict: 'held', reason: hold.reason, ...(hold.damage.length ? { damage: hold.damage } : {}) };
   if (!image.outputs.length) return { verdict: 'held', reason: 'No picture was made' };
   const open = image.outputs.flatMap(output => output.verdict.rules.filter(rule => rule.verdict !== 'pass'));
-  const enlarged = open.filter(rule => rule.rule === 'enlargement' && rule.verdict === 'warn');
+  const enlarged = open.filter(rule => rule.rule === 'enlargement');
   const note = enlarged.length ? { note: 'Made ' + Math.max(...enlarged.map(rule => rule.value ?? 1)).toFixed(1) + ' times larger to fill the canvas' } : {};
-  const rules = [...new Set(open.filter(rule => !enlarged.includes(rule)).map(rule => rule.rule))];
+  const rules = [...new Set(open.filter(rule => rule.rule !== 'enlargement' || rule.verdict !== 'warn').map(rule => rule.rule))];
   return rules.length ? { verdict: 'look', reason: 'Not passed: ' + rules.join(', ') + (image.segmentation?.reason ? '. Cutout: ' + image.segmentation.reason : ''), ...note } : { verdict: 'pass', reason: null, ...note };
 }

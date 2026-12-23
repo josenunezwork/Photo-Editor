@@ -26,9 +26,9 @@ async function firstCut(source: Raster) {
 }
 
 describe('cutting a product off a plain backdrop', () => {
-  it('cuts it off an unevenly lit one, leaves the handle open, keeps the product\'s pixels, and trusts it', async () => {
+  it('cuts it off an unevenly lit one, leaves the handle open, keeps the product\'s pixels, and asks for a look', async () => {
     const { source, body } = mug(), cut = await firstCut(source);
-    expect(cut).toMatchObject({ route: 'edge-bounded-backdrop', status: 'ok', reason: null });
+    expect(cut).toMatchObject({ route: 'edge-bounded-backdrop', status: 'uncertain', reason: 'only one way of cutting it out worked' });
     expect(cut.mask![200 * W + 310]).toBe(0);
     let wrong = 0, changed = 0;
     for (let i = 0; i < body.length; i++) {
@@ -49,5 +49,16 @@ describe('cutting a product off a plain backdrop', () => {
     expect(cutDoubt(measureCut(pale.source, pale.body))).toEqual(expect.any(String));
     const room = mug((x, y) => y > 290 ? [120 + (x * 7 + y * 13) % 60, 80 + (x * 5) % 40, 50] : x < 90 ? [70, 110, 60 + (y * 3) % 50] : null);
     expect((await firstCut(room.source)).route).toBe('source-retained');
+  });
+
+  it('asks for a look at a transparent PNG cut off by its frame, or with backdrop left in a hole', () => {
+    const { source, body } = mug(), judge = (rgba: Uint8Array, mask: Uint8Array) =>
+      plainCuts({ ...source, rgba }, { route: 'alpha-input', mask, status: 'ok', reason: null, notes: [] }, {}).first().coarse;
+    expect(judge(source.rgba, body)).toMatchObject({ status: 'ok', reason: null });
+    const cutOff = body.slice(); cutOff[(H - 1) * W + 200] = 255;
+    expect(judge(source.rgba, cutOff)).toMatchObject({ status: 'uncertain', reason: 'the cutout touches the edge of the photo' });
+    const filled = body.slice(), left = source.rgba.slice();
+    for (let i = 0; i < filled.length; i++) if (Math.hypot(i % W - 300, Math.floor(i / W) - 200) <= 38 && !body[i]) { filled[i] = 255; left.set([229, 226, 226, 255], i * 4); }
+    expect(judge(left, filled).status).toBe('uncertain');
   });
 });

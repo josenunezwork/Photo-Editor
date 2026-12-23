@@ -34,7 +34,7 @@ const FAINT_EDGE = 7;
  */
 export const CUT_LIMITS = {
   look: { grain: 8, atFrame: 0, edgeSupport: 0.985, openStretch: 0.01, backdropInside: 0.015, edgesOutside: 0.13, areaOutside: 0.012, quietOutside: 0.03 },
-  pass: { atFrame: 0, edgeSupport: 0.995, openStretch: 0.003, backdropInside: 0.002, faintOutside: 0.02, areaOutside: 0.002, ragged: 0.6, difference: 0.003 },
+  pass: { atFrame: 0, edgeSupport: 0.995, openStretch: 0.003, backdropInside: 0.002, faintOutside: 0.02, areaOutside: 0.002, ragged: 0.3, paleInside: 0.01, difference: 0.003 },
 } as const;
 
 function reduced({ width, height, rgba }: { width: number; height: number; rgba: Uint8Array }, alpha: ArrayLike<number>) {
@@ -51,6 +51,14 @@ function reduced({ width, height, rgba }: { width: number; height: number; rgba:
     on[q] = +(a / area >= 128);
   }
   return { w, h, on, image: soften(image, w, h) };
+}
+
+/** Share of the photo's border the cutout covers, on the photo's own pixels: the reduced grid drops the last row and column. */
+function frameShare({ width, height }: { width: number; height: number }, alpha: ArrayLike<number>): number {
+  let on = 0;
+  for (let x = 0; x < width; x++) on += +(alpha[x]! >= 128) + +(alpha[(height - 1) * width + x]! >= 128);
+  for (let y = 1; y < height - 1; y++) on += +(alpha[y * width]! >= 128) + +(alpha[y * width + width - 1]! >= 128);
+  return on / (2 * (width + height) - 4);
 }
 
 /** `alpha` is 0 to 255 on the photo's own grid. Null when there is no cutout, or no backdrop, to measure. */
@@ -77,9 +85,9 @@ export function measureCut(source: { width: number; height: number; rgba: Uint8A
   const share = (mask: Uint8Array, reach: number, of: number) => (groups(mask, spread(mask, w, h, reach), w, h)[0]?.count ?? 0) / of;
 
   const wall = Math.max(8, grain * 2), beside = spread(Uint8Array.from(step, v => +(v >= wall)), w, h, 2), bare = new Uint8Array(n);
-  let outline = 0, supported = 0, frame = 0, ring = 0;
+  let outline = 0, supported = 0;
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
-    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { ring++; frame += on[i]!; continue; }
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) continue;
     if (!on[i] || (on[i - 1] && on[i + 1] && on[i - w] && on[i + w])) continue;
     outline++;
     if (beside[i]) supported++; else bare[i] = 1;
@@ -96,7 +104,7 @@ export function measureCut(source: { width: number; height: number; rgba: Uint8A
   return {
     edgeSupport: supported / length, openStretch: share(bare, 2, length), backdropInside: share(spread(like, w, h, 1, true), 1, area),
     edgesOutside: count(beyond) / length, faintOutside: count(faint) / length, areaOutside: share(colored, 1, area), ragged: rough / length,
-    pieces: groups(on, on, w, h).filter(piece => piece.count >= least).length, atFrame: frame / ring, grain,
+    pieces: groups(on, on, w, h).filter(piece => piece.count >= least).length, atFrame: frameShare(source, alpha), grain,
   };
 }
 
@@ -109,6 +117,22 @@ export function cutDoubt(cut: CutConfidence | null): string | null {
   if (cut.backdropInside > limit.backdropInside) return 'an area inside the cutout has the color of the backdrop';
   if (cut.edgeSupport < limit.edgeSupport || cut.openStretch > limit.openStretch) return 'part of the outline follows no edge in the photo';
   return cut.ragged > limit.ragged ? 'the outline is ragged' : null;
+}
+
+/**
+ * Why a person must look at a cutout the photo came with. Its backdrop is gone, so only two things can be seen: it is cut off
+ * by the frame, or an even pale gray area is left in it, which is how a studio backdrop shows through a hole. A steel or white
+ * product can have such an area too; it gets a look.
+ */
+export function suppliedDoubt(source: { width: number; height: number; rgba: Uint8Array }, alpha: ArrayLike<number>): string | null {
+  if (frameShare(source, alpha) > CUT_LIMITS.pass.atFrame) return 'the cutout touches the edge of the photo';
+  const { w, h, on, image } = reduced(source, alpha), step = edges(image, w, h), core = spread(on, w, h, 3, true);
+  const pale = Uint8Array.from(core, (v, i) => {
+    const r = image[i * 3]!, g = image[i * 3 + 1]!, b = image[i * 3 + 2]!, low = Math.min(r, g, b), high = Math.max(r, g, b);
+    return +(v === 1 && step[i]! <= 4 && high - low <= 10 && low >= 205 && high <= 250);
+  });
+  const area = on.reduce((sum, v) => sum + v, 0);
+  return (groups(pale, pale, w, h)[0]?.count ?? 0) > area * CUT_LIMITS.pass.paleInside ? 'an even pale area inside the cutout may be backdrop' : null;
 }
 
 /** Good enough to show a person in place of no picture. Colored light under a product may be left out, a part with edges of its own may not. */

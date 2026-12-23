@@ -502,7 +502,8 @@ or whitened a part, or kept old backdrop, is held and written to `held/<profile>
 
 The command measures its own cutouts on the photo (`segmentation.confidence`): whether the outline follows edges, whether
 backdrop is left inside, and whether anything is left outside. `pass` needs clean measures and one connected product. It
-also needs two cutters that agree, unless the photo's own cutter found nothing. A plain backdrop with uneven light, a tint
+also needs two cutters that agree; a photo only one could cut out is `look`. So is any cutout, a transparent PNG's too, that
+touches the edge of the photo, and a transparent PNG with an even pale area that may be backdrop. A plain backdrop with uneven light, a tint
 or a dark color is cut out along the photo's edges; this leaves the cast shadow out. The same second cutter replaces a
 damaged cutout when its own result is clean. Rooms, and people or products that reach the frame, stay held. A small photo
 enlarged up to four times can pass; the row's `note` gives the factor.
