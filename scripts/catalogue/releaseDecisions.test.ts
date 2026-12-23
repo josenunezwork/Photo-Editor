@@ -316,7 +316,7 @@ describe("a person's answers about a release", () => {
       for (let step = 0; step < 16; step++) {
         const move = pick(6);
         if (move === 0) { const i = pick(2); shown[i] = pick(2); there[i] = pick(3) > 0; await show(i); continue; }
-        let file = files[pick(files.length || 1)];
+        let file: File | undefined = files[pick(files.length || 1)];
         // Often enough, the picture of a refused answer comes back and its file is run again.
         const missed = move === 1 ? [...failed].at(-1) : undefined;
         if (missed) {

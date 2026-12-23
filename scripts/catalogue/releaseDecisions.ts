@@ -152,7 +152,7 @@ function onePerPicture(answers: readonly ReleaseDecision[]): { answer: ReleaseDe
     const last = Math.max(...group.map(item => item.recordedOrder ?? 0));
     const ordered = group.every(item => item.recordedOrder !== undefined);
     const newest = ordered ? group.filter(item => item.recordedOrder === last) : group;
-    const rejected = newest.findLast(item => item.decision === 'reject');
+    const rejected = newest.filter(item => item.decision === 'reject').at(-1);
     return { answer: rejected ?? newest.at(-1)!, unclear: !!rejected && newest.some(item => item.decision === 'accept') };
   });
 }
