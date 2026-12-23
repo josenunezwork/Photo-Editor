@@ -1630,6 +1630,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'review-viewport', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/ui/primitives/modalFocusTrap.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/groundedContactShadow.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/keptShadowTears.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/areaAverage.ts' },
   ...([
     'src/state/projectPhotoKeepHistory.ts',
     'src/ui/hooks/useRealUnmount.ts',
@@ -2119,6 +2120,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSam.ts' },
   // Only methodLocalSam reads the smooth-backdrop route; on the generalImage/ prefix it made project-method import agent-image-task back.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalPrintedPanel.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSubject.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodModelCopy.ts' },

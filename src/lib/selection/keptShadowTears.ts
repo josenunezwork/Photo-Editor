@@ -1,18 +1,67 @@
+import { areaAverageAlpha, areaAverageRgba } from './areaAverage';
+import type { frameRenderHelpersForTest, FramedSubjectInput } from './subjectBackgroundFill';
+
 /** Inclusive pixel bounds of the reach the shadow is kept within. */
 interface Box { readonly x0: number; readonly x1: number; readonly y0: number; readonly y1: number }
 
 /** A step this deep in the kept shade, with under half as much of a step in the photo, is a tear. */
 const SHADOW_TEAR_STEP = 0.05;
-/** Tears per pixel of product outline past which the shadow is not kept: on 281 pictures whole shadows measured under 0.05, torn ones 0.15 to 2. */
+/** Tears per pixel of product outline past which the shadow is not kept. On 371 pictures whole shadows measured under 0.04, torn ones 0.13 to 1.6. */
 const SHADOW_TEAR_MAX = 0.1;
 
+type ShadeReaders = Pick<typeof frameRenderHelpersForTest,
+  'filterKeptStudioShadowField' | 'keptShadeWeight' | 'lumaDropAgainstSweep' | 'measureAgainstSweep' | 'reachBounds' | 'sampleSweepAt' | 'squaredDistanceLean'>;
+
+const ramp = (from: number, to: number, value: number): number => {
+  const t = Math.max(0, Math.min(1, (value - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
+
 /**
- * Whether the kept shade has hard edges that the photo's own shade does not. Shade is kept only where it reads as the
- * neutral darkening of the measured backdrop, so light bounced off a gold ring, a woven cloth or the cut at the
+ * Whether the shade a render keeps has hard edges that the photo's own shade does not. Shade is kept only where it reads
+ * as the neutral darkening of the measured backdrop, so light bounced off a gold ring, a woven cloth or the cut at the
  * product's top leaves it in rags: holes against the product, speckle and straight edges.
+ *
+ * Asked on the sweep model's own grid and never on the output's: a reduced draft carries that very grid, so the draft and
+ * the full-size picture get one answer. The shade itself is read as `frameSubjectOnBackground` reads it.
  */
-export function keptShadowIsTorn(kept: Float32Array, seen: Float32Array, alpha: Float32Array, width: number, height: number,
-  { x0, x1, y0, y1 }: Box): boolean {
+export function keptShadowIsTorn(input: Pick<FramedSubjectInput, 'width' | 'height' | 'rgba' | 'subjectAlpha' | 'refractiveTrimap'>,
+  sweep: NonNullable<FramedSubjectInput['sweep']>, read: ShadeReaders): boolean {
+  const { width, height } = sweep, size = { width, height }, n = width * height;
+  const alpha8 = areaAverageAlpha(input.subjectAlpha, input.width, input.height, width, height);
+  const alpha = new Float32Array(n), half = new Uint8Array(n);
+  let left = width, right = -1, top = height, bottom = -1;
+  for (let i = 0; i < n; i += 1) {
+    alpha[i] = alpha8[i]! / 255;
+    if (alpha8[i]! >= 128) half[i] = 1;
+    if (alpha8[i]! < 30) continue;
+    const x = i % width, y = (i - x) / width;
+    left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = y;
+  }
+  if (right < 0) return false;
+  const tall = bottom + 1 - top;
+  const maxReach = Math.max(8, Math.round(Math.max(right + 1 - left, tall) * 0.065));
+  const distSq = read.squaredDistanceLean(half, width, height), reach = read.reachBounds(distSq, width, height, maxReach * maxReach);
+  const rgba = areaAverageRgba(input, size, reach);
+  // `seen` is what the photo shows, before any of it is refused as not neutral, not connected or above the product.
+  const seen = new Float32Array(n), kept = new Float32Array(n), srgbDrop = new Float32Array(n);
+  const backdrop = new Float64Array(3), measured = new Float64Array(3), deadband = Math.max(0.018, sweep.noiseSigma * 2 / 255);
+  for (let y = reach.y0; y <= reach.y1; y += 1) {
+    const grounding = input.refractiveTrimap ? ramp(0.92, 1, (y - top) / tall) : 1;
+    if (grounding === 0) continue;
+    for (let x = reach.x0; x <= reach.x1; x += 1) {
+      const i = y * width + x, d = Math.sqrt(distSq[i]!), p = i * 4;
+      if (alpha[i]! >= 0.5 || d > maxReach) continue;
+      read.sampleSweepAt(sweep, x, y, backdrop);
+      read.measureAgainstSweep(rgba, p, backdrop, measured);
+      const low = measured[1]!, high = measured[2]!, drop = Math.max(0, 1 - measured[0]! / 3);
+      if (high <= 1.02 && high - low <= 0.08) srgbDrop[i] = read.lumaDropAgainstSweep(rgba, p, backdrop);
+      seen[i] = drop * (1 - ramp(maxReach * 0.45, maxReach, d)) * ramp(deadband, deadband * 2.8, drop) * grounding * (1 - alpha[i]!);
+      kept[i] = seen[i]! * read.keptShadeWeight(rgba, p, backdrop, low, high, true);
+    }
+  }
+  read.filterKeptStudioShadowField({ darkening: kept, srgbDrop, alpha, distSq, maxReach, productTop: top, productBottom: bottom + 1,
+    refractiveTrimap: input.refractiveTrimap, width, height, reach });
   let tears = 0, outline = 0;
   const step = (i: number, j: number): void => {
     if (alpha[i]! >= 0.5 !== alpha[j]! >= 0.5) outline += 1;
@@ -20,8 +69,8 @@ export function keptShadowIsTorn(kept: Float32Array, seen: Float32Array, alpha: 
     const drop = Math.abs(kept[i]! - kept[j]!);
     if (drop >= SHADOW_TEAR_STEP && Math.abs(seen[i]! - seen[j]!) <= drop * 0.5) tears += 1;
   };
-  for (let y = y0; y <= y1; y += 1) {
-    for (let x = x0; x <= x1; x += 1) {
+  for (let y = reach.y0; y <= reach.y1; y += 1) {
+    for (let x = reach.x0; x <= reach.x1; x += 1) {
       const i = y * width + x;
       if (x + 1 < width) step(i, i + 1);
       if (y + 1 < height) step(i, i + width);

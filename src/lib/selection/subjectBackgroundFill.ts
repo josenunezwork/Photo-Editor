@@ -2243,8 +2243,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     const darkening = new Float32Array(dn);
     const castDarkening = cast ? new Uint8Array(dn * 3) : null;
     const srgbDrop = filterStrokes ? new Float32Array(dn) : null;
-    /** The shade the photo shows, before any of it is refused as not neutral, not connected or above the product. */
-    const seenShade = filterStrokes ? new Float32Array(dn) : null, seenLuma = filterStrokes ? new Float32Array(dn) : null;
+    const seenLuma = filterStrokes ? new Float32Array(dn) : null;
     const bPix = new Float64Array(3), measured = new Float64Array(3);
     const deadband = Math.max(0.018, ((sweep?.noiseSigma ?? 0) * 2.0) / 255);
     if (cast) bPix.set(cast.backdrop);
@@ -2311,11 +2310,9 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
         }
         if (outAlpha[di]! >= 0.5 || (!isSweepShadow && !filterStrokes)) continue;
         const shade = keptShadeWeight(rgba, sp, bPix, rMin, rMax, filterStrokes);
-        if (shade === 0 && !seenShade) continue;
+        if (shade === 0) continue;
         const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
-        const seen = rawDrop * reachFade * cleanFade * grounding * (1 - outAlpha[di]!);
-        if (seenShade) seenShade[di] = seen;
-        darkening[di] = seen * shade;
+        darkening[di] = rawDrop * reachFade * cleanFade * grounding * (1 - outAlpha[di]!) * shade;
       }
     }
     if (srgbDrop) {
@@ -2333,7 +2330,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
         ...(reach ? { reach } : {}),
       }).shadowStrokeDetected;
       shadowStrokeDetected = filter(srgbDrop);
-      if (seenShade && !cast && keptShadowIsTorn(darkening, seenShade, outAlpha, dw, dh, reach ?? fullBox(dw, dh))) {
+      if (sweep && !cast && keptShadowIsTorn(input, sweep, frameRenderHelpersForTest)) {
         shadowLeftOut = true;
         // Tinted shade read as no shade above, so the rims of its patches look like pen strokes, and so does paper grain
         // in deep shade. Read all of the shade, grain evened out, before holding the photo for text: only lettering is left.
@@ -2384,7 +2381,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
 
 // ── 9. Test Hooks ───────────────────────────────────────────────────────────
 
-/** Test hook: the private helpers the frame render calls, so a test can hold a reference copy of the render itself. */
+/** The private helpers the frame render calls, for `keptShadowIsTorn` and so a test can hold a reference copy of the render itself. */
 export const frameRenderHelpersForTest = {
   applyShadowToBackground, carryShadeUnderSoftEdge, filterKeptStudioShadowField, keptShadeWeight, lumaDropAgainstSweep,
   findBackdropFlecks, judgeBackdropPatches, measureAgainstSweep, openGaps, sampleSweepAt, squaredDistanceLean, decontamFastPathCalls, coverageBounds, nearOutsideWithin,

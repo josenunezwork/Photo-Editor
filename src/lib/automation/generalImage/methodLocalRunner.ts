@@ -1135,7 +1135,7 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
   const finishedChecks = checks.map((check, index) => isLocalMethodRasterCheck(check.metric)
     ? readLocalMethodCheck(check, inspection.values, numeric, refractiveTrimap) : receipt.checks[index]!);
   const failures = localMethodRasterFailures(finishedChecks, refractiveTrimap, inspection);
-  const finishedReceipt = { ...baseReceipt, checks: finishedChecks, failures, ...(rendered.shadowLeftOut ? { shadowLeftOut: true as const } : {}),
+  const finishedReceipt = { ...baseReceipt, checks: finishedChecks, failures,
     ...(cornerResidual !== undefined ? { logoRemoval: { cornerResidual } } : {}) };
   if (failures.length) return { status: 'needs-check', receipt: finishedReceipt };
   compositeLocalContactShadow(rendered, background);
@@ -1950,7 +1950,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     // Review draws a held photo again when its receipt names a picture, from the photo and the Look alone. With a learned mark,
     // a logo to remove or a cutout made elsewhere that is another picture, so a raster hold names its own only without them.
     const namesPicture = !rasterHold || logosPolicy === 'keep' && !verifiedPlainMark && PHOTO_CUTOUT_ROUTES.has(subject?.route ?? '');
-    receipt = { ...receipt, checks, derived, ...(raster.shadowLeftOut && !deferred ? { shadowLeftOut: true as const } : {}), ...(namesPicture ? { outputPixelDigest: await sha256Bytes(previewRgba) } : {}), ...(logoDigest ? { logoDigest } : {}),
+    receipt = { ...receipt, checks, derived, ...(raster.shadowLeftOut ? { shadowLeftOut: true as const } : {}), ...(namesPicture ? { outputPixelDigest: await sha256Bytes(previewRgba) } : {}), ...(logoDigest ? { logoDigest } : {}),
       ...(replacementLogoVisibility ? { replacementLogoVisibility } : {}) };
     const candidate: LocalMethodCandidate = {
       ...preflight,

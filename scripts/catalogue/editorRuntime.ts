@@ -9,7 +9,7 @@ import type { ColorProfileSummary } from '@/lib/image/documentColorSettings';
 import { checkMarketplaceImage } from '@/lib/marketplace/checker';
 import { applyCutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
 import { findFrameCuts, FRAME_CUT_LIMIT, type FrameCut } from '@/lib/marketplace/frameCut';
-import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { estimateStudioSweepField, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { productBackground } from '@/lib/marketplace/productSeparation';
 import { MARKETPLACE_PROFILES } from '@/lib/marketplace/profiles';
 import { measureMaxSourceEdgeContact, measureSourceObjectEnvelope, type SourceObjectEnvelope } from '@/lib/marketplace/qualification';
@@ -48,6 +48,7 @@ import { planPresentationCropVariants, runPresentationFrame, type PresentationFr
 import type { ApprovedCropAnchor } from '@/lib/automation/generalImage/framing';
 import { overlapsMarkClearance, type BaselineEvidence } from '@/lib/automation/generalImage/methodLocalFraming';
 import { placeProductBesideShadow, productBesideNativeShadow } from '@/lib/automation/generalImage/methodLocalCastShadow';
+import { outlineHoldsBackdrop } from '@/lib/automation/generalImage/methodLocalLeakedBackdrop';
 import { localMethodWorkingSource, resampleAlphaArea } from '@/lib/automation/generalImage/methodLocalSubject';
 import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
@@ -68,6 +69,17 @@ export const PREPARE_FRAME_OPTIONS = { glassBodyOnlyWhenRecognised: true } as co
  */
 export function prepareRenderHolds(outlineHolds: string[], evidence: { readonly bodyAltered?: boolean; readonly backdropInOpenings?: number }): string[] {
   return [...outlineHolds, ...(evidence.bodyAltered ? ['product-body-altered'] : []), ...(evidence.backdropInOpenings ? ['background-residual'] : [])];
+}
+
+/**
+ * The sides of the photo that cut its product off, by Prepare's own outline. None when that outline took in a lit piece of
+ * the backdrop: the piece runs out of the photo, not the product, and the Look that finishes such a photo refuses the outline.
+ */
+export function findProductCuts(source: Size & { readonly rgba: Uint8Array }, outline: Uint8Array, sweep: StudioSweepField | null): FrameCut[] | null {
+  const cuts = findFrameCuts(source, outline, sweep);
+  if (!cuts?.length) return cuts;
+  const working = localMethodWorkingSource(source);
+  return outlineHoldsBackdrop(resampleAlphaArea(outline, source.width, source.height, working.width, working.height), working, estimateStudioSweepField(working)) ? [] : cuts;
 }
 
 /** What a person should look at before using a Prepare render. A note never holds the photo and changes no pixel. */
@@ -655,7 +667,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
     compositor.resources.disposeAll();
     // On the photo as it came, before any tone change. A photo with its own transparency is trimmed to its product on purpose.
     const renderNotes = cached.cutoutMethod === 'none' || cached.cutoutMethod === 'alpha-input' ? []
-      : prepareRenderNotes(findFrameCuts({ width, height, rgba: fullRgba }, fullAlpha, cached.sweep));
+      : prepareRenderNotes(findProductCuts({ width, height, rgba: fullRgba }, fullAlpha, cached.sweep));
 
     const tTone0 = performance.now();
     const backdrop = request.toneAdjustment?.backdrop;

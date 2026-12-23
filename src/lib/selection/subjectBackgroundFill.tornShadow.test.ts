@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { localMethodWorkingSource, resampleAlphaArea } from '@/lib/automation/generalImage/methodLocalSubject';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { frameSubjectOnBackground } from './subjectBackgroundFill';
 
@@ -36,4 +37,24 @@ it('leaves a torn kept shadow out whole, keeps a whole one, and still reports le
   expect(torn.shadowStrokeDetected).toBeUndefined();
   expect(lettered.shadowLeftOut).toBe(true);
   expect(lettered.shadowStrokeDetected).toBe(true);
+});
+
+it('gives a reduced draft and the full-size picture one answer about the same shadow', () => {
+  const size = 960, subjectAlpha = new Uint8Array(size * size);
+  // Grain one pixel wide tears the shade in the photo's own pixels and is gone from the draft's; blocks tear both.
+  for (const [grain, torn] of [[1, false], [12, true]] as const) {
+    const rgba = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const i = y * size + x, across = x >= 200 && x < 760, box = across && y >= 180 && y < 720;
+      if (box) subjectAlpha[i] = 255;
+      const shade = across && y >= 720 ? Math.round(70 * Math.max(0, 1 - (y - 720) / 90)) : 0, v = 246 - shade;
+      const bounced = shade > 0 && (Math.floor(x / grain) + Math.floor(y / grain)) % 2 === 0;
+      rgba.set(box ? [150, 100, 30, 255] : bounced ? [v + 24, v, v - 48, 255] : [v, v, v, 255], i * 4);
+    }
+    const working = localMethodWorkingSource({ width: size, height: size, rgba }), sweep = estimateStudioSweepField(working);
+    const draft = { width: working.width, height: working.height, rgba: working.data, subjectAlpha: resampleAlphaArea(subjectAlpha, size, size, working.width, working.height) };
+    const answers = ([[draft, 480], [{ width: size, height: size, rgba, subjectAlpha }, 960]] as const).map(([source, edge]) =>
+      !!frameSubjectOnBackground({ ...source, sweep, targetSize: { width: edge, height: edge }, targetFill: 0.6, shadow: 'keep', filterStudioShadowStrokes: true }, false).shadowLeftOut);
+    expect(answers, `grain ${grain}`).toEqual([torn, torn]);
+  }
 });

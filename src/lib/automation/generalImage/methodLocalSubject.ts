@@ -22,6 +22,7 @@ import {
   type ReplacementMarkMatchInput,
 } from '@/lib/marketplace/brandMarks';
 import { chooseMarketplaceCutout, estimateStudioSweepField, sampleStudioSweepAt, studioGlassContour, studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import { areaAverageAlpha as resampleAlphaArea, areaAverageRgba } from '@/lib/selection/areaAverage';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { isBusySceneOrMultiObject, segmentBusySceneSubject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
@@ -36,6 +37,8 @@ import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { admitBrandMarkInk } from './logoPlacement';
 import { METHOD_CLIPPED_CONTACT, VISIBLE_INK_FLOOR } from './methodLocalFraming';
 import { outlineHoldsBackdrop } from './methodLocalLeakedBackdrop';
+
+export { resampleAlphaArea };
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Constants and Classical Subject Separation — Route identifiers, working-grid downsampling, classical cutouts, and subject-evidence dispatch.
@@ -137,36 +140,10 @@ export function localMethodWorkingSource(source: { width: number; height: number
   let byEdge = workingSourceMemo.get(source.rgba);
   const hit = byEdge?.get(maxEdge);
   if (hit && hit.srcWidth === source.width && hit.srcHeight === source.height && hit.fingerprint === fingerprint) return hit.result;
-  const result = computeLocalMethodWorkingSource(source, width, height);
+  const result = { width, height, data: areaAverageRgba(source, { width, height }) };
   if (!byEdge) workingSourceMemo.set(source.rgba, byEdge = new Map());
   byEdge.set(maxEdge, { srcWidth: source.width, srcHeight: source.height, fingerprint, result });
   return result;
-}
-
-function computeLocalMethodWorkingSource(source: { width: number; height: number; rgba: Uint8Array }, width: number, height: number) {
-  const xStarts = new Uint32Array(width);
-  const xEnds = new Uint32Array(width);
-  for (let x = 0; x < width; x++) {
-    xStarts[x] = Math.floor(x * source.width / width);
-    xEnds[x] = Math.ceil((x + 1) * source.width / width);
-  }
-  const data = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    const y0 = Math.floor(y * source.height / height), y1 = Math.ceil((y + 1) * source.height / height);
-    for (let x = 0; x < width; x++) {
-      const x0 = xStarts[x]!, x1 = xEnds[x]!;
-      let r = 0, g = 0, b = 0, a = 0;
-      for (let sy = y0; sy < y1; sy++) {
-        const row = sy * source.width * 4;
-        for (let p = row + x0 * 4, end = row + x1 * 4; p < end; p += 4) {
-          r += source.rgba[p]!; g += source.rgba[p + 1]!; b += source.rgba[p + 2]!; a += source.rgba[p + 3]!;
-        }
-      }
-      const count = (x1 - x0) * (y1 - y0), p = (y * width + x) * 4;
-      data[p] = Math.round(r / count); data[p + 1] = Math.round(g / count); data[p + 2] = Math.round(b / count); data[p + 3] = Math.round(a / count);
-    }
-  }
-  return { width, height, data };
 }
 
 /** An optional browser reader supplies only evidence for the live digest and requested framing. */
@@ -569,22 +546,6 @@ export interface SubjectMatteMeasures {
   readonly classicalOverlap: number | null;
   readonly classicalCoverage: number | null;
   readonly excludedOverlap: number;
-}
-
-/** Area-average resample of an alpha8 plane; exact for downscales, blocky but safe for the rare upscale. */
-export function resampleAlphaArea(src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
-  if (sw === dw && sh === dh) return src.slice();
-  const out = new Uint8Array(dw * dh);
-  for (let y = 0; y < dh; y++) {
-    const y0 = Math.floor(y * sh / dh), y1 = Math.max(y0 + 1, Math.ceil((y + 1) * sh / dh));
-    for (let x = 0; x < dw; x++) {
-      const x0 = Math.floor(x * sw / dw), x1 = Math.max(x0 + 1, Math.ceil((x + 1) * sw / dw));
-      let sum = 0;
-      for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++) sum += src[sy * sw + sx]!;
-      out[y * dw + x] = Math.round(sum / ((x1 - x0) * (y1 - y0)));
-    }
-  }
-  return out;
 }
 
 function significantSubjectMatte(mask: Uint8Array, width: number, height: number) {
