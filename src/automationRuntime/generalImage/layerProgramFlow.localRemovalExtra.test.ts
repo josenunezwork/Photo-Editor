@@ -57,13 +57,15 @@ const doubled = (data: Uint8Array) => Uint8Array.from({ length: data.length * 4 
 });
 
 type Permission = Readonly<{ alpha: Uint8Array; size: typeof size }>;
-interface RemoveOptions { readonly paid?: boolean; readonly fill?: Rgb; readonly protect?: MatteExpr; readonly painted?: Permission; readonly allowed?: Permission }
+interface RemoveOptions { readonly paid?: boolean; readonly fill?: Rgb; readonly protect?: MatteExpr; readonly painted?: Permission; readonly allowed?: Permission;
+  readonly source?: Source; readonly also?: MatteExpr }
 
 /** Runs the flow with a perfect local fill: every pixel its matte covers becomes the clean surface, or `fill`. */
 async function remove(data: Uint8Array, truth: Uint8Array, model: SceneModel, where: MatteExpr, options: RemoveOptions = {}) {
   const f = createFixture('single');
-  const layer: Extract<Layer, { kind: 'patch' }> = { id: 's1', kind: 'patch', where, detail: 'none', source: { inpaint: 'lama' },
+  const layer: Extract<Layer, { kind: 'patch' }> = { id: 's1', kind: 'patch', where, detail: 'none', source: options.source ?? { inpaint: 'lama' },
     ...(options.protect ? { protect: options.protect } : {}) };
+  const layers: Layer[] = options.also ? [layer, { ...layer, id: 's2', where: options.also }] : [layer];
   const source: Raster = { ...size, data };
   const sent: { source: Source; roi: unknown; crop: string }[] = [];
   const input: LayerProgramFlowInput = {
@@ -74,8 +76,8 @@ async function remove(data: Uint8Array, truth: Uint8Array, model: SceneModel, wh
     hasImageServiceCapacity: () => true, hasPaidComparisonCapacity: () => true,
     groundQuery: query => ({ kind: 'resolved', id: query.id, reliable: true, unconfirmed: true as const, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
     propose: async context => context.mode === 'plan'
-      ? { kind: 'layer-program-plan', reframe: null, post: [], pre: [layer], queries: 'part' in where ? [{ id: 's1', query: find }] : [],
-        intent: [{ id: 'i-s1', layerId: 's1', say: 'Remove the white box.' }], summary: 'Remove the box.' }
+      ? { kind: 'layer-program-plan', reframe: null, post: [], pre: layers, queries: [...'part' in where ? [{ id: 's1', query: find }] : [], ...options.also ? [{ id: 's2', query: find }] : []],
+        intent: layers.map(({ id }) => ({ id: `i-${id}`, layerId: id, say: 'Remove the white box.' })), summary: 'Remove the box.' }
       : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain.', deliverBestDraft: true, summary: 'Retain.' },
     review: async () => ({ state: 'clean', doubts: [] }),
     runSource: (operation, crop, alpha) => {
@@ -380,6 +382,57 @@ describe('a shadow that crosses the search box', () => {
     if (plane) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       if (!inside({ x: box.x - 4, y: box.y - 4, w: box.w + 8, h: box.h + 8 }, x, y)) expect(plane[y * W + x]).toBe(0);
     }
+  });
+});
+
+describe('a removal beside another one', () => {
+  const both = async () => {
+    let mask = rect(LEFT.x, LEFT.y, LEFT.w, LEFT.h);
+    const { model } = await grounded(twoBoxes, [], find, { segmentText: async noun => /box/.test(noun)
+      ? [{ alpha: mask, width: W, height: H, score: 0.9, scoreKind: 'predicted-iou' as const }] : [] });
+    mask = rect(RIGHT.x, RIGHT.y, RIGHT.w, RIGHT.h);
+    await model.groundPartQuery('s2', find, undefined, removal);
+    return model;
+  };
+  const shadowTaken = async (also: MatteExpr) => {
+    const { raster } = await remove(twoBoxes, picture(table), await both(), { part: 's1' }, { fill: [0, 255, 0], also });
+    const touched = written(raster, twoBoxes);
+    let count = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!inside(LEFT, x, y) && shadowOf(LEFT, x, y) < 1 && touched[y * W + x]) count++;
+    return count;
+  };
+
+  it('takes the shadow of its target when the other one only leaves that target out', async () => {
+    const alone = await shadowTaken({ part: 's2' });
+    expect(alone).toBeGreaterThan(400);
+    for (const also of [{ minus: [{ part: 's2' }, { part: 's1' }] }, { intersect: [{ part: 's2' }, { not: { part: 's1' } }] }] as MatteExpr[]) {
+      expect(await shadowTaken(also), JSON.stringify(also)).toBe(alone);
+    }
+  });
+});
+
+describe('a product part around the object', () => {
+  const ring: Source = { fill: 'match-ring' };
+  async function onProduct(product: Uint8Array, picked: boolean) {
+    const { model, result } = await grounded(twoBoxes, picked ? [tight(LEFT), tight(RIGHT)] : [tight(RIGHT)], find, { segmentText: async noun =>
+      (noun === 'product' ? [product] : /box/.test(noun) ? picked ? [tight(LEFT), tight(RIGHT)] : [tight(RIGHT)] : [])
+        .map(alpha => ({ alpha, width: W, height: H, score: 0.95, scoreKind: 'predicted-iou' as const })) });
+    await model.ensurePart({ kind: 'people-and-products' } as never);
+    const where: MatteExpr = result.status === 'ambiguous' ? { pick: model.getPickForPart(result.candidates[1]!.name)! } : { part: 's1' };
+    return { model, where };
+  }
+
+  it('refuses the same removals as before, and only those', async () => {
+    const seen = new Set<string>();
+    for (const picked of [true, false]) for (const source of [undefined, ring]) for (const grow of [0, 1, 2, 3, 4, 5, 6, 8, 10]) {
+      const { model, where } = await onProduct(rect(RIGHT.x - grow, RIGHT.y - grow, RIGHT.w + 2 * grow, RIGHT.h + 2 * grow), picked);
+      const run = async (scene: SceneModel) => await remove(twoBoxes, picture(table), scene, where, { source });
+      const before = await run(withoutExtra(model)), now = await run(model), name = `${picked ? 'pick' : 'part'} ${source ? 'ring' : 'lama'} ${grow}`;
+      seen.add(before.status);
+      if (process.env.DBG) console.log('DBG', name, before.status, now.status);
+      if (before.status === 'completed') expect(now.status, name).toBe('completed');
+    }
+    expect([...seen].sort()).toEqual(['cannot-meet', 'completed']);
   });
 });
 
