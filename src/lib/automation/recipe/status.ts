@@ -5,6 +5,7 @@ import type { SelectionBounds } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
+import { lookAreaV1 } from './lookArea';
 import { automationExecutionGate, type AutomationExecutionCapability } from './executionGate';
 
 export const AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE = 'Automation is unavailable because this browser session cannot coordinate edits across tabs. Use a current browser over HTTPS or localhost, or continue editing manually.';
@@ -19,6 +20,8 @@ export interface AutomationStatusLayer {
   blendMode: string;
   effectCount: number;
   hasMask: boolean;
+  /** Only with a mask: whether it still keeps the layer to exactly the area it was made from (`lookAreaV1`). */
+  maskConfines?: boolean;
   id: string;
   locked: boolean;
   name: string;
@@ -123,8 +126,8 @@ export interface AutomationEditorStatus {
   viewport: AutomationStatusViewport;
 }
 
-function layerStatus(layer: Layer | null): AutomationStatusLayer | null {
-  if (!layer) {
+function layerStatus(layer: Layer | null, document: Document | null, history: HistoryState): AutomationStatusLayer | null {
+  if (!layer || !document) {
     return null;
   }
 
@@ -132,6 +135,7 @@ function layerStatus(layer: Layer | null): AutomationStatusLayer | null {
     blendMode: layer.blendMode,
     effectCount: layer.effects.length,
     hasMask: layer.hasMask,
+    ...(layer.hasMask ? { maskConfines: lookAreaV1(document, layer.id, history.undoStack).kind === 'area' } : {}),
     id: layer.id,
     locked: layer.locked,
     name: layer.name,
@@ -167,7 +171,7 @@ export function automationEditorStatus(input: AutomationEditorStatusInput): Auto
   const automationExecution = input.automationExecution ?? automationExecutionGate.getCapability();
 
   return {
-    activeLayer: layerStatus(activeLayer),
+    activeLayer: layerStatus(activeLayer, document, input.history),
     activeTool: input.activeTool,
     automationExecution,
     canRunRecipes: document !== null && automationExecution.available,
