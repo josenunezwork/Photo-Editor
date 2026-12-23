@@ -3090,6 +3090,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   // that detail must come back. A run that can send a paid call keeps the plain atlas: the repair shapes its request.
   const repairAtlas = (active: LayerProgram): PartAtlas =>
     postPaid ? atlas : attachedShadowUnion(active, key => localShadowOf(active, key, 'extra'), atlas.workingSize)?.cores(atlas) ?? atlas;
+  // What counts toward the product-cover limit when a run cannot pay: the layer's own matte plus main's confident
+  // shadow, without the rim and wider shadow from `getLocalRemovalExtra`.
+  const productCoverCountedFor = (
+    active: LayerProgram, baseAtlas: PartAtlas = atlas,
+  ): ((layer: Extract<Layer, { kind: 'patch' }>) => ResolvedMatte) | undefined => {
+    if (paidImagePossible) return undefined;
+    const kept = postPaid ? null : attachedShadowUnion(active, keptShadowOf, atlas.workingSize);
+    const resolve = kept?.resolve(resolveMatte) ?? resolveMatte;
+    return layer => resolve(layer.where, layer.protect, baseAtlas, 'working');
+  };
   const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true;
   // `let`: the planner's needsNewPixels judgement may open it for one re-plan (decidePlannerGenerativeNeed).
   let initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true
@@ -5729,6 +5739,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     return { matte: limit ? { ...permitted, alpha: limitWriteAlpha(permitted.alpha, limit) } : permitted, limit };
                   };
                   const layerIntent = activeProgram.intent.find(item => item.layerId === layer.id)?.say ?? layer.id;
+                  const productCoverCounted = proposals.some(proposal => isProductCoverCheckedSource(proposal.source, layerIntent))
+                    ? productCoverCountedFor(activeProgram, sectionAtlas)?.(layer) : undefined;
                   const buildCompeteInput = (base: Raster, defer: boolean) => ({
                     layer,
                     intent: layerIntent,
@@ -5757,6 +5769,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     userPermissionMask: sectionPermissionMask,
                     writeLimit,
                     localRemovalScope,
+                    ...(productCoverCounted ? { productCoverCounted } : {}),
                     ...(idx === 0 && section === 'pre' && !product && !grounding && (nativeSource || readNativeRoi) ? {
                       renderNative: async (proposal, matte, competitionSource, limit) => {
                         const candidate = { ...layer, source: proposal.source, detail: proposal.detail };
@@ -5985,10 +5998,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         stagedScopedExecution = null;
       } else {
         try {
-          const kept = paidImagePossible ? null : attachedShadowUnion(activeProgram, keptShadowOf, atlas.workingSize);
+          const counted = productCoverCountedFor(activeProgram);
           refuseProductCoveringRemoval(activeProgram, shadowAtlas(activeProgram, atlas), shadowResolve(activeProgram, resolveMatte), {
             userPermissionMask, writePermissionMask: input.writePermissionMask, goal: input.goal, workingSource,
-            ...(paidImagePossible ? {} : { counted: layer => (kept?.resolve(resolveMatte) ?? resolveMatte)(layer.where, layer.protect, atlas, 'working') }),
+            ...(counted ? { counted } : {}),
           });
           execution = await executeLayerProgram({
             bevelRimExclusion: getBevelRimExclusion(),

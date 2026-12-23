@@ -58,7 +58,7 @@ const doubled = (data: Uint8Array) => Uint8Array.from({ length: data.length * 4 
 
 type Permission = Readonly<{ alpha: Uint8Array; size: typeof size }>;
 interface RemoveOptions { readonly paid?: boolean; readonly fill?: Rgb; readonly protect?: MatteExpr; readonly painted?: Permission; readonly allowed?: Permission;
-  readonly source?: Source; readonly also?: MatteExpr }
+  readonly source?: Source; readonly also?: MatteExpr; readonly competeBadSource?: string }
 
 /** Runs the flow with a perfect local fill: every pixel its matte covers becomes the clean surface, or `fill`. */
 async function remove(data: Uint8Array, truth: Uint8Array, model: SceneModel, where: MatteExpr, options: RemoveOptions = {}) {
@@ -68,11 +68,16 @@ async function remove(data: Uint8Array, truth: Uint8Array, model: SceneModel, wh
   const layers: Layer[] = options.also ? [layer, { ...layer, id: 's2', where: options.also }] : [layer];
   const source: Raster = { ...size, data };
   const sent: { source: Source; roi: unknown; crop: string }[] = [];
+  const competing = options.competeBadSource !== undefined;
+  let localVariants = 0, sourceCalls = 0;
   const input: LayerProgramFlowInput = {
     ...f.flowInput, goal: 'Remove the white box.', sceneModel: model, workingSource: source, atlas: model.toPartAtlas(),
     imageServicesAllowed: options.paid === true, userPermissionMask: options.painted, writePermissionMask: options.allowed,
-    scene: { ...f.flowInput.scene, native: model.toPartAtlas().nativeSize, markRemoval: undefined, parts: model.listNumberedParts().map(({ part, pick }) => ({
-      id: part.name, pick, kind: 'object' as const, label: part.label, reliable: true, box: part.bounds.normalized })) },
+    scene: { ...f.flowInput.scene, native: model.toPartAtlas().nativeSize, markRemoval: undefined,
+      ...(competing ? { inpaintLamaAvailable: true, inpaintDonorAvailable: true } : {}),
+      parts: model.listNumberedParts().map(({ part, pick }) => ({
+        id: part.name, pick, kind: 'object' as const, label: part.label, reliable: true, box: part.bounds.normalized })) },
+    ...(competing ? { competitionConfig: { enabledKinds: { removal: true } }, onLocalVariants: () => { localVariants++; } } : {}),
     hasImageServiceCapacity: () => true, hasPaidComparisonCapacity: () => true,
     groundQuery: query => ({ kind: 'resolved', id: query.id, reliable: true, unconfirmed: true as const, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
     propose: async context => context.mode === 'plan'
@@ -81,18 +86,25 @@ async function remove(data: Uint8Array, truth: Uint8Array, model: SceneModel, wh
       : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain.', deliverBestDraft: true, summary: 'Retain.' },
     review: async () => ({ state: 'clean', doubts: [] }),
     runSource: (operation, crop, alpha) => {
+      sourceCalls++;
       const out = crop.data.slice(), isPaid = 'generative' in operation;
+      const kind = 'inpaint' in operation ? `inpaint:${operation.inpaint}` : 'fill' in operation ? `fill:${String(operation.fill)}` : 'other';
       if (isPaid) sent.push({ source: operation, roi: crop.roi, crop: Buffer.from(crop.data).toString('base64') });
       for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
         const i = y * crop.width + x, at = (y + crop.roi.y) * W + x + crop.roi.x;
         // With the service on, the local fill is a flat dark patch, so the run asks for the paid repair.
-        if (alpha[i]! >= 128) out.set(options.paid && !isPaid ? [92, 70, 50, 255] : options.fill ? [...options.fill, 255] : truth.subarray(at * 4, at * 4 + 4), i * 4);
+        if (alpha[i]! >= 128) out.set(
+          competing && kind === options.competeBadSource ? [20, 220, 20, 255]
+            : options.paid && !isPaid ? [92, 70, 50, 255]
+              : options.fill ? [...options.fill, 255] : truth.subarray(at * 4, at * 4 + 4),
+          i * 4);
       }
       return { ...crop, data: out };
     },
   };
-  const outcome = await runLayerProgramFlow(input) as { status: string; execution?: LayerProgramExecutionResult | null };
-  return { status: outcome.status, raster: outcome.execution?.raster ?? source, execution: outcome.execution!, sent };
+  const outcome = await runLayerProgramFlow(input) as { status: string; program?: { pre: Layer[] }; execution?: LayerProgramExecutionResult | null };
+  return { status: outcome.status, raster: outcome.execution?.raster ?? source, execution: outcome.execution!, sent,
+    localVariants, sourceCalls, winner: (outcome.program?.pre[0] as Extract<Layer, { kind: 'patch' }> | undefined)?.source };
 }
 
 const written = (raster: Raster, data: Uint8Array) => Uint8Array.from({ length: W * H }, (_, i) =>
@@ -434,7 +446,7 @@ describe('a product part around the object', () => {
     expect([...seen].sort()).toEqual(['cannot-meet', 'completed']);
   });
 
-  it('is still refused when the picked object takes most of that product', async () => {
+  it('is still refused when the picked object takes most of that product, with and without competition', async () => {
     const large: Box = { x: 16, y: 16, w: 72, h: 72 }, small: Box = { x: 1, y: 1, w: 8, h: 8 };
     const data = picture((x, y) => inside(large, x, y) || inside(small, x, y) ? [240, 240, 238]
       : table(x, y).map(v => v * shadowOf(large, x, y)) as unknown as Rgb);
@@ -443,11 +455,57 @@ describe('a product part around the object', () => {
         .map(alpha => ({ alpha, width: W, height: H, score: 0.95, scoreKind: 'predicted-iou' as const })) });
     await model.ensurePart({ kind: 'people-and-products' } as never);
     const chosen = (result as Extract<typeof result, { status: 'ambiguous' }>).candidates.find(part => part.mask.resolveWorkingMask()[50 * W + 50]! >= 128)!;
+    const where: MatteExpr = { pick: model.getPickForPart(chosen.name)! };
     expect(model.getLocalRemovalExtra!({ part: chosen.name })?.some(Boolean)).toBe(true);
-    for (const source of [undefined, ring]) {
-      const { status, raster } = await remove(data, picture(table), model, { pick: model.getPickForPart(chosen.name)! }, { source });
-      expect(status, source ? 'ring' : 'lama').toBe('cannot-meet');
-      expect(written(raster, data).some(Boolean)).toBe(false);
+    for (const [source, bad] of [[undefined, 'inpaint:lama'], [ring, 'fill:match-ring']] as const) {
+      for (const competeBadSource of [undefined, bad]) {
+        const label = `${source ? 'ring' : 'lama'}${competeBadSource ? ' competing' : ''}`;
+        const { status, raster, localVariants, sourceCalls } = await remove(data, picture(table), model, where, { source, competeBadSource });
+        expect(status, label).toBe('cannot-meet');
+        expect(localVariants, label).toBe(0);
+        expect(sourceCalls, label).toBe(0);
+        expect(written(raster, data).some(Boolean), label).toBe(false);
+      }
+    }
+  });
+
+  it('keeps local competition active for a picked object under the product-cover limit', async () => {
+    const big: Box = { x: 30, y: 20, w: 36, h: 36 }, small: Box = { x: 2, y: 2, w: 10, h: 10 };
+    const wideShadow = (b: Box, x: number, y: number) => {
+      const d = Math.max(b.x - x, x - (b.x + b.w - 1), b.y - y, y - (b.y + b.h - 1));
+      return d >= 1 && d <= 10 ? 0.55 + 0.45 * (d - 1) / 10 : 1;
+    };
+    const data = picture((x, y) => {
+      if (inside(big, x, y) || inside(small, x, y)) {
+        const shade = ((x * 5 + y * 11) % 30) - 15;
+        return [225 + shade, 220 + shade, 215 + shade];
+      }
+      return table(x, y).map(v => v * wideShadow(big, x, y) * wideShadow(small, x, y)) as unknown as Rgb;
+    });
+    const product = rect(big.x - 6, big.y - 6, big.w + 12, big.h + 12);
+    const { model, result } = await grounded(data, [], find, { segmentText: async noun =>
+      (noun === 'product' ? [product] : /box/.test(noun) ? [tight(small), tight(big)] : [])
+        .map(alpha => ({ alpha, width: W, height: H, score: 0.95, scoreKind: 'predicted-iou' as const })) });
+    await model.ensurePart({ kind: 'people-and-products' } as never);
+    const chosen = (result as Extract<typeof result, { status: 'ambiguous' }>).candidates.find(p => p.mask.resolveWorkingMask()[35 * W + 45]! >= 128)!;
+    const where: MatteExpr = { pick: model.getPickForPart(chosen.name)! };
+    const badPixels = (raster: Raster) => {
+      let n = 0;
+      for (let i = 0; i < W * H; i++) if (raster.data[i * 4] === 20 && raster.data[i * 4 + 1] === 220) n++;
+      return n;
+    };
+    for (const [source, competeBadSource] of [[undefined, 'inpaint:lama'], [ring, 'fill:match-ring']] as const) {
+      const before = await remove(data, picture(table), withoutExtra(model), where, { source, competeBadSource });
+      expect(before.status, competeBadSource).toBe('completed');
+      expect(before.localVariants, competeBadSource).toBe(1);
+      expect(before.winner, competeBadSource).toEqual({ inpaint: 'donor' });
+      expect(badPixels(before.raster), competeBadSource).toBe(0);
+
+      const now = await remove(data, picture(table), model, where, { source, competeBadSource });
+      expect(now.status, competeBadSource).toBe('completed');
+      expect(now.localVariants, competeBadSource).toBe(1);
+      expect(now.winner, competeBadSource).toEqual({ inpaint: 'donor' });
+      expect(badPixels(now.raster), competeBadSource).toBe(0);
     }
   });
 });
