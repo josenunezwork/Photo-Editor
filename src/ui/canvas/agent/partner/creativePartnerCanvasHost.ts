@@ -1,7 +1,7 @@
 import { isSizedProductFrameV1, readProductCropIntentV1 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
 import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { isContactShadowV1, readContactShadowIntentV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
-import { checkCreativePartnerProductDraftV1, documentIsFlatProductRasterV1, productOnAskedWhiteV1, shopEditsInGraphV1 } from './creativePartnerProductDraft';
+import { checkCreativePartnerProductDraftV1, documentIsFlatProductRasterV1, productOnAskedWhiteV1, shopEditsInGraphV1, whiteAskedLastV1, type InterpretedMessageV1 } from './creativePartnerProductDraft';
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
 import { ASK_REFUSAL_CAUSE_COPY, PRODUCT_DRAFT_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
 import { readCreativeAssignmentCompoundStepsV1, readPlacedStepsV1, type CreativeAssignmentCompoundStepsV1, type CreativeAssignmentPlacedStepV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
@@ -787,13 +787,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       : refused(recordCreativeAssignmentRefusalV1('photo-step-brief', creativeAssignmentParseRefusalV1({ operations, clauses })));
   };
   const interpretCompoundPhoto = async (request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean,
-    words: readonly string[]): Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>> => {
+    words: readonly string[], said: readonly string[] = words): Promise<InterpretedMessageV1> => {
     const limit = CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1;
     let graph = request.graph;
     let brief = request.brief;
     const submitted = new Set<string>();
     const appliedWordings: string[] = [];
     let overflowWordings: readonly string[] = [];
+    // `words` may run in another order than they were said; the background is decided by the order said.
+    let whiteAskedLast: boolean | null = null, whiteAskedAt = -1;
     for (const [index, text] of words.entries()) {
       if (signal.aborted) return refused('cancelled');
       if (index >= limit) {
@@ -837,12 +839,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (result.brief.clauses.some(clause => result.submittedClauseIds.includes(clause.clauseId) && clause.support === 'executable')) {
         appliedWordings.push(text);
       }
+      const asksWhite = whiteAskedLastV1(result), at = said.lastIndexOf(text);
+      if (asksWhite !== null && at >= whiteAskedAt) { whiteAskedLast = asksWhite; whiteAskedAt = at; }
       graph = result.graph;
       brief = result.brief;
     }
     if (submitted.size === 0) return refused('clause-budget');
     return {
-      code: 'interpreted', graph, brief, submittedClauseIds: [...submitted],
+      code: 'interpreted', graph, brief, submittedClauseIds: [...submitted], whiteAskedLast,
       ...(overflowWordings.length > 0 ? { clauseBudgetExceeded: true, appliedWordings, overflowWordings } : {}),
     };
   };
@@ -896,9 +900,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   };
   /** “Brighter on the right and a bit warmer overall”: each step in its own place, all or nothing. */
   const interpretPlacedSteps = async (request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean,
-    steps: readonly CreativeAssignmentPlacedStepV1[]): Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>> => {
+    steps: readonly CreativeAssignmentPlacedStepV1[]): Promise<InterpretedMessageV1> => {
     const limit = CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1;
     let { graph, brief } = request;
+    let whiteAskedLast: boolean | null = null;
     const submitted = new Set<string>();
     for (const [index, { text, placed }] of steps.slice(0, limit).entries()) {
       const step = { ...request, graph, brief, text };
@@ -906,10 +911,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         : await stages.interpretPhotoStep(step, signal, briefWhite, index * limit);
       if (result.code !== 'interpreted') return result;
       ({ graph, brief } = result);
+      whiteAskedLast = whiteAskedLastV1(result) ?? whiteAskedLast;
       for (const id of result.submittedClauseIds) submitted.add(id);
     }
     const present = new Set(brief.clauses.map(clause => clause.clauseId));
-    return { code: 'interpreted', graph, brief, submittedClauseIds: [...submitted].filter(id => present.has(id)).slice(0, limit) };
+    return { code: 'interpreted', graph, brief, submittedClauseIds: [...submitted].filter(id => present.has(id)).slice(0, limit), whiteAskedLast };
   };
 
   /**
@@ -917,7 +923,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
    * out. All or nothing: where that part cannot be told apart, nothing is drafted and Ask says so.
    */
   const interpretLookExclusion = async (request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean,
-    steps: readonly string[], exclusion: NonNullable<CreativeAssignmentCompoundStepsV1['exclusion']>, clauseOffset?: number): Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>> => {
+    steps: readonly string[], exclusion: NonNullable<CreativeAssignmentCompoundStepsV1['exclusion']>, clauseOffset?: number): Promise<InterpretedMessageV1> => {
     const { target } = exclusion;
     const area = resolveActiveAskArea(bound?.document ?? read()?.document ?? null);
     const marked = isAskMarkedArea(area);
@@ -1927,11 +1933,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       } else if (compound && compound.steps.length > 1
         && compound.steps.some(text => readCreativeAssignmentShopOperationV1(text, request)
           || readSubjectBackgroundRequest(text, 'local', request.attempt.source))) {
-        interpreted = await interpretCompoundPhoto(request, signal, briefWhite, productEditsBeforeWhiteBackdrop(request, compound.steps));
+        interpreted = await interpretCompoundPhoto(request, signal, briefWhite, productEditsBeforeWhiteBackdrop(request, compound.steps), compound.steps);
       } else {
         interpreted = await stages.interpretPhotoStep(request, signal, briefWhite);
       }
-      interpreted = productOnAskedWhiteV1(leaveOutBlockedProductEdits(request, interpreted));
+      interpreted = productOnAskedWhiteV1(leaveOutBlockedProductEdits(request, interpreted), whiteAskedLastV1(interpreted));
       if (interpreted.code !== 'interpreted') return interpreted;
       // A part that was left out is named beside the draft; the request itself did not fail.
       refusalCause = null; productDraftFailure = null;

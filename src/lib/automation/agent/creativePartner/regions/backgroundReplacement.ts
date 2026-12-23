@@ -34,11 +34,6 @@ export function findSubjectBackdropV1(graph: CreativeAssignmentGraphV1): Subject
     ? { ...fill, scope: fill.scope } : null;
 }
 
-export function findSolidSubjectBackdropV1(graph: CreativeAssignmentGraphV1): SubjectBackdropOperationV1 | null {
-  const backdrop = findSubjectBackdropV1(graph);
-  return backdrop?.transparentPermille === 0 ? backdrop : null;
-}
-
 /** Whether a sized product frame in `graph` paints its background pure white (no backdrop fill, or a white one). */
 export function sizedProductFrameOnWhiteV1(graph: CreativeAssignmentGraphV1): boolean {
   const fill = findSubjectBackdropV1(graph);

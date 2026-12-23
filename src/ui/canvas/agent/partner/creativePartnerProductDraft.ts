@@ -51,32 +51,39 @@ export function shopEditsInGraphV1(graph: CreativeAssignmentGraphV1): ProductEdi
   return { frame, shadow: shadow ? { ...shadow, softnessPermille: shadow.softnessPermille ?? DEFAULT_SHADOW_SOFTNESS_V1 } : undefined, backdrop, transparent };
 }
 
+type InterpretedStep = ReturnType<typeof interpretCreativeAssignmentLocallyV1>;
+/** `whiteAskedLast` is set by a route that reads one message in several steps; see {@link whiteAskedLastV1}. */
+export type InterpretedMessageV1 = InterpretedStep & Readonly<{ whiteAskedLast?: boolean | null }>;
+
 /**
- * “Centre it on pure white at 1000 × 1000” after the background was removed or given a color: only when that sized
- * frame stays in the planned graph (and no later backdrop step in the same request replaces it) does the backdrop fill
- * become white, so reply, draft and Keep read that one decision. When the framing step is left out, nothing changes.
+ * Whether the background one step asks for is the white of a sized product frame (true), another one (false), or none
+ * (null). Read it step by step in the order said: over a whole message the clause ids do not hold that order, because a
+ * second background or frame takes the id and place of the first.
  */
-export function productOnAskedWhiteV1<T extends ReturnType<typeof interpretCreativeAssignmentLocallyV1>>(interpreted: T): T {
-  if (interpreted.code !== 'interpreted') return interpreted;
+export function whiteAskedLastV1(step: InterpretedMessageV1): boolean | null {
+  if (step.code !== 'interpreted') return null;
+  if (step.whiteAskedLast !== undefined) return step.whiteAskedLast;
+  const clauses = new Map(step.brief.clauses.map(clause => [clause.clauseId, clause]));
+  let last: boolean | null = null;
+  for (const id of step.submittedClauseIds) {
+    const clause = clauses.get(id);
+    if (clause?.support !== 'executable') continue;
+    if (clause.operation?.kind === 'color-fill' && clause.scope.kind === 'region') last = false;
+    else if (isSizedProductFrameV1(clause.operation) && /\bwhite\b/iu.test(clause.wording)) last = true;
+  }
+  return last;
+}
+
+/**
+ * “Centre it on pure white at 1000 × 1000” after the background was removed or given a color: only when a sized frame
+ * stays in the planned graph and its white is the background asked for last does the backdrop fill become white, so
+ * reply, draft and Keep read that one decision. When the framing step is left out, nothing changes.
+ */
+export function productOnAskedWhiteV1(interpreted: InterpretedStep, whiteAskedLast: boolean | null): InterpretedStep {
+  if (interpreted.code !== 'interpreted' || !whiteAskedLast) return interpreted;
   const frame = interpreted.graph.operations.find(op => op.kind === 'frame-subject');
   const fill = isSizedProductFrameV1(frame) ? findSubjectBackdropV1(interpreted.graph) : null;
   if (!fill) return interpreted;
-  const clauseById = new Map(interpreted.brief.clauses.map(clause => [clause.clauseId, clause]));
-  let frameAt = -1;
-  for (let i = interpreted.submittedClauseIds.length - 1; i >= 0; i--) {
-    const clause = clauseById.get(interpreted.submittedClauseIds[i]!);
-    if (clause?.support === 'executable' && isSizedProductFrameV1(clause.operation) && /\bwhite\b/iu.test(clause.wording)) {
-      frameAt = i;
-      break;
-    }
-  }
-  if (frameAt < 0) return interpreted;
-  const replacedLater = interpreted.submittedClauseIds.slice(frameAt + 1).some(id => {
-    const clause = clauseById.get(id);
-    return clause?.support === 'executable' && clause.operation?.kind === 'color-fill'
-      && clause.scope.kind === 'region' && clause.scope.regionId === fill.scope.regionId;
-  });
-  if (replacedLater) return interpreted;
   const white = { redByte: 255, greenByte: 255, blueByte: 255, transparentPermille: 0 };
   return {
     ...interpreted,

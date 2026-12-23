@@ -2142,6 +2142,54 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
   // Finding 1: white is painted only when the sized white frame is actually in the plan; leaving it out beside
   // crop, reduce noise, a look or straighten leaves a removed or coloured background untouched and names the drafted step.
   const WHITE_FRAME = 'center the product on pure white at 150 x 150 with 6% margin';
+  // The background asked for last in a message wins, wherever its clause is stored, and the reply names it.
+  const BACKDROPS = {
+    'remove the background': [[0, 0, 0, 0], 'transparent'],
+    'make the background green': [[46, 158, 91, 255], 'green'],
+    'make the background blue': [[45, 114, 210, 255], 'blue'],
+    [WHITE_FRAME]: [[255, 255, 255, 255], 'on white'],
+  } as const;
+  type Backdrop = keyof typeof BACKDROPS;
+  const ORDERS = (Object.keys(BACKDROPS) as Backdrop[]).flatMap((a, _, all) => all.flatMap(b => all.flatMap(c => all.map(d => [a, b, c, d])))).filter(order => new Set(order).size === 4);
+  const endsOn = async (ask: Asked, text: string, last: Backdrop) => {
+    const reply = ask.view().reply!.text, [corner, name] = BACKDROPS[last];
+    const named = Object.values(BACKDROPS).map(([, word]) => word).filter(word => reply.toLowerCase().includes(word));
+    expect(named, `"${text}" was answered "${reply}"`).toEqual([name]);
+    const draft = shownDraft(ask);
+    await keepDraft(ask);
+    const kept = ask.h.composite(useEditorStore.getState().document!);
+    for (const picture of [draft, kept]) for (const [r, g, b, a] of cornerPixels(picture)) expect(a === 0 ? [0, 0, 0, 0] : [r, g, b, a], text).toEqual(corner);
+    expect(farApart(draft, kept), text).toBeLessThan(0.002);
+  };
+  it.each(ORDERS)('ends on the background asked for last: "%s", "%s", "%s", "%s"', async (...order) => {
+    const whole = await largeProduct();
+    expect(await answered(whole, order.join(', then '))).toBe('drafted');
+    await endsOn(whole, order.join(', then '), order[3]!);
+    for (const keepBetween of [false, true]) {
+      const ask = await largeProduct();
+      const [first, second] = [order.slice(0, 2).join(' and '), order.slice(2).join(' and ')];
+      expect(await answered(ask, first)).toBe('drafted');
+      if (keepBetween) {
+        await endsOn(ask, first, order[1]!);
+        // Centring needs one flat layer again; without this it is left out by name, which has its own tests.
+        await flatten(ask);
+      }
+      expect(await answered(ask, second)).toBe('drafted');
+      await endsOn(ask, `${first} / ${second}${keepBetween ? ' (kept between)' : ''}`, order[3]!);
+    }
+  });
+  it.each([
+    [`remove the background, ${WHITE_FRAME}, then remove the background`, 'remove the background'],
+    [`frame as a 150 x 150 product photo with 6% margin, remove the background and ${WHITE_FRAME}`, WHITE_FRAME],
+    [`remove the background, ${WHITE_FRAME}, then frame as a 150 x 150 product photo with 8% margin`, WHITE_FRAME],
+    [`make the background white, remove the background and ${WHITE_FRAME}`, WHITE_FRAME],
+    [`make the background white, ${WHITE_FRAME} and make the background green`, 'make the background green'],
+  ] as const)('ends "%s" on the background asked for last', async (text, last) => {
+    const ask = await largeProduct();
+    expect(await answered(ask, text)).toBe('drafted');
+    await endsOn(ask, text, last);
+  });
+
   it.each([
     ['remove the background', true, 'crop to square', [0, 0, 0, 0], 'Cropped to 1:1'],
     ['remove the background', false, 'crop to square', [0, 0, 0, 0], 'Cropped to 1:1'],
