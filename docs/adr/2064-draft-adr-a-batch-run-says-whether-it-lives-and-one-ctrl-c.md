@@ -1,4 +1,4 @@
-# Draft ADR — A batch run says whether it lives, and one Ctrl+C stops it cleanly
+# ADR 2064 — Draft ADR — A batch run says whether it lives, and one Ctrl+C stops it cleanly
 
 Date: 2026-12-23
 
