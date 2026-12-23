@@ -50,6 +50,19 @@ describe('useSpotCheckCounts', () => {
     expect(result.current.unreadable).toBe(false);
   });
 
+  it('counts a taught step\'s own spot checks with the rest, and then bounds nothing', async () => {
+    const own = { ...looked(60), sampled: false, shownReasons: ['taught-step'] } as RecordEventV1;
+    const unplanned = { ...looked(61), sampled: false, shownReasons: [] } as RecordEventV1;
+    reads.looked = { rows: Array.from({ length: 60 }, (_, n) => looked(n)), unreadable: 0, truncated: false };
+    const { result, rerender } = renderHook(({ version }) => useSpotCheckCounts({ project, jobId: 'job-1', evidence, version }), { initialProps: { version: 0 } });
+    await waitFor(() => { expect(result.current.view).toMatchObject({ spot: { opened: 60, changed: 0 }, mayBound: true }); });
+    reads.looked = { ...reads.looked, rows: [...reads.looked.rows, own, unplanned] };
+    rerender({ version: 1 });
+    await waitFor(() => { expect(result.current.view).toMatchObject({ spot: { opened: 61, changed: 0 }, others: { opened: 1, changed: 0 }, mayBound: false }); });
+    expect(result.current.view?.checkedResultIds.has('method:job-1:60')).toBe(true);
+    expect(result.current.view?.checkedResultIds.has('method:job-1:61')).toBe(false);
+  });
+
   it.each([
     ['an unreadable look row', () => { reads.looked = { rows: [looked(0)], unreadable: 1, truncated: false }; }],
     ['a truncated read', () => { reads.looked = { rows: [looked(0)], unreadable: 0, truncated: true }; }],

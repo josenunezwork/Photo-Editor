@@ -17,9 +17,10 @@ export type ResultClass = typeof RESULT_CLASSES[number];
 export type ResultMadeBy = 'device' | 'engine' | 'person' | 'command-line';
 
 export const MAX_ACTED_STEPS = 16;
-/** A taught step may join the set Keep only after this many counted sample looks at its results, none changed. */
+/** What a taught step changed may join the set Keep only after this many counted spot checks of its results, none changed. */
 export const TAUGHT_STEP_MIN_CLEAN_LOOKS = 20;
 
+/** A taught step that changed this result's pixels; a step that only checked the photo, or a mask that removed nothing, is not listed. */
 export interface ActedStepV1 {
   readonly stepId: string;
   readonly stepDigest: Sha256Hex | null;
@@ -136,23 +137,36 @@ export function decodeResultEvidence(value: unknown): ResultEvidenceV1 | null {
   };
 }
 
+/** Counted spot checks per acted step, keyed `${stepId}:${stepDigest}`. */
+export type SampleLooksByStep = ReadonlyMap<string, { readonly looked: number; readonly changed: number }>;
+
+/**
+ * How many more clean spot checks a result's taught steps need before "Keep N" may take it: 0 when every step has
+ * earned it. Null when no number of them would do: a step with no digest, or one whose spot check the person changed.
+ */
+export function spotChecksLeft(steps: readonly ActedStepV1[], looksByStep: SampleLooksByStep): number | null {
+  let left = 0;
+  for (const step of steps) {
+    if (step.stepDigest === null) return null;
+    const looks = looksByStep.get(`${step.stepId}:${step.stepDigest}`);
+    if (looks && looks.changed > 0) return null;
+    left = Math.max(left, TAUGHT_STEP_MIN_CLEAN_LOOKS - (looks?.looked ?? 0));
+  }
+  return left;
+}
+
 /** Whether a result may be swept up by "Keep N". A 'draft' may join: Keep itself measures at full size and refuses what fails. */
 export function mayJoinSetKeep(evidence: ResultEvidenceV1, facts: {
   readonly setAside: boolean;
   readonly stale: StaleCause | null;
-  /** Counted sample looks per acted step, keyed `${stepId}:${stepDigest}`. */
-  readonly sampleLooksByStep: ReadonlyMap<string, { readonly looked: number; readonly changed: number }>;
+  readonly sampleLooksByStep: SampleLooksByStep;
 }): boolean {
   if (facts.setAside || blocksKeep(facts.stale)) return false;
   if (readinessOf(evidence.verifiers) === 'needs-you') return false;
   switch (evidence.resultClass) {
     case 'computed': return true;
     case 'computed-with-taught-step':
-      return evidence.actedSteps.every(step => {
-        if (step.stepDigest === null) return false;
-        const looks = facts.sampleLooksByStep.get(`${step.stepId}:${step.stepDigest}`);
-        return looks !== undefined && looks.looked >= TAUGHT_STEP_MIN_CLEAN_LOOKS && looks.changed === 0;
-      });
+      return spotChecksLeft(evidence.actedSteps, facts.sampleLooksByStep) === 0;
     case 'generated': case 'by-hand': case 'external': return false;
   }
 }

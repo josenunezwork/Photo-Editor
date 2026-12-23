@@ -157,7 +157,7 @@ describe('readKeepJoin', () => {
     const { looks } = cleanLooks(20, 'job-0');
     const db = { ...fakeDb({ 'job-1': [taught(0)] }, { 'result-looked': looks }),
       readResultEvidenceOfJob: vi.fn(async (jobId: string) => { if (jobId === 'job-0') throw new Error('gone'); return read([taught(0)]); }) } satisfies Db;
-    expect(await readKeepJoin(db, PROJECT, 'job-1')).toEqual({ status: 'ready', join: new Set(), openEach: new Set([0]), held: new Set() });
+    expect(await readKeepJoin(db, PROJECT, 'job-1')).toEqual({ status: 'ready', join: new Set(), openEach: new Set([0]), held: new Set(), checksLeft: new Map([[0, 20]]) });
   });
   it('reads every page of a long event list', async () => {
     const { rows, looks } = cleanLooks(20, 'job-0');

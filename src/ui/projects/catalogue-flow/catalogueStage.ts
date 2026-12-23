@@ -148,8 +148,10 @@ export interface CatalogueStageInputs {
     readonly measured?: number;
     /** How many Keep may take after the keep-join filter; caps the Keep count. */
     readonly keepable?: number;
-    /** Ready results that wait for a spot check before Keep N may take them. */
+    /** Ready results a taught step changed, which Keep N may not take yet. */
     readonly spotCheck?: number;
+    /** How many more clean spot checks of this run would let Keep N take them all; absent when none would. */
+    readonly spotChecksLeft?: number;
     /** The full-size pass could not load on this page: Keep measures each draft itself, and the band says so quietly. */
     readonly checkedWhenKept?: boolean } | null;
   /** Photos the look does not cover. Above 0, every stage whose button is an export says so on its second line. */
@@ -375,7 +377,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
         : line, waitingTone(waiting), keepReady ?? undefined,
       // Never say "nothing kept yet" once anything was kept; show the real kept count instead.
       [keptTotal > 0 ? COPY.keptSoFar(keptTotal) : COPY.nothingChangedYet,
-        run?.spotCheck ? KEEP_JOIN_COPY.spotCheck(run.spotCheck) : null].filter(Boolean).join(' · '));
+        run?.spotCheck ? KEEP_JOIN_COPY.spotCheck(run.spotCheck, run.spotChecksLeft) : null].filter(Boolean).join(' · '));
     }
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
       ? secondaryWaiting : undefined;

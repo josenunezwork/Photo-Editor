@@ -4,22 +4,28 @@
  * looks the person later answered with "Not This One" from the grid, which count as changed.
  */
 import {
-  lookCounts, MIN_COUNTED_LOOK_MS, sameLookCounter, sampleBound, type LookCounterKeyV1, type RecordEventV1,
+  isSpotCheckLook, lookCounts, MIN_COUNTED_LOOK_MS, sameLookCounter, sampleBound, type LookCounterKeyV1, type RecordEventV1,
 } from '@/lib/automation/project/record/recordEvents';
 
 type LookedEvent = Extract<RecordEventV1, { type: 'result-looked' }>;
 
 export interface SpotCheckView {
+  /** Looks the run planned: its sample, and the ones a taught step needed. */
   readonly spot: { readonly opened: number; readonly changed: number };
   /** Looks at results that are not spot checks: every look minus the spot checks, never shown summed with them. */
   readonly others: { readonly opened: number; readonly changed: number };
-  /** True only when `sampleBound(0, spot.opened)` is non-null and nothing was changed. */
+  /**
+   * True only when `sampleBound(0, spot.opened)` is non-null, nothing was changed and every spot check was in a sample:
+   * a taught step's own spot checks were chosen for what was done to them, so they bound nothing about the rest.
+   */
   readonly mayBound: boolean;
   readonly foundLater: number;
   /** Results whose newest counted look says changed (for the band's "Look Through the Rest"). */
   readonly changedResultIds: readonly string[];
   /** Results with any counted look under this counter (for "the rest"). */
   readonly lookedResultIds: ReadonlySet<string>;
+  /** The ones among them whose newest counted look was a spot check. */
+  readonly checkedResultIds: ReadonlySet<string>;
 }
 
 /** The newest look at each result picture that `lookCounts` counts: same counter, full size, long enough. */
@@ -58,7 +64,6 @@ export function spotCheckView(events: readonly RecordEventV1[], counter: LookCou
   // Looks that said ok but were followed by a standing set-aside of the same result: changed, counted the way
   // `lookCounts` counts (one per result picture).
   const setAsideAfter = new Set(looks.filter(event => !countsAsChanged(event) && (asides.get(event.resultId) ?? 0) > event.seq));
-  const asideSpot = [...setAsideAfter].filter(event => event.sampled).length;
   const isChanged = (event: LookedEvent) => countsAsChanged(event) || setAsideAfter.has(event);
   const prefix = `method:${jobId}:`;
   const mine = looks.filter(event => event.resultId.startsWith(prefix));
@@ -66,13 +71,15 @@ export function spotCheckView(events: readonly RecordEventV1[], counter: LookCou
   const changedResultIds = [...new Set(mine.filter(isChanged).map(event => event.resultId))];
   const found = new Set<string>();
   for (const event of events) if (event.type === 'found-later') found.add(event.resultId);
-  const spotChanged = sample.changed + asideSpot;
+  const checks = looks.filter(isSpotCheckLook);
+  const spotChanged = checks.filter(isChanged).length;
   return {
-    spot: { opened: sample.looked, changed: spotChanged },
-    others: { opened: everyLook.looked - sample.looked, changed: everyLook.changed + setAsideAfter.size - spotChanged },
-    mayBound: spotChanged === 0 && sampleBound(0, sample.looked) !== null,
+    spot: { opened: checks.length, changed: spotChanged },
+    others: { opened: everyLook.looked - checks.length, changed: everyLook.changed + setAsideAfter.size - spotChanged },
+    mayBound: spotChanged === 0 && checks.length === sample.looked && sampleBound(0, sample.looked) !== null,
     foundLater: found.size,
     changedResultIds,
     lookedResultIds: new Set(mine.map(event => event.resultId)),
+    checkedResultIds: new Set(mine.filter(isSpotCheckLook).map(event => event.resultId)),
   };
 }

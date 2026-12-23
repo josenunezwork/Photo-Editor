@@ -13,6 +13,8 @@ export interface KeepJoin {
   readonly join: ReadonlySet<number>;
   readonly openEach: ReadonlySet<number>;
   readonly held: ReadonlySet<number>;
+  /** For ordinals in `openEach` that more clean spot checks would let join: how many more. One not here is only ever kept by opening it. */
+  readonly checksLeft?: ReadonlyMap<number, number>;
 }
 
 /**
