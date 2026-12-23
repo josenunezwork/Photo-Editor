@@ -4,22 +4,20 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { toggleTwoUp, TWO_UP_WIDTH_VARIABLE, useTwoUpStore } from '@/state/twoUpStore';
 
-const pane = vi.hoisted(() => ({ load: null as null | { promise: Promise<void>; arrive: () => void; fail: (error: Error) => void } }));
-vi.mock('./TwoUpPane', async () => {
-  await pane.load!.promise;
-  return { TwoUpPane: () => <section aria-label="The real pane" /> };
-});
+const pane = { arrive: () => {}, error: null as Error | null };
+const RealPane = () => <section aria-label="The real pane"><button data-two-up-close="true" type="button">Close it</button></section>;
 
 const tabs = [{ id: 'a', kind: 'document' }, { id: 'b', kind: 'document' }];
 const seatWidth = () => document.documentElement.style.getPropertyValue(TWO_UP_WIDTH_VARIABLE);
 
 beforeEach(() => {
   vi.resetModules();
-  let arrive = () => {};
-  let fail: (error: Error) => void = () => {};
-  const promise = new Promise<void>((resolve, reject) => { arrive = resolve; fail = reject; });
-  promise.catch(() => {});
-  pane.load = { promise, arrive, fail };
+  pane.error = null;
+  const loaded = new Promise<void>((resolve) => { pane.arrive = resolve; });
+  vi.doMock('./TwoUpPane', async () => {
+    await loaded;
+    return { get TwoUpPane() { if (pane.error) throw pane.error; return RealPane; } };
+  });
   useDocumentTabsStore.setState({ activeTabId: 'a', busy: false, tabs: tabs as never });
 });
 afterEach(() => {
@@ -39,7 +37,7 @@ it('says it is opening, stays wanted through a second press, and then toggles as
   act(toggleTwoUp);
   expect(useTwoUpStore.getState().open).toBe(true);
 
-  await act(async () => { pane.load!.arrive(); await pane.load!.promise; });
+  await act(async () => { pane.arrive(); });
   await screen.findByRole('region', { name: 'The real pane' });
   expect(screen.queryByText('Opening Two Up…')).toBeNull();
   expect(useTwoUpStore.getState().opening).toBe(false);
@@ -55,6 +53,37 @@ it('can be closed while it is opening, and gives the width back', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Close Two Up' }));
   expect(useTwoUpStore.getState()).toMatchObject({ open: false, opening: false });
   expect(seatWidth()).toBe('');
+});
+
+it('hands keyboard focus on to the pane that arrives, and leaves focus elsewhere alone', async () => {
+  const { TwoUpSeat } = await seat();
+  render(<><button type="button">Elsewhere</button><TwoUpSeat /></>);
+  act(toggleTwoUp);
+  screen.getByRole('button', { name: 'Close Two Up' }).focus();
+  await act(async () => { pane.arrive(); });
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close it' })));
+
+  act(toggleTwoUp);
+  screen.getByRole('button', { name: 'Elsewhere' }).focus();
+  act(toggleTwoUp);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Elsewhere' }));
+});
+
+it('keeps a failed load inside the stage, below dialogs, and moves focus to it', async () => {
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { TwoUpSeat } = await seat();
+  render(<div data-testid="stage"><TwoUpSeat /></div>);
+  act(toggleTwoUp);
+  screen.getByRole('button', { name: 'Close Two Up' }).focus();
+  pane.error = new TypeError('Failed to fetch dynamically imported module: /two-up.js');
+  await act(async () => { pane.arrive(); });
+  const notice = await screen.findByRole('region', { name: 'Two Up' });
+  expect(screen.getByTestId('stage').contains(notice)).toBe(true);
+  expect(notice.className).toContain('z-cover');
+  await vi.waitFor(() => expect(notice.contains(document.activeElement)).toBe(true));
+  act(toggleTwoUp);
+  expect(useTwoUpStore.getState().open).toBe(false);
+  quiet.mockRestore();
 });
 
 /** The seat keeps its lazy pane at module level, so each test takes a fresh one that shares the stores above. */

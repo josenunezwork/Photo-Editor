@@ -116,7 +116,7 @@ function TwoUpHeader({ tabId, title }: { tabId: string; title: string }) {
           data-two-up-switch="true" onClick={(event) => void switchTab(event.detail === 0)} type="button">{COPY.switchTo}</button>
       </Tooltip>
       <Tooltip content={COPY.close} side="bottom">
-        <button aria-label={COPY.close} className={BUTTON_ICON} onClick={() => useTwoUpStore.getState().setOpen(false)} type="button">
+        <button aria-label={COPY.close} className={BUTTON_ICON} data-two-up-close="true" onClick={() => useTwoUpStore.getState().setOpen(false)} type="button">
           <X aria-hidden="true" className="h-4 w-4" />
         </button>
       </Tooltip>

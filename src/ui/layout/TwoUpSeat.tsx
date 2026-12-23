@@ -13,8 +13,8 @@ import { retryableSurface } from './LazySurfaceBoundary';
 import { publishTwoUpWidth, TWO_UP_SPLITTER_PX, twoUpPaneStyle } from './twoUpSeatLayout';
 import { TWO_UP_SEAT_COPY as COPY } from './twoUpSeatCopy';
 
-// `corner`: a failed load floats over the canvas in a notice of its own width, so the canvas keeps the whole stage.
-const TwoUpPane = retryableSurface(async () => ({ default: (await import('./TwoUpPane')).TwoUpPane }), COPY.name, 'corner');
+// `stage`: a failed load floats over the canvas in a notice of its own width, so the canvas keeps the whole stage.
+const TwoUpPane = retryableSurface(async () => ({ default: (await import('./TwoUpPane')).TwoUpPane }), COPY.name, 'stage');
 const closeTwoUp = () => useTwoUpStore.getState().setOpen(false);
 
 /**
@@ -32,6 +32,11 @@ export function refitReturnedTab(): void {
   } catch { /* Automation holds the workspace; Fit is still one key away. */ }
 }
 
+/** Focus on the waiting pane goes on to what replaces it: the pane's Close, or the notice when the load failed. */
+function passFocusOn(): void {
+  queueMicrotask(() => document.querySelector<HTMLElement>('[data-two-up-close], [data-surface-seat="stage"] button')?.focus());
+}
+
 /** Holds the pane's place at the pane's own width while its code loads, so the canvas moves once and the wait is in view. */
 function TwoUpOpening() {
   const ref = useRef<HTMLElement | null>(null);
@@ -39,8 +44,13 @@ function TwoUpOpening() {
   useLayoutEffect(() => {
     const { setOpening } = useTwoUpStore.getState();
     setOpening(true);
-    const unpublish = ref.current ? publishTwoUpWidth(ref.current) : undefined;
-    return () => { setOpening(false); unpublish?.(); };
+    const pane = ref.current;
+    const unpublish = pane ? publishTwoUpWidth(pane) : undefined;
+    return () => {
+      setOpening(false);
+      unpublish?.();
+      if (pane?.contains(document.activeElement)) passFocusOn();
+    };
   }, []);
   return (
     <>
