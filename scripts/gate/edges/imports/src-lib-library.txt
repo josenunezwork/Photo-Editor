@@ -1,6 +1,8 @@
 dynamic src/lib/library/libraryDb.ts -> src/lib/automation/generalImage/methodLocalCompatibility.ts
 dynamic src/lib/library/libraryMaintenance.ts -> src/lib/automation/agent/creativePartner/series/seriesPersistence.ts
 dynamic src/lib/library/libraryMaintenance.ts -> src/lib/automation/project/jobs/database.ts
+dynamic src/lib/library/projectLeftovers.ts -> src/lib/automation/project/jobs/batchResultPreviews.ts
+dynamic src/lib/library/projectLeftovers.ts -> src/lib/automation/project/jobs/database.ts
 type src/lib/library/creativeContinuityDb.ts -> src/lib/automation/agent/creative/creativeSessionTypes.ts
 type src/lib/library/creativeContinuityDb.ts -> src/lib/automation/agent/creativePartner/assignmentTypes.ts
 type src/lib/library/creativeExampleDb.ts -> src/lib/automation/agent/creative/creativeSessionTypes.ts
@@ -19,6 +21,7 @@ value src/lib/library/creativeExampleDb.ts -> src/lib/referenceImages/encodedIma
 value src/lib/library/libraryMaintenance.ts -> src/lib/automation/generalImage/programMemoryStorage.ts
 value src/lib/library/lookText.ts -> src/lib/automation/generalImage/methodJsonBudgets.ts
 value src/lib/library/photoMeasurementWorker.ts -> src/lib/marketplace/plainBackgroundCutout.ts
+value src/lib/library/projectLeftovers.ts -> src/lib/automation/generalImage/programMemoryStorage.ts
 value src/lib/library/projectPhotoBrandRaster.ts -> src/lib/marketplace/brandMarks.ts
 value src/lib/library/projectPhotoPrep.worker.ts -> src/lib/automation/generalImage/methodLocalSubject.ts
 value src/lib/library/projectPhotoPrep.worker.ts -> src/lib/automation/generalImage/methodSampleProof.ts

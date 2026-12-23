@@ -479,7 +479,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['menu-rare-desktop-runs', 'src/lib/automation/project/hotFolder/hotFolderLedger.ts'],
     ['menu-rare-desktop-runs', 'src/ui/projects/away/keptFileRecords.ts'],
     ['menu-rare-desktop-runs', 'src/ui/projects/away/reshotPorts.ts'],
-    ['menu-rare-desktop-runs', 'src/ui/projects/away/unattendedRun.ts'],
+    ['menu-rare-schedule-start', 'src/ui/projects/away/unattendedRun.ts'],
     ['mask-reuse', 'src/ui/dialogs/layerMaskReviewConfirm.ts'],
     ['recorded-leaf', 'src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts'],
     ['agent-preparation-shared', 'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts'],
@@ -553,6 +553,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Framing layout and copy are read by the set-pixels worker; prefix rules would place them in agent-run (UI).
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setFramingCopy.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/askSetFraming.ts' },
+  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/askSetFrame.ts' },
+  // The set-pixels worker reads the crop math too, so it cannot sit in agent-run (UI); in look-photo-analysis every install carried it.
+  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/cropOperationRect.ts' },
+  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/contrastSubjectCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/busySceneCutout.ts' },
@@ -629,6 +633,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...IMAGE_FILE_HEADER_SOURCE_PATHS.map(path => ({ chunk: 'image-file-headers' as const, match: 'exact' as const, path })),
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/layer/layerTransform.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/layer/layerQuad.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/tools/cropOutput.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/homography.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/core/digest.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/command/requestNormalizer.ts' },
@@ -681,6 +686,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/compositeGenerativeGrounding.ts',
     // logoPlacement's cylinder wrap; unpinned it lands in agent-image-task and the kernels import the task back.
     'src/lib/automation/generalImage/cylinderSurface.ts',
+    // The kernels' operation list, also read by the recorded compiler; unpinned it lands in agent-image-task and forms a cycle.
+    'src/lib/automation/generalImage/cpuAdjustmentOps.ts',
     'src/lib/automation/generalImage/damageDetectors.ts',
     'src/lib/automation/generalImage/detailTransfer.ts',
     'src/lib/automation/generalImage/framingRaster.ts',
@@ -752,6 +759,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetSession.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetTypes.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetTilePure.ts' },
+  // Read only by the set's hooks; in agent-run they closed a cycle that ran this chunk before Ask's words were set.
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetInstructions.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetDiscardDialog.tsx' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askMeasuredFixBlocked.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx' },
   // Drawn only by the review above; on the agentRun/ prefix agent-run read the set's words back from this chunk (a cycle).
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetEnginePhotoChoice.tsx' },
@@ -891,6 +902,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/selection/subjectSelectionCopy.ts' },
   // Measures lines with text.ts for the store's text edits; a shared shell chunk would import text.ts back from editor-core.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/text/textLinePlace.ts' },
+  // Times canvas drafts against the store's History; a shared shell chunk would import the store back from editor-core.
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/canvasDraftUndo.ts' },
   // One frame around several layers: the store's edit and the geometry it reads, beside the layer and text code they call.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerSetTransform.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/state/layerSetTransform.ts' },
@@ -1125,6 +1138,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // boot; this is not an on-demand network family or a precache byte eviction.
   { chunk: 'library-maintenance', match: 'exact', path: 'src/lib/library/libraryMaintenance.ts' },
   { chunk: 'library-maintenance', match: 'exact', path: 'src/lib/automation/generalImage/programMemoryStorage.ts' },
+  // It needs the storage key above and only maintenance needs it: apart, the two chunks import each other.
+  { chunk: 'library-maintenance', match: 'exact', path: 'src/lib/library/projectLeftovers.ts' },
   // Cloud-sync sidecars load through Library's fixed first-use import. Keep
   // their named chunk install-precached for offline availability while the
   // boot guard below prevents parsing it on an ordinary empty Hub open.
@@ -1294,6 +1309,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/project/projectArchiveDetails.ts' },
   { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/project/projectArchiveRecord.ts' },
   { chunk: 'project-families', match: 'prefix', path: 'src/ui/projects/families-lazy/' },
+  // Products and By Product both read it, and Products already loads By Product's chunk; in Products' own chunk it made a cycle.
+  { chunk: 'project-families', match: 'exact', path: 'src/lib/library/productSheet.ts' },
   { chunk: 'project-overview', match: 'prefix', path: 'src/ui/projects/overview-lazy/' },
   { chunk: 'project-products', match: 'prefix', path: 'src/ui/projects/products-lazy/' },
   { chunk: 'project-products', match: 'prefix', path: 'src/lib/library/products-lazy/' },
@@ -1486,6 +1503,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The catalogue check strip and the method live stage are its only readers.
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/SettleIn.tsx' },
   { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/catalogue-check-lazy/' },
+  { chunk: 'catalogue-check', match: 'exact', path: 'src/lib/library/projectConsistencyStore.ts' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
   { chunk: 'lut-picker', match: 'exact', path: 'src/ui/panels/properties/lutImport.ts' },
@@ -1651,9 +1669,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/projects/HotFolderPanel.tsx',
     'src/ui/projects/ScheduleRunDialog.tsx',
     'src/ui/projects/useProjectMenuOpener.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-desktop-runs', match: 'exact', path })),
+  // The app shell starts due runs on any screen, so their start must not bring in the panels above.
+  ...([
+    'src/ui/projects/scheduledRunStart.ts',
     'src/lib/automation/project/schedule/runSchedule.ts',
     'src/lib/platform/scheduledRunNotice.ts',
-  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-desktop-runs', match: 'exact', path })),
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-schedule-start', match: 'exact', path })),
   // Photo Info and Document Info load on first open. The shared sheet has its own chunk, so the File menu's Document
   // Info never pulls the project page's models in with it.
   ...([

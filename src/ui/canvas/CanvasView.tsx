@@ -1,4 +1,5 @@
 import { DialogWait, WaitLine } from '@/ui/primitives/Waiting';
+import { HUB_KEEP_WAIT, hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { CullWait } from '@/ui/projects/CullWait';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
@@ -282,6 +283,7 @@ import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
 import {
   appendActiveNotification,
   conditionNotificationPolicy,
+  recoveryStorageFullPolicy,
   operationNotificationPolicy,
   notificationsAfterClear, notificationWasUndone,
   retireNotificationCondition,
@@ -1047,7 +1049,7 @@ function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
 
   if (busy) {
     chrome.dataset.documentTabsBusy = 'true';
-    chrome.setAttribute('inert', '');
+    if (!(hubKeepRunning() && useEditorStore.getState().hubOpen)) chrome.setAttribute('inert', '');
     return;
   }
 
@@ -2295,11 +2297,15 @@ export function CanvasView() {
         // Cancel Batch while a batch ran.
         || isLocalShortcutBoundary(event.target)
         || isLocalBlobDownloadActivation(event)
+        // Ask is keeping photos behind the project page, where Stop, scrolling and looking around stay in use.
+        || hubKeepLetsThrough(event)
       ) {
         return;
       }
       if (event.cancelable) event.preventDefault();
       event.stopImmediatePropagation();
+      // No dim says the window is busy during such a Keep, so a refused press does.
+      if (event.type === 'click' && hubKeepRunning() && useEditorStore.getState().hubOpen) contextRestoreNoticeRef.current?.(HUB_KEEP_WAIT);
     };
     const blockedEvents = [
       'beforeinput',
@@ -2371,9 +2377,11 @@ export function CanvasView() {
     if (resolved === null) inlineTextDraftSessionRef.current = null;
     setInlineTextEditState(resolved);
   }, []);
+  const readUnderNewText = useCallback((target: EditorDocument, rect: RectShape) =>
+    compositorRef.current?.readCompositeRegionPixelsSrgb(target, rect) ?? null, [compositorRef]);
   const inlineTextBox = useInlineTextBox({
     editRef: inlineTextEditRef, inputRef: inlineTextAreaRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit,
-    onStyleRefused: refuseInlineTextStyle,
+    onStyleRefused: refuseInlineTextStyle, readUnder: readUnderNewText,
   });
   const sourceDocumentDraftIsActive = useCallback((): boolean => {
     const state = useEditorStore.getState();
@@ -3559,6 +3567,7 @@ export function CanvasView() {
         installLayerMaskCheckedAsync: (layer, width, height, alpha8, options) =>
           compositor.installLayerMaskCheckedAsync(layer, width, height, alpha8, options),
         deleteMask: (layerId) => compositor.deleteMaskResource(layerId),
+        maskPixelToken: (layerId) => compositor.getMaskPixelRevisionToken(layerId),
         copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
         stageLayerBackup: (sourceId, targetId) => compositor.stageLayerBackup(sourceId, targetId),
         beginLazyLayerBackup: (sourceId, targetId) => compositor.beginLazyLayerBackup(sourceId, targetId),
@@ -5748,7 +5757,7 @@ export function CanvasView() {
         },
       };
       showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName, entry.requiredBytes), 'error', action,
-        undefined, conditionNotificationPolicy(documentId, 'autosave-protection'));
+        undefined, entry.code === 'quota' ? recoveryStorageFullPolicy(documentId) : conditionNotificationPolicy(documentId, 'autosave-protection'));
     }
   }, [activeDocumentTabId, autosaveUnprotectedTabs, document?.id, documentTabsRef, showToast]);
 
@@ -6332,9 +6341,12 @@ export function CanvasView() {
     };
     const unsubscribeTabs = useDocumentTabsStore.subscribe(reconcile);
     const unsubscribeLibrarySave = useProjectCollectionSaveStore.subscribe(reconcile);
+    // A project save counts once the Library shows its row, which can follow its receipt (useDocumentIO notes the savepoint first).
+    const unsubscribeLibrary = useLibraryStore.subscribe((state, previous) => { if (state.projects !== previous.projects) reconcile(); });
     return () => {
       unsubscribeTabs();
       unsubscribeLibrarySave();
+      unsubscribeLibrary();
     };
   }, [activeDocumentTabIdRef, runDeferredRecoveryCleanup]);
 
@@ -8635,7 +8647,7 @@ export function CanvasView() {
         resizeCanvasInStore(safeWidth, safeHeight, anchor, { isolationToken: options.mutationAuthority.isolationToken });
         return;
       }
-      executeManualDocumentGeometry({ kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor: anchor ?? 'top-left' });
+      return executeManualDocumentGeometry({ kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor: anchor ?? 'top-left' });
     },
     [executeManualDocumentGeometry, resizeCanvasInStore],
   );

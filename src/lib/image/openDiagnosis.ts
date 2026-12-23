@@ -111,6 +111,7 @@ function errorSaysTooLarge(error: unknown): boolean {
 export async function diagnoseImageFailure(file: File, error: unknown): Promise<{ reason: ImageOpenProblem; message: string }> {
   const { name } = file;
   if (file.size === 0) return { reason: 'empty', message: imageOpenProblemCopy.empty(name) };
+  if (error instanceof Error && error.name === 'JpegScanLimitError') return { reason: 'damaged', message: imageOpenProblemCopy.tooManyPasses(name) };
   const damaged = { reason: 'damaged', message: imageOpenProblemCopy.damaged(name) } as const;
   try {
     const size = await probeImageDimensionsFast(file);

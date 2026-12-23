@@ -1,0 +1,15 @@
+{
+  "base": "dcf63c601dabe40fe512ea3d772a54c8f7de14edc141890300c57238f81d43aa",
+  "result": "c1bb49a366e0ef195f240d4076a2a5b8b981e72cd0c8c66e073ee45784b038be",
+  "declarations": [
+    {
+      "lane": "eng-which",
+      "files": [
+        "src/lib/automation/generalImage/sceneModelBuilder.ts",
+        "src/lib/automation/generalImage/sceneModelTypes.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Adds one lazily measured read, getLocalRemovalExtra, whose only caller is layerProgramFlow.ts (Ask). Parts, mattes, write scopes and getAttachedShadow are unchanged, and no saved-Look runner reads the new method."
+    }
+  ]
+}

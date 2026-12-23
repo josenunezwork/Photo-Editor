@@ -44,8 +44,9 @@ retry failed photos, run the same command again with the same `--out`; no flag i
   in `--out`, the command stops and names it. Add `--resume` to continue with the new settings (photos they
   change are made again), `--fresh` to make every photo again, or use another folder. For `catalogue:fix`
   the settings are those of the report; a report measured again after you added photos continues.
-- `--fresh` deletes nothing. A finished file is replaced when its new one is ready, and files the new
-  settings no longer use stay. Use it after updating GIMPshop if you want every photo made by the new version.
+- No picture is deleted. One that a different picture takes the place of is kept in `.replaced-outputs` inside `--out`,
+  each version beside the last; only you may delete that folder. Files the new settings no longer use stay. Use `--fresh`
+  after updating GIMPshop if you want every photo made by the new version.
 - A folder made before settings were recorded continues too. Each photo is checked by itself, and the run
   says how many it kept and how many it made again.
 - A folder with other files in it, or with a run of another command or another photo folder, is refused.
@@ -55,6 +56,10 @@ Each run ends with a count on stderr of photos done, retried and done, failed wi
 done, and says how many of them still need your review. The result JSON on stdout and the exit codes are
 unchanged: a refused folder exits 1. `marketplace:batch` continues in the same way; there the messages are on
 stdout (stderr with `--json`) and a refused folder exits 2.
+
+The answer for each photo is also in `run-v1/` inside `--out`, in one form for every batch command: see
+[reading a run](../run-contract.md). `npm run run:read -- OUT` shows it, and `--exit-codes run-v1` makes the command use
+the shared exit codes.
 
 Fixed PNGs
 and the correction manifest are byte-identical for the same input bytes, grouping, report,
@@ -93,11 +98,17 @@ npm run catalogue:one-shape -- --input /catalogue/products --out /catalogue/one-
 ```
 
 Where the new shape needs more backdrop than the photo has, a plain backdrop is continued with its own shading and grain.
+Mild vignetting, a soft shadow and JPEG noise still count as plain. Where the photo is larger than the shape, only plain
+backdrop is cropped. The margin is measured from the product alone: a cast shadow and lettering beside it stay in the
+picture but do not move it. The photo itself is only scaled, with one exception: a
+faint line of up to 4 pixels along its edge, no more than 8 of 255 steps from the backdrop beside it, is painted over, and
+`frameLine` in the photo's row says how many pixels on each side. Anything stronger there is left alone and usually held.
 `manifest.json` gives each photo a `verdict`, a `reason` and the `output` path; `triage.html` shows before and after.
 
 - **pass**: the picture is ready.
-- **look**: a picture was written, with a reason to check it: it was enlarged more than 1.5 times, a strong shadow may
-  have moved the product off center or made it too small, something faint at the edge may be cut, or a transparent background became white.
+- **look**: a picture was written, with a reason to check it: it was enlarged more than 2 times, the product
+  is smaller or off center so that its shadow or lettering stays in the picture, something faint was counted with the
+  product or may be cut at the edge, the join with the added backdrop may show, or a transparent background became white.
 - **held**: no picture. The backdrop is a scene or not plain enough to continue, the product touches the edge of the
   photo or was not found, or the photo would be enlarged more than 3 times.
 

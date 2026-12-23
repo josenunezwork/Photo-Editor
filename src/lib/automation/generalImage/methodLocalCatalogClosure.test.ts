@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CAPABILITY_RUNTIME_SOURCE_FILES } from './capability/capabilityRuntimeManifest';
+import { CATALOG_DIGESTS, CODE_PARTS, codePartOf } from '@/../scripts/methodLocalDigest/codeParts';
 import { LOCAL_METHOD_IMPLEMENTATION_FILES } from './methodLocalCatalog';
 import { buildCataloguePartAtlas } from './catalogueLayerRunner';
 import * as criticCoverageKernel from './criticCoverageKernel';
@@ -24,7 +25,13 @@ const SEEDS = [
 ] as const;
 const MATTE_MODULE = /^src\/lib\/(marketplace|selection|segmentation|pixelOps)\/|^src\/model\/Selection|^src\/tools\/select\/|creativePartner\/regions\/|generalImage\/(methodLocal(Subject|Sam|SmoothBackdrop|Framing)|logoPlacement|methodSamProtocol|methodBrandMarks)\.ts$/;
 // Reached but not deciding pixels, mattes or holds (ADR 0201). The catalog itself carries the digest.
-const NOT_COVERED = new Set(['src/lib/automation/generalImage/methodLocalCatalog.ts']);
+const NOT_COVERED = new Set([
+  'src/lib/automation/generalImage/methodLocalCatalog.ts',
+  'src/lib/automation/generalImage/methodLocalCompatibility.ts', // decides whether a stored proof still binds, not what it renders
+  'src/lib/automation/generalImage/methodEscalation.ts', // lists photos after their holds are decided
+  'src/lib/automation/agent/creativePartner/setFramingCopy.ts', // copy
+  'src/lib/shell/copyFormat.ts', // copy
+]);
 
 function resolveImport(from: string, spec: string): string | null {
   const base = spec.startsWith('@/') ? join('src', spec.slice(2)) : spec.startsWith('.') ? join(dirname(from), spec) : null;
@@ -93,8 +100,15 @@ const CATALOGUE_SEEDS = ['scripts/catalogue/methodRun.ts'] as const;
 const CATALOGUE_MODULE = /^scripts\/catalogue\/(methodWorker|methodBrandMarkFile|roleProgramCatalogue|localMethod|methodSubjectAdmission|methodRecurringCaptions|lifestyleSource)\.ts$|generalImage\/methodOutputs\.ts$/;
 // Reached from methodRun.ts but not deciding pixels, mattes or holds (ADR 0201). Each names why.
 const CATALOGUE_OFF_ROUTE: Readonly<Record<string, string>> = {
+  'scripts/catalogue/methodSubjectAdmission.ts': 'compares what run.json bound with this run',
+  'src/lib/automation/project/jobs/projectMethodStorage.ts': 'the size limit of an imported mark set',
+  'scripts/catalogue/methodBatch.ts': 'worker scheduling',
+  'scripts/catalogue/methodFileIO.ts': 'bounded file reads',
+  'scripts/methodLocalDigest/runCode.ts': 'names the code identity itself',
   'src/lib/platform/archiveLimits.ts': 'bounds the read-back of an already verified output when a completed run is delivered',
   'scripts/catalogue/batchJournal.ts': 'held-out path guard (refuseHeldOutPath) on input and output paths; no output pixel, matte or hold depends on it',
+  'scripts/catalogue/batchSupervisor.ts': 'worker death handling: retry, stop and process cleanup; a photo is only ever computed by the listed methodWorker.ts',
+  'scripts/catalogue/methodVerdict.ts': 'words for people, from a row whose hold is already decided',
   'scripts/catalogue/catalogueFolderInput.ts': 'which folder entries are inputs',
   'scripts/catalogue/report.ts': 'exception report grouping and text after holds are decided',
   'scripts/catalogue/proofSheet.ts': 'contact sheet for people, not a product output',
@@ -149,6 +163,7 @@ const RUNNER_OFF_ROUTE: Readonly<Record<string, string>> = {
   [gi('operationRegistry')]: 'planner registry; the two constants the route reads (straighten clamp, studio-shadow defaults) are pinned below',
   [gi('nativeMarkGrounding')]: 'native-ROI part masks only; Tier-0 parts carry no nativeRoi',
   [gi('objectShadowGrounding')]: sceneTier1,
+  [gi('localRemovalShadow')]: 'getLocalRemovalExtra only, which Ask reads in layerProgramFlow; no file on a saved Look route calls it (asserted below)',
   [gi('markResidue')]: sceneTier1,
   [gi('scatteredSpecks')]: sceneTier1,
   [gi('colorRegionQuery')]: sceneTier1,
@@ -162,32 +177,56 @@ const RUNNER_OFF_ROUTE: Readonly<Record<string, string>> = {
 
 describe('saved-Look digest coverage', () => {
   it('lists every file in the import closure of the Method matte and hold decision', () => {
-    const pinned = new Set(readdirSync(join(root, 'scripts/methodLocalDigest/entries/pinned'))
-      .map(name => name.replace(/\.json$/, '').replaceAll('__', '/')));
     const listed = new Set<string>(LOCAL_METHOD_IMPLEMENTATION_FILES);
     const reached = matteHoldClosure();
     expect(reached.size).toBeGreaterThan(20);
-    const missing = [...reached].filter(file => !listed.has(file) && !pinned.has(file) && !NOT_COVERED.has(file));
+    const missing = [...reached].filter(file => !listed.has(file) && !NOT_COVERED.has(file));
     expect(missing).toEqual([]);
+  });
+
+  it('puts code in a part that not every Look depends on only when no Look step reaches it otherwise', () => {
+    // A file wrongly taken out of `look` would let a Look outlive a change to code it runs.
+    const listed = new Set<string>(LOCAL_METHOD_IMPLEMENTATION_FILES);
+    expect(Object.values(CODE_PARTS).flat().filter(file => !listed.has(file))).toEqual([]);
+    // Each named import is only reached by something no ordinary run of a Look has.
+    const elsewhere: Readonly<Record<string, readonly string[]>> = {
+      // With a reference tone.
+      [gi('methodLocalRunner')]: [gi('methodLocalOperations'), 'src/lib/automation/agent/creativePartner/treatmentMapping.ts'],
+      // With --layer-program, which says its results are not covered by the Look's samples.
+      'scripts/catalogue/methodRun.ts': ['scripts/catalogue/roleProgramCatalogue.ts', gi('catalogueLayerRunner')],
+      // For a fill, repair, recolour or adjust layer. A compiled Look has only asset patches, drawn by its own runner.
+      [gi('sources/layerSourceComposite')]: [gi('studioShadowRaster'), gi('sources/fillSource'), gi('sources/inpaintSource'),
+        gi('sources/railExtrusion'), gi('sources/seamContinuation'), gi('glareRepair')],
+      [gi('paidMarkFootprint')]: [gi('criticCoverageKernel')],
+      [gi('recolorLayer')]: [gi('recolorMaterial'), gi('recolorPhysics'), gi('targetColorResolver')],
+      // An asset patch reaches only its check for a whole-photo operation, which it is not.
+      [gi('sources/opSource')]: [gi('methodLocalOperations'), gi('operationDeviceSkill'), gi('operationRaster'), gi('compressionRepair'), gi('glareRepair'),
+        gi('harmonizeAppearance'), gi('localFrameRunner'), gi('sources/fillSource'), 'src/lib/selection/subjectBackgroundColours.ts'],
+      [gi('layerProgramAdjustments')]: ['src/engine/ops/registry.ts', 'src/engine/ops/edgeSafeDetail.ts', 'src/engine/ops/curveMath.ts', 'src/engine/ops/studioLightField.ts', 'src/engine/ops/gaussianPyramid.ts'],
+      // For measuring a scene, which a Look's own masks replace.
+      [gi('sceneModelAnalysis')]: ['src/tools/autoStraighten.ts', gi('recolorMaterial')],
+    };
+    const lookParts: readonly string[] = CATALOG_DIGESTS.LOCAL_METHOD_LOOK_DIGEST;
+    const stray = [...listed].flatMap(file => lookParts.includes(codePartOf(file)) ? valueImports(file)
+      .filter(imported => listed.has(imported) && !lookParts.includes(codePartOf(imported)) && !elsewhere[file]?.includes(imported))
+      .map(imported => `${file} -> ${imported}`) : []);
+    expect(stray).toEqual([]);
   });
 
   it('lists the hold decisions the Method runner and catalogue runner call outside the matte modules', () => {
     for (const file of [
       'src/lib/automation/generalImage/catalogueSetSummary.ts',
-      'src/lib/automation/generalImage/methodEscalation.ts',
       'scripts/catalogue/lifestyleSource.ts',
     ]) expect(LOCAL_METHOD_IMPLEMENTATION_FILES).toContain(file);
   });
 
   it('lists every file that decides pixels, mattes or holds on the saved-Look role-program route', () => {
-    const pinned = new Set(readdirSync(join(root, 'scripts/methodLocalDigest/entries/pinned'))
-      .map(name => name.replace(/\.json$/, '').replaceAll('__', '/')));
     const listed = new Set<string>(LOCAL_METHOD_IMPLEMENTATION_FILES);
     const runtime = new Set<string>(CAPABILITY_RUNTIME_SOURCE_FILES);
     const route = closure(ROUTE_SEEDS, ROUTE_MODULE);
     expect(route.has(gi('layerProgramRunner'))).toBe(true);
     expect(route.has(gi('capability/capabilityBrowserSandbox'))).toBe(true);
-    const missing = [...route].filter(file => !listed.has(file) && !pinned.has(file) && !runtime.has(file)
+    const missing = [...route].filter(file => !listed.has(file) && !runtime.has(file)
       && !NOT_COVERED.has(file) && !Object.hasOwn(OFF_ROUTE, file));
     expect(missing).toEqual([]);
     // An exclusion that is listed or no longer reached is stale.
@@ -196,14 +235,12 @@ describe('saved-Look digest coverage', () => {
   });
 
   it('lists every file that decides pixels, mattes or holds on the catalogue saved-Look runner', () => {
-    const pinned = new Set(readdirSync(join(root, 'scripts/methodLocalDigest/entries/pinned'))
-      .map(name => name.replace(/\.json$/, '').replaceAll('__', '/')));
     const listed = new Set<string>(LOCAL_METHOD_IMPLEMENTATION_FILES);
     const runtime = new Set<string>(CAPABILITY_RUNTIME_SOURCE_FILES);
     const route = closure(CATALOGUE_SEEDS, CATALOGUE_MODULE);
     expect(route.has('scripts/catalogue/methodWorker.ts')).toBe(true);
     expect(route.has(gi('methodOutputs'))).toBe(true);
-    const missing = [...route].filter(file => !listed.has(file) && !pinned.has(file) && !runtime.has(file)
+    const missing = [...route].filter(file => !listed.has(file) && !runtime.has(file)
       && !NOT_COVERED.has(file) && !Object.hasOwn(CATALOGUE_OFF_ROUTE, file));
     expect(missing).toEqual([]);
     expect(Object.keys(CATALOGUE_OFF_ROUTE).filter(file => listed.has(file) || !route.has(file))).toEqual([]);
@@ -220,15 +257,13 @@ describe('saved-Look digest coverage', () => {
   });
 
   it('lists every file that decides pixels, mattes or holds behind the catalogue role-program renderer', () => {
-    const pinned = new Set(readdirSync(join(root, 'scripts/methodLocalDigest/entries/pinned'))
-      .map(name => name.replace(/\.json$/, '').replaceAll('__', '/')));
     const listed = new Set<string>(LOCAL_METHOD_IMPLEMENTATION_FILES);
     const runtime = new Set<string>(CAPABILITY_RUNTIME_SOURCE_FILES);
     const route = closure(RUNNER_SEEDS, RUNNER_MODULE);
     for (const file of [gi('sources/opSource'), gi('sources/assetSource'), gi('sceneModelBuilder'), gi('layerProgramAdjustments')]) {
       expect(route.has(file)).toBe(true);
     }
-    const missing = [...route].filter(file => !listed.has(file) && !pinned.has(file) && !runtime.has(file)
+    const missing = [...route].filter(file => !listed.has(file) && !runtime.has(file)
       && !NOT_COVERED.has(file) && !Object.hasOwn(RUNNER_OFF_ROUTE, file));
     expect(missing).toEqual([]);
     expect(Object.keys(RUNNER_OFF_ROUTE).filter(file => listed.has(file) || !route.has(file))).toEqual([]);
@@ -251,6 +286,20 @@ describe('saved-Look digest coverage', () => {
     const atlas = buildCataloguePartAtlas({ width: size, height: size, data }, '0'.repeat(64));
     expect('getGroundedMarkTargets' in atlas).toBe(false);
     expect(atlas.workingSize).toEqual(atlas.nativeSize);
+    // Only Ask's flow reads getLocalRemovalExtra, the one method that reaches localRemovalShadow. No file on any saved Look
+    // route names it but the two that define it, no route reaches the flow, and the builder calls it from nowhere else.
+    const flow = 'src/automationRuntime/generalImage/layerProgramFlow.ts';
+    const routes = [matteHoldClosure(), closure(ROUTE_SEEDS, ROUTE_MODULE), closure(CATALOGUE_SEEDS, CATALOGUE_MODULE), closure(RUNNER_SEEDS, RUNNER_MODULE)];
+    const reached = new Set([...routes.flatMap(route => [...route]), ...LOCAL_METHOD_IMPLEMENTATION_FILES, 'scripts/catalogue/methodWorker.ts']);
+    expect(reached.has(flow)).toBe(false);
+    expect([...reached].filter(file => /getLocalRemovalExtra/.test(readFileSync(join(root, file), 'utf8'))).sort())
+      .toEqual([gi('sceneModelBuilder'), gi('sceneModelTypes')]);
+    // Any form of import counts, and any call: the builder defines the method and never calls it itself.
+    expect([...reached].filter(file => /['"`][^'"`\n]*\/localRemovalShadow(?:\.\w+)?['"`]/.test(readFileSync(join(root, file), 'utf8'))))
+      .toEqual([gi('sceneModelBuilder')]);
+    const builder = readFileSync(join(root, gi('sceneModelBuilder')), 'utf8').replace(/^\s*(?:\/?\*|\/\/).*$/gm, '');
+    expect(builder.match(/\w*LocalRemovalExtra\b|\bmeasureLocalRemovalShadow\(|\bspread\(/g)).toEqual([
+      'getLocalRemovalExtra', 'measureLocalRemovalExtra', 'measureLocalRemovalExtra', 'spread(', 'measureLocalRemovalShadow(']);
     // Route constants read from the unlisted planner registry.
     expect(GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES).toBe(15);
     expect(GENERAL_IMAGE_STUDIO_SHADOW_DEFAULTS).toEqual({ light: 'top-front', strength: 0.5 });

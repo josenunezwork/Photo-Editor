@@ -30,8 +30,9 @@ export function staticSteps(options?: { full: boolean; hosted?: boolean; paralle
 export const DESKTOP_TRIGGER_PATHS: string[];
 export const DESKTOP_INSTALL_HINT: string;
 export function desktopSteps(options: { full?: boolean; only?: string }, changed: string[] | null, root?: string, env?: Record<string, string | undefined>): { lines: string[]; steps: GateStep[] };
-export const AGENTIC_TRIGGER_PATHS: string[];
+export function agenticReason(options: { full?: boolean }, changed: string[] | null, root?: string): string | null;
 export function agenticSteps(options: { full?: boolean; only?: string }, changed: string[] | null, root?: string): { lines: string[]; steps: GateStep[] };
+export function heavySteps(options: { full?: boolean; only?: string }): GateStep[];
 export function retriesAfterFailure(step: GateStep, code: number, output: string): boolean;
 export function failureReasons(output: string, code: number): string[];
 export function unitFailureReasons(report: string, expected: string[], root?: string): string[] | null;

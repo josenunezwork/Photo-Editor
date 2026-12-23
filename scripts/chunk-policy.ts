@@ -499,6 +499,8 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
 export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/automationRuntime/generalImage/generalImageServiceAvailability.ts',
   'src/automationRuntime/generalImage/imageRouteAvailability.ts',
+  // Pure numbers the route check above reads while it loads; in the engine's core they would close an import cycle.
+  'src/lib/automation/generalImage/paidTurnCalls.ts',
   // Pure record shapes the image-engine group in Ask reads at its first paint (the sent row, the key checks and the
   // spot-check sample). The record database itself stays in the on-demand project-record chunk, behind `import()`.
   'src/lib/automation/project/groupEngine/groupSendRecord.ts',
@@ -513,6 +515,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/creativePartner/colorTreatments.ts',
   'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts',
   'src/lib/automation/agent/creativePartner/markRemovalRequest.ts',
+  'src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts',
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts',
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts',
   'src/lib/automation/agent/creativePartner/providerTypes.ts',
@@ -561,6 +564,8 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/ui/primitives/RadioGroup.tsx',
   'src/ui/primitives/askGlyphs.tsx',
   'src/ui/primitives/askStatusGlyphs.tsx',
+  // Check Consistency hands its fix to Ask through this store.
+  'src/lib/shell/askSetFixRequest.ts',
 ] as const);
 
 /**
@@ -770,6 +775,7 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/generalImage/layerProgramOverlay.ts',
   'src/lib/automation/generalImage/layerProgramRepair.ts',
   'src/lib/automation/generalImage/layerSourceTiling.ts',
+  'src/lib/automation/generalImage/localRemovalShadow.ts',
   'src/lib/automation/generalImage/markGroundingConfirmation.ts',
   'src/lib/automation/generalImage/markResidue.ts',
   'src/lib/automation/generalImage/markSegmentGrounding.ts',
@@ -1016,6 +1022,8 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   // recorded-automation it gave that chunk a static edge back to the renderer's chunk, a cycle whose evaluation read
   // RECORDED_PICTURE_COPY before initialization (check-chunk-evaluation, main df0c82061).
   'src/lib/automation/recorded/recordedProjectRun.ts',
+  // Imported by the project run above; it only reads recorded-automation.
+  'src/lib/automation/recorded/recordedWholePhoto.ts',
 ] as const);
 
 /**

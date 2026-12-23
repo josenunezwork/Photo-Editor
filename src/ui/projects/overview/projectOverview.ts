@@ -69,7 +69,8 @@ export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
     const state = resolvedStates.get(id) ?? 'none';
     const own = hasOwnEdit(ref);
     if (own || state === 'kept' || state === 'ready' || state === 'held' || fix === 'by-hand' || fix === 'ask') ids.edited.add(id);
-    if (state === 'kept' || state === 'fixed' || (own && state === 'none')) ids.checked.add(id);
+    // Saving an edit is not a check: only a decision about the photo as it is now counts.
+    if (state === 'kept' || state === 'fixed') ids.checked.add(id);
     if (heads?.heads[id] !== undefined && (heads.heads[id] === photoDeliveryHeadWitness(ref) || sameContent.has(id))) ids.delivered.add(id);
   }
   // The band's own count (`useCatalogueDelivery`), so the tile's number is the one Export Changed carries.

@@ -252,13 +252,29 @@ silently sweeps these stores.
 | `gimpshop-library-tiles` | Tiled pixel data for Library snapshot documents and saved versions. | **Yes.** |
 | `gimpshop-recovery` | Crash-recovery copies for dirty tabs. | No — deleted. |
 | `gimpshop-tile-checkpoints` | The 256 px tile store backing those copies. | No — deleted. |
-| `gimpshop-automation-jobs` | Durable **Activity** receipts and plans. | No — deleted. |
+| `gimpshop-automation-jobs` | Runs with their prepared photos, and **Activity**. A run is deleted with its project. | No — deleted. |
+| `gimpshop-batch-result-previews` | Before and after previews of batch runs. | No — deleted. |
+| `gimpshop-project-prep` | Cutouts, brand marks and measurements worked out from project photos. | No — deleted; made again when needed. |
+| `gimpshop-library-grid-derivatives` | Larger previews of project photos. | No — deleted; made again when needed. |
+| `gimpshop-undo-spill`, `gimpshop-resource-pages-…` | Pixels of open photos and their undo steps, moved out of memory. | No — deleted, except those of another open tab. |
+| `gimpshop-creative-studio`, `gimpshop-creative-studio-integrity` | Creative sessions and the key that signs them. | No — deleted. |
 | `gimpshop-automation-memory` | Automation working memory. | No — deleted. |
 | `gimpshop-agent-run-history` | Legacy Agent Run entries may remain, including typed goal text; the retired workspace no longer reads them. | No — deleted. |
 | `gimpshop-spatial-masks` | Reviewed local region-treatment masks. | No — deleted. |
 | `gimpshop-generated-references` | Generated-reference receipt objects. | No — deleted. |
 | `gimpshop-brand-kits` | Brand kit logos, one PNG each (up to 2048 pixels and 2 MB). | No — deleted. |
 | `gimpshop-project-deliveries` | Each project's **Destinations**: their names and export settings, which version of each photo was last exported to them and when, and photos you left out. No file names, folder names or pictures. | No — deleted. |
+| `gimpshop-project-consistency` | Check Consistency measurements (numbers and a background color per photo) and what you chose to leave alone. No pixels or file names. Deleted with the project. | No — deleted. |
+
+### Private files and caches
+
+| Place | Contents | Survives an account erase? |
+| --- | --- | --- |
+| `gimpshop-imported-originals` | Original photo files copied in when an agent imported them. | Those a saved project uses, **yes**. The rest are deleted. |
+| `gimpshop-photo-pages`, `gimpshop-undo-spill` | Pixels of open photos and their undo steps. | No — deleted, except those of another open tab. |
+| `batch-export-zips`, `recorded-export-staging` | Exported photos on their way into a ZIP. | No — deleted. |
+| Cache `gimpshop-local-models-v1` | Downloaded on-device models. | **Yes** — nothing in it is yours. |
+| Cache `gimpshop-shell:…` | The app's own files for offline use. | **Yes** — nothing in it is yours. |
 
 ### Library budgets
 
@@ -275,7 +291,7 @@ silently sweeps these stores.
 
 ### localStorage keys
 
-Representative small preference and preset values, prefixed `gimpshop:` or `gimpshop.`:
+Representative small preference and preset values, prefixed `gimpshop:`, `gimpshop.` or `gimpshop-`:
 
 `gimpshop:appearance`, `gimpshop:experienceMode`, `gimpshop:panelDockWidth`,
 `gimpshop:panelDockLayout`, `gimpshop:proPanelDockSplit`, `gimpshop:inspectorDisclosure`,
@@ -587,22 +603,22 @@ family and major version when available, rather than the raw user-agent string.
 ## Clearing local data
 
 - **One document or project.** Use the Project Hub's per-document **Remove** and per-project
-  delete actions. These are the only commands that delete saved Library projects.
+  delete actions. These are the only commands that delete saved Library projects. Deleting a project
+  permanently also deletes its runs with their prepared photos and previews, its cutouts and measurements, its imported
+  originals that no other project uses, and what Ask and the project page remember about it. If the tab closes before that
+  is done, it is finished the next time the app opens. Removing one photo keeps its imported original until the
+  project is deleted permanently or you erase the workspace.
 - **Everything a session left behind (hosted builds).** Signing out opens **Sign Out of This Browser?** with a shared-browser warning — *"keeping the local workspace means the next person
   who signs in on this browser can see open documents and crash-recovery snapshots"* — and two
   choices: **Keep local workspace and sign out**, or **Erase local workspace and sign out**.
 
-  Erase removes, in the app's own words: "the in-memory editor, recovery snapshots, automation
-  history, presets, recents (including their thumbnails and remembered file access), and GIMPshop
-  preferences from this browser. Saved Library projects are kept — delete those from the Library if
-  you also want them gone. Export anything you need first; this cannot be undone."
+  Erase deletes every store marked *deleted* above and keeps your saved projects with the original files they use,
+  downloaded models and the app's own files. [Hosted access](hosted-access.md) quotes the dialog.
 
   It targets only GIMPshop-owned keys and named databases. It never enumerates and deletes other
   applications' data that happens to share the origin.
 
-  If a database cannot be removed (usually another GIMPshop tab holds it open) you get: *"Signed
-  out, but this browser could not erase every local database. Close other GIMPshop tabs and clear
-  this site's browser data before sharing the device."*
+  If anything is left, usually because another GIMPshop tab is open, the message after signing out names it.
 - **Absolutely everything.** Use your browser's own "clear site data" for this origin. That also
   removes saved Library projects and the service-worker cache.
 

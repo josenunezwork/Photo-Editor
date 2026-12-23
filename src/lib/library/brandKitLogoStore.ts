@@ -9,7 +9,7 @@ import { isQuotaExceededError } from '@/lib/platform/errorLog';
 
 import { BRAND_KIT_LIMITS, type BrandKitLogoRef } from './brandKitStore';
 
-/** Listed in `PRIVATE_DATABASES` (localPrivacy.ts), so erasing this device's data erases the logos too. */
+/** Listed in `localStores.ts`, so erasing this device's data erases the logos too. */
 const DATABASE = 'gimpshop-brand-kits';
 const STORE = 'logos';
 /** Another tab writes its logo a moment before the kit that points at it; a row this old is nobody's. */

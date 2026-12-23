@@ -29,7 +29,7 @@ export type CaptionPhotoMeasure =
     readonly rgba?: Uint8Array;
   };
 export interface CaptionWorker {
-  caption(photo: CaptionPhoto): Promise<CaptionPhotoMeasure>;
+  caption(photo: CaptionPhoto, name: string): Promise<CaptionPhotoMeasure>;
 }
 
 /** Decode and propose for one photo. It reads nothing but its arguments, so any process may run it. */
@@ -76,7 +76,7 @@ export async function learnRecurringCatalogueCaptions(
       const bytes = await readRegularMethodFile(path, maximumBytes).catch(() => null);
       if (!bytes) return null;
       const photo = { bytes, ...(markSet ? { markSet } : {}) };
-      return { sha256: createHash('sha256').update(bytes).digest('hex'), measure: worker ? await worker.caption(photo)
+      return { sha256: createHash('sha256').update(bytes).digest('hex'), measure: worker ? await worker.caption(photo, source)
         : await measureCaptionPhoto(photo, () => decoder ??= startBrowserColorDecoder()) };
     }, (photo, source) => {
       // Undefined is an entry that is not a photo, while null is a photo that could not be read.

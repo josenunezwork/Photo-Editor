@@ -1,0 +1,51 @@
+[
+ [
+  "model",
+  "gpt-image-2.6-sunburst"
+ ],
+ [
+  "prompt",
+  [
+   "Edit this photograph in place to return the 1024x1024 px photograph. ",
+   "Inside the transparent mask area, remove the charging cable, together with any shadow, leaving the red mug, the brass key and the desk lamp untouched. ",
+   "Fill the space with the surface already visible around it, continuing its lines, texture and grain in the same light. ",
+   "Keep every other object, any other text and the framing exactly as they are."
+  ]
+ ],
+ [
+  "n",
+  "1"
+ ],
+ [
+  "output_format",
+  "png"
+ ],
+ [
+  "background",
+  "opaque"
+ ],
+ [
+  "size",
+  "1024x1024"
+ ],
+ [
+  "quality",
+  "low"
+ ],
+ [
+  "image[]",
+  {
+   "file": "source.png",
+   "type": "image/png",
+   "bytes": "<png 1024x1024>"
+  }
+ ],
+ [
+  "mask",
+  {
+   "file": "mask.png",
+   "type": "image/png",
+   "bytes": "<png 1024x1024>"
+  }
+ ]
+]

@@ -1,15 +1,15 @@
 {
-  "base": "d1dc9e061c16429231bd3736e432cebde4ff68d0ffb6e85ece4b142c1607396b",
-  "accepted": "4cbfeb7f0540fe37f0df9e445d79bc0fcc2c7f4dbb121751d2028d3112267c52",
+  "base": "705c3ccfd5fc1e3fce2699a55bbbe0b908c74553d15ea2d5d629618f4bc28e6f",
+  "accepted": "195d7a730da9a4aae8ea7cafd6e580faeb48d53072b4ac3c868372a092f43175",
   "declarations": [
     {
-      "lane": "revert-f3f07dc65",
+      "lane": "mb-method-retry",
       "files": [
-        "scripts/catalogue/localMethod.ts",
-        "scripts/catalogue/methodWorker.ts"
+        "scripts/catalogue/methodRun.ts",
+        "scripts/catalogue/methodRecurringCaptions.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Automatic revert of f3f07dc65 (Merge branch cx/bat-enlarge) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+      "kind": "equivalent",
+      "reason": "Only what surrounds a photo's computation changed: a photo whose worker process died is sent once more to a fresh worker, an existing output folder is continued row by row, and rows carry a verdict and reason. methodWorker.ts is untouched, and each photo still gets the same method, parameters, marks and captions; methodRecurringCaptions.ts passes the photo's name along for messages. A clean run of 40 real photos wrote the same output files as origin/main, byte for byte."
     }
   ],
   "legacyIdentity": []

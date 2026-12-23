@@ -1,7 +1,10 @@
 import { join } from 'node:path';
 
 import { encodeOutput } from '../marketplaceBatch/exportImage';
-import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, type BatchArtifact, type BatchJournal } from './batchJournal';
+import { oneShapeAnswer } from '../run/answers';
+import { photoDigests, withRunRecord } from '../run/record';
+import { replaceOutput, type MadeFor } from '../run/replaced';
+import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, type BatchArtifact, type BatchJournal } from './batchJournal';
 import { withContinuedBatch, type BatchContinueOptions } from './batchContinue';
 import { PersistentPhotoWorker, superviseBatch, WorkerLosses } from './batchSupervisor';
 import { writeBatchTriage, type TriagePhoto } from './batchTriage';
@@ -14,7 +17,7 @@ import { directory, environmentError, message } from './storage';
 import { withdrawPictures } from './withdrawPictures';
 
 /** Raise when a change to the picture or the verdict makes earlier results stale. */
-const ONE_SHAPE_VERSION = 'one-shape-v1';
+const ONE_SHAPE_VERSION = 'one-shape-v2';
 const JPEG_QUALITY = 95;
 
 export interface OneShapeOptions {
@@ -56,9 +59,12 @@ export async function oneShapeCatalogue(inputPath: string, outPath: string, { po
   const { files, skipped } = await scanConsistencySources(input, undefined, 'webp');
   if (!files.length) throw new Error('No PNG, JPEG or WebP photos found in the input folder');
   const out = await batchOutputRoot(outPath, input);
+  const settings = { '--width': policy.width, '--height': policy.height, '--margin': policy.margin, '--format': format };
   return withContinuedBatch<Row, { images: number; pass: number; look: number; held: number; skippedFiles: number; out: string }>(
-    out, { stage: 'catalogue-one-shape', input }, { '--width': policy.width, '--height': policy.height, '--margin': policy.margin, '--format': format },
-    continuing, async (journal, run) => {
+    out, { stage: 'catalogue-one-shape', input }, settings, continuing, async (journal, run) => withRunRecord(out, {
+      tool: 'catalogue:one-shape', version: ONE_SHAPE_VERSION, kind: 'make', settings, details: ['manifest.json', 'triage.html'],
+      photos: await photoDigests(files.map(({ path }) => ({ key: path, path: join(input, path) }))),
+    }, async recorder => {
       const ids = photoIds(journal, files.map(file => file.path));
       await directory(join(out, 'images'));
       const losses = new WorkerLosses();
@@ -69,14 +75,15 @@ export async function oneShapeCatalogue(inputPath: string, outPath: string, { po
           const source = join(input, path), sha256 = await batchRead(source).then(hash, () => null);
           const id = ids.get(path)!, name = `images/${id}.${format === 'png' ? 'png' : 'jpg'}`, worker = workers[slot]!, retriesBefore = worker.retryCount;
           const earlier = [...journal.rows()].find(row => row.key === path)?.outputs ?? [];
+          const madeFor: MadeFor = (file, digest) => journal.maker(file, digest) ?? path;
           let reused = true;
           const receipt = await journal.run(path, sha256, batchDigest({ version: ONE_SHAPE_VERSION, policy, format, id }), 'one-shape', async () => {
             reused = false;
-            const settled = async (outputs: BatchArtifact[]) => [...outputs, ...await withdrawPictures(out, earlier, outputs.map(output => output.path), !outputs.length)];
+            const settled = async (outputs: BatchArtifact[]) => [...outputs, ...await withdrawPictures(out, madeFor, earlier, outputs.map(output => output.path), !outputs.length)];
             try {
               if (!sha256) throw new Error('The photo could not be read');
               const { result, bytes } = await worker.request({ source, expectedHash: sha256, policy, format }, path);
-              if (bytes) await batchWrite(out, name, bytes);
+              if (bytes) await replaceOutput(out, name, bytes, madeFor);
               return { status: result.verdict === 'held' ? 'abstained' : 'completed', reason: result.reason,
                 outputs: await settled(bytes ? [await batchArtifact(out, name)] : []), result: { ...result, id, output: bytes ? name : null } };
             } catch (error) {
@@ -86,6 +93,9 @@ export async function oneShapeCatalogue(inputPath: string, outPath: string, { po
           }, !continuing.fresh);
           run.record(path, { reused, retries: worker.retryCount - retriesBefore, failed: receipt.status === 'failed' ? receipt.reason : null });
           const { output = null, verdict = 'held', reason = 'The photo could not be used: ' + receipt.reason, id: _id, ...facts } = receipt.result ?? {};
+          await recorder.photo({ key: path, sha256, answer: oneShapeAnswer(verdict, reason, receipt.status === 'failed'), ms: receipt.durationMs,
+            outputs: output ? [{ path: output, sha256: receipt.outputs[0]!.sha256, width: policy.width, height: policy.height }] : [],
+            earlier: receipt.outputs.filter(file => file.path !== output) });
           return { path, product, sourceSha256: sha256, output, outputSha256: output ? receipt.outputs[0]!.sha256 : null, verdict, reason, ...facts };
         });
         await batchJson(out, 'manifest.json', { schema: 'catalogue-one-shape-v1', policy, format, localOnly: true, providerRequests: 0, rows, skipped });
@@ -102,5 +112,5 @@ export async function oneShapeCatalogue(inputPath: string, outPath: string, { po
       } finally {
         await Promise.all(workers.map(worker => worker.close()));
       }
-    });
+    }));
 }

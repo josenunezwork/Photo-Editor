@@ -75,12 +75,12 @@ describe('projectOverview', () => {
     expect(projectNextStep({ overview, waiting: running, cull: null })).toEqual({ kind: 'work', waiting: running });
   });
 
-  it('counts a saved edit as edited and checked, but not a replaced file', () => {
+  it('counts a saved edit as edited, not checked, and a replaced file as neither', () => {
     const replacedSource = { tileDocumentId: 'tile-1', archivedVersionId: 'v1', priorVersionIds: ['v1'] };
     const documents = [photo(0, { versions: [version('v0')] }), photo(1, { versions: [version('v1')], replacedSource } as Partial<LibraryDocumentRef>)];
     const overview = overviewOf({ documents });
     expect([...overview.ids.edited]).toEqual(['p0']);
-    expect([...overview.ids.checked]).toEqual(['p0']);
+    expect([...overview.ids.checked]).toEqual([]);
   });
 
   it('a new draft over a saved edit is waiting, so the photo is not checked', () => {

@@ -112,6 +112,8 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
   if (!record) {
     const connected = localReady && !showReconnect;
     const engineState = props.worker?.workerId === REPLAY_ENGINE_WORKER_ID ? 'replay' : connected ? 'connected' : props.pairing ? 'connecting' : props.worker?.runtime === 'ready' && !props.worker.providerReady ? 'model-missing' : props.worker ? 'unavailable' : 'not-running';
+    // The engine door's own button is the next step while it shows, so nothing else here is filled.
+    const doorShown = showReconnect || (engineState === 'not-running' && connection.phase !== 'connected');
     const selectionLabel = props.selectionChoice === 'protected' ? COPY.selectionProtected : props.selectionChoice === 'ignore' ? COPY.selectionIgnore : COPY.selectionEditable;
     const paceLabel = props.pace === 'until-complete' ? SHARED_COPY.paceUntilComplete : props.pace === 'each-candidate' ? SHARED_COPY.paceEachCandidate : SHARED_COPY.paceUntilAccepted;
     const routing = generalImageRoutingSummary(props.worker);
@@ -133,11 +135,11 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
     return <section aria-labelledby={`${id}-title`} className="grid gap-3 animate-pop-in">
       <h4 id={`${id}-title`} className="sr-only">{COPY.setup}</h4>
       <section aria-label={COPY.stepConnect} data-general-image-step="connect" className={engineState === 'connected' ? 'grid gap-1' : 'grid gap-1 border-b border-border pb-3'}>
-        {showReconnect ? <GeneralImageReconnect phase={connection.phase} reconnecting={reconnecting || pairing || pairAfterAddressChange.current}
+        {showReconnect ? <GeneralImageReconnect focusWhenShown phase={connection.phase} reconnecting={reconnecting || pairing || pairAfterAddressChange.current}
           disabled={props.locked || props.loadingAsset} onReconnect={reconnectEngine} />
           // No engine yet: the engine door's body, whose one button starts it (desktop) or copies its start command
           // (browser); the address field lives only inside the door's fix state.
-          : engineState === 'not-running' && connection.phase !== 'connected'
+          : doorShown
             ? <div data-general-image-engine-status="not-running"><EngineDoorSeat statusRef={connectStatus} onStart={startDesktopEngine} address={addressField} addressLabel={engineSetup.addressDisclosure} addressOpen={!appEngine && props.addressOpen === true} /></div>
             : <p ref={connectStatus} tabIndex={-1} role="status" data-general-image-engine-status={engineState} className={`flex items-start gap-2 ${engineState === 'connected' ? 'text-[11px] leading-4 text-secondary' : 'text-[12px] leading-5 text-primary'}`}>
               <span aria-hidden="true" className="inline-flex h-5 w-4 shrink-0 items-center justify-center"><EngineSignal tone={engineState === 'replay' || engineState === 'connected' ? 'ready' : engineState === 'connecting' || engineState === 'not-running' ? 'checking' : 'action'} live={connected} still={engineState === 'not-running'} /></span>
@@ -160,7 +162,7 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
           <div data-general-image-attach="true" className="flex flex-wrap items-center gap-2">
             {/* Capturing stays the person's own action (ADR 0091: the source is visible before submission; ADR 0093:
                 opening captures nothing), so the photo is taken by this one button, never by Start. */}
-            <button type="button" className={source ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} onClick={() => props.onCapture(props.selectionChoice)} disabled={props.loadingAsset || props.locked}>{COPY.useCurrentPhoto}</button>
+            <button type="button" className={source || doorShown ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} onClick={() => props.onCapture(props.selectionChoice)} disabled={props.loadingAsset || props.locked}>{COPY.useCurrentPhoto}</button>
             {compact ? null : fileButtons}
           </div>
           {compact ? null : editArea}

@@ -20,6 +20,8 @@ import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { geminiEditInput, geminiMaskBox, geminiMaskFreeBrief, geminiRegionalCoreBox, geminiRegionalPromptBytes } from '../../generalImageWorker/geminiEditInput';
 import { focusWindowFrameCutSides } from '../../generalImageWorker/geminiFrameMapping';
 import { geminiRegionalLowCostBound, geminiTotalsOnlyCost } from '../../generalImageWorker/imagePrices';
+import { machineSpendLogPath, spendCallKey, spendRunKey } from '../../spendTotal/read';
+import { recordSpend } from '../../spendTotal/record';
 import { currentBrief, type SavedRemovalCall } from './nameObjectRequests';
 
 export const COMPARE_CAP_USD = 3;
@@ -134,6 +136,10 @@ export async function runCompare(calls: readonly CompareCall[], options: Readonl
       committed += call.holdUsd;
       sent += 1;
       let status = 0, payload: unknown = null, costUsd = call.holdUsd, note = '';
+      const { id, holdUsd } = call, started = Date.now(), run = spendRunKey(out);
+      const share = (event: 'reserved' | 'settled' | 'unconfirmed', usd: number, at: string) => recordSpend(machineSpendLogPath(), { event, tool: 'eval-compare', run,
+        call: spendCallKey('eval-compare', run, id, started), micros: Math.ceil(usd * 1e6), reservedMicros: Math.ceil(holdUsd * 1e6), model: MODEL, at });
+      await share('reserved', holdUsd, new Date(started).toISOString());
       try {
         const response = await fetcher(ENDPOINT, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(300_000), body: call.body,
           headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json', 'Api-Revision': '2026-05-20' } });
@@ -143,6 +149,8 @@ export async function runCompare(calls: readonly CompareCall[], options: Readonl
         if (billed && status === 200) costUsd = billed.chargedMicros / 1e6;
       } catch (error) { note = error instanceof Error ? error.name : 'failed'; }
       committed += costUsd - call.holdUsd;
+      const finishedAt = new Date().toISOString();
+      await share(status === 0 ? 'unconfirmed' : 'settled', costUsd, finishedAt);
       const images = status === 200 ? imagesOf(payload) : [];
       for (const [index, data] of images.entries()) {
         const bytes = Buffer.from(data, 'base64');
@@ -150,7 +158,7 @@ export async function runCompare(calls: readonly CompareCall[], options: Readonl
         if (index === 0) await writeFile(join(out, 'blind', `${call.code}.jpg`), bytes);
       }
       await writeFile(join(out, 'raw', `${call.id}.json`), JSON.stringify(payload, (name, value: unknown) => name === 'data' || name === 'signature' ? '<left out>' : value, 1) ?? 'null');
-      await appendFile(ledger, `${JSON.stringify({ id: call.id, code: call.code, caseId: call.caseId, arm: call.arm, status, images: images.length, costUsd, heldUsd: call.holdUsd, note, at: new Date().toISOString() })}\n`);
+      await appendFile(ledger, `${JSON.stringify({ id: call.id, code: call.code, caseId: call.caseId, arm: call.arm, status, images: images.length, costUsd, heldUsd: call.holdUsd, note, at: finishedAt })}\n`);
       console.log(`${call.id} status ${status}, ${images.length} image(s), total $${committed.toFixed(3)}`);
     }
   };

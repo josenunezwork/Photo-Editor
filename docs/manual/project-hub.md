@@ -235,8 +235,8 @@ storage it also holds **Keep on This Device**, which asks the browser and says w
 
 ### Brand Kits
 
-A brand kit keeps what a shop reuses: a logo, up to eight colors, a heading font and a body font, and one
-saved look to start a set from. Open it from **Brand Kits** in the Projects toolbar, from a project's
+A brand kit keeps what a shop reuses: a logo, up to eight colors, a heading font and a body font, and, if you
+like, one saved look to start a set from. Only a name is needed to save one. Open it from **Brand Kits** in the Projects toolbar, from a project's
 options menu, or from **File ▸ Brand Kits…** (also in Search Commands) anywhere in the app.
 
 - **Logo** and **Logo for Dark Backgrounds** take a PNG, JPEG, WebP or SVG, dropped or chosen. Files up to
@@ -419,7 +419,8 @@ exports on your computer and Cloud backups stay where they are.
 offers **Active**, **Archived** and **Recently deleted**. Each row shows the photo count, what the project
 stores on this device when that is known, and when it was put away. **Unarchive** returns a project to Projects. **Restore** returns
 it to where it was: Projects, or Archived if it was archived first. **Delete Permanently…** deletes
-everything saved in the project, including its photos, edits, saved versions, notes and saved looks, and cannot be undone. Photo files and exports
+everything saved in the project, including its photos, edits, saved versions, notes and saved looks, and cannot be undone.
+Its runs go too, even one still working, with their prepared photos. Original files an agent imported into it go too, unless another project uses them. Photo files and exports
 on your computer, other projects (including duplicates) and Cloud backups stay where they are.
 
 **Looks…** opens the Saved Looks and catalog consistency workflow (needs at least 3 photos). To
@@ -464,7 +465,8 @@ project's header.
   drafts only, and nothing is kept, sent or paid for without you.
 - **Schedule…** runs a saved look at a time you set, on photos that don’t have the look yet. You tick a box that lets the
   run start by itself; without it, nothing can be scheduled. It makes drafts only, and nothing is kept, sent or paid
-  for without you. A run starts only while the app is open; **Run when the app next opens if missed** covers the rest.
+  for without you. A run starts only while the app is open, on any screen; **Run when the app next opens if missed**
+  covers the rest. If several runs of one look were missed in one project, the look runs once and the others say *Missed*.
   **Cancel Run** removes it.
 
 ## Adding files to a project
@@ -574,8 +576,9 @@ The tile's action row offers:
 - **Versions (N)** — snapshot documents only; see *Version history*.
 - **Remove from project** — asks first. For a photo stored in the project: *"The copy stored in this project is deleted, with its
   edits and saved versions."* For a linked photo: *"The linked file stays on your device. Any edits and saved versions
-  this project has of it are deleted."* For a photo on another device, or several at once: *"Any copy this project stores
-  is deleted, with the edits and saved versions."* Each ends *"This can’t be undone. Photo files and exports on your
+  this project has of it are deleted."* For a photo on another device, or several at once: *"Any saved copy in this project
+  is deleted, with the edits and saved versions. Original files stay, linked or imported."* An imported original stays
+  until the project is deleted permanently. Each ends *"This can’t be undone. Photo files and exports on your
   computer are not deleted."* While Cloud backup is on
   for the project, it adds *"The next Cloud backup makes the same removal in your account."*
 
@@ -991,7 +994,7 @@ sessions.
 
 ## Portable project archives (.gimpshoproj)
 
-Open a saved-look CLI review archive with **File > Open…**, then choose **Open Local Project**.
+Open a saved-look CLI review archive with **File > Open…**, then choose **Done**.
 It can contain editable results, held drafts, and originals for holds without drafts. Filter document
 titles for `Needs check`, then open **Cull** to review the filtered photos with the keyboard.
 See the [saved-look CLI guide](saved-look-cli.md) for creating the review archive.
@@ -1068,7 +1071,7 @@ counts the photos; **Hide** closes it and the restore goes on.
 The result is reported honestly:
 
 - **Import Complete** (or **Import Completed With Skips**) says how many photos came back and lists what was
-  skipped, with **Open Local Project** to dismiss. **Also restored** names the product groups, instructions, decisions
+  skipped, with **Done** to dismiss. **Also restored** names the product groups, instructions, decisions
   and looks that came back, and **Not restored** says what could not be read or saved. A damaged part is left out by
   itself; the rest still comes back.
 - **Import Added No Documents** appears when nothing could be materialized. The empty Local

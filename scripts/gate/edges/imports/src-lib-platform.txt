@@ -4,6 +4,7 @@ type src/lib/platform/scheduledRunNotice.ts -> src/lib/automation/project/schedu
 type src/lib/platform/sessionRecovery.ts -> src/model/Document.ts
 type src/lib/platform/sessionRecovery.ts -> src/model/EditorValueTypes.ts
 type src/lib/platform/sessionRecovery.ts -> src/model/Selection.ts
+value src/lib/platform/archiveLimits.ts -> src/lib/image/colorProfile.ts
 value src/lib/platform/archiveLimits.ts -> src/lib/shell/byteFormat.ts
 value src/lib/platform/autosaveStatus.ts -> src/lib/document/documentStats.ts
 value src/lib/platform/gpuTextureLimits.ts -> src/model/Layer.ts

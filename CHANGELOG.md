@@ -22,11 +22,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Send** waits for an object you just marked. Pressing it again sends without the mark.
 - Keeping one photo of a set leaves you in the review, and a Send card you closed comes back with your edited words and references.
 - On a set, **Try One First** names the photo it will draft, photo numbers match the drafts, and **Esc** asks before dropping drafts you have not kept.
+- On a set, Ask can crop and straighten, brighten only the dark ones, repeat your last request, and answer which photos are too dark. A photo that could not be drafted keeps its place with **Try Again**.
+- Keeping a set leaves the project page in view, with **Stop** beside the count.
+- A late second click no longer starts, sends, keeps or undoes something that has just appeared under the pointer.
 
 #### Projects
 - **Undo** and **Redo** work on the project page for ratings, flags, names, product details and groups.
 - Select photos with a dragged box, arrow keys and **Shift**, find one with **/**, and open **Photo Info** with **I**.
 - A saved look can be deleted from **Saved Looks ▸ More ▸ Delete…**, after a question that says how many photos were made with it.
+- **Check Consistency** finds the photos that do not match the rest in light, color, background or framing, and drafts a fix for each on this device.
+- **Run Automation** includes the samples you approved, and its results open full size.
 - Selecting or filtering photos no longer moves the grid, and **Activity** sits in the project list's side rail.
 - The project page shows how far along the photos are: chosen, edited, checked and delivered, with what needs you and what happened while you were away.
 - **Products** shows a project as a table with codes, colors and shots. Import a product list, set a shot list, see what is missing, and rename photos from product details.

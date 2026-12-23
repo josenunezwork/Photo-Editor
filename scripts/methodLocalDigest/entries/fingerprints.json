@@ -1,0 +1,2067 @@
+{
+ "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
+ "baseline": {
+  "digest": "ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d8e96340a84e7ad7",
+  "parts": {
+   "look": "d2f64e2850eed645080a3f5e279bbd7e17452a9953a5b55126abca7493272385",
+   "tone": "5e3fd37af7fc88d3da66b299eeb97a4828911751a172d71148849f68c0ab86a8",
+   "program": "ac083eba80f36494e74dc7bbf5441f52cebea221b2dffa62ac440d5a03b8746c",
+   "role": "f4b2bafe90c3205191673ec1f6045533791b928e361fe94f7f69845b87e61c84",
+   "cli": "55e14fe19e97557fe85c75ad4fc714bed5c73fc4376145fd7930b53cc06b0fed",
+   "decode-browser": "11d2ba50d3ac1c1428b088406fffe16b7837997ced1a7772e20be62828b85028",
+   "decode-cli": "6a8a6fb4feab6912ecd31b8e4cce9c1edcd95e97614f4b294a09a771da1b7d98",
+   "decode-colour": "ee74140eab48208cf2312168691ca1b4b53318cb17f4fc599ccb953323ffc44c",
+   "decode-tiff": "ed95154cb535727b4abf008c47a0a70feae5d9aeb56055a106e7b7a062aa7b2d",
+   "decode-heic": "22819876c7439c74ee2ff017536aa21c4a1e783299ee80f245235373b8313892",
+   "decode-raw": "cbce618356b84fc9e783a92fa8dbc39a73923f713d87953d3a473520dfc3c461"
+  }
+ },
+ "parts": {
+  "look": "d2f64e2850eed645080a3f5e279bbd7e17452a9953a5b55126abca7493272385",
+  "tone": "5e3fd37af7fc88d3da66b299eeb97a4828911751a172d71148849f68c0ab86a8",
+  "program": "a3fa4026966770bee7188b828e07aa1fb9807fa3e163ed086b2ef58ba3484eb4",
+  "role": "10629d430e47c81cbc5a283ba06fafe206a18efcb75f0bc69a994d04142153c3",
+  "cli": "55e14fe19e97557fe85c75ad4fc714bed5c73fc4376145fd7930b53cc06b0fed",
+  "decode-browser": "11d2ba50d3ac1c1428b088406fffe16b7837997ced1a7772e20be62828b85028",
+  "decode-cli": "6a8a6fb4feab6912ecd31b8e4cce9c1edcd95e97614f4b294a09a771da1b7d98",
+  "decode-colour": "ee74140eab48208cf2312168691ca1b4b53318cb17f4fc599ccb953323ffc44c",
+  "decode-tiff": "ed95154cb535727b4abf008c47a0a70feae5d9aeb56055a106e7b7a062aa7b2d",
+  "decode-heic": "22819876c7439c74ee2ff017536aa21c4a1e783299ee80f245235373b8313892",
+  "decode-raw": "cbce618356b84fc9e783a92fa8dbc39a73923f713d87953d3a473520dfc3c461"
+ },
+ "files": [
+  {
+   "file": "scripts/catalogue/lifestyleSource.ts",
+   "part": "cli",
+   "row": "94df2f8ad06cf46567512be62ad07097f621d445edfc19a83579b3342001b7dc",
+   "known": {
+    "94df2f8ad06cf46567512be62ad07097f621d445edfc19a83579b3342001b7dc": "94df2f8ad06cf46567512be62ad07097f621d445edfc19a83579b3342001b7dc"
+   }
+  },
+  {
+   "file": "scripts/catalogue/localMethod.ts",
+   "part": "cli",
+   "row": "36b9dc972220c5d8976d1c0bba16f283be9c98313c625135dc2fe0076cde8d28",
+   "known": {
+    "36b9dc972220c5d8976d1c0bba16f283be9c98313c625135dc2fe0076cde8d28": "36b9dc972220c5d8976d1c0bba16f283be9c98313c625135dc2fe0076cde8d28"
+   }
+  },
+  {
+   "file": "scripts/catalogue/methodBrandMarkFile.ts",
+   "part": "cli",
+   "row": "6b04582433df23c76cf64dd7c4cd79d8e436ae9853d60d9fd841da79f614de0e",
+   "known": {
+    "6b04582433df23c76cf64dd7c4cd79d8e436ae9853d60d9fd841da79f614de0e": "6b04582433df23c76cf64dd7c4cd79d8e436ae9853d60d9fd841da79f614de0e"
+   }
+  },
+  {
+   "file": "scripts/catalogue/methodRecurringCaptions.ts",
+   "part": "cli",
+   "row": "634e5aba7c5123941729f6ee2c902837d3c9f42a0c33c0d5b760dfea12dce107",
+   "known": {
+    "634e5aba7c5123941729f6ee2c902837d3c9f42a0c33c0d5b760dfea12dce107": "634e5aba7c5123941729f6ee2c902837d3c9f42a0c33c0d5b760dfea12dce107",
+    "81634eeb34e39100edac6a1fca4b90d467d09c8844e115782ea809060ee4787f": "634e5aba7c5123941729f6ee2c902837d3c9f42a0c33c0d5b760dfea12dce107"
+   }
+  },
+  {
+   "file": "scripts/catalogue/methodRun.ts",
+   "part": "cli",
+   "row": "c8478fa9a7790e55bcfe85d96b639fca1c2ad137639a51a34dd5a60ae99c9bcc",
+   "known": {
+    "c8478fa9a7790e55bcfe85d96b639fca1c2ad137639a51a34dd5a60ae99c9bcc": "c8478fa9a7790e55bcfe85d96b639fca1c2ad137639a51a34dd5a60ae99c9bcc",
+    "69f69e367843f84e257dfefef5c2d0d0b0b07ffc9095b1f31706d376fc71f28b": "c8478fa9a7790e55bcfe85d96b639fca1c2ad137639a51a34dd5a60ae99c9bcc"
+   }
+  },
+  {
+   "file": "scripts/catalogue/methodWorker.ts",
+   "part": "cli",
+   "row": "92c9fe74dbc52178495f4c885a12bc63c310e4bedb880700e59cac22ba2bd4ef",
+   "known": {
+    "92c9fe74dbc52178495f4c885a12bc63c310e4bedb880700e59cac22ba2bd4ef": "92c9fe74dbc52178495f4c885a12bc63c310e4bedb880700e59cac22ba2bd4ef"
+   }
+  },
+  {
+   "file": "scripts/catalogue/methodWorkerRecovery.ts",
+   "part": "cli",
+   "row": "",
+   "known": {
+    "0fbe91f689847d852c80e3d631a67d4497d5e4cfc613e19b67b6950c84a15c3b": ""
+   }
+  },
+  {
+   "file": "scripts/catalogue/pngWasmEncoder.ts",
+   "part": "cli",
+   "row": "5fb1dae06794ff837b61eb740c090cde689ca0c8f8b9f58c6cbbc9b45e360ce5",
+   "known": {
+    "5fb1dae06794ff837b61eb740c090cde689ca0c8f8b9f58c6cbbc9b45e360ce5": "5fb1dae06794ff837b61eb740c090cde689ca0c8f8b9f58c6cbbc9b45e360ce5"
+   }
+  },
+  {
+   "file": "scripts/catalogue/projectRoleMethodFilesPeople.ts",
+   "part": "role",
+   "row": "c3049aa60b5bf4ec9fc2dc0c8f7163aed6c34e3e01b92040b701c32a462447f2",
+   "known": {
+    "c3049aa60b5bf4ec9fc2dc0c8f7163aed6c34e3e01b92040b701c32a462447f2": "c3049aa60b5bf4ec9fc2dc0c8f7163aed6c34e3e01b92040b701c32a462447f2"
+   }
+  },
+  {
+   "file": "scripts/catalogue/rawSource.ts",
+   "part": "decode-raw",
+   "row": "6808bd930fc0bccfa295c7447f3c0590f5b2882139d6c9f3e68b3e04ff189f3c",
+   "known": {
+    "6808bd930fc0bccfa295c7447f3c0590f5b2882139d6c9f3e68b3e04ff189f3c": "6808bd930fc0bccfa295c7447f3c0590f5b2882139d6c9f3e68b3e04ff189f3c"
+   }
+  },
+  {
+   "file": "scripts/catalogue/roleProgramCatalogue.ts",
+   "part": "role",
+   "row": "c08f10c8934a9be96c0097191867cb4d9674cbeb28472cf0df7864218b42cd35",
+   "known": {
+    "c08f10c8934a9be96c0097191867cb4d9674cbeb28472cf0df7864218b42cd35": "c08f10c8934a9be96c0097191867cb4d9674cbeb28472cf0df7864218b42cd35"
+   }
+  },
+  {
+   "file": "scripts/catalogue/sharedObjectModel.ts",
+   "part": "cli",
+   "row": "8f0e41f55c9faca70086ec4144cb5f36417feebae82a9bb02d7af03007edc83e",
+   "known": {
+    "8f0e41f55c9faca70086ec4144cb5f36417feebae82a9bb02d7af03007edc83e": "8f0e41f55c9faca70086ec4144cb5f36417feebae82a9bb02d7af03007edc83e"
+   }
+  },
+  {
+   "file": "scripts/gate/pythonRuntime.mjs",
+   "part": "decode-cli",
+   "row": "6ad19e248c485149b403581568bd5a09aeb9775c422395e2cac4675e2b2bcabf",
+   "known": {
+    "6ad19e248c485149b403581568bd5a09aeb9775c422395e2cac4675e2b2bcabf": "6ad19e248c485149b403581568bd5a09aeb9775c422395e2cac4675e2b2bcabf"
+   }
+  },
+  {
+   "file": "scripts/generalImageWorker/sam31Runner.ts",
+   "part": "cli",
+   "row": "8f4ec755498c60afa640ecfd2fa787d563e9051b94140b1ac7ad96db5a214f34",
+   "known": {
+    "8f4ec755498c60afa640ecfd2fa787d563e9051b94140b1ac7ad96db5a214f34": "8f4ec755498c60afa640ecfd2fa787d563e9051b94140b1ac7ad96db5a214f34"
+   }
+  },
+  {
+   "file": "scripts/generalImageWorker/samCleanup.ts",
+   "part": "cli",
+   "row": "5ad4f5ef4938d2716a7d417c062aa12774805f45fa0d0ef42d0ba39662ef09b3",
+   "known": {
+    "5ad4f5ef4938d2716a7d417c062aa12774805f45fa0d0ef42d0ba39662ef09b3": "5ad4f5ef4938d2716a7d417c062aa12774805f45fa0d0ef42d0ba39662ef09b3"
+   }
+  },
+  {
+   "file": "scripts/marketplaceBatch/colourWasm.ts",
+   "part": "decode-cli",
+   "row": "28c8ae18477539fa0346b746c281b56a38d071b870ed77190a2b0f5dd50b464d",
+   "known": {
+    "28c8ae18477539fa0346b746c281b56a38d071b870ed77190a2b0f5dd50b464d": "28c8ae18477539fa0346b746c281b56a38d071b870ed77190a2b0f5dd50b464d"
+   }
+  },
+  {
+   "file": "scripts/marketplaceBatch/decode.ts",
+   "part": "decode-cli",
+   "row": "7026b3b6b34a3ac95214004e0fd1ffd13ef2fc32a82952bf4970f4b2afdd4832",
+   "known": {
+    "7026b3b6b34a3ac95214004e0fd1ffd13ef2fc32a82952bf4970f4b2afdd4832": "7026b3b6b34a3ac95214004e0fd1ffd13ef2fc32a82952bf4970f4b2afdd4832"
+   }
+  },
+  {
+   "file": "scripts/marketplaceBatch/iccConvert.ts",
+   "part": "decode-cli",
+   "row": "7c628d3c5b70a3fcadf9a43bbd8ebdec5b24b17870bc591c926f92e5072138c8",
+   "known": {
+    "7c628d3c5b70a3fcadf9a43bbd8ebdec5b24b17870bc591c926f92e5072138c8": "7c628d3c5b70a3fcadf9a43bbd8ebdec5b24b17870bc591c926f92e5072138c8"
+   }
+  },
+  {
+   "file": "scripts/marketplaceBatch/jpegDecodeRgba.ts",
+   "part": "decode-cli",
+   "row": "226bdf5243aa7251d2bc72461e4cf7f034b607ec72d74bfbf0ee621abc3eab84",
+   "known": {
+    "226bdf5243aa7251d2bc72461e4cf7f034b607ec72d74bfbf0ee621abc3eab84": "226bdf5243aa7251d2bc72461e4cf7f034b607ec72d74bfbf0ee621abc3eab84"
+   }
+  },
+  {
+   "file": "scripts/marketplaceBatch/jpegTurboNative.ts",
+   "part": "decode-cli",
+   "row": "957b76b741353a9dc9e7d7c7200fdd1b253ec1e255eb2a345547b7eac2ec1226",
+   "known": {
+    "957b76b741353a9dc9e7d7c7200fdd1b253ec1e255eb2a345547b7eac2ec1226": "957b76b741353a9dc9e7d7c7200fdd1b253ec1e255eb2a345547b7eac2ec1226"
+   }
+  },
+  {
+   "file": "scripts/marketplaceBatch/jpegWasmDecode.ts",
+   "part": "decode-cli",
+   "row": "7de00467465b8733f7ec38006a9e7b6254f85706c3fa4a541cec060aa4b09761",
+   "known": {
+    "7de00467465b8733f7ec38006a9e7b6254f85706c3fa4a541cec060aa4b09761": "7de00467465b8733f7ec38006a9e7b6254f85706c3fa4a541cec060aa4b09761"
+   }
+  },
+  {
+   "file": "scripts/marketplaceBatch/liteRtNode.ts",
+   "part": "cli",
+   "row": "953503b35c30cd3bb10de4577a8224a6f6ef514cedd0bf01e169ab9e9e96a6f9",
+   "known": {
+    "953503b35c30cd3bb10de4577a8224a6f6ef514cedd0bf01e169ab9e9e96a6f9": "953503b35c30cd3bb10de4577a8224a6f6ef514cedd0bf01e169ab9e9e96a6f9"
+   }
+  },
+  {
+   "file": "scripts/marketplaceBatch/localObjectModel.ts",
+   "part": "cli",
+   "row": "c8e4bee48a337cc97f6c3c01554d985a250b28292296f1524278601b211110aa",
+   "known": {
+    "c8e4bee48a337cc97f6c3c01554d985a250b28292296f1524278601b211110aa": "c8e4bee48a337cc97f6c3c01554d985a250b28292296f1524278601b211110aa"
+   }
+  },
+  {
+   "file": "scripts/marketplaceBatch/sourceGuard.ts",
+   "part": "decode-cli",
+   "row": "e85e1edceabe18a1a9bbbe1155cf49fe8b95ee960c2ab5d807d92079ec919490",
+   "known": {
+    "e85e1edceabe18a1a9bbbe1155cf49fe8b95ee960c2ab5d807d92079ec919490": "e85e1edceabe18a1a9bbbe1155cf49fe8b95ee960c2ab5d807d92079ec919490"
+   }
+  },
+  {
+   "file": "src/engine/ops/curveMath.ts",
+   "part": "role",
+   "row": "b723eba6d31453a02b019894a2853db4d27046945b7879d7a2032f534df4a459",
+   "known": {
+    "fdad989a0092973afe12c3813454a81e14532bf8739b63b1f46b9011ef78d453": "fdad989a0092973afe12c3813454a81e14532bf8739b63b1f46b9011ef78d453",
+    "b723eba6d31453a02b019894a2853db4d27046945b7879d7a2032f534df4a459": "b723eba6d31453a02b019894a2853db4d27046945b7879d7a2032f534df4a459"
+   }
+  },
+  {
+   "file": "src/engine/ops/edgeSafeDetail.ts",
+   "part": "role",
+   "row": "62b2dce43c29c1e0e4e963cb619866551704b80d7005088f379d491281e86414",
+   "known": {
+    "62b2dce43c29c1e0e4e963cb619866551704b80d7005088f379d491281e86414": "62b2dce43c29c1e0e4e963cb619866551704b80d7005088f379d491281e86414"
+   }
+  },
+  {
+   "file": "src/engine/ops/gaussianPyramid.ts",
+   "part": "role",
+   "row": "b315a315f7fc2d5487c93fb536db3575b58259a12d0acf0ac03e7b6f293878b5",
+   "known": {
+    "b315a315f7fc2d5487c93fb536db3575b58259a12d0acf0ac03e7b6f293878b5": "b315a315f7fc2d5487c93fb536db3575b58259a12d0acf0ac03e7b6f293878b5"
+   }
+  },
+  {
+   "file": "src/engine/ops/presets.ts",
+   "part": "tone",
+   "row": "a521416989149eced603852e8c8e9430b0529d32cd9fb3b22275a187aec2974a",
+   "known": {
+    "a521416989149eced603852e8c8e9430b0529d32cd9fb3b22275a187aec2974a": "a521416989149eced603852e8c8e9430b0529d32cd9fb3b22275a187aec2974a"
+   }
+  },
+  {
+   "file": "src/engine/ops/registry.ts",
+   "part": "tone",
+   "row": "ed3fa0a8799372764ba935ab77a4f280a05680a67af87d7019e5b8740a777924",
+   "known": {
+    "ed3fa0a8799372764ba935ab77a4f280a05680a67af87d7019e5b8740a777924": "ed3fa0a8799372764ba935ab77a4f280a05680a67af87d7019e5b8740a777924"
+   }
+  },
+  {
+   "file": "src/engine/ops/studioLightField.ts",
+   "part": "role",
+   "row": "9c04ba03ce7dae1197b8a3fa60ac51adeccad9067aa9e626d99153ec34723508",
+   "known": {
+    "9c04ba03ce7dae1197b8a3fa60ac51adeccad9067aa9e626d99153ec34723508": "9c04ba03ce7dae1197b8a3fa60ac51adeccad9067aa9e626d99153ec34723508"
+   }
+  },
+  {
+   "file": "src/lib/automation/agent/agentColorDifference.ts",
+   "part": "look",
+   "row": "ad62d10ab1382f48ba76ed564464223a0bf773b8ee97583ce00c0a2ebf0937cf",
+   "known": {
+    "ad62d10ab1382f48ba76ed564464223a0bf773b8ee97583ce00c0a2ebf0937cf": "ad62d10ab1382f48ba76ed564464223a0bf773b8ee97583ce00c0a2ebf0937cf"
+   }
+  },
+  {
+   "file": "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
+   "part": "tone",
+   "row": "1033fbc4a65cd3b1170d6f80edd37eb33d034ae791e3a873005909dfeb2fb772",
+   "known": {
+    "1033fbc4a65cd3b1170d6f80edd37eb33d034ae791e3a873005909dfeb2fb772": "1033fbc4a65cd3b1170d6f80edd37eb33d034ae791e3a873005909dfeb2fb772"
+   }
+  },
+  {
+   "file": "src/lib/automation/agent/creativePartner/colorTreatments.ts",
+   "part": "tone",
+   "row": "a0d06d192c9bf82918e107b96a2167fb9e458c8fa2093f41fb287dff769e0c04",
+   "known": {
+    "a0d06d192c9bf82918e107b96a2167fb9e458c8fa2093f41fb287dff769e0c04": "a0d06d192c9bf82918e107b96a2167fb9e458c8fa2093f41fb287dff769e0c04"
+   }
+  },
+  {
+   "file": "src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts",
+   "part": "look",
+   "row": "55d1acf797455ad7037abb291e96a9c1044f99a9f33cb65702ec90d8fc4b3bbc",
+   "known": {
+    "55d1acf797455ad7037abb291e96a9c1044f99a9f33cb65702ec90d8fc4b3bbc": "55d1acf797455ad7037abb291e96a9c1044f99a9f33cb65702ec90d8fc4b3bbc"
+   }
+  },
+  {
+   "file": "src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts",
+   "part": "look",
+   "row": "95e5fe0c2f42d5bf808d6a7b37a3daed06dc93d378f2a7cbf42f750005e7c048",
+   "known": {
+    "95e5fe0c2f42d5bf808d6a7b37a3daed06dc93d378f2a7cbf42f750005e7c048": "95e5fe0c2f42d5bf808d6a7b37a3daed06dc93d378f2a7cbf42f750005e7c048"
+   }
+  },
+  {
+   "file": "src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts",
+   "part": "look",
+   "row": "94bbb71d107cb1fa645312db408d2ec601a1854df7b18cfa08ee8820b39bebf0",
+   "known": {
+    "94bbb71d107cb1fa645312db408d2ec601a1854df7b18cfa08ee8820b39bebf0": "94bbb71d107cb1fa645312db408d2ec601a1854df7b18cfa08ee8820b39bebf0"
+   }
+  },
+  {
+   "file": "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts",
+   "part": "look",
+   "row": "a584149e815ecfc307971d379c3f0f90509d458ab5797fe00eadd3746bfd1126",
+   "known": {
+    "a584149e815ecfc307971d379c3f0f90509d458ab5797fe00eadd3746bfd1126": "a584149e815ecfc307971d379c3f0f90509d458ab5797fe00eadd3746bfd1126"
+   }
+  },
+  {
+   "file": "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
+   "part": "tone",
+   "row": "9f5574ee85b86289fe020413d906399b33a4f00a4dc3869cb36f43eeba4b91f4",
+   "known": {
+    "9f5574ee85b86289fe020413d906399b33a4f00a4dc3869cb36f43eeba4b91f4": "9f5574ee85b86289fe020413d906399b33a4f00a4dc3869cb36f43eeba4b91f4"
+   }
+  },
+  {
+   "file": "src/lib/automation/core/canonicalJson.ts",
+   "part": "look",
+   "row": "8a906f050d26d985480587ef6275d7f09b89cdc68ae3cc1ea6ab286fd158da4c",
+   "known": {
+    "8a906f050d26d985480587ef6275d7f09b89cdc68ae3cc1ea6ab286fd158da4c": "8a906f050d26d985480587ef6275d7f09b89cdc68ae3cc1ea6ab286fd158da4c"
+   }
+  },
+  {
+   "file": "src/lib/automation/core/digest.ts",
+   "part": "look",
+   "row": "ed845416997506a5fcf9685d43d4867a5d5457c5164c18c2747c4d1c3b0b3bb3",
+   "known": {
+    "ed845416997506a5fcf9685d43d4867a5d5457c5164c18c2747c4d1c3b0b3bb3": "ed845416997506a5fcf9685d43d4867a5d5457c5164c18c2747c4d1c3b0b3bb3"
+   }
+  },
+  {
+   "file": "src/lib/automation/core/exactData.ts",
+   "part": "look",
+   "row": "2d9073845be8c9a2cef97e8e63e939feeabb06623a26018e7e8ba2febdc3d4cd",
+   "known": {
+    "2d9073845be8c9a2cef97e8e63e939feeabb06623a26018e7e8ba2febdc3d4cd": "2d9073845be8c9a2cef97e8e63e939feeabb06623a26018e7e8ba2febdc3d4cd"
+   }
+  },
+  {
+   "file": "src/lib/automation/core/modelOperationRanges.ts",
+   "part": "tone",
+   "row": "a8ae220cfcd267bf9b005251077108762c29a361eacf24703e5ed38bbf5e8eaa",
+   "known": {
+    "a8ae220cfcd267bf9b005251077108762c29a361eacf24703e5ed38bbf5e8eaa": "a8ae220cfcd267bf9b005251077108762c29a361eacf24703e5ed38bbf5e8eaa"
+   }
+  },
+  {
+   "file": "src/lib/automation/core/planningGoalSafety.ts",
+   "part": "look",
+   "row": "acb41f57fd77606fecca815e30a2fd299d1d83f01678df7df6b1a80907517c3c",
+   "known": {
+    "acb41f57fd77606fecca815e30a2fd299d1d83f01678df7df6b1a80907517c3c": "acb41f57fd77606fecca815e30a2fd299d1d83f01678df7df6b1a80907517c3c"
+   }
+  },
+  {
+   "file": "src/lib/automation/core/sourceFileWitness.ts",
+   "part": "look",
+   "row": "87c8937b8e92c590110f8d96fcfa9e32cb2ee21b9553eba5567b0e69c5110ce9",
+   "known": {
+    "87c8937b8e92c590110f8d96fcfa9e32cb2ee21b9553eba5567b0e69c5110ce9": "87c8937b8e92c590110f8d96fcfa9e32cb2ee21b9553eba5567b0e69c5110ce9"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/areaEdit.ts",
+   "part": "look",
+   "row": "292b35e0465258d6110499381ca8bf6c81060a4dd8cde1db8f26a49d8762f75e",
+   "known": {
+    "292b35e0465258d6110499381ca8bf6c81060a4dd8cde1db8f26a49d8762f75e": "292b35e0465258d6110499381ca8bf6c81060a4dd8cde1db8f26a49d8762f75e"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/assetPlacement.ts",
+   "part": "role",
+   "row": "d7f1999b0ee2defd6dc4db1b4ef6a0a474203c7af9d67d3cee5077c2864e8feb",
+   "known": {
+    "d7f1999b0ee2defd6dc4db1b4ef6a0a474203c7af9d67d3cee5077c2864e8feb": "d7f1999b0ee2defd6dc4db1b4ef6a0a474203c7af9d67d3cee5077c2864e8feb"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/capability/capabilityProof.ts",
+   "part": "look",
+   "row": "f250372e35fd641a2474f7217dba80b689582354ad2b5c69264d288597c35f7b",
+   "known": {
+    "f250372e35fd641a2474f7217dba80b689582354ad2b5c69264d288597c35f7b": "f250372e35fd641a2474f7217dba80b689582354ad2b5c69264d288597c35f7b"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
+   "part": "role",
+   "row": "1300eaa4e924701746824c5205641f2404b44bf2c0bfac06d5d261b50a0cd1f7",
+   "known": {
+    "1300eaa4e924701746824c5205641f2404b44bf2c0bfac06d5d261b50a0cd1f7": "1300eaa4e924701746824c5205641f2404b44bf2c0bfac06d5d261b50a0cd1f7"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/catalogueSetSummary.ts",
+   "part": "look",
+   "row": "fad4789371cdec0917b203ac573d7ccb96a30152f9000076910c3522e82ab0c6",
+   "known": {
+    "fad4789371cdec0917b203ac573d7ccb96a30152f9000076910c3522e82ab0c6": "fad4789371cdec0917b203ac573d7ccb96a30152f9000076910c3522e82ab0c6"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/compositeProductProtection.ts",
+   "part": "program",
+   "row": "cfaeae1994bff22e9caad31969bcff6355cd7cbc806b706f090e741160dd0846",
+   "known": {
+    "cfaeae1994bff22e9caad31969bcff6355cd7cbc806b706f090e741160dd0846": "cfaeae1994bff22e9caad31969bcff6355cd7cbc806b706f090e741160dd0846"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/compressionRepair.ts",
+   "part": "role",
+   "row": "d3f0bd6950ec521bc2fd76a95e9243f1d26468326300c6be43fa9a33c761acf5",
+   "known": {
+    "d3f0bd6950ec521bc2fd76a95e9243f1d26468326300c6be43fa9a33c761acf5": "d3f0bd6950ec521bc2fd76a95e9243f1d26468326300c6be43fa9a33c761acf5"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/cpuAdjustmentOps.ts",
+   "part": "program",
+   "row": "9b59c069b1c88c322be77dbe1d310a272f3484879d9eaac2be9f027a731fda96",
+   "known": {
+    "ac002e4a7733005730ac92c939e023a88120ad5fa0f9723aa5a1367b0170b90f": "",
+    "9b59c069b1c88c322be77dbe1d310a272f3484879d9eaac2be9f027a731fda96": "9b59c069b1c88c322be77dbe1d310a272f3484879d9eaac2be9f027a731fda96"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/criticCoverageKernel.ts",
+   "part": "role",
+   "row": "95b95b36ee55f34a590bdc2820004d42d16360ad4846a5d57b242b5db7213cc1",
+   "known": {
+    "95b95b36ee55f34a590bdc2820004d42d16360ad4846a5d57b242b5db7213cc1": "95b95b36ee55f34a590bdc2820004d42d16360ad4846a5d57b242b5db7213cc1"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/cylinderSurface.ts",
+   "part": "look",
+   "row": "ddfafe6dec8cbba4036d191be92eccc2162b6805a5413a5ba235632a20f87972",
+   "known": {
+    "ddfafe6dec8cbba4036d191be92eccc2162b6805a5413a5ba235632a20f87972": "ddfafe6dec8cbba4036d191be92eccc2162b6805a5413a5ba235632a20f87972"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/detailTransfer.ts",
+   "part": "look",
+   "row": "d83081147458a78e8d1b1cf24ffc0fb19fbb760bcca77010d719a1c6e46a5866",
+   "known": {
+    "d83081147458a78e8d1b1cf24ffc0fb19fbb760bcca77010d719a1c6e46a5866": "d83081147458a78e8d1b1cf24ffc0fb19fbb760bcca77010d719a1c6e46a5866"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/frameExtensionMatte.ts",
+   "part": "program",
+   "row": "29304cc12a460ba6fd2b52681259652e764a7c3359d4dd3ef0f8452cff159245",
+   "known": {
+    "29304cc12a460ba6fd2b52681259652e764a7c3359d4dd3ef0f8452cff159245": "29304cc12a460ba6fd2b52681259652e764a7c3359d4dd3ef0f8452cff159245"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/framing.ts",
+   "part": "program",
+   "row": "13595485672ee3385d50d3475fccdb3d745a1b7ed932ee7bb65e750bbd036ced",
+   "known": {
+    "13595485672ee3385d50d3475fccdb3d745a1b7ed932ee7bb65e750bbd036ced": "13595485672ee3385d50d3475fccdb3d745a1b7ed932ee7bb65e750bbd036ced"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/framingRaster.ts",
+   "part": "program",
+   "row": "c07852d5a6d55c3d0b75053d09b7d192f3e6b3c0d822f1ffe52adf3a4f7b2803",
+   "known": {
+    "c07852d5a6d55c3d0b75053d09b7d192f3e6b3c0d822f1ffe52adf3a4f7b2803": "c07852d5a6d55c3d0b75053d09b7d192f3e6b3c0d822f1ffe52adf3a4f7b2803"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/generalImageLimits.ts",
+   "part": "look",
+   "row": "10fb9ecf26b1bc75a95d51816423e4ef57759b880814911ce8451660636b6fca",
+   "known": {
+    "10fb9ecf26b1bc75a95d51816423e4ef57759b880814911ce8451660636b6fca": "10fb9ecf26b1bc75a95d51816423e4ef57759b880814911ce8451660636b6fca"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/glareRepair.ts",
+   "part": "role",
+   "row": "42b2235f99776fa61760e3ca280d41480c918faec202c46c69b87edde4dfc44d",
+   "known": {
+    "42b2235f99776fa61760e3ca280d41480c918faec202c46c69b87edde4dfc44d": "42b2235f99776fa61760e3ca280d41480c918faec202c46c69b87edde4dfc44d"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/groundCompositeFrame.ts",
+   "part": "program",
+   "row": "e233ba6a17f91e235b6cf9e3e9eb6ad7e648cda38b28ee6f8de10b644d5a81c5",
+   "known": {
+    "e233ba6a17f91e235b6cf9e3e9eb6ad7e648cda38b28ee6f8de10b644d5a81c5": "e233ba6a17f91e235b6cf9e3e9eb6ad7e648cda38b28ee6f8de10b644d5a81c5"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/groundingConfirmation.ts",
+   "part": "program",
+   "row": "ceb8f055af3a337c03049a8fad7b7ae4244125e67ec7d3669c880789aabe914e",
+   "known": {
+    "ceb8f055af3a337c03049a8fad7b7ae4244125e67ec7d3669c880789aabe914e": "ceb8f055af3a337c03049a8fad7b7ae4244125e67ec7d3669c880789aabe914e"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/harmonizeAppearance.ts",
+   "part": "role",
+   "row": "31e9b52f79af9d6c1ecc4b68a57d2ae3cb73bfcf7333ad16710f3c5359f5f753",
+   "known": {
+    "31e9b52f79af9d6c1ecc4b68a57d2ae3cb73bfcf7333ad16710f3c5359f5f753": "31e9b52f79af9d6c1ecc4b68a57d2ae3cb73bfcf7333ad16710f3c5359f5f753"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
+   "part": "program",
+   "row": "589984daf385bedb6f1658450952781c17c6ddb079c9d6ca359075a8f3edc028",
+   "known": {
+    "63bb7a228d0f5a4541719e532e7d7cf03bfc9c58e4f71d6f0a94dab7cfb61760": "63bb7a228d0f5a4541719e532e7d7cf03bfc9c58e4f71d6f0a94dab7cfb61760",
+    "81545d25efa750b19e73016701340f689cbe75f56fe7af0d1e09a05fa2eb07c2": "63bb7a228d0f5a4541719e532e7d7cf03bfc9c58e4f71d6f0a94dab7cfb61760",
+    "8edc3a6f2fc2a8be5b99825534ef50d9439b3f09296013d0eca9e8e4098f2311": "8edc3a6f2fc2a8be5b99825534ef50d9439b3f09296013d0eca9e8e4098f2311",
+    "589984daf385bedb6f1658450952781c17c6ddb079c9d6ca359075a8f3edc028": "589984daf385bedb6f1658450952781c17c6ddb079c9d6ca359075a8f3edc028"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
+   "part": "program",
+   "row": "84eb5fde4f25eecfb57b93e3580b64b77ed8cc2becd5502dd7d6cd670ec0a80b",
+   "known": {
+    "5911e6337d87802ccec3b482750008f88ece948ca6207887b99124f395cd1a44": "5911e6337d87802ccec3b482750008f88ece948ca6207887b99124f395cd1a44",
+    "b86e81d3297ebc66c0e8230eec6e5c434480673da0ef71ecfe8337ece975aca9": "5911e6337d87802ccec3b482750008f88ece948ca6207887b99124f395cd1a44",
+    "2919134df8693fd97042cb24cd9f2f8f6ecda1f7159c864a28e20cc257800516": "2919134df8693fd97042cb24cd9f2f8f6ecda1f7159c864a28e20cc257800516",
+    "84eb5fde4f25eecfb57b93e3580b64b77ed8cc2becd5502dd7d6cd670ec0a80b": "84eb5fde4f25eecfb57b93e3580b64b77ed8cc2becd5502dd7d6cd670ec0a80b"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/localFrameRunner.ts",
+   "part": "role",
+   "row": "360743eb415bea217f36ee427659c42aed3b1a22574fe2a16c7b48fdc2c0245c",
+   "known": {
+    "360743eb415bea217f36ee427659c42aed3b1a22574fe2a16c7b48fdc2c0245c": "360743eb415bea217f36ee427659c42aed3b1a22574fe2a16c7b48fdc2c0245c"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/localFrameSubject.ts",
+   "part": "role",
+   "row": "d816298228b2c80a098aef3422b6f8671fcb4525507864b17c735879ff257f88",
+   "known": {
+    "d816298228b2c80a098aef3422b6f8671fcb4525507864b17c735879ff257f88": "d816298228b2c80a098aef3422b6f8671fcb4525507864b17c735879ff257f88"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/logoPlacement.ts",
+   "part": "look",
+   "row": "64ee25e9fdc3e070a8d76467737b955ad7551eb18aa8c0f22ca34eedb409212c",
+   "known": {
+    "64ee25e9fdc3e070a8d76467737b955ad7551eb18aa8c0f22ca34eedb409212c": "64ee25e9fdc3e070a8d76467737b955ad7551eb18aa8c0f22ca34eedb409212c"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/markCollarRepair.ts",
+   "part": "program",
+   "row": "71f2208ad9ca21d095b72c6216de6ee718c204c855a0e610f1b6a8623c14de5e",
+   "known": {
+    "71f2208ad9ca21d095b72c6216de6ee718c204c855a0e610f1b6a8623c14de5e": "71f2208ad9ca21d095b72c6216de6ee718c204c855a0e610f1b6a8623c14de5e"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/matteEdge.ts",
+   "part": "program",
+   "row": "0ec994c8dd174991df2cd1c5380c3e69cc8cb0cadd4dda2fa29f712f871ff41c",
+   "known": {
+    "0ec994c8dd174991df2cd1c5380c3e69cc8cb0cadd4dda2fa29f712f871ff41c": "0ec994c8dd174991df2cd1c5380c3e69cc8cb0cadd4dda2fa29f712f871ff41c"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/matteExpr.ts",
+   "part": "program",
+   "row": "bbf3930f21c16b759ef75fe70c8161207bc37bd65abc76cc6c330e4b05c12a61",
+   "known": {
+    "bbf3930f21c16b759ef75fe70c8161207bc37bd65abc76cc6c330e4b05c12a61": "bbf3930f21c16b759ef75fe70c8161207bc37bd65abc76cc6c330e4b05c12a61"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/matteWriteScope.ts",
+   "part": "program",
+   "row": "95ad0717e41756fe2e273ad08413b7a3611fb9d639d51c8e9d413f39a573ca95",
+   "known": {
+    "95ad0717e41756fe2e273ad08413b7a3611fb9d639d51c8e9d413f39a573ca95": "95ad0717e41756fe2e273ad08413b7a3611fb9d639d51c8e9d413f39a573ca95"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
+   "part": "role",
+   "row": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
+   "known": {
+    "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodBrandMarks.ts",
+   "part": "look",
+   "row": "31e461ceed056f6fb0f5c60a413a2a353d91a7ce88ec60180f5c27cc3cd53765",
+   "known": {
+    "31e461ceed056f6fb0f5c60a413a2a353d91a7ce88ec60180f5c27cc3cd53765": "31e461ceed056f6fb0f5c60a413a2a353d91a7ce88ec60180f5c27cc3cd53765"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodCapabilitySessions.ts",
+   "part": "look",
+   "row": "e0fba2dc7293ed75e44d72935cb9120b01f0d7bd6d3a6a499d9c95b94a747e6d",
+   "known": {
+    "e0fba2dc7293ed75e44d72935cb9120b01f0d7bd6d3a6a499d9c95b94a747e6d": "e0fba2dc7293ed75e44d72935cb9120b01f0d7bd6d3a6a499d9c95b94a747e6d"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodHandBuiltLimits.ts",
+   "part": "look",
+   "row": "5876262299bd343cf3727621e6aca4f541b8d0b858186472417ed84dc3e2738e",
+   "known": {
+    "5876262299bd343cf3727621e6aca4f541b8d0b858186472417ed84dc3e2738e": "5876262299bd343cf3727621e6aca4f541b8d0b858186472417ed84dc3e2738e"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodInvocation.ts",
+   "part": "look",
+   "row": "99001e62af9025be2fb8948d22d4eb78006fbbb59b68276181c4ad22a4104215",
+   "known": {
+    "99001e62af9025be2fb8948d22d4eb78006fbbb59b68276181c4ad22a4104215": "99001e62af9025be2fb8948d22d4eb78006fbbb59b68276181c4ad22a4104215"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodJsonBudgets.ts",
+   "part": "look",
+   "row": "dc91769bc4cceaefb1b47d638305d947b4b77b8a5987d1c2c1c751ff7601bca9",
+   "known": {
+    "dc91769bc4cceaefb1b47d638305d947b4b77b8a5987d1c2c1c751ff7601bca9": "dc91769bc4cceaefb1b47d638305d947b4b77b8a5987d1c2c1c751ff7601bca9"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodLocalFraming.ts",
+   "part": "look",
+   "row": "82b550ecd84b5bae30d0a5bd3a5c37f48b44b337b798e6601820c1160369e5a9",
+   "known": {
+    "82b550ecd84b5bae30d0a5bd3a5c37f48b44b337b798e6601820c1160369e5a9": "82b550ecd84b5bae30d0a5bd3a5c37f48b44b337b798e6601820c1160369e5a9"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodLocalOperations.ts",
+   "part": "tone",
+   "row": "0078a10df5544a954790a92bdb27f6fe22070119b5024e6c73eb7b84c583e2f4",
+   "known": {
+    "0078a10df5544a954790a92bdb27f6fe22070119b5024e6c73eb7b84c583e2f4": "0078a10df5544a954790a92bdb27f6fe22070119b5024e6c73eb7b84c583e2f4"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodLocalPixels.ts",
+   "part": "look",
+   "row": "c0747f14f4947365936567d381e1c0ebfa632a5b4d75f680d26848db3056bd4c",
+   "known": {
+    "c0747f14f4947365936567d381e1c0ebfa632a5b4d75f680d26848db3056bd4c": "c0747f14f4947365936567d381e1c0ebfa632a5b4d75f680d26848db3056bd4c"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
+   "part": "look",
+   "row": "1a804e6df1bb6ff70c08d11469bd685ea3a87b8a0a0569f4547e312a00476834",
+   "known": {
+    "1a804e6df1bb6ff70c08d11469bd685ea3a87b8a0a0569f4547e312a00476834": "1a804e6df1bb6ff70c08d11469bd685ea3a87b8a0a0569f4547e312a00476834"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodLocalSam.ts",
+   "part": "look",
+   "row": "56bff2c25509587a9ab6d63e688b4086068ed416bfd5cde3644eb58160ea9bf3",
+   "known": {
+    "56bff2c25509587a9ab6d63e688b4086068ed416bfd5cde3644eb58160ea9bf3": "56bff2c25509587a9ab6d63e688b4086068ed416bfd5cde3644eb58160ea9bf3"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
+   "part": "look",
+   "row": "349c418d32cd0f3efaaac24dfb7292695b2f0de9c4ea74d1ff03a5f5b2c7058a",
+   "known": {
+    "349c418d32cd0f3efaaac24dfb7292695b2f0de9c4ea74d1ff03a5f5b2c7058a": "349c418d32cd0f3efaaac24dfb7292695b2f0de9c4ea74d1ff03a5f5b2c7058a"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
+   "part": "look",
+   "row": "28ddc7d20190951e7a6884c40e6796bbe64366df5b95ef7c8684dbaeacc9a571",
+   "known": {
+    "28ddc7d20190951e7a6884c40e6796bbe64366df5b95ef7c8684dbaeacc9a571": "28ddc7d20190951e7a6884c40e6796bbe64366df5b95ef7c8684dbaeacc9a571"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodOutputs.ts",
+   "part": "cli",
+   "row": "510ea4538fe6ab76da7a443bbc9ed15e83f2bb204c8b126616428563e7339d74",
+   "known": {
+    "510ea4538fe6ab76da7a443bbc9ed15e83f2bb204c8b126616428563e7339d74": "510ea4538fe6ab76da7a443bbc9ed15e83f2bb204c8b126616428563e7339d74"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodProtocol.ts",
+   "part": "look",
+   "row": "4ed89d3e9f6291c868bb2046d80e5d4388510a9465313b7ae67fad5aa462834f",
+   "known": {
+    "4ed89d3e9f6291c868bb2046d80e5d4388510a9465313b7ae67fad5aa462834f": "4ed89d3e9f6291c868bb2046d80e5d4388510a9465313b7ae67fad5aa462834f"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodRecipeProtocol.ts",
+   "part": "look",
+   "row": "f43290e025af71b0208b08ef4b05a0e6f8aaf32d6dd5f5ff7ff0ec4f60c0d840",
+   "known": {
+    "f43290e025af71b0208b08ef4b05a0e6f8aaf32d6dd5f5ff7ff0ec4f60c0d840": "f43290e025af71b0208b08ef4b05a0e6f8aaf32d6dd5f5ff7ff0ec4f60c0d840"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodRecipeSchema.ts",
+   "part": "look",
+   "row": "6b3bf9299b8e36665881398d473ede8079f8235d94362da1b0e7797ca52e3217",
+   "known": {
+    "6b3bf9299b8e36665881398d473ede8079f8235d94362da1b0e7797ca52e3217": "6b3bf9299b8e36665881398d473ede8079f8235d94362da1b0e7797ca52e3217"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodRecipeTypes.ts",
+   "part": "look",
+   "row": "cdfa5c0fee4f259f2d71c3b975ed8f04e1d4b5e271da1d8f671f1e9031d8f4c2",
+   "known": {
+    "cdfa5c0fee4f259f2d71c3b975ed8f04e1d4b5e271da1d8f671f1e9031d8f4c2": "cdfa5c0fee4f259f2d71c3b975ed8f04e1d4b5e271da1d8f671f1e9031d8f4c2"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodReferenceWitness.ts",
+   "part": "look",
+   "row": "27a8ca1d8b6d8969f5b4f8a9cd332cec525347987d1f15ab9fc47b9745681b28",
+   "known": {
+    "27a8ca1d8b6d8969f5b4f8a9cd332cec525347987d1f15ab9fc47b9745681b28": "27a8ca1d8b6d8969f5b4f8a9cd332cec525347987d1f15ab9fc47b9745681b28"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodRegionPreparationProtocol.ts",
+   "part": "look",
+   "row": "35f1019eb2b369707b954f3bacc9d94da26d245fae7d664ee004f59c9c225847",
+   "known": {
+    "35f1019eb2b369707b954f3bacc9d94da26d245fae7d664ee004f59c9c225847": "35f1019eb2b369707b954f3bacc9d94da26d245fae7d664ee004f59c9c225847"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodSamProtocol.ts",
+   "part": "look",
+   "row": "6aaabd286029493f0435ab8f312207416e060f51816686e4ad42448a7d09c3ce",
+   "known": {
+    "6aaabd286029493f0435ab8f312207416e060f51816686e4ad42448a7d09c3ce": "6aaabd286029493f0435ab8f312207416e060f51816686e4ad42448a7d09c3ce"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodSampleProof.ts",
+   "part": "look",
+   "row": "9391425a757e7668d3d39778b82507c06f2541df156073ef7197cca9cbadc6ee",
+   "known": {
+    "9391425a757e7668d3d39778b82507c06f2541df156073ef7197cca9cbadc6ee": "9391425a757e7668d3d39778b82507c06f2541df156073ef7197cca9cbadc6ee"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodSupportSetPreparationProtocol.ts",
+   "part": "look",
+   "row": "bdbf94217bab59e1fbde8f46f27f834e8fd5d5d8da8e3af8d369942110e21843",
+   "known": {
+    "bdbf94217bab59e1fbde8f46f27f834e8fd5d5d8da8e3af8d369942110e21843": "bdbf94217bab59e1fbde8f46f27f834e8fd5d5d8da8e3af8d369942110e21843"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodTypes.ts",
+   "part": "look",
+   "row": "cbdbf53a52bdf48de94673e11ef3fa6bf76a591dac652bb81d453dc3cdd54188",
+   "known": {
+    "cbdbf53a52bdf48de94673e11ef3fa6bf76a591dac652bb81d453dc3cdd54188": "cbdbf53a52bdf48de94673e11ef3fa6bf76a591dac652bb81d453dc3cdd54188"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/nativeMaskReplay.ts",
+   "part": "program",
+   "row": "833ec677bf4c64edf32d20875c1d8084301430ad29d07348296de0e4ee4d34d9",
+   "known": {
+    "833ec677bf4c64edf32d20875c1d8084301430ad29d07348296de0e4ee4d34d9": "833ec677bf4c64edf32d20875c1d8084301430ad29d07348296de0e4ee4d34d9"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/nativeRoiExecution.ts",
+   "part": "program",
+   "row": "5162c552ef7e56aa626abed8c695d1f1a1a8bfc72ff06265a746900218571fdb",
+   "known": {
+    "5162c552ef7e56aa626abed8c695d1f1a1a8bfc72ff06265a746900218571fdb": "5162c552ef7e56aa626abed8c695d1f1a1a8bfc72ff06265a746900218571fdb"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/operationDeviceSkill.ts",
+   "part": "role",
+   "row": "6a3e74de8282cd1c2e3d3f34e0ad74a93ecb80ce11ae3cc01a024609a9285ba9",
+   "known": {
+    "6a3e74de8282cd1c2e3d3f34e0ad74a93ecb80ce11ae3cc01a024609a9285ba9": "6a3e74de8282cd1c2e3d3f34e0ad74a93ecb80ce11ae3cc01a024609a9285ba9"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/operationRaster.ts",
+   "part": "role",
+   "row": "4258afbceffd946cfae5f7998f490ba9331f7fd65550ee84b2a46df9fa1fb90f",
+   "known": {
+    "4258afbceffd946cfae5f7998f490ba9331f7fd65550ee84b2a46df9fa1fb90f": "4258afbceffd946cfae5f7998f490ba9331f7fd65550ee84b2a46df9fa1fb90f"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/operationRemoval.ts",
+   "part": "program",
+   "row": "6e4f5b82239faab957c11810462ef17b8f8e8445b7f859710e4b086d2d496e39",
+   "known": {
+    "6e4f5b82239faab957c11810462ef17b8f8e8445b7f859710e4b086d2d496e39": "6e4f5b82239faab957c11810462ef17b8f8e8445b7f859710e4b086d2d496e39"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/overlayBridgeClosure.ts",
+   "part": "program",
+   "row": "31caf4a9ac45cd3bf3fe8804e2b9f1f8a37d3ad9d87cca3844b55bd27d2afb19",
+   "known": {
+    "31caf4a9ac45cd3bf3fe8804e2b9f1f8a37d3ad9d87cca3844b55bd27d2afb19": "31caf4a9ac45cd3bf3fe8804e2b9f1f8a37d3ad9d87cca3844b55bd27d2afb19"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/overlayStrokeMatte.ts",
+   "part": "role",
+   "row": "ff88750a35bab9b03a9175d053b405cd1707953750968ddb2573fd42164e7e6e",
+   "known": {
+    "ff88750a35bab9b03a9175d053b405cd1707953750968ddb2573fd42164e7e6e": "ff88750a35bab9b03a9175d053b405cd1707953750968ddb2573fd42164e7e6e"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/paidMarkFootprint.ts",
+   "part": "program",
+   "row": "426211854f1756fbc04c6981910e02e175dbd161728ffc0b25a8868bf2aa93c6",
+   "known": {
+    "426211854f1756fbc04c6981910e02e175dbd161728ffc0b25a8868bf2aa93c6": "426211854f1756fbc04c6981910e02e175dbd161728ffc0b25a8868bf2aa93c6"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/perceptualBracket.ts",
+   "part": "look",
+   "row": "8cfb3f6d72ba45edefa00c2c01f6770ac6cafeab9c8609dafb0f3177c2855931",
+   "known": {
+    "8cfb3f6d72ba45edefa00c2c01f6770ac6cafeab9c8609dafb0f3177c2855931": "8cfb3f6d72ba45edefa00c2c01f6770ac6cafeab9c8609dafb0f3177c2855931"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/photoPhysicsProfile.ts",
+   "part": "program",
+   "row": "d1ee5c42b9191a9d758b956c4f27859063eecf602dc7f45291b6f01caecec25c",
+   "known": {
+    "d1ee5c42b9191a9d758b956c4f27859063eecf602dc7f45291b6f01caecec25c": "d1ee5c42b9191a9d758b956c4f27859063eecf602dc7f45291b6f01caecec25c"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/pixelDigest.ts",
+   "part": "look",
+   "row": "98ef36094d702e58ae93a3509a3888bbb7697aa5fc7a0396b50e0963739b471a",
+   "known": {
+    "98ef36094d702e58ae93a3509a3888bbb7697aa5fc7a0396b50e0963739b471a": "98ef36094d702e58ae93a3509a3888bbb7697aa5fc7a0396b50e0963739b471a"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/pixelLock.ts",
+   "part": "look",
+   "row": "61e1fd56a152f48ad32891bca73c8a57ef1376d0211581cb17fbd5c75c27fa62",
+   "known": {
+    "61e1fd56a152f48ad32891bca73c8a57ef1376d0211581cb17fbd5c75c27fa62": "61e1fd56a152f48ad32891bca73c8a57ef1376d0211581cb17fbd5c75c27fa62"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/pixelStringCache.ts",
+   "part": "look",
+   "row": "20b18e8df083180ca8df45ce0224bd7f9f793b65f61696b7a5aa78c97d24c08f",
+   "known": {
+    "20b18e8df083180ca8df45ce0224bd7f9f793b65f61696b7a5aa78c97d24c08f": "20b18e8df083180ca8df45ce0224bd7f9f793b65f61696b7a5aa78c97d24c08f"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/pixels.ts",
+   "part": "look",
+   "row": "2ce7c0bc9c8fb4fdb356035ed173e1f4b8b017989fac0de0f5ad06f7b2096fbd",
+   "known": {
+    "2ce7c0bc9c8fb4fdb356035ed173e1f4b8b017989fac0de0f5ad06f7b2096fbd": "2ce7c0bc9c8fb4fdb356035ed173e1f4b8b017989fac0de0f5ad06f7b2096fbd"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/projectMethodSynthesis.ts",
+   "part": "role",
+   "row": "0883d3f0240c7a9498472d10cacce75e59b914b7410290c69e30ed1286e5229d",
+   "known": {
+    "c27f21661827b426fba25336e89371e26243259b63ffc0ccb51bb5c311d76f7c": "c27f21661827b426fba25336e89371e26243259b63ffc0ccb51bb5c311d76f7c",
+    "0883d3f0240c7a9498472d10cacce75e59b914b7410290c69e30ed1286e5229d": "0883d3f0240c7a9498472d10cacce75e59b914b7410290c69e30ed1286e5229d"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/projectRoleBatch.ts",
+   "part": "role",
+   "row": "574a9357390edc2a53954cddab4c7aad229e4da997e68d71b12a9f5b819111ba",
+   "known": {
+    "574a9357390edc2a53954cddab4c7aad229e4da997e68d71b12a9f5b819111ba": "574a9357390edc2a53954cddab4c7aad229e4da997e68d71b12a9f5b819111ba"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/recolorLayer.ts",
+   "part": "program",
+   "row": "0c0fe537c9136b0c4ec9b0ed05663df01ea0bf360bfe6bfa553b4b24313f4626",
+   "known": {
+    "0c0fe537c9136b0c4ec9b0ed05663df01ea0bf360bfe6bfa553b4b24313f4626": "0c0fe537c9136b0c4ec9b0ed05663df01ea0bf360bfe6bfa553b4b24313f4626"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/recolorMaterial.ts",
+   "part": "role",
+   "row": "0e287694d94425e886867bd8bccb8c70e927f377379d851738832322f1277bd1",
+   "known": {
+    "0e287694d94425e886867bd8bccb8c70e927f377379d851738832322f1277bd1": "0e287694d94425e886867bd8bccb8c70e927f377379d851738832322f1277bd1"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/recolorNamedSwatches.ts",
+   "part": "role",
+   "row": "c88a2484fcc41b30dfe301d8c8411547684216e11426ab3140d7bde22bd851b0",
+   "known": {
+    "c88a2484fcc41b30dfe301d8c8411547684216e11426ab3140d7bde22bd851b0": "c88a2484fcc41b30dfe301d8c8411547684216e11426ab3140d7bde22bd851b0"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/recolorPhysics.ts",
+   "part": "role",
+   "row": "93d35e5fba0a42a03e0ca12de6b3f42dec831fc2d3c2f3fc780a30344540f8cc",
+   "known": {
+    "93d35e5fba0a42a03e0ca12de6b3f42dec831fc2d3c2f3fc780a30344540f8cc": "93d35e5fba0a42a03e0ca12de6b3f42dec831fc2d3c2f3fc780a30344540f8cc"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/removalRequest.ts",
+   "part": "program",
+   "row": "d1b4b7d306c1e9e1efa8c19956f7bf0aae2f8ad0da8c085e51bcda0de372d0b7",
+   "known": {
+    "d1b4b7d306c1e9e1efa8c19956f7bf0aae2f8ad0da8c085e51bcda0de372d0b7": "d1b4b7d306c1e9e1efa8c19956f7bf0aae2f8ad0da8c085e51bcda0de372d0b7"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/roleProgram.ts",
+   "part": "program",
+   "row": "61b5de613c9322f9ed2555c69e9dae1261ff0578ad6450e4ecc18e3acd14e28a",
+   "known": {
+    "61b5de613c9322f9ed2555c69e9dae1261ff0578ad6450e4ecc18e3acd14e28a": "61b5de613c9322f9ed2555c69e9dae1261ff0578ad6450e4ecc18e3acd14e28a"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/roleProgramTypes.ts",
+   "part": "program",
+   "row": "64071fc616821b443111b647fdc5f067e1583a749c3eef8ab8a4aed52420d5df",
+   "known": {
+    "64071fc616821b443111b647fdc5f067e1583a749c3eef8ab8a4aed52420d5df": "64071fc616821b443111b647fdc5f067e1583a749c3eef8ab8a4aed52420d5df"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sceneModelAnalysis.ts",
+   "part": "program",
+   "row": "b3f1e8173d1fd806e69696ae91f82484267168f4e2ff236939247d22ea4cd06a",
+   "known": {
+    "b3f1e8173d1fd806e69696ae91f82484267168f4e2ff236939247d22ea4cd06a": "b3f1e8173d1fd806e69696ae91f82484267168f4e2ff236939247d22ea4cd06a"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sceneModelBuilder.ts",
+   "part": "role",
+   "row": "bd9e26e8acb0b7c9f9f3df9435ecfec7587de7f9fd3f8af7e43e5dce8a79e628",
+   "known": {
+    "bd9e26e8acb0b7c9f9f3df9435ecfec7587de7f9fd3f8af7e43e5dce8a79e628": "bd9e26e8acb0b7c9f9f3df9435ecfec7587de7f9fd3f8af7e43e5dce8a79e628",
+    "14a24905def638f0536bdbe47d4d6bca3adc0560f993fb7e353ae97ff719f2d0": "bd9e26e8acb0b7c9f9f3df9435ecfec7587de7f9fd3f8af7e43e5dce8a79e628"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sceneModelTypes.ts",
+   "part": "look",
+   "row": "42e55c8a9d140c6e8c55a451559bd2c2f22481f7a12af6fdad068006e11eaa77",
+   "known": {
+    "42e55c8a9d140c6e8c55a451559bd2c2f22481f7a12af6fdad068006e11eaa77": "42e55c8a9d140c6e8c55a451559bd2c2f22481f7a12af6fdad068006e11eaa77",
+    "d0067fe9937e523056c1274958fc41e8fc270b8a023e9710d987c5f6a3d1c081": "42e55c8a9d140c6e8c55a451559bd2c2f22481f7a12af6fdad068006e11eaa77"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
+   "part": "program",
+   "row": "abe8671e05d654e129f8d2b91b15fbd4d8e1d0591b4f119ba12dea059ff9f7a2",
+   "known": {
+    "abe8671e05d654e129f8d2b91b15fbd4d8e1d0591b4f119ba12dea059ff9f7a2": "abe8671e05d654e129f8d2b91b15fbd4d8e1d0591b4f119ba12dea059ff9f7a2"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/seamContourColour.ts",
+   "part": "program",
+   "row": "15450e2dd68b7e92c14017a521c59018ae79e44742d4d5f27ce71cd68203b019",
+   "known": {
+    "15450e2dd68b7e92c14017a521c59018ae79e44742d4d5f27ce71cd68203b019": "15450e2dd68b7e92c14017a521c59018ae79e44742d4d5f27ce71cd68203b019"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sources/assetSource.ts",
+   "part": "role",
+   "row": "be059e9a08780af5841ece507b4c700a297fdd0115324e2afa954bc4461faad6",
+   "known": {
+    "be059e9a08780af5841ece507b4c700a297fdd0115324e2afa954bc4461faad6": "be059e9a08780af5841ece507b4c700a297fdd0115324e2afa954bc4461faad6"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sources/bevelRimCleanup.ts",
+   "part": "program",
+   "row": "d2add2ea1c8118e75a9f6112e7720761f9c692bdcd01d93db418656d68e28660",
+   "known": {
+    "d2add2ea1c8118e75a9f6112e7720761f9c692bdcd01d93db418656d68e28660": "d2add2ea1c8118e75a9f6112e7720761f9c692bdcd01d93db418656d68e28660"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sources/fillSource.ts",
+   "part": "role",
+   "row": "7d894aefac64b774f5640ffd5d3db09e97275cc1800da56a0be0fd16b2a15cc1",
+   "known": {
+    "7d894aefac64b774f5640ffd5d3db09e97275cc1800da56a0be0fd16b2a15cc1": "7d894aefac64b774f5640ffd5d3db09e97275cc1800da56a0be0fd16b2a15cc1"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sources/inpaintSource.ts",
+   "part": "role",
+   "row": "8722e0f669d244f287299b16ea56b9e2b7bf17501d840d2ae7bb7fadfda482c4",
+   "known": {
+    "8722e0f669d244f287299b16ea56b9e2b7bf17501d840d2ae7bb7fadfda482c4": "8722e0f669d244f287299b16ea56b9e2b7bf17501d840d2ae7bb7fadfda482c4"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
+   "part": "program",
+   "row": "6b9c3c65f251b339e401bb9bb18a47e568d3604f2bc5de43235925f6c3f63c5f",
+   "known": {
+    "0142a3ec24a66db83f4158e0f5029ead588d791575c42d7af28167adeb638f77": "0142a3ec24a66db83f4158e0f5029ead588d791575c42d7af28167adeb638f77",
+    "6b9c3c65f251b339e401bb9bb18a47e568d3604f2bc5de43235925f6c3f63c5f": "6b9c3c65f251b339e401bb9bb18a47e568d3604f2bc5de43235925f6c3f63c5f"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sources/opSource.ts",
+   "part": "program",
+   "row": "a62e8880fa52cc07b1562e9b5e7d7b0b9d9895ff898522a15284f367d7680b8d",
+   "known": {
+    "a62e8880fa52cc07b1562e9b5e7d7b0b9d9895ff898522a15284f367d7680b8d": "a62e8880fa52cc07b1562e9b5e7d7b0b9d9895ff898522a15284f367d7680b8d"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sources/railExtrusion.ts",
+   "part": "role",
+   "row": "4b35f5ce90d80f1ab7ae530519764868f9f7afedd57c4b78fdae0c89929b690e",
+   "known": {
+    "4b35f5ce90d80f1ab7ae530519764868f9f7afedd57c4b78fdae0c89929b690e": "4b35f5ce90d80f1ab7ae530519764868f9f7afedd57c4b78fdae0c89929b690e"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sources/runSource.ts",
+   "part": "role",
+   "row": "7a1b35199d40566d1fcf55440cf1274db3d4702269940f7ecc53b69afb930ad1",
+   "known": {
+    "7a1b35199d40566d1fcf55440cf1274db3d4702269940f7ecc53b69afb930ad1": "7a1b35199d40566d1fcf55440cf1274db3d4702269940f7ecc53b69afb930ad1"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sources/seamContinuation.ts",
+   "part": "role",
+   "row": "f81ea430a964ec67a0185fbe3e4d6410026a5c60f0fe5bc22cab89514823e769",
+   "known": {
+    "f81ea430a964ec67a0185fbe3e4d6410026a5c60f0fe5bc22cab89514823e769": "f81ea430a964ec67a0185fbe3e4d6410026a5c60f0fe5bc22cab89514823e769"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sources/silhouetteFacetPartition.ts",
+   "part": "role",
+   "row": "291e21e63bc609faf4c140ab5d0d576837319bcfc252456d0b4d8c5645755a1f",
+   "known": {
+    "291e21e63bc609faf4c140ab5d0d576837319bcfc252456d0b4d8c5645755a1f": "291e21e63bc609faf4c140ab5d0d576837319bcfc252456d0b4d8c5645755a1f"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sources/types.ts",
+   "part": "program",
+   "row": "6a79c1a9940f461366190d6797d1df3401ac01b4ac36fdaa2bcd67985c1b6db2",
+   "known": {
+    "6a79c1a9940f461366190d6797d1df3401ac01b4ac36fdaa2bcd67985c1b6db2": "6a79c1a9940f461366190d6797d1df3401ac01b4ac36fdaa2bcd67985c1b6db2"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/sources/workerRefusalReasons.ts",
+   "part": "program",
+   "row": "5b90dfcf367acc19c80a41ca43c7356b7a23401cba1be08a53bf6220ddf893a7",
+   "known": {
+    "5b90dfcf367acc19c80a41ca43c7356b7a23401cba1be08a53bf6220ddf893a7": "5b90dfcf367acc19c80a41ca43c7356b7a23401cba1be08a53bf6220ddf893a7"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/structuralLineProtection.ts",
+   "part": "program",
+   "row": "5260fdc30827db871bf989d8e95af78a25248a0fb02333ae4735a56971474723",
+   "known": {
+    "5260fdc30827db871bf989d8e95af78a25248a0fb02333ae4735a56971474723": "5260fdc30827db871bf989d8e95af78a25248a0fb02333ae4735a56971474723"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/structuralRemovalFill.ts",
+   "part": "program",
+   "row": "3058ecf4cdb5828b80e8b2492c50a591b6abb7c2793ba2a93b217792c63c1f5a",
+   "known": {
+    "3058ecf4cdb5828b80e8b2492c50a591b6abb7c2793ba2a93b217792c63c1f5a": "3058ecf4cdb5828b80e8b2492c50a591b6abb7c2793ba2a93b217792c63c1f5a"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/studioShadowRaster.ts",
+   "part": "role",
+   "row": "573464f8605c36128b73f415d5fa7447b2e35a87bf614fac63608eae997ad47a",
+   "known": {
+    "573464f8605c36128b73f415d5fa7447b2e35a87bf614fac63608eae997ad47a": "573464f8605c36128b73f415d5fa7447b2e35a87bf614fac63608eae997ad47a"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/surfaceQuadDetect.ts",
+   "part": "look",
+   "row": "b94b9f0445a7357e76cc21f95b5eff5ca43037f1e44b1b20e05bfd2e6ca407c2",
+   "known": {
+    "b94b9f0445a7357e76cc21f95b5eff5ca43037f1e44b1b20e05bfd2e6ca407c2": "b94b9f0445a7357e76cc21f95b5eff5ca43037f1e44b1b20e05bfd2e6ca407c2"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/targetColorResolver.ts",
+   "part": "role",
+   "row": "5b9da16b627f4e50f3ce3105577878f87ccea61e80f39418d46df9a37d51dc60",
+   "known": {
+    "5b9da16b627f4e50f3ce3105577878f87ccea61e80f39418d46df9a37d51dc60": "5b9da16b627f4e50f3ce3105577878f87ccea61e80f39418d46df9a37d51dc60"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/wholePhotoScale.ts",
+   "part": "look",
+   "row": "58d0cb148ea4d4c8f3f082511c1ea995d7654067fd0e419a89ee471eda4b207c",
+   "known": {
+    "58d0cb148ea4d4c8f3f082511c1ea995d7654067fd0e419a89ee471eda4b207c": "58d0cb148ea4d4c8f3f082511c1ea995d7654067fd0e419a89ee471eda4b207c"
+   }
+  },
+  {
+   "file": "src/lib/automation/guards.ts",
+   "part": "look",
+   "row": "8ba2567a338b8be86828355d83d2042a24487f61149bce1da3b0ad4468ec95f3",
+   "known": {
+    "8ba2567a338b8be86828355d83d2042a24487f61149bce1da3b0ad4468ec95f3": "8ba2567a338b8be86828355d83d2042a24487f61149bce1da3b0ad4468ec95f3"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
+   "part": "look",
+   "row": "7db51ebc03304629b5042e7c19d98a6e53769c5f42636c9dc5a6e8592cd6783c",
+   "known": {
+    "7db51ebc03304629b5042e7c19d98a6e53769c5f42636c9dc5a6e8592cd6783c": "7db51ebc03304629b5042e7c19d98a6e53769c5f42636c9dc5a6e8592cd6783c"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
+   "part": "look",
+   "row": "5176bec9ba14656dc19a7b19983fb371708cec246b25f6fc02fb395b850c82cd",
+   "known": {
+    "5176bec9ba14656dc19a7b19983fb371708cec246b25f6fc02fb395b850c82cd": "5176bec9ba14656dc19a7b19983fb371708cec246b25f6fc02fb395b850c82cd"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
+   "part": "look",
+   "row": "fd4d88ae80b847a13401b3b02a731747c8d00fbe5c619d72537ef63380550801",
+   "known": {
+    "fd4d88ae80b847a13401b3b02a731747c8d00fbe5c619d72537ef63380550801": "fd4d88ae80b847a13401b3b02a731747c8d00fbe5c619d72537ef63380550801"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
+   "part": "look",
+   "row": "c76ff152aa9e1523409241d6e2aefcd3b154657b35605eab9b818edc554c01de",
+   "known": {
+    "c76ff152aa9e1523409241d6e2aefcd3b154657b35605eab9b818edc554c01de": "c76ff152aa9e1523409241d6e2aefcd3b154657b35605eab9b818edc554c01de"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodCandidate.ts",
+   "part": "look",
+   "row": "c5518e98fa7ec712e115dcd6c2b293a88e389ebe79be5e8f53b71636dbf40836",
+   "known": {
+    "c5518e98fa7ec712e115dcd6c2b293a88e389ebe79be5e8f53b71636dbf40836": "c5518e98fa7ec712e115dcd6c2b293a88e389ebe79be5e8f53b71636dbf40836"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+   "part": "look",
+   "row": "834d7c5a7362d0172229f8cec63e4f2215c39ee10c4e64d3cfd6b0270150f13b",
+   "known": {
+    "834d7c5a7362d0172229f8cec63e4f2215c39ee10c4e64d3cfd6b0270150f13b": "834d7c5a7362d0172229f8cec63e4f2215c39ee10c4e64d3cfd6b0270150f13b"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodKeep.ts",
+   "part": "look",
+   "row": "b09d8d96bc043ed45dff4f98adb7f4a9b1f62a02c3a7df230f02e52e06224137",
+   "known": {
+    "b09d8d96bc043ed45dff4f98adb7f4a9b1f62a02c3a7df230f02e52e06224137": "b09d8d96bc043ed45dff4f98adb7f4a9b1f62a02c3a7df230f02e52e06224137"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
+   "part": "look",
+   "row": "8f0747b7b967c4583e7a9a81010612be1ff968962ee1ee932a278ffe3842c832",
+   "known": {
+    "8f0747b7b967c4583e7a9a81010612be1ff968962ee1ee932a278ffe3842c832": "8f0747b7b967c4583e7a9a81010612be1ff968962ee1ee932a278ffe3842c832"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
+   "part": "look",
+   "row": "631090ce466879fdee0c09cd0441f394efd3805ee634c80c74cc0e0194641006",
+   "known": {
+    "631090ce466879fdee0c09cd0441f394efd3805ee634c80c74cc0e0194641006": "631090ce466879fdee0c09cd0441f394efd3805ee634c80c74cc0e0194641006"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodPlan.ts",
+   "part": "look",
+   "row": "1ca8474b9f8fc44ed97faae2a63a3350d5ee22386b7c3c2473d1fe9b3660d248",
+   "known": {
+    "1ca8474b9f8fc44ed97faae2a63a3350d5ee22386b7c3c2473d1fe9b3660d248": "1ca8474b9f8fc44ed97faae2a63a3350d5ee22386b7c3c2473d1fe9b3660d248"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
+   "part": "look",
+   "row": "5bc1fa3384c8cd2fad5c8010c40c51e2b103fcf2efd4f0db743cbfec5f4c12de",
+   "known": {
+    "5bc1fa3384c8cd2fad5c8010c40c51e2b103fcf2efd4f0db743cbfec5f4c12de": "5bc1fa3384c8cd2fad5c8010c40c51e2b103fcf2efd4f0db743cbfec5f4c12de"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodResources.ts",
+   "part": "look",
+   "row": "8f564475bbf902a9fd3b372adc833e88094ca99e00fe25e7137e8309a20c981f",
+   "known": {
+    "8f564475bbf902a9fd3b372adc833e88094ca99e00fe25e7137e8309a20c981f": "8f564475bbf902a9fd3b372adc833e88094ca99e00fe25e7137e8309a20c981f"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodResultResources.ts",
+   "part": "look",
+   "row": "30842f04acaa1b2183e3044f0f2be7e38f986d592714808accddc77e0cd76850",
+   "known": {
+    "30842f04acaa1b2183e3044f0f2be7e38f986d592714808accddc77e0cd76850": "30842f04acaa1b2183e3044f0f2be7e38f986d592714808accddc77e0cd76850"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodReviewRasters.ts",
+   "part": "look",
+   "row": "88ffb891fe6f9eab64c5796415413193adcccb1943a4371991cf9f50c713a211",
+   "known": {
+    "88ffb891fe6f9eab64c5796415413193adcccb1943a4371991cf9f50c713a211": "88ffb891fe6f9eab64c5796415413193adcccb1943a4371991cf9f50c713a211"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodRunDriver.ts",
+   "part": "look",
+   "row": "f59ae5c31ffec6301ccc72d26cf6812a5887ac14dc3d3d2e616efdab7b173e25",
+   "known": {
+    "f59ae5c31ffec6301ccc72d26cf6812a5887ac14dc3d3d2e616efdab7b173e25": "f59ae5c31ffec6301ccc72d26cf6812a5887ac14dc3d3d2e616efdab7b173e25"
+   }
+  },
+  {
+   "file": "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
+   "part": "decode-browser",
+   "row": "9f6b1922cd28a989bd62a085465ae631ebb405fa1a29eee347284eabba11183c",
+   "known": {
+    "9f6b1922cd28a989bd62a085465ae631ebb405fa1a29eee347284eabba11183c": "9f6b1922cd28a989bd62a085465ae631ebb405fa1a29eee347284eabba11183c"
+   }
+  },
+  {
+   "file": "src/lib/automation/recipe/recipeSchemas.ts",
+   "part": "look",
+   "row": "1661fb22dbe4d7029f2d9df1d7059dc523a88e8e60d03cb4b46186246afddf8f",
+   "known": {
+    "1661fb22dbe4d7029f2d9df1d7059dc523a88e8e60d03cb4b46186246afddf8f": "1661fb22dbe4d7029f2d9df1d7059dc523a88e8e60d03cb4b46186246afddf8f"
+   }
+  },
+  {
+   "file": "src/lib/automation/recipe/recipeValidation.ts",
+   "part": "look",
+   "row": "37b4ce7893472a4b8e209ea9be0f5fb7f454e28ae03b56c02f045bfc7c489478",
+   "known": {
+    "37b4ce7893472a4b8e209ea9be0f5fb7f454e28ae03b56c02f045bfc7c489478": "37b4ce7893472a4b8e209ea9be0f5fb7f454e28ae03b56c02f045bfc7c489478"
+   }
+  },
+  {
+   "file": "src/lib/automation/spatial/localSegmentation.ts",
+   "part": "look",
+   "row": "4c546725140cc9ce7de3ba5fbac8a092a1c40dc03f72a44db1f3d8001f93d17d",
+   "known": {
+    "4c546725140cc9ce7de3ba5fbac8a092a1c40dc03f72a44db1f3d8001f93d17d": "4c546725140cc9ce7de3ba5fbac8a092a1c40dc03f72a44db1f3d8001f93d17d"
+   }
+  },
+  {
+   "file": "src/lib/bytes.ts",
+   "part": "look",
+   "row": "898cbfde1957a4ba21e245599dbc9283d01501b18073aa3d9e0726b520bf8c99",
+   "known": {
+    "898cbfde1957a4ba21e245599dbc9283d01501b18073aa3d9e0726b520bf8c99": "898cbfde1957a4ba21e245599dbc9283d01501b18073aa3d9e0726b520bf8c99"
+   }
+  },
+  {
+   "file": "src/lib/color/color.ts",
+   "part": "look",
+   "row": "1fce7ba85d5f2513d010b5eae425f7fe977455e96fa7f745beeb077a73695c72",
+   "known": {
+    "1fce7ba85d5f2513d010b5eae425f7fe977455e96fa7f745beeb077a73695c72": "1fce7ba85d5f2513d010b5eae425f7fe977455e96fa7f745beeb077a73695c72"
+   }
+  },
+  {
+   "file": "src/lib/dimensions.ts",
+   "part": "look",
+   "row": "1419abbfcabb782752a69b9e85d9c0f13a0b4dd167f4f8e251a8f8fb3c4e891b",
+   "known": {
+    "1419abbfcabb782752a69b9e85d9c0f13a0b4dd167f4f8e251a8f8fb3c4e891b": "1419abbfcabb782752a69b9e85d9c0f13a0b4dd167f4f8e251a8f8fb3c4e891b"
+   }
+  },
+  {
+   "file": "src/lib/export/metadata.ts",
+   "part": "decode-colour",
+   "row": "81de8726e7f061b331a943ec49127f37563134cb24344c3cd7a39983dd45fedc",
+   "known": {
+    "81de8726e7f061b331a943ec49127f37563134cb24344c3cd7a39983dd45fedc": "81de8726e7f061b331a943ec49127f37563134cb24344c3cd7a39983dd45fedc"
+   }
+  },
+  {
+   "file": "src/lib/export/pngWriter.ts",
+   "part": "look",
+   "row": "0a9e3bd55f5330741ae926de8e37b67537834a1a134d03cf612fcd8eb375e14f",
+   "known": {
+    "0a9e3bd55f5330741ae926de8e37b67537834a1a134d03cf612fcd8eb375e14f": "0a9e3bd55f5330741ae926de8e37b67537834a1a134d03cf612fcd8eb375e14f"
+   }
+  },
+  {
+   "file": "src/lib/export/srgbProfile.ts",
+   "part": "decode-colour",
+   "row": "a3771c31669e5ff308f93d18fc514f826dd1f9703482a93b49df74ed38152f70",
+   "known": {
+    "a3771c31669e5ff308f93d18fc514f826dd1f9703482a93b49df74ed38152f70": "a3771c31669e5ff308f93d18fc514f826dd1f9703482a93b49df74ed38152f70"
+   }
+  },
+  {
+   "file": "src/lib/guards.ts",
+   "part": "look",
+   "row": "819c82c5a1dca4450d4ec8eaa1a3468f502671d78a3bb9483dcaa2b177b67b3c",
+   "known": {
+    "819c82c5a1dca4450d4ec8eaa1a3468f502671d78a3bb9483dcaa2b177b67b3c": "819c82c5a1dca4450d4ec8eaa1a3468f502671d78a3bb9483dcaa2b177b67b3c"
+   }
+  },
+  {
+   "file": "src/lib/homography.ts",
+   "part": "look",
+   "row": "a5d73c1643853803193c2b2ae85bb6614268da92fdc2b1e815fe2305e6278954",
+   "known": {
+    "a5d73c1643853803193c2b2ae85bb6614268da92fdc2b1e815fe2305e6278954": "a5d73c1643853803193c2b2ae85bb6614268da92fdc2b1e815fe2305e6278954"
+   }
+  },
+  {
+   "file": "src/lib/image/colorProfile.ts",
+   "part": "decode-colour",
+   "row": "c4ef5fc58f770ee105b46aaed6968e4ee9e271b91ec67ecc096b77b66bc623bc",
+   "known": {
+    "c4ef5fc58f770ee105b46aaed6968e4ee9e271b91ec67ecc096b77b66bc623bc": "c4ef5fc58f770ee105b46aaed6968e4ee9e271b91ec67ecc096b77b66bc623bc",
+    "08848075e1229e149c2582651e272ffd3de8c106a222b153614487c9e1286961": "c4ef5fc58f770ee105b46aaed6968e4ee9e271b91ec67ecc096b77b66bc623bc"
+   }
+  },
+  {
+   "file": "src/lib/image/decode.worker.ts",
+   "part": "decode-browser",
+   "row": "b41e6c08189bde86b40c893b55c9a5ec2ddb00c67e3b230054ba97c5bc5c4d55",
+   "known": {
+    "b41e6c08189bde86b40c893b55c9a5ec2ddb00c67e3b230054ba97c5bc5c4d55": "b41e6c08189bde86b40c893b55c9a5ec2ddb00c67e3b230054ba97c5bc5c4d55"
+   }
+  },
+  {
+   "file": "src/lib/image/decodeImageSurface.ts",
+   "part": "decode-browser",
+   "row": "2008921d1c2202dc541196ae62ac1eef2fb855591937daa6d064043c8288bd37",
+   "known": {
+    "2008921d1c2202dc541196ae62ac1eef2fb855591937daa6d064043c8288bd37": "2008921d1c2202dc541196ae62ac1eef2fb855591937daa6d064043c8288bd37"
+   }
+  },
+  {
+   "file": "src/lib/image/decodeWorkerClient.ts",
+   "part": "decode-browser",
+   "row": "8dd5835d82d8ad3d89792842fa86b639ec7bc8c13643e432c21e3d6c9137c597",
+   "known": {
+    "8dd5835d82d8ad3d89792842fa86b639ec7bc8c13643e432c21e3d6c9137c597": "8dd5835d82d8ad3d89792842fa86b639ec7bc8c13643e432c21e3d6c9137c597"
+   }
+  },
+  {
+   "file": "src/lib/image/documentColorSettings.ts",
+   "part": "decode-browser",
+   "row": "f7df47ab29dc65b5057dacde0ee1a5fa344a0f8a229c96d47f33fb0a59c0bf72",
+   "known": {
+    "f7df47ab29dc65b5057dacde0ee1a5fa344a0f8a229c96d47f33fb0a59c0bf72": "f7df47ab29dc65b5057dacde0ee1a5fa344a0f8a229c96d47f33fb0a59c0bf72"
+   }
+  },
+  {
+   "file": "src/lib/image/encodedDimensions.ts",
+   "part": "decode-browser",
+   "row": "66149072382272f49b0fc2d3e7a8715cb3b7aa69a87030ef7ccdfa212b42ebf8",
+   "known": {
+    "66149072382272f49b0fc2d3e7a8715cb3b7aa69a87030ef7ccdfa212b42ebf8": "66149072382272f49b0fc2d3e7a8715cb3b7aa69a87030ef7ccdfa212b42ebf8"
+   }
+  },
+  {
+   "file": "src/lib/image/fastHeaderProbe.ts",
+   "part": "decode-colour",
+   "row": "06054659e07667fb7ce6c36eccdafd84285e302a059bf9b74d55d643050f2c72",
+   "known": {
+    "06054659e07667fb7ce6c36eccdafd84285e302a059bf9b74d55d643050f2c72": "06054659e07667fb7ce6c36eccdafd84285e302a059bf9b74d55d643050f2c72"
+   }
+  },
+  {
+   "file": "src/lib/image/foreignImageDecode.ts",
+   "part": "decode-heic",
+   "row": "8d4306fed6a8f2c40b047b441bbcf074649100faab492a7ad7b0d08c977d3f0e",
+   "known": {
+    "8d4306fed6a8f2c40b047b441bbcf074649100faab492a7ad7b0d08c977d3f0e": "8d4306fed6a8f2c40b047b441bbcf074649100faab492a7ad7b0d08c977d3f0e"
+   }
+  },
+  {
+   "file": "src/lib/image/foreignImageFormat.ts",
+   "part": "decode-raw",
+   "row": "9b466f6ffdfe8ca658419c8c674f44708fdd88078cdc9c443e865b27c212d4db",
+   "known": {
+    "9b466f6ffdfe8ca658419c8c674f44708fdd88078cdc9c443e865b27c212d4db": "9b466f6ffdfe8ca658419c8c674f44708fdd88078cdc9c443e865b27c212d4db"
+   }
+  },
+  {
+   "file": "src/lib/image/iccTransformWasm.ts",
+   "part": "decode-heic",
+   "row": "fc9ba576d0cfc679fa2e63a30fdc0fcf186b5f8a18900e3671abb45bac1eac7f",
+   "known": {
+    "fc9ba576d0cfc679fa2e63a30fdc0fcf186b5f8a18900e3671abb45bac1eac7f": "fc9ba576d0cfc679fa2e63a30fdc0fcf186b5f8a18900e3671abb45bac1eac7f"
+   }
+  },
+  {
+   "file": "src/lib/image/isobmffColorProfile.ts",
+   "part": "decode-heic",
+   "row": "e43e5c25f31330ee97e49d4daf4d98a0c0dfdd98273cb89aeee10a0082212155",
+   "known": {
+    "e43e5c25f31330ee97e49d4daf4d98a0c0dfdd98273cb89aeee10a0082212155": "e43e5c25f31330ee97e49d4daf4d98a0c0dfdd98273cb89aeee10a0082212155"
+   }
+  },
+  {
+   "file": "src/lib/image/jpegXmpOrientation.ts",
+   "part": "decode-colour",
+   "row": "62118d5920c47d8ccaec63c85f68e337b55ac490bbc76fb2ea300d9e0512b074",
+   "known": {
+    "62118d5920c47d8ccaec63c85f68e337b55ac490bbc76fb2ea300d9e0512b074": "62118d5920c47d8ccaec63c85f68e337b55ac490bbc76fb2ea300d9e0512b074",
+    "37d6e03c70cab2e72afe72aaf24475267e586c2787c368314c28a6b591c5dc0e": "62118d5920c47d8ccaec63c85f68e337b55ac490bbc76fb2ea300d9e0512b074"
+   }
+  },
+  {
+   "file": "src/lib/image/libheifWasm.ts",
+   "part": "decode-heic",
+   "row": "2accdb6711f75d2fd7ada87ec65ada14c6b48ef6f54ec45209b69b40e3b25cab",
+   "known": {
+    "2accdb6711f75d2fd7ada87ec65ada14c6b48ef6f54ec45209b69b40e3b25cab": "2accdb6711f75d2fd7ada87ec65ada14c6b48ef6f54ec45209b69b40e3b25cab"
+   }
+  },
+  {
+   "file": "src/lib/image/nclxColorProfile.ts",
+   "part": "decode-colour",
+   "row": "681a53213299420c02e82cf1aca058b8ffb31b571a5e325f665812c98fe254cf",
+   "known": {
+    "681a53213299420c02e82cf1aca058b8ffb31b571a5e325f665812c98fe254cf": "681a53213299420c02e82cf1aca058b8ffb31b571a5e325f665812c98fe254cf"
+   }
+  },
+  {
+   "file": "src/lib/image/open.ts",
+   "part": "decode-browser",
+   "row": "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446",
+   "known": {
+    "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446": "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446",
+    "117d13a41b789aaad7419af8336c822c3172da92dd36abb43f2154752cec8308": "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446"
+   }
+  },
+  {
+   "file": "src/lib/image/openableImageFile.ts",
+   "part": "decode-colour",
+   "row": "cf22056653d053a287e01429c5bdae8a7ad88db306319d0c5a25d1393071a248",
+   "known": {
+    "cf22056653d053a287e01429c5bdae8a7ad88db306319d0c5a25d1393071a248": "cf22056653d053a287e01429c5bdae8a7ad88db306319d0c5a25d1393071a248"
+   }
+  },
+  {
+   "file": "src/lib/image/plainPng.ts",
+   "part": "look",
+   "row": "01df631d41d36ed7a4bc59176e41d8b94b3a041af4b4460898ba88c1eeb95db6",
+   "known": {
+    "01df631d41d36ed7a4bc59176e41d8b94b3a041af4b4460898ba88c1eeb95db6": "01df631d41d36ed7a4bc59176e41d8b94b3a041af4b4460898ba88c1eeb95db6"
+   }
+  },
+  {
+   "file": "src/lib/image/pngDecoder.ts",
+   "part": "look",
+   "row": "d67b4e6e6e0a5a2bb44e533db861e842aa49f0404321349e6861e12e9ac8e847",
+   "known": {
+    "d67b4e6e6e0a5a2bb44e533db861e842aa49f0404321349e6861e12e9ac8e847": "d67b4e6e6e0a5a2bb44e533db861e842aa49f0404321349e6861e12e9ac8e847"
+   }
+  },
+  {
+   "file": "src/lib/image/rawImageDecode.ts",
+   "part": "decode-raw",
+   "row": "f73dc037ae8dbb8c84aa7cd47e744ac8f710389c2d2948e08e5d7635696b0c6f",
+   "known": {
+    "f73dc037ae8dbb8c84aa7cd47e744ac8f710389c2d2948e08e5d7635696b0c6f": "f73dc037ae8dbb8c84aa7cd47e744ac8f710389c2d2948e08e5d7635696b0c6f"
+   }
+  },
+  {
+   "file": "src/lib/image/readSrgbExportBitmapPixels.ts",
+   "part": "decode-heic",
+   "row": "143bf8f0355cd65b411dd126fa54abb5667270a9c016e364729217f338ddd068",
+   "known": {
+    "143bf8f0355cd65b411dd126fa54abb5667270a9c016e364729217f338ddd068": "143bf8f0355cd65b411dd126fa54abb5667270a9c016e364729217f338ddd068"
+   }
+  },
+  {
+   "file": "src/lib/image/srgbSource.ts",
+   "part": "decode-browser",
+   "row": "538d382c7eee034b197002692f806c17e5f352792a8ff92e7b86c33f68ea7607",
+   "known": {
+    "538d382c7eee034b197002692f806c17e5f352792a8ff92e7b86c33f68ea7607": "538d382c7eee034b197002692f806c17e5f352792a8ff92e7b86c33f68ea7607"
+   }
+  },
+  {
+   "file": "src/lib/image/tiffDecoder.ts",
+   "part": "decode-tiff",
+   "row": "d329f6b0c04499dab2ecfea563e7ea5f02cc307c60bc1c30bc5683da2ac67e6b",
+   "known": {
+    "d329f6b0c04499dab2ecfea563e7ea5f02cc307c60bc1c30bc5683da2ac67e6b": "d329f6b0c04499dab2ecfea563e7ea5f02cc307c60bc1c30bc5683da2ac67e6b"
+   }
+  },
+  {
+   "file": "src/lib/image/tiffIcc.ts",
+   "part": "decode-tiff",
+   "row": "46ef7cf85589e7fdb56a648608b3af680ddc78c9124953422177ca03ab4e10c0",
+   "known": {
+    "46ef7cf85589e7fdb56a648608b3af680ddc78c9124953422177ca03ab4e10c0": "46ef7cf85589e7fdb56a648608b3af680ddc78c9124953422177ca03ab4e10c0"
+   }
+  },
+  {
+   "file": "src/lib/library/captureMetadata.ts",
+   "part": "decode-colour",
+   "row": "63fd7faa21b6cf7c02b976fb05197b73226849cfd83e4d3e2d2a2b6b8ea1bfe0",
+   "known": {
+    "63fd7faa21b6cf7c02b976fb05197b73226849cfd83e4d3e2d2a2b6b8ea1bfe0": "63fd7faa21b6cf7c02b976fb05197b73226849cfd83e4d3e2d2a2b6b8ea1bfe0"
+   }
+  },
+  {
+   "file": "src/lib/library/projectDocuments.ts",
+   "part": "decode-browser",
+   "row": "9eb8f9c22a8fdda8897dec11d581367a2788da164b559a143a15c4ca361e65c7",
+   "known": {
+    "9eb8f9c22a8fdda8897dec11d581367a2788da164b559a143a15c4ca361e65c7": "9eb8f9c22a8fdda8897dec11d581367a2788da164b559a143a15c4ca361e65c7"
+   }
+  },
+  {
+   "file": "src/lib/library/projectPhotoBrandRaster.ts",
+   "part": "look",
+   "row": "42d4aabf405c7574bdfba365dda6315c200cf674495b2684b0b81639feaf3772",
+   "known": {
+    "42d4aabf405c7574bdfba365dda6315c200cf674495b2684b0b81639feaf3772": "42d4aabf405c7574bdfba365dda6315c200cf674495b2684b0b81639feaf3772"
+   }
+  },
+  {
+   "file": "src/lib/library/projectPhotoPrep.worker.ts",
+   "part": "look",
+   "row": "519cb9d5d4022dcdcec4991398b22ffdef03f34cfdacd3579b8a700b5a6421c1",
+   "known": {
+    "519cb9d5d4022dcdcec4991398b22ffdef03f34cfdacd3579b8a700b5a6421c1": "519cb9d5d4022dcdcec4991398b22ffdef03f34cfdacd3579b8a700b5a6421c1"
+   }
+  },
+  {
+   "file": "src/lib/library/projectPhotoPrepClassical.ts",
+   "part": "look",
+   "row": "52038ea527bb52c76bdead014fc989f34f9c07443dec4bf6b15619b4e14bc69c",
+   "known": {
+    "52038ea527bb52c76bdead014fc989f34f9c07443dec4bf6b15619b4e14bc69c": "52038ea527bb52c76bdead014fc989f34f9c07443dec4bf6b15619b4e14bc69c"
+   }
+  },
+  {
+   "file": "src/lib/library/projectPhotoPrepStore.ts",
+   "part": "look",
+   "row": "79538e42993b32fb537bcbdc94c193ab42e1c92d7fd418d282efad420166302a",
+   "known": {
+    "79538e42993b32fb537bcbdc94c193ab42e1c92d7fd418d282efad420166302a": "79538e42993b32fb537bcbdc94c193ab42e1c92d7fd418d282efad420166302a"
+   }
+  },
+  {
+   "file": "src/lib/library/projectPhotoPrepSubject.ts",
+   "part": "look",
+   "row": "0fe78de0b865777f4e9f9bc27607b6a418f22d4eeab5dd0396e44dfb00f50138",
+   "known": {
+    "0fe78de0b865777f4e9f9bc27607b6a418f22d4eeab5dd0396e44dfb00f50138": "0fe78de0b865777f4e9f9bc27607b6a418f22d4eeab5dd0396e44dfb00f50138"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/brandMarks.ts",
+   "part": "look",
+   "row": "86eb4260ae3d1d3f4e875e57e4122a7587358b05334a0481c6d8c47f211a515e",
+   "known": {
+    "86eb4260ae3d1d3f4e875e57e4122a7587358b05334a0481c6d8c47f211a515e": "86eb4260ae3d1d3f4e875e57e4122a7587358b05334a0481c6d8c47f211a515e"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/busySceneCutout.ts",
+   "part": "look",
+   "row": "72bcbce8edce23aca8d9a78ca5a57314707847dbf29fb6c00f595e90ae511662",
+   "known": {
+    "72bcbce8edce23aca8d9a78ca5a57314707847dbf29fb6c00f595e90ae511662": "72bcbce8edce23aca8d9a78ca5a57314707847dbf29fb6c00f595e90ae511662"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/color.ts",
+   "part": "look",
+   "row": "45d64e5d684056eabc356f5efb98ca37854c4e17a5dd8c58ee87a24c50e1884d",
+   "known": {
+    "45d64e5d684056eabc356f5efb98ca37854c4e17a5dd8c58ee87a24c50e1884d": "45d64e5d684056eabc356f5efb98ca37854c4e17a5dd8c58ee87a24c50e1884d"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/contrastSubjectCutout.ts",
+   "part": "look",
+   "row": "e9853f7f566199b04f7684774fae94d15fcab0396b92cae0de793c5e5fa48809",
+   "known": {
+    "e9853f7f566199b04f7684774fae94d15fcab0396b92cae0de793c5e5fa48809": "e9853f7f566199b04f7684774fae94d15fcab0396b92cae0de793c5e5fa48809"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/cornerGraphic.ts",
+   "part": "look",
+   "row": "643e154a268150d29104256ce0388f6eb7be5a0ef224ae7baedeb25f91c6c9d8",
+   "known": {
+    "643e154a268150d29104256ce0388f6eb7be5a0ef224ae7baedeb25f91c6c9d8": "643e154a268150d29104256ce0388f6eb7be5a0ef224ae7baedeb25f91c6c9d8"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/cutoutDetails.ts",
+   "part": "look",
+   "row": "7acf5b23c02979fce6fa0af70cef7f05c9c8c9294aa6728365f5d795fafd17fa",
+   "known": {
+    "7acf5b23c02979fce6fa0af70cef7f05c9c8c9294aa6728365f5d795fafd17fa": "7acf5b23c02979fce6fa0af70cef7f05c9c8c9294aa6728365f5d795fafd17fa"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/layout.ts",
+   "part": "look",
+   "row": "229957a028b45311dfe5463b41613fe2bbc65797f0109b37bdbac3aba92e835a",
+   "known": {
+    "229957a028b45311dfe5463b41613fe2bbc65797f0109b37bdbac3aba92e835a": "229957a028b45311dfe5463b41613fe2bbc65797f0109b37bdbac3aba92e835a"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/maskSanity.ts",
+   "part": "look",
+   "row": "e2e56db9cf0757c2d0b52edaaa55288bfff5d8c0e8c2ef3196abd2f5513340df",
+   "known": {
+    "e2e56db9cf0757c2d0b52edaaa55288bfff5d8c0e8c2ef3196abd2f5513340df": "e2e56db9cf0757c2d0b52edaaa55288bfff5d8c0e8c2ef3196abd2f5513340df"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/morphology.ts",
+   "part": "look",
+   "row": "e9cfd8db55e673f30a17421d7e9dd0f866c0ff94e7bc6b7566cc70331e61779c",
+   "known": {
+    "e9cfd8db55e673f30a17421d7e9dd0f866c0ff94e7bc6b7566cc70331e61779c": "e9cfd8db55e673f30a17421d7e9dd0f866c0ff94e7bc6b7566cc70331e61779c"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/outlineSpecks.ts",
+   "part": "look",
+   "row": "c4efb18ef62011aaae10ae335262afc6795d430145be56261db480109cd12555",
+   "known": {
+    "c4efb18ef62011aaae10ae335262afc6795d430145be56261db480109cd12555": "c4efb18ef62011aaae10ae335262afc6795d430145be56261db480109cd12555"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/plainBackgroundCutout.ts",
+   "part": "look",
+   "row": "9e82548e06b82188d7bafe8aaf05c9b94f2a5c3ddd84b551fe9f0702446779bf",
+   "known": {
+    "9e82548e06b82188d7bafe8aaf05c9b94f2a5c3ddd84b551fe9f0702446779bf": "9e82548e06b82188d7bafe8aaf05c9b94f2a5c3ddd84b551fe9f0702446779bf"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/pointObjectParts.ts",
+   "part": "look",
+   "row": "dbd7089e34131b92fda458649f057d857c2b63a184b44d97be4d9ca937a1a1ed",
+   "known": {
+    "dbd7089e34131b92fda458649f057d857c2b63a184b44d97be4d9ca937a1a1ed": "dbd7089e34131b92fda458649f057d857c2b63a184b44d97be4d9ca937a1a1ed"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/qualification.ts",
+   "part": "look",
+   "row": "628de1749485dd33b65382461ea4ed638712bb95a997e63c2763574b502c5429",
+   "known": {
+    "628de1749485dd33b65382461ea4ed638712bb95a997e63c2763574b502c5429": "628de1749485dd33b65382461ea4ed638712bb95a997e63c2763574b502c5429"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/resample.ts",
+   "part": "look",
+   "row": "0911c338dcd63bc0bce6beee215b07e46ab8f94d7c749b35956437c9c1bb1854",
+   "known": {
+    "0911c338dcd63bc0bce6beee215b07e46ab8f94d7c749b35956437c9c1bb1854": "0911c338dcd63bc0bce6beee215b07e46ab8f94d7c749b35956437c9c1bb1854"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/smoothBackdropCutout.ts",
+   "part": "look",
+   "row": "c9b3bba50d3fd654ef242efc7d43e7d87d8116410476e2846afa1a6cf4e10a26",
+   "known": {
+    "c9b3bba50d3fd654ef242efc7d43e7d87d8116410476e2846afa1a6cf4e10a26": "c9b3bba50d3fd654ef242efc7d43e7d87d8116410476e2846afa1a6cf4e10a26"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/subject.ts",
+   "part": "look",
+   "row": "72d5584adb9112defe3d55bd5172c3b31a49299c14cd673d06c1d816d76b352b",
+   "known": {
+    "72d5584adb9112defe3d55bd5172c3b31a49299c14cd673d06c1d816d76b352b": "72d5584adb9112defe3d55bd5172c3b31a49299c14cd673d06c1d816d76b352b"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/toneMatch.ts",
+   "part": "look",
+   "row": "04132a49cd15585c10121ea469442b64427ea556c6091ae64dacee804789203e",
+   "known": {
+    "04132a49cd15585c10121ea469442b64427ea556c6091ae64dacee804789203e": "04132a49cd15585c10121ea469442b64427ea556c6091ae64dacee804789203e"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/toneSampling.ts",
+   "part": "look",
+   "row": "ac5a371f9ca89a1d83ef637d6c71b956d493aa12c0b5389abdfb6b8a0ba9f00e",
+   "known": {
+    "ac5a371f9ca89a1d83ef637d6c71b956d493aa12c0b5389abdfb6b8a0ba9f00e": "ac5a371f9ca89a1d83ef637d6c71b956d493aa12c0b5389abdfb6b8a0ba9f00e"
+   }
+  },
+  {
+   "file": "src/lib/marketplace/types.ts",
+   "part": "look",
+   "row": "c1c781d25df54b0c80655a45cf9cd60456efc1c48ccbe9a08aad1daa93234ed2",
+   "known": {
+    "c1c781d25df54b0c80655a45cf9cd60456efc1c48ccbe9a08aad1daa93234ed2": "c1c781d25df54b0c80655a45cf9cd60456efc1c48ccbe9a08aad1daa93234ed2"
+   }
+  },
+  {
+   "file": "src/lib/mathUtils.ts",
+   "part": "look",
+   "row": "186873722c788a7808de68a5231fac6695e0bafe41e319e0c2c11ed993aa8549",
+   "known": {
+    "186873722c788a7808de68a5231fac6695e0bafe41e319e0c2c11ed993aa8549": "186873722c788a7808de68a5231fac6695e0bafe41e319e0c2c11ed993aa8549"
+   }
+  },
+  {
+   "file": "src/lib/pixelOps/connectedComponents.ts",
+   "part": "look",
+   "row": "167ad270678f875bb618e9b321478c16c518bec7ca736c94621291075537ccbb",
+   "known": {
+    "167ad270678f875bb618e9b321478c16c518bec7ca736c94621291075537ccbb": "167ad270678f875bb618e9b321478c16c518bec7ca736c94621291075537ccbb"
+   }
+  },
+  {
+   "file": "src/lib/pixelOps/filtersWasm.ts",
+   "part": "look",
+   "row": "60b6266bf20a555d7ad9b35fad7be91bb536d83d617e5a399e8eb490802b053e",
+   "known": {
+    "60b6266bf20a555d7ad9b35fad7be91bb536d83d617e5a399e8eb490802b053e": "60b6266bf20a555d7ad9b35fad7be91bb536d83d617e5a399e8eb490802b053e"
+   }
+  },
+  {
+   "file": "src/lib/retainedBufferBytes.ts",
+   "part": "look",
+   "row": "8ce096ea16d7b95824dd96d924ea472b52715b1422a3fb7e4c32c516a5b58139",
+   "known": {
+    "8ce096ea16d7b95824dd96d924ea472b52715b1422a3fb7e4c32c516a5b58139": "8ce096ea16d7b95824dd96d924ea472b52715b1422a3fb7e4c32c516a5b58139"
+   }
+  },
+  {
+   "file": "src/lib/segmentation/localObjectSubject.ts",
+   "part": "look",
+   "row": "afbe986857c419da011890d2a9f1784c988d30160860ff84a9609856d6478193",
+   "known": {
+    "afbe986857c419da011890d2a9f1784c988d30160860ff84a9609856d6478193": "afbe986857c419da011890d2a9f1784c988d30160860ff84a9609856d6478193"
+   }
+  },
+  {
+   "file": "src/lib/segmentation/localSamIdentity.ts",
+   "part": "look",
+   "row": "0430136636e7f6939a5d5d4e62ef4e4a1445eed9d8c2a8c8bc36821968e74469",
+   "known": {
+    "0430136636e7f6939a5d5d4e62ef4e4a1445eed9d8c2a8c8bc36821968e74469": "0430136636e7f6939a5d5d4e62ef4e4a1445eed9d8c2a8c8bc36821968e74469"
+   }
+  },
+  {
+   "file": "src/lib/segmentation/localSamRaster.ts",
+   "part": "look",
+   "row": "3f0372604f9afdb66c4beb2dbad05eb5f586b16aec1110cb64f5ccc5aba59345",
+   "known": {
+    "3f0372604f9afdb66c4beb2dbad05eb5f586b16aec1110cb64f5ccc5aba59345": "3f0372604f9afdb66c4beb2dbad05eb5f586b16aec1110cb64f5ccc5aba59345"
+   }
+  },
+  {
+   "file": "src/lib/segmentation/objectSegmentationPort.ts",
+   "part": "look",
+   "row": "db4b4b6fe5cf4194224a0efb2017ebb23465186189e7595f24f546ed445a1463",
+   "known": {
+    "db4b4b6fe5cf4194224a0efb2017ebb23465186189e7595f24f546ed445a1463": "db4b4b6fe5cf4194224a0efb2017ebb23465186189e7595f24f546ed445a1463"
+   }
+  },
+  {
+   "file": "src/lib/segmentation/salientObjectModel.ts",
+   "part": "look",
+   "row": "00e852a429ffb7286a8a5f36372f8736bd8be461eacdda2a283ca67d61be2f69",
+   "known": {
+    "00e852a429ffb7286a8a5f36372f8736bd8be461eacdda2a283ca67d61be2f69": "00e852a429ffb7286a8a5f36372f8736bd8be461eacdda2a283ca67d61be2f69"
+   }
+  },
+  {
+   "file": "src/lib/segmentation/salientObjectModelFacts.ts",
+   "part": "look",
+   "row": "8c4eeaee7cf061254f491ab9551b1374d84a2d6c11793d7e6b3cb071378e7289",
+   "known": {
+    "8c4eeaee7cf061254f491ab9551b1374d84a2d6c11793d7e6b3cb071378e7289": "8c4eeaee7cf061254f491ab9551b1374d84a2d6c11793d7e6b3cb071378e7289"
+   }
+  },
+  {
+   "file": "src/lib/segmentation/sam31Protocol.ts",
+   "part": "look",
+   "row": "5fd9ad7735bf329dfdd64da7c3cdfcc4f8a5cd4869ed386072fe5471ef740744",
+   "known": {
+    "5fd9ad7735bf329dfdd64da7c3cdfcc4f8a5cd4869ed386072fe5471ef740744": "5fd9ad7735bf329dfdd64da7c3cdfcc4f8a5cd4869ed386072fe5471ef740744"
+   }
+  },
+  {
+   "file": "src/lib/selection/areaMaskFeather.ts",
+   "part": "look",
+   "row": "707b6df38aded65da21d29ff5a9663624b5063b5fb4a628d07c7070347d698ec",
+   "known": {
+    "707b6df38aded65da21d29ff5a9663624b5063b5fb4a628d07c7070347d698ec": "707b6df38aded65da21d29ff5a9663624b5063b5fb4a628d07c7070347d698ec"
+   }
+  },
+  {
+   "file": "src/lib/selection/contactShadowRoi.ts",
+   "part": "look",
+   "row": "88f33465b16058f42e41790f47317029e66f6417de3d706d0396d9327a2988f7",
+   "known": {
+    "88f33465b16058f42e41790f47317029e66f6417de3d706d0396d9327a2988f7": "88f33465b16058f42e41790f47317029e66f6417de3d706d0396d9327a2988f7"
+   }
+  },
+  {
+   "file": "src/lib/selection/groundedContactShadow.ts",
+   "part": "look",
+   "row": "76a2279203309803af470cd45b4b4cc36d7ca5bcedd4f6648c8bb26ca8ddab4b",
+   "known": {
+    "76a2279203309803af470cd45b4b4cc36d7ca5bcedd4f6648c8bb26ca8ddab4b": "76a2279203309803af470cd45b4b4cc36d7ca5bcedd4f6648c8bb26ca8ddab4b"
+   }
+  },
+  {
+   "file": "src/lib/selection/subjectBackgroundColours.ts",
+   "part": "role",
+   "row": "8a2d6adc09463319369b860610f31c1ca8960297227aa0d209a03c27394bd11f",
+   "known": {
+    "8a2d6adc09463319369b860610f31c1ca8960297227aa0d209a03c27394bd11f": "8a2d6adc09463319369b860610f31c1ca8960297227aa0d209a03c27394bd11f"
+   }
+  },
+  {
+   "file": "src/lib/selection/subjectBackgroundFill.ts",
+   "part": "look",
+   "row": "1379a55f34f5dd4514cc1dd0126d4b91c65bfc386fc4b80d4824ac26f1231b2b",
+   "known": {
+    "1379a55f34f5dd4514cc1dd0126d4b91c65bfc386fc4b80d4824ac26f1231b2b": "1379a55f34f5dd4514cc1dd0126d4b91c65bfc386fc4b80d4824ac26f1231b2b"
+   }
+  },
+  {
+   "file": "src/lib/selection/subjectMask.ts",
+   "part": "look",
+   "row": "4a7f7bd526c08efe470501223162e19e710dca0d0b6469374c7cd678f8cab095",
+   "known": {
+    "4a7f7bd526c08efe470501223162e19e710dca0d0b6469374c7cd678f8cab095": "4a7f7bd526c08efe470501223162e19e710dca0d0b6469374c7cd678f8cab095"
+   }
+  },
+  {
+   "file": "src/lib/selection/subjectMattePreparation.ts",
+   "part": "look",
+   "row": "19580d6e3a0648e8114bcdc7fb0c7e1b034369a5ea999c3a1bb6ec29a915eaa9",
+   "known": {
+    "19580d6e3a0648e8114bcdc7fb0c7e1b034369a5ea999c3a1bb6ec29a915eaa9": "19580d6e3a0648e8114bcdc7fb0c7e1b034369a5ea999c3a1bb6ec29a915eaa9"
+   }
+  },
+  {
+   "file": "src/model/Selection.ts",
+   "part": "look",
+   "row": "f811888d35acd9ecff7603ff52e44a4bbacf45cdc14bccde7ee70accb57db169",
+   "known": {
+    "f811888d35acd9ecff7603ff52e44a4bbacf45cdc14bccde7ee70accb57db169": "f811888d35acd9ecff7603ff52e44a4bbacf45cdc14bccde7ee70accb57db169"
+   }
+  },
+  {
+   "file": "src/model/selectionBlockSummary.ts",
+   "part": "look",
+   "row": "7e3f1136636f9ece02f55067ed1f60e67fbcd25998cfc2bac203970c302b572f",
+   "known": {
+    "7e3f1136636f9ece02f55067ed1f60e67fbcd25998cfc2bac203970c302b572f": "7e3f1136636f9ece02f55067ed1f60e67fbcd25998cfc2bac203970c302b572f"
+   }
+  },
+  {
+   "file": "src/tools/autoStraighten.ts",
+   "part": "role",
+   "row": "88f1a3b12145c0fc96c0019eeea1c75cc71d022f8ab9304f79d2fab84043c343",
+   "known": {
+    "88f1a3b12145c0fc96c0019eeea1c75cc71d022f8ab9304f79d2fab84043c343": "88f1a3b12145c0fc96c0019eeea1c75cc71d022f8ab9304f79d2fab84043c343"
+   }
+  },
+  {
+   "file": "src/tools/select/fuzzy.ts",
+   "part": "look",
+   "row": "ad87364536c53c29bd57f5286043e39113789629aae8e9f571ffcb4a00c3e2de",
+   "known": {
+    "ad87364536c53c29bd57f5286043e39113789629aae8e9f571ffcb4a00c3e2de": "ad87364536c53c29bd57f5286043e39113789629aae8e9f571ffcb4a00c3e2de"
+   }
+  },
+  {
+   "file": "src/ui/canvas/segmentation-lazy/localObjectEvidence.ts",
+   "part": "look",
+   "row": "837163d8bcacc1a2d38fcdd7c57b4590a81f554ce32e4f60acfabbb25f26f301",
+   "known": {
+    "837163d8bcacc1a2d38fcdd7c57b4590a81f554ce32e4f60acfabbb25f26f301": "837163d8bcacc1a2d38fcdd7c57b4590a81f554ce32e4f60acfabbb25f26f301"
+   }
+  },
+  {
+   "file": "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts",
+   "part": "look",
+   "row": "e15f7200a27193c2d2fe4a4e3367dd6d307797cd9167d19a10918e16be0bdd30",
+   "known": {
+    "e15f7200a27193c2d2fe4a4e3367dd6d307797cd9167d19a10918e16be0bdd30": "e15f7200a27193c2d2fe4a4e3367dd6d307797cd9167d19a10918e16be0bdd30"
+   }
+  },
+  {
+   "file": "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts",
+   "part": "look",
+   "row": "b2a6afaa05a0d364383287255bded84df60d02fbb457a8221ef394547d0a1c70",
+   "known": {
+    "b2a6afaa05a0d364383287255bded84df60d02fbb457a8221ef394547d0a1c70": "b2a6afaa05a0d364383287255bded84df60d02fbb457a8221ef394547d0a1c70"
+   }
+  },
+  {
+   "file": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",
+   "part": "look",
+   "row": "9c5fdd860980fb2d7f3f7d99d4ebffd56c2794a53bbeee328b10bb6bcc3781a9",
+   "known": {
+    "9c5fdd860980fb2d7f3f7d99d4ebffd56c2794a53bbeee328b10bb6bcc3781a9": "9c5fdd860980fb2d7f3f7d99d4ebffd56c2794a53bbeee328b10bb6bcc3781a9"
+   }
+  },
+  {
+   "file": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts",
+   "part": "look",
+   "row": "6cb7d4f6a6e6bcdf0f93e4655a3c5a498a533de2ffd8d3664f5e401971b50d6a",
+   "known": {
+    "6cb7d4f6a6e6bcdf0f93e4655a3c5a498a533de2ffd8d3664f5e401971b50d6a": "6cb7d4f6a6e6bcdf0f93e4655a3c5a498a533de2ffd8d3664f5e401971b50d6a"
+   }
+  },
+  {
+   "file": "src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts",
+   "part": "look",
+   "row": "b82d9be877fe068dad8079de1b35b0bbe35e3acc5cedd7a5fd20d590c772f48c",
+   "known": {
+    "b82d9be877fe068dad8079de1b35b0bbe35e3acc5cedd7a5fd20d590c772f48c": "b82d9be877fe068dad8079de1b35b0bbe35e3acc5cedd7a5fd20d590c772f48c"
+   }
+  },
+  {
+   "file": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
+   "part": "look",
+   "row": "f2cc36d1c62cf1154b9d4ef57cfe649528026d8572ccd69f9792c13363bc3b1a",
+   "known": {
+    "f2cc36d1c62cf1154b9d4ef57cfe649528026d8572ccd69f9792c13363bc3b1a": "f2cc36d1c62cf1154b9d4ef57cfe649528026d8572ccd69f9792c13363bc3b1a"
+   }
+  },
+  {
+   "file": "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts",
+   "part": "look",
+   "row": "1f6629a8579a1757b284fae36dc6b18d5a6fa82de6092e33037f48e45f00fd81",
+   "known": {
+    "1f6629a8579a1757b284fae36dc6b18d5a6fa82de6092e33037f48e45f00fd81": "1f6629a8579a1757b284fae36dc6b18d5a6fa82de6092e33037f48e45f00fd81"
+   }
+  },
+  {
+   "file": "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts",
+   "part": "look",
+   "row": "b5ce3933e0e3b52a79c3864296142da0aa3e9362eebbfe29f48e786fd13f6158",
+   "known": {
+    "b5ce3933e0e3b52a79c3864296142da0aa3e9362eebbfe29f48e786fd13f6158": "b5ce3933e0e3b52a79c3864296142da0aa3e9362eebbfe29f48e786fd13f6158"
+   }
+  },
+  {
+   "file": "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.ts",
+   "part": "look",
+   "row": "b463af47598e770f33d52ebd43f398180f695360d53fd6e60d9f692a5a6d55ef",
+   "known": {
+    "b463af47598e770f33d52ebd43f398180f695360d53fd6e60d9f692a5a6d55ef": "b463af47598e770f33d52ebd43f398180f695360d53fd6e60d9f692a5a6d55ef"
+   }
+  },
+  {
+   "file": "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts",
+   "part": "look",
+   "row": "731362089f08482a2b7afce70cc357db264d2ecbcb7d7498df8e4ac8e78b69da",
+   "known": {
+    "731362089f08482a2b7afce70cc357db264d2ecbcb7d7498df8e4ac8e78b69da": "731362089f08482a2b7afce70cc357db264d2ecbcb7d7498df8e4ac8e78b69da"
+   }
+  }
+ ]
+}

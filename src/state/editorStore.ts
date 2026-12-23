@@ -7,6 +7,7 @@ import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/im
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { createGroupFoldHistory } from './groupFoldHistory';
 import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
+import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
@@ -552,6 +553,8 @@ export interface DocumentMutationOptions {
   readonly deferHistoryCleanup?: (cleanup: () => void) => void;
   /** Trusted local metadata for the History → recipe recorder; never provider input. */
   readonly recipeMintWitness?: HistoryRecipeMintWitnessV1;
+  /** Trusted local origin for the one mask this command creates from an area. */
+  readonly maskOrigin?: MaskOrigin;
 }
 
 /**
@@ -955,7 +958,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
    * document session even when the work throws. Used by automation variants so
    * one variant cannot leak pixels, history, or UI state into the next.
    */
-  withRevertedDocumentState: <T>(work: () => Promise<T> | T) => Promise<T>;
+  withRevertedDocumentState: <T>(work: (isolationToken: DocumentIsolationToken) => Promise<T> | T) => Promise<T>;
   /**
    * Dispose a detached session. During a running tab transition, callers must
    * prove ownership with its exact token; the captured rollback session is
@@ -1095,7 +1098,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   flipDocument: (axis: 'horizontal' | 'vertical') => void;
   rotateDocument: (clockwise: boolean | 'half') => void;
   duplicateLayerStyle: (styleId: string) => void;
-  applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
+  applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions, scale?: number) => void;
   customLayerStylePresets: LayerStylePreset[];
   saveCurrentLayerStylesAsPreset: (label?: string) => void;
   saveLayerStylePreset: (candidate: LayerStylePreset) => LayerStylePresetSaveResult;
@@ -2474,6 +2477,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         historyThumbnailCaptureTarget: null,
       });
     } catch (error) { publicationErrors.push(error); }
+    refreshMaskTokens(get().document, get().resourceBridge);
     if (restoreMetadata && transition && session.document
       && (get().document !== document || get().history !== session.history
         || (get().savedSelections[session.document.id] ?? EMPTY_SAVED_SELECTIONS) !== transition.rollbackSavedSelectionEntries)) {
@@ -3221,6 +3225,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const plan = planPushCommand(state.history, contextualCommand);
           cleanHistory.push(state.history, plan.history, contextualCommand);
           groupFolds.record(state.history, contextualCommand);
+          recordMaskWrites(contextualCommand, publicationAttempt.sourceDocument, state.document, state.resourceBridge, options?.maskOrigin);
           layerVisibility.record(state.history, contextualCommand, publicationAttempt.sourceDocument, state.document);
           planRef.value = plan;
           if (plan.trimSignal) {
@@ -3380,6 +3385,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             const plan = planPushCommand(state.history, contextual.command);
             cleanHistory.push(state.history, plan.history, contextual.command);
             groupFolds.record(state.history, contextual.command);
+            recordMaskWrites(contextual.command, completedMaskDraft?.before ?? state.document, document, state.resourceBridge, options?.maskOrigin);
             layerVisibility.record(state.history, contextual.command, state.document, document);
             if (savedSelectionMetadata?.kind === 'revert') cleanHistory.landOnSaved(plan.history, contextual.command, document);
             planRef.value = plan;
@@ -3958,6 +3964,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   /** Puts back the folds and the shown and hidden layers a replay of `command` over `before` took from an older document. */
   const keepViewAfterReplay = (command: Command, history: HistoryState, before: Document | null): void => {
     const state = get();
+    refreshMaskTokens(state.document, state.resourceBridge);
     if (!before || !state.document || state.history !== history
       || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine) return;
     if (activeDocumentIsolation) {
@@ -5162,7 +5169,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // decoding the steps beside the cursor on every return blocked the main thread for over a second on a
       // large photo. A press made before its step arrives waits for it (waitForSpilledHistorySteps).
     },
-    withRevertedDocumentState: async <T,>(work: () => Promise<T> | T): Promise<T> => {
+    withRevertedDocumentState: async <T,>(work: (isolationToken: DocumentIsolationToken) => Promise<T> | T): Promise<T> => {
       const source = get().captureDocumentSession();
 
       if (!source.document) {
@@ -5200,7 +5207,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           historyMemoryWarning: null,
           documentByteAdmissionWarning: null,
         });
-        result = await work();
+        result = await work(isolationToken);
       } catch (error) {
         workFailed = true;
         workError = error;
@@ -6040,6 +6047,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
       setLayerPixelBoundsReader(bridge?.readLayerPixelBounds ?? null);
       set({ resourceBridge: bridge });
+      refreshMaskTokens(get().document, bridge);
     },
     setActiveEditTarget: (target) => {
       flushPendingRasterCommit();
@@ -8032,22 +8040,52 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         parentId: parentForNewLayer(before),
       });
       const index = insertionIndexAboveActive(before, layer.parentId);
-      const after = insertLayer(before, layer, index);
+      // The selection becomes the layer's mask and is cleared: left live it would multiply the soft edges twice,
+      // and without the mask the adjustment would flood the photo on Deselect.
+      // Agents get the same clearing as people. One revision step, not setDocumentSelection's second one: recordings
+      // and the agent executor accept only `before.revision + 1`.
+      const masked = Boolean(before.selection?.bounds && get().resourceBridge);
+      const after = masked
+        ? { ...insertLayer(before, { ...layer, hasMask: true }, index), selection: null }
+        : insertLayer(before, layer, index);
+      if (masked && !admitDocumentGrowthOrWarn(before, after)) return;
+      const liveBridge = (): LayerResourceBridge => {
+        const bridge = get().resourceBridge;
+        if (!bridge) throw new Error('The canvas backing store is unavailable for layer-mask history.');
+        return bridge;
+      };
+      const installMask = (): void => {
+        const bridge = liveBridge();
+        // Read from `before` each time: History already bills and compacts that selection, a copy would be a second one.
+        const coverage = before.selection!;
+        try {
+          bridge.createMask(layer, 1);
+          (bridge.uploadMaskTopDown ?? bridge.uploadMask)(layer.id, coverage.width, coverage.height, coverage.data);
+          if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while creating the mask.');
+        } catch (error) {
+          try { bridge.disposeLayer(layer.id); } catch { /* Preserve the allocation/upload failure. */ }
+          throw error;
+        }
+      };
 
       const command: Command = {
         label: 'Add ' + label + ' adjustment layer',
         do: () => {
+          if (masked) installMask();
           setDocumentFromCommand(after, undefined, beforeSelectedLayerIds.length > 1 ? [...beforeSelectedLayerIds, layer.id] : [layer.id]);
           set({ effectSoloTarget: null, selectedEffectId: node.id });
         },
         undo: () => {
+          // disposeLayer, not deleteMask: a non-raster layer's mask also owns a stand-in source texture.
+          if (masked) liveBridge().disposeLayer(layer.id);
           setDocumentFromCommand(before, undefined, beforeSelectedLayerIds, beforeEditTarget);
           set({ effectSoloTarget: null, selectedEffectId: beforeSelectedEffectId });
         },
       };
       attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, true));
       adjustmentLayerCreations.add(command);
-      executeCommand(command);
+      executeCommand(command, masked ? { maskOrigin: { layerId: layer.id, before, fromSelection: true } } : undefined);
+      if (masked) set({ droppedSelection: { documentId: before.id, selection: before.selection! } });
     },
     toggleEffect: (layerId, nodeId) => {
       const document = get().document;
@@ -8458,7 +8496,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         backupIds,
         memoryBytes,
       ),
-      executeCommand: (command) => executeCommand(command),
+      executeCommand: (command, options) => executeCommand(command, options),
       publishCommandDocument: (document) => setDocumentFromCommand(document),
       admitDocumentGrowthOrWarn,
       maskPropertiesDraft: { ...modelDraft, begin: (layerId) => modelDraft.begin(layerId, null) },

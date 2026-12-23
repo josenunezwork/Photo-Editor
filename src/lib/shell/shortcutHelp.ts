@@ -182,7 +182,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Edit',
     rows: [
       { action: 'Cut pixels', shortcut: SHORTCUTS.cut },
-      { action: 'Copy composite', shortcut: SHORTCUTS.copy },
+      { action: 'Copy selected area (the whole image when nothing is selected)', shortcut: SHORTCUTS.copy },
       { action: 'Copy full editor report', shortcut: SHORTCUTS.copyEditorHandoffPack },
       { action: 'Paste or place photo', shortcut: PASTE_OR_PLACE_SHORTCUT },
       { action: 'Clear selected pixels', shortcut: SHORTCUTS.clearSelection },
@@ -290,6 +290,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Brush size up', shortcut: SHORTCUTS.brushSizeUp },
       { action: 'Brush hardness down', shortcut: SHORTCUTS.brushHardnessDown },
       { action: 'Brush hardness up', shortcut: SHORTCUTS.brushHardnessUp },
+      { action: 'Set brush flow', shortcut: SHORTCUTS.brushFlow },
       { action: 'Resize the brush on the photo; drag up or down for hardness', shortcut: SHORTCUTS.brushAdjustDrag },
       { action: 'Swap colors', shortcut: SHORTCUTS.swapColors },
       { action: 'Reset colors', shortcut: SHORTCUTS.defaultColors },

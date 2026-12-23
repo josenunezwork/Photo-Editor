@@ -29,6 +29,30 @@ lints only changed files, meets it before merge.
   re-records the tree; once main has records it writes nothing if they would grow. When the commit the branch left main at
   cannot be found, the check fails rather than pass unmeasured.
 
+Added on main between the first record and landing: ten wrong-way imports in seven files. The check was not on main yet, so
+they are recorded as existing debt like the rest. None comes from this lane.
+
+- `src/lib/library/projectLeftovers.ts` ->
+  `src/lib/automation/project/jobs/batchResultPreviews.ts` (dynamic),
+  `src/lib/automation/project/jobs/database.ts` (dynamic),
+  `src/lib/automation/generalImage/programMemoryStorage.ts` (value)
+- `src/ui/layout/ScheduledRunsSeat.tsx` ->
+  `src/ui/projects/scheduledRunStart.ts` (dynamic)
+- `src/lib/shell/askSetFixRequest.ts` ->
+  `src/lib/automation/agent/creativePartner/setRequestCompiler.ts` (type),
+  `src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts` (value)
+- `src/lib/automation/recorded/recordedCompile.ts` ->
+  `src/lib/automation/generalImage/cpuAdjustmentOps.ts` (value)
+- `src/lib/automation/recorded/recordedFromHistory.ts` ->
+  `src/lib/automation/recipe/lookArea.ts` (value)
+- `src/lib/platform/archiveLimits.ts` ->
+  `src/lib/image/colorProfile.ts` (value)
+- `src/ui/projects/catalogue-check-lazy/consistencySession.ts` ->
+  `src/lib/hosted/localPrivacy.ts` (value)
+
+Follow-up: move the shared parts of these ten down a layer and drop their rows, `projectLeftovers.ts` and `archiveLimits.ts`
+first.
+
 Limits: this finds a door opened in the ordinary way; it blocks nothing. For the web build the real enforcement is the content
 security policy (`src/lib/security/cspPolicy.ts`), which limits requests, images, scripts, workers, frames and forms. It does
 not limit where the page may navigate, so that is a recorded use here. Scripts, the engine and the desktop's main process

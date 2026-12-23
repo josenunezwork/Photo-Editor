@@ -29,11 +29,13 @@ value src/lib/automation/recorded/recordedAutomationValidation.ts -> src/lib/aut
 value src/lib/automation/recorded/recordedAutomationValidation.ts -> src/lib/automation/generalImage/roleProgramTypes.ts
 value src/lib/automation/recorded/recordedAutomationValidation.ts -> src/lib/automation/recipe/recipeValidation.ts
 value src/lib/automation/recorded/recordedBatch.ts -> src/lib/automation/generalImage/projectMethodSynthesis.ts
+value src/lib/automation/recorded/recordedCompile.ts -> src/lib/automation/generalImage/cpuAdjustmentOps.ts
 value src/lib/automation/recorded/recordedCompile.ts -> src/lib/automation/generalImage/roleProgram.ts
 value src/lib/automation/recorded/recordedCompile.ts -> src/lib/automation/generalImage/roleProgramTypes.ts
 value src/lib/automation/recorded/recordedCompile.ts -> src/lib/automation/recipe/recipeValidation.ts
 value src/lib/automation/recorded/recordedContextPacket.ts -> src/lib/automation/generalImage/roleProgramTypes.ts
 value src/lib/automation/recorded/recordedFromHistory.ts -> src/lib/automation/recipe/historyRecipeMintWitness.ts
+value src/lib/automation/recorded/recordedFromHistory.ts -> src/lib/automation/recipe/lookArea.ts
 value src/lib/automation/recorded/recordedFromHistory.ts -> src/lib/automation/recipe/recipeValidation.ts
 value src/lib/automation/recorded/recordedGeneralize.ts -> src/lib/automation/generalImage/roleProgram.ts
 value src/lib/automation/recorded/recordedGeneralize.ts -> src/lib/automation/generalImage/roleProgramTypes.ts

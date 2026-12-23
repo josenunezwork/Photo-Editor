@@ -19,8 +19,10 @@ import {
   type GeneralImageSpendLedgerHealth,
   type GeneralImageSpendLedgerSnapshot,
   type GeneralImageSpendUnmatchedReceipt,
+  type GeneralImageWorkerSpendCapsRefusal,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type { GeneralImageImageUsage, GeneralImageOutboundDisclosure, GeneralImageUpstreamFailureReason, GeneralImageUsageStatus } from '@/lib/automation/generalImage/types';
+import { createSpendCapGate, parseSpendCapRaise, type SpendCapRaiseEntry } from './spendCapRaise';
 import { parseImageEscalationDisclosure, type ImageEscalationDisclosure, type ImageEscalationOutcome } from './imageEscalationReceipt';
 
 export type ImageReservationRecord = GeneralImageSpendCallEntry;
@@ -66,7 +68,8 @@ export interface ImageReservationLedger {
   healthMessage(): string | null;
   priorSpendUnknown(): boolean;
   spendCaps(): WorkerSpendCaps;
-  setSpendCaps(caps: WorkerSpendCaps): Promise<boolean>;
+  /** Null once applied. A raise is refused until it carries the confirmation this ledger issued for those amounts. */
+  setSpendCaps(caps: WorkerSpendCaps, confirmation?: string | null): Promise<GeneralImageWorkerSpendCapsRefusal | null>;
   checkOrCreateAssignment(assignmentId: string, allowanceMicros: number, limits?: AssignmentSpendLimits): Promise<AssignmentAllowanceCheckResult>;
   ensureAssignment(assignmentId: string, allowanceMicros: number): Promise<boolean>;
   setAllowance(assignmentId: string, allowanceMicros: number): Promise<GeneralImageSpendLedgerSnapshot | null>;
@@ -106,8 +109,8 @@ export interface ImageReservationLedger {
 const LEDGER_VERSION = 2;
 const CAPPED_LEDGER_VERSION = 4;
 const AUDITED_LEDGER_VERSION = 5;
-const DAILY_SPEND_WINDOW_MS = 24 * 60 * 60_000;
-const DEFAULT_SPEND_CAPS: WorkerSpendCaps = Object.freeze({ sessionMicros: 5_000_000, dailyMicros: 5_000_000 });
+export const DAILY_SPEND_WINDOW_MS = 24 * 60 * 60_000;
+export const DEFAULT_SPEND_CAPS: WorkerSpendCaps = Object.freeze({ sessionMicros: 5_000_000, dailyMicros: 5_000_000 });
 const UNASSIGNED_UNMATCHED_ASSIGNMENT = '__unassigned__';
 const LOCK_PORT_MIN = 49_152;
 const LOCK_PORT_MAX = 65_535;
@@ -123,6 +126,7 @@ interface LedgerDiskState {
   unmatched: GeneralImageSpendUnmatchedReceipt[];
   priorSpendUnknown: boolean;
   spendCaps: WorkerSpendCaps | null;
+  capRaises: SpendCapRaiseEntry[];
 }
 
 /**
@@ -162,7 +166,8 @@ export function deriveSpendLedgerLockPort(realLedgerPath: string): number {
   return LOCK_PORT_MIN + (digest.readUInt32BE(0) % LOCK_PORT_SPAN);
 }
 
-async function acquireLoopbackLock(realLedgerPath: string): Promise<Server | null> {
+/** Exported for `scripts/spendTotal`, whose append-only log takes the same kind of lock, on its own path's port. */
+export async function acquireLoopbackLock(realLedgerPath: string): Promise<Server | null> {
   const port = deriveSpendLedgerLockPort(realLedgerPath);
   return await new Promise<Server | null>(resolveLock => {
     const server = createServer(socket => {
@@ -191,7 +196,7 @@ async function acquireLoopbackLock(realLedgerPath: string): Promise<Server | nul
   });
 }
 
-async function releaseLoopbackLock(server: Server): Promise<void> {
+export async function releaseLoopbackLock(server: Server): Promise<void> {
   await new Promise<void>(resolveClose => {
     if (!server.listening) {
       resolveClose();
@@ -232,7 +237,23 @@ function emptyState(priorSpendUnknown = false): LedgerDiskState {
     unmatched: [],
     priorSpendUnknown,
     spendCaps: null,
+    capRaises: [],
   };
+}
+
+/**
+ * Limits for a ledger that starts again after becoming unreadable: a person's lower limit is kept, never put back up to the
+ * default unasked. The text is searched, not parsed, because the file is usually damaged somewhere after its limits; a
+ * number cut short only reads lower.
+ */
+function capsAfterReset(raw: string, cached: WorkerSpendCaps | null): WorkerSpendCaps | null {
+  const written = /"spendCaps"\s*:\s*\{([^}]*)/.exec(raw)?.[1] ?? '';
+  const lowest = (key: keyof WorkerSpendCaps): number => {
+    const found = new RegExp(`"${key}"\\s*:\\s*(\\d+)`).exec(written)?.[1];
+    return Math.min(DEFAULT_SPEND_CAPS[key], cached?.[key] ?? Infinity, found ? Number(found) : Infinity);
+  };
+  const caps = { sessionMicros: lowest('sessionMicros'), dailyMicros: lowest('dailyMicros') };
+  return caps.sessionMicros === DEFAULT_SPEND_CAPS.sessionMicros && caps.dailyMicros === DEFAULT_SPEND_CAPS.dailyMicros ? null : caps;
 }
 
 function parseV1Record(value: unknown): ImageReservationRecord | null {
@@ -309,6 +330,14 @@ function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): 
       dailyMicros: parsed.spendCaps.dailyMicros,
     };
   } else if (parsed.spendCaps !== undefined) return { ok: false };
+  if (parsed.capRaises !== undefined) {
+    if (!Array.isArray(parsed.capRaises)) return { ok: false };
+    for (const item of parsed.capRaises) {
+      const raise = parseSpendCapRaise(item);
+      if (!raise) return { ok: false };
+      state.capRaises.push(raise);
+    }
+  }
   for (const item of parsed.assignments) {
     if (
       !isRecord(item)
@@ -394,6 +423,7 @@ async function atomicWriteState(filePath: string, state: LedgerDiskState): Promi
     // Older workers must refuse a ledger they cannot enforce.
     version: audited ? AUDITED_LEDGER_VERSION : state.spendCaps ? CAPPED_LEDGER_VERSION : state.sharedLimits.size ? LEDGER_VERSION + 1 : LEDGER_VERSION,
     ...(state.spendCaps ? { spendCaps: state.spendCaps } : {}),
+    ...(state.capRaises.length ? { capRaises: state.capRaises } : {}),
     ...(state.priorSpendUnknown ? { priorSpendUnknown: true } : {}),
     assignments: [...state.assignments.entries()].map(([assignmentId, allowanceMicros]) => ({
       assignmentId, allowanceMicros, sharedLimits: state.sharedLimits.get(assignmentId),
@@ -532,6 +562,10 @@ function reservationOutcome(state: LedgerDiskState, assignmentId: string, kind: 
   return spend.shared && categoryLeft + heldForCategory >= amount && spend.totalLeft + spend.heldMicros >= amount ? 'wait' : 'refuse';
 }
 
+function settledChargeAt(record: ImageReservationRecord): number {
+  return Math.max(record.settledAt ?? record.heldAt, ...(record.conflicts ?? []).map(conflict => conflict.recordedAt));
+}
+
 function remainingWorkerSpend(state: LedgerDiskState, sessionStartedAt: number): number {
   const { sessionMicros, dailyMicros } = state.spendCaps ?? DEFAULT_SPEND_CAPS;
   let sessionLeft = sessionMicros;
@@ -544,7 +578,7 @@ function remainingWorkerSpend(state: LedgerDiskState, sessionStartedAt: number):
       dailyLeft -= record.reservedMicros;
     } else if (record.status === 'settled') {
       const charged = effectiveSpendCallChargedMicros(record);
-      const chargedAt = Math.max(record.settledAt ?? record.heldAt, ...(record.conflicts ?? []).map(conflict => conflict.recordedAt));
+      const chargedAt = settledChargeAt(record);
       if (chargedAt >= sessionStartedAt) sessionLeft -= charged;
       if (chargedAt >= dailyStart) dailyLeft -= charged;
     }
@@ -554,6 +588,49 @@ function remainingWorkerSpend(state: LedgerDiskState, sessionStartedAt: number):
     if (record.recordedAt >= dailyStart) dailyLeft -= record.chargedMicros;
   }
   return Math.min(sessionLeft, dailyLeft);
+}
+
+export interface SpendLedgerCall {
+  readonly kind: SpendKind;
+  readonly assignmentId: string;
+  readonly reservedMicros: number;
+  /** Null while the hold is open (held or unconfirmed), which counts in full; 0 when it was released or cleared. */
+  readonly chargedMicros: number | null;
+  readonly at: number;
+}
+export type SpendLedgerFile =
+  | Readonly<{ state: 'missing' | 'unreadable' }>
+  | Readonly<{ state: 'ready'; calls: readonly SpendLedgerCall[]; dailyMicros: number; priorSpendUnknown: boolean }>;
+
+/**
+ * Reads the ledger for a total. It takes no lock and writes nothing, so it is safe while a worker holds the file: writes
+ * are atomic renames. Never open the ledger for this instead: opening turns another process's live holds unconfirmed.
+ */
+export async function readSpendLedgerFile(filePath: string): Promise<SpendLedgerFile> {
+  let raw: string;
+  try {
+    raw = await readFile(filePath, 'utf8');
+  } catch (error) {
+    const absent = error instanceof Error && 'code' in error && error.code === 'ENOENT';
+    return { state: absent && !await fileExists(markerPathFor(filePath)) ? 'missing' : 'unreadable' };
+  }
+  const parsed = parseLedgerDiskRaw(raw, false);
+  if (!parsed.ok) return { state: 'unreadable' };
+  const { records, unmatched, modelReservations, spendCaps, priorSpendUnknown } = parsed.state;
+  const calls = [...records.values()].map((record): SpendLedgerCall => {
+    const open = record.status === 'held' || record.status === 'unconfirmed';
+    return {
+      kind: modelReservations.has(record.reservationId) ? 'model' : 'image',
+      assignmentId: record.assignmentId,
+      reservedMicros: record.reservedMicros,
+      chargedMicros: open ? null : record.status === 'settled' ? effectiveSpendCallChargedMicros(record) : 0,
+      at: open ? record.heldAt : settledChargeAt(record),
+    };
+  });
+  for (const entry of unmatched) {
+    calls.push({ kind: 'image', assignmentId: entry.assignmentId, reservedMicros: 0, chargedMicros: entry.chargedMicros, at: entry.recordedAt });
+  }
+  return { state: 'ready', calls, dailyMicros: (spendCaps ?? DEFAULT_SPEND_CAPS).dailyMicros, priorSpendUnknown };
 }
 
 function addHold(state: LedgerDiskState, record: Readonly<{ reservationId: string; assignmentId: string; taskId: string; reservedMicros: number }>): void {
@@ -616,6 +693,7 @@ function buildLedger(
   initialState: LedgerDiskState,
   initialDisk: DiskBacking | null,
   lockedFilePath: string | null,
+  observe?: SpendRecordObserver,
 ): ImageReservationLedger {
   const sessionStartedAt = Date.now();
   let healthState: GeneralImageSpendLedgerHealth = initialHealth;
@@ -628,6 +706,7 @@ function buildLedger(
   let opChain: Promise<unknown> = Promise.resolve();
   let changes = new AbortController();
   const dispatchObservers = new Set<() => void>();
+  const decideSpendCaps = createSpendCapGate();
   const notify = () => {
     const previous = changes;
     changes = new AbortController();
@@ -688,7 +767,14 @@ function buildLedger(
         if (changed) notify();
         return result;
       }
+      const before = observe ? new Map(cache.records) : null;
       const { changed, result } = apply(cache);
+      if (before && changed) {
+        // Records are replaced, never edited, so identity shows which calls changed. Awaited: a hold is shared before its call.
+        for (const record of [...cache.records.values()].filter(item => before.get(item.reservationId) !== item)) {
+          await observe!(record, before.get(record.reservationId));
+        }
+      }
       if (changed) notify();
       return result;
     });
@@ -698,14 +784,17 @@ function buildLedger(
     healthMessage,
     priorSpendUnknown: () => cache.priorSpendUnknown,
     spendCaps: () => Object.freeze({ ...(cache.spendCaps ?? DEFAULT_SPEND_CAPS) }),
-    setSpendCaps(caps) {
+    setSpendCaps(caps, confirmation = null) {
       const { sessionMicros, dailyMicros } = caps;
-      if (!isValidSettlementMicros(sessionMicros) || !isValidSettlementMicros(dailyMicros)) return Promise.resolve(false);
-      return mutate(
-        () => false,
+      const unavailable = { code: 'spend-caps-unavailable' } as const;
+      if (!isValidSettlementMicros(sessionMicros) || !isValidSettlementMicros(dailyMicros)) return Promise.resolve(unavailable);
+      return mutate<GeneralImageWorkerSpendCapsRefusal | null>(
+        () => unavailable,
         state => {
-          state.spendCaps = { sessionMicros, dailyMicros };
-          return { changed: true, result: true };
+          const next = { sessionMicros, dailyMicros };
+          const refusal = decideSpendCaps(state.spendCaps ?? DEFAULT_SPEND_CAPS, next, confirmation, state.capRaises);
+          if (!refusal) state.spendCaps = next;
+          return { changed: true, result: refusal };
         },
       );
     },
@@ -1119,18 +1208,21 @@ function buildLedger(
             healthState = 'locked';
             return { ok: false, priorSpendUnknown: cache.priorSpendUnknown };
           }
+          const spendCaps = capsAfterReset(await readFile(disk.filePath, 'utf8').catch(() => ''), cache.spendCaps);
+          // Kept before the file moves, so a reset that fails half way and is tried again still knows them.
+          cache = { ...cache, spendCaps };
           if (await fileExists(disk.filePath)) {
             archivedPath = `${disk.filePath}.unreadable-${String(Date.now())}-${randomBytes(4).toString('hex')}.bak`;
             await rename(disk.filePath, archivedPath);
           }
-          const fresh = emptyState(true);
+          const fresh = { ...emptyState(true), spendCaps };
           await atomicWriteState(disk.filePath, fresh);
           await ensureMarkerFile(disk.filePath);
           cache = fresh;
           healthState = 'ready';
           return { ok: true, ...(archivedPath ? { archivedPath } : {}), priorSpendUnknown: true };
         }
-        cache = emptyState(true);
+        cache = { ...emptyState(true), spendCaps: capsAfterReset('', cache.spendCaps) };
         healthState = 'ready';
         return { ok: true, priorSpendUnknown: true };
       });
@@ -1202,7 +1294,10 @@ export async function openImageReservationLedger(filePath: string): Promise<Imag
   return buildLedger(loaded.health, loaded.state, disk, filePath);
 }
 
-/** Same state machine in memory for tests or workers without a disk path. */
-export function createInMemoryImageReservationLedger(): ImageReservationLedger {
-  return buildLedger('ready', emptyState(false), null, null);
+/** Must not reject: it only reports, and cannot change what the ledger admits. */
+export type SpendRecordObserver = (record: ImageReservationRecord, previous: ImageReservationRecord | undefined) => Promise<void>;
+
+/** Same state machine in memory for tests or workers without a disk path. Nothing is observed unless a caller asks. */
+export function createInMemoryImageReservationLedger(observe?: SpendRecordObserver): ImageReservationLedger {
+  return buildLedger('ready', emptyState(false), null, null, observe);
 }
