@@ -3,6 +3,7 @@ import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { useAfterFirstScreen } from './useAfterFirstScreen';
+import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { useAskStageFit } from './useAskStageFit';
 import { useLostFocusReturn } from './useLostFocusReturn';
 import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
@@ -1295,10 +1296,11 @@ export function AppShell() {
               <AutomationRoot />
             </Suspense>
           ) : null}
+          <ScheduledRunsSeat />
           <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
               aria-hidden={creativeStudioOpen || undefined}
-              className="app-chrome relative grid h-full w-full overflow-hidden bg-app text-primary"
+              className="app-chrome relative grid h-full w-full overflow-clip bg-app text-primary"
               data-ask-stage={agentSharedRowActive || undefined}
               data-hub-open={hubOpen ? 'true' : 'false'}
               data-zen={zenMode || undefined}

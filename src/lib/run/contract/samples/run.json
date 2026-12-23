@@ -1,0 +1,30 @@
+{
+  "contract": "run-v1",
+  "runId": "2026-12-22-spring-cups",
+  "tool": "catalogue:fix",
+  "toolVersion": "755df54481",
+  "kind": "make",
+  "state": "finished",
+  "startedAt": "2026-12-22T09:00:00.000Z",
+  "finishedAt": "2026-12-22T09:00:04.120Z",
+  "settings": {
+    "sha256": "cde0fb0dec1400c54a0f7e7eafa73624c53e4da258bbd34b3380a0defeba95c1"
+  },
+  "inputs": {
+    "sha256": "1673785cafaa8867946223f45ac193684577f4f51da0309d0df7e24b772ff3ae",
+    "photos": 5
+  },
+  "totals": {
+    "pass": 1,
+    "look": 1,
+    "held": 2,
+    "failed": 1
+  },
+  "exit": {
+    "code": 2,
+    "meaning": "Finished. Some photos need you."
+  },
+  "details": [
+    "manifest.json"
+  ]
+}

@@ -387,6 +387,10 @@
       "reason": "Reads temporary release output directories created inside each test."
     },
     {
+      "test": "scripts/catalogue/release.enlargement.test.ts",
+      "reason": "Lists the temporary release output folder its own recursive run writes."
+    },
+    {
       "test": "scripts/catalogue/run.cleanup.process.test.ts",
       "reason": "Reads temporary catalogue run cleanup directories created inside each test."
     },
@@ -433,6 +437,10 @@
     {
       "test": "scripts/productFeatures/workflow.process.test.ts",
       "reason": "Reads temporary product-features workflow directories created inside each test."
+    },
+    {
+      "test": "scripts/spendTotal/spendTotal.test.ts",
+      "reason": "Lists only the temporary spend-record folder created for each test."
     },
     {
       "test": "scripts/studioAssets/main.test.ts",

@@ -240,6 +240,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/structuralLineProtection.ts',
   'src/lib/automation/generalImage/framingRaster.ts',
   'src/lib/automation/generalImage/layerProgramAdjustments.ts',
+  'src/lib/automation/generalImage/cpuAdjustmentOps.ts', // which operations the CPU path refuses instead of drawing
   'src/engine/ops/edgeSafeDetail.ts',
   'src/lib/automation/generalImage/nativeMaskReplay.ts',
   'src/lib/automation/generalImage/nativeRoiExecution.ts',
@@ -261,7 +262,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/overlayStrokeMatte.ts', // overlay-strokes grounding, imported by sceneModelBuilder
 ] as const;
 // Saved Looks bind source decoding and rendering so proof from different input pixels cannot qualify an output.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '5c0d7aa8f07c446fa53856af862d0f93337a85324ec30141123d7cdc60d0451f';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d8e96340a84e7ad7';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';
