@@ -155,7 +155,7 @@ const HOST_SURFACE_MIN_OVERLAP_RATIO = 0.25;
 export interface ProtectedMarkWriteScopeOptions {
   /** Admits a product surface substantially overlapped by a straddling mark for grounded mark removal. */
   readonly admitHostSurface?: boolean;
-  /** Objects this removal takes out (`removedObjectRefs`): a found product never keeps their own pixels from it. */
+  /** Objects this removal takes out (`removedObjectRefs`): a found product never keeps the finder's own pixels of them. */
   readonly removedObjects?: readonly PartRef[];
   /** Defers reliable detail exclusion to the partial-footprint classifier, never to a renderer. */
   readonly excludeReliableEdgeProtected?: boolean;
@@ -179,8 +179,18 @@ function targetsOverlayStrokes(program: LayerProgram, target: MatteExpr): boolea
 
 /** Least share of a removed object on a found product for that product to be the object, or what the object stands on. */
 const REMOVED_OBJECT_ON_PRODUCT = 0.5;
-/** Least share of such a product inside the object for the two to be one thing, its rim included. */
-const PRODUCT_IS_REMOVED_OBJECT = 0.9;
+/** Share of a product inside the answer to a part's name at which the answer is the product, not the part. */
+const PART_ANSWER_IS_PRODUCT = 0.5;
+/**
+ * Names of parts of a thing, of what is on it, and of what carries it. A finder often answers them with the whole
+ * thing, so an answer that takes in most of a found product is not trusted to be the part.
+ */
+const PART_OR_CARRIER_NOUN = /(?:^|[\s-])(?:back|bar ?codes?|bases?|bolts?|bottoms?|brackets?|buttons?|caps?|casters?|codes?|corners?|designs?|dirt|doors?|drawers?|edges?|f(?:oo|ee)t|fronts?|glare|graphics?|grilles?|handles?|hangers?|hinges?|holders?|holes?|hooks?|keyholes?|knobs?|latch(?:es)?|legs?|lids?|lines?|locks?|markings?|mounts?|nameplates?|pallets?|panels?|panes?|patterns?|pedestals?|pictures?|platforms?|plinths?|prices?|pricing|prints?|printing|racks?|reflections?|rims?|risers?|rust|screens?|screws?|shadows?|shel(?:f|ves)|sides?|slots?|spouts?|stands?|straps?|stripes?|surfaces?|tables?|tops?|trays?|vents?|wheels?|windows?|writing)$/i;
+
+function namesPartOrCarrier(noun: string): boolean {
+  const [head, ...rest] = noun.trim().split(/\s+(?=(?:on|of|from|in|over|under|near|at|with)\s)/i);
+  return rest.some(phrase => /^of\s/i.test(phrase)) || PART_OR_CARRIER_NOUN.test(head!);
+}
 
 /**
  * The objects a removal target names (`objectFind`), without what it subtracts. The scene often holds the same object a
@@ -197,14 +207,40 @@ function isLocalFillLayer(layer: Layer): boolean {
   return isRemoveMarkLayer(layer) || layer.kind === 'patch' && ('inpaint' in layer.source || 'fill' in layer.source);
 }
 
-function overlapShares(object: Uint8Array, product: Uint8Array): { ofObject: number; ofProduct: number } {
+/** Every pixel within `reach` of a set one, along rows and columns together. */
+function dilated(mask: Uint8Array, width: number, height: number, reach: number): Uint8Array {
+  const across = new Uint8Array(mask.length), out = new Uint8Array(mask.length);
+  const spread = (from: Uint8Array, to: Uint8Array, start: number, step: number, count: number) => {
+    let last = -Infinity, next = 0;
+    for (let k = 0; k < count; k++) {
+      if (from[start + k * step]) last = k;
+      while (next < count && (next < k || !from[start + next * step])) next++;
+      if (k - last <= reach || next < count && next - k <= reach) to[start + k * step] = 1;
+    }
+  };
+  for (let y = 0; y < height; y++) spread(mask, across, y * width, 1, width);
+  for (let x = 0; x < width; x++) spread(across, out, x, width, height);
+  return out;
+}
+
+/**
+ * What a found product gives up to the removal of an object the finder outlined on it: the finder's own pixels, and the
+ * rim by which the two outlines of one thing differ. Product that shows further out than such a rim is not the object,
+ * and keeps its pixels up to the finder's outline. Null when the product gives up nothing.
+ */
+function removedObjectOnProduct(found: Uint8Array, noun: string, product: Uint8Array, { width, height }: Size): Uint8Array | null {
   let objectPixels = 0, productPixels = 0, both = 0;
+  const object = found.map(value => value >= 128 ? 1 : 0);
   for (let i = 0; i < object.length; i++) {
     if (object[i]) objectPixels++;
     if (product[i]) productPixels++;
     if (object[i] && product[i]) both++;
   }
-  return { ofObject: both / Math.max(1, objectPixels), ofProduct: both / Math.max(1, productPixels) };
+  if (!both || both < objectPixels * REMOVED_OBJECT_ON_PRODUCT) return null;
+  if (both >= productPixels * PART_ANSWER_IS_PRODUCT && namesPartOrCarrier(noun)) return null;
+  const rim = Math.max(3, Math.ceil(Math.max(width, height) / 256)), near = dilated(object, width, height, rim);
+  const showing = dilated(product.map((value, i) => value && !near[i] ? 1 : 0), width, height, rim);
+  return near.map((value, i) => object[i] || value && !showing[i] ? 255 : 0);
 }
 
 /** A product can be the mark's surface. An adjacent product or overlapping detail cannot. */
@@ -229,8 +265,8 @@ export function protectedMarkWriteScope(
     }
   }
   const removed = (options?.removedObjects ?? []).flatMap(ref => {
-    const mask = atlas.isReliable(ref) ? atlas.getMask(ref, 'working') : null;
-    return mask?.length === size.width * size.height ? [{ ref, mask }] : [];
+    const found = atlas.isReliable(ref) ? atlas.getFoundMask?.(ref) : null;
+    return found?.length === size.width * size.height ? [{ found, noun: atlas.getPartMeta?.(ref)?.label ?? '' }] : [];
   });
   const scopes: MatteWriteScope[] = [];
   for (const id of new Set([...protectedIds, ...products])) {
@@ -262,11 +298,9 @@ export function protectedMarkWriteScope(
         continue;
       }
       const outside = exactMatteScope(ref, atlas, true);
-      const own = protectedIds.has(id) ? [] : removed.map(object => ({ ref: object.ref, ...overlapShares(object.mask, part) }))
-        .filter(object => object.ofObject >= REMOVED_OBJECT_ON_PRODUCT);
-      if (own.some(object => object.ofProduct >= PRODUCT_IS_REMOVED_OBJECT)) continue;
-      // A larger product (the object stands on it, or its mask took in a neighbour) gives up the object's own pixels only.
-      scopes.push(own.length ? combineScopes([outside, ...own.map(object => exactMatteScope(object.ref, atlas))], true) : outside);
+      const own = protectedIds.has(id) ? [] : removed.flatMap(({ found, noun }) => removedObjectOnProduct(found, noun, part, size) ?? []);
+      scopes.push(own.length ? combineScopes([outside, ...own.map((mask): MatteWriteScope => (grid, roi, output) =>
+        projectWriteScope(mask, size, output ?? (grid === 'working' ? size : atlas.nativeSize), roi))], true) : outside);
     }
   }
   return scopes.length ? combineScopes(scopes) : undefined;

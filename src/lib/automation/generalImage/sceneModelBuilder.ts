@@ -88,6 +88,7 @@ import {
   maskBoundingBox,
   measureSceneGeometry,
   mergeWholeProductMasks,
+  withoutOutlineSpill,
   normalizedBoxToPixelBox,
   refineMaskToNativeRoi,
 } from './sceneModelAnalysis';
@@ -843,6 +844,7 @@ class SceneModelImpl implements SceneModel {
   private appliedOverlayRevision = 0;
   /** Queries that looked for an object, not for a mark, by their own noun (a detector may relabel what it returns). */
   private readonly objectFinds = new Set<PartId>();
+  private readonly foundMasks = new Map<PartId, Uint8Array>();
   private readonly partDependencies = new Map<ScenePartName, readonly ScenePartName[]>();
   private readonly confirmedEmptyParts = new Set<ScenePartName>();
   /** Cast shadows measured attached to removal targets, keyed by the part they were measured for. */
@@ -1831,6 +1833,7 @@ class SceneModelImpl implements SceneModel {
     const activeSignal = signal ?? new AbortController().signal;
     if (query.kind === 'find' && !isMarkOrOverlayNoun(query.noun)) this.objectFinds.add(id);
     else this.objectFinds.delete(id);
+    this.foundMasks.delete(id);
 
     switch (query.kind) {
       case 'auto-people': {
@@ -2324,6 +2327,7 @@ class SceneModelImpl implements SceneModel {
   private growRemovalFringe(id: PartId, result: PartGroundingResult): PartGroundingResult {
     if (result.status !== 'resolved' || result.parts.length < 1) return result;
     const part = result.parts[0]!;
+    this.foundMasks.set(id, withoutOutlineSpill(part.markCore ?? part.mask.resolveWorkingMask(), this.source));
     if (part.name !== id || part.unreliable
       || (part.provenance !== 'tier1-sam' && part.provenance !== 'tier1-person-selection')) return result;
     if (result.parts.slice(1).some(other => other.parentName !== id)) return result;
@@ -3584,6 +3588,7 @@ class SceneModelImpl implements SceneModel {
         return part.writeScope ? limitWriteAlpha(alpha, part.writeScope('native-roi', roi, nativeSilhouetteSize, true)) : alpha;
       },
       getWriteScope: (ref: PartRef) => this.resolvePartByRef(ref)?.writeScope,
+      getFoundMask: (ref: PartRef) => this.foundMasks.get(this.resolvePartByRef(ref)?.name ?? '') ?? null,
       getMarkCore: (ref: PartRef, grid: MatteGrid, roi?: PixelRect) => {
         const part = this.resolvePartByRef(ref);
         if (!part || part.unreliable) return null;

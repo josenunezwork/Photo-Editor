@@ -506,6 +506,26 @@ describe('SceneModel ordinary grounding and uncertain grids', () => {
     expect(atlas.getPartMeta!({ part: 'decal' })).toBeTruthy();
   });
 
+  it('keeps the finder\u2019s own answer for a removal target beside the grown target', async () => {
+    const { scene, native } = assemblyScene([[47, 113]]);
+    const removal = { goal: 'Remove the blue box.', primaryTarget: true, removalTarget: true } as const;
+    expect((await scene.groundPartQuery('box', { kind: 'find', noun: 'blue box', count: 'one' }, undefined, removal)).status).toBe('resolved');
+    const atlas = scene.toPartAtlas(native), pixels = (mask: Uint8Array | null | undefined) => mask!.reduce((sum, value) => sum + (value >= 128 ? 1 : 0), 0);
+    expect(pixels(atlas.getFoundMask!({ part: 'box' }))).toBe((113 - 47) * (122 - 35));
+    expect(pixels(atlas.getMask({ part: 'box' }, 'working'))).toBeGreaterThan((113 - 47) * (122 - 35));
+    expect(atlas.getFoundMask!({ part: 'product' })).toBeNull();
+  });
+
+  it('drops what a finder\u2019s mask took of a neighbour at its outline, and keeps the object\u2019s own rim', () => {
+    const width = 40, height = 30, data = new Uint8Array(width * height * 4).fill(255), mask = new Uint8Array(width * height);
+    // A dark product up to x = 10, a red object from there to x = 30, a white floor beyond.
+    for (let y = 0; y < height; y++) for (let x = 0; x < 30; x++) data.set(x < 10 ? [20, 20, 60, 255] : [200, 40, 40, 255], (y * width + x) * 4);
+    for (let y = 5; y < 25; y++) mask.fill(255, y * width + 8, y * width + 30);
+    const own = sceneAnalysis.withoutOutlineSpill(mask, { width, height, data });
+    expect(Array.from({ length: width }, (_, x) => own[15 * width + x] ? x : -1).filter(x => x >= 0)).toEqual(Array.from({ length: 20 }, (_, k) => k + 10));
+    expect(sceneAnalysis.withoutOutlineSpill(mask, { width, height, data: new Uint8Array(data.length).fill(120) })).toEqual(mask);
+  });
+
   it('joins touching detections of one named assembly and keeps preview and native writes inside the merged matte', async () => {
     const { scene, raster, native } = assemblyScene([[45, 80], [80, 115]]);
     const merge = vi.spyOn(sceneAnalysis, 'mergeWholeProductMasks');

@@ -386,6 +386,8 @@ export interface PartAtlas {
   getWriteScope?(ref: PartRef): MatteWriteScope | undefined;
   /** A reframed atlas carries hard authorizations from the source grid through geometry. */
   getExactMatteWriteScope?(where: MatteExpr, exclude: boolean): MatteWriteScope;
+  /** The finder's own answer for a removal's `find` target (working grid), before the target was grown over its fringe. */
+  getFoundMask?(ref: PartRef): Uint8Array | null;
   getMarkCore?(ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null;
   getGroundedMarkTargets?(ref: PartRef, includeSingle?: boolean): readonly GroundedMarkTarget[];
   isReliable(ref: PartRef): boolean;

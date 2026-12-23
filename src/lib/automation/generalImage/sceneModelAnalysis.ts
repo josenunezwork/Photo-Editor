@@ -823,6 +823,33 @@ export function isolatedSourceProductMask(source: RgbaImage): Uint8Array | null 
   return components.length === 1 ? alpha : null;
 }
 
+const OUTLINE_SPILL_REACH = 3;
+const OUTLINE_SPILL_MIN_CONTRAST = 12;
+
+/**
+ * A finder's mask without the pixels at its outline that belong to what lies outside it: they look like the picture
+ * just past the outline, not like the object further in. Such a spill over a neighbour must not be read as the object.
+ */
+export function withoutOutlineSpill(mask: Uint8Array, { data, width, height }: Readonly<{ data: Uint8Array | Uint8ClampedArray; width: number; height: number }>): Uint8Array {
+  const out = mask.slice(), inside = (x: number, y: number) => mask[y * width + x]! >= 128;
+  const difference = (a: number, b: number) => Math.max(...[0, 1, 2].map(c => Math.abs(data[a * 4 + c]! - data[b * 4 + c]!)));
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (!inside(x, y)) continue;
+    const i = y * width + x;
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+      let k = 1;
+      while (k <= OUTLINE_SPILL_REACH && x + dx * k >= 0 && x + dx * k < width && y + dy * k >= 0 && y + dy * k < height
+        && inside(x + dx * k, y + dy * k)) k++;
+      const ox = x + dx * (k + 1), oy = y + dy * (k + 1), ix = x - dx * OUTLINE_SPILL_REACH, iy = y - dy * OUTLINE_SPILL_REACH;
+      if (k > OUTLINE_SPILL_REACH || Math.min(ox, oy, ix, iy) < 0 || Math.max(ox, ix) >= width || Math.max(oy, iy) >= height
+        || inside(ox, oy) || !inside(ix, iy)) continue;
+      const past = oy * width + ox, within = iy * width + ix;
+      if (difference(past, within) > OUTLINE_SPILL_MIN_CONTRAST && difference(i, past) * 2 < difference(i, within)) { out[i] = 0; break; }
+    }
+  }
+  return out;
+}
+
 /** Joins adjacent detections only when their distinct pixels account for one measured silhouette. */
 export function mergeWholeProductMasks(
   candidates: readonly Uint8Array[],
