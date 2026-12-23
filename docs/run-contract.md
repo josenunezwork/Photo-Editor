@@ -149,14 +149,20 @@ One that was sent on to the image engine has another entry in `steps`.
 
 Each code has one next step. Its kind says what the step needs:
 
-- `free`: another choice for a command on this computer. Nothing is sent.
+- `free`: another choice for a command on this computer. Nothing is sent, unless this photo was sent before: see below.
 - `person`: a look, a mark, another photo or an answer.
 - `sends`: a photo leaves this computer for the image engine, after the person approves it.
 - `set-up`: repair the computer, the tool or the recipe, then run again.
 
 **When it is not known whether a photo was charged, there is no other next step than to find that out.** That is so for the
 code `outcome-unknown`, on the line, a note or a step, and for any `unsureUsdMicros`. Do not run or send such a photo again.
-In this repository `nextStep` in [`remedies.ts`](../src/lib/run/contract/remedies.ts) applies the rule.
+
+**When a command sent a photo, or tried to, running it again is not free.** That is so when the photo's `cost`, or that of a
+step, has `requests` or `usdMicros` above 0; when a step has an `effect` other than `none` or `files`; and when a note or a
+step has the code `service-refused`, `service-failed` or `engine-paused`. Then treat `free` as `sends`, and ask before you run
+again after a `set-up` step too.
+
+In this repository `nextStep` in [`remedies.ts`](../src/lib/run/contract/remedies.ts) applies both rules. The table alone does not.
 
 | Code | Comes with | Usual sentence | Next step |
 | --- | --- | --- | --- |
@@ -173,7 +179,7 @@ In this repository `nextStep` in [`remedies.ts`](../src/lib/run/contract/remedie
 | `outcome-unknown` | failed | It is not known whether this photo finished. Check it before you run it again. | `person`: Find out first whether this photo was made or charged. Do not send it again before you know. |
 | `result-not-saved` | failed | The result could not be saved. | `set-up`: Make room on the disk or choose another output folder, then run the same command again. |
 | `recipe-invalid` | failed | The Look or settings cannot be used, so this photo was not judged. | `set-up`: Correct the Look or the settings, then run again. |
-| `check-unavailable` | held, look, failed | A check could not run, so a person should see this photo. | `person`: Compare the photo with its original yourself. |
+| `check-unavailable` | held, look, failed | A check could not run, so a person should see this photo. | `person`: Look at this photo yourself. If a new picture was made, compare it with the original. |
 | `product-not-found` | held, look | No product was found in the photo. | `person`: Mark the product, or use a clearer photo of it. |
 | `not-cut-out` | held, look | The product could not be separated from its backdrop. | `person`: Supply a mask of the product, or mark it in the app. |
 | `outline-uncertain` | held, look | It is not certain where the product ends. | `person`: Look at the edge of the product. If it is wrong, supply a mask or mark the product. |
@@ -198,7 +204,7 @@ In this repository `nextStep` in [`remedies.ts`](../src/lib/run/contract/remedie
 | `enlarged` | held, look | The photo was enlarged a lot, so it may look soft. | `person`: Look at the picture at full size. If it is soft, use a larger original. |
 | `made-smaller` | held, look | The picture is smaller than asked, because the photo is small. | `person`: Check that the smaller size is enough, or use a larger original. |
 | `does-not-fit` | held, look | The product does not fit in the shape or size asked for. | `free`: Choose a shape or size that the product fits in. |
-| `wrong-size` | held, look | The picture does not have the size or shape asked for. | `free`: Ask for a size that this photo can reach. |
+| `wrong-size` | held, look | The picture does not have the size or shape asked for. | `free`: Make the picture in the size and shape you want. If the photo cannot reach that, ask for another size. |
 | `wrong-position` | held, look | The product is off center or not the usual size in the frame. | `person`: Look at how the product sits in the frame. |
 | `crop-too-close` | held, look | The crop runs close to or through something. | `free`: Choose a wider crop. |
 | `logo-or-text` | held, look | There is a logo, a watermark or added text on the photo. | `person`: Look at the logo or text. If it has to go, use a clean original or ask the image engine. |
@@ -255,5 +261,7 @@ aside) have no verdict. The grid shows a photo that a person set aside as `held`
 
 The types, checks, reader and writer are in [`src/lib/run/contract/`](../src/lib/run/contract/index.ts), with a
 [sample run](../src/lib/run/contract/samples/run.json) and its [lines](../src/lib/run/contract/samples/photos.ndjson).
+A tool that sends a photo gives its `cost`, also when nothing was charged, or a step with the `effect` `sends` or `spends`:
+the next step depends on it.
 `RunWriter` puts `finished` in `run.json` only after every photo has its line on disk. `scripts/run/runFolder.ts` keeps the
 files, and `scripts/run/request.ts` the command. They have a folder of their own because `method run` already keeps a different `run.json` in its output folder.

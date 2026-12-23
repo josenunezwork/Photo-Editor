@@ -1,9 +1,10 @@
 import type { RunReasonCode } from './reasons';
-import type { RunPhoto } from './types';
+import type { RunCost, RunPhoto } from './types';
 
 /**
  * Who or what the next step needs.
- * - `free`: another choice for a command on this computer. Nothing is sent. - `person`: a look, a mark, another photo or an answer.
+ * - `free`: another choice for a command on this computer. Nothing is sent. `nextStep` never gives it to a photo that was sent
+ *   before, because the same command would send it again. - `person`: a look, a mark, another photo or an answer.
  * - `sends`: a photo leaves this computer for the image engine, with the person's approval. - `set-up`: repair the computer, the
  *   tool or the recipe, then run again.
  */
@@ -19,7 +20,10 @@ const person = (sentence: string): RunRemedy => ({ kind: 'person', sentence });
 const sends = (sentence: string): RunRemedy => ({ kind: 'sends', sentence });
 const setUp = (sentence: string): RunRemedy => ({ kind: 'set-up', sentence });
 
-/** The one next step for each reason. A tool that knows the exact option for its own case says that instead. */
+/**
+ * The one next step for each reason. A tool that knows the exact option for its own case says that instead. Each must also
+ * be true for an original that a run only measured (`catalogue:consistency`): there is no picture yet, and no size was tried.
+ */
 export const RUN_REMEDIES: Readonly<Record<RunReasonCode, RunRemedy>> = {
   // The file
   'file-unreadable': person('Open the photo. If it is damaged, get a new copy of the file.'),
@@ -37,7 +41,7 @@ export const RUN_REMEDIES: Readonly<Record<RunReasonCode, RunRemedy>> = {
   'outcome-unknown': person('Find out first whether this photo was made or charged. Do not send it again before you know.'),
   'result-not-saved': setUp('Make room on the disk or choose another output folder, then run the same command again.'),
   'recipe-invalid': setUp('Correct the Look or the settings, then run again.'),
-  'check-unavailable': person('Compare the photo with its original yourself.'),
+  'check-unavailable': person('Look at this photo yourself. If a new picture was made, compare it with the original.'),
   // Finding the product
   'product-not-found': person('Mark the product, or use a clearer photo of it.'),
   'not-cut-out': person('Supply a mask of the product, or mark it in the app.'),
@@ -65,7 +69,7 @@ export const RUN_REMEDIES: Readonly<Record<RunReasonCode, RunRemedy>> = {
   'enlarged': person('Look at the picture at full size. If it is soft, use a larger original.'),
   'made-smaller': person('Check that the smaller size is enough, or use a larger original.'),
   'does-not-fit': free('Choose a shape or size that the product fits in.'),
-  'wrong-size': free('Ask for a size that this photo can reach.'),
+  'wrong-size': free('Make the picture in the size and shape you want. If the photo cannot reach that, ask for another size.'),
   'wrong-position': person('Look at how the product sits in the frame.'),
   'crop-too-close': free('Choose a wider crop.'),
   // Logos and text
@@ -92,19 +96,35 @@ export const RUN_REMEDIES: Readonly<Record<RunReasonCode, RunRemedy>> = {
   'needs-a-look': person('Look at this photo and decide.'),
 };
 
-/** The next step a reason code calls for, or null for a code that a newer tool added: then go by the verdict. */
+/**
+ * The next step a reason code calls for, or null for a code that a newer tool added: then go by the verdict. It knows nothing
+ * about the photo: `nextStep` does, and only that may say whether running again is free.
+ */
 export function runRemedy(code: string): RunRemedy | null {
   return Object.prototype.hasOwnProperty.call(RUN_REMEDIES, code) ? RUN_REMEDIES[code as RunReasonCode] : null;
 }
 
+/** These reasons, on a note or a step, only come from a command that sends, also when the tool gave no cost. */
+const AFTER_SENDING: ReadonlySet<string | null> = new Set<RunReasonCode>(['service-refused', 'service-failed', 'engine-paused']);
+const charged = (cost: RunCost | undefined): boolean => (cost?.requests ?? 0) > 0 || (cost?.usdMicros ?? 0) > 0;
+
+/** Whether the photo's command sends it. An effect that a newer tool added counts: nobody here can call it free. */
+const wasSent = ({ cost, notes = [], steps = [] }: Pick<RunPhoto, 'cost' | 'notes' | 'steps'>): boolean => charged(cost)
+  || [...notes, ...steps].some(({ code }) => AFTER_SENDING.has(code))
+  || steps.some(step => charged(step.cost) || !['none', 'files'].includes(step.effect ?? 'none'));
+
 /**
  * The one next step for a photo, or null for one that passed. A photo of which nobody knows whether it was charged is never
- * offered again, for free or for money, whatever its own code would call for.
+ * offered again, for free or for money, whatever its own code would call for. For one that was sent before, a step that
+ * runs the command again says that this can cost money again, and is `sends` instead of `free`.
  */
 export function nextStep(photo: Pick<RunPhoto, 'verdict' | 'code' | 'notes' | 'steps' | 'cost'>): RunRemedy | null {
   if (photo.verdict === 'pass') return null;
   const unknown = [photo, ...photo.steps ?? []].some(({ code, cost }) => code === 'outcome-unknown' || (cost?.unsureUsdMicros ?? 0) > 0)
     || photo.notes?.some(({ code }) => code === 'outcome-unknown');
   if (unknown) return RUN_REMEDIES['outcome-unknown'];
-  return runRemedy(photo.code ?? '') ?? RUN_REMEDIES['needs-a-look'];
+  const own = runRemedy(photo.code ?? '') ?? RUN_REMEDIES['needs-a-look'];
+  if (own.kind !== 'free' && own.kind !== 'set-up' || !wasSent(photo)) return own;
+  const sentence = own.sentence + ' Running it again can send the photo and cost money again. You approve before it is sent.';
+  return { kind: own.kind === 'free' ? 'sends' : own.kind, sentence };
 }

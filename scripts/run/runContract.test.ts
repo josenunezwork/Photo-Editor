@@ -33,7 +33,7 @@ import type { ReleasePersonReading } from '../catalogue/releasePersonCheck';
 import type { ImageRow } from '../catalogue/report';
 import type { SheetVerdict } from '../marketplaceBatch/contactSheet';
 import type { Photo, Row } from '../photoCrops/contract';
-import { fixAnswer, marketplaceAnswer, methodAnswer, oneShapeAnswer } from './answers';
+import { consistencyAnswer, fixAnswer, marketplaceAnswer, methodAnswer, oneShapeAnswer } from './answers';
 import { exitCodes, sharedExitCode } from './exitCodes';
 import { readRunIn, runText } from './readCli';
 import { withRunRecord, type ToolPhoto } from './record';
@@ -98,6 +98,27 @@ describe('the next step', () => {
     for (const code of Object.keys(RUN_REASONS)) for (const change of [
       { cost: unsure }, { steps: [{ ...step, code, cost: unsure }] }, { steps: [{ ...step, code: 'outcome-unknown' }] }, { notes: [{ code: 'outcome-unknown', reason: 'No.' }] },
     ]) expect(nextStep({ verdict: 'held', code, ...change })).toBe(RUN_REMEDIES['outcome-unknown']);
+  });
+
+  it('never calls it free to run again for a photo that was sent before, and says what it can cost', () => {
+    const paid = { usdMicros: 40_000, requests: 1 }, step = { step: 'engine', verdict: 'failed', code: 'tool-error', reason: 'No.' } as const;
+    for (const [code, own] of Object.entries(RUN_REMEDIES)) {
+      for (const change of [{ cost: paid }, { cost: { usdMicros: 0, requests: 1 } }, { steps: [{ ...step, cost: paid }] }, { notes: [{ code: 'service-refused', reason: 'No.' }] },
+        { steps: [{ ...step, code: 'service-failed' }] }, ...['sends', 'spends', 'a-newer-word'].map(effect => ({ steps: [{ ...step, effect }] }))]) {
+        const next = nextStep({ verdict: 'failed', code, ...change })!;
+        expect([code, next.kind]).toEqual([code, own.kind === 'free' ? 'sends' : own.kind]);
+        // What has to be repaired first is still said, and so is that the photo can be sent and paid for again.
+        expect([code, next.sentence.startsWith(own.sentence), next.sentence !== own.sentence]).toEqual([code, true, own.kind === 'free' || own.kind === 'set-up']);
+      }
+      for (const change of [{ cost: { usdMicros: 0, requests: 0 } }, { steps: [{ ...step, effect: 'none' }, { ...step, effect: 'files' }] }]) expect(nextStep({ verdict: 'failed', code, ...change })).toBe(own);
+    }
+    for (const line of [{ ...runAnswer('engineSend', 'failed')!, cost: paid }, runAnswer('engineSend', 'failed', ['paid-outline-refused'])!]) expect([line.code, nextStep(line)!.kind]).toEqual(['tool-error', 'sends']);
+  });
+
+  it('holds for an original that was only measured: no size was tried, and there is no picture to compare', () => {
+    for (const [reason, start] of [['aspect', 'Make the picture'], ['pixel-size', 'Make the picture'], ['View approval has no source SHA-256.', 'Look at this photo']] as const) {
+      expect(nextStep(consistencyAnswer('review', [reason], [reason], { width: 1600, height: 1200 }))!.sentence.slice(0, start.length)).toBe(start);
+    }
   });
 
   it('is one for each photo that needs a person, also for a code from a newer tool', () => {

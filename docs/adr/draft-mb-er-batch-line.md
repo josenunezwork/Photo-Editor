@@ -24,6 +24,11 @@ may already be paid for.
   code without one.
 - A photo whose charge is not known, by its code, a note, a step or `unsureUsdMicros`, has one next step: find out. `nextStep`
   applies this before the code's own step, so nothing that reads it can offer to run or send that photo again.
+- A photo that a command sent, or tried to send, never has a `free` next step. The same command would send it again, so the
+  step is `sends` and says that it can cost money again. A `set-up` step stays one, because the repair comes first, and says
+  the same. An `effect` word that this version does not know counts as sent.
+- Each step is also true for an original that was only measured. `catalogue:consistency` makes no picture, so a wrong size
+  there means that the picture has yet to be made, not that the photo cannot reach the size.
 - Two codes are new, for a command that sends photos with nobody at the screen: `needs-an-answer` and `engine-paused`. In the
   app both are a turn that is still open and have no verdict.
 - The reason that decided comes first in the record, in `reason` of `manifest.json`, in `triage.json` and beside the verdict on
