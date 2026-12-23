@@ -5,7 +5,7 @@ import { projectPhotoPrepKey } from '@/lib/library/projectPhotoPrepStore';
 import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import type { AutomationJobsDatabase } from './database';
 import {
-  browserProjectBatchPoolLimits, projectBatchWorkerPeakBytes, projectMethodWorkerDeadlineMs, projectMethodWorkerRetryNote, projectMethodWorkerRetryOrdinal,
+  browserProjectBatchPoolLimits, projectBatchWindowLimits, projectBatchWorkerPeakBytes, projectMethodWorkerDeadlineMs, projectMethodWorkerRetryNote, projectMethodWorkerRetryOrdinal,
   ProjectMethodWorkerTimeoutError, runOrderedProjectMethodWindow, takeProjectMethodBatchPool, typicalProjectBatchPixels,
   type ProjectMethodBatchPool,
 } from './projectMethodBatchPool';
@@ -76,7 +76,7 @@ export async function applyProjectMethodItems(input: {
   const workPixels = (ordinal: number) => Math.max(outputPixels, sourcePixels[ordinal]!);
   // One photo at a time on this thread holds nothing in flight, so only the pool is sized.
   const limits = browserWorker ? browserProjectBatchPoolLimits(Math.max(outputPixels, typicalProjectBatchPixels(sourcePixels.slice(start))), targetCount)
-    : { applyWorkers: 1, maxInFlightCandidateBytes: Infinity, poolBudgetBytes: Infinity };
+    : { applyWorkers: 1, maxInFlightCandidateBytes: Infinity, poolBudgetBytes: Infinity, shared: undefined };
   const signals = [guard.signal, workerSignal].filter((signal): signal is AbortSignal => !!signal);
   const signal = signals.length ? AbortSignal.any(signals) : undefined;
   const driver = input.markCheckError !== null ? null
@@ -137,9 +137,8 @@ export async function applyProjectMethodItems(input: {
         capabilitySummaries: [...capabilitySessions].map(([id, { setSummary }]) => ({ id, setSummary })) }, start, noteRetry);
       markProjectMethodTiming('prepare.first-progress');
       const runChunk = (from: number, end: number) => runOrderedProjectMethodWindow<ProjectMethodWorkerOutcome>({
-        from, end, workers: driver.width, lookAhead: driver.lookAhead, byteLimit: limits.maxInFlightCandidateBytes,
+        from, end, workers: driver.width, lookAhead: driver.lookAhead, ...projectBatchWindowLimits(limits),
         estimateBytes: ordinal => 14 * sourcePixels[ordinal]! + 8 * outputPixels,
-        runningByteLimit: limits.poolBudgetBytes,
         estimateRunningBytes: ordinal => projectBatchWorkerPeakBytes(workPixels(ordinal)),
         isolate: (ordinal, error) => committer.photoFailed(ordinal, error, error instanceof ProjectMethodWorkerTimeoutError),
         async prepare(ordinal) {

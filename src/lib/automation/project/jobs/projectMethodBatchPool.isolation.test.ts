@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { primeDeviceMemoryFromHost, resetDeviceMemoryForTests } from '@/lib/platform/deviceMemoryBudget';
+import { installPlatformHost, webPlatformHost, type PlatformMemorySection } from '@/lib/platform/host/platformHost';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { realPreparedOutcome } from './projectMethodBatchWorker.testFixture';
 import {
@@ -12,7 +14,10 @@ import { readProjectMethodPlan } from './projectMethodPlan';
 import { projectMethodSource } from './projectMethodTypes';
 import type { ProjectMethodWorkerOutcome, ProjectMethodWorkerRequest, ProjectMethodWorkerResponse } from './projectMethodBatchProtocol';
 
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals();
+  installPlatformHost(webPlatformHost); resetDeviceMemoryForTests();
+});
 
 type Setup = Awaited<ReturnType<typeof methodJobTestSetup>>;
 type Parsed = Awaited<ReturnType<typeof readProjectMethodPlan>>;
@@ -272,6 +277,84 @@ it('sizes the pool for the typical photo and runs the one camera file alone', as
   expect(deadlines.get(0)).toBe(projectMethodWorkerDeadlineMs(1_000_000));
   expect(deadlines.get(LARGE)).toBe(projectMethodWorkerDeadlineMs(40_000_000));
   expect(deadlines.get(LARGE)!).toBeGreaterThan(deadlines.get(0)!);
+});
+
+// 8 GiB keeps the browser's own numbers; the others are what one budget of an eighth of RAM (6 GiB at most) holds.
+it.each([[null, 1], [8, 1], [16, 2], [32, 4], [64, 6]])('makes 12 MP photos side by side as a Mac with %s GiB allows', async (ramGiB, atOnce) => {
+  const s = await eightPhotos();
+  const { claim, parsed } = await claimed(s);
+  const scope = { ...parsed.scope, targets: parsed.scope.targets.map(target => ({ ...target,
+    sourceJson: JSON.stringify({ ...projectMethodSource(target), width: 4032, height: 3024 }) })) };
+  vi.stubGlobal('navigator', { hardwareConcurrency: 18, deviceMemory: 32 });
+  if (ramGiB !== null) {
+    const limits: PlatformMemorySection['limits'] = async () => ({ ok: true, value: { deviceMemoryBytes: ramGiB * 1024 ** 3, heapLimitBytes: 4 * 1024 ** 3 } });
+    installPlatformHost({ ...webPlatformHost, memory: { limits } });
+    await primeDeviceMemoryFromHost();
+  }
+  let active = 0;
+  let widest = 0;
+  vi.spyOn(ProjectMethodBatchPool.prototype, 'prepare').mockImplementation(async () => {
+    widest = Math.max(widest, ++active);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    active--;
+    return { kind: 'skip', reason: 'Needs a closer look' };
+  });
+  const order = commitOrder(s);
+  expect(await apply(s, claim, { ...parsed, scope })).toEqual({ stopped: false, markCheckError: null });
+  expect(widest).toBe(atOnce);
+  expect(order).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+});
+
+it('makes a photo again with nothing beside it when the shared budget ran short or its worker failed', async () => {
+  const active = new Set<number>();
+  const made: string[] = [];
+  const committed: string[] = [];
+  let room = true;
+  let widest = 0;
+  await runOrderedProjectMethodWindow<string>({
+    from: 0, end: 9, workers: 9, byteLimit: Infinity, estimateBytes: () => 1, estimateRunningBytes: () => 1,
+    shared: { byteLimit: 8, hasRoom: () => room },
+    async prepare(ordinal) {
+      active.add(ordinal);
+      widest = Math.max(widest, active.size);
+      const alone = active.size === 1;
+      await new Promise(resolve => setTimeout(resolve, ordinal === 3 ? 12 : 1 + ordinal % 3));
+      const shared = !alone || active.size > 1;
+      active.delete(ordinal);
+      made.push(`${ordinal}:${shared ? 'beside' : 'alone'}`);
+      // Photo 1 loses its worker; photo 2 settles for a worse answer because an allocation it can do without failed.
+      if (ordinal === 1 && shared) throw new RangeError('Array buffer allocation failed');
+      // The shortage is seen as photo 2 ends and is over before photo 3, made beside it, does.
+      room = !(ordinal === 2 && shared);
+      return [2, 3].includes(ordinal) && shared ? 'worse' : `photo ${ordinal}`;
+    },
+    isolate: () => 'lost',
+    commit(_ordinal, value) { committed.push(value); return true; },
+  });
+  expect(widest).toBe(4);
+  expect(made).toContain('1:alone');
+  expect(made).toContain('2:alone');
+  expect(made).toContain('3:alone');
+  expect(committed).toEqual(Array.from({ length: 9 }, (_, ordinal) => `photo ${ordinal}`));
+});
+
+it('goes on one photo at a time while the window has no room for two', async () => {
+  let active = 0;
+  let widest = 0;
+  const committed: number[] = [];
+  await runOrderedProjectMethodWindow<number>({
+    from: 0, end: 5, workers: 5, byteLimit: Infinity, estimateBytes: () => 1, estimateRunningBytes: () => 1,
+    shared: { byteLimit: 100, hasRoom: () => false },
+    async prepare(ordinal) {
+      widest = Math.max(widest, ++active);
+      await Promise.resolve();
+      active--;
+      return ordinal;
+    },
+    commit(ordinal) { committed.push(ordinal); return true; },
+  });
+  expect(widest).toBe(1);
+  expect(committed).toEqual([0, 1, 2, 3, 4]);
 });
 
 it('takes the upper median as the typical photo and leaves a uniform set sized exactly as before', () => {
