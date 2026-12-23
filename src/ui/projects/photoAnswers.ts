@@ -1,9 +1,9 @@
 import {
-  validFixedPhotoIds, type ProjectMethodFix, type ProjectMethodFixKind,
+  sameProjectMethodFixHead, validFixedPhotoIds, type ProjectMethodFix, type ProjectMethodFixKind,
 } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { ProjectPhotoLooks } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { LibraryProject } from '@/lib/library/types';
-import { loadGroupDecisions, subscribeGroupDecisions } from './groupDecisionRecords';
+import { loadGroupDecisions, recordKey, subscribeGroupDecisions } from './groupDecisionRecords';
 import { loadFixes, subscribeFixes } from './projectMethodFixes';
 
 /**
@@ -11,31 +11,46 @@ import { loadFixes, subscribeFixes } from './projectMethodFixes';
  * two places. The page's buttons and Review's one-photo menu write the Fix ledger; Review's group buttons write only
  * its delivery decisions. Reading one place alone would act on an answer the person has since changed in the other.
  */
-
-/**
- * Every answer on record, oldest first. On a tie Review's decision comes last, as in `captureReviewedDelivery`. While
- * Review's decisions cannot be read, no Use the Original counts: a later Leave Out could be among them.
- */
-function loadPhotoAnswers(project: LibraryProject): readonly ProjectMethodFix[] {
-  const ledger = loadFixes(project);
-  const fixes = ledger.ok ? ledger.fixes : [];
-  const decided = loadGroupDecisions(project);
-  if (!decided) return fixes.filter(fix => fix.kind !== 'original').sort((left, right) => left.decidedAt - right.decidedAt);
-  return [...fixes, ...decided.map(({ jobId, ordinal, documentRefId, kind, recordedHead, decidedAt }): ProjectMethodFix => {
-    // A decision is made only on a photo still at the run's head, so that head is also the one it was answered on.
-    const head = { tileDocumentId: recordedHead.headTileDocumentId, revisionAtAdd: recordedHead.revisionAtAdd, versionCount: recordedHead.versionCount };
-    return { jobId, ordinal, documentRefId, kind: kind === 'omit' ? 'left-out' : 'original', recordedHead: head, fixedHead: head, decidedAt };
-  })].sort((left, right) => left.decidedAt - right.decidedAt);
+export interface PhotoAnswer extends ProjectMethodFix {
+  /**
+   * Review's delivery decision says the same. Every Use the Original and Leave Out about a photo its finished run held
+   * has had one since the Fix ledger began, so a ledger record of a held photo without one is an answer that Review's
+   * Undo took back while it still left the ledger alone. An answer about a Ready card is in the ledger only. So is one
+   * given in Review before the run had ended; nothing tells it from one taken back, so it waits too.
+   */
+  readonly decided: boolean;
 }
 
-/** The newest answer about each photo, by photo id, held only while the photo is still the one it was given for. */
-export function currentPhotoAnswers(project: LibraryProject): ReadonlyMap<string, ProjectMethodFix> {
-  const current = new Map<string, ProjectMethodFix>();
+/**
+ * Every answer on record, newest first. On a tie Review's decision comes first, as in `captureReviewedDelivery`. While
+ * either place cannot be read, no Use the Original counts: a later Leave Out could be in it.
+ */
+function loadPhotoAnswers(project: LibraryProject): readonly PhotoAnswer[] {
+  const ledger = loadFixes(project);
+  const saved = loadGroupDecisions(project);
+  const decisions = new Map((saved ?? []).map(({ jobId, ordinal, documentRefId, kind, recordedHead, decidedAt }) => {
+    // A decision is made only on a photo still at the run's head, so that head is also the one it was answered on.
+    const head = { tileDocumentId: recordedHead.headTileDocumentId, revisionAtAdd: recordedHead.revisionAtAdd, versionCount: recordedHead.versionCount };
+    const answer: PhotoAnswer = { jobId, ordinal, documentRefId, kind: kind === 'omit' ? 'left-out' : 'original',
+      recordedHead: head, fixedHead: head, decidedAt, decided: true };
+    return [recordKey(answer), answer];
+  }));
+  const fixes = (ledger.ok ? ledger.fixes : []).map((fix): PhotoAnswer => {
+    const decision = decisions.get(recordKey(fix));
+    return { ...fix, decided: decision?.kind === fix.kind && sameProjectMethodFixHead(decision.recordedHead, fix.recordedHead) };
+  });
+  const answers = [...decisions.values(), ...fixes].sort((left, right) => right.decidedAt - left.decidedAt);
+  return ledger.ok && saved ? answers : answers.filter(({ kind }) => kind !== 'original');
+}
+
+/** The answers about each photo, by photo id, newest first: only those given for the photo as it is now. */
+export function currentPhotoAnswers(project: LibraryProject): ReadonlyMap<string, readonly PhotoAnswer[]> {
+  const current = new Map<string, PhotoAnswer[]>();
   const refs = new Map(project.documents.map(ref => [ref.id, ref]));
   for (const answer of loadPhotoAnswers(project)) {
     // Only the answer's own photo: handing over the whole project costs answers times photos on every rating.
     const ref = refs.get(answer.documentRefId);
-    if (ref && validFixedPhotoIds([ref], [answer]).size) current.set(ref.id, answer);
+    if (ref && validFixedPhotoIds([ref], [answer]).size) current.set(ref.id, [...current.get(ref.id) ?? [], answer]);
   }
   return current;
 }
@@ -48,17 +63,31 @@ export function subscribePhotoAnswers(listener: () => void): () => void {
 }
 
 /**
- * The kind of each answer that still settles its photo. A newer run that made a result for the photo asks again, so an
- * older answer no longer sends the photo past that result. Leave Out stands until the person answers again or keeps
- * the result: a new run alone never puts back a photo they left out.
+ * The kind of the answer that settles each photo: the one given last, whichever run it was given in. A photo is absent,
+ * and waits for the person, when
+ * - its Use the Original was taken back (`decided`), or
+ * - another run made a result for it after that answer, or
+ * - a newer run held it too and has no answer of its own. Records cannot tell whether it never had one or the person
+ *   undid it, so the older answer does not send the photo.
+ * Leave Out stands through all of these until the person answers again or keeps a result: in doubt a photo stays out.
  */
 export function standingAnswerKinds(
-  answers: ReadonlyMap<string, ProjectMethodFix>,
-  looks: Pick<ProjectPhotoLooks, 'readyRuns' | 'runCreatedAt'> | null,
+  answers: ReadonlyMap<string, readonly PhotoAnswer[]>,
+  looks: Pick<ProjectPhotoLooks, 'openRuns' | 'runCreatedAt'> | null,
 ): ReadonlyMap<string, ProjectMethodFixKind> {
-  return new Map([...answers].flatMap(([id, { jobId, kind, decidedAt }]) => {
-    const ready = kind === 'left-out' ? undefined : looks?.readyRuns.get(id);
-    const askedAgain = ready && ready.jobId !== jobId && ready.createdAt > (looks?.runCreatedAt.get(jobId) ?? decidedAt);
-    return askedAgain ? [] : [[id, kind] as const];
-  }));
+  const standing = new Map<string, ProjectMethodFixKind>();
+  for (const [id, given] of answers) {
+    const open = looks?.openRuns.get(id) ?? [];
+    const takenBack = ({ kind, decided, jobId }: PhotoAnswer) => (kind === 'original' || kind === 'left-out') && !decided
+      && open.length > 0 && !open.some(run => run.ready && run.jobId === jobId);
+    const last = given.find(answer => answer.kind === 'left-out' || !takenBack(answer));
+    if (!last) continue;
+    const answered = new Set(given.filter(answer => !takenBack(answer)).map(({ jobId }) => jobId));
+    // An answer whose run is no longer on record counts as older than any run that is.
+    const lastRunAt = looks?.runCreatedAt.get(last.jobId) ?? -Infinity;
+    const asksAgain = last.kind !== 'left-out' && open.some(run => !answered.has(run.jobId)
+      && (run.madeAt > last.decidedAt || (!run.ready && run.createdAt > lastRunAt)));
+    if (!asksAgain) standing.set(id, last.kind);
+  }
+  return standing;
 }

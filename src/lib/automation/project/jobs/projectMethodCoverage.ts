@@ -325,12 +325,22 @@ export async function visitProjectItemRanks(
   }
 }
 
-/** Each photo's look state, and which run's unkept result it still waits on. */
+/** A run that left the photo, as it is now, for the person to settle. */
+export interface ProjectPhotoOpenRun {
+  readonly jobId: string;
+  readonly createdAt: number;
+  /** When the run finished with the photo; the run's own time for a record that does not say. */
+  readonly madeAt: number;
+  /** True for a result nobody has kept; false for a photo the run held for a check. */
+  readonly ready: boolean;
+}
+
+/** Each photo's look state, and the runs that left it to the person. */
 export interface ProjectPhotoLooks {
   /** Photos with no matching job record are absent and read as `'none'`. */
   readonly states: ReadonlyMap<string, ProjectPhotoLookState>;
-  /** The newest run with an unkept result for the photo as it is now, by photo id. */
-  readonly readyRuns: ReadonlyMap<string, { readonly jobId: string; readonly createdAt: number }>;
+  /** By photo id; whether the person has answered since is not known here (`photoAnswers.ts`). */
+  readonly openRuns: ReadonlyMap<string, readonly ProjectPhotoOpenRun[]>;
   /** When each run that was read was created, by job id. */
   readonly runCreatedAt: ReadonlyMap<string, number>;
 }
@@ -342,16 +352,17 @@ export async function readProjectPhotoLooks(
   signal?: AbortSignal,
 ): Promise<ProjectPhotoLooks> {
   const ranks = new Map<string, number>();
-  const readyRuns = new Map<string, { readonly jobId: string; readonly createdAt: number }>();
+  const openRuns = new Map<string, ProjectPhotoOpenRun[]>();
   const runCreatedAt = new Map<string, number>();
-  await visitProjectItemRanks(project, database, signal, ({ id: jobId, createdAt }, { documentRefId }, _target, rank) => {
+  await visitProjectItemRanks(project, database, signal, ({ id: jobId, createdAt }, { documentRefId, endedAt }, _target, rank) => {
     runCreatedAt.set(jobId, createdAt);
     if (rank > (ranks.get(documentRefId) ?? 0)) ranks.set(documentRefId, rank);
-    if (rank === LOOK_STATE_RANK.ready && createdAt > (readyRuns.get(documentRefId)?.createdAt ?? -Infinity)) {
-      readyRuns.set(documentRefId, { jobId, createdAt });
+    const ready = rank === LOOK_STATE_RANK.ready;
+    if (ready || rank === LOOK_STATE_RANK['needs-check']) {
+      openRuns.set(documentRefId, [...openRuns.get(documentRefId) ?? [], { jobId, createdAt, madeAt: endedAt ?? createdAt, ready }]);
     }
   });
-  return { states: new Map([...ranks].map(([id, rank]) => [id, RANK_TO_LOOK_STATE[rank]!])), readyRuns, runCreatedAt };
+  return { states: new Map([...ranks].map(([id, rank]) => [id, RANK_TO_LOOK_STATE[rank]!])), openRuns, runCreatedAt };
 }
 
 /** The run result that holds a photo for the person: the newest run's needs-check item, with the head it recorded. */

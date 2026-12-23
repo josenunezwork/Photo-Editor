@@ -30,8 +30,8 @@ being named.
 - The kept-look export offers photos fixed by hand or with Ask, on by default, after the kept
   photos. If the person turns them off, the left-out line names them. Use the original and Leave it
   out are delivered by the Review group decisions, so the export does not add them.
-  **Amended 2026-12-22** (draft-mb-er-originals): every export of the project's photos sends Use the original and never
-  sends Leave it out.
+  **Amended 2026-12-22** (draft-mb-er-originals): every export made from the project page or Full Review sends Use the
+  original and never sends Leave it out. That draft lists the exports elsewhere that do not read either yet.
 - A project with no fixes reads, scopes and exports exactly as before: every reader returns its
   input unchanged when there are no valid fixes.
 - The overlay sits beside `projectMethodCoverage.ts` rather than inside it, so the saved-Look

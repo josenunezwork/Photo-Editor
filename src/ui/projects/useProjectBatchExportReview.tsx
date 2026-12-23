@@ -54,8 +54,12 @@ function Review({ request, projectId, projectName, onSettle }: ReviewProps) {
 }
 
 function LiveProjectReview({ project, request, ...props }: ReviewProps & { project: LibraryProject }) {
-  const { states, fixKinds, status } = useProjectPhotoLookSnapshot(project);
-  const lookStates = status === 'loading' && states.size === 0 ? request.lookStates : states;
+  const snapshot = useProjectPhotoLookSnapshot(project);
+  const { status } = snapshot;
+  // Until this reader has its own look records, both come from the page: which answers still settle a photo depends on them.
+  const loading = status === 'loading' && snapshot.states.size === 0;
+  const lookStates = loading ? request.lookStates : snapshot.states;
+  const fixKinds = loading && request.fixKinds ? request.fixKinds : snapshot.fixKinds;
   const current = useMemo(() => {
     const live = withoutLeftOut({ ...request, lookStates, fixKinds });
     return { ...live, scopeOptions: refreshedScopeOptions(live.scopeOptions, { lookStates, fixKinds }) };

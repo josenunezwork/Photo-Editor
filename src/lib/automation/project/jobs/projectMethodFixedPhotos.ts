@@ -48,7 +48,7 @@ export function projectMethodFixHead(ref: LibraryDocumentRef): ProjectMethodFixH
   };
 }
 
-function sameHead(left: ProjectMethodFixHead, right: ProjectMethodFixHead): boolean {
+export function sameProjectMethodFixHead(left: ProjectMethodFixHead, right: ProjectMethodFixHead): boolean {
   return left.tileDocumentId === right.tileDocumentId && left.revisionAtAdd === right.revisionAtAdd
     && left.versionCount === right.versionCount;
 }
@@ -69,7 +69,7 @@ export function validFixedPhotoIds(
     if (!kinds.includes(fix.kind)) continue;
     const ref = refs.get(fix.documentRefId);
     const head = ref && projectMethodFixHead(ref);
-    if (head && sameHead(head, fix.fixedHead)) fixed.add(fix.documentRefId);
+    if (head && sameProjectMethodFixHead(head, fix.fixedHead)) fixed.add(fix.documentRefId);
   }
   return fixed;
 }

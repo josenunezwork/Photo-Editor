@@ -9,14 +9,14 @@ import {
 } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import {
   resolveFixedLookStates, resolveHeldLookStates,
-  type ProjectMethodFix, type ProjectMethodFixKind, type ProjectPhotoResolvedLookState,
+  type ProjectMethodFixKind, type ProjectPhotoResolvedLookState,
 } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { photoReplacementEpoch, postReplaceTileDocumentIds } from '@/lib/library/projectPhotoHead';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectRunOrdinal } from './catalogue-flow/useProjectRunTileState';
-import { currentPhotoAnswers, standingAnswerKinds, subscribePhotoAnswers } from './photoAnswers';
+import { currentPhotoAnswers, standingAnswerKinds, subscribePhotoAnswers, type PhotoAnswer } from './photoAnswers';
 import { projectGridHoldReason, type ProjectGridHoldReason } from './projectGridCopy';
 import { loadHoldsWithAsides, subscribeHolds } from './projectMethodReviewHolds';
 import { useSameContents } from './useSameContents';
@@ -54,8 +54,8 @@ export function projectHeldPhotoIds(
   return held.size ? held : NO_HELD_PHOTOS;
 }
 
-/** The person's newest answer about each photo, read again whenever one is saved or undone. */
-function usePhotoAnswers(project: LibraryProject): ReadonlyMap<string, ProjectMethodFix> {
+/** The person's answers about each photo, read again whenever one is saved or undone. */
+export function usePhotoAnswers(project: LibraryProject): ReadonlyMap<string, readonly PhotoAnswer[]> {
   const [revision, setRevision] = useState(0);
   useEffect(() => subscribePhotoAnswers(() => setRevision(value => value + 1)), []);
   return useMemo(() => {
@@ -65,11 +65,11 @@ function usePhotoAnswers(project: LibraryProject): ReadonlyMap<string, ProjectMe
 }
 
 /**
- * Photos whose run result the person resolved themselves, still on the head they had when they did. A project with no
+ * Photos the person ever answered about, still on the head they had when they did, for offers to run a look: one is
+ * never offered over an answer, even one that no longer settles the photo (`standingAnswerKinds`). A project with no
  * valid answer always returns the same empty set.
  */
-export function useProjectFixedPhotoIds(project: LibraryProject): ReadonlySet<string> {
-  const answers = usePhotoAnswers(project);
+export function useProjectFixedPhotoIds(answers: ReturnType<typeof usePhotoAnswers>): ReadonlySet<string> {
   return useSameContents(useMemo(() => answers.size ? new Set(answers.keys()) : NO_FIXED_PHOTOS, [answers]));
 }
 

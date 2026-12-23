@@ -809,20 +809,28 @@ interface DeliveryChoice {
   readonly fromLedger: boolean;
 }
 
+type NeedCheckPartition = ReturnType<typeof splitNeedCheckDecisions>;
+
 /**
  * Ledger `original` and `left-out` records that still describe the photo: the record is for this job, its ordinal's
  * target is this photo, the photo still has the head the fix finished on, and the run's recorded head is the
- * target's head and still current. Anything else is ignored, as the ledger's own head rule requires.
+ * target's head and still current. Anything else is ignored, as the ledger's own head rule requires. So is an
+ * `original` for a photo that still needs a check and has no such delivery decision: an earlier Undo took it back
+ * (`PhotoAnswer.decided`).
  */
 function currentLedgerChoices(
   project: LibraryProject,
   scope: ProjectMethodScope,
   refById: ReadonlyMap<string, LibraryDocumentRef | null>,
   { jobId, fixes }: ReviewedDeliveryFixes,
+  { eligible, original }: Pick<NeedCheckPartition, 'eligible' | 'original'>,
 ): Map<string, DeliveryChoice> {
   const choices = new Map<string, DeliveryChoice>();
+  const decided = new Set(original.map(({ row }) => row));
+  const takenBack = new Set([...eligible].flatMap(row => decided.has(row) ? [] : [row.documentRefId]));
   for (const fix of fixes) {
     if (fix.jobId !== jobId || (fix.kind !== 'original' && fix.kind !== 'left-out')) continue;
+    if (fix.kind === 'original' && takenBack.has(fix.documentRefId)) continue;
     const target = scope.targets[fix.ordinal];
     const ref = refById.get(fix.documentRefId);
     const head = ref && projectMethodFixHead(ref);
@@ -850,12 +858,12 @@ function currentLedgerChoices(
 export function ledgerDeliveryOriginalIds(
   project: LibraryProject,
   scope: ProjectMethodScope,
-  resolved: readonly { readonly row: { readonly documentRefId: string }; readonly record: { readonly decidedAt: number } }[],
+  partition: Pick<NeedCheckPartition, 'eligible' | 'original' | 'omit'>,
   ledger: ReviewedDeliveryFixes,
 ): readonly string[] {
   if (!ledger.fixes.length || project.createdAt !== scope.projectCreatedAt) return [];
-  const groupAt = new Map(resolved.map(entry => [entry.row.documentRefId, entry.record.decidedAt]));
-  const choices = currentLedgerChoices(project, scope, uniquePhotoRefs(project), ledger);
+  const groupAt = new Map([...partition.original, ...partition.omit].map(entry => [entry.row.documentRefId, entry.record.decidedAt]));
+  const choices = currentLedgerChoices(project, scope, uniquePhotoRefs(project), ledger, partition);
   return [...choices].filter(([id, choice]) => choice.kind === 'original' && (!groupAt.has(id) || choice.decidedAt > groupAt.get(id)!)).map(([id]) => id);
 }
 
@@ -884,7 +892,7 @@ export function captureReviewedDelivery(
   const itemsByOrdinal = new Map(items.map(item => [item.ordinal, item]));
   if (itemsByOrdinal.size !== items.length || targetOrdinals.size !== scope.targets.length) return null;
   const photos = new Map<string, ReviewedDeliveryPhoto>();
-  const ledgerChoices = ledger?.fixes.length ? currentLedgerChoices(project, scope, refById, ledger) : new Map<string, DeliveryChoice>();
+  const ledgerChoices = ledger?.fixes.length ? currentLedgerChoices(project, scope, refById, ledger, partition) : new Map<string, DeliveryChoice>();
 
   for (const id of new Set(keptIds)) {
     const ordinal = targetOrdinals.get(id);

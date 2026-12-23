@@ -2095,7 +2095,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
   const resolvedCount = partition.original.length + partition.omit.length;
   // Ready cards resolved through Fix this photo (Use the original) count too, by the export's own ledger checks.
   const ledgerOriginals = scope && fixes.ledger
-    ? ledgerDeliveryOriginalIds(project, scope, [...partition.original, ...partition.omit], fixes.ledger) : [];
+    ? ledgerDeliveryOriginalIds(project, scope, partition, fixes.ledger) : [];
   const originalIds = [...new Set([...partition.original.map(({ row }) => row.documentRefId), ...ledgerOriginals])];
   const readCurrentChecks = async () => {
     if (!job || !scope) return () => null;

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import * as batchExportSettings from '@/lib/library/batchExportSettings';
 import * as batchExportNamePlanner from '@/lib/library/batchExportNamePlanner';
-import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
@@ -22,10 +22,12 @@ import { sortDocuments } from './browserModel';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { BATCH_EXPORT_REVIEW_COPY } from './batch-export-review-lazy/batchExportReviewCopy';
 import * as batchExportDelivery from './batch-export-review-lazy/batchExportDelivery';
+import { exportLeftOutText } from './batch-export-review-lazy/export-record/exportRecordCopy';
 import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
 import { recordFix } from './projectMethodFixRecords';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
+import { PROJECT_CARD_COPY } from './projectCardCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodReturn, requestProjectInstructions, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
@@ -34,11 +36,12 @@ import type { ProjectMethodsDialogProps } from './project-methods-lazy/ProjectMe
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './project-methods-lazy/projectMethodGroupDecisionCopy';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './project-methods-lazy/projectMethodHandBuilt';
 import * as selectionPort from './useProjectDocumentSelection';
+import { useProjectWaiting } from './useProjectWaiting';
 import * as projectDocuments from '@/lib/library/projectDocuments';
 import * as exportEncoder from '@/lib/export/encode';
 import { createDocument } from '@/model/Document';
 import { forgetProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
-import { createProjectMethodGroupDecisions } from './project-methods-lazy/projectMethodGroupDecisions';
+import { captureGroupDecision, createProjectMethodGroupDecisions } from './project-methods-lazy/projectMethodGroupDecisions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installProjectDetailHarness, versionedDocument, project, InstallActions, renderDetail, RoutedProjectDetail } from './ProjectDetail.interactions.harness';
 
@@ -643,31 +646,42 @@ describe('Project Detail reviewed selection export', () => {
     act(() => clearProjectChanges(shown.id));
   });
 
-  it('delivers a Use the Original fix and drops a newer Leave It Out fix in the reviewed export', async () => {
-    const run = observeSelectionRun();
-    const { shown, user } = await reviewedCatalogue();
-    const photo = (id: string) => shown.documents.find(ref => ref.id === id)!;
-    const later = Date.now() + 60_000;
-    const ledgerHead = (id: string) => ({ tileDocumentId: `input-${id}`, revisionAtAdd: 1, versionCount: 0 });
-    // `unresolved` has no group decision; `original` has an older group decision that the newer fix replaces.
-    expect(recordFix(shown, { jobId: 'reviewed-job', ordinal: 3, kind: 'original', recordedHead: ledgerHead('unresolved') },
-      photo('unresolved'), undefined, later)).toBe(true);
-    expect(recordFix(shown, { jobId: 'reviewed-job', ordinal: 1, kind: 'left-out', recordedHead: ledgerHead('original') },
-      photo('original'), undefined, later)).toBe(true);
-    await openExportReviewed();
-    const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
-    await user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
-    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-    expect(JSON.stringify(run.mock.calls[0])).toContain('input-unresolved');
-    expect(JSON.stringify(run.mock.calls[0])).not.toContain('input-original');
-  });
+  it.each([['delivers a Ready card’s', 'ready', 2], ['holds back a held photo’s undone', 'held', 1]] as const)(
+    '%s Use the Original and drops a newer Leave It Out fix in the reviewed export', async (_name, state, sent) => {
+      const run = observeSelectionRun();
+      const { shown, items, user } = await reviewedCatalogue();
+      const photo = (id: string) => shown.documents.find(ref => ref.id === id)!;
+      const later = Date.now() + 60_000;
+      const ledgerHead = (id: string) => ({ tileDocumentId: `input-${id}`, revisionAtAdd: 1, versionCount: 0 });
+      // Only the ledger holds an answer about `unresolved`: how a Ready card saves it, and all an earlier Undo left of
+      // one about a held photo. `original` has an older group decision that the newer fix replaces.
+      if (state === 'ready') items[3] = { ...items[3]!, status: 'succeeded', methodResult: { candidateId: 'unresolved' } } as unknown as AutomationJobItem;
+      expect(recordFix(shown, { jobId: 'reviewed-job', ordinal: 3, kind: 'original', recordedHead: ledgerHead('unresolved') },
+        photo('unresolved'), undefined, later)).toBe(true);
+      expect(recordFix(shown, { jobId: 'reviewed-job', ordinal: 1, kind: 'left-out', recordedHead: ledgerHead('original') },
+        photo('original'), undefined, later)).toBe(true);
+      await openExportReviewed();
+      const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
+      await user.click(dialog.getByRole('button', { name: copy.confirm(sent) }));
+      await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+      expect(JSON.stringify(run.mock.calls[0]).includes('input-unresolved')).toBe(state === 'ready');
+      expect(JSON.stringify(run.mock.calls[0])).not.toContain('input-original');
+    });
+
+  /** What the page and Review save when the person answers about a held photo: the Fix ledger and Review's decision. */
+  function answerHeld(shown: LibraryProject, jobId: string, ordinal: number, kind: 'original' | 'left-out') {
+    const ref = shown.documents[ordinal]!;
+    const head = { revisionAtAdd: 1, versionCount: 0 };
+    expect(recordFix(shown, { jobId, ordinal, kind, recordedHead: { tileDocumentId: `input-${ref.id}`, ...head } }, ref)).toBe(true);
+    expect(createProjectMethodGroupDecisions(shown).setGroupDecision(captureGroupDecision(jobId, 'margin-text', kind === 'original' ? 'original' : 'omit',
+      [{ ordinal, documentRefId: ref.id, recordedHead: { headTileDocumentId: `input-${ref.id}`, ...head } }]))).toEqual({ ok: true });
+  }
 
   it('sends the originals the person chose and never a photo they left out, in one click and as All photos', async () => {
     const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
     const { shown, job, items } = await catalogueFixture(['kept', 'original', 'omit']);
-    const head = (id: string) => ({ tileDocumentId: `input-${id}`, revisionAtAdd: 1, versionCount: 0 });
-    expect(recordFix(shown, { jobId: job.id, ordinal: 1, kind: 'original', recordedHead: head('original') }, shown.documents[1]!)).toBe(true);
-    expect(recordFix(shown, { jobId: job.id, ordinal: 2, kind: 'left-out', recordedHead: head('omit') }, shown.documents[2]!)).toBe(true);
+    answerHeld(shown, job.id, 1, 'original');
+    answerHeld(shown, job.id, 2, 'left-out');
     expect(items).toHaveLength(3);
     const user = userEvent.setup();
     renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
@@ -770,16 +784,48 @@ describe('Project Detail reviewed selection export', () => {
     expect(await review.sent()).toEqual(['kept', 'omit']);
   });
 
+  it('counts the photos to export again after a Full Review group press and after its Undo', async () => {
+    const review = await openReview();
+    const count = (photos: number) => waitFor(() => expect(document.querySelector('[data-catalogue-band-quick-export]')?.textContent)
+      .toBe(CATALOGUE_BAND_COPY.exportNow(photos)));
+    await count(1);
+    await review.forGroup('original');
+    await count(2);
+    await review.undo();
+    await count(1);
+    // An open Review would leave the page behind it unclickable for the next test.
+    await review.user.keyboard('{Escape}');
+  });
+
+  it('holds back an original that Full Review undid in an earlier version, and says it waits', async () => {
+    const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
+    const { shown, job } = await catalogueFixture(['kept', 'original']);
+    answerHeld(shown, job.id, 1, 'original');
+    const store = createProjectMethodGroupDecisions(shown);
+    const read = store.load(job.id);
+    expect(read.ok && store.undo({ jobId: job.id, entries: [...read.records.values()] })).toEqual({ ok: true });
+    // The strip's and the hub card's own reading of the run: the photo needs the person, until they answer again.
+    const inputs = { jobs: [job] };
+    const strip = renderHook(() => useProjectWaiting(shown, inputs));
+    await waitFor(() => expect(strip.result.current.waiting?.label).toBe(PROJECT_CARD_COPY.checks(1)));
+    const user = userEvent.setup();
+    renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+    const quick = await bandButton('quick-export');
+    await waitFor(() => expect(document.querySelector('[data-catalogue-band]')?.textContent).toContain(exportLeftOutText([{ id: 'original', title: '', why: 'need-you' }])!));
+    await user.click(quick);
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run.mock.calls[0]![0].refs.map(ref => ref.id)).toEqual(['kept']);
+  });
+
   it('holds back an original while a newer run’s result for it waits', async () => {
     const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
     const { shown, job, items } = await catalogueFixture(['kept', 'original', 'omit']);
-    const recordedHead = { tileDocumentId: 'input-original', revisionAtAdd: 1, versionCount: 0 };
-    expect(recordFix(shown, { jobId: job.id, ordinal: 1, kind: 'original', recordedHead }, shown.documents[1]!)).toBe(true);
+    answerHeld(shown, job.id, 1, 'original');
     const scope = job.plan.projectMethod!;
     const newer = { ...job, id: 'newer-job', createdAt: 500, updatedAt: 600,
       plan: { ...job.plan, projectMethod: { ...scope, targets: [scope.targets[1]!] } } } as AutomationJobRecord;
     vi.spyOn(automationJobsDatabase, 'listItems').mockImplementation(async id => ({ corruptCount: 0, items: id === newer.id
-      ? [{ jobId: newer.id, ordinal: 0, documentRefId: 'original', status: 'succeeded', methodResult: { candidateId: 'newer' } } as unknown as AutomationJobItem]
+      ? [{ jobId: newer.id, ordinal: 0, documentRefId: 'original', status: 'succeeded', endedAt: Date.now() + 60_000, methodResult: { candidateId: 'newer' } } as unknown as AutomationJobItem]
       : items }));
     useAutomationJobsStore.setState({ jobs: [newer, job], hydrationState: 'ready' });
     const user = userEvent.setup();
