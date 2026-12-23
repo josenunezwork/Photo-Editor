@@ -1,6 +1,7 @@
 # ADR 0177 — Image Sets Share One Approved Allowance
 
 Status — Accepted, pending integration. This was decided by the planning session under the owner's delegation on 2026-11-20.
+Amended by the [draft on unconfirmed charges](draft-mb-er-uncertain.md): the person may go on with what is left after such a stop.
 
 An engine-backed Ask set confirms its recipients, preview size and one shared allowance before
 preparation. Each photo has its own draft, answers and whole-photo approval when required.

@@ -38,7 +38,7 @@ afterEach(() => sharedAskTurnMemory.clear());
 
 // Every ending that does not prove a provider turn ran. Turn memory is an allowlist (resolved, or failed with a
 // model receipt), so each of these must leave no trace.
-const REFUSED_BEFORE_PROVIDER = ['unsent', 'host-abort', 'model-budget-exhausted', 'routing-policy-changed', 'provider-refused-unsent', 'client-oversize'] as const;
+const REFUSED_BEFORE_PROVIDER = ['unsent', 'host-abort', 'model-budget-exhausted', 'model-allowance-unconfirmed', 'routing-policy-changed', 'provider-refused-unsent', 'client-oversize'] as const;
 type RefusedBeforeProvider = typeof REFUSED_BEFORE_PROVIDER[number];
 
 async function controllerTurn(goal: string, askTurnMemory: AskTurnMemory | boolean | undefined, documentId: string,
@@ -58,7 +58,7 @@ async function controllerTurn(goal: string, askTurnMemory: AskTurnMemory | boole
       if (end === 'unsent') throw new GeneralImageUnsentModelRequestError('invalid-request', 'Request exceeds the wire size limit.');
       if (end === 'host-abort') throw new DOMException('Source changed.', 'AbortError');
       // The worker's 409 refusals before any provider dispatch, as client.ts maps them.
-      if (end === 'model-budget-exhausted' || end === 'routing-policy-changed') throw new GeneralImageModelTurnError(end);
+      if (end === 'model-budget-exhausted' || end === 'model-allowance-unconfirmed' || end === 'routing-policy-changed') throw new GeneralImageModelTurnError(end);
       // A provider CLI refusing before dispatch (input bound, allowance): no receipt.
       if (end === 'provider-refused-unsent') throw new GeneralImageModelTurnError('provider-refused', null, 'cli:input-bound', 'request-too-large');
       // client.ts request(): the packet-size check throws a plain Error before fetch; a dropped connection looks the same.

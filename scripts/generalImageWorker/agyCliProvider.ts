@@ -20,6 +20,7 @@ import {
 } from '@/lib/automation/generalImage/types';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { refusedBeforeSending, UnsentModelTurnError } from './unsentModelTurnError';
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
 import { PlannerExecutableChangedError, PlannerExecutableProfileError, recheckClaudeExecutable } from './claudeCliProcess';
 import { formatInvalidJsonRetryMessage, formatInvalidProposalRetryMessage, formatSchemaTopLevelReminder } from './cliPlannerRetry';
@@ -420,21 +421,21 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     },
     async propose(request, signal, deadlineAt) {
       if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw aborted();
-      if (stillHalted()) throw new GeneralImageModelTurnError('model-provider-unavailable');
+      if (stillHalted()) throw new UnsentModelTurnError('model-provider-unavailable');
       const route = request.routing.route;
       if (
         !matchesProviderRoutingPolicy(request, policy.policyId)
         || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))
       ) {
-        throw new GeneralImageModelTurnError('provider-refused');
+        throw new UnsentModelTurnError('provider-refused');
       }
       const selected = policy[route];
       const { model, effort } = routes[route];
       const reservedMicros = selected.maxCostMicrosPerCall;
       if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) {
-        throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:allowance', 'allowance-exhausted');
+        throw new UnsentModelTurnError('provider-refused', null, 'agy-cli:allowance', 'allowance-exhausted');
       }
-      if (inFlight >= policy.maxConcurrentModelCalls) throw new GeneralImageModelTurnError('provider-refused');
+      if (inFlight >= policy.maxConcurrentModelCalls) throw new UnsentModelTurnError('provider-refused');
       const routeTimeoutMs = route === 'repair' ? Math.min(turnTimeoutMs, repairTurnTimeoutMs) : turnTimeoutMs;
       const deadline = performance.now() + Math.min(routeTimeoutMs, deadlineAt === undefined ? routeTimeoutMs : deadlineAt - Date.now());
       let hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
@@ -452,12 +453,14 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       let protocolErrorRetries = 0;
       // The contract path the pending invalid-proposal retry asked to fix; cleared when a JSON-format retry replaces that note.
       let retriedProposalPath = null as string | null;
+      // False only while every attempt of this turn is known to have ended before its prompt was written to agy.
+      let maybeSent = false;
       const firstDispatch = () => invalidJsonRetries + invalidProposalRetries + inactivityRetries + protocolErrorRetries === 0;
       inFlight += 1;
       let turnResult: { proposal: NonNullable<ReturnType<typeof admitAgyStream>['proposal']>; receipt: GeneralImageModelReceipt };
       try {
         // Verified review contexts are keyed by the caller's request identity.
-        const projectedMain = await runWorkerRaster(signal, () => projectAgyRequest(request));
+        const projectedMain = await refusedBeforeSending(() => runWorkerRaster(signal, () => projectAgyRequest(request)));
         const projected = options.projectionVariant ? options.projectionVariant(projectedMain, request) : projectedMain;
         const admit = async (): Promise<VerifiedClaudeExecutable> => {
           try {
@@ -465,12 +468,14 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           } catch (error) {
             if (error instanceof AgyCliCleanupUncertainError) halt();
             if (signal.aborted) throw aborted();
-            if (performance.now() >= deadline - 5000) throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:verify-deadline', 'turn-deadline');
+            // A second check follows an attempt; only a turn with no attempt that may have been sent gives its hold back.
+            const Refusal = maybeSent ? GeneralImageModelTurnError : UnsentModelTurnError;
+            if (performance.now() >= deadline - 5000) throw new Refusal('provider-refused', null, 'agy-cli:verify-deadline', 'turn-deadline');
             verified = null;
             reportUnavailable(error);
             const problem = executableProblem(error);
-            if (problem) throw new GeneralImageModelTurnError('provider-refused', null, `agy-cli:${problem.kind}`, null, undefined, problem);
-            throw new GeneralImageModelTurnError('model-provider-unavailable');
+            if (problem) throw new Refusal('provider-refused', null, `agy-cli:${problem.kind}`, null, undefined, problem);
+            throw new Refusal('model-provider-unavailable');
           }
         };
         let admitted = await admit();
@@ -495,6 +500,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           let result: AgyProcessResult;
           const live = reuseKey !== null ? liveSessions.get(reuseKey) : undefined;
           const sendContinuation = live !== undefined && continuation !== null;
+          // The runner names its server before it writes a prompt, so a runner that failed without one wrote nothing.
+          let serverReady = false;
           try {
             result = await warmRunner.runTurn({
               ...(reuseKey !== null ? { sessionKey: reuseKey } : {}),
@@ -506,15 +513,17 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
               promptBlocks: currentPromptBlocks,
               deadline,
               inactivityTimeoutMs,
-              onStart,
+              onStart: pid => { serverReady = true; return onStart?.(pid); },
               beforeDispatch,
             }, signal);
           } catch (error) {
+            maybeSent ||= serverReady;
             if (signal.aborted) throw aborted();
             if (error instanceof GeneralImageModelTurnError) throw error;
-            throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:setup');
+            throw new (maybeSent ? GeneralImageModelTurnError : UnsentModelTurnError)('provider-refused', null, 'agy-cli:process:setup');
           }
           processReceipt = result.receipt;
+          maybeSent ||= processReceipt.pid !== null && result.promptNeverSent !== true;
           sessionReused = result.sessionReused === true;
           continuationSent = sendContinuation && sessionReused && result.sessionId === live.sessionId;
           if (reuseKey !== null) {
@@ -580,6 +589,11 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             const ownCause = result.ownPromptRefused === true && result.ownPromptError !== undefined
               ? agyRefusalCause(classifyAgyFailureText(result.ownPromptError))
               : null;
+            // Nothing was written to agy in any attempt, so nothing was sent and the hold goes back. A timeout or a cleanup
+            // that could not be proved stays uncertain, and so does a refusal of a prompt agy did receive.
+            if (!maybeSent && !timedOut && processReceipt.failure !== 'cleanup-uncertain') {
+              throw new UnsentModelTurnError('provider-refused', null, detail, refusalCause);
+            }
             const noTurnRan = firstDispatch() && processReceipt.failure === 'protocol-error' && refusalCause !== null && ownCause !== null;
             throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, noTurnRan ? `${detail}${AGY_REFUSED_BEFORE_ANY_TURN}` : detail, refusalCause);
           }
