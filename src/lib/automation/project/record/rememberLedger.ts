@@ -3,6 +3,7 @@
  * choices, which Use Originals / Leave Out choices to ask again, which current results carry a remembered choice,
  * and how many remembered results the person later changed. Reads no storage, clock or network.
  */
+import { choicePhotoKey, standingPersonChoices, type StandingChoice } from '@/lib/automation/project/decide/standingChoices';
 import { normalizeHoldReason, type ContextHoldReason } from '@/lib/automation/project/context/contextTypes';
 import { buildProjectContext, type ProjectContextEvent } from '@/lib/automation/project/context/projectContext';
 import {
@@ -56,39 +57,24 @@ export interface LedgerInput {
   readonly now: number;
 }
 
-type ChoiceMadeEvent = Extract<RecordEventV1, { type: 'choice-made' }>;
-type ChoiceWithJob = ChoiceMadeEvent & { readonly jobId: string };
-
 const ASK_AGAIN_OUTCOMES = ['original', 'omit'] as const;
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-const photoKey = (jobId: string, ordinal: number): string => `${jobId}\u0000${ordinal}`;
 
 function isRememberedOverride(value: unknown): value is RememberedOverride {
   return value === 'keep-size' || value === 'smaller-result';
 }
 
-/**
- * The person's newest `'choice-made'` per `(jobId, ordinal)` across runs of `lookMethodId`.
- * Non-person actors (`'remembered'`, `'run'`, `'import'`) are never counted so repeated choices cannot feed the bar.
- */
+/** The person's standing choices across runs of `lookMethodId`: one that was taken back teaches nothing. */
 function personChoicesForLook(
   events: readonly RecordEventV1[],
   lookOfJob: ReadonlyMap<string, string>,
   lookMethodId: string,
-): ChoiceWithJob[] {
-  const latest = new Map<string, ChoiceWithJob>();
-  for (const event of events) {
-    if (event.type !== 'choice-made' || event.actor !== 'person' || event.jobId === null) continue;
-    if (lookOfJob.get(event.jobId) !== lookMethodId) continue;
-    const key = photoKey(event.jobId, event.ordinal);
-    const held = latest.get(key);
-    if (!held || event.seq > held.seq) latest.set(key, event as ChoiceWithJob);
-  }
-  return [...latest.values()];
+): StandingChoice[] {
+  return [...standingPersonChoices(events).values()].filter(choice => lookOfJob.get(choice.jobId) === lookMethodId);
 }
 
-function toContextEvents(choices: readonly ChoiceWithJob[]): ProjectContextEvent[] {
+function toContextEvents(choices: readonly StandingChoice[]): ProjectContextEvent[] {
   return choices.map(choice => ({
     jobId: choice.jobId,
     ordinal: choice.ordinal,
@@ -99,7 +85,7 @@ function toContextEvents(choices: readonly ChoiceWithJob[]): ProjectContextEvent
 }
 
 function boundFixForChoice(
-  event: ChoiceWithJob,
+  event: StandingChoice,
   bindings: ReadonlyMap<string, RunBindingV1>,
 ): { readonly fix: RunBoundFixV1; readonly override: RememberedOverride } | null {
   if (!isRememberedOverride(event.outcome)) return null;
@@ -204,13 +190,7 @@ export function rememberedTouches(input: {
   /** What the run item holds now. `override` is the stored result's review override, null when it has none. */
   readonly resultOf: (jobId: string, ordinal: number) => { readonly state: 'draft' | 'kept' | 'none'; readonly override: RememberedOverride | null };
 }): readonly RememberedTouchV1[] {
-  const latestPersonSeq = new Map<string, number>();
-  for (const event of input.events) {
-    if (event.type !== 'choice-made' || event.actor !== 'person' || event.jobId === null) continue;
-    const key = photoKey(event.jobId, event.ordinal);
-    const held = latestPersonSeq.get(key);
-    if (held === undefined || event.seq > held) latestPersonSeq.set(key, event.seq);
-  }
+  const personChoices = standingPersonChoices(input.events);
 
   interface Candidate {
     readonly fixId: string;
@@ -224,11 +204,10 @@ export function rememberedTouches(input: {
   const latestRemembered = new Map<string, Candidate>();
   for (const event of input.events) {
     if (event.type !== 'choice-made' || event.actor !== 'remembered' || event.jobId === null || event.refId === null) continue;
-    const matched = boundFixForChoice(event as ChoiceWithJob, input.bindings);
+    const matched = boundFixForChoice(event as StandingChoice, input.bindings);
     if (!matched) continue;
-    const key = photoKey(event.jobId, event.ordinal);
-    const personSeq = latestPersonSeq.get(key);
-    if (personSeq !== undefined && personSeq > event.seq) continue;
+    const key = choicePhotoKey(event.jobId, event.ordinal);
+    if ((personChoices.get(key)?.seq ?? 0) > event.seq) continue;
     const held = latestRemembered.get(key);
     if (!held || event.seq > held.seq) {
       latestRemembered.set(key, {
@@ -261,24 +240,19 @@ export function secondThoughts(input: {
   readonly events: readonly RecordEventV1[];
   readonly bindings: ReadonlyMap<string, RunBindingV1>;
 }): ReadonlyMap<string, number> {
-  const latestPersonChoiceSeq = new Map<string, number>();
+  const personChoices = standingPersonChoices(input.events);
   const latestUndoSeq = new Map<string, number>();
   const applied = new Map<string, { readonly fixId: string; readonly jobId: string; readonly ordinal: number; readonly seq: number }>();
 
   for (const event of input.events) {
     if (event.type === 'choice-made' && event.jobId !== null) {
-      if (event.actor === 'person') {
-        const key = photoKey(event.jobId, event.ordinal);
-        const held = latestPersonChoiceSeq.get(key);
-        if (held === undefined || event.seq > held) latestPersonChoiceSeq.set(key, event.seq);
-      } else if (event.actor === 'remembered') {
-        const matched = boundFixForChoice(event as ChoiceWithJob, input.bindings);
-        if (!matched) continue;
-        const key = `${matched.fix.id}\u0000${event.jobId}\u0000${event.ordinal}`;
-        const held = applied.get(key);
-        if (!held || event.seq > held.seq) {
-          applied.set(key, { fixId: matched.fix.id, jobId: event.jobId, ordinal: event.ordinal, seq: event.seq });
-        }
+      if (event.actor !== 'remembered') continue;
+      const matched = boundFixForChoice(event as StandingChoice, input.bindings);
+      if (!matched) continue;
+      const key = `${matched.fix.id}\u0000${choicePhotoKey(event.jobId, event.ordinal)}`;
+      const held = applied.get(key);
+      if (!held || event.seq > held.seq) {
+        applied.set(key, { fixId: matched.fix.id, jobId: event.jobId, ordinal: event.ordinal, seq: event.seq });
       }
     } else if (event.type === 'result-undone' && event.actor === 'person' && event.cause === 'undo') {
       const held = latestUndoSeq.get(event.resultId);
@@ -288,9 +262,9 @@ export function secondThoughts(input: {
 
   const counts = new Map<string, number>();
   for (const item of applied.values()) {
-    const personSeq = latestPersonChoiceSeq.get(photoKey(item.jobId, item.ordinal));
+    const personSeq = personChoices.get(choicePhotoKey(item.jobId, item.ordinal))?.seq ?? 0;
     const undoSeq = latestUndoSeq.get(`method:${item.jobId}:${item.ordinal}`);
-    if ((personSeq !== undefined && personSeq > item.seq) || (undoSeq !== undefined && undoSeq > item.seq)) {
+    if (personSeq > item.seq || (undoSeq !== undefined && undoSeq > item.seq)) {
       counts.set(item.fixId, (counts.get(item.fixId) ?? 0) + 1);
     }
   }

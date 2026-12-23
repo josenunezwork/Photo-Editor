@@ -2,6 +2,7 @@ import type { SetCropPlacement } from '@/lib/automation/agent/creativePartner/se
 import type { AskSetTileAnalyzeOutput } from '@/ui/canvas/agent/partner/askSetWorkerOps';
 import type { AskSetReplyHandler } from './askSetReplies';
 import type { AskSetHeldFix } from './askSetHeldFix';
+import type { AskSetEngineSpend } from './askSetEngineAllowance';
 import type { AskSetInspectionRegion } from './askSetInspectionRegions';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -15,7 +16,7 @@ import type { DocumentMutationOptions } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { AskSetWorkingCutoutSeed } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
-import type { GeneralImageAsset, GeneralImagePixels, GeneralImagePublication, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImagePixels, GeneralImagePublication, GeneralImageTaskController } from '@/lib/automation/generalImage/types';
 import type { AskSetProjectLookOffer, AskSetProjectLookSample, AskSetProjectLookSettings } from './askSetToProjectLook';
 import type { AskActiveScope } from './askSetProjectScope';
 export type AskSetResolvedScope = 'project' | 'selection' | 'tabs';
@@ -161,7 +162,7 @@ export interface AskSetSessionView {
   readonly tiles: readonly AskSetTileView[];
   readonly inspection: AskSetInspectionView | null;
   readonly engineRunning?: boolean;
-  readonly engineSpend?: GeneralImageSpendLedgerSnapshot | null;
+  readonly engineSpend?: AskSetEngineSpend | null;
   readonly engineSpendUnavailable?: boolean;
   readonly engineStarted?: boolean;
   readonly projectLook?: AskSetProjectLookOffer;
@@ -228,6 +229,10 @@ export interface InternalTileData {
    */
   personChecked?: boolean;
   engineController?: GeneralImageTaskController;
+  /** The engine tasks this photo was last sent as, and their allowance. Kept when Stop ends them; the person's Try Again clears it. */
+  engineSent?: { readonly assignmentId: string; readonly taskIds: Set<string> };
+  /** One of those calls may be charged and got no clear answer (askSetEngineOutcomes.ts). */
+  engineOutcomeUnknown?: boolean;
   refreshEngineTile?: () => void;
   engineDispatchCurrent?: () => Promise<boolean>;
   enginePresentedCandidateId?: string;

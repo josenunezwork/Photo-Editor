@@ -766,6 +766,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx' },
   // Drawn only by the review above; on the agentRun/ prefix agent-run read the set's words back from this chunk (a cycle).
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetEnginePhotoChoice.tsx' },
+  // A stopped spending limit and the calls behind it: read only by the review and the set's engine hook, in the set's words.
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetEngineBlocked.tsx' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetEngineAllowance.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetEngineOutcomes.ts' },
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts' },
   // Activity (agent-run) and Series review (agent-project) both read these status words at module scope. In agent-run
   // the agent-run <-> agent-project cycle read them before initialization; this leaf chunk loads before both.
@@ -1493,6 +1497,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...[
     'FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/first-row/${file}` as const })),
+  // The one writer of a person's answers about held photos: the need-you row and Full Review, both in this chunk, call it.
+  { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/decide/' },
   // Remember this, Forget, and the look-version notes: reached through `import()` from the project page or from
   // files already in this chunk. The page's own hook (useRememberedChoices.ts) and the order helper stay unpinned.
   { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/remember/' },

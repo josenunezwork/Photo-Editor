@@ -18,10 +18,10 @@ export function walkStops(plan: FirstRowPlanV1, targetIds: readonly string[], is
   for (const entry of plan.walk) {
     const documentRefId = targetIds[entry.ordinal];
     if (!documentRefId || !isReady(documentRefId)) continue;
-    // A spot check reads as one, even when it also carries a reason: its number is its place in the sample.
+    // A spot check reads as one, even when it also carries a reason: its number is its place among them.
     const position = entry.sampleIndex !== null ? COPY.spotCheck(entry.sampleIndex + 1, plan.sampleSize)
       : entry.reason !== null ? captionOf(entry.reason) : '';
-    stops.push({ ordinal: entry.ordinal, documentRefId, position, sampled: entry.sampleIndex !== null, shownReasons: entry.shownReasons });
+    stops.push({ ordinal: entry.ordinal, documentRefId, position, sampled: entry.sampled, shownReasons: entry.shownReasons });
   }
   return stops;
 }
@@ -39,7 +39,7 @@ export function restStops(plan: FirstRowPlanV1, targetIds: readonly string[], is
     const entry = planned.get(ordinal);
     return {
       ordinal, documentRefId, position: COPY.ofRest(index + 1, chosen.length),
-      sampled: entry?.sampleIndex !== null && entry?.sampleIndex !== undefined,
+      sampled: entry?.sampled ?? false,
       shownReasons: entry?.shownReasons ?? [],
     };
   });

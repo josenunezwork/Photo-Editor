@@ -32,6 +32,11 @@ export interface RunCost {
   readonly unsureUsdMicros?: number;
 }
 
+export interface RunSize { readonly width: number; readonly height: number }
+
+/** In the pixels of the upright original: the photo as it is shown, after the turn its file asks for. */
+export interface RunBox extends RunSize { readonly x: number; readonly y: number }
+
 export interface RunOutput {
   /** Relative to the output folder (the parent of `run-v1/`), with `/`. */
   readonly path: string;
@@ -40,9 +45,42 @@ export interface RunOutput {
   readonly height?: number;
   /** What the file is when a photo has several, such as a size or profile name. */
   readonly role?: string;
+  /**
+   * How the original sits in this picture: its point (px, py) is at (px * scale + x, py * scale + y). On the output and not
+   * on the photo, because two sizes of one photo are placed differently. Left out when no such move describes the picture.
+   */
+  readonly placed?: { readonly scale: number; readonly x: number; readonly y: number };
 }
 
 export interface RunNote { readonly code: string; readonly reason: string }
+
+/** What was found for one code of the line: where on the photo, and the number that was too much or too little. */
+export interface RunPlace {
+  /** The line's own `code`, or the one of a note. */
+  readonly code: string;
+  readonly box?: RunBox;
+  /** What was measured, in the tool's own unit; `photo-too-small` and `enlarged` count times larger. */
+  readonly value?: number;
+  /** What `value` was held against. */
+  readonly limit?: number;
+}
+
+/** Something the tool moved, joined or took away on purpose, so that no check calls it damage. */
+export interface RunCleared {
+  /** Where it was in the original. */
+  readonly box: RunBox;
+  /** `logo`, `words` or `piece`. A reader must allow words it does not know, here and in `how`. */
+  readonly what: string;
+  /** `erased`, `left-out`, `moved` (put back somewhere else) or `kept-together` (counted with the product). */
+  readonly how: string;
+}
+
+export interface RunQuestion {
+  /** The run answer that settles it for every photo (a name in `RunRecord.answers`), or `engine` for a question of the image engine. */
+  readonly about: string;
+  /** The question in words, when it is one of the engine's own. */
+  readonly text?: string;
+}
 
 export interface RunStep {
   readonly step: string;
@@ -67,6 +105,13 @@ export interface RunPhoto {
   };
   /** Digest of everything but the photo that decides its result: options, recipe, tool code. May differ per photo. */
   readonly settings: string;
+  /** Of the upright original. */
+  readonly size?: RunSize;
+  /**
+   * Set when the photo was made from another run's result instead of from the original's bytes: that run, and the digest of
+   * the file it took. `source` stays the original, so the photo can still be found by it.
+   */
+  readonly from?: { readonly runId: string; readonly sha256: string };
   readonly verdict: RunVerdict;
   /** From RUN_REASONS; null exactly when the verdict is `pass`. */
   readonly code: string | null;
@@ -80,6 +125,11 @@ export interface RunPhoto {
   readonly ms: number | null;
   /** Everything else worth knowing, most important first. Never changes the verdict; a `pass` may carry notes. */
   readonly notes?: readonly RunNote[];
+  /** Places and numbers for `code` and `notes`, the deciding ones first. A photo kept from an earlier run may lack them. */
+  readonly at?: readonly RunPlace[];
+  readonly cleared?: readonly RunCleared[];
+  /** What a person has to answer before this photo can go on. */
+  readonly question?: RunQuestion;
   /** The tool's own words, for support. Not stable. */
   readonly detail?: string;
   /** In the order they ran, when the tool knows them. A photo sent on to the engine is one more step here. */
@@ -114,6 +164,13 @@ export interface RunRecord {
   readonly problem?: string;
   /** The tool's own reports, relative to the output folder. Their format is outside this contract. */
   readonly details?: readonly string[];
+  /**
+   * What is in the input folder and was no photo of this run, relative to that folder, with one word for why. It is not in
+   * `totals` and never changes the exit code: a photo that could not be read is a `failed` line instead.
+   */
+  readonly leftOut?: readonly { readonly path: string; readonly why: string }[];
+  /** What a person answered once for the whole run, by the name of the question. */
+  readonly answers?: Readonly<Record<string, string>>;
 }
 
 /**
