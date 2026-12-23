@@ -34,6 +34,8 @@ export interface ProjectCollectionSaveReceipt {
   readonly tileDocumentId: string;
   readonly fidelity: SnapshotFidelity;
   readonly savedAt: number;
+  /** Set here, never by callers: this version lacks a mask, whatever a later capture of the same document could read. */
+  readonly leftMaskOut?: true;
 }
 
 const receipts = new DocumentIdentityWeakMap<Readonly<ProjectCollectionSaveReceipt>>();
@@ -61,7 +63,8 @@ export function recordProjectCollectionSave(
   document: Document,
   receipt: ProjectCollectionSaveReceipt,
 ): void {
-  receipts.set(document, Object.freeze({ ...receipt }));
+  // Kept with the version: a later whole capture clears the document's flag before its own row is written, and may fail.
+  receipts.set(document, Object.freeze({ ...receipt, ...(savedWithoutMask.has(document) ? { leftMaskOut: true as const } : {}) }));
   useProjectCollectionSaveStore.setState((state) => ({ epoch: state.epoch + 1 }));
 }
 
@@ -87,7 +90,7 @@ export function readProjectCollectionSave(
 ): Readonly<ProjectCollectionSaveReceipt> | null {
   if (!document) return null;
   const receipt = receipts.get(document);
-  if (!receipt || receipt.fidelity !== 'editable' || savedWithoutMask.has(document)) return null;
+  if (!receipt || receipt.fidelity !== 'editable' || receipt.leftMaskOut || savedWithoutMask.has(document)) return null;
   const project = projects.find((entry) => entry.id === receipt.projectId);
   const ref = project?.documents.find((entry) => entry.id === receipt.refId);
   if (

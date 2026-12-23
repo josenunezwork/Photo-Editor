@@ -1,3 +1,5 @@
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { generalImageMoney } from './generalImageMoney';
@@ -136,6 +138,8 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   }, [scope, hostVisible, keptUndo, onOpenChange]);
   const completionUndone = completion?.outcome === 'kept' && (keptUndo.undone || !findLayerById(editorDocument?.layers ?? [], completion.layerId));
   const keepAgain = completionUndone && completion.keepAgain?.available() && completion.keepAgain.documentId === editorDocument?.id ? completion.keepAgain : null;
+  // Undo and Keep Again share a seat: the second click of a double click must not reverse the first.
+  const keptChoiceHeld = useHeldAfterSwap(completion?.outcome === 'kept' && keptUndo.available ? 'undo' : keepAgain ? 'keep-again' : null);
   useEffect(() => {
     if (!completion || hostVisible) return;
     const target = askRoot.current?.querySelector<HTMLElement>('[data-ask-engine-receipt]');
@@ -322,9 +326,9 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const answered = completionUndone && undoAnswered, redoLost = keepAgain !== null && !keptUndo.undone;
   const notice = completion && !scopeChanged && (!answered || redoLost || keepAgainUnconfirmed) ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
     {completion.outcome === 'kept' ? completionUndone ? answered || keepAgainUnconfirmed ? null : COPY.keptUndone : RESULT_COPY.kept : RESULT_COPY.discarded}
-    {keepAgain ? <button type="button" data-general-image-keep-again="true" className={ASK_CONTROL_CLASS} disabled={keepingAgain} onClick={keepResultAgain}>{COPY.keepAgain}</button> : null}
+    {keepAgain ? <button type="button" data-general-image-keep-again="true" className={ASK_CONTROL_CLASS} disabled={keepingAgain} {...busyRefusal(keptChoiceHeld, keepResultAgain)}>{COPY.keepAgain}</button> : null}
     {keepAgainProblem && completionUndone ? <span className="text-primary">{keepAgainProblem}</span> : null}
-    {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} onClick={undoKept}>{RESULT_COPY.undo}</button></> : null}
+    {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} {...busyRefusal(keptChoiceHeld, undoKept)}>{RESULT_COPY.undo}</button></> : null}
     {completion.outcome === 'kept' && !completionUndone && onExportKept && exportKeptEnabled ? <button type="button" data-general-image-export-kept="true" className={ASK_CONTROL_CLASS} onClick={exportKept}>{COPY.exportKept}</button> : null}
     {completion.outcome === 'kept' && !completionUndone && !completion.upscale && !completion.localFrame ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}
     {completion.outcome === 'kept' && !completionUndone && exportFailed ? <span data-general-image-export-failed="true" className="text-primary">{COPY.exportKeptUnavailable}</span> : null}

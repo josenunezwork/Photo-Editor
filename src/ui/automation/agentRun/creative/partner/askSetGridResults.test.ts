@@ -9,7 +9,7 @@ import {
   publishAskSetGrid,
   type AskSetGridPublication,
 } from './askSetGridResults';
-import { askSetGridResultsFor } from '@/ui/projects/askSetGridBridge';
+import { askSetGridResultsFor, askSetHiddenDrafts } from '@/ui/projects/askSetGridBridge';
 import type { AskSetTileView } from './useAskSetController';
 
 function tile(ordinal: number, patch: Partial<AskSetTileView> = {}): AskSetTileView {
@@ -33,6 +33,18 @@ describe('askSetGridResults', () => {
     expect(results.byRef.get('photo-3')).toMatchObject({ included: false, includable: true, afterUrl: 'blob:after-3' });
     // The count of drafts on the grid stays true: an unticked draft is still a draft.
     expect(askSetBarLine(results, 'warmer')).toBe('6 drafts · Warmer');
+  });
+
+  it('counts the drafts a filter hides, which Keep still takes', () => {
+    const results = askSetGridResults(six());
+    expect(askSetHiddenDrafts(results, ['photo-1', 'photo-2'])).toBe(4);
+  });
+
+  it('keeps the other drafts for Keep when this device could not draft one', () => {
+    const tiles = [tile(1), tile(2, { status: 'error', afterUrl: null, checked: false, prepRetry: true }), tile(3)];
+    const results = askSetGridResults(tiles, false);
+    expect(results.byRef.get('photo-2')).toMatchObject({ state: 'none', note: 'failed', includable: false });
+    expect(results.keepAllTileIds).toEqual(['tile-1', 'tile-3']);
   });
 });
 

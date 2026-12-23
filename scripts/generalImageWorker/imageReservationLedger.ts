@@ -19,8 +19,10 @@ import {
   type GeneralImageSpendLedgerHealth,
   type GeneralImageSpendLedgerSnapshot,
   type GeneralImageSpendUnmatchedReceipt,
+  type GeneralImageWorkerSpendCapsRefusal,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type { GeneralImageImageUsage, GeneralImageOutboundDisclosure, GeneralImageUpstreamFailureReason, GeneralImageUsageStatus } from '@/lib/automation/generalImage/types';
+import { createSpendCapGate, parseSpendCapRaise, type SpendCapRaiseEntry } from './spendCapRaise';
 import { parseImageEscalationDisclosure, type ImageEscalationDisclosure, type ImageEscalationOutcome } from './imageEscalationReceipt';
 
 export type ImageReservationRecord = GeneralImageSpendCallEntry;
@@ -66,7 +68,8 @@ export interface ImageReservationLedger {
   healthMessage(): string | null;
   priorSpendUnknown(): boolean;
   spendCaps(): WorkerSpendCaps;
-  setSpendCaps(caps: WorkerSpendCaps): Promise<boolean>;
+  /** Null once applied. A raise is refused until it carries the confirmation this ledger issued for those amounts. */
+  setSpendCaps(caps: WorkerSpendCaps, confirmation?: string | null): Promise<GeneralImageWorkerSpendCapsRefusal | null>;
   checkOrCreateAssignment(assignmentId: string, allowanceMicros: number, limits?: AssignmentSpendLimits): Promise<AssignmentAllowanceCheckResult>;
   ensureAssignment(assignmentId: string, allowanceMicros: number): Promise<boolean>;
   setAllowance(assignmentId: string, allowanceMicros: number): Promise<GeneralImageSpendLedgerSnapshot | null>;
@@ -125,6 +128,7 @@ interface LedgerDiskState {
   unmatched: GeneralImageSpendUnmatchedReceipt[];
   priorSpendUnknown: boolean;
   spendCaps: WorkerSpendCaps | null;
+  capRaises: SpendCapRaiseEntry[];
 }
 
 function errorCode(error: unknown): string | undefined {
@@ -333,7 +337,23 @@ function emptyState(priorSpendUnknown = false): LedgerDiskState {
     unmatched: [],
     priorSpendUnknown,
     spendCaps: null,
+    capRaises: [],
   };
+}
+
+/**
+ * Limits for a ledger that starts again after becoming unreadable: a person's lower limit is kept, never put back up to the
+ * default unasked. The text is searched, not parsed, because the file is usually damaged somewhere after its limits; a
+ * number cut short only reads lower.
+ */
+function capsAfterReset(raw: string, cached: WorkerSpendCaps | null): WorkerSpendCaps | null {
+  const written = /"spendCaps"\s*:\s*\{([^}]*)/.exec(raw)?.[1] ?? '';
+  const lowest = (key: keyof WorkerSpendCaps): number => {
+    const found = new RegExp(`"${key}"\\s*:\\s*(\\d+)`).exec(written)?.[1];
+    return Math.min(DEFAULT_SPEND_CAPS[key], cached?.[key] ?? Infinity, found ? Number(found) : Infinity);
+  };
+  const caps = { sessionMicros: lowest('sessionMicros'), dailyMicros: lowest('dailyMicros') };
+  return caps.sessionMicros === DEFAULT_SPEND_CAPS.sessionMicros && caps.dailyMicros === DEFAULT_SPEND_CAPS.dailyMicros ? null : caps;
 }
 
 function parseV1Record(value: unknown): ImageReservationRecord | null {
@@ -410,6 +430,14 @@ function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): 
       dailyMicros: parsed.spendCaps.dailyMicros,
     };
   } else if (parsed.spendCaps !== undefined) return { ok: false };
+  if (parsed.capRaises !== undefined) {
+    if (!Array.isArray(parsed.capRaises)) return { ok: false };
+    for (const item of parsed.capRaises) {
+      const raise = parseSpendCapRaise(item);
+      if (!raise) return { ok: false };
+      state.capRaises.push(raise);
+    }
+  }
   for (const item of parsed.assignments) {
     if (
       !isRecord(item)
@@ -495,6 +523,7 @@ async function atomicWriteState(filePath: string, state: LedgerDiskState): Promi
     // Older workers must refuse a ledger they cannot enforce.
     version: audited ? AUDITED_LEDGER_VERSION : state.spendCaps ? CAPPED_LEDGER_VERSION : state.sharedLimits.size ? LEDGER_VERSION + 1 : LEDGER_VERSION,
     ...(state.spendCaps ? { spendCaps: state.spendCaps } : {}),
+    ...(state.capRaises.length ? { capRaises: state.capRaises } : {}),
     ...(state.priorSpendUnknown ? { priorSpendUnknown: true } : {}),
     assignments: [...state.assignments.entries()].map(([assignmentId, allowanceMicros]) => ({
       assignmentId, allowanceMicros, sharedLimits: state.sharedLimits.get(assignmentId),
@@ -856,6 +885,7 @@ function buildLedger(
   let opChain: Promise<unknown> = Promise.resolve();
   let changes = new AbortController();
   const dispatchObservers = new Set<() => void>();
+  const decideSpendCaps = createSpendCapGate();
   const notify = () => {
     const previous = changes;
     changes = new AbortController();
@@ -933,14 +963,17 @@ function buildLedger(
     healthMessage,
     priorSpendUnknown: () => cache.priorSpendUnknown,
     spendCaps: () => Object.freeze({ ...(cache.spendCaps ?? DEFAULT_SPEND_CAPS) }),
-    setSpendCaps(caps) {
+    setSpendCaps(caps, confirmation = null) {
       const { sessionMicros, dailyMicros } = caps;
-      if (!isValidSettlementMicros(sessionMicros) || !isValidSettlementMicros(dailyMicros)) return Promise.resolve(false);
-      return mutate(
-        () => false,
+      const unavailable = { code: 'spend-caps-unavailable' } as const;
+      if (!isValidSettlementMicros(sessionMicros) || !isValidSettlementMicros(dailyMicros)) return Promise.resolve(unavailable);
+      return mutate<GeneralImageWorkerSpendCapsRefusal | null>(
+        () => unavailable,
         state => {
-          state.spendCaps = { sessionMicros, dailyMicros };
-          return { changed: true, result: true };
+          const next = { sessionMicros, dailyMicros };
+          const refusal = decideSpendCaps(state.spendCaps ?? DEFAULT_SPEND_CAPS, next, confirmation, state.capRaises);
+          if (!refusal) state.spendCaps = next;
+          return { changed: true, result: refusal };
         },
       );
     },
@@ -1357,18 +1390,21 @@ function buildLedger(
             healthState = 'locked';
             return { ok: false, priorSpendUnknown: cache.priorSpendUnknown };
           }
+          const spendCaps = capsAfterReset(await readFile(disk.filePath, 'utf8').catch(() => ''), cache.spendCaps);
+          // Kept before the file moves, so a reset that fails half way and is tried again still knows them.
+          cache = { ...cache, spendCaps };
           if (await fileExists(disk.filePath)) {
             archivedPath = `${disk.filePath}.unreadable-${String(Date.now())}-${randomBytes(4).toString('hex')}.bak`;
             await rename(disk.filePath, archivedPath);
           }
-          const fresh = emptyState(true);
+          const fresh = { ...emptyState(true), spendCaps };
           await atomicWriteState(disk.filePath, fresh);
           await ensureMarkerFile(disk.filePath);
           cache = fresh;
           healthState = 'ready';
           return { ok: true, ...(archivedPath ? { archivedPath } : {}), priorSpendUnknown: true };
         }
-        cache = emptyState(true);
+        cache = { ...emptyState(true), spendCaps: capsAfterReset('', cache.spendCaps) };
         healthState = 'ready';
         return { ok: true, priorSpendUnknown: true };
       });

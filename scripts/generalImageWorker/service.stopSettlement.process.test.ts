@@ -867,7 +867,9 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     const ledgerPath = join(tempDir, 'image-reservations.json');
     const ledger = await openImageReservationLedger(ledgerPath);
     try {
-      expect(await ledger.setSpendCaps({ sessionMicros: 6_000_000, dailyMicros: 6_000_000 })).toBe(true);
+      const caps = { sessionMicros: 6_000_000, dailyMicros: 6_000_000 };
+      const asked = await ledger.setSpendCaps(caps);
+      expect(await ledger.setSpendCaps(caps, asked?.code === 'confirmation-required' ? asked.confirmation : null)).toBeNull();
     } finally {
       await ledger.close();
     }

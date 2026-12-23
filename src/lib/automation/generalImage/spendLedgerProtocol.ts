@@ -45,6 +45,38 @@ export function parseGeneralImageWorkerSpendCaps(value: unknown): GeneralImageWo
   return { sessionMicros: caps.sessionMicros, dailyMicros: caps.dailyMicros };
 }
 
+/** The engine's answer to a raise: nothing has changed yet, and `confirmation` applies exactly `from` to `to`, once. */
+export interface GeneralImageWorkerSpendCapsRaise {
+  readonly confirmation: string;
+  readonly from: GeneralImageWorkerSpendCaps;
+  readonly to: GeneralImageWorkerSpendCaps;
+}
+export type GeneralImageWorkerSpendCapsRefusal =
+  | Readonly<{ code: 'confirmation-required' }> & GeneralImageWorkerSpendCapsRaise
+  | Readonly<{ code: 'confirmation-refused' | 'confirmation-expired' | 'spend-caps-unavailable' }>;
+
+const isSpendCapsConfirmation = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+
+export function parseGeneralImageWorkerSpendCapsRaise(value: unknown): GeneralImageWorkerSpendCapsRaise | null {
+  const raise = readExactDataRecord(value, { required: ['code', 'confirmation', 'from', 'to'] });
+  const from = parseGeneralImageWorkerSpendCaps(raise?.from);
+  const to = parseGeneralImageWorkerSpendCaps(raise?.to);
+  if (raise?.code !== 'confirmation-required' || !isSpendCapsConfirmation(raise.confirmation) || !from || !to) return null;
+  return { confirmation: raise.confirmation, from, to };
+}
+
+/**
+ * A caps change as sent. The app sends `confirmation: null` when it knows it is raising: an engine from before
+ * confirmations refuses the unknown key instead of raising unasked.
+ */
+export function parseGeneralImageWorkerSpendCapsRequest(value: unknown): Readonly<{ caps: GeneralImageWorkerSpendCaps; confirmation: string | null }> | null {
+  const sent = readExactDataRecord(value, { required: ['sessionMicros', 'dailyMicros'], optional: ['confirmation'] });
+  const caps = sent && parseGeneralImageWorkerSpendCaps({ sessionMicros: sent.sessionMicros, dailyMicros: sent.dailyMicros });
+  const confirmation = sent?.confirmation ?? null;
+  if (!caps || confirmation !== null && !isSpendCapsConfirmation(confirmation)) return null;
+  return { caps, confirmation };
+}
+
 /** Maximum plausible token count per usage bucket on a single paid image call. */
 export const MAX_SANE_IMAGE_USAGE_TOKENS = 10_000_000;
 

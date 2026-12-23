@@ -267,3 +267,60 @@ export function askDraftParts(graph: CreativeAssignmentGraphV1 | null | undefine
   }
   return parts;
 }
+
+/** What a person calls each kind of change when they ask to undo it. A kind that is absent has no such words. */
+const CHANGE_WORDS: Readonly<Partial<Record<CreativeAssignmentOperationV1['kind'], readonly string[]>>> = {
+  exposure: ['brightness'],
+  'brightness-contrast': ['brightness', 'contrast'],
+  temperature: ['temperature', 'magenta tint', 'green tint'],
+  vibrance: ['vibrance', 'saturation'],
+  'shadows-highlights': ['shadows', 'highlights'],
+  clarity: ['clarity'],
+  'gaussian-blur': ['blur'],
+  sharpen: ['sharpness'],
+  'film-grain': ['grain'],
+  vignette: ['vignette'],
+  sepia: ['sepia'],
+  glow: ['glow'],
+};
+
+/** Where a part's change sits and which control makes it: the same words can name one change on the photo and one on an area. */
+function partSlot(graph: CreativeAssignmentGraphV1, part: AskDraftPart): string {
+  const op = graph.operations.find(item => item.instanceId === part.instanceId);
+  return `${op ? scopeKey(op.scope) : part.instanceId}:${part.kind}`;
+}
+/** Every part's own identity without the instance id, which a removal may renumber. */
+const partIds = (graph: CreativeAssignmentGraphV1, parts: readonly AskDraftPart[]): string =>
+  parts.map(part => `${partSlot(graph, part)}:${part.name}`).sort().join('\n');
+
+/** Every value the graph sets, by control, leaving out changes that do nothing. */
+function activeValues(graph: CreativeAssignmentGraphV1): ReadonlyMap<string, string> {
+  const values = new Map<string, string>();
+  for (const { instanceId: _instanceId, scope, kind, ...fields } of graph.operations.filter(op => !askOperationChangesNothing(op))) {
+    for (const [field, value] of Object.entries(fields)) if (value !== 0) values.set(`${scopeKey(scope)}:${kind}:${field}`, String(value));
+  }
+  return values;
+}
+
+/**
+ * The words that take `parts[index]` out of the draft and leave every other part exactly as it is, or null when no words
+ * do. `preview` reads words without running them, so the answer is what sending them would leave.
+ */
+export function askDraftPartRemovalWords(graph: CreativeAssignmentGraphV1 | null, parts: readonly AskDraftPart[], index: number,
+  preview: (words: string) => CreativeAssignmentGraphV1 | null): string | null {
+  const part = parts[index];
+  if (!graph || !part) return null;
+  const others = parts.filter((_, at) => at !== index);
+  const wanted = partIds(graph, others), slot = partSlot(graph, part);
+  const otherSlots = new Set(others.map(other => partSlot(graph, other)).filter(other => other !== slot));
+  const before = activeValues(graph);
+  const candidates = [COPY.withdrawNewestWords, ...(CHANGE_WORDS[part.kind] ?? []).map(COPY.withdrawNamedWords)];
+  return candidates.find(words => {
+    const after = preview(words);
+    if (!after || partIds(after, askDraftParts(after)) !== wanted) return false;
+    // Nothing may be added or moved to another value; only values that belonged to the removed part may go.
+    const left = activeValues(after);
+    return [...left].every(([key, value]) => before.get(key) === value)
+      && [...before.keys()].every(key => left.has(key) || !otherSlots.has(key.slice(0, key.lastIndexOf(':'))));
+  }) ?? null;
+}
