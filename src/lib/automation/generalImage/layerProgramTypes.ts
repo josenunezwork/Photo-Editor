@@ -606,6 +606,8 @@ export interface LayerRenderCacheEntry {
   readonly nativeReplay?: LayerEdgeReplay;
   readonly nativeRoi?: NativeRoiPatch;
   readonly preserveCoverage?: true;
+  /** Store the raster without the half floats behind it (`carryLinearSteps`): the run that made it will write over them. */
+  readonly bytesOnly?: true;
 }
 
 export type RenderTarget = 'preview' | 'native-keep';

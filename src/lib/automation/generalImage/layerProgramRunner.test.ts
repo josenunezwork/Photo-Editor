@@ -114,6 +114,47 @@ it('replays a chosen global adjustment after a cached patch and refuses a cache 
   expect(sourceCall).toHaveBeenCalledOnce();
 });
 
+// A bright photo clips to the same white bytes after either lift, yet the editor holds different values behind them.
+it.each(['preview', 'native-keep'] as const)('draws adjustments in a row the same from a cache as cold (%s)', async target => {
+  const photo = makePhoto(32, 24);
+  const source = { ...photo, data: photo.data.map((value, i) => i % 4 === 3 ? 255 : 150 + (value >> 1)) };
+  const atlas = makeTestAtlas(source, {
+    mark: { x: 3, y: 5, width: 9, height: 6 },
+    'whole-photo': { x: 0, y: 0, width: source.width, height: source.height },
+  });
+  const tone = (id: string, type: 'exposure' | 'clarity', params: Record<string, number>) =>
+    ({ id, kind: 'adjust', where: { part: 'whole-photo' }, node: { type, params } }) as const;
+  const patch = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: [50, 70, 90] }, detail: 'none' } as const;
+  const program = (lift: number, steps: number): LayerProgram => ({
+    programId: 'tones', sourceSha256: 'a'.repeat(64), steerEpoch: 0, reframe: null, intent: [], queries: [], attempts: [],
+    pre: [tone('lift', 'exposure', { exposure: lift }), patch, tone('clear', 'clarity', { radius: 4, amount: 0.4 }),
+      tone('lower', 'exposure', { exposure: -2 })].slice(0, steps),
+    post: [],
+  });
+  const run = (lift: number, steps: number, cache = createLayerRenderCache()) => executeLayerProgram({
+    program: program(lift, steps), cache, workingSource: source, atlas, resolveMatte: adaptResolveMatteForRunner(), runSource, target,
+  });
+  expect((await run(3, 1)).outputDigest).toBe((await run(4, 1)).outputDigest);
+  const cache = createLayerRenderCache();
+  const seen = new Set<string>();
+  // Growing, shrinking and repeating the program meets each layer drawn as the last one and as one of several.
+  for (const [lift, steps] of [[3, 1], [3, 2], [3, 3], [3, 4], [4, 4], [3, 4], [4, 3], [4, 4], [4, 4]] as const) {
+    const [cached, cold] = [await run(lift, steps, cache), await run(lift, steps)];
+    expect(cached.raster.data).toEqual(cold.raster.data);
+    if (steps === 4) seen.add(cold.outputDigest);
+    if (target === 'native-keep') {
+      expect(renderRetainedOperationRaster(source, buildLayerProgramOperationRaster(cold)).data).toEqual(cold.raster.data);
+    }
+  }
+  expect(seen.size).toBe(2);
+  const again = await run(4, 4, cache);
+  expect(again.cacheHits).toBeGreaterThan(target === 'preview' ? 3 : 0);
+  // What a run drew is a photo like any other to the next one: its bytes, as after a save and reopen.
+  const reopened = { ...again.raster, data: again.raster.data.slice() };
+  const lower = { steps: [], tone: [], programSteps: buildLayerProgramOperationRaster(again).programSteps!.slice(-1) };
+  expect(renderRetainedOperationRaster(again.raster, lower).data).toEqual(renderRetainedOperationRaster(reopened, lower).data);
+});
+
 it('replays a post-resize alternative after the same cached retained framing', async () => {
   const source = makePhoto(80, 80);
   const size = { width: 40, height: 40 };

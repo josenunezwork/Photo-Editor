@@ -638,13 +638,13 @@ export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Read
   const limit = Math.max(1, Math.floor(maxEntries));
   const store = new Map<string, LayerRenderCacheEntry>();
   const keyOf = (parentDigest: string, layerHash: string) => `${parentDigest}|${layerHash}`;
-  const copyRaster = (raster: Raster): Raster => {
+  const copyRaster = (raster: Raster, bytesOnly = false): Raster => {
     const copy = { width: raster.width, height: raster.height, data: raster.data.slice() };
-    carryLinearSteps(raster, copy);
+    carryLinearSteps(raster, copy, bytesOnly);
     return copy;
   };
-  const copyEntry = ({ raster, reframe, patch, patchAlpha, placedAssetBox, nativeReplay, nativeRoi, preserveCoverage }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
-    raster: copyRaster(raster),
+  const copyEntry = ({ raster, reframe, patch, patchAlpha, placedAssetBox, nativeReplay, nativeRoi, preserveCoverage, bytesOnly }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
+    raster: copyRaster(raster, bytesOnly),
     ...(reframe ? { reframe } : {}),
     ...(patch ? { patch: copyRaster(patch) } : {}),
     ...(patchAlpha ? { patchAlpha: patchAlpha.slice() } : {}),
@@ -1784,8 +1784,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   let parentDigest = await computeRasterDigest(current);
   /** Names the values behind `current` that its bytes, and so `parentDigest`, do not show; empty when the bytes say it all. */
   let linearKey = '';
-  const linearKeyAfter = async (drawn: Raster, layerHash: string) => hasLinearSteps(drawn) || lostLinearSteps(drawn)
-    ? sha256Bytes(new TextEncoder().encode(`${parentDigest}|${layerHash}`)) : '';
+  const linearKeyAfter = async (drawn: Raster, layerHash: string) => hasLinearSteps(drawn)
+    ? sha256Bytes(new TextEncoder().encode(`${parentDigest}|${linearKey}|${layerHash}`)) : '';
   let cacheHits = 0;
   let cacheMisses = 0;
   const traces: LayerExecutionTrace[] = [];
@@ -2344,6 +2344,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       let retainedAlpha: Uint8Array | undefined;
       let nativeReplay: LayerEdgeReplay | undefined;
       let nativeRoi: NativeRoiPatch | undefined;
+      let toneKey = '';
       if (effectiveMatte.roi.width === 0 || effectiveMatte.roi.height === 0
         || ((generative || measuredCollar || markTarget) && writeLimit && !effectiveMatte.alpha.some(Boolean))) {
         // Empty matte (e.g. fully masked out by `protect` or `userPermissionMask`): no-op without throwing on 0x0 crops.
@@ -2371,6 +2372,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           : effectiveMatte.alpha;
         const size = { width: current.width, height: current.height };
         next = current;
+        const drawnTones: string[] = [];
         for (const [index, tone] of tones.entries()) {
           const alpha = limitWriteAlpha(projectWriteScope(tone.mask, tone.size, size, roi), allowed);
           tone.restrictMask?.(alpha, roi, next);
@@ -2378,6 +2380,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           const curveSampling = tone.node.type === 'curves' ? 'editor' : undefined;
           next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, curveSampling, 1,
             { ...stepOptions, last: !moreTone && index === tones.length - 1 });
+          drawnTones.push(JSON.stringify(tone.node), await sha256Bytes(alpha));
           const mask = expandRoiMatteToFull({ ...effectiveMatte, alpha }, size);
           retainedAdjustments.push(Object.freeze({
             section, layerId: layer.id, id: `${layer.id}:reference:${index}`, name: tone.name, node: tone.node, roi, mask, maskSize: size,
@@ -2391,6 +2394,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             },
           }));
         }
+        // The layer's own hash does not name the reference photo, so what it made of that photo does.
+        toneKey = `|tones:${drawnTones.join('|')}`;
         changedPixels = countChangedPixels(current, next, roi);
       } else {
         // The image-service call below takes 20-40 s: show the on-device draft it replaces while it runs.
@@ -2470,7 +2475,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
 
       if (layer.kind === 'patch' && !referenceTone) carryLinearSteps(current, next);
       if (cacheable) {
-        cache.set(parentDigest, layerHash, { raster: next,
+        // The next adjustment of a Keep writes over these half floats, so a cached copy must not share them.
+        cache.set(parentDigest, layerHash, { raster: next, ...(stepOptions.reuseSource ? { bytesOnly: true as const } : {}),
           ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha,
             nativeReplay: workingBevel && (nativeReplay?.kind === 'match-ring' || nativeReplay?.kind === 'device-donor')
               ? { kind: nativeReplay.kind } : nativeReplay, nativeRoi } : {}),
@@ -2490,7 +2496,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         changedPixels,
         outsideMatteMaxDelta: 0,
       }));
-      if (layer.kind === 'adjust' || referenceTone) linearKey = await linearKeyAfter(next, layerHash);
+      if (layer.kind === 'adjust' || referenceTone) linearKey = await linearKeyAfter(next, `${layerHash}${toneKey}`);
       current = next;
       parentDigest = outputDigest;
       recordPriorRemoval();

@@ -142,50 +142,57 @@ function valuesOfHalves(): CodeValues {
   return halfValues;
 }
 
+/** The half floats behind one step's result; null once a later step has taken the buffer over (`reuseSource`) or none were kept (`last`). */
+interface LinearStep { halves: Uint16Array | null }
+
 /**
  * The half floats behind a step's result, by its byte array. The editor keeps these between adjustment layers, masks
  * and opacities, and only an export turns them into bytes, so the next step must read them and not the bytes.
- * `halves` is null once a step has taken them over (`reuseSource`); `drew` is the array the step wrote with them, whose
- * bytes need no comparing. So a result is never written in place: copy it, then `carryLinearSteps`.
+ * `drawn` marks the very array the step wrote, whose bytes need no comparing; so never write a result in place: copy it,
+ * then `carryLinearSteps`.
  */
-const keptHalves = new WeakMap<Uint8Array, { halves: Uint16Array | null; readonly drew: Uint8Array }>();
+const linearSteps = new WeakMap<Uint8Array, { readonly step: LinearStep; readonly drawn: boolean }>();
 
+/** Whether a step drew this raster, so its bytes alone do not say what the next step reads. */
 export function hasLinearSteps(raster: Raster): boolean {
-  return Boolean(keptHalves.get(raster.data)?.halves);
+  return linearSteps.has(raster.data);
 }
 
-/** A step drew this, but its half floats were left out (`last`) or written over (`reuseSource`): another adjustment on it would read bytes. */
+/** A step drew this, but its half floats are gone: another adjustment on it would read bytes. */
 export function lostLinearSteps(raster: Raster): boolean {
-  return keptHalves.get(raster.data)?.halves === null;
+  return linearSteps.get(raster.data)?.step.halves === null;
 }
 
 /**
  * Gives `to` the half floats behind `from`, for a copy or for a result that replaced some pixels. A pixel whose bytes
  * differ is read from its bytes: in the editor it is an 8-bit layer on top, and the pixels around it keep their range.
+ * The buffer is shared. With `bytesOnly`, `to` counts as having lost it: for a copy that outlives a step that reuses it.
  */
-export function carryLinearSteps(from: Raster, to: Raster): void {
+export function carryLinearSteps(from: Raster, to: Raster, bytesOnly = false): void {
   if (from.data === to.data) return;
-  const kept = keptHalves.get(from.data);
-  if (kept && from.width === to.width && from.height === to.height) keptHalves.set(to.data, kept);
-  else keptHalves.delete(to.data);
+  const kept = linearSteps.get(from.data);
+  if (kept && from.width === to.width && from.height === to.height) {
+    linearSteps.set(to.data, { step: bytesOnly ? { halves: null } : kept.step, drawn: false });
+  } else linearSteps.delete(to.data);
+}
+
+/** `raster` as a photo to start from: what an earlier program drew counts as its bytes, as it would after a save and reopen. */
+export function startFromBytes(raster: Raster): Raster {
+  return linearSteps.has(raster.data) ? { width: raster.width, height: raster.height, data: raster.data.subarray() } : raster;
 }
 
 function openStep(source: Raster, last: boolean, reuse: boolean): { readonly input: StepSource; readonly out: StepOutput } {
   prepareHalfBytes();
   const { width, height, data } = source;
   const bytes = data.slice();
-  const kept = keptHalves.get(data);
-  let codes = kept?.halves ?? null;
+  const kept = linearSteps.get(data);
+  let codes = kept?.step.halves ?? null;
   if (!codes || codes.length !== data.length) {
-    let halves = null as Uint16Array | null;
-    if (!last) {
-      halves = new Uint16Array(data.length);
-    }
-    return { input: { width, height, codes: data, values: BYTE_VALUES }, out: { bytes, halves } };
+    return { input: { width, height, codes: data, values: BYTE_VALUES }, out: { bytes, halves: last ? null : new Uint16Array(data.length) } };
   }
-  if (reuse) kept!.halves = null;
+  if (reuse) kept!.step.halves = null;
   let owned = reuse;
-  for (let p = kept!.drew === data ? data.length : 0; p < data.length; p += 4) {
+  for (let p = kept!.drawn ? data.length : 0; p < data.length; p += 4) {
     if (HALF_TO_BYTE[codes[p]!] === data[p] && HALF_TO_BYTE[codes[p + 1]!] === data[p + 1]
       && HALF_TO_BYTE[codes[p + 2]!] === data[p + 2] && HALF_TO_COVERAGE_BYTE[codes[p + 3]!] === data[p + 3]) continue;
     if (!owned) {
@@ -213,7 +220,7 @@ function fillHalves({ codes, values }: StepSource, { halves }: StepOutput): void
 }
 
 function closeStep(source: Raster, { bytes, halves }: StepOutput): Raster {
-  keptHalves.set(bytes, { halves, drew: bytes });
+  linearSteps.set(bytes, { step: { halves }, drawn: true });
   return { width: source.width, height: source.height, data: bytes };
 }
 

@@ -9,7 +9,7 @@ import { compositeDetailTransferPatch, sliceDestinationRoi } from './detailTrans
 import { compressionRepairNativeWindow, repairCompressionNativeRegion } from './compressionRepair';
 import { generalImageFramePreviewSize, mirrorGeneralImageFrameRgba, parseGeneralImageFrameTransform, sameFrameSize, validGeneralImageFrameMirror, type GeneralImageRetainedFrame } from './framing';
 import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, warpGeneralImageFrameMask } from './framingRaster';
-import { applyAdjustmentNodeToRaster, carryLinearSteps, type AdjustmentStepOptions } from './layerProgramAdjustments';
+import { applyAdjustmentNodeToRaster, carryLinearSteps, startFromBytes, type AdjustmentStepOptions } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
 import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from './matteExpr';
@@ -858,6 +858,7 @@ export function applyNativeRetainedAdjustment(
 export function renderRetainedOperationRaster(source: RgbaImage, raster: GeneralImageRetainedOperationRaster): RgbaImage {
   let current = source;
   if (raster.programSteps) {
+    current = startFromBytes(source);
     let exterior: Uint8Array | undefined;
     let expansion: GeneralImageRetainedFrame | undefined;
     const hasExteriorPatch = raster.programSteps.some(step => step.kind === 'masked-patch' && step.patch.frameExteriorOnly);

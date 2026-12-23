@@ -12,7 +12,7 @@ import {
 import { generalImageFrameExtensionMask, retainedFrameTransform, unwarpRetainedFrameMask, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto, warpRetainedFrameMaskOnto } from './framingRaster';
 import { unionLayerProgramPatchMask, type LayerProgramExecutionResult } from './layerProgramRunner';
 import type { PixelRect } from './layerProgramTypes';
-import { carryLinearSteps } from './layerProgramAdjustments';
+import { carryLinearSteps, startFromBytes } from './layerProgramAdjustments';
 import {
   applyNativeRetainedAdjustment,
   applyRetainedMaskedPatch,
@@ -401,7 +401,8 @@ function* renderPublication(
   const hasExteriorPatch = steps.some(step => step.kind === 'masked-patch' && step.patch.frameExteriorOnly);
   const exterior = hasExteriorPatch && frame?.nativeExpansion && retainedTransform && framedSize
     ? generalImageFrameExtensionMask(retainedTransform, framedSize) : undefined;
-  let base = source, current = source;
+  let current = startFromBytes(source);
+  let base = current;
   let preReframe = source;
   let postReframe: RgbaImage | null = null;
   let postPermission: Uint8Array | undefined;
