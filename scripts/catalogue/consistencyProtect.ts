@@ -22,6 +22,8 @@ const WHITE_BACKDROP = 253, QUIET_MOVE = 3, QUIET_CELLS = 24;
  * these cells to the second. On a backdrop of `WHITE_RIM` or lighter such a rim cannot be seen.
  */
 const RIM_CELLS = [3, 7] as const, WHITE_RIM = 250, NEAR_CELLS = 5;
+/** The same for --keep-tone, which promises exact pixels past a band of a few: at 3 and 7 it moved solid product, at 1 and 3 gray rims came back. */
+const KEEP_RIM_CELLS = [2, 5] as const;
 /** A lightened area no brighter than the backdrop is a gap when it is this little darker and this evenly tinted, in sRGB steps. */
 const GAP_BRIGHT = 1, GAP_SHADE = 9, GAP_TINT = 6;
 /** A darker area smaller than this share of the photo that runs in from the outline or the photo's border is a shadow or a gap. */
@@ -218,20 +220,20 @@ export function guardProduct({ width, height, rgba }: DecodedSource, sweep: Plai
     return Math.round(t * t * (3 - 2 * t) * 255);
   });
   for (let i = 0; i < n; i++) keep[i] = share && distance[i] ? Math.min(curve[distance[i]!]!, share[cellOf(i)]!) : curve[distance[i]!]!;
-  const inner = new Uint8Array(n), whole = Math.min(...sweep.borderRgb) < WHITE_RIM ? new Uint8Array(n) : keep, nearEdge = new Uint8Array(n), nearAt = Math.min(254, 3 * NEAR_CELLS * k), [from, to] = RIM_CELLS;
-  const late = Uint8Array.from({ length: 256 }, (_, d) => {
+  const inner = new Uint8Array(n), whole = Math.min(...sweep.borderRgb) < WHITE_RIM ? new Uint8Array(n) : keep, nearEdge = new Uint8Array(n), nearAt = Math.min(254, 3 * NEAR_CELLS * k);
+  const fadeIn = ([from, to]: readonly [number, number]): Uint8Array => Uint8Array.from({ length: 256 }, (_, d) => {
     const t = Math.max(0, Math.min(1, (d / 3 / k - from) / (to - from)));
     return d === 255 ? 255 : Math.round(t * t * (3 - 2 * t) * 255);
   });
+  const late = fadeIn(RIM_CELLS), keepLate = fadeIn(KEEP_RIM_CELLS);
   for (let i = 0; i < n; i++) {
     if (!keep[i]) continue;
     const j = cellOf(i), x = i % width, y = (i - x) / width;
     if (distance[i]! <= nearAt || (toShadow && toShadow[j]! <= NEAR_CELLS) || Math.min(x, y, width - 1 - x, height - 1 - y) < NEAR_CELLS * k) nearEdge[i] = 1;
     // Brighter than the backdrop beside a product with no strong outline: a white product, not the backdrop's last pixels.
     const bright = judged && contrast![j]! < CLEAR_EDGE && [0, 1, 2].every(c => rgba[i * 4 + c]! > judged.field[j * 3 + c]! + OPENING_OFF);
-    const own = bright ? keep[i]! : Math.min(keep[i]!, late[distance[i]!]!);
-    if (whole !== keep) whole[i] = own;
-    if (state?.[j] !== SHADOW) inner[i] = own;
+    if (state?.[j] !== SHADOW) inner[i] = bright ? keep[i]! : Math.min(keep[i]!, late[distance[i]!]!);
+    if (whole !== keep) whole[i] = bright ? keep[i]! : Math.min(keep[i]!, keepLate[distance[i]!]!);
   }
   return { keep: whole, inner, k, quiet, nearEdge };
 }
