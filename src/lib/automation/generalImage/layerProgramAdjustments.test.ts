@@ -167,6 +167,8 @@ describe('applyAdjustmentNodeToRaster', () => {
     const curves = { ...defaultCurveMap(), alpha: [{ x: 0, y: 0 }, { x: 0.8, y: 0.8 }] };
     expect(() => applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: 8, height: 8 }, null, { type: 'curves', params: { curves } }))
       .toThrow(AdjustmentUnavailableOnDeviceError);
+    expect(() => applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: 8, height: 8 }, null, { type: 'color-fill', params: { subjectSafeMask: true } }))
+      .toThrow(AdjustmentUnavailableOnDeviceError);
   });
 
   it('returns an exact copy when opacity is zero and rejects invalid ops or out-of-bounds ROI/matte', () => {

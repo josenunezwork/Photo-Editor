@@ -99,7 +99,8 @@ function editsAlpha({ type, params }: Pick<AdjustmentNodeValue, 'type' | 'params
  * come back unchanged. Every other setting is drawn as the editor draws it (`layerProgramAdjustments.parity.test.ts`).
  */
 export function cpuDrawsAdjustment<T extends Pick<AdjustmentNodeValue, 'type' | 'params'>>(node: T): node is T & { type: CpuAdjustmentOpType } {
-  return isCpuAdjustmentOp(node.type) && !editsAlpha(node);
+  // Ask's subject-safe fill and blur follow the layer's own mask, which no caller here has.
+  return isCpuAdjustmentOp(node.type) && !editsAlpha(node) && node.params.subjectSafeMask !== true;
 }
 
 /** The CPU path has no kernel for this operation. Callers hold the photo; they never carry on without the step. */

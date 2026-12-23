@@ -197,6 +197,50 @@ function wideGaussianLine(
   }
 }
 
+/** `wideGaussianLine` down every column of a `width`-wide plane at once: whole rows at a time, as memory is laid out. */
+function wideGaussianRows(
+  axis: WideGaussianAxis,
+  plane: Float32Array,
+  width: number,
+  outStart: number,
+  outCount: number,
+  out: Float32Array,
+  outOffset: number,
+  outStride: number,
+): void {
+  const { origin, last, factor, radius, firstBlock, blockCount, kernel, kernelSum } = axis;
+  const means = new Float32Array(blockCount * width);
+  const blurred = new Float32Array(blockCount * width);
+  const sums = new Float64Array(width);
+  for (let b = 0; b < blockCount; b += 1) {
+    sums.fill(0);
+    for (let j = 0; j < factor; j += 1) {
+      const row = Math.max(0, Math.min(last, (firstBlock + b) * factor - origin + j)) * width;
+      for (let x = 0; x < width; x += 1) sums[x] = sums[x]! + plane[row + x]!;
+    }
+    for (let x = 0; x < width; x += 1) means[b * width + x] = sums[x]! / factor;
+  }
+  for (let b = 0; b < blockCount; b += 1) {
+    sums.fill(0);
+    for (let k = -radius; k <= radius; k += 1) {
+      const weight = kernel[k + radius]!;
+      const row = Math.max(0, Math.min(blockCount - 1, b + k)) * width;
+      for (let x = 0; x < width; x += 1) sums[x] = sums[x]! + means[row + x]! * weight;
+    }
+    for (let x = 0; x < width; x += 1) blurred[b * width + x] = sums[x]! / kernelSum;
+  }
+  for (let n = 0; n < outCount; n += 1) {
+    const position = (origin + outStart + n + 0.5) / factor - 0.5 - firstBlock;
+    const lower = Math.floor(position);
+    const t = position - lower;
+    const a = Math.max(0, Math.min(blockCount - 1, lower)) * width;
+    const c = Math.max(0, Math.min(blockCount - 1, lower + 1)) * width;
+    for (let x = 0, dst = n * width * outStride + outOffset; x < width; x += 1, dst += outStride) {
+      out[dst] = blurred[a + x]! + (blurred[c + x]! - blurred[a + x]!) * t;
+    }
+  }
+}
+
 /**
  * Sharpen and Clarity nodes with `edgeSafe: 1`, matching `edgeSafeDetailFragmentShader`: Oklab lightness only, kept within
  * a margin of the 3x3 neighbours' lightness range (transparent neighbours left out, edge pixels repeated). `blurred`
@@ -264,16 +308,13 @@ function applyEdgeSafeDetailRoi(
   return { width: W, height: H, data: out };
 }
 
-/** Clarity's guided-filter blurs switch to the block grid above this sigma, as the GPU switches to its pyramid. */
-const GUIDE_WIDE_ABOVE = 8;
-
 /**
  * Clarity's guided filter of lightness over `roi`, matching `applyGuidedCoefficients` in the WebGL executor: blurred
  * (L, L²) over the ROI padded by one blur reach, per-window a and b there, then their blur over the ROI. Returns a, b
  * per ROI pixel.
  */
 function guidedCoefficientsRoi(source: Raster, roi: PixelRect, sigma: number, plane: LightnessPlane): PlaneValues {
-  const reach = gaussianBlurReach(sigma, GUIDE_WIDE_ABOVE);
+  const reach = gaussianBlurReach(sigma);
   const mid = padPixelRect(roi, source, reach, reach);
   // Like the editor's blurs these count each pixel by its alpha; the third plane carries the weight.
   const covered = !isOpaque(source);
@@ -302,7 +343,7 @@ function guidedCoefficientsRoi(source: Raster, roi: PixelRect, sigma: number, pl
       second![i] = guide[1]! * weight;
       if (weights) weights[i] = weight;
     }
-  }, GUIDE_WIDE_ABOVE));
+  }));
   const coefficients = new Float32Array(mid.width * mid.height * 2);
   for (let i = 0, m = 0; i < coefficients.length; i += 2, m += planeCount) {
     const mean = moments[m]!;
@@ -321,7 +362,7 @@ function guidedCoefficientsRoi(source: Raster, roi: PixelRect, sigma: number, pl
       second![i] = coefficients[row + i * 2 + 1]! * weight;
       if (weights) weights[i] = weight;
     }
-  }, GUIDE_WIDE_ABOVE));
+  }));
   return { values: blurred, stride: planeCount };
 }
 
@@ -477,12 +518,7 @@ function gaussianBlurPlanes(
   for (let c = 0; c < planeCount; c += 1) {
     const from = passed[c]!;
     if (wideY) {
-      const column = new Float32Array(readHeight);
-      const axisY = wideGaussianAxis(readY, readHeight, stdDevY);
-      for (let x = 0; x < w; x += 1) {
-        for (let y = 0; y < readHeight; y += 1) column[y] = from[y * w + x]!;
-        wideGaussianLine(axisY, column, offsetY, h, out, x * planeCount + c, w * planeCount);
-      }
+      wideGaussianRows(wideGaussianAxis(readY, readHeight, stdDevY), from, w, offsetY, h, out, c, planeCount);
       continue;
     }
     for (let y = 0; y < h; y += 1) {
@@ -827,8 +863,18 @@ const XYZ_TO_RGB: readonly number[] = [
 const LAB_WHITE_X = 0.96420288;
 const LAB_WHITE_Z = 0.8249054;
 
-function labF(t: number): number {
+const LAB_F_STEPS = 8192;
+const LAB_F = Float64Array.from({ length: LAB_F_STEPS + 2 }, (_, i) => {
+  const t = i / LAB_F_STEPS;
   return t > LAB_EPSILON ? Math.cbrt(t) : (LAB_KAPPA * t + 16) / 116;
+});
+
+/** The Lab curve of a linear value, interpolated between table entries: within 2e-6 of a cube root, at a fraction of its time. */
+function labF(t: number): number {
+  if (!(t >= 0 && t <= 1)) return t > 1 ? Math.cbrt(t) : (LAB_KAPPA * t + 16) / 116;
+  const position = t * LAB_F_STEPS;
+  const lower = Math.floor(position);
+  return LAB_F[lower]! + (LAB_F[lower + 1]! - LAB_F[lower]!) * (position - lower);
 }
 
 function labInverse(t: number): number {
@@ -880,7 +926,7 @@ function shadowsHighlightsKernel(node: AdjustmentNodeValue, source: Raster, roi:
       plane![i] = luminance * a;
       if (coverage) coverage[i] = a;
     }
-  }, GUIDE_WIDE_ABOVE);
+  }, 8); // Only a soft lightness mask: the faster grid blur is close enough.
   const lab = new Float64Array(3);
   let row = 0;
   return {
@@ -1018,7 +1064,6 @@ function buildPixelKernel(
       const [greenLow, greenMid, greenHigh] = numArrayParam(node, 'magentaGreen', 3) as [number, number, number];
       const [blueLow, blueMid, blueHigh] = numArrayParam(node, 'yellowBlue', 3) as [number, number, number];
       const preserveLuminosity = boolParam(node, 'preserveLuminosity', true);
-      const hsl = new Float64Array(3);
       return {
         srgb: true,
         run: (r, g, b, _rx, t) => {
@@ -1033,8 +1078,15 @@ function buildPixelKernel(
           t[1] = clamp01(gS + greenLow * low + greenMid * mid + greenHigh * high);
           t[2] = clamp01(bS + blueLow * low + blueMid * mid + blueHigh * high);
           if (preserveLuminosity) {
-            rgbToHsl(t[0]!, t[1]!, t[2]!, hsl);
-            hslToRgb(hsl[0]!, hsl[1]!, l, t);
+            // The shader swaps the old lightness into HSL. With hue and saturation kept, that scales each channel's
+            // distance from the lightness by the ratio of the chroma the two lightnesses allow.
+            const max = Math.max(t[0]!, t[1]!, t[2]!);
+            const min = Math.min(t[0]!, t[1]!, t[2]!);
+            const moved = (max + min) * 0.5;
+            const scale = max - min > 1e-6 ? (1 - Math.abs(2 * l - 1)) / (1 - Math.abs(2 * moved - 1)) : 0;
+            t[0] = l + (t[0]! - moved) * scale;
+            t[1] = l + (t[1]! - moved) * scale;
+            t[2] = l + (t[2]! - moved) * scale;
           }
           return true;
         },
@@ -1325,7 +1377,7 @@ export function applyAdjustmentNodeToRaster(
       if (node.type === 'clarity') {
         const sigma = clarityGuideSigma(numParam(node, 'radius', 40)) * gridScale;
         // One lightness plane covers both guided blurs (two reaches) and the 3x3 ring.
-        const reach = Math.max(1, 2 * gaussianBlurReach(sigma, GUIDE_WIDE_ABOVE));
+        const reach = Math.max(1, 2 * gaussianBlurReach(sigma));
         const plane = lightnessPlane(source, padPixelRect(roi, source, reach, reach));
         const guided = guidedCoefficientsRoi(source, roi, sigma, plane);
         return applyEdgeSafeDetailRoi(source, out, roi, alpha, opacity, guided, plane, clarityAmount, 0, true);
