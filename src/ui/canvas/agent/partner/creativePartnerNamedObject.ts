@@ -1,7 +1,7 @@
-import type { CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentScopeV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
-  namedObjectFitV1, namedProductLooksLikePersonV1, namedProductV1, namedRecolorShowsV1, readNamedObjectRequestV1, namedThingV1, type NamedObjectRequestV1,
+  namedObjectFitV1, namedProductLooksLikePersonV1, namedProductV1, namedRecolorShowsV1, readNamedObjectRequestV1, type NamedObjectRequestV1,
 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import type { createCreativePartnerSubjectBackground } from './creativePartnerSubjectBackground';
 
@@ -15,22 +15,6 @@ type Interpreted = ReturnType<typeof interpretCreativeAssignmentLocallyV1>;
 
 export const readNamedObjectStepV1 = (request: Readonly<{ text: string; scope: CreativeAssignmentScopeV1; attempt: Readonly<{ origin: string }> }>): NamedObjectRequestV1 | null =>
   request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' ? readNamedObjectRequestV1(request.text) : null;
-
-/**
- * Regions made from the person's own mark, by acceptance id and in the order they were asked for, with the object their
- * request named: the noun, or null when it named none, and every description it may be called by.
- */
-export type MarkedObjectRegionsV1 = Map<string, Readonly<{ noun: string | null; described: readonly string[]; mark: Float32Array | null }>>;
-
-/** A later request that names nothing ("brighten the subject") leaves the name the area already has. */
-export function noteMarkedObjectV1(regions: MarkedObjectRegionsV1, { acceptanceId }: CreativeAssignmentRegionV1, text: string, mark: Float32Array | null): void {
-  const request = readNamedObjectRequestV1(text), before = regions.get(acceptanceId);
-  const noun = namedThingV1(text) ?? before?.noun ?? null;
-  // The colour a request applies describes the object from then on: "make the red chair blue", then "the blue chair".
-  const described = [...(before?.noun === noun ? before.described : []), ...(request ? [request.described] : []), ...(request?.recolor ? [request.recolor.destinationText] : [])];
-  regions.delete(acceptanceId);
-  regions.set(acceptanceId, { noun, described, mark });
-}
 
 /** An area mask as bytes, or null when it leaves nothing to edit or nothing to protect. */
 export function areaMaskAlpha8V1(mask: Float32Array): Uint8Array | null {
@@ -49,25 +33,11 @@ export function areaMaskAlpha8V1(mask: Float32Array): Uint8Array | null {
 const setsApart = (mask: Float32Array | null): boolean => mask !== null && mask.some(value => value >= 1 / 510) && mask.some(value => value < 1 / 510);
 
 /**
- * The one place that says whether Ask must still check the object: `unsettled` is the request to check, or null. A mark
- * settles it. So does a look that goes on adjusting the draft on screen in the `area` a mark gave it, but only when it
- * names the object that area was marked for: another noun or another description is another object, checked like a first
- * request. Once settled nothing may ask for the click again, and what cannot be drafted is refused as for main's names.
+ * The one place that says whether Ask must still check the object: the request to check, or null once a mark is there and
+ * settles it. Without a mark every named object is a new one, whatever is on screen. Once settled nothing may ask for the
+ * click again, and what cannot be drafted is refused as for main's own names.
  */
-export function settleNamedObjectV1({ named, mark, graph, region, markedRegions }: Readonly<{
-  named: NamedObjectRequestV1 | null; mark: Float32Array | null; graph: CreativeAssignmentGraphV1;
-  region: CreativeAssignmentRegionV1 | undefined; markedRegions: MarkedObjectRegionsV1 }>)
-  : Readonly<{ unsettled: NamedObjectRequestV1 | null; area: CreativeAssignmentRegionV1 | null }> {
-  if (!named || setsApart(mark)) return { unsettled: null, area: null };
-  const onScreen = (id: string) => graph.regions.find(item => item.acceptanceId === id
-    && graph.operations.some(operation => operation.scope.kind === 'region' && operation.scope.regionId === item.regionId));
-  const same = named.recolor ? undefined : [...markedRegions].reverse().find(([id, made]) => made.noun === named.noun
-    && (named.described === '' || made.described.includes(named.described)) && onScreen(id));
-  if (!same) return { unsettled: named, area: null };
-  // A recolour has an area of its own. A look already on the same marked object is adjusted there, not laid over it again.
-  const look = region && markedRegions.get(region.acceptanceId)?.mark === same[1].mark ? onScreen(region.acceptanceId) : undefined;
-  return { unsettled: null, area: look ?? onScreen(same[0]) ?? null };
-}
+export const unsettledNamedObjectV1 = (named: NamedObjectRequestV1 | null, mark: Float32Array | null): NamedObjectRequestV1 | null => setsApart(mark) ? null : named;
 
 /** The project run's on-device people check on the small sample; null when it could not run. */
 async function photoPeople({ width, height, data }: Sample, signal: AbortSignal) {

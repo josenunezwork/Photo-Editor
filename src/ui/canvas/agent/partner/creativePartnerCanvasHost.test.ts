@@ -837,9 +837,8 @@ describe('source-bound subject proposals through the canvas host', () => {
 
     it.each([
       ['darken the background', 'brighten the background', true, 350], ['make the bottle brighter', 'make the bottle darker', true, -350], ['make the bottle brighter', 'make the bottle brighter', true, 350],
-      ['make the chair brighter', 'make the chair darker', true, -350], ['make the chair brighter', 'make the chair darker', false, -350], ['make the bottle brighter', 'make the bottle darker', false, -350],
-    ] as const)('goes on adjusting the draft on screen in its own area after its mark is removed: %s, then %s (product found: %s)', async (first, then, found, exposure) => {
-      // A second object: checking the photo again would ask for the click the person already gave.
+      ['make the bottle brighter', 'make the bottle darker', false, -350],
+    ] as const)('main’s words go on adjusting the draft on screen in its own area after its mark is removed: %s, then %s (product found: %s)', async (first, then, found, exposure) => {
       const s = await ask(null, [BOTTLE, CHAIR], found ? [BOTTLE] : []);
       const marked = await s.again(CHAIR, first);
       const cleared = await s.clearThen(then);
@@ -847,7 +846,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       expect(cleared.adopted).toHaveLength(1);
     });
 
-    it.each([['subject'], ['bottle'], ['clock'], ['chair']])('a later look uses the area marked for "%s" again only for the same object', async drafted => {
+    it.each([['subject'], ['bottle'], ['clock'], ['chair']])('after a mark made for "%s" is removed, an everyday name asks for the click and main’s words go on', async drafted => {
       for (const asked of ['it', 'subject', 'bottle', 'clock', 'armchair', 'chair']) for (const removed of [false, true]) {
         const label = `${drafted} then ${asked}, mark ${removed ? 'removed' : 'present'}`;
         const s = await ask(null, [BOTTLE, CHAIR]);
@@ -855,7 +854,7 @@ describe('source-bound subject proposals through the canvas host', () => {
         const words = asked === 'it' ? 'make it darker' : `make the ${asked} darker`;
         const { view, operations } = removed ? await s.clearThen(words) : await s.again(CHAIR, words);
         const everyday = ['clock', 'armchair', 'chair'].includes(asked);
-        if (removed && everyday && asked !== drafted) {
+        if (removed && everyday) {
           expect(view.reply?.text, label).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject(asked));
           expect(operations, label).toEqual(marked.operations);
         } else if (asked !== 'it') expect(operations, label).toEqual([{ ...marked.operations[0]!, exposureMilliEv: -350 }]);
@@ -863,33 +862,22 @@ describe('source-bound subject proposals through the canvas host', () => {
       }
     }, 60_000);
 
-    it.each([
-      ['make the red chair brighter', 'make the blue chair darker', false], ['make the chair brighter', 'make the blue chair darker', false],
-      ['make the red chair brighter', 'make the red chair darker', true], ['make the red chair brighter', 'make the chair darker', true],
-      ['make the red chair blue', 'make the blue chair darker', true], ['make the red chair blue', 'make the green chair darker', false],
-    ])('takes a chair described another way for another chair: %s, remove the area, %s', async (first, then, same) => {
-      const s = await ask(null, [{ ...BOTTLE, rgb: [40, 70, 190] }, CHAIR]);
-      const marked = await s.again(CHAIR, first);
-      const { view, operations } = await s.clearThen(then);
-      if (!same) {
-        expect(view.reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('chair'));
-        expect(operations).toEqual(marked.operations);
-      } else {
-        expect(operations.find(operation => operation.kind === 'exposure')).toMatchObject({ exposureMilliEv: -350, scope: marked.operations[0]!.scope });
-        expect(operations.filter(operation => operation.kind !== 'exposure')).toEqual(marked.operations.filter(operation => operation.kind !== 'exposure'));
-      }
+    it.each(['make the red chair brighter', 'make the red chair blue'])('asks once more, then drafts on the whole clicked chair beside the draft on screen: %s', async first => {
+      const seat: Box = { at: [42, 29, 52, 34], rgb: [190, 40, 40] }, chair: Box = { ...CHAIR, rgb: [25, 25, 25] };
+      const s = await ask(null, [BOTTLE, seat, chair]);
+      const marked = await s.again(chair, first);
+      const asked = await s.clearThen('make the chair darker');
+      expect(asked.view.reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('chair'));
+      expect(asked.operations).toEqual(marked.operations);
+      const picked = await s.again(chair, 'make the chair darker');
+      expect(picked.view.reply?.text).toBe('Made the subject darker, a little.');
+      // An earlier look on the same area is set, not doubled; a recolour stays under the new look.
+      expect(picked.operations).toHaveLength(first.endsWith('blue') ? 2 : 1);
+      expect(picked.operations.find(operation => operation.kind === 'exposure')).toMatchObject({ exposureMilliEv: -350 });
+      expect(picked.adopted.at(-1)!.every((coverage, i) => (coverage > 127) === inside(chair, i))).toBe(true);
     });
 
-    it('adjusts the look already on a marked chair instead of laying a second one over its new colour', async () => {
-      const s = await ask(null, [BOTTLE, CHAIR]);
-      const chair = Float32Array.from({ length: width * height }, (_, i) => inside(CHAIR, i) ? 1 : 0);
-      await s.again(chair, 'make the red chair brighter');
-      await s.again(chair, 'make the red chair blue');
-      const { operations } = await s.clearThen('make the blue chair darker');
-      expect(operations.flatMap(operation => operation.kind === 'exposure' ? [operation.exposureMilliEv] : [])).toEqual([-350]);
-    });
-
-    it('gives another object its own area when nothing on the photo speaks against it', async () => {
+    it('gives an unmarked name an area of its own when nothing on the photo speaks against it', async () => {
       const HALF: Box = { ...LONE_CHAIR, at: [18, 8, 30, 34] };
       const s = await ask(null, [LONE_CHAIR]);
       await s.again(HALF, 'make the clock brighter');
