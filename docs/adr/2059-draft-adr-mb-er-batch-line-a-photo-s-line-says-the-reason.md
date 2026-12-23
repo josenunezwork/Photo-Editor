@@ -1,4 +1,4 @@
-# Draft ADR mb-er-batch-line: a photo's line says the reason, the place and the one next step
+# ADR 2059 — Draft ADR mb-er-batch-line: a photo's line says the reason, the place and the one next step
 
 Date: 2026-12-23
 
