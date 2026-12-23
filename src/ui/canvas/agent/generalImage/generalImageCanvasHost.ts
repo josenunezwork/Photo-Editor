@@ -18,6 +18,7 @@ import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { cropPhotoShare, rememberPhotoShare } from '@/lib/automation/generalImage/capturedPhotoShare';
 import { copyGeneralImagePreviewMemo, decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels, encodeGeneralImagePixelsAsync, isValidGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   compositeAreaEditPatch,
@@ -1135,6 +1136,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           }));
           const asset = Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels });
           copyGeneralImagePreviewMemo(pixels, asset);
+          rememberPhotoShare(asset, cropPhotoShare(edge => readPixelOnlyDocumentOutput('general-image-capture', source, target => compositor.captureCompositeSample(target, edge)), source, plan.cropRect));
           capturePixels.set(binding, asset);
           const areaCapture: GeneralImageCapture = Object.freeze({
             binding,

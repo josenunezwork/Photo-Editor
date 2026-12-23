@@ -286,7 +286,8 @@ try {
             }
             const controllerMs = performance.now();
             const manifest = await (await fetch('./precache-manifest.json')).json();
-            const absUrls = manifest.map((u) => new URL(u, location.origin + '/').href);
+            // The worker keeps the page once, as `./`, and never answers yes for its second name.
+            const absUrls = manifest.filter((u) => u !== './index.html').map((u) => new URL(u, location.origin + '/').href);
             while (true) {
               const ok = await new Promise((resolve) => {
                 const ch = new MessageChannel();
