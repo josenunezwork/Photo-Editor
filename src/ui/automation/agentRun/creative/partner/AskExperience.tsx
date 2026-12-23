@@ -3,6 +3,8 @@ import { describeImageEngineFallback, describeImageEngineFallbackPlan, type Imag
 import { AskEngineNeededReply } from './AskEngineNeededReply';
 import { ASK_OFFER_COPY } from './askOfferCopy';
 import { askEngineOpenLabel } from './askEngineOpenRoute';
+import { useAskPromptAnswered } from './askPromptAnswered';
+import { askNamesUnreadObjectV1, askNeedsObjectClickV1 } from './askOnDevice';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/photoTriageRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -542,8 +544,7 @@ export function AskExperience(props: AskExperienceProps) {
   const needsLetteringProtection = needsAreaHint && regionDraftWords.some(words =>
     readSubjectBackgroundRequest(words, 'local')?.some(request => request.protectMarkedLettering));
   const needsSubjectPointConfirm = !needsLetteringProtection && needsAreaHint && regionDraftWords.length > 0
-    && regionDraftWords.every(words => readSubjectCorrectionV1(words) !== null
-      || readSubjectBackgroundRequest(words, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true);
+    && regionDraftWords.every(askNeedsObjectClickV1);
   const needsLightingPoint = needsAreaHint && autoCorrectionKind(latestWords) === 'colour';
   const areaMode = needsLightingPoint || needsSubjectPointConfirm ? 'point' : 'brush';
   const pickingCorrectedSubject = namedSubjectCorrection && needsSubjectPointConfirm
@@ -553,8 +554,7 @@ export function AskExperience(props: AskExperienceProps) {
     && regionDraftWords.every(words => canDraftCreativeAssignmentInRegionV1(words, view.source ?? undefined))));
   const openToolWords = view.brief?.clauses.filter(clause => (clause.support === 'unsupported' || clause.support === 'guided'
     || clause.support === 'needs-clarification'
-    || (clause.support === 'needs-target' && !readSubjectCorrectionV1(clause.wording) && !canDraftCreativeAssignmentInRegionV1(clause.wording, view.source ?? undefined)
-      && !(readSubjectBackgroundRequest(clause.wording, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true)))
+    || (clause.support === 'needs-target' && !askNeedsObjectClickV1(clause.wording) && !canDraftCreativeAssignmentInRegionV1(clause.wording, view.source ?? undefined)))
     && creativeAssignmentFollowUpV1(clause.wording)?.kind !== 'undo'
     && (!readRetouchRemoveTarget(clause.wording) || latestWords.toLowerCase().includes(clause.wording.toLowerCase()))).map(clause => clause.wording) ?? [];
   // The latest message's own tools stand alone. A tool an earlier message named stays only while this one names none
@@ -1181,11 +1181,12 @@ export function AskExperience(props: AskExperienceProps) {
   const pointPrompt = waitingLine !== null && retainedReplyLine === waitingLine && !setReviewOpen && !taskWorkspaceActive;
   const waitingOnPerson = pointPrompt && activeAskArea.toolMode !== 'idle';
   const waiting: AskWaiting | null = waitingOnPerson ? { sentence: waitingLine, onCancel: () => cancelAskAreaPendingRequest() } : null;
+  const promptAnswered = useAskPromptAnswered(view.reply, pointPrompt);
   useEffect(() => {
-    if (!setReviewOpen && replySettled && retainedReplyLine && !pointPrompt && !undone && (question || questionSetAside || offTopic || !kept && (view.reply || currentFailure))) {
+    if (!promptAnswered && !setReviewOpen && replySettled && retainedReplyLine && !pointPrompt && !undone && (question || questionSetAside || offTopic || !kept && (view.reply || currentFailure))) {
       onReply?.(retainedReplyLine, requestDrafted && !needsAnswer);
     }
-  }, [setReviewOpen, onReply, retainedReplyLine, pointPrompt, requestDrafted, latestMessage?.id, kept, undone, view.reply, currentFailure, replySettled, question, questionSetAside, offTopic, needsAnswer]);
+  }, [setReviewOpen, onReply, retainedReplyLine, pointPrompt, promptAnswered, requestDrafted, latestMessage?.id, kept, undone, view.reply, currentFailure, replySettled, question, questionSetAside, offTopic, needsAnswer]);
   // A picked offer's `then` step ("Only the left side") rides on that pick: once the pick's own draft is on the photo it
   // is sent once, as a steer the host records as no row. Without a draft, or after Stop, it is dropped.
   const pickedThen = useRef<AskPickedThen | null>(null);
@@ -1369,6 +1370,9 @@ export function AskExperience(props: AskExperienceProps) {
   const answersWaitShown = answersWaitForWords && !composing && (unboundAdmission || wordsSendable);
   // An answer that admits the photo meets the box's own condition for admitting it: only an uncertain Keep refuses there.
   const answersUnsafe = unboundAdmission ? !setReviewOpen && view.publication === 'uncertain' : wordsUnsafe;
+  // The change is clear and only its object is unknown: the engine can be the answer. The button is the person's own hand-off.
+  const openQuestionEngine = question && !explicitQuestion && !options && !protectionQuestion && !props.engineSetupOpen && !offTopic
+    && askNamesUnreadObjectV1(affectedWords) ? onOpenEngine ?? onConnectEngine : undefined;
   const answerButtons = question ? <><div className="flex flex-wrap gap-2" data-ask-clarification-actions="true">
     {options?.answers.map(answer => <button key={answer.label} type="button" className={ASK_CHIP_CLASS}
       disabled={composing || answersUnsafe || !unboundAdmission && !wordsSendable || answersWaitForWords}
@@ -1384,6 +1388,8 @@ export function AskExperience(props: AskExperienceProps) {
         } else sendWordsNow(answer.words, answer.label);
       }}>{answer.label}</button>)}
     <button type="button" className={ASK_CHIP_CLASS} onClick={focusAnswer}>{ASK_COPY.writeReply}</button>
+    {openQuestionEngine ? <button type="button" className={ASK_CHIP_CLASS} data-ask-question-engine="true"
+      onClick={() => openQuestionEngine(affectedWords)}>{onOpenEngine ? engineOpenLabel(affectedWords) : ASK_COPY.connectEngine}</button> : null}
     {!options ? <button type="button" className={ASK_CHIP_CLASS}
       disabled={composing || explicitQuestion && !view.actions['dismiss-preview'].enabled}
       onClick={() => {
