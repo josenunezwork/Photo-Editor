@@ -633,10 +633,13 @@ const drawsTone = (layer: Layer): boolean => layer.kind === 'adjust'
 /**
  * Bounded LRU implementation of the frozen `LayerRenderCache` contract keyed by `(parentDigest, layerHash)`.
  * Always clones buffers on write and read so callers can never corrupt cached snapshots.
+ * `maxEntries` counts rasters of bytes. An adjustment's entry also holds half floats, twice the bytes again, so it takes the
+ * room of three and the most a cache can hold does not depend on what the layers are.
  */
 export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Readonly<{ size: () => number; clear: () => void }> {
   const limit = Math.max(1, Math.floor(maxEntries));
   const store = new Map<string, LayerRenderCacheEntry>();
+  const roomOf = ({ raster }: LayerRenderCacheEntry) => hasLinearSteps(raster) && !lostLinearSteps(raster) ? 3 : 1;
   const keyOf = (parentDigest: string, layerHash: string) => `${parentDigest}|${layerHash}`;
   const copyRaster = (raster: Raster, bytesOnly = false): Raster => {
     const copy = { width: raster.width, height: raster.height, data: raster.data.slice() };
@@ -667,10 +670,12 @@ export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Read
       const key = keyOf(parentDigest, layerHash);
       if (store.has(key)) store.delete(key);
       store.set(key, copyEntry(entry));
-      while (store.size > limit) {
-        const oldest = store.keys().next().value;
-        if (oldest === undefined) break;
+      let room = 0;
+      for (const kept of store.values()) room += roomOf(kept);
+      for (const [oldest, kept] of store) {
+        if (room <= limit || oldest === key) break;
         store.delete(oldest);
+        room -= roomOf(kept);
       }
     },
     size: () => store.size,
@@ -2492,8 +2497,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         await carryPatch(current, next, effectiveMatte.roi, writtenAlpha, paidScope ? effectiveMatte.alpha : writeLimit);
       }
       if (cacheable) {
-        // The next adjustment of a Keep writes over these half floats, so a cached copy must not share them.
-        cache.set(parentDigest, layerHash, { raster: next, ...(stepOptions.reuseSource ? { bytesOnly: true as const } : {}),
+        // The next adjustment of a Keep writes over these half floats, so a cached copy must not share them. A patch's
+        // own are those of the layer under it, which every run gives it anew (`carryPatch`).
+        cache.set(parentDigest, layerHash, { raster: next, ...(stepOptions.reuseSource || layer.kind === 'patch' ? { bytesOnly: true as const } : {}),
           ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha,
             nativeReplay: workingBevel && (nativeReplay?.kind === 'match-ring' || nativeReplay?.kind === 'device-donor')
               ? { kind: nativeReplay.kind } : nativeReplay, nativeRoi } : {}),

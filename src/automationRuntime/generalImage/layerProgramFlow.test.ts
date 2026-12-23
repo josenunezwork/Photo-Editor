@@ -481,6 +481,34 @@ describe('runLayerProgramFlow', () => {
     }
   });
 
+  it('ranks a later layer on the pixels the render draws when tone steps before it reach past white', async () => {
+    const source = makeSolidRaster(100, 99, 230, 210, 190);
+    const targetMask = makeBoxMask(100, 99, 30, 15, 59, 60);
+    const whole = makeBoxMask(100, 99, 0, 0, 100, 99);
+    const tone = (id: string, exposure: number) =>
+      ({ id, kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure } } }) as const;
+    const arrived: Awaited<ReturnType<typeof executeLayerProgram>>[] = [];
+    await runLayerProgramFlow({
+      programId: 'tone-competition', sourceSha256: 'a'.repeat(64), workingSource: source,
+      scene: { ...baseScene, working: source, native: source },
+      atlas: makeAtlas(100, 99, { badge: targetMask }, { 1: whole, 2: targetMask }),
+      pace: 'until-accepted', sharePreviews: false, imageServicesAllowed: false, steerEpoch: 0,
+      isSteerEpochCurrent: () => true, signal: new AbortController().signal, groundQuery: okGroundQuery, resolveMatte,
+      runSource: (src, crop) => ({ ...crop, data: makeSolidRaster(crop.width, crop.height, 'fill' in src ? 200 : 180, 170, 150).data }),
+      competitionConfig: { enabledKinds: { removal: true }, maxCandidates: 2 },
+      onDraftArrived: ({ execution }) => { arrived.push(execution); },
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async ({ mode }) => mode === 'plan' ? {
+        kind: 'layer-program-plan', queries: [], summary: 'Fill the strip.', reframe: null,
+        intent: [{ id: 'fill', say: 'Fill the strip.', layerId: 'patch' }], pre: [tone('up', 1)],
+        post: [tone('down', -1), { id: 'patch', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      } : { kind: 'layer-program-cannot-meet', layerId: 'patch', reason: 'Done.', deliverBestDraft: true, summary: 'Done.' },
+    });
+    // The two tone steps cancel, so the photo comes back; from bytes it would come back clipped.
+    expect([...arrived[0]!.raster.data.subarray(0, 4)]).toEqual([230, 210, 190, 255]);
+    expect(arrived[0]!.traces.map(trace => [trace.layerId, trace.fromCache])).toEqual([['up', true], ['down', true], ['patch', true]]);
+  });
+
   it.each([true, false])('overlaps warmup with planning only with preview sharing (%s)', async sharePreviews => {
     let finishPlanning!: (value: null) => void;
     let failWarmup!: (error: Error) => void;
