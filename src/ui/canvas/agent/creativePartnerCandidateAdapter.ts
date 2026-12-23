@@ -24,7 +24,7 @@ import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/
 import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
 import { createCreativePartnerKeptLookCompilerV1, createCreativePartnerKeptLookMemoryV1, keptLookFitsV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
-import { keptLookEffectIdV1, keptProductLayerIdV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
+import { keptLookKeyV1, keptProductLayerIdV1, newKeptLookEffectIdV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import { publishLayerFromAreaRefusalV1 } from './layerFromAreaRefusal';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
@@ -307,7 +307,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   /** Areas Ask chose by itself to hold a look to the product. Their layers can be known again after a reload. */
   const automaticProducts = new Set<string>();
   const isAutomaticProduct = (region: CreativeAssignmentRegionV1) => automaticProducts.has(region.acceptanceId);
-  const compiler = createCreativePartnerKeptLookCompilerV1(createCreativePartnerSelectionNeutralCompilerV1(ports.compiler), keptLooks.looksIn, isAutomaticProduct);
+  const compiler = createCreativePartnerKeptLookCompilerV1(createCreativePartnerSelectionNeutralCompilerV1(ports.compiler), keptLooks, isAutomaticProduct);
   const simpleSource = creativeInitialSourceShapeIsEligibleV1(shape);
   const topology = simpleSource ? null : classifyCreativePartnerExistingGraphV1(shape);
   if (!simpleSource && (!topology || topology.code !== 'topology-supported'
@@ -649,7 +649,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         layerId: reusableLayer ? previous.layerId : region ? areaLayerId(region, 'cp-ordered-area') : createId('cp-ordered-adjustment'),
         effects: stage.operations.map(op => ({
           instanceId: op.instanceId,
-          effectId: keptLookEffectIdV1('effect', op, previous?.effects.find(effect => effect.instanceId === op.instanceId)?.effectId),
+          effectId: previous?.effects.find(effect => effect.instanceId === op.instanceId)?.effectId ?? newKeptLookEffectIdV1('effect'),
         })),
       };
     }) : undefined;
@@ -664,14 +664,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       })() : null,
       // Only whole-photo work gets the layered source's global adjustment layer; an area Keep adds no empty one.
       adjustmentLayerId: !ordered && (tier === 'S3' || tier === 'S4') && globals.length > 0 ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId,
-      globalEffects: (ordered ? [] : globals).map(op => ({ instanceId: op.instanceId, effectId: keptLookEffectIdV1('global', op, prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId) })),
+      globalEffects: (ordered ? [] : globals).map(op => ({ instanceId: op.instanceId, effectId: prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId ?? newKeptLookEffectIdV1('global') })),
       ...(orderedAdjustments ? { orderedAdjustments } : {}),
       regionAdjustments: (ordered ? [] : regions).map(region => {
         const previous = prior?.regionAdjustments.find(value => value.regionId === region.regionId);
         const retained = previous && committedResources.get(previous.layerId);
         return { regionId: region.regionId, layerId: retained?.acceptanceId === region.acceptanceId ? previous!.layerId : areaLayerId(region, 'cp-region-adjustment'),
           effects: graph.operations.filter(op => op.scope.kind === 'region' && op.scope.regionId === region.regionId)
-            .map(op => ({ instanceId: op.instanceId, effectId: keptLookEffectIdV1('local', op, previous?.effects.find(e => e.instanceId === op.instanceId)?.effectId) })) };
+            .map(op => ({ instanceId: op.instanceId, effectId: previous?.effects.find(e => e.instanceId === op.instanceId)?.effectId ?? newKeptLookEffectIdV1('local') })) };
       }) };
   }
   function output(c: Candidate): CreativeAssignmentNativeResultV1 {
@@ -953,7 +953,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     subjectBackgroundCapability = undefined;
     epoch += 1;
     keptLooks.rebase(sourceDocument, creativePartnerDocumentWithoutSelectionV1(published), prior => keptLooksAfterV1({ prior, graph: c.split.mappedGraph, ids: commitIds,
-      masks: [...c.masks, ...c.keepMasks ?? []], source: sourceDocument, published, automatic: isAutomaticProduct }));
+      masks: [...c.masks, ...c.keepMasks ?? []], source: sourceDocument, automatic: isAutomaticProduct }));
     original = published;
     sourceDocument = structuredClone(creativePartnerDocumentWithoutSelectionV1(published));
     sourceModel = creativePartnerDocumentModelV1(published);
@@ -1491,7 +1491,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const draft = committedDraft; const currentSource = source; const command = committedCommand;
       const publicationId = committedPublicationId;
       const nativeEffects = (committedIds?.orderedAdjustments?.filter(adjustment => adjustment.regionId === null)
-        .flatMap(adjustment => adjustment.effects) ?? committedIds?.globalEffects)?.map(({ effectId }) => anchor.document.layers.flatMap(layer => layer.effects).find(effect => effect.id === effectId));
+        .flatMap(adjustment => adjustment.effects) ?? committedIds?.globalEffects)?.map(({ effectId }) => anchor.document.layers.flatMap(layer => layer.effects).find(effect => keptLookKeyV1(effect.id) === keptLookKeyV1(effectId)));
       return Object.freeze({ draft, currentSource, publicationId, commandId: publicationId,
         nativeEffects: nativeEffects?.every(effect => effect !== undefined) ? structuredClone(nativeEffects) : undefined,
         isCurrent: () => anchorCurrent() && source === currentSource && committedDraft === draft

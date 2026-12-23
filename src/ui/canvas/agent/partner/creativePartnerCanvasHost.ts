@@ -31,7 +31,7 @@ import { askAreaRefinementRunning, settleAskAreaRefinement } from '@/ui/automati
 import { noteAskAreaBrushUse, resolveAskAreaBrushObject } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
-import { graphBeforeKeptLooksV1, graphWithKeptLooksV1, settleKeptLooksV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
+import { graphBeforeKeptLooksV1, graphWithKeptLooksV1, settleKeptLooksV1, settleMisplacedLooksV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import { sha256Blob } from '@/lib/automation/core/index';
 import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
@@ -846,7 +846,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
 
   type LookExclusionStep = Readonly<{ baseline: CreativeAssignmentGraphV1; wording: string }>;
   const stages: CreativeAssignmentStagePortsV1 & Readonly<{
-    interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep, besideKept?: boolean)
+    interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep)
       : Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>>;
   }> = {
     async observe(request, signal) {
@@ -856,7 +856,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return source.sourceDigest === request.attempt.source.sourceDigest && source.revision === request.attempt.source.revision
         ? { code: 'observed', source } : refused('stale-source');
     },
-    async interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep, besideKept?: boolean)
+    async interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep)
       : Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>> {
       // Statistics are read once, and only by the routes that use them (sky relocation, plain wording).
       let sampling: ReturnType<typeof photoStatistics.get> | null = null;
@@ -1182,11 +1182,20 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
+        // Only what was asked moves. A kept look the draft changed stays where it is, as it was kept.
+        const base = baseGraph ?? { ...request.graph, operations: [], regions: [], protection: null };
+        const baseWithKept = graphBeforeKeptLooksV1(base, request.graph, adapter.readKeptLooks?.() ?? []);
         interpreted = relocateDraftOperationsToScopeV1({
-          request, baselineGraph: baseGraph, target: draftScope, region,
+          request, baselineGraph: baseWithKept, target: draftScope, region,
           ...(exclusion ? { exclusion: { wording: exclusion.wording, clauseOffset: LOOK_EXCLUSION_CLAUSE_OFFSET } } : {}),
           subjectBackgroundCapability: adapter.getSubjectBackgroundCapability(),
         });
+        if (exclusion && interpreted?.code === 'interpreted' && baseWithKept !== base) {
+          // The message is checked for what it left where, so a kept look it did not have before goes back out.
+          const lent = new Map(baseWithKept.operations.map(operation => [operation.instanceId, JSON.stringify(operation)]));
+          for (const { instanceId } of base.operations) lent.delete(instanceId);
+          interpreted = { ...interpreted, graph: { ...interpreted.graph, operations: interpreted.graph.operations.filter(operation => lent.get(operation.instanceId) !== JSON.stringify(operation)) } };
+        }
         if (interpreted?.code === 'interpreted' && lightBackgroundRegion && !automaticProtectionOff) {
           if (explicitArea && !briefWhite) automaticProtectionOff = true;
           // Colour corrections retain the automatic protection; an explicit mood keeps its whole-photo scope.
@@ -1636,10 +1645,16 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             straightenProposal, stepOffset });
         // A look kept along with a crop, less noise or a shadow is in the photo itself. Asked for again, it changes there.
         const keptLooks = request.attempt.origin === 'local' ? adapter?.readKeptLooks?.() ?? [] : [];
-        const withKept = graphWithKeptLooksV1(interpretGraph, keptLooks, markedAreaRegion);
+        let withKept = graphWithKeptLooksV1(interpretGraph, keptLooks, markedAreaRegion);
         interpreted = interpretIn(withKept);
+        // One request cannot sharpen and blur the same place, so asking for the one leaves a kept look of the other out.
+        for (const kind of ['sharpen', 'gaussian-blur'] as const) {
+          if (interpreted.code === 'interpreted' || !keptLooks.some(look => look.operation.kind === kind)) continue;
+          withKept = graphWithKeptLooksV1(interpretGraph, keptLooks, markedAreaRegion, [kind]);
+          interpreted = interpretIn(withKept);
+        }
         if (withKept !== interpretGraph) {
-          const settled = interpreted.code === 'interpreted' && !besideKept ? settleKeptLooksV1(interpreted, interpretGraph, withKept) : null;
+          const settled = interpreted.code === 'interpreted' ? settleKeptLooksV1(interpreted, interpretGraph, withKept) : null;
           interpreted = settled ?? interpretIn(interpretGraph);
           // Laid over the kept look instead of replacing it: over the product alone, the background would keep that look.
           if (!settled && interpreted.code === 'interpreted' && !markedAreaRegion) {
@@ -1715,11 +1730,6 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           // there, the draft keeps the order asked instead, which lays them on the new frame, as one message does.
           if (followed !== sorted.graph && !markedAreaRegion && !briefWhite && interpreted.code === 'interpreted'
             && adapter?.frameNeedsRequestOrder?.(interpreted.graph)) interpreted = { ...sorted, graph: followed };
-          // A kept look the request turned out to want somewhere else stays as it is, and the request is read again without it.
-          const { graph } = interpreted, held = new Set(interpretGraph.operations.map(operation => operation.instanceId));
-          if (!besideKept && graph.operations.some(operation => !held.has(operation.instanceId) && adapter?.keptLookStaysBeside?.(graph, operation.instanceId))) {
-            return stages.interpretPhotoStep(request, signal, briefWhite, stepOffset, exclusion, true);
-          }
         }
       }
       return interpreted;
@@ -1744,7 +1754,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         && !readCreativeAssignmentShopOperationV1(request.text, request)
         && !readSubjectBackgroundRequest(request.text, 'local', request.attempt.source)
         ? readCreativeAssignmentCompoundStepsV1(request.text, request.attempt.source) : null;
-      let interpreted: Awaited<ReturnType<typeof stages.interpretPhotoStep>>;
+      let interpreted: Awaited<ReturnType<typeof stages.interpretPhotoStep>> | null;
       if (compound?.unboundProtection) {
         interpreted = askHowToProtect(request, compound.unboundProtection);
       } else if (compound?.exclusion) {
@@ -1757,6 +1767,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         interpreted = await stages.interpretPhotoStep(request, signal, briefWhite);
       }
       if (interpreted.code !== 'interpreted') return interpreted;
+      const undone = ['undo', 'first', 'reset'].includes(creativeAssignmentContextualFollowUpV1(request.text, request)?.kind ?? '');
+      interpreted = settleMisplacedLooksV1(interpreted, request.graph, native?.readKeptLooks?.() ?? [],
+        (graph, instanceId) => native?.keptLookStaysBeside?.(graph, instanceId) ?? false, undone);
+      if (!interpreted) return refused('unsupported');
       refusalCause = null;
       if (blockedByBrief(interpreted.graph, projectRules)) return refused('unsupported');
       const budgetInfo = 'clauseBudgetExceeded' in interpreted && interpreted.clauseBudgetExceeded === true

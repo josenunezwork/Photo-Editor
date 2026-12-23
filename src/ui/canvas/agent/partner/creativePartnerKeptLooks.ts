@@ -2,8 +2,9 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { keptProductMaskIsUntouchedV1, layersAskMayChangeV1, readSavedLooksV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
+import { keptLookKeyV1, keptProductMaskIsUntouchedV1, layersAskMayChangeV1, readSavedLooksV1, withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
+import { parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { scaleCreativeAssignmentNodeV1 } from '@/lib/automation/agent/creativePartner/documentUnits';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import type { CreativeAssignmentCompiledV1, CreativeAssignmentCompilerPortV1, CreativeAssignmentNativeIdsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
@@ -26,7 +27,6 @@ const CARRIED = new Set<string>(CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.filter(
 const hasAmount = (operation: CreativeAssignmentOperationV1) => CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]
   .some(field => ((operation as unknown as Readonly<Record<string, number>>)[field] ?? 0) !== 0);
 const longEdge = (document: Document) => Math.max(document.width, document.height);
-const effectIdsOf = (document: Document) => new Set(document.layers.flatMap(layer => layer.effects.map(effect => effect.id)));
 
 /**
  * What Ask may change of the photo a session works on, asked afresh by every route: a request, its draft and its Keep.
@@ -61,10 +61,14 @@ export function createCreativePartnerKeptLookMemoryV1(readMask: (layer: Layer) =
   };
   return Object.freeze({
     looksIn: (document: Document) => read(document).looks,
+    /** The layers Ask may change (`layersAskMayChangeV1`). */
+    freeIn: (document: Document) => read(document).free,
     /** After a Keep that replaced the photo: `own` are its looks. Layers it added, or carried on untouched, are as Ask left them. */
     rebase(source: Document, published: Document, own: (prior: readonly CreativePartnerKeptLookV1[]) => readonly CreativePartnerKeptLookV1[]) {
       const { free, looks: prior } = read(source), before = new Set(source.layers.map(layer => layer.id));
-      looks = own(prior);
+      // Ids carry the fingerprint of the layer, so a look left alone in one that changed has a new one.
+      const now = new Map(published.layers.flatMap(layer => layer.effects.map(effect => [keptLookKeyV1(effect.id), effect.id] as const)));
+      looks = own(prior).flatMap(look => { const effectId = now.get(keptLookKeyV1(look.effectId)); return effectId ? [{ ...look, effectId }] : []; });
       left = new Map(published.layers.filter(layer => free.has(layer.id) || !before.has(layer.id)).map(layer => [layer.id, structuredClone(layer)]));
       answer = null;
     },
@@ -87,13 +91,13 @@ export function keptLookFitsV1(look: CreativePartnerKeptLookV1, graph: CreativeA
     && (look.area.product && automatic(region) || look.area.maskDigests.includes(region.maskDigest));
 }
 
-/** The looks that sit in the photo just published: this draft's own, and earlier ones it left as they were. */
+/** The looks of the photo just published: this draft's own, and earlier ones it left as they were. */
 export function keptLooksAfterV1(input: Readonly<{
   prior: readonly CreativePartnerKeptLookV1[]; graph: CreativeAssignmentGraphV1; ids: CreativeAssignmentNativeIdsV1;
-  masks: readonly Readonly<{ region: Readonly<{ regionId: string; maskDigest: string }> }>[]; source: Document; published: Document;
+  masks: readonly Readonly<{ region: Readonly<{ regionId: string; maskDigest: string }> }>[]; source: Document;
   automatic: (region: CreativeAssignmentRegionV1) => boolean;
 }>): readonly CreativePartnerKeptLookV1[] {
-  const { prior, graph, ids, masks, source, published, automatic } = input;
+  const { prior, graph, ids, masks, source, automatic } = input;
   const native = new Map([...ids.globalEffects, ...[...ids.regionAdjustments, ...ids.orderedAdjustments ?? []].flatMap(stage => stage.effects)]
     .map(effect => [effect.instanceId, effect.effectId]));
   const made = graph.operations.filter(operation => CARRIED.has(operation.kind)).map((operation): CreativePartnerKeptLookV1 => {
@@ -102,26 +106,27 @@ export function keptLooksAfterV1(input: Readonly<{
     return { operation, effectId: native.get(operation.instanceId) ?? '', edge: earlier?.edge ?? longEdge(source),
       area: regionId === null ? null : { product: graph.regions.some(region => region.regionId === regionId && automatic(region)), maskDigests: masks.filter(mask => mask.region.regionId === regionId).map(mask => mask.region.maskDigest) } };
   });
-  const present = effectIdsOf(published), own = new Set(made.map(look => look.operation.instanceId));
-  return Object.freeze([...prior.filter(look => !own.has(look.operation.instanceId)), ...made].filter(look => present.has(look.effectId)));
+  const own = new Set(made.map(look => look.operation.instanceId));
+  return Object.freeze([...prior.filter(look => !own.has(look.operation.instanceId)), ...made]);
 }
 
 /**
  * Compiles a draft that changes a kept look with the new value where that look is, so no layer moves or goes. The
  * graph is compiled as if the look were new, checked as such, and only then is its effect put in the kept one's place;
- * a new layer that leaves empty is not added. A look that may not be changed, or no longer fits, stays, and the new one
- * lies on top.
+ * a new layer that leaves empty is not added. Every layer Ask wrote in then gets the fingerprint of what it holds.
+ * `settleMisplacedLooksV1` keeps looks that do not fit out of a graph; one that still has them would count them twice.
  */
 export function createCreativePartnerKeptLookCompilerV1(compiler: CreativeAssignmentCompilerPortV1,
-  looksIn: (document: Document) => readonly CreativePartnerKeptLookV1[], automatic: (region: CreativeAssignmentRegionV1) => boolean): CreativeAssignmentCompilerPortV1 {
+  memory: Pick<ReturnType<typeof createCreativePartnerKeptLookMemoryV1>, 'looksIn' | 'freeIn'>, automatic: (region: CreativeAssignmentRegionV1) => boolean): CreativeAssignmentCompilerPortV1 {
   /** A compiled draft before its looks were put in place, and where they went. A copy of the draft keeps its resource plan. */
   const asNew = new WeakMap<object, Readonly<{ compiled: CreativeAssignmentCompiledV1; places: string }>>();
   return Object.freeze<CreativeAssignmentCompilerPortV1>({
     compile(input) {
       const compiled = compiler.compile(input);
       if (compiled.code !== 'compiled') return compiled;
-      const changed = looksIn(input.sourceDocument).filter(look => keptLookFitsV1(look, input.graph, compiled.document.selection !== null, automatic));
-      if (!changed.length) return compiled;
+      const named = new Set(input.graph.operations.map(operation => operation.instanceId));
+      const changed = memory.looksIn(input.sourceDocument).filter(look => named.has(look.operation.instanceId));
+      if (changed.some(look => !keptLookFitsV1(look, input.graph, compiled.document.selection !== null, automatic))) return { code: 'refused', reason: 'unsupported' };
       const { document } = compiled, before = new Set(input.sourceDocument.layers.map(layer => layer.id));
       const made = new Map([...input.ownedIds.globalEffects,
         ...[...input.ownedIds.regionAdjustments, ...input.ownedIds.orderedAdjustments ?? []].flatMap(stage => stage.effects)].map(effect => [effect.instanceId, effect.effectId]));
@@ -133,13 +138,17 @@ export function createCreativePartnerKeptLookCompilerV1(compiler: CreativeAssign
         if (scale !== 1) scaleCreativeAssignmentNodeV1(next, scale);
         return [[look.effectId, { ...next, ...(selection ? { selection } : {}) }] as const];
       }));
-      const moved = new Set([...placed.values()].map(node => node.id));
-      const layers = document.layers.flatMap(layer => {
+      const moved = new Set([...placed.values()].map(node => node.id)), movedKeys = new Set([...moved].map(keptLookKeyV1));
+      const free = memory.freeIn(input.sourceDocument), own = new Set(made.values());
+      const layers = document.layers.flatMap((layer, index) => {
         const effects = layer.effects.filter(effect => !moved.has(effect.id)).map(effect => placed.get(effect.id) ?? effect);
-        return !effects.length && layer.effects.length && !before.has(layer.id) ? [] : [{ ...layer, effects }];
+        if (!effects.length && layer.effects.length && !before.has(layer.id)) return [];
+        // In a layer of the person's only Ask's new effects are marked, so it stays theirs.
+        const whole = !before.has(layer.id) || free.has(layer.id);
+        return [effects.some(effect => own.has(effect.id)) ? withLayerFingerprintV1({ ...layer, effects }, index === 0 && layer.type === 'raster', id => whole || own.has(id)) : { ...layer, effects }];
       });
       const kept = new Set(layers.map(layer => layer.id));
-      const touched = layers.filter(layer => layer.effects.some(effect => moved.has(effect.id))).map(layer => layer.id);
+      const touched = layers.filter(layer => layer.effects.some(effect => movedKeys.has(keptLookKeyV1(effect.id)))).map(layer => layer.id);
       const resourcePlan = Object.freeze(compiled.resourcePlan.filter(resource => kept.has(resource.targetLayerId)));
       asNew.set(resourcePlan, { compiled, places: JSON.stringify([...placed.keys()]) });
       return Object.freeze({ ...compiled, resourcePlan, proofStages: Object.freeze(compiled.proofStages.filter(stage => kept.has(stage.adjustmentLayerId))),
@@ -154,16 +163,20 @@ export function createCreativePartnerKeptLookCompilerV1(compiler: CreativeAssign
   });
 }
 
+/** One graph cannot sharpen and blur the same place. */
+const CLASHES: Readonly<Partial<Record<CreativeAssignmentOperationV1['kind'], CreativeAssignmentOperationV1['kind']>>> = { sharpen: 'gaussian-blur', 'gaussian-blur': 'sharpen' };
+
 /**
  * The graph a request is read against, with the kept looks it could mean in their slots. A look kept on the product
  * is read as a whole-photo one, as the automatic product mask always is; a marked area only sees the looks kept through it.
+ * Of two looks one graph cannot hold together the older is left out, and any kind in `leaveOut`.
  */
 export function graphWithKeptLooksV1(graph: CreativeAssignmentGraphV1, looks: readonly CreativePartnerKeptLookV1[],
-  marked: Readonly<{ regionId: string; maskDigest: string }> | null): CreativeAssignmentGraphV1 {
+  marked: Readonly<{ regionId: string; maskDigest: string }> | null, leaveOut: readonly CreativeAssignmentOperationV1['kind'][] = []): CreativeAssignmentGraphV1 {
   // Each operation gets a scope of its own: a graph that shares one object is refused.
   const scope = () => marked ? { kind: 'region' as const, regionId: marked.regionId } : { kind: 'whole-photo' as const };
   const inScope = (operation: CreativeAssignmentOperationV1) => operation.scope.kind === 'region' ? operation.scope.regionId === marked?.regionId : !marked;
-  const taken = new Set<string>(graph.operations.filter(inScope).map(operation => operation.kind));
+  const taken = new Set<string>([...leaveOut, ...graph.operations.filter(inScope).map(operation => operation.kind)]);
   const held = new Set(graph.operations.map(operation => operation.instanceId));
   const shown: CreativeAssignmentOperationV1[] = [];
   // Newest first: of two kept looks of one kind, the one on top is the one a person means.
@@ -171,7 +184,7 @@ export function graphWithKeptLooksV1(graph: CreativeAssignmentGraphV1, looks: re
     // One slot stays free for what is being asked.
     if (graph.operations.length + shown.length >= 7) break;
     const meant = marked ? look.area?.maskDigests.includes(marked.maskDigest) : !look.area || look.area.product;
-    if (!meant || taken.has(look.operation.kind) || held.has(look.operation.instanceId)) continue;
+    if (!meant || taken.has(look.operation.kind) || taken.has(CLASHES[look.operation.kind] ?? '') || held.has(look.operation.instanceId)) continue;
     taken.add(look.operation.kind);
     shown.unshift({ ...look.operation, scope: scope() });
   }
@@ -191,10 +204,10 @@ export function graphBeforeKeptLooksV1(graph: CreativeAssignmentGraphV1, like: C
   return withOperations(areas.length ? { ...graph, regions: [...graph.regions, ...areas] } : graph, missing);
 }
 
-/** Adds operations in the order a graph lists them; in one kept in the order asked, the kept looks came first. */
+/** Adds operations in the order a graph lists them; in one kept in the order asked, a look asked for now comes last. */
 function withOperations(graph: CreativeAssignmentGraphV1, shown: readonly CreativeAssignmentOperationV1[]): CreativeAssignmentGraphV1 {
   if (!shown.length) return graph;
-  if (graph.operationOrder === 'request') return { ...graph, operations: [...shown, ...graph.operations] };
+  if (graph.operationOrder === 'request') return { ...graph, operations: [...graph.operations, ...shown] };
   const rank = (operation: CreativeAssignmentOperationV1) => operation.scope.kind === 'whole-photo' ? -1
     : graph.regions.findIndex(region => operation.scope.kind === 'region' && region.regionId === operation.scope.regionId);
   const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
@@ -220,4 +233,54 @@ export function settleKeptLooksV1<T extends Readonly<{ graph: CreativeAssignment
   const operations = graph.operations.filter(operation => !untouched.has(operation.instanceId));
   return { ...result, graph: { ...graph, operations,
     ...(operationOrder && (operations.length > 1 || before.operationOrder) ? { operationOrder } : {}) } };
+}
+
+/**
+ * The one place that decides whether a kept look a finished draft changes is changed where it is. By now the scope and
+ * the order are known, whatever the draft was before, so every request and every follow-up passes here. A look that no
+ * longer fits stays as it was kept, and the draft holds only what was asked on top of it: the kept part is taken off
+ * again, so no value counts twice. `before` is the draft the request started from; a look it changed and that is now
+ * gone was taken down to nothing, unless the request went back to what was there (`undone`). Null when what is left
+ * cannot be laid on top, as less sharpening than was kept.
+ */
+export function settleMisplacedLooksV1<T extends Readonly<{ graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>>(
+  result: T, before: CreativeAssignmentGraphV1, looks: readonly CreativePartnerKeptLookV1[],
+  staysBeside: (graph: CreativeAssignmentGraphV1, instanceId: string) => boolean, undone: boolean): T | null {
+  const { graph } = result, named = new Map(looks.map(look => [look.operation.instanceId, look.operation]));
+  const ids = new Set([...before.operations, ...graph.operations].map(operation => operation.instanceId));
+  const onTop = (operation: CreativeAssignmentOperationV1, asked: 0 | 1): CreativeAssignmentOperationV1 | null | undefined => {
+    const { instanceId, scope, ...value } = operation, fields = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind];
+    const now = value as unknown as Readonly<Record<string, number>>, kept = named.get(instanceId) as unknown as Readonly<Record<string, number>>;
+    const rest = Object.fromEntries(fields.map(field => [field, (now[field] ?? 0) * asked - (kept[field] ?? 0)]));
+    if (fields.every(field => rest[field] === 0)) return undefined;
+    const parsed = parseCreativeAssignmentOperationValueV1({ ...value, ...rest });
+    let id = `beside-${instanceId}`;
+    while (ids.has(id)) id = `beside-${id}`;
+    ids.add(id);
+    return parsed && { ...parsed, instanceId: id, scope: { ...scope } } as CreativeAssignmentOperationV1;
+  };
+  const replaced = new Map<CreativeAssignmentOperationV1, CreativeAssignmentOperationV1 | undefined>(), added: CreativeAssignmentOperationV1[] = [];
+  for (const operation of graph.operations) {
+    if (!named.has(operation.instanceId) || !staysBeside(graph, operation.instanceId)) continue;
+    const rest = onTop(operation, 1);
+    if (rest === null) return null;
+    replaced.set(operation, rest);
+  }
+  const present = new Set(graph.operations.map(operation => operation.instanceId));
+  if (!undone) for (const operation of before.operations) {
+    if (!named.has(operation.instanceId) || present.has(operation.instanceId)) continue;
+    const rest = onTop(operation, 0);
+    if (!rest) return null;
+    added.push(rest);
+  }
+  if (!replaced.size && !added.length) return result;
+  const operations = graph.operations.flatMap(operation => replaced.has(operation) ? replaced.get(operation) ?? [] : [operation]);
+  const sameSlot = (a: Pick<CreativeAssignmentOperationV1, 'scope'>, b: Pick<CreativeAssignmentOperationV1, 'scope'>) => JSON.stringify(a.scope) === JSON.stringify(b.scope);
+  const clauses = result.brief.clauses.map(clause => {
+    const from = [...replaced].find(([operation, rest]) => rest && clause.operation?.kind === operation.kind && sameSlot(clause, operation))?.[1];
+    if (!from) return clause;
+    const { instanceId: _id, scope: _scope, ...operation } = from;
+    return { ...clause, operation };
+  });
+  return { ...result, graph: withOperations({ ...graph, operations }, added), brief: { ...result.brief, clauses } };
 }

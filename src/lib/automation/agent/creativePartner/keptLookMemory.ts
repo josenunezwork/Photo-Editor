@@ -18,20 +18,17 @@ export interface CreativeAssignmentSavedLookV1 {
 }
 
 /**
- * Who made a look, and whether anyone has touched it since, is told by its ids: the format has no field for it.
- * An effect's id carries a fingerprint of the values Ask set, and the id of a layer Ask held to the product by itself
- * carries that of its mask. `remapImportedDocumentIds` keeps these fronts when a photo is opened. A look whose values
- * or mask no longer match its fingerprint is the person's now.
+ * Who made a look, and whether anyone has touched its layer since, is told by ids: the format has no field for it.
+ * Every effect Ask keeps carries one fingerprint of the whole layer as Ask left it, so an effect that is added, gone,
+ * moved or changed, and any other setting of the layer, makes every one of them wrong. The id of a layer Ask held to the
+ * product by itself carries that of its mask. `remapImportedDocumentIds` keeps these fronts when a photo is opened.
  */
 const ASK_EFFECT = /^cp-(?:global|effect|local)-([0-9a-f]{16})-/u;
 const ASK_LAYER = /^cp-(?:adjustment|ordered-adjustment|frame-effects|product-[0-9a-f]{16})-/u;
 const ASK_PRODUCT = /^cp-product-([0-9a-f]{16})-/u;
 
 const hex = (value: number) => (value >>> 0).toString(16).padStart(8, '0');
-/** The fingerprint of the values Ask set, whatever order they are listed in. */
-export function keptLookFingerprintV1(operation: CreativeAssignmentOperationV1 | CreativeAssignmentOperationValueV1): string {
-  const { instanceId: _instance, scope: _scope, ...value } = operation as CreativeAssignmentOperationV1;
-  const text = JSON.stringify(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1));
+function fingerprintOf(text: string): string {
   let first = 0x811c9dc5, second = 0x9e3779b9;
   for (let index = 0; index < text.length; index++) {
     first = Math.imul(first ^ text.charCodeAt(index), 0x01000193);
@@ -39,11 +36,10 @@ export function keptLookFingerprintV1(operation: CreativeAssignmentOperationV1 |
   }
   return hex(first) + hex(second);
 }
-/** `prior` when it still says what `operation` sets, else a new id that does. */
-export function keptLookEffectIdV1(kind: 'global' | 'effect' | 'local', operation: CreativeAssignmentOperationV1, prior?: string): string {
-  const fingerprint = keptLookFingerprintV1(operation);
-  return prior && ASK_EFFECT.exec(prior)?.[1] === fingerprint ? prior : createId(`cp-${kind}-${fingerprint}`);
-}
+/** The id of a new look. `withLayerFingerprintV1` fills in the fingerprint once the layer it goes in is complete. */
+export const newKeptLookEffectIdV1 = (kind: 'global' | 'effect' | 'local'): string => createId(`cp-${kind}-${'0'.repeat(16)}`);
+/** A look's id without the fingerprint, which is new whenever its layer changes. */
+export const keptLookKeyV1 = (effectId: string): string => effectId.replace(/^(cp-(?:global|effect|local)-)[0-9a-f]{16}(?=-)/u, '$1');
 /** The two sums that end a mask digest (`a8:WxH:n:first:second`), as an id can hold them. */
 const maskFingerprint = (digest: string) => digest.split(':').slice(-2).map(part => hex(Number(part))).join('');
 /** The id of a layer whose mask Ask made to hold a look to the product. */
@@ -94,7 +90,7 @@ function readEffect(effect: AdjustmentNode, longEdge: number, onPhoto: boolean):
     const scale = longEdge / 1500;
     const value = parseCreativeAssignmentOperationValueV1(read(effect.params, scale));
     const node = value && mapCreativeAssignmentTreatmentV1(value, effect.id);
-    if (!value || !node || ASK_EFFECT.exec(effect.id)![1] !== keptLookFingerprintV1(value)) return null;
+    if (!value || !node) return null;
     scaleCreativeAssignmentNodeV1(node, scale);
     const { subjectSafeMask, ...params } = effect.params as Readonly<Record<string, unknown>>;
     if (subjectSafeMask !== undefined && (subjectSafeMask !== true || effect.type !== 'gaussian-blur')) return null;
@@ -113,9 +109,23 @@ const present = (value: object) => Object.fromEntries(Object.entries(value).filt
  * All that may differ in a layer Ask left: whether its row is folded, and for the photo its name and where it came
  * from. Every other property, one added to layers later included, makes a layer the person's as soon as it differs.
  */
-function sameLayer(layer: Layer, asLeft: Layer, photo: boolean): boolean {
-  const compared = ({ collapsed: _collapsed, name, sourceProvenance, ...rest }: Layer) => present(photo ? rest : { ...rest, name, sourceProvenance });
-  return sameValue(compared(layer), compared(asLeft));
+function compared({ collapsed: _collapsed, name, sourceProvenance, ...rest }: Layer, photo: boolean): object {
+  return present(photo ? rest : { ...rest, name, sourceProvenance });
+}
+const sameLayer = (layer: Layer, asLeft: Layer, photo: boolean) => sameValue(compared(layer, photo), compared(asLeft, photo));
+
+const sorted = (_key: string, value: unknown): unknown => value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)) : value;
+/** One fingerprint of the whole layer: its settings, whose mask it has, and its effects in their order, less their ids. */
+function layerFingerprint(layer: Layer, photo: boolean): string {
+  return fingerprintOf(JSON.stringify({ ...compared(layer, photo), id: ASK_LAYER.exec(layer.id)?.[0] ?? '',
+    effects: layer.effects.map(({ id: _id, ...effect }) => ({ opacity: 1, ...present(effect) })) }, sorted));
+}
+/** `layer` with its fingerprint in the ids of the effects that are `mine`. The person's edits keep the others from matching. */
+export function withLayerFingerprintV1(layer: Layer, photo: boolean, mine: (effectId: string) => boolean): Layer {
+  const fingerprint = layerFingerprint(layer, photo);
+  return { ...layer, effects: layer.effects.map(effect => ASK_EFFECT.test(effect.id) && mine(effect.id)
+    ? { ...effect, id: effect.id.replace(/[0-9a-f]{16}(?=-)/u, fingerprint) } : effect) };
 }
 
 /** The layer as Ask would have made it, whatever effects of its own it holds. */
@@ -124,6 +134,15 @@ function asMade(layer: Layer, document: Document, photo: boolean): Layer | null 
   if (photo) return { ...createRasterLayer({ id: layer.id, name: layer.name, width, height }), effects: layer.effects };
   return ASK_LAYER.test(layer.id) ? { ...createAdjustmentLayer({ id: layer.id, name: document.name, width, height, effects: layer.effects,
     adjustmentSelection: 'ignore' }), hasMask: ASK_PRODUCT.test(layer.id) } : null;
+}
+
+/** A layer with Ask's settings holds what Ask left in it: its own effects, all of them and no others, and its own mask. */
+function isAsMade(layer: Layer, longEdge: number, photo: boolean, maskIsAsks: (layerId: string) => boolean): boolean {
+  // A layer of Ask's is never without a look; a photo without effects has nothing in it to change.
+  if (!layer.effects.length) return photo;
+  const fingerprint = layerFingerprint(layer, photo);
+  return layer.effects.every(effect => ASK_EFFECT.exec(effect.id)?.[1] === fingerprint && readEffect(effect, longEdge, photo))
+    && (!layer.hasMask || maskIsAsks(layer.id));
 }
 
 /**
@@ -140,7 +159,7 @@ export function layersAskMayChangeV1(document: Document, left: ReadonlyMap<strin
     if (!photo && layer.type !== 'adjustment') break;
     const known = left.get(layer.id), asLeft = known ?? asMade(layer, document, photo);
     if (!asLeft || !sameLayer(layer, asLeft, photo)
-      || !known && (layer.effects.some(effect => !readEffect(effect, longEdge, photo)) || layer.hasMask && !maskIsAsks(layer.id))) break;
+      || !known && !isAsMade(layer, longEdge, photo, maskIsAsks)) break;
     free.add(layer.id);
   }
   return free;
