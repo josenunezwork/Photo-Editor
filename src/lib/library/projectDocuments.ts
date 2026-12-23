@@ -1,6 +1,5 @@
-import {
-  adjustmentAreaBytesTotal, documentAdjustmentAreaRecords, restoreStoredAdjustmentAreas, storedAdjustmentAreas, type StoredAdjustmentAreas,
-} from '@/model/AdjustmentArea';
+import { restoreStoredAdjustmentAreas, storedAdjustmentAreas, type StoredAdjustmentAreas } from '@/model/AdjustmentArea';
+import { adjustmentAreaBytesTotal, documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import { assertEmbeddedSourceBindings, cloneEmbeddedSources, embeddedSourceBytes } from '@/model/EmbeddedSource';
 /**
  * Durable project document snapshots (IMP6 Home & Library). Every snapshot

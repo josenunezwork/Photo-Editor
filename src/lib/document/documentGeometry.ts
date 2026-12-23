@@ -1,10 +1,7 @@
 import { estimateDocumentRetainedBytes } from './documentTabs';
 import { mapLayerMaskOffset, reorientLayerMask, reorientPoint } from './documentReorientation';
 import { cropLayoutFrames, flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
-import {
-  composeHomography, remapAdjustmentAreas, unitRectMap,
-  UNIT_FLIP_HORIZONTAL, UNIT_FLIP_VERTICAL, UNIT_HALF_TURN, UNIT_TURN_CLOCKWISE, UNIT_TURN_COUNTERCLOCKWISE,
-} from '@/model/AdjustmentArea';
+import { composeHomography, remapAdjustmentAreas, unitRectMap, UNIT_FLIP_HORIZONTAL, UNIT_FLIP_VERTICAL, UNIT_HALF_TURN, UNIT_TURN_CLOCKWISE, UNIT_TURN_COUNTERCLOCKWISE } from '@/model/AdjustmentArea';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';

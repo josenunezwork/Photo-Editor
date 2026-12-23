@@ -12,7 +12,8 @@ import { createLookPresetPreview, documentForLookPresetPreview } from '@/lib/she
 import { repeatLastFilter, subscribeLastAppliedFilter } from '@/lib/shell/repeatLastFilter';
 import { planPointTextSourceV1 } from '@/lib/text/pointTextSourcePlan';
 import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
-import { addAdjustments, adjustmentAreaSelection, layerUnitMap, resolveAdjustmentArea } from '@/model/AdjustmentArea';
+import { addAdjustments, adjustmentAreaSelection, layerUnitMap } from '@/model/AdjustmentArea';
+import { resolveAdjustmentArea } from '@/model/adjustmentAreaRecords';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { HistogramData } from '@/model/Histogram';
 import { createDocument, type Document } from '@/model/Document';

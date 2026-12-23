@@ -2,7 +2,8 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { createNewAdjustmentNode } from '@/engine/ops/registry';
-import { addAdjustments, missingAreaMessage, resolveAdjustmentArea } from '@/model/AdjustmentArea';
+import { addAdjustments, missingAreaMessage } from '@/model/AdjustmentArea';
+import { resolveAdjustmentArea } from '@/model/adjustmentAreaRecords';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask, rasterizeRectangle, type Selection } from '@/model/Selection';

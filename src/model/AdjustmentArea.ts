@@ -5,6 +5,10 @@ import {
   type Homography,
 } from '@/lib/homography';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
+import {
+  adjustmentAreaFor, documentAdjustmentAreaRecords, knownAdjustmentArea, rememberAdjustmentArea, resolveAdjustmentArea,
+  type AdjustmentArea, type AdjustmentAreaRecord,
+} from '@/model/adjustmentAreaRecords';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { updateLayer, type Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
@@ -17,40 +21,12 @@ import {
 } from '@/model/SavedSelection';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 
-/**
- * The part of the picture one adjustment changes. A node without an area changes its whole layer.
- *
- * The node carries only this small reference, so a document can still be cloned and written as JSON cheaply. The
- * coverage bytes are an immutable {@link AdjustmentAreaRecord}, shared by every node made under one selection.
- */
-export interface AdjustmentArea {
-  readonly id: string;
-  /**
-   * From the unit square over the effect's own pixels (top-left origin) to the record's pixels. The unit square makes
-   * it independent of the pixel count, so Image Size and reduced previews leave it alone. Only an operation that moves
-   * pixels inside the layer has to rewrite it, with {@link remapAdjustmentAreas} or {@link rebaseAdjustmentAreas}.
-   */
-  readonly map: Homography;
-}
-
-/** Bounds-cropped 8-bit coverage in the saved-selection format. Never mutated once it has an id. */
-export type AdjustmentAreaRecord = SavedSelection;
-
 export const MISSING_AREA_REASON = 'missing-area';
 export const ADJUSTMENT_AREA_LIMIT_MESSAGE =
   'This document already holds as many adjustment areas as it can. Choose Cover Whole Layer on an adjustment, or press Cmd+D, then try again.';
 
 const RECORD_NAME = 'Area';
 
-/**
- * A record lives exactly as long as something can still show it: `held` keeps it while any area object that uses it is
- * reachable (the live document, an undo step, an open tab), and `known` lets a cloned area object find it by id.
- */
-const known = new Map<string, WeakRef<AdjustmentAreaRecord>>();
-const held = new WeakMap<AdjustmentArea, AdjustmentAreaRecord>();
-const collected = new FinalizationRegistry<string>((id) => {
-  if (!known.get(id)?.deref()) known.delete(id);
-});
 /** One record per live selection, so several adjustments under one marquee share it. `null` covers everything. */
 const captured = new WeakMap<Selection, {
   readonly data: Float32Array;
@@ -59,27 +35,6 @@ const captured = new WeakMap<Selection, {
 
 function newAreaId(): string {
   return `area-${crypto.randomUUID()}`;
-}
-
-function remember(record: AdjustmentAreaRecord): AdjustmentAreaRecord {
-  known.set(record.id, new WeakRef(record));
-  collected.register(record, record.id);
-  return record;
-}
-
-/** The record behind an area, or null when it is lost. A lost area must switch its adjustment off, never widen it. */
-export function resolveAdjustmentArea(area: AdjustmentArea): AdjustmentAreaRecord | null {
-  const direct = held.get(area);
-  if (direct) return direct;
-  const record = known.get(area.id)?.deref() ?? null;
-  if (record) held.set(area, record);
-  return record;
-}
-
-export function adjustmentAreaFor(record: AdjustmentAreaRecord, map: Homography): AdjustmentArea {
-  const area: AdjustmentArea = Object.freeze({ id: record.id, map });
-  held.set(area, record);
-  return area;
 }
 
 function withMap(area: AdjustmentArea, map: Homography): AdjustmentArea {
@@ -110,7 +65,7 @@ export function captureSelectionArea(selection: Selection | null | undefined): C
   if (!entry || entry.data !== selection.data) {
     const record = createSavedSelection({ id: newAreaId(), name: RECORD_NAME, selection });
     if (!record) return { kind: 'refused', message: ADJUSTMENT_AREA_LIMIT_MESSAGE };
-    entry = { data: selection.data, record: coversEverything(record) ? null : remember(record) };
+    entry = { data: selection.data, record: coversEverything(record) ? null : rememberAdjustmentArea(record) };
     captured.set(selection, entry);
   }
   return entry.record ? { kind: 'area', record: entry.record } : WHOLE;
@@ -175,10 +130,6 @@ export const UNIT_TURN_CLOCKWISE: Homography = [0, 1, 0, -1, 0, 1, 0, 0, 1];
 export const UNIT_TURN_COUNTERCLOCKWISE: Homography = [0, -1, 1, 1, 0, 0, 0, 0, 1];
 export const UNIT_HALF_TURN: Homography = [-1, 0, 1, 0, -1, 1, 0, 0, 1];
 
-function areaNodes(layers: readonly Layer[]): AdjustmentNode[] {
-  return layers.flatMap((layer) => layer.effects.filter((node) => node.area));
-}
-
 /** True when `area` was made from exactly this selection. */
 export function areaMadeFromSelection(area: AdjustmentArea, selection: Selection | null | undefined): boolean {
   const entry = selection ? captured.get(selection) : undefined;
@@ -190,16 +141,6 @@ export function areaStayedPut(document: Pick<Document, 'width' | 'height'>, laye
   const here = composeHomography(layerUnitMap(layer, document.width, document.height), [1, 0, 0, 0, 1, 0, 0, 0, 1]);
   const made = composeHomography(area.map, [1, 0, 0, 0, 1, 0, 0, 0, 1]);
   return here.every((value, index) => Math.abs(value - made[index]!) < 1e-6 * Math.max(1, Math.abs(value)));
-}
-
-/** Every distinct record a document's adjustments use. Resolving also re-attaches records to cloned area objects. */
-export function documentAdjustmentAreaRecords(document: Pick<Document, 'layers'> | null | undefined): AdjustmentAreaRecord[] {
-  const records = new Map<string, AdjustmentAreaRecord>();
-  for (const node of document ? areaNodes(document.layers) : []) {
-    const record = resolveAdjustmentArea(node.area!);
-    if (record) records.set(record.id, record);
-  }
-  return [...records.values()];
 }
 
 /** Ties a cloned document to its records, so they outlast the document it was cloned from. */
@@ -354,9 +295,9 @@ function sameRecord(left: AdjustmentAreaRecord, right: AdjustmentAreaRecord): bo
 
 /** Registers a stored record. An id already in use for other coverage gets a new one, so neither changes the other. */
 function admitRecord(record: AdjustmentAreaRecord): AdjustmentAreaRecord {
-  const existing = known.get(record.id)?.deref();
-  if (!existing) return remember(record);
-  return sameRecord(existing, record) ? existing : remember({ ...record, id: newAreaId() });
+  const existing = knownAdjustmentArea(record.id);
+  if (!existing) return rememberAdjustmentArea(record);
+  return sameRecord(existing, record) ? existing : rememberAdjustmentArea({ ...record, id: newAreaId() });
 }
 
 export interface StoredAdjustmentArea {
@@ -411,10 +352,6 @@ export interface StoredAdjustmentAreas {
 export function storedAdjustmentAreas(document: Pick<Document, 'layers' | 'selection'>): StoredAdjustmentAreas {
   return documentHasAdjustmentAreas(document) || hasWholeLayerNodesUnderSelection(document)
     ? { adjustmentAreas: documentAdjustmentAreaRecords(document) } : {};
-}
-
-export function adjustmentAreaBytesTotal(records: readonly AdjustmentAreaRecord[] | undefined): number {
-  return (records ?? []).reduce((total, record) => total + record.data.byteLength, 0);
 }
 
 /** Undoes {@link storedAdjustmentAreas} once the copy's selection is back on it. */

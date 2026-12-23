@@ -1,4 +1,4 @@
-import { adjustmentAreaBytesTotal, documentAdjustmentAreaRecords } from '@/model/AdjustmentArea';
+import { adjustmentAreaBytesTotal, documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import { embeddedSourceBytes } from '@/model/EmbeddedSource';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from '@/engine/ops/layerEffectCacheBudget';
 import { embeddedColorProfileRetainedBytes } from '@/lib/image/documentColorSettings';

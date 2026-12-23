@@ -1,10 +1,6 @@
 import { Texture } from '@/engine/gl/texture';
-import {
-  adjustmentAreaBytes,
-  composeHomography,
-  resolveAdjustmentArea,
-  type AdjustmentArea,
-} from '@/model/AdjustmentArea';
+import { adjustmentAreaBytes, composeHomography } from '@/model/AdjustmentArea';
+import { resolveAdjustmentArea, type AdjustmentArea } from '@/model/adjustmentAreaRecords';
 import type { Homography } from '@/lib/homography';
 
 /**

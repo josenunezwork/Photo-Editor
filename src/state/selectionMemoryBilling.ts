@@ -1,5 +1,5 @@
 import { retainedBufferBytes } from '@/lib/retainedBufferBytes';
-import { documentAdjustmentAreaRecords } from '@/model/AdjustmentArea';
+import { documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import { documentPairSelectionBuffers, selectionRetainedBuffer, type SelectionRetainedBuffer } from '@/model/Selection';
 import type { SelectionHistoryEndpoint } from '@/model/selectionMask8';
 import type { Document } from '@/model/Document';

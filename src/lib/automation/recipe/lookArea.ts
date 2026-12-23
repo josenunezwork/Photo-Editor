@@ -4,7 +4,8 @@
  */
 import { passThroughGroupEligibility } from '@/engine/groupCompositing';
 import { layerMaskInEffect } from '@/lib/layer/maskProperties';
-import { areaMadeFromSelection, areaStayedPut, type AdjustmentArea } from '@/model/AdjustmentArea';
+import { areaMadeFromSelection, areaStayedPut } from '@/model/AdjustmentArea';
+import type { AdjustmentArea } from '@/model/adjustmentAreaRecords';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import type { Command } from '@/state/history';

@@ -3,10 +3,7 @@ import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/
 import { shiftGuidesForCanvas } from '@/lib/shell/guides';
 import { flipGuides, rotateGuides90 } from '@/lib/shell/guides';
 import { flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
-import {
-  addAdjustments, rebaseAdjustmentAreas, remapAdjustmentAreas, unitRectMap,
-  UNIT_FLIP_HORIZONTAL, UNIT_FLIP_VERTICAL, UNIT_TURN_CLOCKWISE, UNIT_TURN_COUNTERCLOCKWISE,
-} from '@/model/AdjustmentArea';
+import { addAdjustments, rebaseAdjustmentAreas, remapAdjustmentAreas, unitRectMap, UNIT_FLIP_HORIZONTAL, UNIT_FLIP_VERTICAL, UNIT_TURN_CLOCKWISE, UNIT_TURN_COUNTERCLOCKWISE } from '@/model/AdjustmentArea';
 import { bumpRevision, replaceLayers, type Document } from '@/model/Document';
 import { createRasterLayer, createTextContent, findLayerById, type Layer, type TextContent } from '@/model/Layer';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';

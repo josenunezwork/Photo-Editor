@@ -1,4 +1,4 @@
-import type { AdjustmentArea } from './AdjustmentArea';
+import type { AdjustmentArea } from './adjustmentAreaRecords';
 
 export type AdjustmentOpType =
   | 'brightness-contrast'

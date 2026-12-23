@@ -1,5 +1,6 @@
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { adjustmentAreaKey, documentAdjustmentAreaRecords } from '@/model/AdjustmentArea';
+import { adjustmentAreaKey } from '@/model/AdjustmentArea';
+import { documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import type { Document } from '@/model/Document';
 import type { DocumentLutAssets, LutAsset } from '@/model/LutAsset';
 import { homographyToColumnMajor, type Homography } from '@/lib/homography';

@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createNewAdjustmentNode } from '@/engine/ops/registry';
-import {
-  addAdjustments, adjustmentAreaSelection, adoptLegacySelectionAreas, documentAdjustmentAreaRecords, missingAreaMessage,
-  moveAdjustmentArea, resolveAdjustmentArea, restoreStoredAdjustmentAreas, stampAdjustmentArea, storedAdjustmentAreas, ADJUSTMENT_AREA_LIMIT_MESSAGE,
-} from './AdjustmentArea';
+import { addAdjustments, adjustmentAreaSelection, adoptLegacySelectionAreas, missingAreaMessage, moveAdjustmentArea, restoreStoredAdjustmentAreas, stampAdjustmentArea, storedAdjustmentAreas, ADJUSTMENT_AREA_LIMIT_MESSAGE } from './AdjustmentArea';
+import { documentAdjustmentAreaRecords, resolveAdjustmentArea } from './adjustmentAreaRecords';
 import type { Document } from './Document';
 import { createDocument } from './Document';
 import { createAdjustmentLayer, createRasterLayer } from './Layer';

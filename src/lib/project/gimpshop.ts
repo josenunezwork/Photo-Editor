@@ -21,10 +21,8 @@ import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
-import {
-  adoptLegacySelectionAreas, adoptStoredAdjustmentAreas, documentAdjustmentAreaRecords, documentHasAdjustmentAreas,
-  hasWholeLayerNodesUnderSelection, parseAdjustmentArea, readStoredAdjustmentArea, switchOffLegacySelectionNodes,
-} from '@/model/AdjustmentArea';
+import { adoptLegacySelectionAreas, adoptStoredAdjustmentAreas, documentHasAdjustmentAreas, hasWholeLayerNodesUnderSelection, parseAdjustmentArea, readStoredAdjustmentArea, switchOffLegacySelectionNodes } from '@/model/AdjustmentArea';
+import { documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, isLutAssetId, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
 import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeSmartObject, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, sanitizeCssColor, sanitizeCssFontFamily, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';

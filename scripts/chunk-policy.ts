@@ -153,6 +153,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/quad.ts',
   'src/engine/gl/texture.ts',
   'src/engine/gl/texture3d.ts',
+  'src/engine/ops/adjustmentAreaTextures.ts',
   'src/engine/ops/executor.ts',
   'src/engine/shaders/blend.ts',
   'src/engine/shaders/common.ts',
