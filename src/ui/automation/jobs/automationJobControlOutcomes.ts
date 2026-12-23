@@ -54,6 +54,16 @@ export interface AutomationJobControlOutcomeRecord {
 
 export const AUTOMATION_JOB_CONTROL_OUTCOME_LIMIT = 32;
 
+/** What a run's own row shows: a confirmed alert acknowledgement already read out in the latest-result panel is not repeated. */
+export function automationJobRowControlOutcome(
+  outcome: AutomationJobControlOutcomeRecord | null,
+  latest: AutomationJobControlOutcomeRecord | null,
+): AutomationJobControlOutcomeRecord | null {
+  const said = outcome?.acknowledgement;
+  if (!outcome || outcome.sequence !== latest?.sequence || said?.phase !== 'acknowledged' || said.command.kind !== 'acknowledge') return outcome;
+  return outcome.inspection ? { ...outcome, acknowledgement: null } : null;
+}
+
 export function automationJobSavedControlState(job: AutomationJobRecord): AutomationJobSavedControlState {
   return { status: job.status, outcomeLabel: automationJobOutcomeLabel(job), control: job.control.kind, pinned: job.pinned,
     notBeforeAt: job.notBeforeAt ?? null, updatedAt: job.updatedAt,

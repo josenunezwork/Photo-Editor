@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // When the set already had spend before a group was approved, the group card and the set's spend line directly below
 // it must not show two different spent figures on the same screen.
+import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -108,6 +109,7 @@ it('shows only the set spend line, not a conflicting group spent sentence, when 
   await settle();
   fireEvent.load(container.querySelector('img[src="blob:first-after"]')!);
   await settle();
+  await passSwapHold();
   fireEvent.click(screen.getByRole('button', { name: 'Send the Other One' }));
   await settle();
 
@@ -133,6 +135,7 @@ it.each([
   await settle();
   fireEvent.load(container.querySelector('img[src="blob:first-after"]')!);
   await settle();
+  await passSwapHold();
   fireEvent.click(screen.getByRole('button', { name: 'Send the Other One' }));
   await settle();
   expect(Boolean(container.querySelector('[data-group-engine-card="done"] [data-group-engine-stand-in]'))).toBe(standIn);

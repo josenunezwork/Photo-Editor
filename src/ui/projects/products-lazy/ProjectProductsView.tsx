@@ -6,7 +6,7 @@ import { foldSearchText } from '@/lib/library/searchFold';
 import { ProductEditRefusal, editProduct, movePhotosToProduct, placeProducts, productDetails, removeProduct, renamePhotos, setPhotoShots, setShotList } from '@/lib/library/products-lazy/productEdits';
 import { planPlacements } from '@/lib/library/products-lazy/productListMatch';
 import { csvText } from '@/lib/library/products-lazy/productListTable';
-import { photoShotId, newProductId, productRows, readProductSheet, type ProductRow } from '@/lib/library/products-lazy/productSheet';
+import { photoShotId, newProductId, productRows, readProductSheet, type ProductRow } from '@/lib/library/productSheet';
 import { productCoverage, suggestShot } from '@/lib/library/products-lazy/productShots';
 import { saveTextFile } from '@/lib/export/encode';
 import { useLibraryStore } from '@/state/libraryStore';

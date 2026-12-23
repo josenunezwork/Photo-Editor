@@ -9,6 +9,18 @@ import { AdjustmentUnavailableOnDeviceError, cpuDrawsAdjustment, type CpuAdjustm
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
 import { padPixelRect } from './nativeRoiExecution';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Half floats, sRGB and parameters — Values as the editor stores them, the half floats kept from one step to the next, node parameters.
+//   2. Wide Gaussian — The block-grid blur along one axis for sigmas past the direct kernel.
+//   3. Edge-safe detail — Sharpen and Clarity on Oklab lightness, and the guided filter coefficients.
+//   4. Blurs and the pyramid — Direct and wide blurs over the ROI, and the pyramid the editor uses on large surfaces.
+//   5. Channel tables — Operations that map each channel alone, as one table per channel.
+//   6. Pixel kernels — HSL, Lab, shadows-highlights and the other operations that mix channels.
+//   7. Entry point — Picks the path for one adjustment node and draws it.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Half floats, sRGB and parameters ────────────────────────────────
+
 /**
  * Cuts values to half floats in place, as the editor does when it stores a layer or the result of a blur pass. A sharpen or
  * a guided filter subtracts two nearly equal values, so without this dark results drift by several levels. GPUs differ
@@ -282,6 +294,8 @@ function mapLevel(ch: LevelsChannelState, value: number): number {
   return ch.clampOutput ? clamp01(v) : v;
 }
 
+// ── 2. Wide Gaussian ───────────────────────────────────────────────────
+
 /** Largest sigma on the raster grid that runs the direct kernel; wider sigmas run `wideGaussianLine`. */
 const DIRECT_GAUSSIAN_SIGMA_MAX = 24;
 
@@ -430,6 +444,8 @@ function wideGaussianRows(
   }
 }
 
+// ── 3. Edge-safe detail ────────────────────────────────────────────────
+
 /**
  * Sharpen and Clarity nodes with `edgeSafe: 1`, matching `edgeSafeDetailFragmentShader`: Oklab lightness only, kept within
  * a margin of the 3x3 neighbours' lightness range (transparent neighbours left out, edge pixels repeated). `blurred`
@@ -570,6 +586,8 @@ function lightnessPlane({ width: sourceWidth, codes, values: { linear } }: StepS
   }
   return { rect, values };
 }
+
+// ── 4. Blurs and the pyramid ───────────────────────────────────────────
 
 /** Fills each plane with `width` samples of document row `y` starting at column `x`. */
 type BlurRowReader = (y: number, x: number, width: number, ...planes: Float32Array[]) => void;
@@ -823,6 +841,8 @@ function pyramidUp(from: Float32Array, src: SurfaceSize, dst: SurfaceSize, rect:
   }
 }
 
+// ── 5. Channel tables ──────────────────────────────────────────────────
+
 /** Linear results per source code, not clamped: the fade by matte and opacity comes first, as in the editor. */
 interface ChannelLuts {
   readonly r: Float64Array;
@@ -1038,6 +1058,8 @@ function applyChannelLuts(
     }
   }
 }
+
+// ── 6. Pixel kernels ───────────────────────────────────────────────────
 
 /**
  * One pixel of a non-LUT op. `r`, `g`, `b` are the source codes; the result goes to `t` (sRGB 0..1 when the kernel is
@@ -1562,6 +1584,8 @@ export interface AdjustmentStepOptions {
   /** Nobody draws another adjustment on `source`: its half floats are written in place. Its bytes stay as they are. */
   readonly reuseSource?: boolean;
 }
+
+// ── 7. Entry point ─────────────────────────────────────────────────────
 
 /**
  * Draws a non-destructive `AdjustmentNodeValue` over `source`, strictly inside `roi` and `alpha`, with the pixels the

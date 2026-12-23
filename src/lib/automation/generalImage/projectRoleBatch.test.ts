@@ -76,4 +76,41 @@ describe('runProjectRoleBatch visit source', () => {
     expect(continuedRows).toEqual(fullRows.slice(3));
     expect(continuedRows[0]!.setSummary).toBeDefined();
   });
+
+  it('runs an approved sample to the bytes the person approved when the run matches no brightness', async () => {
+    const approvals = await Promise.all([0, 1].map(i => previewRoleSample(tone, ids[i]!, read)));
+    const method = await synthesizeProjectRoleMethod(tone, approvals.map(({ sample }) => sample));
+    if (!method) throw new Error('refused');
+    const rows = new Map<string, { row: ProjectRoleBatchRow; raster: Raster | null }>();
+    // No photo but the samples: nobody votes on the set's brightness, so there is no summary to match.
+    await runProjectRoleBatch(method, ids.slice(0, 2), read, (row, raster) => { rows.set(row.photoId, { row, raster }); }, undefined, { toneSetPhotoIds: [] });
+    for (const [i, { sample }] of approvals.entries()) {
+      const { row, raster } = rows.get(ids[i]!)!;
+      expect(row.setSummary).toBeUndefined();
+      expect(row.output).toEqual({ sourceDigest: method.proof.samples[i]!.sourceDigest, outputDigest: method.proof.samples[i]!.outputDigest });
+      expect(Buffer.from(raster!.data).equals(Buffer.from(sample.raster!.data))).toBe(true);
+    }
+  });
+
+  it('adds approved samples to a brightness-matched run without changing any other photo', async () => {
+    const approvals = await Promise.all([0, 1].map(i => previewRoleSample(tone, ids[i]!, read)));
+    const method = await synthesizeProjectRoleMethod(tone, approvals.map(({ sample }) => sample));
+    if (!method) throw new Error('refused');
+    const others = ids.slice(2);
+    const collect = async (run: readonly string[], voters?: readonly string[]) => {
+      const rows: ProjectRoleBatchRow[] = [];
+      await runProjectRoleBatch(method, run, read, row => { rows.push(row); }, undefined, voters && { toneSetPhotoIds: voters });
+      return rows;
+    };
+    const without = await collect(others);
+    const withSamples = await collect(ids, others);
+    expect(without.some(row => row.setSummary)).toBe(true);
+    expect(withSamples.map(row => row.photoId)).toEqual(ids);
+    expect(withSamples.slice(2)).toEqual(without);
+    // The samples follow the set's brightness, so their pixels are not the approved ones: the screen says so (samplesMatched).
+    for (const [i, sample] of method.proof.samples.entries()) {
+      expect(withSamples[i]!.output).not.toBeNull();
+      expect(withSamples[i]!.output!.outputDigest).not.toBe(sample.outputDigest);
+    }
+  });
 });

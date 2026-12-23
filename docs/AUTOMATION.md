@@ -132,7 +132,7 @@ Its outputs are unapproved candidates; it makes zero provider requests and chang
 
 The built-in recipes target the repetitive work graphic designers run all day:
 
-- Social Pack Starter: campaign grade, headline layer, sticker styling, square and retina exports.
+- Social Pack Starter: centered square crop, campaign grade, headline layer, sticker styling, square and retina exports.
 - Product Cleanup White BG: catalog correction, white-matte export, transparent-source export.
 - Thumbnail Cover System: high-contrast grade, editable title layer, pop styling, JPEG export.
 - Brand Watermark Export: placeholder brand mark, shadow styling, client proof export.

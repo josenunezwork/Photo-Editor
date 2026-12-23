@@ -3,7 +3,8 @@
  */
 
 import type { AutomationRecipe } from './recipeTypes';
-import { automationRecipeStats, automationRecipeStepLabel } from './recipeStats';
+import { builtInRecipeStepLabel } from './builtInRecipeFit';
+import { automationRecipeStats } from './recipeStats';
 
 export function automationRecipeJson(recipe: AutomationRecipe): string {
   return JSON.stringify(recipe, null, 2);
@@ -26,7 +27,7 @@ export function automationRecipeMarkdown(recipe: AutomationRecipe): string {
   ];
 
   recipe.steps.forEach((step, index) => {
-    lines.push((index + 1).toString() + '. ' + automationRecipeStepLabel(step));
+    lines.push((index + 1).toString() + '. ' + builtInRecipeStepLabel(recipe, step));
   });
 
   return lines.join('\n');

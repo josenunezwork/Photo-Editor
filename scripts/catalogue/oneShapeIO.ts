@@ -14,7 +14,7 @@ import { directory, environmentError, message } from './storage';
 import { withdrawPictures } from './withdrawPictures';
 
 /** Raise when a change to the picture or the verdict makes earlier results stale. */
-const ONE_SHAPE_VERSION = 'one-shape-v1';
+const ONE_SHAPE_VERSION = 'one-shape-v2';
 const JPEG_QUALITY = 95;
 
 export interface OneShapeOptions {

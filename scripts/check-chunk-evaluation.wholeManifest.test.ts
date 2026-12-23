@@ -64,6 +64,9 @@ describe('--whole-manifest', () => {
     expect(whole.fullRuns).toBe(0);
     const old = await run(['--static-only', dist]);
     expect(old.code).toBe(0);
+    // The browser mode is what every landing runs on the web build; it refuses the cycle before it starts a browser.
+    const full = await run([dist]);
+    expect(full).toEqual(whole);
   });
 });
 
@@ -78,6 +81,7 @@ describe('evaluation-safe allow-list', () => {
     const list = [['agent-ask-draft', 'agent-run']];
     expect(isEvaluationSafeCycle(['agent-lazy/agent-run-XVSZzc8y.js', 'agent-lazy/agent-ask-draft-CXAOMYzU.js', 'agent-lazy/agent-run-XVSZzc8y.js'], list)).toBe(true);
     expect(isEvaluationSafeCycle(['agent-lazy/agent-run-XVSZzc8y.js', 'assets/other-AAAAAAAA.js', 'agent-lazy/agent-ask-draft-CXAOMYzU.js', 'agent-lazy/agent-run-XVSZzc8y.js'], list)).toBe(false);
+    expect(isEvaluationSafeCycle(['agent-lazy/agent-run-XVSZzc8y.js', 'agent-lazy/agent-ask-draft-CXAOMYzU.js', 'assets/agent-run-BBBBBBBB.js'], list)).toBe(false);
   });
 
   it('never allows the folderConflictWriter / batch-export-review cycle', async () => {

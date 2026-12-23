@@ -959,6 +959,31 @@ describe('libraryDb projects', () => {
     });
   });
 
+  it('keeps every change when two tabs write different photos of one project row at the same time', async () => {
+    const base = makeProject().documents[0]!;
+    const photos = Array.from({ length: 6 }, (_, index) => ({
+      ...base, id: `photo-${index}`, source: { kind: 'snapshot' as const, tileDocumentId: `library/head-${index}`, fidelity: 'editable' as const }, versions: [],
+    }));
+    await saveProject(makeProject({ documents: photos }));
+    const keeper = await import('./libraryDb');
+    vi.resetModules();
+    const person = await import('./libraryDb');
+    const next = (index: number) => ({ tileDocumentId: `library/kept-${index}`, estimatedBytes: 10, title: 'Kept', width: 640, height: 480, layerCount: 1, revision: 2 });
+    // One tab keeps results for photos 0-2 while the other renames 3-4 and removes 5: all one stored row.
+    const results = await Promise.all([
+      ...[0, 1, 2].map(index => keeper.pushProjectDocumentVersionIfCapacityV1('project-1', `photo-${index}`, next(index), `version-${index}`, 5_000 + index)),
+      ...[3, 4].map(index => person.mutateProject('project-1', fresh => ({
+        ...fresh, documents: fresh.documents.map(ref => ref.id === `photo-${index}` ? { ...ref, title: `Renamed ${index}` } : ref),
+      }))),
+      person.removeProjectDocumentWithTileIntegrity('project-1', 'photo-5', 6_000),
+    ]);
+    expect(results.map(result => result?.status)).toEqual(Array.from({ length: 6 }, () => 'changed'));
+    const stored = (await loadProject('project-1'))!.documents;
+    expect(stored.map(ref => ref.id)).toEqual(['photo-0', 'photo-1', 'photo-2', 'photo-3', 'photo-4']);
+    expect(stored.slice(0, 3).map(ref => ref.source.kind === 'snapshot' && ref.source.tileDocumentId)).toEqual(['library/kept-0', 'library/kept-1', 'library/kept-2']);
+    expect(stored.slice(3).map(ref => ref.title)).toEqual(['Renamed 3', 'Renamed 4']);
+  });
+
   it('loads a raw v1-shaped record with the new IMP7 fields undefined', async () => {
     // Only the fields a pre-IMP7 record ever had; no notes/colorTag/sync, and a
     // document ref without lastOpenedAt/openCount/revisionAtAdd/storageBytes.

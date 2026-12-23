@@ -22,8 +22,8 @@ const lowerFirst = (word: string) => word.charAt(0).toLowerCase() + word.slice(1
 
 function stateWords({ runState = 'none', lookState = 'none', lookStateWord, fixKind, holdReason }: ProjectTileSpokenState): string | null {
   if (runState !== 'none' && runState !== 'settled') return PROJECT_GRID_COPY.runStates[runState];
-  if (lookState === 'none') return null;
   if (lookStateWord) return lookStateWord;
+  if (lookState === 'none') return null;
   if (lookState === 'ready') return SPOKEN.ready;
   if (lookState === 'fixed' && (fixKind === 'original' || fixKind === 'left-out')) return PROJECT_GRID_COPY.settledStates[fixKind];
   const word = PROJECT_GRID_COPY.lookStates[lookState];

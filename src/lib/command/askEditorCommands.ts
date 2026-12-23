@@ -31,6 +31,9 @@ export function askEditorCommands(commands: readonly PaletteCommand[], words: st
   const engineFallback = imageEngineFallbackKind(spoken);
   if (engineFallback === 'extension') return matchAskEditorCommands(commands, 'canvas size');
   if (engineFallback) return [];
+  // Everyday words for a job one command does, whatever the shop or the corner is called.
+  if (/^(?:export|save|download)(?: (?:it|this|(?:the|this|my) (?:photo|image|picture)))? for \p{L}/u.test(spoken)) return commands.filter(command => command.id === 'editor.file.export-as');
+  if (/^(?:add|put|place|insert) (?:my |our |the |a )?(?:\p{L}+ )?logo\b/u.test(spoken)) return commands.filter(command => command.id === 'editor.file.place-as-layer');
   const withoutArticles = commandWordsWithoutArticles(spoken);
   if (commands.some(command => normalized(command.title) === withoutArticles)) return matchAskEditorCommands(commands, withoutArticles);
   const offered = matchAskEditorCommands(commands, spoken);
