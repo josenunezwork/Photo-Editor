@@ -128,6 +128,9 @@ export function createGeneralImageHybridBackend(
       ? { imageEditMany: (request, count, signal, onPartial) => onPartial ? options.planner.imageEditMany!(request, count, signal, onPartial) : options.planner.imageEditMany!(request, count, signal) } satisfies Pick<GeneralImageWorkerBackend, 'imageEditMany'>
       : {}),
     imageEdit: (request, signal, onPartial) => onPartial ? options.planner.imageEdit(request, signal, onPartial) : options.planner.imageEdit(request, signal),
+    async warmup() {
+      await Promise.all([options.planner.warmup?.(), options.critic.warmup?.()]);
+    },
     async close() {
       const results = await Promise.allSettled([
         Promise.resolve().then(() => options.planner.close?.()),

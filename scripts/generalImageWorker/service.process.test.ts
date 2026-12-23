@@ -953,6 +953,12 @@ describe('paired worker HTTP boundary', () => {
   vi.mocked(backend.status).mockResolvedValue({...current,providerReady:false});
   const response=await call('turn',payload);
   expect(response.status).toBe(503);expect(await response.json()).toEqual({code:'model-provider-unavailable'});
+  expect(response.headers.get('X-Gimpshop-Engine-Problem')).toBeNull();
+  // A planner tool updated while a request runs is named beside the same exact body.
+  vi.mocked(backend.status).mockResolvedValue({...current,providerReady:false,engineProblem:{kind:'cli-updated',tool:'agy-cli'}});
+  const updated=await call('turn',payload);
+  expect(updated.status).toBe(503);expect(await updated.json()).toEqual({code:'model-provider-unavailable'});
+  expect(updated.headers.get('X-Gimpshop-Engine-Problem')).toBe('cli-updated;tool=agy-cli;checked');
   expect(backend.propose).not.toHaveBeenCalled();
  });
  it('does not allow a new task to start directly on the repair route', async () => {

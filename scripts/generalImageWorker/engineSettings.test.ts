@@ -150,9 +150,22 @@ describe('engine settings', () => {
   });
 
   it('describes the installed planner build in the launcher’s own profile form', async () => {
-    const file = join(await mkdtemp(join(tmpdir(), 'engine-profile-')), 'cli');
+    const folder = await mkdtemp(join(tmpdir(), 'engine-profile-'));
+    const file = join(folder, 'cli');
     await writeFile(file, 'abc');
     expect(await installedPlannerProfile('claude-cli', file)).toBe('3:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    const codex = join(folder, 'codex-marker');
+    const seen = join(folder, 'env.json');
+    await writeFile(codex, `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.env));\nconsole.log('codex-cli 0.0.0');\n`, { mode: 0o700 });
+    const profile = await installedPlannerProfile('codex-cli', codex, { PATH: process.env.PATH, HOME: folder, CODEX_HOME: join(folder, 'codex-home'), OPENAI_API_KEY: 'SENTINEL_KEY' });
+    expect(profile.endsWith(':codex-cli 0.0.0')).toBe(true);
+    const recorded = JSON.parse(await readFile(seen, 'utf8')) as Record<string, string | undefined>;
+    expect(recorded.OPENAI_API_KEY).toBeUndefined();
+    expect(recorded.CODEX_HOME).toBe(join(folder, 'codex-home'));
+    expect(recorded.NO_COLOR).toBe('1');
+    // A tool that is replaced while it is being asked is not accepted as the build that was measured.
+    await writeFile(codex, `#!${process.execPath}\nrequire('node:fs').appendFileSync(__filename, '//');\nconsole.log('codex-cli 0.0.0');\n`);
+    await expect(installedPlannerProfile('codex-cli', codex, { PATH: process.env.PATH })).rejects.toThrow('changed');
   });
 
   it('persists planner-model and avoids leaking provider-specific executable/model overrides across providers', () => {

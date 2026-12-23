@@ -41,9 +41,9 @@ const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 function active(signal: AbortSignal, deadline: number): void { if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.'); }
 function groupAbsent(pid: number): boolean { try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; } }
 function killGroup(pid: number, signal: NodeJS.Signals): void { try { process.kill(-pid, signal); } catch (error) { if (!isRecord(error) || error.code !== 'ESRCH') throw new Error('The planner process group could not be collected.'); } }
-export function codexCliEnvironment(): NodeJS.ProcessEnv {
+export function codexCliEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const value: NodeJS.ProcessEnv = {};
-  for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'CODEX_HOME']) if (process.env[key] !== undefined) value[key] = process.env[key];
+  for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'CODEX_HOME']) if (source[key] !== undefined) value[key] = source[key];
   return { ...value, NO_COLOR: '1' };
 }
 export async function createCodexSubscriptionHome(workspace: string, authFile: string): Promise<string> {
