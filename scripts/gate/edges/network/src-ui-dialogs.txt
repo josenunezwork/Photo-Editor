@@ -1,0 +1,2 @@
+src/ui/dialogs/AboutDialog.tsx | host:github.com host:www.gnu.org | person-follows | Two licence links.
+src/ui/dialogs/accounts/useDesktopAccounts.ts | key | key-custody | Desktop accounts screen: saves or forgets the person's own key.

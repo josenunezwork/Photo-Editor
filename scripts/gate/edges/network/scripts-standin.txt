@@ -1,0 +1,3 @@
+scripts/standin/backend.ts | package:net | loopback | Asks whether a 127.0.0.1 port is in use, for a scripted engine that sends nothing.
+scripts/standin/flow.ts | package:net fetch | loopback | Starts a dev server and the scripted engine on 127.0.0.1 and polls them.
+scripts/standin/run.ts | package:http fetch | loopback | Calls the page and the scripted engine it started on 127.0.0.1.
