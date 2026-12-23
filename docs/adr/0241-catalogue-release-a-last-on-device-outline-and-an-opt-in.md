@@ -2,7 +2,7 @@
 
 Drafted by the heldroute lane (Claude Fable 5.2), 2026-12-08. The paid part adds a way for photos to
 leave the device and for money to be spent, so it needs the owner's review before it is treated as
-decided. Nothing in it is on by default. The [draft on unconfirmed charges](draft-mb-er-uncertain.md) adds that a photo
+decided. Nothing in it is on by default. The [draft on unconfirmed charges](2052-an-unconfirmed-charge-stops-a-spending-limit-and-the-person.md) adds that a photo
 whose reply was lost is recorded and not sent again by a rerun.
 
 ## Context

@@ -1,4 +1,4 @@
-# ADR draft — An unconfirmed charge stops a spending limit, and the person may go on with what is left
+# ADR 2052 — An unconfirmed charge stops a spending limit, and the person may go on with what is left
 
 Drafted by the uncertain lane (Claude Opus 5.6), 2026-12-22, from finding cliengine-5 as corrected by its skeptic (cut A). The planning
 session decides product and money rules under the owner's delegation. It changes when money may be spent, so two
