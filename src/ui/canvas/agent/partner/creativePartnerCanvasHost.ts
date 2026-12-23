@@ -10,6 +10,7 @@ import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/hos
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
 import { analyseLightBackground, lightBackgroundSubjectMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundMaskHoldsProductV1, lightBackgroundProductMaskV1, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
+import { withoutUnheldLook } from './creativePartnerUnheldLook';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
@@ -1798,14 +1799,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
                 lightBackgroundRegion = adopted.region;
                 lightBackgroundMask = { working, selection: sample.source.document.selection };
               } else if (!alpha8.some(value => value > 0)) {
-                // Nothing for the look to hold: it goes, and a crop or turn said with it stays.
-                const submitted = new Set(interpreted.submittedClauseIds);
-                const isLook = (kind: CreativeAssignmentOperationV1['kind'] | undefined) => !framing || kind !== undefined && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(kind);
-                const before = new Map(request.graph.operations.map(operation => [operation.instanceId, operation]));
-                const operations = interpreted.graph.operations.flatMap(operation => isLook(operation.kind) ? before.get(operation.instanceId) ?? [] : operation);
-                const { operationOrder, ...framed } = interpreted.graph;
-                interpreted = { ...interpreted, graph: !framing ? request.graph : { ...framed, operations, ...(operationOrder && operations.length > 1 ? { operationOrder } : {}) }, brief: { ...interpreted.brief,
-                  clauses: interpreted.brief.clauses.map(clause => submitted.has(clause.clauseId) && clause.support === 'executable' && isLook(clause.operation?.kind) ? { ...clause, support: 'already-satisfied', assessment: 'unattempted', ...(framing ? { required: false } : {}) } : clause) } };
+                interpreted = withoutUnheldLook(interpreted, request.graph, framing);
               }
             }
           }
