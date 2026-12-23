@@ -28,6 +28,7 @@ import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } fro
 import { attachAdapterSettlementEvidence, carryAdapterSettlementEvidence, type AdapterSettlementEvidence } from './paidImageCall';
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 import { reportImageDispatchSize, reportImageUploadStarting } from './imageDispatchSize';
+import { admitImageRequest } from './postedImageRequests';
 import { newerListedModel } from './modelCatalog';
 import { createAnsweredModelGuard, isAnsweredAsModel } from './answeredModel';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
@@ -1436,6 +1437,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       await setImmediate();
       if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
       if (!stillBound()) throw new ImageServiceFailure('input', 'notSent', 'Gemini image target binding changed.');
+      const markPosted = await admitImageRequest(INTERACTIONS, body);
       reportImageDispatchSize(canvas.width, canvas.height);
       await recordImageEscalation({
         recipient: INTERACTIONS, model, executionRevision, requestBytes: Buffer.byteLength(body, 'utf8'), quotedMicros: boundMicros,
@@ -1454,6 +1456,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       catch { throw new ImageServiceFailure('input', 'notSent', 'The evaluator could not archive the image input.'); }
       if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
       if (answered.replaced(model)) throw replacedModel('notSent');
+      markPosted();
       reportImageUploadStarting();
       const upstreamAbort = new AbortController();
       const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, Math.min(requestTimeoutMs, cropOnly ? 90_000 : Infinity));

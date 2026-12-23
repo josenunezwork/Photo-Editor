@@ -1,4 +1,4 @@
-import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
+import { PRODUCT_DRAFT_COPY, SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { describeImageEngineFallback, describeImageEngineFallbackPlan, type ImageEngineFallbackAlternative, type ImageEngineFallbackPlan } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { AskEngineNeededReply } from './AskEngineNeededReply';
 import { ASK_OFFER_COPY } from './askOfferCopy';
@@ -486,7 +486,10 @@ export function AskExperience(props: AskExperienceProps) {
   // tool or preset that matched one of its words.
   // The runtime's own clauses come first; the sentence is split here only when it returned one.
   const unclearClauses = wordingsOfLatest(view.brief?.clauses.filter(clause => clause.support === 'needs-clarification').map(clause => clause.wording) ?? [], latestWords);
-  const requestParts = !clarificationRefused || view.decision?.kind === 'constraint' ? null
+  // Beside a draft of the rest, only the unclear part is asked about: the whole sentence would ask again for what is on the photo.
+  const unclearBesideDraft = view.decision?.kind === 'partial' && view.currentDraft !== null && view.reply?.kind === 'draft' && !currentLocalFailure
+    && unclearClauses.length === 1 ? unclearClauses[0]! : null;
+  const requestParts = !clarificationRefused || view.decision?.kind === 'constraint' || unclearBesideDraft !== null ? null
     : unclearClauses.length >= 2 && !currentLocalFailure ? unclearClauses
       : askRequestParts(currentLocalFailure ? draft.text : latestWords || view.brief?.originalText || '');
   const questionKey = `${view.sessionId}:${latestMessage?.id ?? currentLocalFailure?.eventId ?? view.viewRevision}`;
@@ -563,7 +566,9 @@ export function AskExperience(props: AskExperienceProps) {
   // “Remove this” over a marked area names its target through the area, so Heal and Clone are offered for it too.
   const retouchWords = retouchTarget && !readRetouchRemoveTarget(latestWords) ? `remove the ${retouchTarget.target}` : latestWords;
   const wordsForTools = requestParts ? [] : retouchTarget || (!view.currentDraft && view.publication !== 'committed' && latestMessage?.replyDrafted !== true && describeImageEngineFallback(latestWords)) ? [retouchWords] : toolWords;
-  const selectionTools = subjectBackgroundFailure ? (props.editorCommands ?? []).filter(command =>
+  // A better selection does not help a request that has to wait for the draft's own Keep.
+  const keepFirst = subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideDraft || subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideNoise || subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideProduct;
+  const selectionTools = subjectBackgroundFailure && !keepFirst ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
   const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(wordsForTools.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
   const hasTools = !engineRouted && !offTopic && !setReviewOpen && !props.projectReplyOverride && !needsLightingPoint && !taskWorkspaceActive && !markRemovalWorking
@@ -965,7 +970,7 @@ export function AskExperience(props: AskExperienceProps) {
       ? lastKept.current.name : null;
     draftName.current = view.reply.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone
       ? (revived ?? graphSummary ?? lastSuccessfulDescription ?? null)
-      : view.reply.text;
+      : view.reply.change ?? view.reply.text;
   }
   // A request after a Keep builds on the kept graph: while that Keep stands on top of History (and is not a draft brought
   // back by its Undo), the bar leaves its operations out of the name and the count.
@@ -1122,16 +1127,17 @@ export function AskExperience(props: AskExperienceProps) {
   const unboundRefusal = view.source === null && view.brief?.clauses.length === 1 && view.refusal ? sayFailure(currentFailure) : null;
   const setReplyLine = !setReviewOpen ? null
     : (props.setReviewPreparing ? props.setReviewStatus : latestMessage?.reply) ?? props.setReviewStatus ?? null;
-  const affectedWords = clarificationRefused
+  const affectedWords = unclearBesideDraft ?? (clarificationRefused
     ? currentLocalFailure ? draft.text : latestWords || view.brief?.originalText || ''
-    : questionClauses[0]?.wording ?? latestWords;
+    : questionClauses[0]?.wording ?? latestWords);
   const direction = stripConversationalEdgesV1(affectedWords).replace(/^make (?:it|(?:the|this) photo) /u, '');
   const options = view.decision?.kind === 'constraint' ? null
     : /^(?:warmer (?:and|or|but) cooler|cooler (?:and|or|but) warmer)$/u.test(direction)
       ? { question: ASK_COPY.temperatureQuestion, answers: [ASK_COPY.warmerAnswer, ASK_COPY.coolerAnswer] }
       : /^(?:brighter (?:and|or|but) darker|darker (?:and|or|but) brighter)$/u.test(direction)
         ? { question: ASK_COPY.brightnessQuestion, answers: [ASK_COPY.brighterAnswer, ASK_COPY.darkerAnswer] }
-        : requestParts ? askPartsOptions(requestParts) : null;
+        : requestParts ? askPartsOptions(requestParts)
+          : unclearBesideDraft !== null ? { question: ASK_COPY.clarification(unclearBesideDraft), answers: askPartsOptions([unclearBesideDraft]).answers } : null;
   const question = needsAnswer && replySettled ? (protectionQuestion ? ASK_COPY.protectBeforeDraft(protectionQuestion) : options?.question) ?? (view.decision?.kind === 'constraint'
     ? ASK_COPY.constraintQuestion(questionClauses.map(clause => clause.wording))
     : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(affectedWords, view.currentDraft !== null)) : null;
@@ -1141,7 +1147,7 @@ export function AskExperience(props: AskExperienceProps) {
   // A removal (or "this") the quick edits did not understand is answered in Ask's own words, naming the tool that can.
   const removalHint = (removalTarget !== null || pointRequest) && !activeAskArea.hasArea && !currentRequestDrafted && view.reply?.kind === 'hint' && view.reply.reason === 'not-understood';
   const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
-    : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
+    : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null && subjectBackgroundFailure === null ? latestMessage?.reply : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : retouchReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
     ?? (currentFailure && hasTools && !noStraightenLineHint ? causeLine ?? engineFallbackReply ?? nearestReply ?? currentFailure : null)
     ?? (toolOnlyReply ? null
@@ -1165,7 +1171,7 @@ export function AskExperience(props: AskExperienceProps) {
       data-ask-refusal-examples="true" className="flex flex-wrap gap-2">{wholePhotoRefusalStarters.map(starterButton)}</div> : null;
   // Recording the answer before the recovered frame is reviewed would freeze a provisional reply in the transcript.
   const retainedReplyLine = heldReply !== null && !setReviewOpen ? heldReply : view.retainedDraftAfterRefusal && !unservedReply ? null
-    : question ?? replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? ASK_COPY.editorTools : unboundRefusal);
+    : question ?? replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? subjectBackgroundFailure ?? ASK_COPY.editorTools : unboundRefusal);
   const requestDrafted = !setReviewOpen && heldReply === null && replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
   // A request that needs the person to point at the photo is waiting on them: its prompt is not Ask's reply, so it is
   // never recorded as one. The conversation shows it as `waiting`, with Cancel doing what Escape does.

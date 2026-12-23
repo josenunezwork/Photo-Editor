@@ -7,6 +7,7 @@ import {
 } from '@/lib/automation/generalImage/removalProductCover';
 import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
+import { createSecondDraftBook, type SecondDraftHost } from './secondDraftRepeat';
 import { ModelAdmissionError } from './generalImageModelTurns';
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
 import { describeSurgicalDefect } from '@/lib/automation/generalImage/paidPatchPrompt';
@@ -750,7 +751,7 @@ export function buildUnionRemovalTriggerData(input: Readonly<{
     memberLayerIds: members.map(member => member.layer.id) };
 }
 
-export interface LayerProgramFlowInput {
+export interface LayerProgramFlowInput extends SecondDraftHost {
   readonly programId: string;
   readonly sourceSha256: string;
   readonly goal?: string;
@@ -865,23 +866,11 @@ export interface LayerProgramFlowInput {
   readonly waitBeforeReview?: () => Promise<boolean>;
   readonly hasImageServiceCapacity?: () => boolean;
   /**
-   * Whether the host admits one more paid image call in this turn after one has already gone. Absent or false keeps a
-   * removal to its single paid call. True lets a removal whose paid draft was refused on device, or lost to the local
-   * draft, send one second draft on a wider zone. The call still takes its own hold and every other gate.
-   */
-  readonly maySendAnotherPaidCall?: () => boolean;
-  /**
    * The near-miss second paid call (draft ADR w7-nearmiss): 'auto' (absent) lets a reviewed paid removal whose only
    * major findings are a small localized leftover take ONE focused second regional call on that leftover, through the
    * same admission, hold and ceiling as the first and only when mayRefineNearMiss admits it; 'off' never.
    */
   readonly nearMissSecondPaid?: NearMissSecondPaidSetting;
-  /**
-   * Whether the host has a slot shown for the near-miss second call free in this turn. That slot is the near-miss
-   * call's own: `maySendAnotherPaidCall` never sees it, so it can never turn on the second draft. Absent or false
-   * keeps every removal to the calls it had before.
-   */
-  readonly mayRefineNearMiss?: () => boolean;
   readonly hasPaidComparisonCapacity?: () => boolean;
   readonly onVerdict?: (verdict: Verdict, execution?: LayerProgramExecutionResult) => void;
 }
@@ -3112,6 +3101,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let admittedPaidSource: PaidSource | null = null;
   /** Paid Sources whose request went to the provider port (not refused, replayed or never rendered). */
   const paidSourcesSent = new WeakSet<PaidSource>();
+  const secondDrafts = createSecondDraftBook(input, Boolean(userPermissionMask));
   /** The layer each product-cover edit's Source is for (`dispatchProductCoverEdit`). */
   const productCoverSourceLayer = new WeakMap<PaidSource, string>();
   /** Layers a product-cover edit's request went out for this run (a first draft, or its second). */
@@ -3131,12 +3121,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         if (admitted) paidRemovalSubstrates.set(source, { sourceSha256, crop: { ...crop, data: crop.data.slice() }, alpha: alpha.slice(), ring: ring.slice() });
         return paidCache.run({ sourceSha256, recipient, source, ...replay,
           isCurrent: () => isLive() && renderSignal?.aborted !== true },
-        admitted ? () => {
+        admitted ? async () => {
+          secondDrafts.recordRequest(source, crop.roi, alpha);
           if (pendingPaidRepair?.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionDispatch(pendingPaidRepair.memberLayerIds.length), 'observation');
           paidSourcesSent.add(source);
           const coverLayer = productCoverSourceLayer.get(source);
           if (coverLayer !== undefined) productCoverCallSent.add(coverLayer);
-          return port(source, crop, alpha, ring, stage, renderSignal);
+          return secondDrafts.notePicture(source, () => port(source, crop, alpha, ring, stage, renderSignal));
         } : undefined);
       }
       if (!initialImageServicesAllowed) {
@@ -4277,8 +4268,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   };
   /** The layer whose second paid draft is being dispatched now; it passes the spent check once. */
   let secondDraftLayer = null as string | null;
-  /** Layers that have had their second draft: there is no third. */
-  const secondDraftSent = new Set<string>();
   const regionalRepairOffered = (active: LayerProgram | null, layerIds: readonly string[], draft: LayerProgramExecutionResult | null) =>
     active !== null && layerIds.length > 0 && layerIds.every(id => regionalRepairRefusal(active, id, draft) === null);
   /**
@@ -4947,14 +4936,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   };
   /**
    * One more paid draft for a removal whose first was refused on device or lost to the local draft, when the host admits
-   * another paid call. `failed` is the pending repair as it stood before `restored` put the local program back. Returns
-   * true when the second draft is now pending; the caller then runs it like the first.
+   * another paid call: an ordinary free slot, or else the removal's one second try shown for the turn (the slot the
+   * near-miss call would take after a win, `mayRefineNearMiss`); see `secondDraftRepeat.ts`. `failed` is the pending
+   * repair as it stood before `restored` put the local program back. Returns true when the second draft is now pending;
+   * the caller then runs it like the first.
    */
   const sendSecondPaidDraft = async (failed: PendingPaidRepair, restored: LayerProgram, wasEvaluating: boolean): Promise<boolean> => {
     const layerId = failed.layer.id;
     if (failed.memberLayerIds || failed.regionalRoute === undefined || failed.instruction === undefined
-      || secondDraftSent.has(layerId) || input.maySendAnotherPaidCall?.() !== true) return false;
-    secondDraftSent.add(layerId);
+      || !secondDrafts.admit(layerId, failed.source)) return false;
     secondDraftLayer = layerId;
     try {
       program = restored;
@@ -4962,6 +4952,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       if (failed.regionalRoute === 'product-cover' ? !await dispatchProductCoverEdit(restored, failed.layer, true,
         failed.localExecution.raster === workingSource ? undefined : failed.localExecution)
         : !await dispatchRegionalRepair(failed.regionalRoute, restored, layerId, failed.instruction, failed.localExecution, failed.pass1Read)) return false;
+      // `restored` cleared the first Source, so this is the one just admitted.
+      if (admittedPaidSource) secondDrafts.follow(admittedPaidSource, failed.source);
     } finally {
       secondDraftLayer = null;
     }
