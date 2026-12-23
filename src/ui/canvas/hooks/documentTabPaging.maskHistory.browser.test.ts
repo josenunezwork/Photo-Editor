@@ -28,7 +28,7 @@ async function walk(page: Page, command: string, damagedCopy = ''): Promise<Walk
     const gpu = new Compositor(canvas);
     const store = () => useEditorStore.getState();
     try {
-      useEditorStore.setState({ resourceBridge: {
+      const bridge: Partial<NonNullable<ReturnType<typeof store>['resourceBridge']>> = {
         createLayer: (layer, fill) => gpu.createLayerTexture(layer, fill),
         disposeLayer: (id) => gpu.disposeLayerResource(id), disposeBackup: (id) => gpu.disposeBackupResource(id),
         createMask: (layer, fill) => gpu.createMask(layer, fill), deleteMask: (id) => gpu.deleteMaskResource(id),
@@ -45,7 +45,8 @@ async function walk(page: Page, command: string, damagedCopy = ''): Promise<Walk
         captureLayerResourceSnapshot: (id, max) => gpu.captureLayerResourceSnapshot(id, max),
         restoreLayerResourceSnapshotChecked: (snapshot, max) => gpu.restoreLayerResourceSnapshotChecked(snapshot, max),
         maxTextureSize: gpu.caps.maxTextureSize,
-      } as unknown as NonNullable<ReturnType<typeof store>['resourceBridge']> });
+      };
+      useEditorStore.setState({ resourceBridge: bridge as NonNullable<ReturnType<typeof store>['resourceBridge']> });
 
       const other = docs.createBlankDocument(8, 8);
       for (const layer of other.layers) gpu.resources.createLayerSourceTexture(layer);
