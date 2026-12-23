@@ -26,7 +26,7 @@ for good left its runs, prepared photos, imported originals and Ask words on the
 - A project's removal is journaled in the Library, in the transaction that deletes its row, and leaves the journal only
   when every step worked. The Library check at start finishes it, also in an empty Library. A project that is back with
   the same id and creation time is not touched, nor is one this version cannot read.
-- **Pending the owner's word, not decided:** deleting a project for good also deletes its runs, even one still working,
+- **Decided by the owner, 2026-12-22:** deleting a project for good also deletes its runs, even one still working,
   with their prepared photos and previews. ADR 0200 leaves freeing prepared results of deleted projects to the owner.
   The code, its tests, the dialog row and the manual text are one commit, so leaving it out is one revert.
 - Removing one photo does not delete its imported original: it may be the only copy, and the dialog says files stay. Its
