@@ -65,7 +65,7 @@ import {
   resolveGeneralImageAreaOrigin,
   type GeneralImageLocalProgramKeepConditions,
   type GeneralImageLocalProgramKeepScope,
-} from '@/lib/automation/generalImage/editScope';
+  areaCropPhotoShare } from '@/lib/automation/generalImage/editScope';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import {
   detachAsset, isReservedTaskAssetId, isValidAsset, maskAsset, sourceAsset,
@@ -80,7 +80,7 @@ import { orderLayerProgramDrafts, restoreLayerProgramDraft } from './generalImag
 import type { GeneralImageFrameHandoff, GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft, type ReplayedProgram } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
-import { createWholePhotoConsent } from './wholePhotoStop';
+import { carriedMark, createWholePhotoConsent } from './wholePhotoStop';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 import { createGeneralImageModelTurns, createGeneralImageWorkerAdmission } from './generalImageModelTurns';
 import { GeneralImageMethods } from './generalImageMethods';
@@ -357,7 +357,7 @@ export function createGeneralImageTaskController(
   // Start beside a marked area shows the regional hold. Every later paid control of the task shows the service's per-call
   // hold, so using one lets the first call hold that (it does not agree to send the whole photo). A new Start begins again.
   let agreedServiceHold = false;
-  const wholePhotoConsent = createWholePhotoConsent(() => input);
+  const wholePhotoConsent = createWholePhotoConsent({ input: () => input, service: () => status?.imageService, keeps: () => view.steps.length });
   /** Ends a turn paused at the whole-photo stop without the larger hold; set by the run that stopped. */
   let wholePhotoHoldStop: (() => Promise<void>) | null = null;
   const agreeServiceHold = () => {
@@ -1061,7 +1061,7 @@ export function createGeneralImageTaskController(
         ...(nextCanonicalKey !== undefined ? { canonicalRegionKey: nextCanonicalKey } : {}),
         ...(nextCanonicalRegion !== undefined ? { canonicalRegion: nextCanonicalRegion } : {}),
         ...(nextAreaEdit !== undefined ? { areaEdit: nextAreaEdit } : {}),
-        ...(nextAreaOrigin !== undefined ? { areaOrigin: nextAreaOrigin } : {}), ...(stripCarriedArea ? { startedFromMarkedArea: true as const } : {}),
+        ...(nextAreaOrigin !== undefined ? { areaOrigin: nextAreaOrigin } : {}), ...carriedMark(input, capture),
         maxImageCostMicros: isLocalFrameTask() ? 0 : remainder,
         maxModelCostMicros: modelRemainder,
         ...(view.phase === 'published' ? { earlierRequest: Object.freeze({
@@ -1646,7 +1646,7 @@ export function createGeneralImageTaskController(
           ...input, binding: capture.binding, sourceKey: capture.sourceKey,
           assets: [capture.asset, selection, ...input.assets.filter(asset => asset.role === 'reference'), ...attached],
           areaEdit: true, areaOrigin: 'person', canonicalRegion: capture.canonicalRegion,
-          canonicalRegionKey: capture.canonicalRegionKey, nativeSourceSize: undefined,
+          canonicalRegionKey: capture.canonicalRegionKey, nativeSourceSize: undefined, sourcePhotoShare: areaCropPhotoShare(capture.areaEdit),
         };
         if ('error' in validateGeneralImageTaskInput(scopedInput)) return;
       }

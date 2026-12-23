@@ -133,6 +133,7 @@ import {
   type GeneralImageTaskTerminalReason,
   type GeneralImageTaskView,
   type GeneralImageWorkerPort,
+  type GeneralImageServiceRequest,
   type GeneralImageWorkerStatus,
   type PaidRescueTraceEvent,
   type RegionalRepairTraceEvent,
@@ -141,7 +142,7 @@ import {
   generalImageDeliveryStaticIneligibility,
 } from './generalImageBestEffortDelivery';
 import { isGemini2KRevision, isGeminiAutoSizeRevision, REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros, removalMaskStyle, wholePhotoCallFitsServiceCeiling } from './imageRouteAvailability';
-import { WholePhotoConsentRequiredError, type createWholePhotoConsent } from './wholePhotoStop';
+import { startedForMarkedArea, WholePhotoConsentRequiredError, type createWholePhotoConsent } from './wholePhotoStop';
 import {
   decodeGeneralImagePixels,
   encodeGeneralImagePixels,
@@ -1548,6 +1549,11 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (!cropOnly && activeImageService && !wholePhotoCallFitsServiceCeiling(activeImageService)) {
         throw new SourceUnavailableError('source:generative', 'The whole photo cannot be sent within the engine’s per-image limit.');
       }
+      const marked = startedForMarkedArea(captured);
+      // Beside an area the control showed the regional hold: a call that would hold more stops and asks under the true amount.
+      const { firstFree, firstHoldMicros } = ports.spend.turnSlots();
+      const holdNotShown = !cropOnly && firstFree && firstHoldMicros !== null && configuredCeiling > firstHoldMicros && ports.imageServiceCapacity(true);
+      if (holdNotShown && !marked) throw new WholePhotoConsentRequiredError();
       const stageSize = frame?.transform.output ?? source;
       const stageAlpha = new Uint8Array(stageSize.width * stageSize.height);
       for (let ry = 0; ry < crop.height; ry += 1) {
@@ -1561,11 +1567,90 @@ export function createGeneralImageProgramTask<RequestToken>(
         generativeRegionRequiresGrant(originalAlpha)
         || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(stageAlpha, stageAlpha.length))
       );
-      // A first call asks before the allowance is known to cover it; a later one only when a free slot of the turn could
-      // take it. A turn that must ask for whole-photo scope below asks only that: its yes agrees to this as well.
       const scopeMissing = wholePhotoRequested && ports.clickScope.currentWholePhotoScope() === null;
-      if (ports.needsWholePhotoClick({ cropOnly }) && !scopeMissing && ports.imageServiceCapacity(ports.spend.turnSlots().firstFree)) {
-        throw new WholePhotoConsentRequiredError();
+      const assemble = (imageService: NonNullable<typeof activeImageService>) => {
+        const scopeTransform = frame?.transform ?? (userMask ? {
+          source: { width: source.width, height: source.height },
+          output: { width: source.width, height: source.height },
+          centerX: source.width / 2, centerY: source.height / 2, scale: 1, rotation: 0,
+        } : null);
+        const framedInput: GeneralImageFramedServiceInput | null = scopeTransform ? {
+          transform: scopeTransform,
+          padding: frame?.localRaster?.padding ?? null,
+          expandsCanvas: frame?.nativeExpansion !== undefined,
+          permission: userMask ?? null,
+        } : null;
+        const maskRgba = new Uint8Array(stageAlpha.length * 4);
+        for (let index = 0; index < stageAlpha.length; index += 1) maskRgba.fill(stageAlpha[index]!, index * 4, index * 4 + 4);
+        const maskPixels = encodeGeneralImagePixels(stageSize.width, stageSize.height, maskRgba);
+        if (!maskPixels) throw new Error('Could not encode generative layer mask.');
+        const serviceMask: GeneralImageAsset | null = wholePhotoRequested && !framedInput
+          ? null
+          : { id: userMask?.id ?? 'mask', name: userMask?.name ?? 'Mask', role: 'mask', ...maskPixels };
+        const approvedReferences = ports.approvedReferences();
+        // A graphic print sends the one graphic it places, and only when the person approved that graphic for sending.
+        const graphicReference = req.graphicPrint
+          ? graphicPrintReferenceToSend({ request: req, assets: captured.assets, approvedReferences, supported: imageServiceSupportsApprovedReferences(imageService), framed: Boolean(frame) })
+          : null;
+        const approvedRefsToSend = graphicReference ? [graphicReference]
+          : !cropOnly && approvedReferences.length > 0 && imageServiceSupportsApprovedReferences(imageService)
+            ? approvedReferences
+            : [];
+        const approvedReferenceDigests = approvedRefsToSend.map(ref => ref.pixelSha256);
+
+        const surgicalCheckpointRaster = cropOnly && patchKind === 'surgical-repair' && !frame && !framedInput && stageRaster
+          && stageRaster.width === source.width && stageRaster.height === source.height
+          && stageRaster.data.length === workingRaster.data.length
+          ? stageRaster : null;
+        const surgicalCheckpoint = surgicalCheckpointRaster
+          ? encodeGeneralImagePixels(source.width, source.height, surgicalCheckpointRaster.data)
+          : null;
+        if (surgicalCheckpointRaster && !surgicalCheckpoint) throw new Error('Could not encode surgical checkpoint pixels.');
+        // A crop-only removal's soft zone on the source grid (red = core, green = protected) for the carrier composition.
+        const softZone = cropOnly && (patchKind === 'remove' || patchKind === 'clean-plate' || graphicReference) && req.softZone && serviceMask
+          // A person's own area travels as an unreframed permission; only a graphic print may carry a soft zone beside it.
+          && !frame && (!framedInput || graphicReference !== null && graphicPrintAllowsPermission(framedInput)) && !surgicalCheckpoint && stageSize.width === source.width && stageSize.height === source.height
+          && source.width * source.height * (framedInput ? 4 : 3) <= GENERAL_IMAGE_LIMITS.maxTotalPixels
+          ? encodeSoftZonePixels(req.softZone, crop, stageSize) : null;
+
+        const pasteZone = cropOnly && (patchKind === 'remove' || patchKind === 'clean-plate') && !graphicReference && serviceMask
+          && !frame && !framedInput && !surgicalCheckpoint && stageSize.width === source.width && stageSize.height === source.height
+          ? encodeCropPasteZone(req.softZone, matte, crop, stageSize, status) : null;
+        const pasteZoneCarried = pasteZone !== null && pasteZone !== PASTE_ZONE_TOO_COMPLEX;
+
+        if (graphicReference && !softZone) throw new SourceUnavailableError('source:generative', GRAPHIC_PRINT_NOT_SENT);
+        const request = (): GeneralImageServiceRequest => ({
+          version: GENERAL_IMAGE_PROTOCOL,
+          taskId: ports.view().taskId!,
+          intentEpoch: revision,
+          prompt,
+          source,
+          mask: serviceMask,
+          ...(cropOnly ? { cropOnly, ...(!regional2K && !stepUp2K ? { quality: 'low' as const } : {}) } : {}),
+          ...(patchKind ? { patchKind } : {}),
+          ...(framedInput ? { framedInput } : {}),
+          ...(surgicalCheckpoint ? { surgicalCheckpoint } : {}),
+          ...(softZone ? { softZone } : {}),
+          ...(pasteZone ? { pasteZone } : {}),
+          ...(marked && status?.markedPhoto ? { markedPhotoShare: captured.sourcePhotoShare ?? 1 } : {}),
+          maskOrigin: effectiveAreaOrigin,
+          maxCostMicros: serviceCeiling,
+          imageService,
+          ...(approvedRefsToSend.length === 1
+            ? { approvedReference: approvedRefsToSend[0], approvedReferenceDigests }
+            : approvedRefsToSend.length > 1
+              ? { approvedReferences: approvedRefsToSend, approvedReferenceDigests }
+              : {}),
+        });
+        return { request, maskRgba, serviceMask, approvedReferenceDigests, surgicalCheckpointRaster, surgicalCheckpoint, softZone, pasteZoneCarried };
+      };
+      // Work for a marked area asks before the allowance is known to cover the call; a later call asks only when a free
+      // slot of the turn could take it. A turn that must ask for whole-photo scope below asks only that: its yes agrees
+      // to this as well. A call that is refused below in any case asks nothing.
+      let assembled: ReturnType<typeof assemble> | null = null;
+      if (marked && activeImageService && serviceCeiling > 0 && !scopeMissing && !(wholePhotoRequested && cropOnly) && stageAlpha.some(Boolean)) {
+        if (ports.imageServiceCapacity(firstFree)) assembled = assemble(activeImageService);
+        if (holdNotShown || assembled && ports.needsWholePhotoClick(assembled.request())) throw new WholePhotoConsentRequiredError();
       }
       if (!activeImageService || serviceCeiling <= 0
         || readsLedger && (ports.spend.state.ledgerState !== 'ready' || !ledgerAdmitsSecondTry(ledger, ports.view().taskId, serviceCeiling))
@@ -1582,79 +1667,10 @@ export function createGeneralImageProgramTask<RequestToken>(
         throw new SourceUnavailableError('source:generative', 'The paid patch needs a smaller, checked region.');
       }
       if (scopeMissing) throw new WholePhotoScopeRequiredError();
-      const scopeTransform = frame?.transform ?? (userMask ? {
-        source: { width: source.width, height: source.height },
-        output: { width: source.width, height: source.height },
-        centerX: source.width / 2, centerY: source.height / 2, scale: 1, rotation: 0,
-      } : null);
-      const framedInput: GeneralImageFramedServiceInput | null = scopeTransform ? {
-        transform: scopeTransform,
-        padding: frame?.localRaster?.padding ?? null,
-        expandsCanvas: frame?.nativeExpansion !== undefined,
-        permission: userMask ?? null,
-      } : null;
-      const maskRgba = new Uint8Array(stageAlpha.length * 4);
-      for (let index = 0; index < stageAlpha.length; index += 1) maskRgba.fill(stageAlpha[index]!, index * 4, index * 4 + 4);
-      const maskPixels = encodeGeneralImagePixels(stageSize.width, stageSize.height, maskRgba);
-      if (!maskPixels) throw new Error('Could not encode generative layer mask.');
-      const serviceMask: GeneralImageAsset | null = wholePhotoRequested && !framedInput
-        ? null
-        : { id: userMask?.id ?? 'mask', name: userMask?.name ?? 'Mask', role: 'mask', ...maskPixels };
-      const approvedReferences = ports.approvedReferences();
-      // A graphic print sends the one graphic it places, and only when the person approved that graphic for sending.
-      const graphicReference = req.graphicPrint
-        ? graphicPrintReferenceToSend({ request: req, assets: captured.assets, approvedReferences, supported: imageServiceSupportsApprovedReferences(activeImageService), framed: Boolean(frame) })
-        : null;
-      const approvedRefsToSend = graphicReference ? [graphicReference]
-        : !cropOnly && approvedReferences.length > 0 && imageServiceSupportsApprovedReferences(activeImageService)
-          ? approvedReferences
-          : [];
-      const approvedReferenceDigests = approvedRefsToSend.map(ref => ref.pixelSha256);
-
-      const surgicalCheckpointRaster = cropOnly && patchKind === 'surgical-repair' && !frame && !framedInput && stageRaster
-        && stageRaster.width === source.width && stageRaster.height === source.height
-        && stageRaster.data.length === workingRaster.data.length
-        ? stageRaster : null;
-      const surgicalCheckpoint = surgicalCheckpointRaster
-        ? encodeGeneralImagePixels(source.width, source.height, surgicalCheckpointRaster.data)
-        : null;
-      if (surgicalCheckpointRaster && !surgicalCheckpoint) throw new Error('Could not encode surgical checkpoint pixels.');
-      // A crop-only removal's soft zone on the source grid (red = core, green = protected) for the carrier composition.
-      const softZone = cropOnly && (patchKind === 'remove' || patchKind === 'clean-plate' || graphicReference) && req.softZone && serviceMask
-        // A person's own area travels as an unreframed permission; only a graphic print may carry a soft zone beside it.
-        && !frame && (!framedInput || graphicReference !== null && graphicPrintAllowsPermission(framedInput)) && !surgicalCheckpoint && stageSize.width === source.width && stageSize.height === source.height
-        && source.width * source.height * (framedInput ? 4 : 3) <= GENERAL_IMAGE_LIMITS.maxTotalPixels
-        ? encodeSoftZonePixels(req.softZone, crop, stageSize) : null;
-
-      const pasteZone = cropOnly && (patchKind === 'remove' || patchKind === 'clean-plate') && !graphicReference && serviceMask
-        && !frame && !framedInput && !surgicalCheckpoint && stageSize.width === source.width && stageSize.height === source.height
-        ? encodeCropPasteZone(req.softZone, matte, crop, stageSize, status) : null;
-      const pasteZoneCarried = pasteZone !== null && pasteZone !== PASTE_ZONE_TOO_COMPLEX;
-
-      if (graphicReference && !softZone) throw new SourceUnavailableError('source:generative', GRAPHIC_PRINT_NOT_SENT);
+      assembled ??= assemble(activeImageService);
+      const { request, maskRgba, serviceMask, approvedReferenceDigests, surgicalCheckpointRaster, surgicalCheckpoint, softZone, pasteZoneCarried } = assembled;
       const attemptImageEditOnce = () => ports.spend.dispatchImageEdit(
-        {
-          version: GENERAL_IMAGE_PROTOCOL,
-          taskId: ports.view().taskId!,
-          intentEpoch: revision,
-          prompt,
-          source,
-          mask: serviceMask,
-          ...(cropOnly ? { cropOnly, ...(!regional2K && !stepUp2K ? { quality: 'low' as const } : {}) } : {}),
-          ...(patchKind ? { patchKind } : {}),
-          ...(framedInput ? { framedInput } : {}),
-          ...(surgicalCheckpoint ? { surgicalCheckpoint } : {}),
-          ...(softZone ? { softZone } : {}),
-          ...(pasteZone ? { pasteZone } : {}),
-          maskOrigin: effectiveAreaOrigin,
-          maxCostMicros: serviceCeiling,
-          imageService: activeImageService,
-          ...(approvedRefsToSend.length === 1
-            ? { approvedReference: approvedRefsToSend[0], approvedReferenceDigests }
-            : approvedRefsToSend.length > 1
-              ? { approvedReferences: approvedRefsToSend, approvedReferenceDigests }
-              : {}),
-        },
+        request(),
         {
           signal,
           live: () => ports.live(runEpoch),

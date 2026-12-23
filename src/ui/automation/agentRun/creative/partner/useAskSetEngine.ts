@@ -7,6 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { askSetLinkedReadUnchanged } from './askSetSourceRevision';
 import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords } from './askSetReviewCopy';
+import { areaCropPhotoShare } from '@/lib/automation/generalImage/editScope';
 import { askCaptureProviderTarget } from '@/lib/automation/generalImage/wholePhotoScale';
 import type {
   GeneralImageCanvasPort,
@@ -519,7 +520,7 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
               candidateCount: 1, goal: words, assets: capture.selectionMask ? [capture.asset, capture.selectionMask] : [capture.asset],
               binding: capture.binding, sourceKey: capture.sourceKey,
               ...(capture.canonicalRegionKey ? { canonicalRegionKey: capture.canonicalRegionKey, canonicalRegion: capture.canonicalRegion,
-                areaEdit: true, areaOrigin: capture.areaOrigin } : {}),
+                areaEdit: true, areaOrigin: capture.areaOrigin, sourcePhotoShare: areaCropPhotoShare(capture.areaEdit) } : {}),
               sharePreviews: setup.sharePreviews, maxImageCostMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0,
               maxModelCostMicros: setup.maxModelCostMicros });
             update();

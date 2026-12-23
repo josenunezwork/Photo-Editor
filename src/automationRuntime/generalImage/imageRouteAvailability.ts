@@ -1,4 +1,5 @@
 import type { GeneralImageImageRouteBlocker, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { PAID_REGIONAL_SLOT_HOLD_MICROS } from '@/lib/automation/generalImage/paidTurnCalls';
 import type { GeneralImageServiceAvailability } from './generalImageServiceAvailability';
 
 /** The reservation of one matte-registered regional call; never the full-photo headroom. */
@@ -73,12 +74,16 @@ export function wholePhotoCallFitsServiceCeiling(service: ImageServiceDescriptor
 }
 
 /**
- * What happens to the whole photo in a request with a marked area. Every such turn stops and asks before any call that is
- * not a crop, whatever it costs (`wholePhotoStop.ts`), so all that is left to know is whether this service can send one.
+ * What happens to the whole photo in a request with an area. Work for an area the person marked always stops and asks
+ * before the image service sees 90% of the photo or more, whatever it costs and however it is sent (`wholePhotoStop.ts`).
+ * For an area the engine found, only a call that holds more than was shown asks: `asks-first` is said when that holds for
+ * every call of the run, so the call must also cost more than an extra slot of the turn holds (`paidTurnCalls.ts`).
  */
-export type WholePhotoRoute = 'never' | 'asks-first';
-export function wholePhotoRoute(service: ImageServiceDescriptor): WholePhotoRoute {
-  return wholePhotoCallFitsServiceCeiling(service) ? 'asks-first' : 'never';
+export type WholePhotoRoute = 'never' | 'asks-first' | 'sent-without-asking';
+export function wholePhotoRoute(service: ImageServiceDescriptor, engineArea = false): WholePhotoRoute {
+  if (!engineArea) return 'asks-first';
+  if (!wholePhotoCallFitsServiceCeiling(service)) return 'never';
+  return service.maxCostMicrosPerCall > Math.max(regionalImageDisclosedHoldMicros(service), PAID_REGIONAL_SLOT_HOLD_MICROS) ? 'asks-first' : 'sent-without-asking';
 }
 
 export interface ImageRouteAvailabilityInput {

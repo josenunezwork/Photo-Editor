@@ -43,7 +43,18 @@ export const GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE = 'general-image-preserva
 /** The worker understands a service request's `pasteZone`. An older worker refuses a request with an unknown field. */
 export const GENERAL_IMAGE_PASTE_ZONE_HEADER = 'X-Gimpshop-Paste-Zone';
 export const GENERAL_IMAGE_PASTE_ZONE_FEATURE = 'general-image-paste-zone-v1';
-export interface GeneralImageWorkerStatus { readonly pasteZone?: true }
+/** The worker understands a service request's `markedPhotoShare` and then prefers a window that is a crop of the photo. */
+export const GENERAL_IMAGE_MARKED_PHOTO_HEADER = 'X-Gimpshop-Marked-Photo';
+export const GENERAL_IMAGE_MARKED_PHOTO_FEATURE = 'general-image-marked-photo-v1';
+export interface GeneralImageWorkerStatus { readonly pasteZone?: true; readonly markedPhoto?: true }
+/** The person's photo behind a service request, for measuring how much of it a window shows (`sentPhotoShare.ts`). */
+export interface GeneralImageMarkedPhoto {
+  /** How much of the person's photo `photo` is: 1, or less when it is already a crop around their area. */
+  readonly share: number;
+  readonly photo: GeneralImagePixels;
+  /** Where that photo lies in the request's source when the source is a framed or extended canvas. */
+  readonly transform: import('./framing').GeneralImageFrameTransform | null;
+}
 export { GENERAL_IMAGE_LIMITS };
 /** Bounds for an explicit per-task model-call cap (experiments); a task without one uses GENERAL_IMAGE_LIMITS.maxModelCalls. */
 export const GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS = /*#__PURE__*/ Object.freeze({ min: 8, max: 48 });
@@ -459,7 +470,7 @@ export interface GeneralImageSamePhotoReference {
   readonly pixelSha256: string;
   readonly purpose?: string;
 }
-export interface GeneralImageServiceRequest { readonly framedInput?: import('./framing').GeneralImageFramedServiceInput; readonly surgicalCheckpoint?: GeneralImagePixels; readonly reference?: GeneralImageOriginalReferenceSelection; readonly approvedReference?: GeneralImageApprovedReference; readonly approvedReferences?: readonly GeneralImageApprovedReference[]; readonly approvedReferenceDigests?: readonly string[]; readonly samePhotoReference?: GeneralImageSamePhotoReference; readonly repairInput?: GeneralImageRepairServiceInput; readonly workingInput?: GeneralImageWorkingServiceInput; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly prompt: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; readonly maskOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly maxCostMicros: number; readonly quality?: 'low' | 'high'; readonly cropOnly?: true; readonly patchKind?: import('./paidPatchPrompt').PaidPatchKind; /** A crop-only removal's soft zone on the source grid (RGBA): red nonzero = core (always replaced), green nonzero = protected (never written, kept out of the drift fit), blue nonzero anywhere = the area the reply may be written over instead of the mask (local composition only, never sent); the mask minus the core is weighted by the carrier composition before its seam blend and pixel lock. */ readonly softZone?: GeneralImagePixels; /** A crop-only removal's write labels for the local composition (pasteZone.ts), read only after the reply and never sent to a provider; they replace the soft zone there. */ readonly pasteZone?: import('./pasteZone').GeneralImagePasteZone | 'too-complex'; readonly targetRegionId?: string; /** Source-pixel boxes the edit is meant to change (a finding-scoped repair's cited boxes); at most four. */ readonly targetRects?: readonly GeneralImageInspectionRect[]; readonly editScope?: import('./editScope').GeneralImageEditScope; readonly imageService?: GeneralImageImageServiceDescriptor; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
+export interface GeneralImageServiceRequest { /** Only in work the person marked an area for: how much of their photo `source` is (above 0, at most 1). The image service then sends less than nearly the whole photo whenever a smaller window works. */ readonly markedPhotoShare?: number; /** Inside the worker only: `markedPhotoShare` with the photo itself. Never on the wire. */ readonly markedPhoto?: GeneralImageMarkedPhoto; readonly framedInput?: import('./framing').GeneralImageFramedServiceInput; readonly surgicalCheckpoint?: GeneralImagePixels; readonly reference?: GeneralImageOriginalReferenceSelection; readonly approvedReference?: GeneralImageApprovedReference; readonly approvedReferences?: readonly GeneralImageApprovedReference[]; readonly approvedReferenceDigests?: readonly string[]; readonly samePhotoReference?: GeneralImageSamePhotoReference; readonly repairInput?: GeneralImageRepairServiceInput; readonly workingInput?: GeneralImageWorkingServiceInput; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly prompt: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; readonly maskOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly maxCostMicros: number; readonly quality?: 'low' | 'high'; readonly cropOnly?: true; readonly patchKind?: import('./paidPatchPrompt').PaidPatchKind; /** A crop-only removal's soft zone on the source grid (RGBA): red nonzero = core (always replaced), green nonzero = protected (never written, kept out of the drift fit), blue nonzero anywhere = the area the reply may be written over instead of the mask (local composition only, never sent); the mask minus the core is weighted by the carrier composition before its seam blend and pixel lock. */ readonly softZone?: GeneralImagePixels; /** A crop-only removal's write labels for the local composition (pasteZone.ts), read only after the reply and never sent to a provider; they replace the soft zone there. */ readonly pasteZone?: import('./pasteZone').GeneralImagePasteZone | 'too-complex'; readonly targetRegionId?: string; /** Source-pixel boxes the edit is meant to change (a finding-scoped repair's cited boxes); at most four. */ readonly targetRects?: readonly GeneralImageInspectionRect[]; readonly editScope?: import('./editScope').GeneralImageEditScope; readonly imageService?: GeneralImageImageServiceDescriptor; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
 export interface GeneralImageImageUsage {
   readonly textInputTokens: number;
   readonly imageInputTokens: number;
@@ -627,6 +638,8 @@ export interface GeneralImageTaskInput {
   readonly skipProgramMemory?: boolean;
   /** The person marked an area for this request, and a later turn dropped it because it covers the whole photo. Browser-local. */
   readonly startedFromMarkedArea?: true;
+  /** How much of the photo the source is when it is a crop around the marked area (above 0, at most 1). Read only to measure what a call shows. */
+  readonly sourcePhotoShare?: number;
   /**
    * Parts of the request an earlier turn left out of the result this task builds on, shown until a plan does them.
    * `keptDirections`: the source is a kept photo, so the goal and that many directions are already in it and only later

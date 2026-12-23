@@ -4,6 +4,8 @@
  * on. The real controller runs; the worker is a stand-in that records what would leave. No provider is reached.
  */
 import { describe, expect, it, vi } from 'vitest';
+import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
@@ -13,7 +15,7 @@ import {
   type GeneralImageTaskInput, type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
-import { createGeneralImageFollowupController } from './generalImageFollowupController';
+import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { wholePhotoRoute } from './imageRouteAvailability';
@@ -36,11 +38,11 @@ const REVISION = { openai: 'openai-image-reference-png-v5', gemini: 'gemini-imag
 const CAPS = [100_000, 150_000, 150_001, 200_000, 500_000] as const;
 const ROUTES = CAPS.flatMap(cap => (['openai', 'gemini'] as const).map(provider => ({ cap, provider })));
 
-type Patch = Readonly<{ id: string; prompt: string; crop?: true }>;
+type Patch = Readonly<{ id: string; prompt: string; crop?: true; part?: string }>;
 const WHOLE_EDIT: Patch = { id: 'l-1', prompt: PROMPT };
 const CROP_EDIT: Patch = { id: 'l-1', prompt: 'Remove the cable', crop: true };
-const layer = ({ id, prompt, crop }: Patch) => ({
-  id, kind: 'patch' as const, where: { part: 'whole-photo' }, detail: 'none' as const,
+const layer = ({ id, prompt, crop, part = 'whole-photo' }: Patch) => ({
+  id, kind: 'patch' as const, where: { part }, detail: 'none' as const,
   source: { generative: { prompt, refs: [], ...(crop ? { kind: 'remove' as const } : {}) } },
 });
 
@@ -83,7 +85,8 @@ function fixture({ cap, provider }: { cap: number; provider: Provider }, plan: r
   const capture: GeneralImageCapture = { binding, asset: source, sourceKey: 'src-1' };
   const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => capture), publish: vi.fn() };
   let seq = 0;
-  const makeController = () => createGeneralImageTaskController(worker, canvas, {
+  const makeController = (options: Partial<Parameters<typeof createGeneralImageTaskController>[2]> = {}) => createGeneralImageTaskController(worker, canvas, {
+    ...options,
     createTaskId: () => `task-${String(++seq)}`,
     createPreview: async (preview, assetId, role) => ({ assetId, role, width: preview.width, height: preview.height, dataUrl: 'data:image/png;base64,AA==' }),
   });
@@ -91,6 +94,19 @@ function fixture({ cap, provider }: { cap: number; provider: Provider }, plan: r
   const sent = () => vi.mocked(worker.imageEdit).mock.calls.map(([request]) => request.cropOnly === true ? 'crop' : 'whole');
   const holds = () => vi.mocked(worker.imageEdit).mock.calls.map(([request]) => request.maxCostMicros);
   return { worker, input, sent, holds, makeController, answer };
+}
+/** The upper half of the photo is a part the engine found by itself. */
+function shelfScene() {
+  const size = { width: W, height: H }, whole = new Uint8Array(W * H).fill(255), half = whole.map((value, at) => at < W ? value : 0);
+  const atlas: PartAtlas = {
+    workingSize: size, nativeSize: size, isReliable: () => true, listPicks: () => [1], listParts: () => ['shelf', 'whole-photo'],
+    getMask: ref => 'part' in ref && ref.part === 'whole-photo' ? whole : half,
+  };
+  const scene: LayerProgramWireScene = {
+    native: size, working: size, backdrop: 'uncertain', subject: null, tilt: null, corners: [], logoReference: false, upscale: false, generativeEditAvailable: true,
+    parts: [{ pick: 1, id: 'shelf', kind: 'object', label: 'Shelf', box: { left: 0, top: 0, right: 10000, bottom: 5000 }, reliable: true }],
+  };
+  return { scene, atlas };
 }
 const withGraphic: Partial<GeneralImageTaskInput> = {
   assets: [source, maskOf(4), graphic],
@@ -217,7 +233,7 @@ describe('a turn started for a marked area', () => {
   });
 
   it.each(ROUTES)('a mark over the whole photo is still a mark, in a follow-up too ($provider, $cap)', async route => {
-    const f = fixture(route, [WHOLE_EDIT], W * H), controller = createGeneralImageFollowupController(f.makeController, { capture: vi.fn(), publish: vi.fn() } as never);
+    const f = fixture(route, [WHOLE_EDIT], W * H), controller = createGeneralImageFollowupController(() => f.makeController(), { capture: vi.fn(), publish: vi.fn() } as never);
     try {
       await controller.start(f.input);
       expect(asks(controller)).toBe(true);
@@ -241,14 +257,15 @@ describe('a turn started for a marked area', () => {
 
 it('the last step before the worker refuses, unreserved, a whole photo that no route asked for', async () => {
   const f = fixture({ cap: 100_000, provider: 'openai' }), controller = f.makeController();
-  const consent = createWholePhotoConsent(() => f.input);
+  const service = (await f.worker.status(new AbortController().signal)).imageService;
+  const consent = createWholePhotoConsent({ input: () => f.input, service: () => service, keeps: () => 0 });
   let view = { ...controller.getSnapshot(), assignmentId: 'assignment-1', taskId: 'task-1' };
   const spend = createGeneralImageSpendLedger(f.worker, {
     view: () => view, set: partial => { view = { ...view, ...partial, assignmentId: 'assignment-1', taskId: 'task-1' }; },
     disposed: () => false, hasSharedAllowance: () => false, now: Date.now, journal: vi.fn(), needsWholePhotoClick: consent.needsClick,
   });
   const send = (cropOnly: boolean) => spend.dispatchImageEdit({
-    version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: PROMPT, source, mask: maskOf(4), maxCostMicros: 100_000, ...(cropOnly ? { cropOnly } : {}),
+    version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: PROMPT, source, mask: maskOf(4), ...(service ? { imageService: service } : {}), maxCostMicros: 100_000, ...(cropOnly ? { cropOnly } : {}),
   }, { signal: new AbortController().signal, live: () => true, begin: vi.fn(), end: vi.fn(), onDelivered: result => result.pixels });
   try {
     spend.startAssignment(1_000_000, false, ['regional']);
@@ -263,10 +280,52 @@ it('the last step before the worker refuses, unreserved, a whole photo that no r
   } finally { spend.dispose(); controller.dispose(); }
 });
 
-it('the Send card promises the separate click for every service that can send a whole photo', () => {
+it('the Send card promises the separate click for every service', () => {
   for (const { cap, provider } of ROUTES) {
-    expect(wholePhotoRoute({ provider, model: 'image', maxCostMicrosPerCall: cap, executionRevision: REVISION[provider] })).toBe('asks-first');
+    const service = { provider, model: 'image', maxCostMicrosPerCall: cap, executionRevision: REVISION[provider] };
+    expect(wholePhotoRoute(service)).toBe('asks-first');
+    // An area the engine found: only a call that holds more than any slot of the turn asks.
+    expect(wholePhotoRoute(service, true)).toBe(cap > 200_000 ? 'asks-first' : 'sent-without-asking');
   }
-  // A Gemini service held below its whole-photo minimum never sends one.
-  expect(wholePhotoRoute({ provider: 'gemini', model: 'image', maxCostMicrosPerCall: 500_000, executionRevision: 'gemini-image-jpeg-v4' })).toBe('never');
+  const gemini = { provider: 'gemini', model: 'image', maxCostMicrosPerCall: 500_000, executionRevision: 'gemini-image-jpeg-v4' };
+  // Held below its whole-photo minimum it sends none, but an extended canvas can still make a crop show the whole photo.
+  expect([wholePhotoRoute(gemini), wholePhotoRoute(gemini, true)]).toEqual(['asks-first', 'never']);
+});
+
+describe('work with no area the person marked', () => {
+  /** What main does: only a call that holds more than was shown asks, and its words name no marked area. */
+  const asMain = (cap: number) => cap > 150_000;
+  it.each(ROUTES)('an area the engine found adds no click ($provider, $cap)', async route => {
+    const f = fixture(route, [WHOLE_EDIT], 4, { areaOrigin: 'engine' }), controller = f.makeController();
+    try {
+      await controller.start(f.input);
+      expect({ asked: asks(controller), sent: f.sent() }).toEqual(asMain(route.cap) ? { asked: true, sent: [] } : { asked: false, sent: ['whole'] });
+      expect(JSON.stringify(controller.getSnapshot().question ?? '')).not.toMatch(/marked area/iu);
+    } finally { controller.dispose(); }
+  });
+
+  it.each(ROUTES)('an area with no recorded origin is read as the person\'s mark ($provider, $cap)', async route => {
+    const f = fixture(route, [WHOLE_EDIT], 4, { areaOrigin: undefined }), controller = f.makeController();
+    try {
+      await controller.start(f.input);
+      expect({ asked: asks(controller), sent: f.sent() }).toEqual({ asked: true, sent: [] });
+    } finally { controller.dispose(); }
+  });
+
+  it.each([100_000, 150_000])('Try again sends as the first request did (openai, %i)', async cap => {
+    const f = fixture({ cap, provider: 'openai' }, [{ ...WHOLE_EDIT, part: 'shelf' }], 0, { goal: 'Generate a deeper red apple.' });
+    const canvas = { capture: vi.fn(async () => ({ binding: f.input.binding, asset: source, sourceKey: 'src-1' })), publish: vi.fn() };
+    const controller = createGeneralImageFollowupController(() => f.makeController({ layerProgramHooks: { buildSceneAndAtlas: shelfScene } }), canvas as never);
+    try {
+      await controller.start(f.input);
+      await settled(controller);
+      if (controller.getSnapshot().question?.canAuthorizeWholePhoto) { await controller.authorizeWholePhoto!(); await settled(controller); }
+      const before = f.sent().length;
+      expect(before).toBeGreaterThan(0);
+      await generalImageFollowups(controller)!.send('Try again');
+      await settled(controller);
+      expect(asks(controller)).toBe(false);
+      expect(f.sent()).toHaveLength(before + 1);
+    } finally { controller.dispose(); }
+  });
 });

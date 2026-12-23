@@ -18,7 +18,7 @@ import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneral
 import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
 import { requestsRemovalRepair } from './generalImageProgramDrafts';
-import { startedForMarkedArea } from './wholePhotoStop';
+import { carriedMark, startedForMarkedArea } from './wholePhotoStop';
 
 /** Closed cause of the latest failed follow-up pass (host state only, never model text). */
 export type GeneralImageFollowupFailureCause = import('@/lib/automation/generalImage/types').GeneralImageImageRouteBlocker
@@ -415,7 +415,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         const nextAssets = keepArea && candidateMask ? [...baseAssets, candidateMask] : baseAssets;
         const nextAreaEdit = capture.areaEdit ? true : original.areaEdit;
         original = {
-          ...restOriginal, ...(startedForMarkedArea(original) ? { startedFromMarkedArea: true as const } : {}),
+          ...restOriginal, ...carriedMark(original, capture),
           binding: capture.binding,
           sourceKey: capture.sourceKey,
           // Omit nativeSourceSize only when an area crop keeps its canonicalRegion (which holds the photo's size);
@@ -499,7 +499,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       if (!matchesKeptCapture(capture)) { notice = COPY.closed; return false; }
       publicationBase = capture.asset; retake(capture); changedCounts = new WeakMap();
       original = {
-        ...original,
+        ...original, ...carriedMark(original, capture),
         binding: capture.binding,
         sourceKey: capture.sourceKey,
         ...(capture.canonicalRegionKey !== undefined ? { canonicalRegionKey: capture.canonicalRegionKey } : {}),

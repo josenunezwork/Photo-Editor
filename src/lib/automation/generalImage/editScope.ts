@@ -60,6 +60,11 @@ export function isWholePhotoEngineRegionCoverage(editableFraction: number): bool
   return Number.isFinite(editableFraction) && editableFraction >= GENERAL_IMAGE_WHOLE_PHOTO_REGION_COVERAGE_THRESHOLD;
 }
 
+/** How much of the photo a captured source shows when it is a crop around the marked area; undefined for the photo itself. */
+export function areaCropPhotoShare(plan: Readonly<{ cropRect: Readonly<{ width: number; height: number }>; documentWidth: number; documentHeight: number }> | undefined): number | undefined {
+  return plan && Math.min(1, plan.cropRect.width * plan.cropRect.height / (plan.documentWidth * plan.documentHeight));
+}
+
 export interface GeneralImageWholePhotoFlag {
   readonly taskId: string;
   readonly turnId: number;

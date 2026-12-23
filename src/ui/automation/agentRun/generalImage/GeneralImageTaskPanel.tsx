@@ -35,7 +35,7 @@ import type { ChangeEvent, ReactNode } from 'react';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImagePublication, type GeneralImageRemovalSeed, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
-import { resolveGeneralImageAreaOrigin, type GeneralImageAreaOrigin } from '@/lib/automation/generalImage/editScope';
+import { areaCropPhotoShare, resolveGeneralImageAreaOrigin, type GeneralImageAreaOrigin } from '@/lib/automation/generalImage/editScope';
 import { generalImageResultScopeSentence } from '@/lib/automation/generalImage/pixelLock';
 import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { renderMaskOverlayPixels } from '@/lib/automation/generalImage/regionOverlay';
@@ -1376,7 +1376,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         ...(approvedImageReferences.length > 0 ? { approvedImageReferences } : {}),
         ...(sourceCapture.canonicalRegionKey ? { canonicalRegionKey: sourceCapture.canonicalRegionKey } : {}),
         ...(sourceCapture.canonicalRegion ? { canonicalRegion: sourceCapture.canonicalRegion } : {}),
-        ...(hasCapturedArea || importedMask ? { areaEdit: true } : {}),
+        ...(hasCapturedArea || importedMask ? { areaEdit: true, sourcePhotoShare: areaCropPhotoShare(sourceCapture.areaEdit) } : {}),
         ...(taskAreaOrigin !== undefined ? { areaOrigin: taskAreaOrigin } : {}),
         ...(removalSeed ? { removalSeed } : {}),
         sourceKey: sourceCapture.sourceKey, sharePreviews: effectiveSharePreviews, maxImageCostMicros: nextTaskImageAllowance, maxModelCostMicros, ...(projectId ? { programMemoryProjectId: projectId } : {}), ...(methodsForTask.length ? { requireInitialPlan: true, selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
@@ -2754,7 +2754,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             regionData={sendRegionData}
             regionOverlayUrl={sendRegionOverlayUrl}
             areaOverlayUrl={cardAreaOverlayUrl}
-            hasMarkedArea={activeAskArea.hasArea || Boolean(sendMaskAsset)}
+            hasMarkedArea={activeAskArea.hasArea || Boolean(sendMaskAsset)} engineArea={sourceCapture?.areaOrigin === 'engine'}
             areaToolMode={activeAskArea.toolMode}
             areaFinding={activeAskArea.finding}
             onAdjustArea={mode => {

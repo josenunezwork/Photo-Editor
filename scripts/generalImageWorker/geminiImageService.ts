@@ -16,12 +16,12 @@ import {
   type GeminiSelectedReferenceContext,
   type PreparedGeminiSelectedReference,
 } from './geminiSelectedReferenceContext';
-import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, measureGeminiFocusWindowAnchors, cropGeminiFocusWindow, focusWindowFrameCutSides, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, geminiPlaneComponentBoxes, GEMINI_AVOID_BISECT_MIN_PIXELS, GEMINI_SURGICAL_FOCUS_LIMITS, type GeminiFocusWindow, type GeminiPixelRect, type GeminiFrameMapping } from './geminiFrameMapping';
+import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, cropGeminiFocusWindow, focusWindowFrameCutSides, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, geminiPlaneComponentBoxes, GEMINI_AVOID_BISECT_MIN_PIXELS, type GeminiFocusWindow, type GeminiFrameMapping } from './geminiFrameMapping';
 import { pasteZoneFacts, sentPasteZone } from './pasteZonePlanes';
 import { capPaidCarrierMeasurements, composePaidCarrierResult, pasteBackArea, softZonePastePlane, type GeminiTaskRegions, type GenerativeSoftZone } from './composePaidCarrierResult';
 export { capPaidCarrierMeasurements as capGeminiMeasurements, composePaidCarrierResult as composeGeminiCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
 import { detectPaidPatchKind, isPaidPatchKind, paidPatchPrompt, PaidPatchSubjectError, type PaidPatchKind } from './paidPatchPrompt';
-import { geminiEditInput, geminiMaskBox, geminiMaskFreeBrief, geminiRegionalCoreBox, geminiRegionalMaskImageNeeded, geminiRegionalMaskTarget, geminiRegionalPromptBytes, geminiRegionalSourceJpeg, geminiThinkingLevelForPatchKind } from './geminiEditInput';
+import { geminiEditInput, geminiMaskFreeBrief, geminiRegionalCoreBox, geminiRegionalMaskImageNeeded, geminiRegionalMaskTarget, geminiRegionalPromptBytes, geminiRegionalSourceJpeg, geminiThinkingLevelForPatchKind } from './geminiEditInput';
 import { requestTargetRects } from './targetBoxes';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GENERAL_IMAGE_RESPONSE_FINISH_REASONS, type GeneralImageImageResponseDiagnostic, type GeneralImageResponseFinishReason } from '@/lib/automation/generalImage/errors';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
@@ -38,7 +38,20 @@ import { isRecord } from '@/lib/guards';
 import { decodeGeminiJpeg, readGeminiJpegGeometry, GeminiJpegDecodeFailure } from './geminiJpegDecode';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { composeGeminiGraphicPrint, geminiGraphicMaskPlane, geminiGraphicPrintInput, geminiGraphicReferencePng, geminiGraphicReferenceTokens, isGeminiGraphicPrintRequest, placeGeminiGraphicWindow } from './geminiGraphicPrint';
-import { GEMINI_HARD_MASK_PATCH_KINDS, GEMINI_HARD_MASK_REVISION_SUFFIX, geminiHardMaskImageSize, geminiHardMaskPlane, geminiHardMaskRequestBody, planGeminiHardMaskWindow, readGeminiPngGeometry, type GeminiRegionalMaskMode } from './geminiHardMask';
+import { geminiHardMaskImageSize, geminiHardMaskPlane, geminiHardMaskRequestBody, readGeminiPngGeometry, type GeminiRegionalMaskMode } from './geminiHardMask';
+import {
+  canvasTable, GEMINI_HARD_MASK_AUTO_PATCH_KINDS, GEMINI_HARD_MASK_AUTO_REVISION_SUFFIX, GEMINI_HARD_MASK_PATCH_KINDS, GEMINI_HARD_MASK_REVISION_SUFFIX,
+  GEMINI_IMAGE_DEFAULT_MODEL as REVIEWED_MODEL, GEMINI_IMAGE_LITE_MODEL, GEMINI_IMAGE_LITE_REVISION_SUFFIX, GEMINI_IMAGE_NANO_BANANA_2_1_MODEL,
+  GEMINI_IMAGE_NANO_BANANA_3_REVISION_SUFFIX, GEMINI_ROUTED_REVISION_SUFFIX, GEMINI_ROUTINE_PATCH_KINDS, planGeminiRequest,
+  type Canvas, type GeminiCanvasModel, type GeminiFullFramePlan, type GeminiImageModel,
+} from '@/lib/automation/generalImage/paidImagePlan';
+import { markedPhotoCrop } from '@/lib/automation/generalImage/sentPhotoShare';
+export {
+  focusWindowHasEnoughExteriorAnchors, GEMINI_2K_CANVASES, GEMINI_HARD_MASK_AUTO_PATCH_KINDS, GEMINI_HARD_MASK_AUTO_REVISION_SUFFIX, GEMINI_IMAGE_DEFAULT_MODEL,
+  GEMINI_IMAGE_LITE_MODEL, GEMINI_IMAGE_LITE_REVISION_SUFFIX, GEMINI_IMAGE_NANO_BANANA_2_1_MODEL, GEMINI_IMAGE_NANO_BANANA_3_REVISION_SUFFIX,
+  GEMINI_NANO_BANANA_3_2K_CANVASES, GEMINI_ROUTED_REVISION_SUFFIX, GEMINI_ROUTINE_PATCH_KINDS, isGeminiUpscaleDetailPrompt, selectGeminiFullFramePlan,
+  type GeminiCanvasModel, type GeminiFullFramePlan, type GeminiImageModel,
+} from '@/lib/automation/generalImage/paidImagePlan';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   approvedReferencesOf,
@@ -69,19 +82,7 @@ const GEMINI_GENERATION_BLOCK_CODES = new Set([
   'safety', 'recitation', 'language', 'prohibited_content', 'spii', 'blocklist',
   'image_safety', 'image_prohibited_content', 'image_recitation', 'image_other', 'content_blocked',
 ]);
-/** The default (owner, 2026-12-08): Nano Banana 3, the newest Gemini image model (ADR 0156). */
-const REVIEWED_MODEL = 'gemini-nano-banana-3';
-export const GEMINI_IMAGE_DEFAULT_MODEL = REVIEWED_MODEL;
-/** The previous default stays admitted, priced and on its own canvases so a saved configuration still runs. */
-export const GEMINI_IMAGE_NANO_BANANA_2_1_MODEL = 'gemini-nano-banana-2.1' as const;
-/** Opt-in Nano Banana 2 Lite: 1K only, its own revision suffix, hold and usage pricing. The default stays REVIEWED_MODEL. */
-export const GEMINI_IMAGE_LITE_MODEL = 'gemini-3.1-flash-lite-image';
-export type GeminiImageModel = typeof REVIEWED_MODEL | typeof GEMINI_IMAGE_NANO_BANANA_2_1_MODEL | typeof GEMINI_IMAGE_LITE_MODEL;
-export const GEMINI_IMAGE_LITE_REVISION_SUFFIX = '-lite-v1';
-/** Nano Banana 3 bodies differ from 2.1 (own canvases, no max_output_tokens), so they carry their own revision suffix. */
-export const GEMINI_IMAGE_NANO_BANANA_3_REVISION_SUFFIX = '-nb3-v1';
 export const GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS = 300_000;
-const LITE_RATIOS = new Set(['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']);
 export const GEMINI_IMAGE_EXECUTION_REVISION = 'gemini-image-jpeg-v4';
 export const GEMINI_IMAGE_2K_EXECUTION_REVISION = 'gemini-image-jpeg-2k-v3';
 export const GEMINI_IMAGE_FULL_FRAME_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-v3';
@@ -104,60 +105,6 @@ export const GEMINI_IMAGE_MIN_RESERVATION_MICROS = 1_500_000;
 export const GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS = 150_000;
 const MAX_CATALOG_BYTES = 2 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
-
-interface Canvas { readonly width: number; readonly height: number; readonly ratio: string }
-const CANVASES: readonly Canvas[] = [
-  { ratio: '1:1', width: 1024, height: 1024 }, { ratio: '2:3', width: 848, height: 1264 },
-  { ratio: '3:2', width: 1264, height: 848 }, { ratio: '3:4', width: 896, height: 1200 },
-  { ratio: '4:3', width: 1200, height: 896 }, { ratio: '4:5', width: 928, height: 1152 },
-  { ratio: '5:4', width: 1152, height: 928 }, { ratio: '9:16', width: 768, height: 1376 },
-  { ratio: '16:9', width: 1376, height: 768 }, { ratio: '21:9', width: 1584, height: 672 },
-  { ratio: '1:4', width: 512, height: 2048 }, { ratio: '4:1', width: 2048, height: 512 },
-  { ratio: '1:8', width: 384, height: 3072 }, { ratio: '8:1', width: 3072, height: 384 },
-];
-/**
- * Nano Banana 3 1K canvases, from https://aistudio.google.com/docs/image-generation#aspect-ratios-and-image-size (read
- * 2026-12-08). They differ from 2.1 for every ratio but 1:1, 1:4 and 4:1; 3:2 (1248x832) and 4:5 (895x1120) were
- * confirmed live on 2026-12-08.
- */
-const NANO_BANANA_3_CANVASES: readonly Canvas[] = Object.freeze([
-  { ratio: '1:1', width: 1024, height: 1024 }, { ratio: '2:3', width: 832, height: 1248 },
-  { ratio: '3:2', width: 1248, height: 832 }, { ratio: '3:4', width: 864, height: 1152 },
-  { ratio: '4:3', width: 1152, height: 864 }, { ratio: '4:5', width: 895, height: 1120 },
-  { ratio: '5:4', width: 1120, height: 895 }, { ratio: '9:16', width: 756, height: 1344 },
-  { ratio: '16:9', width: 1344, height: 756 }, { ratio: '21:9', width: 1493, height: 640 },
-  { ratio: '1:4', width: 512, height: 2048 }, { ratio: '4:1', width: 2048, height: 512 },
-  { ratio: '1:8', width: 352, height: 2816 }, { ratio: '8:1', width: 2816, height: 352 },
-].map(canvas => Object.freeze(canvas)));
-/**
- * 2K canvases for the ten aspect ratios every Gemini 3 image model documents (twice each 1K canvas). Each size was
- * confirmed live on gemini-nano-banana-2.1 on 2026-12-06 (one probe per ratio; 1:1 and 3:2 by the imgneon probes).
- */
-export const GEMINI_2K_CANVASES: readonly Canvas[] = Object.freeze([
-  { ratio: '1:1', width: 2048, height: 2048 }, { ratio: '2:3', width: 1696, height: 2528 },
-  { ratio: '3:2', width: 2528, height: 1696 }, { ratio: '3:4', width: 1792, height: 2400 },
-  { ratio: '4:3', width: 2400, height: 1792 }, { ratio: '4:5', width: 1856, height: 2304 },
-  { ratio: '5:4', width: 2304, height: 1856 }, { ratio: '9:16', width: 1536, height: 2752 },
-  { ratio: '16:9', width: 2752, height: 1536 }, { ratio: '21:9', width: 3168, height: 1344 },
-].map(canvas => Object.freeze(canvas)));
-/** Nano Banana 3 2K canvases for the same ten ratios, from the same table (read 2026-12-08); the largest is 4.13 MP. */
-export const GEMINI_NANO_BANANA_3_2K_CANVASES: readonly Canvas[] = Object.freeze([
-  { ratio: '1:1', width: 2048, height: 2048 }, { ratio: '2:3', width: 1664, height: 2496 },
-  { ratio: '3:2', width: 2496, height: 1664 }, { ratio: '3:4', width: 1752, height: 2336 },
-  { ratio: '4:3', width: 2336, height: 1752 }, { ratio: '4:5', width: 1817, height: 2272 },
-  { ratio: '5:4', width: 2272, height: 1817 }, { ratio: '9:16', width: 1530, height: 2720 },
-  { ratio: '16:9', width: 2720, height: 1530 }, { ratio: '21:9', width: 3061, height: 1312 },
-].map(canvas => Object.freeze(canvas)));
-/** `false` is the 2.1 table (the historical default for offline callers), `true` the Lite table. */
-export type GeminiCanvasModel = boolean | GeminiImageModel;
-interface CanvasTable { readonly oneK: readonly Canvas[]; readonly twoK: readonly Canvas[]; readonly focus2K: readonly Canvas[]; readonly autoFullFrame2K: Canvas }
-function canvasTable(model: GeminiCanvasModel): CanvasTable {
-  return model === REVIEWED_MODEL ? NANO_BANANA_3_TABLE : model === true || model === GEMINI_IMAGE_LITE_MODEL ? LITE_TABLE : NANO_BANANA_2_1_TABLE;
-}
-function byRatioCloseness(canvases: readonly Canvas[], width: number, height: number): Canvas[] {
-  const target = width / height;
-  return [...canvases].sort((a, b) => Math.abs(Math.log(a.width / a.height / target)) - Math.abs(Math.log(b.width / b.height / target)) || a.width * a.height - b.width * b.height);
-}
 
 export interface GeminiImageServiceOptions {
   readonly apiKey: string;
@@ -204,17 +151,6 @@ export interface GeminiImageServiceOptions {
    */
   readonly regionalMask?: GeminiRegionalMaskMode;
 }
-/**
- * The kinds 'auto' (the default) sends with the hard mask: removals (owner decision 2026-12-08, for a mask that is not
- * worse than the envelope). The mask is neighbour-safe: the target and its shadow with a margin, never a neighbouring
- * object; a call whose target a neighbour overlaps goes as the envelope. The hard mask sends the envelope's crop grown
- * with real photo to at least 512 px a side, at the crop's own resolution as PNG, with the binary mask. A crop it
- * cannot take, or whose price bound exceeds the call's hold, keeps the envelope; `regionalMask: 'envelope'` forces the
- * envelope for every kind. Clean plates and repairs stay on the envelope unless 'hard-mask' is set.
- */
-export const GEMINI_HARD_MASK_AUTO_PATCH_KINDS: ReadonlySet<PaidPatchKind> = new Set<PaidPatchKind>(['remove']);
-/** 'auto' sends a different set of kinds with the hard mask than 'hard-mask' does, so receipts and caches tell them apart. */
-export const GEMINI_HARD_MASK_AUTO_REVISION_SUFFIX = '-mask-remove-v1';
 export const GEMINI_REGIONAL_MASK_DEFAULT: GeminiRegionalMaskMode = 'auto';
 
 export interface GeminiImageService {
@@ -425,101 +361,6 @@ function canvasFor(width: number, height: number, imageSize: '1K' | '2K', canvas
   candidates.sort((a, b) => Math.abs(Math.log(a.width / a.height / (width / height))) - Math.abs(Math.log(b.width / b.height / (width / height))) || a.width * a.height - b.width * b.height);
   return candidates[0] ?? null;
 }
-const FOCUS_1K_RATIOS = new Set(['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9']);
-function buildCanvasTable(oneK: readonly Canvas[], twoK: readonly Canvas[]): CanvasTable {
-  return Object.freeze({
-    oneK, twoK,
-    focus2K: twoK.filter(canvas => FOCUS_1K_RATIOS.has(canvas.ratio)),
-    // The only 2K carrier automatic full-photo sizing may choose (unchanged from before all ten 2K ratios).
-    autoFullFrame2K: twoK.find(canvas => canvas.ratio === '3:2')!,
-  });
-}
-const NANO_BANANA_2_1_TABLE = buildCanvasTable(CANVASES, GEMINI_2K_CANVASES);
-const LITE_TABLE = buildCanvasTable(CANVASES.filter(canvas => LITE_RATIOS.has(canvas.ratio)), GEMINI_2K_CANVASES);
-const NANO_BANANA_3_TABLE = buildCanvasTable(NANO_BANANA_3_CANVASES, GEMINI_NANO_BANANA_3_2K_CANVASES);
-
-export function isGeminiUpscaleDetailPrompt(prompt: string): boolean {
-  return /\b(upscal\w*|enlarg\w*|super[- ]?res\w*|high[- ]?res\w*|crisp\s+detail|1000\s*px)\b/i.test(prompt);
-}
-
-export interface GeminiFullFramePlan {
-  readonly imageSize: '1K' | '2K';
-  readonly canvas: Canvas;
-  readonly focus: GeminiFocusWindow | null;
-  readonly mapping: GeminiFrameMapping;
-}
-
-export const FOCUS_WINDOW_MIN_EXTERIOR_TEXTURE_SHARE = 0.22;
-export const FOCUS_WINDOW_MIN_FULL_FRAME_SHARE_GAIN = 0.04;
-const FOCUS_WINDOW_ANCHOR_GRADIENT = 12;
-const FOCUS_WINDOW_MIN_TEXTURED_PIXELS = 256;
-
-/**
- * Verifies a magnified focus crop retains enough unmasked exterior texture anchors for post-edit registration.
- * On studio-white product photos where a wide text mask covers most of the cropped object, cropping away
- * exterior landmarks can drop unmasked texture below 22% and cause alignment rejection; falling back to the
- * full frame keeps all rigid anchors visible.
- */
-export function focusWindowHasEnoughExteriorAnchors(
-  source: Uint8Array | null | undefined,
-  mask: Uint8Array | null,
-  width: number,
-  height: number,
-  focus: GeminiFocusWindow,
-): boolean {
-  const count = width * height;
-  if (!source || !mask || source.length !== count * 4 || mask.length !== count * 4 || width < 3 || height < 3) return true;
-  const fx0 = focus.x;
-  const fy0 = focus.y;
-  const fx1 = focus.x + focus.width;
-  const fy1 = focus.y + focus.height;
-  let fullTotTex = 0;
-  let fullOutTex = 0;
-  let focusTotTex = 0;
-  let focusOutTex = 0;
-  for (let y = 1; y < height - 1; y += 1) {
-    const row = y * width;
-    const inFocusY = y >= fy0 && y < fy1;
-    for (let x = 1; x < width - 1; x += 1) {
-      const idx = row + x;
-      const off = idx * 4;
-      if (source[off + 3]! === 0) continue;
-      const r = source[off]!;
-      const g = source[off + 1]!;
-      const b = source[off + 2]!;
-      const nL = off - 4;
-      const nR = off + 4;
-      const nU = off - width * 4;
-      const nD = off + width * 4;
-      const textured = (
-        Math.abs(r - source[nL]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
-        || Math.abs(g - source[nL + 1]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
-        || Math.abs(b - source[nL + 2]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
-        || Math.abs(r - source[nR]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
-        || Math.abs(g - source[nR + 1]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
-        || Math.abs(b - source[nR + 2]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
-        || Math.abs(r - source[nU]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
-        || Math.abs(g - source[nU + 1]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
-        || Math.abs(b - source[nU + 2]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
-        || Math.abs(r - source[nD]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
-        || Math.abs(g - source[nD + 1]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
-        || Math.abs(b - source[nD + 2]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
-      );
-      if (!textured) continue;
-      const unmasked = mask[off + 3]! === 0;
-      fullTotTex += 1;
-      if (unmasked) fullOutTex += 1;
-      if (inFocusY && x >= fx0 && x < fx1) {
-        focusTotTex += 1;
-        if (unmasked) focusOutTex += 1;
-      }
-    }
-  }
-  if (focusTotTex < FOCUS_WINDOW_MIN_TEXTURED_PIXELS || fullTotTex < FOCUS_WINDOW_MIN_TEXTURED_PIXELS) return true;
-  const focusOutShare = focusOutTex / focusTotTex;
-  const fullOutShare = fullOutTex / fullTotTex;
-  return !(focusOutShare < FOCUS_WINDOW_MIN_EXTERIOR_TEXTURE_SHARE && fullOutShare > focusOutShare + FOCUS_WINDOW_MIN_FULL_FRAME_SHARE_GAIN);
-}
 
 /**
  * The request's soft zone as target-grid planes: red nonzero = core, green nonzero = protected, blue nonzero = where the
@@ -542,122 +383,6 @@ function geminiSoftZonePlanes(rgba: Uint8Array, focus: GeminiFocusWindow | null)
   if (window !== rgba) window.fill(0);
   rgba.fill(0);
   return { core, protectedPixels, ...(paste ? { paste } : {}) };
-}
-
-/**
- * Selects the full-frame or focus-window carrier and effective size ('1K' | '2K').
- * Under imageSize 'auto', uses the 3:2 '2K' canvas (2528x1696 on 2.1, 2496x1664 on Nano Banana 3) whenever the padded focus crop or unmasked frame has
- * max(width, height) > 1024 or upscale detail mode is active (when admitted by mapping aspect tolerance), and '1K'
- * otherwise. Fixed '1K' and '2K' modes preserve exact historical carrier selection.
- */
-export function selectGeminiFullFramePlan(
-  width: number,
-  height: number,
-  mask: Uint8Array | null,
-  prompt: string,
-  imageSize: '1K' | '2K' | 'auto',
-  focusMode: 'off' | 'auto',
-  canvasModel: GeminiCanvasModel = false,
-  source: Uint8Array | null = null,
-  cropOnly = false,
-  patchKind?: PaidPatchKind,
-  avoidBisectBoxes?: readonly GeminiPixelRect[],
-): GeminiFullFramePlan | null {
-  const table = canvasTable(canvasModel);
-  const lite = canvasModel === true || canvasModel === GEMINI_IMAGE_LITE_MODEL;
-  const FOCUS_2K_CANVASES = table.focus2K, AUTO_FULL_FRAME_2K = table.autoFullFrame2K;
-  if (cropOnly) {
-    const wholeFrame = fullFrameCanvasFor(width, height, '1K', canvasModel) ?? undefined;
-    const surgical = patchKind === 'surgical-repair' || (patchKind === undefined && detectPaidPatchKind(prompt) === 'surgical-repair');
-    const surgicalOptions = surgical
-      ? {
-          surgical: true as const,
-          targetScaleCap: GEMINI_SURGICAL_FOCUS_LIMITS.defaultTargetScaleCap,
-          source,
-        }
-      : avoidBisectBoxes?.length ? { avoidBisectBoxes } : undefined;
-    const sizes: readonly ('1K' | '2K')[] = imageSize === 'auto' && !lite ? ['1K', '2K'] : [imageSize === 'auto' ? '1K' : imageSize];
-    const maskBox = mask ? geminiMaskBox(mask, width, height) : null;
-    for (const size of sizes) {
-      // 2K tries the canvas closest to the target box's ratio first and keeps the first that admits the crop.
-      const canvases = size === '2K'
-        ? (maskBox ? byRatioCloseness(FOCUS_2K_CANVASES, maskBox.width, maskBox.height) : FOCUS_2K_CANVASES)
-        : table.oneK.filter(candidate => FOCUS_1K_RATIOS.has(candidate.ratio));
-      let best: { plan: GeminiFullFramePlan; anchorsReady: boolean; cropArea: number } | null = null;
-      for (const canvas of canvases) {
-        if (size === '2K' && !surgical && best) break;
-        const focus = planGeminiFocusWindow(mask, width, height, canvas.width, canvas.height, wholeFrame, true, surgicalOptions);
-        if (!focus || !focusWindowHasEnoughExteriorAnchors(source, mask, width, height, focus)) continue;
-        const plan: GeminiFullFramePlan = { imageSize: size, canvas, focus, mapping: focus.mapping };
-        if (!surgical) {
-          if (!best || canvas.width * canvas.height < best.plan.canvas.width * best.plan.canvas.height) {
-            best = { plan, anchorsReady: true, cropArea: focus.width * focus.height };
-          }
-          continue;
-        }
-        const stats = source ? measureGeminiFocusWindowAnchors(source, mask, width, height, focus) : null;
-        const anchorsReady = !stats || (stats.exteriorAnchorCount >= GEMINI_SURGICAL_FOCUS_LIMITS.minExteriorAnchors
-          && stats.focusExteriorShare >= GEMINI_SURGICAL_FOCUS_LIMITS.minExteriorAnchorShare);
-        const cropArea = focus.width * focus.height;
-        const better = !best
-          || (anchorsReady && !best.anchorsReady)
-          || (anchorsReady === best.anchorsReady && (cropArea < best.cropArea
-            || (cropArea === best.cropArea && canvas.width * canvas.height < best.plan.canvas.width * best.plan.canvas.height)));
-        if (better) best = { plan, anchorsReady, cropArea };
-      }
-      if (best) return best.plan;
-    }
-    return null;
-  }
-  if (imageSize !== 'auto') {
-    const canvas = fullFrameCanvasFor(width, height, imageSize, canvasModel);
-    if (!canvas) return null;
-    const frameMapping = createGeminiFrameMapping(width, height, canvas.width, canvas.height);
-    if (!frameMapping) return null;
-    const rawFocus = focusMode === 'auto' ? planGeminiFocusWindow(mask, width, height, canvas.width, canvas.height) : null;
-    const focus = rawFocus && focusWindowHasEnoughExteriorAnchors(source, mask, width, height, rawFocus) ? rawFocus : null;
-    return { imageSize, canvas, focus, mapping: focus ? focus.mapping : frameMapping };
-  }
-  const fullFrame1K = fullFrameCanvasFor(width, height, '1K', canvasModel);
-  const upscaleDetail = isGeminiUpscaleDetailPrompt(prompt);
-  if (mask !== null && focusMode === 'auto') {
-    // Automatic sizing of a full-photo request keeps the historical 3:2-only 2K carrier, so it never sends more of the photo
-    // than before; the other 2K ratios serve regional crops and explicit 2K requests.
-    const focus2K = !lite ? planGeminiFocusWindow(mask, width, height, AUTO_FULL_FRAME_2K.width, AUTO_FULL_FRAME_2K.height, fullFrame1K ?? undefined) : null;
-    if (focus2K && (Math.max(focus2K.width, focus2K.height) > 1024 || upscaleDetail) && focusWindowHasEnoughExteriorAnchors(source, mask, width, height, focus2K)) {
-      return { imageSize: '2K', canvas: AUTO_FULL_FRAME_2K, focus: focus2K, mapping: focus2K.mapping };
-    }
-    const planned2K = focus2K ? { canvas: AUTO_FULL_FRAME_2K, focus: focus2K } : null;
-    const candidates1K = table.oneK.filter(c => FOCUS_1K_RATIOS.has(c.ratio));
-    let best1K: { canvas: Canvas; focus: GeminiFocusWindow; scale: number } | null = null;
-    for (const candidateCanvas of candidates1K) {
-      const candidateFocus = planGeminiFocusWindow(mask, width, height, candidateCanvas.width, candidateCanvas.height, fullFrame1K ?? undefined);
-      if (!candidateFocus) continue;
-      const distortion = Math.max(candidateFocus.mapping.scaleX / candidateFocus.mapping.scaleY, candidateFocus.mapping.scaleY / candidateFocus.mapping.scaleX);
-      const scale = Math.min(candidateFocus.mapping.scaleX, candidateFocus.mapping.scaleY) / distortion;
-      if (!best1K || scale > best1K.scale + 1e-6 || (Math.abs(scale - best1K.scale) <= 1e-6 && candidateCanvas.width * candidateCanvas.height < best1K.canvas.width * best1K.canvas.height)) {
-        best1K = { canvas: candidateCanvas, focus: candidateFocus, scale };
-      }
-    }
-    if (best1K) {
-      if (planned2K && focus2K && Math.max(best1K.focus.width, best1K.focus.height) > 1024 && focusWindowHasEnoughExteriorAnchors(source, mask, width, height, focus2K)) {
-        return { imageSize: '2K', canvas: planned2K.canvas, focus: focus2K, mapping: focus2K.mapping };
-      }
-      if (focusWindowHasEnoughExteriorAnchors(source, mask, width, height, best1K.focus)) {
-        return { imageSize: '1K', canvas: best1K.canvas, focus: best1K.focus, mapping: best1K.focus.mapping };
-      }
-    }
-  }
-  if (!lite && (Math.max(width, height) > 1024 || upscaleDetail)) {
-    const canvas2K = createGeminiFrameMapping(width, height, AUTO_FULL_FRAME_2K.width, AUTO_FULL_FRAME_2K.height) ? AUTO_FULL_FRAME_2K : null;
-    if (canvas2K) {
-      const mapping2K = createGeminiFrameMapping(width, height, canvas2K.width, canvas2K.height);
-      if (mapping2K) return { imageSize: '2K', canvas: canvas2K, focus: null, mapping: mapping2K };
-    }
-  }
-  if (!fullFrame1K) return null;
-  const mapping1K = createGeminiFrameMapping(width, height, fullFrame1K.width, fullFrame1K.height);
-  return mapping1K ? { imageSize: '1K', canvas: fullFrame1K, focus: null, mapping: mapping1K } : null;
 }
 
 function prepareApprovedReferenceForRequest(
@@ -758,14 +483,6 @@ function prepareSamePhotoReferenceForRequest(
   }
 }
 
-// Exact Nano Banana 2.1 and 3 sizes: https://aistudio.google.com/docs/image-generation#aspect-ratios-and-image-size
-function fullFrameCanvasFor(width: number, height: number, imageSize: '1K' | '2K', canvasModel: GeminiCanvasModel = false): Canvas | null {
-  const table = canvasTable(canvasModel);
-  const canvases = imageSize === '2K' ? table.twoK : table.oneK;
-  const candidates = canvases.filter(canvas => createGeminiFrameMapping(width, height, canvas.width, canvas.height) !== null);
-  candidates.sort((a, b) => Math.abs(Math.log(a.width / a.height / (width / height))) - Math.abs(Math.log(b.width / b.height / (width / height))) || a.width * a.height - b.width * b.height);
-  return candidates[0] ?? null;
-}
 function pad(source: Uint8Array, width: number, height: number, canvas: Canvas, x: number, y: number): Uint8Array {
   const output = new Uint8Array(canvas.width * canvas.height * 4);
   for (let row = 0; row < height; row++) output.set(source.subarray(row * width * 4, (row + 1) * width * 4), ((row + y) * canvas.width + x) * 4);
@@ -1033,7 +750,6 @@ export function createGeminiFullFrameImageService(options: GeminiImageServiceOpt
   }, true);
 }
 /** Regional patch kinds Lite handles first: removals, clean plates (rim/halo cleanup) and paste harmonising. */
-export const GEMINI_ROUTINE_PATCH_KINDS: ReadonlySet<PaidPatchKind> = new Set(['remove', 'clean-plate', 'paste-harmonize']);
 const ROUTED_TARGET_MEMORY = 512;
 type GeminiRouteDescriptor = NonNullable<GeneralImageServiceRequest['imageService']>;
 type GeminiRoutableService<D extends GeminiRouteDescriptor> = Readonly<{ status(signal: AbortSignal): Promise<D>; imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult> }>;
@@ -1047,7 +763,6 @@ type GeminiRoutableService<D extends GeminiRouteDescriptor> = Readonly<{ status(
  * epoch, region) is the one retry and goes to the structural model. status() reports the structural identity, so holds, admission and
  * execution revisions are unchanged.
  */
-export const GEMINI_ROUTED_REVISION_SUFFIX = '-route-lite-first-v1';
 export function createGeminiRoutedImageService<D extends GeminiRouteDescriptor>(services: Readonly<{ routine: GeminiRoutableService<D>; structural: GeminiRoutableService<D> }>): GeminiRoutableService<D> {
   const dispatched = new Set<string>();
   const remember = (key: string) => {
@@ -1268,20 +983,17 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           // The soft zone's protected parts (product, plaques, people) steer the crop so its edge never slices one in half.
           const softZoneRgba = request.softZone === undefined ? null : decodeGeminiSoftZone(request.softZone, width, height);
           const avoidBisectBoxes = softZoneRgba ? geminiPlaneComponentBoxes(softZoneRgba, width, height, 1, GEMINI_AVOID_BISECT_MIN_PIXELS) : undefined;
-          const envelopePlan = fullFrame || cropOnly
-            ? selectGeminiFullFramePlan(width, height, mask, request.prompt, regionalLow ? '1K' : imageSize, focusMode, imageModel, source, cropOnly, resolvedPatchKind, avoidBisectBoxes)
-            : null;
+          const { envelope: envelopePlan, hard: hardCandidate } = fullFrame || cropOnly ? planGeminiRequest({
+            width, height, source, mask, prompt: request.prompt, imageSize: regionalLow ? '1K' : imageSize, focusMode, canvasModel: imageModel, cropOnly,
+            patchKind: resolvedPatchKind, avoidBisectBoxes, graphicPrint, isCrop: markedPhotoCrop(request),
+            hardMask: resolvedPatchKind !== undefined && hardMaskKinds.has(resolvedPatchKind) && request.samePhotoReference === undefined,
+          }) : { envelope: null, hard: null };
           if (cropOnly && !envelopePlan?.focus) {
             throw new ImageServiceFailure('input', 'notSent', 'The edit cannot fit a crop at the provider’s resolution.', undefined, 'local-mask-required');
           }
           // The hard mask keeps the envelope's crop (its anchors and avoid-bisect placement), grown to 512 px a side with
           // real photo and sent at its own size; a crop it cannot take keeps the envelope unchanged.
           const graphicReferenceTokens = graphicPrint ? geminiGraphicReferenceTokens(request.approvedReference!.asset.width, request.approvedReference!.asset.height) : 0;
-          const grownCrop = cropOnly && envelopePlan?.focus && resolvedPatchKind !== undefined && (graphicPrint || hardMaskKinds.has(resolvedPatchKind))
-            && request.samePhotoReference === undefined
-            ? planGeminiHardMaskWindow(envelopePlan.focus, source) : null;
-          // Growing to 512 px a side can reach every edge of a small photo. That is the whole photo, not a crop of it.
-          const hardCandidate = grownCrop && (grownCrop.width < width || grownCrop.height < height) ? grownCrop : null;
           // A native crop past one megapixel prices as the 2K image; when that bound exceeds this call's reservation (a 1K
           // regional hold) the envelope, which resamples to the 1K canvas, keeps the call instead of refusing it.
           const hardWindow = hardCandidate && (() => {

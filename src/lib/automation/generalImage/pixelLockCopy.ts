@@ -4,14 +4,17 @@ export const PIXEL_LOCK_COPY = /*#__PURE__*/ Object.freeze({
   markedAreaAnswer: 'Use the area I marked.',
   markedAreaUnavailable: 'The marked area could not be used for this request.',
   showAreaHeadline: 'Show me the area to edit',
-  /** A marked-area turn whose edit must send the whole photo: always asked first, whatever that call holds. */
-  wholePhotoHoldHeadline: 'This edit needs the whole photo',
-  wholePhotoHoldBody: 'The image service needs the whole photo to make this change in your marked area. Changes stay inside the area. More may be held than for a marked-area edit.',
+  /**
+   * A marked-area turn whose edit must show the image service the whole photo, or 90% of it or more: always asked first,
+   * whatever that call holds. Also said for an area the engine found, so no line here speaks of a mark.
+   */
+  wholePhotoHoldHeadline: 'This edit needs the whole photo, or nearly all of it',
+  wholePhotoHoldBody: 'To make this change, the image service has to see the whole photo, or nearly all of it. Changes stay inside the area. More may be held than for a crop of the area.',
   wholePhotoHoldOption: 'Send the whole photo',
   /** The other choice at that stop, when the turn already made a draft from the marked area alone, and when it did not. */
-  wholePhotoHoldKeepOption: 'Keep the marked-area result',
+  wholePhotoHoldKeepOption: 'Keep the result so far',
   wholePhotoHoldLeaveOption: 'Leave the photo as it is',
-  wholePhotoHoldKeptNote: 'This is what the marked area alone could do. The whole photo was not sent.',
+  wholePhotoHoldKeptNote: 'This is the result without that step. The whole photo was not sent.',
   wholePhotoEngineLimit: (needed: string, allowed: string) => `The engine could not make this change. Sending the whole photo was not possible: the image service needs up to ${needed} held for it, and this engine allows ${allowed} per image. To allow it, restart the engine with a per-image limit of at least ${needed}.`,
   wholePhotoImageLimit: (needed: string, limit: string) => `The engine could not make this change. Sending the whole photo was not possible: it needs up to ${needed} held, and this request’s image limit is ${limit}. To allow it, choose Change the Request and set the image limit to at least ${needed}.`,
   wholePhotoHoldLeftNote: 'Nothing was changed. The whole photo was not sent.',

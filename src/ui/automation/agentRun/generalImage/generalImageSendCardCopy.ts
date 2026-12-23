@@ -56,8 +56,8 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   imageServiceRecipient: (approvedReferenceCount = 0) =>
     `Your whole photo or crops of it, ${serviceInstruction(approvedReferenceCount)}`,
   /**
-   * Regional edits send crops around the marked area. The last sentence is said whenever the service can send a whole
-   * photo: the engine always stops and asks first (`wholePhotoStop.ts`, `wholePhotoRoute`).
+   * Regional edits send crops around the marked area. The last sentence is said whenever the engine is sure to stop and
+   * ask before the service sees the whole photo, or nearly all of it (`wholePhotoStop.ts`, `wholePhotoRoute`).
    */
   imageServiceCropRecipient: (approvedReferenceCount = 0, wholePhotoAsksFirst = true) =>
     `Crops around the marked area, ${serviceInstruction(approvedReferenceCount)}${wholePhotoAsksFirst ? ' The whole photo needs a separate click.' : ''}`,

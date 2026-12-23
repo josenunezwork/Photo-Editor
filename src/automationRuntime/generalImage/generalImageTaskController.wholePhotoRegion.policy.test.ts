@@ -721,8 +721,6 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
       maxImageCostMicros: 500,
       maxModelCostMicros: 5_000_000,
     });
-    expect(imageEdit2).not.toHaveBeenCalled();
-    await ctrl2.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
     expect(imageEdit2).toHaveBeenCalledTimes(1);
     expect(imageEdit2.mock.calls[0]![0]).toMatchObject({ maskOrigin: 'engine' });
     expect(ctrl2.getSnapshot().candidates[0]!.areaOrigin).toBe('engine');
