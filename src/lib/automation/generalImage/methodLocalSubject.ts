@@ -26,7 +26,7 @@ import { areaAverageAlpha as resampleAlphaArea, areaAverageRgba } from '@/lib/se
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { isBusySceneOrMultiObject, segmentBusySceneSubject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
-import { judgeMaskSanity, MASK_COVERAGE_MAX, maskSanity } from '@/lib/marketplace/subject';
+import { judgeMaskSanity, judgeOnStudioBackdrop, MASK_COVERAGE_MAX, maskSanity } from '@/lib/marketplace/maskSanity';
 import { dilate, erode, labelComponents, type MaskComponent } from '@/lib/marketplace/morphology';
 import { measureMaxSourceEdgeContact, measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
 import { assessSubjectMatteConfidenceV1, assessSubjectMattePlacementV1, restorePunchedLabels } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
@@ -338,6 +338,7 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   if (!alpha) return result({ alpha: null, confidence: 0, reason: 'no-subject', route, borderContact: 1 });
   const noiseCleared = route !== 'plain-background' ? 0 : clearBackdropNoise(alpha, working, source, clearedMark);
   let sanity = maskSanity(alpha, { width, height });
+  if (route === 'plain-background' && cutoutBorderStatistics(working)) sanity = judgeOnStudioBackdrop(sanity);
   const cutout = hasAlpha && sourceHasTransparentExterior(source.rgba);
   // A real cut-out whose matte reaches all four frame edges was trimmed to its own outline by the vendor: there the
   // frame edge is the trim, not where the camera cut the product. One or two edges still read as a camera cut.
@@ -474,7 +475,8 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   }
   const { width, height } = localMethodWorkingGeometry(source);
   const alpha = upsampleAlpha8Bilinear(admitted.alpha, source.width, source.height, width, height);
-  const sanity = maskSanity(alpha, { width, height });
+  // The backdrop was measured when this outline was made: only a studio one gets past the ordinary ceiling there.
+  const sanity = admitted.route === 'plain-background' ? judgeOnStudioBackdrop(maskSanity(alpha, { width, height })) : maskSanity(alpha, { width, height });
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
   const clipped = borderContact > METHOD_CLIPPED_CONTACT;
   const verifiedPair = admitted.route === 'sam31-text' || admitted.route === 'sam31-text+source-contour';
