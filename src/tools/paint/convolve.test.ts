@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { convolveCenterWeight, convolveRegion, convolveSourceRect, convolveStroke, type ConvolveMode } from './convolve';
+import { convolveKernel, convolveRegion, convolveSourceRect, convolveStroke, type ConvolveKernel } from './convolve';
 import {
   applySmudgeDab,
   beginSmudgeStroke,
@@ -13,40 +13,36 @@ import {
 import { removeRedEyeRegion } from './redEye';
 import { clonePreviewSourcePoint, cloneSampleOffset } from './clone';
 
-/** The original per-pixel whole-drawable algorithm, kept here as the byte reference. */
+/** The kernel evaluated tap by tap in two dimensions, as a reference for the separable passes. */
 function referenceConvolve(
   source: Uint8Array,
   width: number,
   height: number,
   coverage: Float32Array,
-  rect: { x: number; y: number; w: number; h: number },
-  mode: ConvolveMode,
-  rate: number,
-): Uint8Array {
-  const output = source.slice();
-  const center = convolveCenterWeight(mode, rate);
-  const divisor = center + 8;
-  for (let y = Math.max(0, rect.y); y < Math.min(height, rect.y + rect.h); y += 1) {
-    for (let x = Math.max(0, rect.x); x < Math.min(width, rect.x + rect.w); x += 1) {
-      const amount = Math.min(1, Math.max(0, coverage[y * width + x] ?? 0));
-      if (amount <= 0) continue;
+  kernel: ConvolveKernel,
+): Float64Array {
+  const output = Float64Array.from(source);
+  const { gain, radius, sigma } = kernel;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const amount = coverage[y * width + x]!;
       const target = (y * width + x) * 4;
-      if (source[target + 3] === 0) continue;
+      if (amount <= 0 || source[target + 3] === 0) continue;
       for (let channel = 0; channel < 3; channel += 1) {
         const original = source[target + channel]!;
-        let sum = original * center;
-        for (let oy = -1; oy <= 1; oy += 1) {
-          const sy = Math.min(height - 1, Math.max(0, y + oy));
-          for (let ox = -1; ox <= 1; ox += 1) {
-            if (ox === 0 && oy === 0) continue;
-            const sx = Math.min(width - 1, Math.max(0, x + ox));
-            const tap = (sy * width + sx) * 4;
+        let sum = 0;
+        let total = 0;
+        for (let oy = -radius; oy <= radius; oy += 1) {
+          for (let ox = -radius; ox <= radius; ox += 1) {
+            const tap = (Math.min(height - 1, Math.max(0, y + oy)) * width + Math.min(width - 1, Math.max(0, x + ox))) * 4;
+            const weight = Math.exp(-(ox * ox + oy * oy) / (2 * sigma * sigma));
             // Each neighbour counts as far as it is visible (see the hidden colour cases below).
-            sum += original + (source[tap + channel]! - original) * (source[tap + 3]! / 255);
+            sum += (original + (source[tap + channel]! - original) * (source[tap + 3]! / 255)) * weight;
+            total += weight;
           }
         }
-        const filtered = Math.min(255, Math.max(0, sum / divisor));
-        output[target + channel] = Math.round(original + (filtered - original) * amount);
+        const filtered = Math.min(255, Math.max(0, original + gain * (sum / total - original)));
+        output[target + channel] = original + (filtered - original) * amount;
       }
     }
   }
@@ -88,23 +84,13 @@ function packedCoverage(coverage: Float32Array, width: number, rect: { x: number
 }
 
 describe('Convolve paint', () => {
-  it('pins the GIMP blur and sharpen matrices', () => {
-    expect(convolveCenterWeight('blur', 0)).toBe(64);
-    expect(convolveCenterWeight('blur', 100)).toBe(0.25);
-    expect(convolveCenterWeight('sharpen', 0)).toBe(-512);
-    expect(convolveCenterWeight('sharpen', 100)).toBe(-64);
-  });
-
-  it('normalizes the 3x3 kernel, clamps edges, and preserves alpha', () => {
-    const source = new Uint8Array([
-      0, 0, 0, 10, 90, 90, 90, 255,
-      180, 180, 180, 255, 255, 255, 255, 255,
-    ]);
-    const coverage = new Float32Array([1, 0, 0, 0]);
-    const output = convolveStroke(source, 2, 2, coverage, { x: 0, y: 0, w: 1, h: 1 }, 'blur', 100);
-    const expected = Math.round((0 * 0.25 + 0 + 0 + 90 + 0 + 90 + 180 + 180 + 255) / 8.25);
-    expect(output.slice(0, 4)).toEqual(new Uint8Array([expected, expected, expected, 10]));
-    expect(output.slice(4)).toEqual(source.slice(4));
+  it('widens the blur with the rate and with the photo, and does nothing at rate 0', () => {
+    expect(convolveKernel('blur', 0, 4500, 3000)).toEqual({ sigma: 0, gain: 0, radius: 0 });
+    expect(convolveKernel('blur', 50, 4500, 3000)).toEqual({ sigma: 2.5, gain: 1, radius: 8 });
+    expect(convolveKernel('blur', 100, 3000, 4500).sigma).toBeGreaterThan(6);
+    expect(convolveKernel('blur', 50, 800, 600).sigma).toBe(1.2);
+    expect(convolveKernel('blur', 100, 60000, 60000).radius).toBe(48);
+    expect(convolveKernel('sharpen', 50, 4500, 3000)).toEqual({ sigma: 1.5, gain: -0.8, radius: 5 });
   });
 
   it('always recomputes from the pristine source and clips by coverage', () => {
@@ -112,27 +98,30 @@ describe('Convolve paint', () => {
       20, 20, 20, 255, 100, 100, 100, 255, 220, 220, 220, 255,
     ]);
     const coverage = new Float32Array([0, 0.5, 0]);
-    const once = convolveStroke(source, 3, 1, coverage, { x: 1, y: 0, w: 1, h: 1 }, 'sharpen', 100);
-    const twice = convolveStroke(source, 3, 1, coverage, { x: 1, y: 0, w: 1, h: 1 }, 'sharpen', 100);
+    const once = convolveStroke(source, 3, 1, coverage, { x: 1, y: 0, w: 1, h: 1 }, convolveKernel('sharpen', 100, 3, 1));
+    const twice = convolveStroke(source, 3, 1, coverage, { x: 1, y: 0, w: 1, h: 1 }, convolveKernel('sharpen', 100, 3, 1));
     expect(twice).toEqual(once);
     expect(once[0]).toBe(20);
     expect(once[8]).toBe(220);
   });
 
   it.each([
-    ['blur', 50],
-    ['blur', 33],
-    ['sharpen', 50],
-    ['sharpen', 87],
-  ] as const)('rounds a region frame to the same bytes as the per-pixel reference (%s, rate %d)', (mode, rate) => {
+    ['blur', 50, false],
+    ['blur', 100, true],
+    ['sharpen', 50, true],
+    ['sharpen', 87, false],
+  ] as const)('matches the kernel tap by tap, and a region frame matches the whole stroke byte for byte (%s, rate %d, opaque %s)', (mode, rate, opaque) => {
     const width = 37;
     const height = 29;
+    const kernel = convolveKernel(mode, rate, width, height);
     const { pixels, coverage } = seededImage(width, height, rate * 7 + (mode === 'blur' ? 1 : 2));
+    if (opaque) for (let index = 3; index < pixels.length; index += 4) pixels[index] = 255;
     const whole = { x: 0, y: 0, w: width, h: height };
-    const expected = referenceConvolve(pixels, width, height, coverage, whole, mode, rate);
-    expect(convolveStroke(pixels, width, height, coverage, whole, mode, rate)).toEqual(expected);
+    const stroke = convolveStroke(pixels, width, height, coverage, whole, kernel);
+    const reference = referenceConvolve(pixels, width, height, coverage, kernel);
+    expect(stroke.reduce((worst, value, index) => Math.max(worst, Math.abs(value - reference[index]!)), 0)).toBeLessThan(0.501);
 
-    // Rects touching every edge and corner, read from windows that hold only the kernel ring.
+    // Rects touching every edge and corner, read from windows that hold only the kernel's reach.
     for (const rect of [
       { x: 0, y: 0, w: 5, h: 4 },
       { x: width - 6, y: 3, w: 6, h: 7 },
@@ -140,37 +129,9 @@ describe('Convolve paint', () => {
       { x: 12, y: 8, w: 13, h: 10 },
       whole,
     ]) {
-      const window = packedWindow(pixels, width, convolveSourceRect(rect, width, height));
-      const frame = convolveRegion(window, width, height, packedCoverage(coverage, width, rect), rect, mode, rate);
-      expect(frame).toEqual(packedWindow(expected, width, rect).data);
-    }
-  });
-
-  it.each([
-    ['blur', 0],
-    ['blur', 50],
-    ['blur', 100],
-    ['sharpen', 0],
-    ['sharpen', 50],
-    ['sharpen', 100],
-  ] as const)('matches the per-pixel reference bit-for-bit on the unrolled opaque fast path (%s, rate %d)', (mode, rate) => {
-    const width = 41;
-    const height = 31;
-    const { pixels, coverage } = seededImage(width, height, rate * 13 + (mode === 'blur' ? 3 : 5));
-    // Force every pixel opaque (alpha = 255) to exercise the unrolled 8-tap opaque branch exclusively.
-    for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
-    const whole = { x: 0, y: 0, w: width, h: height };
-    const expected = referenceConvolve(pixels, width, height, coverage, whole, mode, rate);
-    expect(convolveStroke(pixels, width, height, coverage, whole, mode, rate)).toEqual(expected);
-
-    for (const rect of [
-      { x: 0, y: 0, w: 7, h: 5 },
-      { x: width - 5, y: height - 5, w: 5, h: 5 },
-      { x: 8, y: 6, w: 19, h: 15 },
-    ]) {
-      const window = packedWindow(pixels, width, convolveSourceRect(rect, width, height));
-      const frame = convolveRegion(window, width, height, packedCoverage(coverage, width, rect), rect, mode, rate);
-      expect(frame).toEqual(packedWindow(expected, width, rect).data);
+      const window = packedWindow(pixels, width, convolveSourceRect(rect, width, height, kernel.radius));
+      const frame = convolveRegion(window, width, height, packedCoverage(coverage, width, rect), rect, kernel);
+      expect(frame).toEqual(packedWindow(stroke, width, rect).data);
     }
   });
 
@@ -180,17 +141,17 @@ describe('Convolve paint', () => {
     const { pixels, coverage } = seededImage(width, height, 11);
     const rect = { x: 2, y: 1, w: 3, h: 2 };
     const scratch = new Uint8Array(4096);
-    const frame = convolveRegion(packedWindow(pixels, width, convolveSourceRect(rect, width, height)), width, height, packedCoverage(coverage, width, rect), rect, 'blur', 60, scratch);
+    const frame = convolveRegion(packedWindow(pixels, width, convolveSourceRect(rect, width, height, 9)), width, height, packedCoverage(coverage, width, rect), rect, convolveKernel('blur', 60, width, height), scratch);
     expect(frame.byteLength).toBe(rect.w * rect.h * 4);
     expect(frame.buffer).toBe(scratch.buffer);
   });
 
-  it('refuses a source window that does not reach the kernel ring', () => {
+  it('refuses a source window that does not reach as far as the kernel', () => {
     const width = 8;
     const height = 6;
     const { pixels, coverage } = seededImage(width, height, 5);
     const rect = { x: 2, y: 2, w: 3, h: 2 };
-    expect(() => convolveRegion(packedWindow(pixels, width, rect), width, height, packedCoverage(coverage, width, rect), rect, 'sharpen', 50))
+    expect(() => convolveRegion(packedWindow(pixels, width, rect), width, height, packedCoverage(coverage, width, rect), rect, convolveKernel('sharpen', 50, width, height)))
       .toThrow('outside its source window');
   });
 
@@ -202,18 +163,18 @@ describe('Convolve paint', () => {
     const halfCoverage = Float32Array.from(coverage, (v) => Math.min(1, Math.max(0, v)) * 0.5);
 
     // opacity = 0.5 matches half-coverage at opacity = 1 bit-for-bit (both convolveStroke and convolveRegion).
-    const halfByOpacity = convolveStroke(pixels, width, height, coverage, whole, mode, 80, 0.5);
-    const halfByCoverage = convolveStroke(pixels, width, height, halfCoverage, whole, mode, 80, 1);
+    const halfByOpacity = convolveStroke(pixels, width, height, coverage, whole, convolveKernel(mode, 80, width, height), 0.5);
+    const halfByCoverage = convolveStroke(pixels, width, height, halfCoverage, whole, convolveKernel(mode, 80, width, height), 1);
     expect(halfByOpacity).toEqual(halfByCoverage);
 
     const rect = { x: 3, y: 2, w: 9, h: 7 };
-    const window = packedWindow(pixels, width, convolveSourceRect(rect, width, height));
-    const regionHalf = convolveRegion(window, width, height, packedCoverage(coverage, width, rect), rect, mode, 80, undefined, 0.5);
+    const window = packedWindow(pixels, width, convolveSourceRect(rect, width, height, 9));
+    const regionHalf = convolveRegion(window, width, height, packedCoverage(coverage, width, rect), rect, convolveKernel(mode, 80, width, height), undefined, 0.5);
     expect(regionHalf).toEqual(packedWindow(halfByCoverage, width, rect).data);
 
     // opacity = 0 leaves every pixel byte-identical to source.
-    expect(convolveStroke(pixels, width, height, coverage, whole, mode, 80, 0)).toEqual(pixels);
-    const regionZero = convolveRegion(window, width, height, packedCoverage(coverage, width, rect), rect, mode, 80, undefined, 0);
+    expect(convolveStroke(pixels, width, height, coverage, whole, convolveKernel(mode, 80, width, height), 0)).toEqual(pixels);
+    const regionZero = convolveRegion(window, width, height, packedCoverage(coverage, width, rect), rect, convolveKernel(mode, 80, width, height), undefined, 0);
     expect(regionZero).toEqual(packedWindow(pixels, width, rect).data);
   });
 });
@@ -240,7 +201,7 @@ describe('convolve.hiddenColour', () => {
         CLEAR_BLACK, RED, RED,
         CLEAR_BLACK, RED, RED,
       ]);
-      const blurred = convolveStroke(source, 3, 3, full, whole, 'blur', 100);
+      const blurred = convolveStroke(source, 3, 3, full, whole, convolveKernel('blur', 100, 3, 3));
       expect(centre(blurred)).toEqual([255, 0, 0, 255]);
     });
 
@@ -250,7 +211,7 @@ describe('convolve.hiddenColour', () => {
         CLEAR_WHITE, GREY, GREY,
         CLEAR_WHITE, GREY, GREY,
       ]);
-      const sharpened = convolveStroke(source, 3, 3, full, whole, 'sharpen', 100);
+      const sharpened = convolveStroke(source, 3, 3, full, whole, convolveKernel('sharpen', 100, 3, 3));
       expect(centre(sharpened)).toEqual([128, 128, 128, 255]);
     });
 
@@ -258,8 +219,8 @@ describe('convolve.hiddenColour', () => {
       const half = [0, 0, 0, 128] as const;
       const opaque = image([RED, RED, RED, [0, 0, 0, 255], RED, RED, RED, RED, RED]);
       const partial = image([RED, RED, RED, half, RED, RED, RED, RED, RED]);
-      const opaqueRed = centre(convolveStroke(opaque, 3, 3, full, whole, 'blur', 100))[0]!;
-      const partialRed = centre(convolveStroke(partial, 3, 3, full, whole, 'blur', 100))[0]!;
+      const opaqueRed = centre(convolveStroke(opaque, 3, 3, full, whole, convolveKernel('blur', 100, 3, 3)))[0]!;
+      const partialRed = centre(convolveStroke(partial, 3, 3, full, whole, convolveKernel('blur', 100, 3, 3)))[0]!;
       expect(opaqueRed).toBeLessThan(255);
       expect(partialRed).toBeGreaterThan(opaqueRed);
       expect(partialRed).toBeLessThan(255);
@@ -267,7 +228,7 @@ describe('convolve.hiddenColour', () => {
 
     it('leaves the stored colour of a fully transparent pixel alone', () => {
       const source = image([RED, RED, RED, RED, CLEAR_BLACK, RED, RED, RED, RED]);
-      const blurred = convolveStroke(source, 3, 3, full, whole, 'blur', 100);
+      const blurred = convolveStroke(source, 3, 3, full, whole, convolveKernel('blur', 100, 3, 3));
       expect(centre(blurred)).toEqual([0, 0, 0, 0]);
     });
   });

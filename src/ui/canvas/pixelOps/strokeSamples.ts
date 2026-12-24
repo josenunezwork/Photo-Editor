@@ -330,7 +330,7 @@ export function cloneSourceRegion(
 /**
  * One Blur/Sharpen frame over `rect` — the pixels whose coverage changed since
  * the previous frame — rect-packed in the session's reused buffer. Only `rect`
- * and its one-pixel kernel ring are read from the stroke-start source, through a
+ * and the kernel's reach around it are read from the stroke-start source, through a
  * gesture-lifetime tile cache when the source is the backup, so neither the
  * photo's size nor the stroke's length enters a frame's cost.
  */
@@ -341,7 +341,7 @@ export function convolveFramePixels(session: ConvolveSession, rect: StrokeDirtyR
   const coverage = readStrokeCoverageRegion(session.stroke, rect, session.coverageBuffer);
   let source: ConvolveSourceWindow;
   if (session.sourceSnapshot) {
-    const sourceRect = convolveSourceRect(rect, session.width, session.height);
+    const sourceRect = convolveSourceRect(rect, session.width, session.height, session.kernel.radius);
     session.sourceTileCache ??= createCloneSourceTileCache(session.sourceSnapshot);
     const pixels = session.sourceTileCache.readRegion(sourceRect);
     if (!pixels) throw new Error('Could not read the Blur/Sharpen source region.');
@@ -349,7 +349,7 @@ export function convolveFramePixels(session: ConvolveSession, rect: StrokeDirtyR
   } else {
     source = { x: 0, y: 0, width: session.sourcePixels.width, height: session.sourcePixels.height, data: session.sourcePixels.data };
   }
-  return convolveRegion(source, session.width, session.height, coverage, rect, session.mode, session.rate, session.frameBuffer, opacity);
+  return convolveRegion(source, session.width, session.height, coverage, rect, session.kernel, session.frameBuffer, opacity);
 }
 
 /**
@@ -362,7 +362,7 @@ export function convolveWholeDrawablePixels(session: ConvolveSession, opacity = 
     ? session.sourceSnapshot.readRegion({ x: 0, y: 0, w: session.width, h: session.height })
     : session.sourcePixels;
   if (!source || source.width !== session.width || source.height !== session.height) return null;
-  return convolveStroke(source.data, session.width, session.height, strokeCoverageSource(session.stroke), strokeDirtyRect(session.stroke), session.mode, session.rate, opacity);
+  return convolveStroke(source.data, session.width, session.height, strokeCoverageSource(session.stroke), strokeDirtyRect(session.stroke), session.kernel, opacity);
 }
 /** What `sourceToDocumentPoint` answers for a point a perspective quad cannot project. */
 const UNPROJECTABLE_COORDINATE = -1e9;
