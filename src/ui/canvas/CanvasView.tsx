@@ -1,4 +1,3 @@
-import { restoreStoredAdjustmentAreas } from '@/model/AdjustmentArea';
 import { WaitLine } from '@/ui/primitives/Waiting';
 import { HUB_KEEP_WAIT, hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
@@ -54,7 +53,6 @@ import {
   recoveryCleanupFailureMessage,
   recoveryCleanupRetryLabel,
   RECOVERY_STORAGE_FULL_ACTION,
-  recoveryCheckpointUnavailableMessage,
   recoveryRestoreBatchSummary,
   RECOVERY_REVIEW_BOUNDARY,
   RECOVERY_REVIEW_COPY,
@@ -136,29 +134,18 @@ import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, cont
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   cleanupRecoveryCheckpoint,
-  getRecoveryResourcePoolSize,
   isTiledRecoverySession,
-  loadTiledRecoveryMaskFloat32,
-  loadTiledRecoveryDepth,
-  loadTiledRecoveryPixels,
-  loadTiledRecoverySnapshot,
-  migrateRecoveryDocumentMetadata,
   recoveryCheckpointIdsForDeparture,
   recoveryCheckpointWitnessFromOffer,
   recoverySavepointCovers,
   type StoredSession,
-  type StoredTiledSession,
 } from '@/lib/platform/sessionRecovery';
-import { hydrateRecoverySavedSelections } from '@/lib/platform/recoverySavedSelections';
 import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/platform/recoveryDeparture';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { checkpointPixels, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
-import { DOCUMENT_DEPTH_COPY } from './hooks/projectSaveCopy';
-import { planGeometryOfSettled, reportLostMasks, settleMissingMasks, settleRestoredMasks } from './missingLayerMasks';
-import { prepareRecoveryProjectLink } from './recoveryProjectLink';
-import { installRecoveredDocument } from './recoverySessionView';
+import { planGeometryOfSettled, reportLostMasks, settleMissingMasks } from './missingLayerMasks';
 import { useShowNotification, useToolNotification } from './hooks/useShowNotification';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
@@ -225,7 +212,6 @@ import {
   isCurrentRecentCapture,
   retireRecentCapture,
 } from './snapshot/recentCaptureTokens';
-import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
 import {
   clipboardImageSuccessMessage,
   type ClipboardImageScale,
@@ -242,7 +228,7 @@ import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/Clo
 import { closeOversizedFileReview, useOversizedFileStore } from '@/ui/dialogs/oversizedFileStore';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { canvasPointer } from '@/state/canvasPointerStore';
-import { commandPublishedForDocument, commandPublishedForWitness, flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, recoveryCopyHoldsDocument, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, recoveryCopyHoldsDocument, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -273,7 +259,6 @@ import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/statusHints';
 import {
   conditionNotificationPolicy,
   recoveryStorageFullPolicy,
-  operationNotificationPolicy,
   notificationsAfterClear,
   retireNotificationCondition,
   type EditorNotification,
@@ -505,6 +490,7 @@ import { transformMeasurement } from './overlay/rectMeasurementPlacement';
 import { CropActionStripSeat } from './overlay/CropActionStripSeat';
 import { InlineTextSeat } from './overlay/InlineTextSeat';
 import { ArchiveImportDialogs, type ProjectRestoreProgress } from './ArchiveImportDialogs';
+import { useTiledSessionRestore } from './hooks/useTiledSessionRestore';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
@@ -530,7 +516,8 @@ import { ArchiveImportDialogs, type ProjectRestoreProgress } from './ArchiveImpo
 // overlay/pickerSamplePainters.ts, overlay/transformFramePainter.ts, overlay/rectMeasurementPainters.ts and, for the
 // crop shade, overlay/cropFramePainters.ts.
 // Then regions of the JSX, whose state and refs stay here: overlay/CropActionStripSeat.tsx,
-// overlay/InlineTextSeat.tsx, ArchiveImportDialogs.tsx.
+// overlay/InlineTextSeat.tsx, ArchiveImportDialogs.tsx. Then callbacks, each behind one hook called
+// where they stood: hooks/useTiledSessionRestore.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -5037,184 +5024,7 @@ export function CanvasView() {
     };
   }, [activeDocumentTabIdRef, runDeferredRecoveryCleanup]);
 
-  const restoreTiledSession = useCallback(async (offered: StoredTiledSession, transitionToken?: DocumentTransitionToken) => {
-    const compositor = compositorRef.current;
-
-    if (!compositor) {
-      throw new Error('The WebGL compositor is unavailable for tiled recovery.');
-    }
-
-    const snapshot = await loadTiledRecoverySnapshot(offered);
-    if (!snapshot) throw new Error(recoveryCheckpointUnavailableMessage);
-
-    try {
-      const session = snapshot.session;
-      const initialSavedSelections = await hydrateRecoverySavedSelections(session);
-      const storedSelection = session.document.selection;
-      let selection: Selection | null = null;
-
-      if (storedSelection) {
-        if (!session.selectionResource) {
-          throw new Error('The recovery checkpoint is missing its selection tile manifest.');
-        }
-
-        const selectionMask = await loadTiledRecoveryMaskFloat32(snapshot, session.selectionResource);
-
-        if (!selectionMask) {
-          throw new Error('The recovery selection tiles are incomplete.');
-        }
-
-        selection = createSelectionFromMask(
-          storedSelection.width,
-          storedSelection.height,
-          selectionMask.data,
-          storedSelection.feather,
-        );
-      }
-
-      // Read before the document goes live; a missing project or photo restores unlinked.
-      const linkRestoredDocument = await prepareRecoveryProjectLink(session.projectLink);
-      const settled = await settleRestoredMasks(session, restoreStoredAdjustmentAreas({
-        ...migrateRecoveryDocumentMetadata(session.document),
-        selection,
-      }));
-      const sourceDocument: EditorDocument = settled.document;
-      assertDocumentFitsTextureLimit(sourceDocument, compositor.caps.maxTextureSize);
-      const runtimeProject = remapImportedProjectIds(sourceDocument);
-      const referencesByLayerId = new Map(session.layerResources.map((references) => [references.layerId, references]));
-      const createdResourceIds: string[] = [];
-
-      try {
-        const layers = runtimeProject.document.layers;
-        for (const layer of layers) {
-          const storedLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-          const references = storedLayerId ? referencesByLayerId.get(storedLayerId) : null;
-          if (layer.type === 'raster' && !references?.source) {
-            throw new Error(`The recovery checkpoint is missing pixels for layer "${layer.name}".`);
-          }
-          const keptMask = storedLayerId ? settled.pixels.get(storedLayerId) : undefined;
-          if (!keptMask && layer.hasMask && !references?.mask) {
-            throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
-          }
-        }
-
-        // Decode up to poolSize layers concurrently and upload + null each buffer on
-        // arrival so peak transient RAM stays bounded near 450 MB on 24 MP documents.
-        const concurrency = Math.min(getRecoveryResourcePoolSize(), layers.length);
-        let nextLayerIndex = 0;
-        let firstError: unknown = null;
-        let restoredIn8Bit = false;
-
-        await Promise.all(
-          Array.from({ length: concurrency }, async () => {
-            while (firstError === null && nextLayerIndex < layers.length) {
-              const layer = layers[nextLayerIndex]!;
-              nextLayerIndex += 1;
-              const storedLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-              const references = storedLayerId ? referencesByLayerId.get(storedLayerId) : null;
-              const sourceSize = layerSourceSize(layer);
-              let source = null as Uint8Array | null;
-              let mask = null as Float32Array | null;
-              let resourceTracked = false;
-
-              try {
-                if (layer.type === 'raster') {
-                  if (!references?.source) {
-                    throw new Error(`The recovery checkpoint is missing pixels for layer "${layer.name}".`);
-                  }
-                  const pixels = await loadTiledRecoveryPixels(snapshot, references.source);
-                  if (firstError !== null) {
-                    return;
-                  }
-                  if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
-                    throw new Error(`The recovery tiles for layer "${layer.name}" are incomplete.`);
-                  }
-                  source = pixels.data;
-                  createdResourceIds.push(layer.id);
-                  resourceTracked = true;
-                  const deep = references.deepSource && compositor.caps.colorBufferFloat ? await loadTiledRecoveryDepth(snapshot, references.deepSource) : null;
-                  if (firstError !== null) return;
-                  if (deep) compositor.uploadDeepPixelsToLayer(layer.id, deep);
-                  else {
-                    compositor.uploadPixelsToLayer(layer.id, sourceSize.w, sourceSize.h, source);
-                    if (sourceDocument.bitDepth === 16) restoredIn8Bit = true;
-                  }
-                  source = null;
-                }
-
-                const keptMask = storedLayerId ? settled.pixels.get(storedLayerId) : undefined;
-                if (keptMask) {
-                  mask = keptMask;
-                } else if (layer.hasMask) {
-                  if (!references?.mask) {
-                    throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
-                  }
-                  const maskPixels = await loadTiledRecoveryMaskFloat32(snapshot, references.mask);
-                  if (firstError !== null) {
-                    return;
-                  }
-                  if (!maskPixels || maskPixels.width !== sourceSize.w || maskPixels.height !== sourceSize.h) {
-                    throw new Error(`The recovery mask tiles for layer "${layer.name}" are incomplete.`);
-                  }
-                  mask = maskPixels.data;
-                }
-
-                if (mask) {
-                  if (!resourceTracked) {
-                    createdResourceIds.push(layer.id);
-                    compositor.resources.ensureLayerSourceTexture(layer);
-                  }
-                  compositor.resources.uploadMaskDataTopDown(
-                    layer.id,
-                    sourceSize.w,
-                    sourceSize.h,
-                    mask,
-                  );
-                  mask = null;
-                }
-              } catch (error) {
-                source = null;
-                mask = null;
-                if (firstError === null) {
-                  firstError = error;
-                }
-                return;
-              }
-            }
-          }),
-        );
-
-        if (firstError !== null) {
-          throw firstError;
-        }
-
-        compositor.resources.updateSelectionTexture(
-          runtimeProject.document.width,
-          runtimeProject.document.height,
-          runtimeProject.document.selection?.data ?? null,
-        );
-        installRecoveredDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections },
-          { install: setLoadedDocument, link: linkRestoredDocument, showToast });
-        compositor.invalidate();
-        if (restoredIn8Bit) {
-          showToast(compositor.caps.colorBufferFloat ? DOCUMENT_DEPTH_COPY.recoveredIn8Bit : DOCUMENT_DEPTH_COPY.recoveredOn8BitDevice, 'info', undefined, undefined, { ...operationNotificationPolicy(null, 'info'), subject: { kind: 'application', key: 'restored-depth' } });
-        }
-        // Not tied to a document: a notice for the one open before the restore is dropped as soon as this one opens.
-        reportLostMasks(settled, 'restored', (message, tone) => {
-          showToast(message, tone, undefined, undefined, { ...operationNotificationPolicy(null, 'error'), subject: { kind: 'application', key: 'restored-mask' } });
-        });
-        return { keepCheckpoint: settled.unreadable.length > 0 };
-      } catch (error) {
-        for (const resourceId of createdResourceIds) {
-          compositor.disposeLayerResource(resourceId);
-        }
-
-        throw error;
-      }
-    } finally {
-      snapshot.release();
-    }
-  }, [setLoadedDocument, showToast]);
+  const restoreTiledSession = useTiledSessionRestore({ compositorRef, setLoadedDocument, showToast });
 
   const restoreSessions = useCallback(async (sessions: StoredSession[], controls: RecoveryRestoreBatchControls): Promise<RecoveryRestoreReviewResult> => {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
