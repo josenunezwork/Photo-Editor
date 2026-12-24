@@ -161,7 +161,13 @@ export function useSelectedPixelsMove(ports: SelectedPixelsMovePorts) {
       const compositor = portsRef.current.compositorRef.current;
       const surface = canvas();
       if (live.pixels || !compositor || !surface || !loadedModule) return live.pixels;
-      return live.pixels = loadedModule.beginSelectedPixelsMove(surface, compositor, live.document, live.layer, live.copy);
+      try {
+        return live.pixels = loadedModule.beginSelectedPixelsMove(surface, compositor, live.document, live.layer, live.copy);
+      } catch (error) {
+        // Refused and told once: a drag still held would ask again at every step of the pointer.
+        release();
+        throw error;
+      }
     };
     const show = (live: LiveMove, delta: LocalPoint) => {
       const { selectionMoveRef, dirtyRef } = portsRef.current;

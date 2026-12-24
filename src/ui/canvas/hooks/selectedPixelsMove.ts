@@ -6,6 +6,7 @@ import { createId, layerSourceSize, type Layer } from '@/model/Layer';
 import type { RectShape, Selection } from '@/model/Selection';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
+import { graphicsMemoryNotice } from '@/state/graphicsMemoryNotice';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { eraseCoverageForTarget, intersectRects, type DrawableTarget, type SelectionEditCoverage } from '@/ui/canvas/pixelOps/coverage';
 import {
@@ -14,7 +15,7 @@ import {
 
 import { keepSelectionOnCanvas, shiftSelectionPastEdges } from './carriedSelection';
 import { layerOnPixelRect, layerRoomForMove, unionRect, widenedLayer } from './layerRoomForMove';
-import { copyDrawableTarget, restoreDrawableTarget } from './useDrawableTarget';
+import { copyDrawableTarget, copyForRedo, restoreDrawableTarget } from './useDrawableTarget';
 
 // Moving selected pixels, loaded with the first selection the Move tool meets.
 //
@@ -69,6 +70,13 @@ function sourceDelta(layer: Layer, delta: LocalPoint): LocalPoint | null {
 
 const shifted = (rect: RectShape, by: LocalPoint): RectShape => ({ ...rect, x: rect.x + by.x, y: rect.y + by.y });
 
+/** Tells the person that the graphics card had no room; false when `error` is about something else. */
+function tellRefusal(error: unknown): boolean {
+  const historyMemoryWarning = graphicsMemoryNotice(error, 'edit');
+  if (historyMemoryWarning) useEditorStore.setState({ historyMemoryWarning });
+  return historyMemoryWarning !== null;
+}
+
 export interface SelectedPixelsMove {
   /** Shows the pixels moved by `delta` canvas pixels from where the press found them; returns the step really taken. */
   moveTo(delta: LocalPoint): LocalPoint;
@@ -116,23 +124,38 @@ export function beginSelectedPixelsMove(
 
   const beforeId = createId('move-pixels-before');
   const originalId = kept?.originalId ?? (wide ? createId('move-pixels-original') : beforeId);
-  if (wide) {
-    bridge.copyLayer(layer.id, beforeId);
-    // The layer first: that fills in a kept copy which still borrows tiles from it.
-    regrid(layer.id, wide.rect);
-    if (kept) regrid(originalId, wide.rect);
-    else copyDrawableTarget(bridge, target, originalId);
-  } else copyDrawableTarget(bridge, target, beforeId);
   const putBack = () => {
     const now = useEditorStore.getState();
     if (wide) {
-      now.resourceBridge?.replaceLayer(beforeId, layer.id);
-      if (kept) regrid(originalId, ownRect);
-      else bridge.disposeBackup(originalId);
+      try {
+        now.resourceBridge?.replaceLayer(beforeId, layer.id);
+        if (kept) regrid(originalId, ownRect);
+        else bridge.disposeBackup(originalId);
+      } catch {
+        // A full graphics card: the copy for a second drag makes room for the layer itself.
+        endMovedSelectionRun();
+        bridge.disposeBackup(originalId);
+        now.resourceBridge?.replaceLayer(beforeId, layer.id);
+      }
       if (now.document === shown) now.previewDocument(document);
     }
     bridge.disposeBackup(beforeId);
   };
+  try {
+    if (wide) {
+      bridge.copyLayer(layer.id, beforeId);
+      // The layer first: that fills in a kept copy which still borrows tiles from it.
+      regrid(layer.id, wide.rect);
+      if (kept) regrid(originalId, wide.rect);
+      else copyDrawableTarget(bridge, target, originalId);
+    } else copyDrawableTarget(bridge, target, beforeId);
+  } catch (error) {
+    // The kept copy may still have its old size, so it goes rather than being cut back.
+    endMovedSelectionRun();
+    putBack();
+    tellRefusal(error);
+    throw error;
+  }
   const drawable = compositor.resources.getTexture(layer.id);
   const original = compositor.resources.getTexture(originalId);
   // The layer must belong to this canvas's own context, or the draw would be refused.
@@ -165,11 +188,13 @@ export function beginSelectedPixelsMove(
   const finish = () => painter.dispose();
   const cancel = () => {
     finish();
-    if (lifted && !wide) restoreDrawableTarget(useEditorStore.getState().resourceBridge, target, beforeId);
+    // A refused drop may have widened the layer already, so its size is put back too.
+    if (lifted && !wide) useEditorStore.getState().resourceBridge?.replaceLayer(beforeId, layer.id);
     putBack();
   };
 
-  return {
+  let keptOriginal = originalId;
+  const move: SelectedPixelsMove = {
     moveTo: (delta) => {
       let next = keepSelectionOnCanvas(home, { x: start.x + delta.x, y: start.y + delta.y });
       let by = sourceDelta(held, next) ?? source;
@@ -216,7 +241,6 @@ export function beginSelectedPixelsMove(
       const resized = rect.w !== own.w || rect.h !== own.h;
       const finalLayer = past ?? (resized ? layerOnPixelRect(held, rect) : layer);
       const finalArea = shifted(area, { x: -rect.x, y: -rect.y });
-      let keptOriginal = originalId;
       if (past && originalId === beforeId) {
         keptOriginal = createId('move-pixels-original');
         bridge.copyLayer(beforeId, keptOriginal);
@@ -266,10 +290,13 @@ export function beginSelectedPixelsMove(
         // More than half the layer, or a layer that grew: History keeps two whole copies, and the run needs one of its own.
         const afterId = createId('move-pixels-after');
         const putPixels = (id: string) => (resized ? liveBridge()?.replaceLayer(id, layer.id) : restoreDrawableTarget(liveBridge(), finalTarget, id));
-        copyDrawableTarget(bridge, finalTarget, afterId);
+        const copyAfter = () => copyDrawableTarget(bridge, finalTarget, afterId);
+        // Redo without its copy leaves the pixels alone, but a layer that grew would then be drawn stretched: no drop.
+        if (resized) copyAfter();
+        else copyForRedo(copyAfter);
         if (keptOriginal === beforeId) {
           keptOriginal = createId('move-pixels-original');
-          bridge.copyLayer(beforeId, keptOriginal);
+          copyForRedo(() => bridge.copyLayer(beforeId, keptOriginal));
         }
         state.commitCompletedDocumentResourceCommand(label, document, after,
           () => putPixels(afterId), () => putPixels(beforeId), [afterId, beforeId], fullLayerHistoryBytes(rect.w, rect.h));
@@ -288,5 +315,23 @@ export function beginSelectedPixelsMove(
       return true;
     },
     cancel,
+  };
+  return {
+    ...move,
+    commit: () => {
+      const last = topCommand();
+      try {
+        return move.commit();
+      } catch (error) {
+        // The pixels have moved but no History step holds them, so they go back; else every earlier Undo would refuse them.
+        if (topCommand() === last) {
+          endMovedSelectionRun();
+          if (keptOriginal !== beforeId) bridge.disposeBackup(keptOriginal);
+          cancel();
+        }
+        if (tellRefusal(error)) return false;
+        throw error;
+      }
+    },
   };
 }

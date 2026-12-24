@@ -75,13 +75,18 @@ export function copyDrawableTarget(bridge: DrawableBackupPort | null | undefined
 
 let copyingForRedo = false;
 
-/** Runs the copy Redo needs of an edit that is already made. Without room for it only Redo is lost; Undo has its own copy. */
-export function copyForRedo(copy: () => void): void {
+/**
+ * Runs the copy Redo needs of an edit that is already made. Without room for it only Redo is lost; Undo has its own copy.
+ * False when there was no room.
+ */
+export function copyForRedo(copy: () => void): boolean {
   copyingForRedo = true;
   try {
     copy();
+    return true;
   } catch (error) {
     if (!(error instanceof TextureRefusedError)) throw error;
+    return false;
   } finally {
     copyingForRedo = false;
   }

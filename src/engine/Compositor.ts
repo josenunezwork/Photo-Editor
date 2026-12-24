@@ -5183,7 +5183,7 @@ export class Compositor {
    */
   replaceLayerTexture(sourceId: string, targetId: string, maskSourceId?: string): void {
     // A new texture drops the layer's mask, so a size that still fits is copied in place.
-    if (maskSourceId === undefined && this.restoreLayerTexture(sourceId, targetId)) return;
+    if (maskSourceId === undefined && this.restoreLayerForUndo(sourceId, targetId)) return;
     this.materializeLazyBackup(sourceId);
     this.materializeLazyBackupsForSource(targetId);
     const source = this.resources.getTexture(sourceId);

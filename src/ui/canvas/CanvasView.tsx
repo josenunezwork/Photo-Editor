@@ -2645,7 +2645,8 @@ export function CanvasView() {
         beginLazyLayerBackup: (sourceId, targetId) => compositor.beginLazyLayerBackup(sourceId, targetId),
         restoreLayer: (sourceId, targetId) => compositor.restoreLayerForUndo(sourceId, targetId),
         copyLayerChecked: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
-        restoreLayerChecked: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
+        // An edit refused after it wrote the layer rolls back through this, on the very card that had no room.
+        restoreLayerChecked: (sourceId, targetId) => compositor.restoreLayerForUndo(sourceId, targetId),
         replaceLayer: (sourceId, targetId, maskSourceId) => compositor.replaceLayerTexture(sourceId, targetId, maskSourceId),
         copyMask: (layerId, targetId) => compositor.copyMaskTexture(layerId, targetId),
         beginLazyMaskBackup: (layerId, targetId) => compositor.beginLazyMaskBackup(layerId, targetId),

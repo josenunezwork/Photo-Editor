@@ -6694,10 +6694,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         layerId: layer.id, layerBackup, maskBackup, sourceRect: cropped.sourceRect, maskSourceRect, size: cropped.sourceSize,
       });
 
+      let cropMade = false;
       executeCommand({
         label: LAYER_CROP_LABELS[target],
         do: () => {
-          redo();
+          try {
+            redo();
+          } catch (error) {
+            // A refused crop never reaches History, which would otherwise let go of these.
+            if (!cropMade) for (const id of backups) bridge.disposeBackup(id);
+            throw error;
+          }
+          cropMade = true;
           setDocumentFromCommand(after);
         },
         undo: () => {

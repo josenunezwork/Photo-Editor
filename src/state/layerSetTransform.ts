@@ -138,15 +138,18 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
   };
   // Copied before anything is written, so a refusal changes nothing.
   const maskBackups = placed.map((layer) => ({ layer, backupId: createId('mask-before') }));
-  try {
-    for (const { layer, backupId } of maskBackups) bridge?.copyMask(layer.id, backupId);
-  } catch (error) {
-    for (const { backupId } of maskBackups) bridge?.disposeBackup(backupId);
+  const refuse = (error: unknown): false => {
+    for (const { backupId } of [...maskBackups, ...texts]) bridge?.disposeBackup(backupId);
     for (const { resources } of texts) resources.retire();
     const historyMemoryWarning = graphicsMemoryNotice(error, 'edit');
     if (!historyMemoryWarning) throw error;
     useEditorStore.setState({ historyMemoryWarning });
     return false;
+  };
+  try {
+    for (const { layer, backupId } of maskBackups) bridge?.copyMask(layer.id, backupId);
+  } catch (error) {
+    return refuse(error);
   }
   try {
     redoTexts();
@@ -163,9 +166,20 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
   replaying = true;
   pending.bytes = 0;
 
+  // All of them or none: a second flip is the way back, so a step tried again must not find some already flipped.
   const flipPixels = () => {
     const live = useEditorStore.getState().resourceBridge;
-    for (const id of flips) live?.flipLayer(id, mirror === 'horizontal', mirror === 'vertical');
+    const flip = (id: string) => live?.flipLayer(id, mirror === 'horizontal', mirror === 'vertical');
+    const done: string[] = [];
+    try {
+      for (const id of flips) {
+        flip(id);
+        done.push(id);
+      }
+    } catch (error) {
+      for (const id of done.reverse()) flip(id);
+      throw error;
+    }
   };
   const writeMasks = () => {
     const live = useEditorStore.getState().resourceBridge;
@@ -175,8 +189,27 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
     const live = useEditorStore.getState().resourceBridge;
     for (const { layer, backupId } of maskBackups) live?.replaceMask(backupId, layer.id);
   };
-  flipPixels();
-  writeMasks();
+  const writePixels = () => {
+    let flipped = false;
+    try {
+      flipPixels();
+      flipped = true;
+      writeMasks();
+    } catch (error) {
+      if (flipped) {
+        const live = useEditorStore.getState().resourceBridge;
+        for (const { layer, backupId } of maskBackups) live?.restoreMask(backupId, layer.id);
+        flipPixels();
+      }
+      undoTextsWritten(texts.length);
+      throw error;
+    }
+  };
+  try {
+    writePixels();
+  } catch (error) {
+    return refuse(error);
+  }
 
   if (texts.length + flips.length + maskBackups.length === 0) {
     state.commitDocumentChange(label, before, after);
@@ -188,8 +221,9 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
     const bytes = texts.reduce((sum, { resources }) => sum + (resources.memoryBytes ?? 0), 0)
       + maskBackups.reduce((sum, { layer }) => sum + layer.sourceSize.w * layer.sourceSize.h * 8, 0);
     state.commitCompletedDocumentResourceCommand(label, before, after,
-      () => { redoTexts(); flipPixels(); writeMasks(); },
-      () => { undoTexts(); flipPixels(); restoreMasks(); },
+      () => { redoTexts(); writePixels(); },
+      // The flip last: it is the one part that must not run twice when a refused Undo is pressed again.
+      () => { restoreMasks(); undoTexts(); flipPixels(); },
       backupIds, bytes, { onRetire: () => { for (const { resources } of texts) resources.retire(); } });
   }
   const moved = liveLayerSetTarget();
