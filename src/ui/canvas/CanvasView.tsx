@@ -8639,7 +8639,7 @@ export function CanvasView() {
           viewport={viewport}
         /></Suspense>
       ) : null}
-      {document && showAnnotations ? (
+      {document && showAnnotations && document.annotations.length > 0 ? (
         <Suspense fallback={null}><AnnotationOverlayLazy
           annotations={document.annotations}
           canvasSize={canvasSize}

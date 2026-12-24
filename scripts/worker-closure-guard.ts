@@ -393,7 +393,7 @@ export const KNOWN_WORKER_PAGE_LOADS: Readonly<Record<string, string>> = Object.
   'pixelPreparation.worker: agent-pixel-math -> agent-image-core': 'Never runs in the worker: the call is behind a window check.',
   'pixelPreparation.worker: agent-pixel-math -> project-method-contracts': 'Never runs in the worker: the call is behind a window check.',
   'projectThumbnail.worker: projectThumbnail.worker -> gimpshop': 'Thumbnails of .gimpshop files use the editor document reader.',
-  'projectThumbnail.worker: projectThumbnail.worker -> openRaster': 'Thumbnails of .ora files use the editor document reader.',
+  'projectThumbnail.worker: projectThumbnail.worker -> menu-rare-openraster': 'Thumbnails of .ora files use the editor document reader.',
   'projectThumbnail.worker: projectThumbnail.worker -> photoshopLoader': 'Thumbnails of .psd files use the editor document reader.',
 });
 

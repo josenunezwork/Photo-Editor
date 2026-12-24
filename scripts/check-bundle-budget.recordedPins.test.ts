@@ -167,7 +167,7 @@ const PRECACHE_TRIM_PINS: Readonly<Record<string, string>> = {
   'src/ui/dialogs/layeredExportCopy.ts': 'menu-rare-layered-export',
   'src/lib/export/exportCodecCopy.ts': 'export-dialog',
   'src/lib/library/batchExportFileSize.ts': 'batch-export-review',
-  'src/ui/dialogs/colorRangeDialogCopy.ts': 'native-selection',
+  'src/ui/dialogs/colorRangeDialogCopy.ts': 'menu-rare-color-range',
 };
 
 describe('install-precache trim pins', () => {
@@ -371,14 +371,18 @@ const MOVED = [
   'src/ui/dialogs/EditorHandoffFallbackDialog.tsx',
 ] as const;
 
-// Recent Files reopens photos offline and Keyboard Shortcuts is also Quick Look's help, so both stay precached.
-const KEPT = ['src/ui/dialogs/RecentFilesDialog.tsx', 'src/ui/dialogs/ShortcutsDialog.tsx'] as const;
+// Recent Files reopens photos offline, so it stays precached.
+const KEPT = ['src/ui/dialogs/RecentFilesDialog.tsx'] as const;
 
 // Optional surfaces moved from install to the background store, each keeping its own first-use chunk.
 const BACKGROUND_SURFACES = [
   ['src/ui/canvas/overlay/AnnotationOverlay.tsx', 'menu-rare-annotations', 'menu-rare-lazy'],
   ['src/ui/layout/TwoUpPane.tsx', 'menu-rare-two-up', 'menu-rare-lazy'],
   ['src/ui/canvas/overlay/GradientLineOverlay.tsx', 'gradient-line-overlay', 'gradient-ramp-lazy'],
+  ['src/ui/canvas/overlay/MatchColorDialog.tsx', 'menu-rare-match-color', 'menu-rare-lazy'],
+  ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx', 'menu-rare-background-replacement', 'menu-rare-lazy'],
+  ['src/ui/dialogs/SavedSelectionDialog.tsx', 'menu-rare-saved-selection', 'menu-rare-lazy'],
+  ['src/ui/dialogs/ShortcutsDialog.tsx', 'menu-rare-shortcuts', 'menu-rare-lazy'],
   ['src/engine/gl/idleProgramWarmup.ts', 'menu-rare-shader-warmup', 'menu-rare-lazy'],
   ['src/ui/projects/ScheduleRunDialog.tsx', 'menu-rare-desktop-runs', 'menu-rare-lazy'],
   ['src/ui/projects/projectContextReturnMountLazyEntry.ts', 'project-context-return-entry', 'project-automation-lazy'],
@@ -399,10 +403,7 @@ describe('u-raredialogs pins', () => {
     });
   }
 
-  it('installs Match Color, Replace Background and Open Documents', () => {
-    for (const path of ['src/ui/canvas/overlay/MatchColorDialog.tsx', 'src/ui/canvas/overlay/BackgroundReplacementDialog.tsx']) {
-      expect(manualChunkForPinnedSource(`/repo/${path}`)).toBeUndefined();
-    }
+  it('installs Open Documents', () => {
     for (const file of ['OpenDocumentsDialog.tsx', 'OpenDocumentsHost.tsx', 'openDocumentsNavigation.ts']) {
       expect(manualChunkForPinnedSource(`/repo/src/ui/layout/${file}`)).toBe('document-navigator');
     }
