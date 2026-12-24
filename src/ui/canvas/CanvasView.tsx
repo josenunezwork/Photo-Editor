@@ -328,7 +328,7 @@ import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
 import { extractedSwatchesToast } from './paletteExtractCopy';
 import { PICKER_LOUPE_CANVAS_SIZE } from './hooks/pickerLoupe';
 import { pickerSampleLayer, useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
-import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
+import { cropFrameAtRest, useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
@@ -2412,7 +2412,7 @@ export function CanvasView() {
     // deferred commit until their pointerup/cancel path settles. Saving or a
     // document transition here could serialize a pre-commit model after its
     // pixels have already changed.
-    || interactionRef.current !== null
+    || (interactionRef.current !== null && !cropFrameAtRest(interactionRef.current))
     || moveRef.current !== null
     || sourceDocumentDraftIsActive()
   ), [healStrokeRef, cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
@@ -5178,23 +5178,32 @@ export function CanvasView() {
         const dy = interaction.current.y - interaction.start.y;
         if (Math.hypot(dx, dy) >= 1) drawHudPill(lineMeasureText(dx, dy), toScreen(interaction.current));
       } else if (interaction?.type === 'crop') {
-        const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
+        // Until a new box has an area the frame it replaces stays, so the shade never blinks off.
+        const redrawn = interaction.drag?.kind === 'draw' && interaction.drag.pointerId >= 0 && !rectHasArea(interaction.rect)
+          ? interaction.drag.baseRect : null;
+        const drag = redrawn ? undefined : interaction.drag;
+        const shownRect = redrawn ?? interaction.rect;
+        const cropRect = document ? cropOutputRect(shownRect, document, interaction.angle ?? 0, interaction.constrain !== false) : shownRect;
 
         if (rectHasArea(cropRect)) {
           const turning = interaction.turn !== undefined || interaction.horizon !== undefined || interaction.turning === true;
-          drawCropShield(cropRect, turning || interaction.drag !== undefined);
+          drawCropShield(cropRect, turning || drag !== undefined);
           const origin = toScreen({ x: cropRect.x, y: cropRect.y });
           const box = { x: origin.x, y: origin.y, w: cropRect.w * viewport.zoom, h: cropRect.h * viewport.zoom };
-          drawCropGrid(context, box, turning ? 'turning' : interaction.drag ? 'dragging' : 'rest', useCropSession.getState().overlay);
-          drawCropFrame(context, box, interaction.drag?.kind ?? null, hovered?.kind === 'crop' ? hovered.grip : null);
-          const held = interaction.horizon?.current ?? (interaction.drag || interaction.turn ? interaction.current : null);
-          const avoid = claimHandles({ zones: cropHandleZones(box), drag: held && toScreen(held) });
+          drawCropGrid(context, box, turning ? 'turning' : drag ? 'dragging' : 'rest', useCropSession.getState().overlay);
+          drawCropFrame(context, box, drag?.kind ?? null, hovered?.kind === 'crop' ? hovered.grip : null);
+          const held = interaction.horizon?.current ?? (drag || interaction.turn ? interaction.current : null);
+          const zones = cropHandleZones(box);
+          // The frame Crop starts with is up for as long as the tool is, so it leaves the zoom bar alone until it is dragged.
+          const resting = redrawn !== null || cropFrameAtRest(interaction);
+          const avoid = claimHandles({ zones: resting ? [] : zones, drag: held && toScreen(held) });
+          if (resting) avoid.push(...zones);
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             drawHorizonLine(context, start, end);
-            avoid.push(drawAnglePill(interaction.horizon.proposed ?? interaction.angle ?? 0, end, cropHandleZones(box)));
+            avoid.push(drawAnglePill(interaction.horizon.proposed ?? interaction.angle ?? 0, end, zones));
           }
-          if (interaction.turn) avoid.push(drawAnglePill(interaction.angle ?? 0, toScreen(interaction.current), cropHandleZones(box)));
+          if (interaction.turn) avoid.push(drawAnglePill(interaction.angle ?? 0, toScreen(interaction.current), zones));
           drawFrameSize(cropFrameCorners(box), cropRect, avoid);
         }
       } else if (interaction?.type === 'transform') {

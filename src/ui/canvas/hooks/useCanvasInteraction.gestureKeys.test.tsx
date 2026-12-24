@@ -23,10 +23,12 @@ import { onGuideEditRequest } from '@/ui/canvas/overlay/guideEditRequest';
 // Keys pressed while a canvas gesture is still in flight: the polygon lasso
 // draft, a Text tool placement drag, and a Move tool drag.
 
-function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, guides = false, initialInteraction = null, openImage = async () => undefined, rulers = guides, snap = false, showToast = vi.fn() }: {
+function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, geometry = vi.fn(), guides = false, initialInteraction = null, openImage = async () => undefined, rulers = guides, snap = false, showToast = vi.fn() }: {
   readonly beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'];
   readonly compositor?: Compositor | null;
   readonly cropCompletion?: CanvasInteractionPorts['cropPreviewCompletionRef'];
+  /** Stands in for the geometry executor; Enter then reaches the real `commitCrop`. */
+  readonly geometry?: CanvasInteractionPorts['executeManualDocumentGeometry'];
   readonly guides?: boolean;
   readonly initialInteraction?: CanvasInteraction | null;
   readonly openImage?: CanvasInteractionPorts['openImageInDocumentTab'];
@@ -53,10 +55,18 @@ function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, g
     zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide,
     deleteGuide: editor.deleteGuide, applySelection: editor.applySelection,
     previewDocument: editor.previewDocument, commitDocumentChange: editor.commitDocumentChange,
-    executeManualDocumentGeometry: vi.fn(), commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
+    executeManualDocumentGeometry: geometry, commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
     setForegroundColor: editor.setForegroundColor, setBackgroundColor: editor.setBackgroundColor,
     recordPickedColor: editor.recordPickedColor, activeRasterLayer: activeLayerOf,
-    cropPreviewCompletionRef: cropCompletion,
+    cropPreviewCompletionRef: cropCompletion ?? {
+      current: {
+        apply: () => {
+          const crop = state.interactionRef.current;
+          if (crop?.type === 'crop') handlers.commitCrop(crop.rect, { angle: crop.angle });
+          return true;
+        },
+      },
+    },
   };
   const handlers = useCanvasInteraction(ports);
   const draft = state.interaction;
@@ -727,6 +737,37 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     apply.mockClear();
     fireEvent.doubleClick(openCrop({ drawHorizon: true }), { clientX: 50, clientY: 50 });
     expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('takes a drag inside the untouched whole-photo frame as a new box; a click and Enter leave the frame, and it is no Undo step', async () => {
+    const whole = { x: 0, y: 0, w: 100, h: 100 };
+    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Whole frame'));
+    useEditorStore.getState().updateToolOptions({ cropAspectRatio: 'free' });
+    useEditorStore.setState({ activeTool: 'crop', hubOpen: false, experienceMode: 'pro', viewport: { zoom: 1, panX: 0, panY: 0 } });
+    const geometry = vi.fn();
+    render(<Canvas geometry={geometry} initialInteraction={{ type: 'crop', start: { x: 0, y: 0 }, current: { x: 100, y: 100 }, rect: whole }} />);
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    canvas.setPointerCapture = vi.fn();
+    canvas.hasPointerCapture = () => true;
+    canvas.releasePointerCapture = vi.fn();
+
+    pointer(canvas, 'pointerdown', [30, 30]);
+    pointer(canvas, 'pointerup', [30, 30]);
+    key({ key: 'Enter' });
+    expect(crop(canvas)?.rect).toEqual(whole);
+    expect(geometry).not.toHaveBeenCalled();
+    expect(canvasDraftUndoLabel()).toBeNull();
+
+    pointer(canvas, 'pointerdown', [30, 30]);
+    pointer(canvas, 'pointermove', [70, 60]);
+    pointer(canvas, 'pointerup', [70, 60]);
+    expect(crop(canvas)?.rect).toEqual({ x: 30, y: 30, w: 40, h: 30 });
+    expect(canvasDraftUndoLabel()).toBe('Crop box');
+    key({ key: 'Enter' });
+    expect(geometry).toHaveBeenCalledExactlyOnceWith({ kind: 'crop', x: 30, y: 30, width: 40, height: 30 });
+    // Nothing was cropped, so the box comes back.
+    await act(async () => undefined);
+    expect(crop(canvas)?.rect).toEqual({ x: 30, y: 30, w: 40, h: 30 });
   });
 
   it('drawing a new box keeps the photo as turned as it was', () => {

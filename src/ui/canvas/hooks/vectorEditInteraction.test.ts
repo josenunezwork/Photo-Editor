@@ -102,7 +102,7 @@ describe('Direct Selection Delete key and hover cursor (hx-vectoredit)', () => {
   );
 
   it('deletes the selected anchor as one History step before the pixel-clear branch', () => {
-    const pixelIndex = source.indexOf("if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction)");
+    const pixelIndex = source.indexOf("if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && (!interaction || cropFrameAtRest(interaction)))");
     expect(source.indexOf('// Delete or Backspace removes the selected anchor')).toBeGreaterThan(-1);
     expect(source.indexOf('// Delete or Backspace removes the selected anchor')).toBeLessThan(pixelIndex);
     expect(deleteBranch).toMatch(/activeTool === 'directSelect'/);
