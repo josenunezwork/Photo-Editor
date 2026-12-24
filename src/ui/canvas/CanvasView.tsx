@@ -415,6 +415,7 @@ import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplaceme
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
+import { encodePhotoThumbnail, thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
 import { spatialContentAwareFillMutationIsAllowed, sourceRasterEditSessionBlocksTransientDocument, sourceDocumentDraftBlocksTransientDocument, selectionFromSpatialContentAwareFillMask, snapshotSpatialContentAwareFillRequest, type SpatialContentAwareFillRequest } from './pixelOps/spatialContentAwareFill';
 import { type SpatialOpaqueCoverRequest } from './pixelOps/spatialOpaqueCover';
 // `spatialRegionalGaussianBlur` is reached only once a Regional Blur actually
@@ -5540,7 +5541,7 @@ export function CanvasView() {
     async (
       { background, documentId, expectedDocument, expectedRevision, includeDataUrl = true, includeSourceRawDigest = false, maxBytes, maxEdge, minEdge, rect, scope = 'document' }: CompositeSnapshotRequest = {},
       pixelOutputPurpose: PixelOutputPurpose = 'bounded-composite-snapshot',
-      options?: Readonly<{ asyncReadback?: boolean }>,
+      options?: Readonly<{ asyncReadback?: boolean; photoThumbnail?: boolean }>,
     ): Promise<CompositeSnapshot | null> => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
@@ -5616,7 +5617,9 @@ export function CanvasView() {
               return pixels;
             },
             prepareSource: prepareBoundedPngSource,
-            encode: (source, candidateScale) => encodePreparedBoundedPng(source, candidateScale, matte, flattenAlpha),
+            encode: (source, candidateScale) => options?.photoThumbnail
+              ? encodePhotoThumbnail(source, candidateScale, maxBytes)
+              : encodePreparedBoundedPng(source, candidateScale, matte, flattenAlpha),
             toDataUrl: blobToDataUrl,
           });
           return snapshot ? attachSourceRawDigest(snapshot, sourceRawDigest) : null;
@@ -6123,10 +6126,11 @@ export function CanvasView() {
         const snapshot = await snapshotComposite({
           expectedDocument,
           expectedRevision,
-          maxBytes: MAX_LIBRARY_THUMBNAIL_BYTES,
-          maxEdge: 192,
+          maxBytes: thumbnailImageBytes(MAX_LIBRARY_THUMBNAIL_BYTES),
+          // A card is up to 300 px wide on a screen with two dots to the pixel.
+          maxEdge: 512,
           minEdge: 48,
-        }, undefined, { asyncReadback: true });
+        }, undefined, { asyncReadback: true, photoThumbnail: true });
         let thumbnail = snapshot?.dataUrl;
 
         // Drop an oversized thumbnail rather than let saveRecentAsset reject the
