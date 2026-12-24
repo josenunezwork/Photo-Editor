@@ -12,6 +12,7 @@ import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacemen
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { InlineTextInput } from './overlay/InlineTextInput';
+import { InlineTextStrip } from './overlay/InlineTextStrip';
 import { beginOverlayFrame, overlayMotionStep } from './overlay/overlayMotion';
 import { useMaskTintStore } from '@/lib/layer/maskTint';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
@@ -105,8 +106,8 @@ import type { TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, setTextDraftSelection, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
-import { inlineTextDraftBounds, textSourceInkBounds } from './inlineTextDraftBounds';
-import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textPlacementCopy, textStyleRefusalMessage } from './textEditCopy';
+import { draftTextShown, inlineTextDraftBounds, textSourceInkBounds } from './inlineTextDraftBounds';
+import { lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textPlacementCopy, textStyleRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import { geometryEditCanvasLimitMessage, geometryEditDocumentChangedMessage, geometryEditNotReadyMessage, geometryEditResourceLimitMessage, geometryEditUnrepresentableMessage } from './geometryEditCopy';
 import {
@@ -1753,7 +1754,6 @@ export function CanvasView() {
   const comparisonDividerRef = useRef<HTMLDivElement | null>(null);
   const comparisonDividerPointerIdRef = useRef<number | null>(null);
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
-  const inlineTextActionsRef = useRef<HTMLDivElement | null>(null);
   const inlineTextBoxControlsRef = useRef<HTMLSpanElement | null>(null);
   const inlineTextLockNoticeRef = useRef<string | null>(null);
   const inlineTextToastRef = useRef<(message: string, tone: ToastTone, lifetime?: NotificationLifetime) => void>(() => undefined);
@@ -2362,7 +2362,6 @@ export function CanvasView() {
   const refuseInlineTextStyle = useCallback((reason: TextRunFormatFailure) => inlineTextToastRef.current(textStyleRefusalMessage(reason), 'error'), []);
   const [inlineTextEdit, setInlineTextEditState] = useState<InlineTextEditState | null>(null);
   const [inlineTextEditVersion, setInlineTextEditVersion] = useState(0);
-  const [inlineTextActionsSize, setInlineTextActionsSize] = useState({ height: 36, width: 230 });
   const showPerfHud = useEditorStore((state) => state.showPerfHud);
   useEffect(() => {
     if (!showPerfHud || perfHud || perfHudUnavailable) return;
@@ -2548,21 +2547,6 @@ export function CanvasView() {
 
     inlineTextLockNoticeRef.current = null;
   }, [document, inlineTextEdit, setInlineTextEdit, settleInlineTextOnDocument]);
-
-  useLayoutEffect(() => {
-    const actions = inlineTextActionsRef.current;
-    if (!actions) return;
-    const measure = () => {
-      const rect = actions.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      setInlineTextActionsSize((current) => current.width === rect.width && current.height === rect.height
-        ? current : { height: rect.height, width: rect.width });
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(actions);
-    return () => observer.disconnect();
-  }, [inlineTextEdit, viewport.zoom]);
 
   useInlineTextStylePublication({ edit: inlineTextEdit, inputRef: inlineTextAreaRef, publish: publishInlineTextStyle });
 
@@ -10401,8 +10385,8 @@ export function CanvasView() {
       }
     : null;
   const inlineTextLiveBounds = useMemo(() => inlineTextEdit
-    ? inlineTextDraftBounds(inlineTextEdit.currentText, inlineTextEdit.bounds, inlineTextLayer?.text)
-    : null, [inlineTextEdit, inlineTextLayer?.text]);
+    ? inlineTextDraftBounds(draftTextShown(inlineTextEdit.currentText, toolOptions.textContent), inlineTextEdit.bounds, inlineTextLayer?.text)
+    : null, [inlineTextEdit, inlineTextLayer?.text, toolOptions.textContent]);
   const inlineTextScreenBounds = inlineTextLayer?.text && inlineTextLiveBounds
     ? (() => {
         const { x, y, w, h } = inlineTextLiveBounds;
@@ -10446,19 +10430,6 @@ export function CanvasView() {
         const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
         if (rectHasArea(rect)) return { ...interaction, rect };
         return redrawBase ? { ...interaction, rect: redrawBase } : null;
-      })()
-    : null;
-  const inlineTextActionsPosition = inlineTextScreenBounds
-    ? (() => {
-        const actionWidth = inlineTextActionsSize.width;
-        const actionHeight = inlineTextActionsSize.height;
-        const editorTop = inlineTextScreenBounds.top;
-        const editorBottom = inlineTextScreenBounds.bottom;
-        const fitsBelow = editorBottom + 8 + actionHeight <= canvasSize.height - 6;
-        return {
-          x: clampNumber(inlineTextScreenBounds.left, 6, Math.max(6, canvasSize.width - actionWidth - 6)),
-          y: clampNumber(fitsBelow ? editorBottom + 8 : editorTop - actionHeight - 8, 6, Math.max(6, canvasSize.height - actionHeight - 6)),
-        };
       })()
     : null;
   const PixelProvenanceInspector = pixelProvenanceInspector;
@@ -10853,7 +10824,7 @@ export function CanvasView() {
             initialSelection={inlineTextEdit.initialSelection}
             inputRef={inlineTextAreaRef}
             key={inlineTextEdit.layerId + ':' + inlineTextEditVersion}
-            onCancel={cancelInlineTextEdit}
+            onEscape={() => { if (!inlineTextBox.dropDrag()) commitInlineTextEdit(); }}
             onCommit={commitInlineTextEdit}
             onCompositionLifecycle={handleInlineTextComposition}
             onHistoryIntent={inlineTextBox.stepHistory}
@@ -10869,9 +10840,9 @@ export function CanvasView() {
                 onLoadClose={cancelInlineTextEdit}
                 containerRef={containerRef}
                 controlsHost={inlineTextBoxControlsRef}
-                fallbackHeight={inlineTextEdit.bounds.h}
                 layer={inlineTextLayer}
                 onLayoutChange={inlineTextBox.changeLayout}
+                onScale={inlineTextBox.resizeText}
                 openedAt={inlineTextEdit.openedAt}
                 text={inlineTextEdit.currentText}
                 value={inlineTextEdit.draft}
@@ -10879,27 +10850,7 @@ export function CanvasView() {
               />
             </Suspense>
           </InlineTextInput>
-          <div aria-label={inlineTextStripCopy.label} className="flex w-max items-center gap-3 whitespace-nowrap rounded-floating bg-panel p-1.5 pl-3 shadow-xl shadow-black/30 ring-1 ring-inset ring-border" role="group" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
-            <span className="text-[11px] text-muted">{inlineTextEditorKeyHint}</span>
-            {/* The box controls sit before Cancel, so Apply is always the last thing in the strip. */}
-            <span className="flex items-center gap-1.5">
-              <span className="contents" ref={inlineTextBoxControlsRef} />
-              <button
-                className={QUIET_ACTION_CLASS}
-                onClick={cancelInlineTextEdit}
-                type="button"
-              >
-                {inlineTextStripCopy.cancel}
-              </button>
-              <button
-                className="btn btn-solid focus-ring mo-press inline-flex min-h-8 items-center justify-center rounded border border-action-border bg-action px-2.5 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
-                onClick={commitInlineTextEdit}
-                type="button"
-              >
-                {inlineTextStripCopy.apply}
-              </button>
-            </span>
-          </div>
+          <InlineTextStrip bounds={inlineTextScreenBounds} boxControlsRef={inlineTextBoxControlsRef} canvas={canvasSize} onApply={commitInlineTextEdit} onCancel={cancelInlineTextEdit} />
         </div>
       ) : null}
       {/*

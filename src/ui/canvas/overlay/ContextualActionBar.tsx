@@ -58,6 +58,8 @@ const GHOST_BUTTON_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-7 sh
 const ARRIVE_CLASS = '[animation:mo-reveal_var(--mo-enter)_var(--ease-out)_backwards]';
 /** Shorter than one frame: development StrictMode runs every cleanup once at mount, before the strip was drawn. */
 const DRAWN_MS = 16;
+/** After one suggestion has shown itself, its neighbours answer at once for this long. */
+const PREVIEW_WARM_MS = 600;
 /** Two presses this close in time and place are one double-click. */
 const DOUBLE_PRESS_MS = 500;
 const DOUBLE_PRESS_PX = 5;
@@ -80,8 +82,9 @@ export function ContextualActionBar({
   const sectionRef = useRef<HTMLElement>(null);
   const drawnTextRef = useRef(new WeakMap<Element, string>());
   const lastPressRef = useRef<{ button: Element | null; time: number; x: number; y: number } | null>(null);
-  const [fit, setFit] = useState({ count: CONTEXTUAL_ACTION_BAR_MAX_ITEMS });
+  const [fit, setFit] = useState({ count: CONTEXTUAL_ACTION_BAR_MAX_ITEMS, shortAsk: false });
   const askShown = ask !== null && onAsk !== undefined;
+  const askShortens = askShown && ask.label !== ask.shortLabel;
   const stepMetas = contextualActionBarItemMetas(suggestions);
   const actionMetas = stepMetas.slice(0, CONTEXTUAL_ACTION_BAR_MAX_ITEMS);
   const shownMetas = actionMetas.slice(0, fit.count);
@@ -91,6 +94,7 @@ export function ContextualActionBar({
   const fitFloor = 0;
   const previewTimerRef = useRef<number | null>(null);
   const previewingRef = useRef(false);
+  const previewEndedAtRef = useRef(-Infinity);
   const onPreviewRef = useRef(onPreview);
   onPreviewRef.current = onPreview;
 
@@ -102,6 +106,7 @@ export function ContextualActionBar({
 
     if (previewingRef.current) {
       previewingRef.current = false;
+      previewEndedAtRef.current = performance.now();
       onPreviewRef.current?.(null);
     }
   }, []);
@@ -113,11 +118,13 @@ export function ContextualActionBar({
       return;
     }
 
-    previewTimerRef.current = window.setTimeout(() => {
+    const show = () => {
       previewTimerRef.current = null;
       previewingRef.current = true;
       onPreviewRef.current?.(suggestion);
-    }, CONTEXTUAL_ACTION_BAR_PREVIEW_DELAY_MS);
+    };
+    if (performance.now() - previewEndedAtRef.current < PREVIEW_WARM_MS) show();
+    else previewTimerRef.current = window.setTimeout(show, CONTEXTUAL_ACTION_BAR_PREVIEW_DELAY_MS);
   }, [endPreview]);
 
   /*
@@ -177,7 +184,7 @@ export function ContextualActionBar({
       }
       drawn.set(button, text);
     }
-  }, [collapsed, fit.count, metasKey]);
+  }, [collapsed, fit.count, fit.shortAsk, metasKey]);
 
   useLayoutEffect(() => {
     if (previousCollapsedRef.current === collapsed) {
@@ -201,10 +208,11 @@ export function ContextualActionBar({
   useLayoutEffect(() => {
     const section = sectionRef.current;
 
-    if (section && fit.count > fitFloor && section.scrollWidth > section.clientWidth) {
-      setFit({ count: fit.count - 1 });
-    }
-  }, [fit, fitFloor, metasKey]);
+    if (!section || section.scrollWidth <= section.clientWidth) return;
+    // Ask says it shorter before any step loses its seat.
+    if (askShortens && !fit.shortAsk) setFit({ ...fit, shortAsk: true });
+    else if (fit.count > fitFloor) setFit({ ...fit, count: fit.count - 1 });
+  }, [askShortens, fit, fitFloor, metasKey]);
 
   useLayoutEffect(() => {
     const section = sectionRef.current;
@@ -215,7 +223,7 @@ export function ContextualActionBar({
 
     // The seat, not the section: the section is as wide as its chips, so
     // watching it would restart the fit every time it dropped one.
-    const observer = new ResizeObserver(() => setFit({ count: CONTEXTUAL_ACTION_BAR_MAX_ITEMS }));
+    const observer = new ResizeObserver(() => setFit({ count: CONTEXTUAL_ACTION_BAR_MAX_ITEMS, shortAsk: false }));
     observer.observe(section.parentElement ?? section);
     return () => observer.disconnect();
   }, [collapsed, metasKey]);
@@ -315,7 +323,7 @@ export function ContextualActionBar({
               type="button"
             >
               <AskMark size={14} />
-              {ask.label}
+              {fit.shortAsk ? ask.shortLabel : ask.label}
             </button>
           </Tooltip>
         ) : null}
