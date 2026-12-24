@@ -442,16 +442,11 @@ describe.each(['gemini', 'openai'] as const)('a paste-back area wider than the s
     expect(changed(old, MARK, past), 'cut at the sent mask').toBe(0);
     const replies = { labels: await send(provider, { ...today, pasteZone: pasteZone(wide) }), complex: await send(provider, { ...today, pasteZone: PASTE_ZONE_TOO_COMPLEX }),
       ...(picture ? { picture: await send(provider, today) } : {}) };
-    // With no picture Gemini's tagged mask may be drawn from the labels (geminiImageService.hardMask.test.ts); nothing else is.
-    const maskless = (sent: string) => {
-      const body = JSON.parse(sent) as { input: { annotations?: { reference_type: string }[] }[] };
-      return JSON.stringify({ ...body, input: body.input.filter(part => part.annotations?.[0]?.reference_type !== 'mask') });
-    };
     for (const [name, after] of Object.entries(replies)) {
-      const drawn = provider === 'gemini' && name === 'labels' && !picture, form = drawn ? maskless : (sent: string) => sent;
-      expect(form(after.sent) === form(before.sent), `${name}: the same bytes are sent`).toBe(true);
-      expect(after.result.measurements.hardMaskTight, `${name}: which mask went`).toBe(provider === 'gemini' && !picture ? Number(drawn) : undefined);
-      expect([after.result.reservedMicros, after.result.chargedMicros, after.result.disclosure?.cropRect], name).toEqual([before.result.reservedMicros, before.result.chargedMicros, before.result.disclosure?.cropRect]);
+      expect(after.sent === before.sent, `${name}: the same bytes are sent`).toBe(true);
+      // This zone names no measured shadow, so no mask is drawn from it; every receipt of a call that carries a zone says so.
+      expect(after.result.measurements.hardMaskTight, `${name}: which mask went`).toBe(name === 'picture' ? undefined : 0);
+      expect([after.result.reservedMicros, after.result.chargedMicros, after.result.disclosure], name).toEqual([before.result.reservedMicros, before.result.chargedMicros, before.result.disclosure]);
       const pixels = decodeGeneralImagePixels(after.result.pixels)!;
       if (name === 'labels' || picture) {
         expect(changed(pixels, MARK, past), `${name}: taken from the reply`).toBeGreaterThan(0.9 * MARK.h * (MARK.x + MARK.w - SENT.x - SENT.w));

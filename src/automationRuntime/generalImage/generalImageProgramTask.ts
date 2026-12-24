@@ -1,5 +1,5 @@
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { encodePasteZone, PASTE_ZONE, PASTE_ZONE_TOO_COMPLEX, type GeneralImagePasteZone } from '@/lib/automation/generalImage/pasteZone';
+import { encodePasteZone, PASTE_ZONE, PASTE_ZONE_SHADOW, PASTE_ZONE_TOO_COMPLEX, type GeneralImagePasteZone } from '@/lib/automation/generalImage/pasteZone';
 import { orderLayerProgramDrafts, requestsRemovalRepair, restoreLayerProgramDraft } from './generalImageProgramDrafts';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
 import { paidMarkSourceScope, paidRemovalZone, type PaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
@@ -789,7 +789,7 @@ function encodeSoftZonePixels(
  * also read while a request is built, so it still travels where it fits.
  */
 export function encodeCropPasteZone(
-  softZone: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array; follow?: Uint8Array }> | undefined, sent: Uint8Array,
+  softZone: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array; follow?: Uint8Array; shadow?: Uint8Array }> | undefined, sent: Uint8Array,
   crop: Readonly<{ width: number; height: number; roi: PixelRect }>, stage: Readonly<{ width: number; height: number }>,
   worker: Pick<GeneralImageWorkerStatus, 'pasteZone'> | null | undefined,
 ): GeneralImagePasteZone | typeof PASTE_ZONE_TOO_COMPLEX | null {
@@ -798,7 +798,7 @@ export function encodeCropPasteZone(
   const labels = new Uint8Array(stage.width * stage.height), write = softZone.paste ?? sent;
   for (let i = 0; i < write.length; i++) {
     labels[(crop.roi.y + Math.floor(i / crop.width)) * stage.width + crop.roi.x + i % crop.width] = softZone.protect[i] ? PASTE_ZONE.protected
-      : (softZone.core[i] ? PASTE_ZONE.target : 0) | (write[i] ? PASTE_ZONE.write : softZone.follow?.[i] ? PASTE_ZONE.follow : 0);
+      : (softZone.core[i] ? PASTE_ZONE.target : 0) | (write[i] ? softZone.shadow?.[i] ? PASTE_ZONE_SHADOW : PASTE_ZONE.write : softZone.follow?.[i] ? PASTE_ZONE.follow : 0);
   }
   return encodePasteZone(labels, stage.width, stage.height) ?? PASTE_ZONE_TOO_COMPLEX;
 }
@@ -1500,7 +1500,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         rgbCrop: import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop;
         alpha: Uint8Array;
         ring: Uint8Array;
-        softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array; follow?: Uint8Array }>;
+        softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array; follow?: Uint8Array; shadow?: Uint8Array }>;
         graphicPrint?: true;
         nearMiss?: true;
       }>,

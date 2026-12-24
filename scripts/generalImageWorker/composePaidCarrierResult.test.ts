@@ -3,6 +3,7 @@ import { compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity, GeneralI
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { srgbLuma709 } from '@/lib/marketplace/color';
 import {
+  capPaidCarrierMeasurements,
   composePaidCarrierResult,
   refuseChangedHardware,
   composeGenerativeZone,
@@ -1082,6 +1083,13 @@ describe('composePaidCarrierResult.softZone', () => {
     for (let y = 138; y < 146; y++) for (let x = 70; x < 100; x++) { pull += result.generated[(y * width + x) * 4]! - carrier[(y * width + x) * 4]!; n++; }
     expect(Math.abs(pull / n)).toBeLessThan(1.5);
   });
+});
+
+it('keeps which mask was sent on a receipt that is full', () => {
+  const full = Object.fromEntries([...Array.from({ length: 40 }, (_, i) => [`other${String(i)}`, i]), ['hardMaskTight', 1]]) as Record<string, number>;
+  const kept = capPaidCarrierMeasurements(full);
+  expect(Object.keys(kept)).toHaveLength(32);
+  expect(kept.hardMaskTight).toBe(1);
 });
 
 // The other provider, the larger photos and the other zone forms: composePaidCarrierResult.heavy.test.ts.

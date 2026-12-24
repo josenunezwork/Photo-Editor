@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { buildRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
-import { encodePasteZone, PASTE_ZONE, PASTE_ZONE_TOO_COMPLEX } from '@/lib/automation/generalImage/pasteZone';
+import { encodePasteZone, PASTE_ZONE, PASTE_ZONE_SHADOW, PASTE_ZONE_TOO_COMPLEX } from '@/lib/automation/generalImage/pasteZone';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageAsset,
@@ -88,7 +88,7 @@ const asset = (role: 'source' | 'mask' | 'soft-zone', width: number, height: num
 interface Run { readonly body: Body | null; readonly revision: string; readonly result: Awaited<ReturnType<ReturnType<typeof createGeminiFullFrameImageService>['imageEdit']>> | null; readonly error: unknown }
 async function run(options: {
   model?: GeminiImageModel; mode?: GeminiImageServiceOptions['regionalMask']; kind?: PaidPatchKind; size?: { width: number; height: number };
-  marks?: readonly Mark[]; opaque?: boolean; respond?: (body: Body) => Response; extra?: Partial<GeneralImageServiceRequest>;
+  marks?: readonly Mark[]; opaque?: boolean; respond?: (body: Body) => Response | Promise<Response>; extra?: Partial<GeneralImageServiceRequest>;
 }): Promise<Run> {
   const model = options.model ?? NB3, { width, height } = options.size ?? { width: 1400, height: 1000 };
   const marks = options.marks ?? [{ x: 640, y: 460, w: 90, h: 50 }];
@@ -264,13 +264,18 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
   const box = (x0: number, y0: number, x1: number, y1: number): Test => (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1;
   const target = box(900, 900, 1100, 1040), beside = box(1130, 900, 1260, 1036), above = box(900, 734, 1100, 870);
   const nothing: Test = () => false;
+  /** A shadow of this strength below the target, `length` px long with a `soft` px rim, drifting right by `slant` per px. */
+  const below = (strength: number, length: number, soft = 10, slant = 0) => (x: number, y: number) => {
+    const u = x - slant * Math.max(0, y - 1040), d = Math.max(905 - u, u - 1094, 1000 - y, y - 1039 - length);
+    return strength * Math.max(0, Math.min(1, 0.5 - d / soft));
+  };
   /** A drawn photo and the zone the engine builds for removing the target, in both the forms the app can send it. */
-  function drawn(objects: readonly (readonly [Test, Rgb])[], protectedPart: Test = nothing, core: Test = target, shade: (x: number, y: number) => number = () => 0, measured = true, { width, height } = size) {
+  function drawn(objects: readonly (readonly [Test, Rgb])[], protectedPart: Test = nothing, core: Test = target, shade: (x: number, y: number) => number = () => 0, measured = true, { width, height } = size, relief: (x: number, y: number) => number = () => 0) {
     const rgba = new Uint8Array(width * height * 4), plane = (test: Test) => Uint8Array.from({ length: width * height }, (_, i) => test(i % width, Math.floor(i / width)) ? 1 : 0);
     let seed = 12345;
     const noise = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed % 7) - 3; };
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      const n = noise(), light = 170 + 30 * (x / width);
+      const n = noise(), light = 170 + 30 * (x / width) + relief(x, y);
       rgba.set(target(x, y) ? [...TARGET, 255] : [...objects.find(([on]) => on(x, y))?.[1] ?? [light + n, light - 10 + n, light - 25 + n].map(v => Math.round(v * (1 - shade(x, y)))), 255], (y * width + x) * 4);
     }
     const zone = buildRemovalZone({ width, height, core: plane(target), castShadow: measured ? plane((x, y) => !target(x, y) && shade(x, y) > 0.01) : null, solidProduct: null, plaques: plane(protectedPart), people: null, relightPer1024Px: 100 })!; // PAID_REMOVAL_RELIGHT_PER_1024_PX
@@ -280,7 +285,7 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
       const write = within && zone.zone[at], keep = within && zone.protect[at], on = core(x, y);
       if (write) mask.fill(255, i * 4, i * 4 + 4);
       picture.set([on ? 255 : 0, keep ? 255 : 0, 0, 255], i * 4);
-      labels[i] = keep ? PASTE_ZONE.protected : (on ? PASTE_ZONE.target : 0) | (write ? PASTE_ZONE.write : 0);
+      labels[i] = keep ? PASTE_ZONE.protected : (on ? PASTE_ZONE.target : 0) | (!write ? 0 : zone.shadow?.[at] ? PASTE_ZONE_SHADOW : PASTE_ZONE.write);
     }
     const photo = { source: asset('source', width, height, rgba), mask: asset('mask', width, height, mask) };
     const softZone = encodeGeneralImagePixels(width, height, picture)!, pasteZone = encodePasteZone(labels, width, height)!;
@@ -307,7 +312,29 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
       }
       return { shadow, out, asToday: JSON.stringify(body) === JSON.stringify(today) };
     };
-    return { softZone, pasteZone, send, shadowLeft };
+    /** The whole call, with a reply that repaints what the mask marks as the bare surface and keeps the rest. */
+    const edited = async (zone: GeneralImageServiceRequest['pasteZone']) => {
+      let sentMask = '';
+      const respond = async (body: Body) => {
+        const parts = images(body);
+        sentMask = parts[1]!.data!;
+        const [base, mask] = await Promise.all(parts.map(part => decodePngPixels(Buffer.from(part.data!, 'base64'))));
+        let first = 0;
+        while (!TARGET.every((value, c) => base!.data[first * 4 + c] === value)) first++;
+        const left = 900 - first % base!.width, top = 900 - Math.floor(first / base!.width), reply = base!.data.slice();
+        for (let i = 0; i < base!.width * base!.height; i++) if (mask!.data[i * 4]) {
+          const light = 170 + 30 * ((left + i % base!.width) / width) + relief(left + i % base!.width, top + Math.floor(i / base!.width));
+          reply.set([light, light - 10, light - 25].map(Math.round), i * 4);
+        }
+        return Response.json({ status: 'completed', model: body.model, usage: { total_input_tokens: 2600, total_output_tokens: 1200, total_thought_tokens: 90, total_tokens: 3890,
+          input_tokens_by_modality: [{ modality: 'text', tokens: 400 }, { modality: 'image', tokens: 2200 }], output_tokens_by_modality: [{ modality: 'image', tokens: 1200 }] },
+        steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: PNG.sync.write(Object.assign(new PNG({ width: base!.width, height: base!.height }), { data: Buffer.from(reply) })).toString('base64') }] }] });
+      };
+      const { result, error } = await run({ mode: 'hard-mask', respond, extra: { ...photo, pasteZone: zone } });
+      return { sentMask, refused: error instanceof Error ? error.message : null, tight: result?.measurements.hardMaskTight };
+    };
+    const unmeasured = encodePasteZone(labels.map(label => label === PASTE_ZONE_SHADOW ? PASTE_ZONE.write : label), width, height)!;
+    return { ...photo, softZone, pasteZone, unmeasured, send, shadowLeft, edited };
   }
   const tagged = (body: Body) => images(body).some(part => part.annotations);
   /** White pixels of the sent mask, in all and on each colour of the sent crop. */
@@ -325,7 +352,7 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
   }
 
   it('covers the target and leaves out a neighbour 30 px away and a protected part, from the same crop', async () => {
-    const { pasteZone, softZone, send } = drawn([[beside, NEIGHBOUR], [above, PRODUCT]], above);
+    const { pasteZone, unmeasured, softZone, send } = drawn([[beside, NEIGHBOUR], [above, PRODUCT]], above, target, below(0.4, 40));
     const today = await send({}), body = await send({ pasteZone });
     const wide = await under(today), tight = await under(body);
     // Without the target's outline the mask is the whole write zone: this is what the paste zone is read for.
@@ -335,10 +362,12 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
     expect(tight.product.pixels).toBeGreaterThan(10_000);
     expect(tight.product.white).toBe(0);
     expect(tight.target).toEqual({ pixels: 200 * 140, white: 200 * 140 });
-    expect(tight.white / tight.target.pixels).toBeLessThan(2);
+    expect(tight.white).toBeLessThan(0.6 * wide.white);
     // Only the mask picture differs: the brief, the crop and its bytes, the size and the settings are the same.
     const maskless = (sent: Body) => JSON.stringify({ ...sent, input: sent.input.filter(part => part !== images(sent)[1]) });
     expect(maskless(body)).toBe(maskless(today));
+    // The same zone without a measured shadow leaves the request as it was: there may be one nobody measured.
+    expect(JSON.stringify(await send({ pasteZone: unmeasured })) === JSON.stringify(today)).toBe(true);
     // Where both forms travel the picture alone is read.
     expect(JSON.stringify(await send({ softZone, pasteZone })) === JSON.stringify(await send({ softZone }))).toBe(true);
   }, 60_000);
@@ -349,11 +378,6 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
     expect(JSON.stringify(await send({ pasteZone: drawn([[beside, NEIGHBOUR]], nothing, nothing).pasteZone })) === today).toBe(true);
   }, 60_000);
 
-  /** A shadow of this strength below the target, `length` px long with a `soft` px rim, drifting right by `slant` per px. */
-  const below = (strength: number, length: number, soft = 10, slant = 0) => (x: number, y: number) => {
-    const u = x - slant * Math.max(0, y - 1040), d = Math.max(905 - u, u - 1094, 1000 - y, y - 1039 - length);
-    return strength * Math.max(0, Math.min(1, 0.5 - d / soft));
-  };
   it.each([
     [0.4, 60, 10, 0], [0.4, 75, 10, 0], [0.4, 90, 10, 0], [0.5, 120, 10, 0], [0.35, 120, 10, 0.5],
     [0.1, 25, 10, 0], [0.1, 40, 10, 0], [0.1, 60, 10, 0], [0.1, 40, 30, 0], [0.15, 10, 40, 0],
@@ -374,6 +398,51 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
     expect((await under(await shaded.send({ pasteZone: shaded.pasteZone }))).neighbour).toEqual({ pixels: 130 * 136, white: 0 });
     const apart = drawn([[box(920, 1064, 1080, 1100), [80, 72, 60]]]);
     expect(JSON.stringify(await apart.send({ pasteZone: apart.pasteZone })) === JSON.stringify(await apart.send({}))).toBe(true);
+  }, 60_000);
+
+  // The wood of this file's own photo(): 20 sin(y / 37) + 10 sin(y / 3 + 2 sin(x / 41)); and plain boards 60 px wide, +-9 levels.
+  const wood = (x: number, y: number) => 20 * Math.sin(y / 37) + 10 * Math.sin(y / 3 + Math.sin(x / 41) * 2), boards = (x: number) => Math.floor(x / 60) % 2 ? 9 : -9;
+  it.each([['wood', wood, 0.06], ['wood', wood, 0.08], ['boards', boards, 0.1]] as const)('does not cut an unmeasured shadow on $0, $2 dark', async (_name, relief, strength) => {
+    expect(await drawn([], nothing, target, below(strength, 40, 10), false, size, relief).shadowLeft()).toMatchObject({ out: 0, asToday: true });
+  }, 60_000);
+  it.each([['wood', wood, 0.08], ['boards', boards, 0.1]] as const)('covers the same shadow when measured, or sends the older request, on %s', async (_name, relief, strength) => {
+    expect(await drawn([], nothing, target, below(strength, 40, 10), true, size, relief).shadowLeft()).toMatchObject({ out: 0 });
+  }, 60_000);
+  it.each([[25, 0.1], [25, 0.12], [35, 0.1]])('keeps the older request for a faint shadow apart from the target, %i px below it, %f dark', async (gap, strength) => {
+    const on = box(920, 1040 + gap, 1080, 1070 + gap);
+    const { shadow, out, asToday } = await drawn([], nothing, target, (x, y) => on(x, y) ? strength : 0, false).shadowLeft();
+    expect(shadow).toBe(4800);
+    expect(asToday ? 0 : out).toBe(0);
+  }, 60_000);
+  it('keeps the older request for a 6 px cord the outline missed, 45 px long, inside the write area', async () => {
+    const { out, asToday } = await drawn([], nothing, target, (x, y) => box(996, 1040, 1002, 1085)(x, y) ? 0.6 : 0, false).shadowLeft();
+    expect(asToday ? 0 : out).toBe(0);
+  }, 60_000);
+
+  it('says on an envelope call that no mask was drawn from the paste zone', async () => {
+    const { source, mask, pasteZone } = drawn([], nothing, target, below(0.4, 40));
+    const { body, result, error } = await run({ mode: 'envelope', extra: { source, mask, pasteZone }, respond: sent => {
+      // The sent JPEG with the red target and its shadow painted over.
+      const base = jpeg.decode(Buffer.from(images(sent)[0]!.data!, 'base64'), { useTArray: true });
+      for (let i = 0; i < base.data.length; i += 4) if (base.data[i]! > base.data[i + 1]! + 40 || base.data[i]! < 150) base.data.set([184, 174, 159], i);
+      return Response.json({ status: 'completed', model: sent.model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: jpeg.encode(base, 100).data.toString('base64') }] }] });
+    } });
+    expect(error).toBeNull();
+    expect(tagged(body!)).toBe(false);
+    expect(result!.measurements.hardMaskTight).toBe(0);
+    expect(result!.measurements.regionalHardMask).toBeUndefined();
+  }, 60_000);
+
+  const stripes = (x: number) => Math.floor(x / 24) % 2 ? 12 : -12, flat = () => 0;
+  it.each([
+    ['stripes', stripes, 0.1, false, 0], ['stripes', stripes, 0.12, false, 0], ['stripes', stripes, 0.12, true, 0],
+    ['a plain surface', flat, 0.1, true, 1], ['a plain surface', flat, 0.4, true, 1],
+  ] as const)('accepts the paid reply wherever the older mask does: $0, $2 dark, measured $3', async (_name, relief, strength, measured, tight) => {
+    const { pasteZone, unmeasured, edited } = drawn([], nothing, target, below(strength, 40), measured, size, relief);
+    const older = await edited(unmeasured), now = await edited(pasteZone);
+    expect(older).toMatchObject({ refused: null, tight: 0 });
+    expect(now).toMatchObject({ refused: null, tight });
+    expect(now.sentMask === older.sentMask).toBe(tight === 0);
   }, 60_000);
 });
 

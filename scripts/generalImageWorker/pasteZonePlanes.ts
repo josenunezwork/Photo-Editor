@@ -1,4 +1,4 @@
-import { PASTE_ZONE, PASTE_ZONE_TOO_COMPLEX, pasteZoneLabels, type GeneralImagePasteZone } from '@/lib/automation/generalImage/pasteZone';
+import { PASTE_ZONE, PASTE_ZONE_SHADOW, PASTE_ZONE_TOO_COMPLEX, pasteZoneLabels, type GeneralImagePasteZone } from '@/lib/automation/generalImage/pasteZone';
 import type { GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import type { GenerativeSoftZone } from './composePaidCarrierResult';
 import { geminiHardMaskPlane } from './geminiHardMask';
@@ -31,93 +31,72 @@ export function sentPasteZone(zone: GeneralImageServiceRequest['pasteZone'], foc
 
 type Window = Readonly<{ x: number; y: number; width: number; height: number }>;
 /**
- * How far the app's write area reaches past what must go (buildRemovalZone): a square halo, then a band that is a share of
- * its crop but is held back near the crop's sides. Both ends are given as shares of the area's own long side: the band
- * where it is held back most, which is at the outermost parts, and the full band, which corners and hollows get.
- */
-const HALO_PX = 16, LEAST_BAND = 0.082, FULL_BAND = 0.12;
-
-/**
- * What must go, read back from the write area, and the protected parts; for the tagged mask of a request that has no
- * soft-zone picture (a photo too large to carry one).
- *
- * The labels name the object but not the shadow the app measured for it. That shadow is in the write area, which is the
- * object and its shadow grown outward, so shrinking the area by the least it was grown gives both back, and a little more.
- * The radius is never taken larger than the area's own distance around the object. Null when there is no
- * zone, no target in the window, or a part of the area this does not account for: the caller then uses the sent mask.
+ * What must go (the target and the cast shadow the app measured for it) and the protected parts, for the tagged mask of a
+ * request that has no soft-zone picture. Null unless the zone names both in this window: a shadow nobody measured may
+ * still be there, and only the wider sent mask is sure to cover it.
  */
 export function pasteZoneTargetPlanes(zone: GeneralImageServiceRequest['pasteZone'], focus: Parameters<typeof pasteZonePlanes>[1]): GenerativeSoftZone | null {
   if (!zone || zone === PASTE_ZONE_TOO_COMPLEX) return null;
-  const window = focus ?? { x: 0, y: 0, width: zone.width, height: zone.height }, { width, height } = window;
-  const labels = pasteZoneLabels(zone, window), count = labels.length, far = width + height;
-  const goes = (i: number) => (labels[i]! & (PASTE_ZONE.write | PASTE_ZONE.target)) !== 0 && !(labels[i]! & PASTE_ZONE.protected);
-  const inner = new Float32Array(count);
-  let x0 = width, y0 = height, x1 = -1, y1 = -1;
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const i = y * width + x;
-    // A protected part and the photo's edge cut the area short, so they are not its rim; the crop's own edge is.
-    inner[i] = labels[i]! & (PASTE_ZONE.write | PASTE_ZONE.target | PASTE_ZONE.protected) ? windowEdge(x, y, window, zone, far) : 0;
-    if (goes(i)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  }
-  spreadDistance(inner, width, height);
-  let around = far;
-  for (let i = 0; i < count; i++) if (labels[i]! & PASTE_ZONE.target) around = Math.min(around, inner[i]!);
-  if (around === far) return null;
-  const long = Math.max(x1 - x0 + 1, y1 - y0 + 1);
-  const radius = Math.min(around, HALO_PX + Math.floor(LEAST_BAND * long)), farthest = HALO_PX * 1.5 + FULL_BAND * long + 2;
-  const core = new Uint8Array(count), protectedPixels = new Uint8Array(count), reach = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    if (labels[i]! & PASTE_ZONE.protected) protectedPixels[i] = 255;
-    if (labels[i]! & PASTE_ZONE.target || goes(i) && inner[i]! >= radius) core[i] = 255;
-    reach[i] = core[i] ? 0 : far;
-  }
-  spreadDistance(reach, width, height);
-  for (let i = 0; i < count; i++) if (goes(i) && reach[i]! > farthest) return null;
-  return { core, protectedPixels };
+  const labels = pasteZoneLabels(zone, focus ?? undefined), protectedPixels = Uint8Array.from(labels, label => label & PASTE_ZONE.protected ? 255 : 0);
+  let target = false, shadow = false;
+  const core = Uint8Array.from(labels, label => {
+    if (label & PASTE_ZONE.protected) return 0;
+    const cast = (label & PASTE_ZONE_SHADOW) === PASTE_ZONE_SHADOW;
+    target ||= (label & PASTE_ZONE.target) !== 0;
+    shadow ||= cast;
+    return cast || label & PASTE_ZONE.target ? 255 : 0;
+  });
+  return target && shadow ? { core, protectedPixels } : null;
 }
 
-/** The least tone step, in levels, that counts as something under the mask's edge; and how many edge pixels of it. */
-const CUT_LEVELS = 5, CUT_SPREADS = 3, CUT_MIN_SAMPLES = 64;
+/**
+ * Tone steps, in levels, against the surface around the write area. A surface whose own 5 x 5 means stray further than
+ * the first from a plane (a pattern, grain, uneven light) cannot show a faint step, so nothing is judged on it. What strays
+ * past the last is an object standing there, not the surface; at least half must be surface.
+ */
+const EVEN_LEVELS = 5 / 3, STEP_LEVELS = 5, OBJECT_LEVELS = 25;
+const MIN_SURROUND_SAMPLES = 64, MIN_EDGE_PIXELS = 4, MIN_DARK_PIXELS = 64;
 
 /**
- * True when the edge of `editable` runs through something inside the write area: a shadow or soft edge nobody measured
- * would be removed on one side of the line and stay on the other. The tone beside the edge (5 x 5 means) is compared
- * with a plane fitted to the photo around the write area. A neighbour the mask stops short of has clean surface at the
- * edge and is not counted. Too little surround to compare with also counts as cut.
+ * Whether `tight` may be sent in place of `sent` as far as the photo shows: the surface around the write area is even, the
+ * edge of `tight` runs through nothing, and nothing darker than the surface lies in what `tight` leaves out. The last
+ * also refuses a dark neighbour, which looks the same as a shadow. This only ever refuses: the measured shadow decides
+ * whether there is a tight mask at all.
  */
-export function maskEdgeCutsThrough(
-  source: Uint8Array, mask: Uint8Array, editable: Uint8Array, protectedPixels: Uint8Array | null | undefined, width: number, height: number, marginPx: number,
-): boolean {
-  const written = (i: number) => mask[i * 4 + 3]! > 0;
+function leavesOnlySurface(source: Uint8Array, mask: Uint8Array, sent: Uint8Array, tight: Uint8Array, protectedPixels: Uint8Array | null | undefined, width: number, height: number): boolean {
   const mean = (x: number, y: number, c: number) => {
     let sum = 0, n = 0;
-    for (let v = Math.max(0, y - 2); v <= Math.min(height - 1, y + 2); v++) for (let u = Math.max(0, x - 2); u <= Math.min(width - 1, x + 2); u++) { sum += source[(v * width + u) * 4 + c]!; n++; }
+    for (let v = Math.max(0, y - 2); v <= Math.min(height - 1, y + 2); v++) for (let u = Math.max(0, x - 2); u <= Math.min(width - 1, x + 2); u++) if (!protectedPixels?.[v * width + u]) { sum += source[(v * width + u) * 4 + c]!; n++; }
     return sum / n;
   };
-  const samples: { x: number; y: number; tone: readonly number[] }[] = [], step = Math.max(4, Math.round(Math.max(width, height) / 128));
+  const sample = (x: number, y: number) => ({ x: x / width, y: y / height, tone: [0, 1, 2].map(c => mean(x, y, c)) });
+  const samples: ReturnType<typeof sample>[] = [], step = Math.max(4, Math.round(Math.max(width, height) / 128));
   for (let y = 2; y < height - 2; y += step) for (let x = 2; x < width - 2; x += step) {
     const i = y * width + x;
-    if (!written(i) && !editable[i * 4] && !protectedPixels?.[i]) samples.push({ x: x / width, y: y / height, tone: [0, 1, 2].map(c => mean(x, y, c)) });
+    if (!mask[i * 4 + 3] && !tight[i * 4] && !protectedPixels?.[i]) samples.push(sample(x, y));
   }
-  const offPlane = (at: (typeof samples)[number], planes: readonly (readonly number[])[]) => Math.max(...planes.map((p, c) => Math.abs(at.tone[c]! - p[0]! - p[1]! * at.x - p[2]! * at.y)));
-  let kept = samples, planes: readonly (readonly number[])[] = [], spread = 0;
-  // Refitted without what stands off the plane, so objects around the write area do not tilt it.
-  for (let pass = 0; pass < 4; pass++) {
-    if (kept.length < CUT_MIN_SAMPLES) return true;
+  if (samples.length < MIN_SURROUND_SAMPLES) return false;
+  let planes: readonly (readonly number[])[] = [], kept = samples;
+  const steps = (at: ReturnType<typeof sample>) => planes.map((p, c) => at.tone[c]! - p[0]! - p[1]! * at.x - p[2]! * at.y);
+  const off = (at: ReturnType<typeof sample>) => Math.max(...steps(at).map(Math.abs));
+  // Refitted to the half that lies closest, so an object beside the write area does not tilt it.
+  for (let pass = 0; pass < 8; pass++) {
     planes = [0, 1, 2].map(c => fitPlane(kept, c));
-    const off = samples.map(at => offPlane(at, planes));
-    spread = off.slice().sort((a, b) => a - b)[Math.floor(off.length / 2)]!;
-    kept = samples.filter((_, k) => off[k]! <= Math.max(CUT_LEVELS / 2, 2 * spread));
+    const half = samples.map(off).sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+    kept = samples.filter(at => off(at) <= half);
   }
-  const bar = Math.max(CUT_LEVELS, CUT_SPREADS * spread);
-  let cut = 0;
+  const surface = samples.map(off).filter(value => value < OBJECT_LEVELS).sort((a, b) => a - b);
+  if (surface.length < samples.length / 2 || surface[Math.floor(surface.length * 0.9)]! > EVEN_LEVELS) return false;
+  let edge = 0, dark = 0;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const i = y * width + x;
-    if (editable[i * 4] || !written(i) || protectedPixels?.[i]) continue;
-    if (!(x > 0 && editable[(i - 1) * 4] || x < width - 1 && editable[(i + 1) * 4] || y > 0 && editable[(i - width) * 4] || y < height - 1 && editable[(i + width) * 4])) continue;
-    if (offPlane({ x: x / width, y: y / height, tone: [0, 1, 2].map(c => mean(x, y, c)) }, planes) >= bar && ++cut >= marginPx) return true;
+    if (tight[i * 4] || !sent[i * 4] || protectedPixels?.[i]) continue;
+    const by = steps(sample(x, y));
+    if (by.every(value => value <= -STEP_LEVELS / 2) && by.some(value => value <= -STEP_LEVELS) && ++dark >= MIN_DARK_PIXELS) return false;
+    const rim = x > 0 && tight[(i - 1) * 4] || x < width - 1 && tight[(i + 1) * 4] || y > 0 && tight[(i - width) * 4] || y < height - 1 && tight[(i + width) * 4];
+    if (rim && by.some(value => Math.abs(value) >= STEP_LEVELS) && ++edge >= MIN_EDGE_PIXELS) return false;
   }
-  return false;
+  return true;
 }
 
 /** Least squares tone = a + b x + c y over the samples, one channel. */
@@ -132,19 +111,25 @@ function fitPlane(samples: readonly Readonly<{ x: number; y: number; tone: reado
 }
 
 /**
- * The planes that draw a tight tagged mask on this window, or null when the sent mask must be used as before: nothing to
- * read, a neighbour touching what must go, a dark piece lying apart, or an edge that would cut through something.
+ * The planes that draw a tight tagged mask on this window, or null when the sent mask is used as before. Null is the
+ * default: the tight mask needs a measured shadow, all of it and of the target under the mask, no neighbour touching them,
+ * and a photo that shows nothing else being left out.
  */
 export function tightPasteZone(zone: GeneralImageServiceRequest['pasteZone'], source: Uint8Array, mask: Uint8Array, window: Window): GenerativeSoftZone | null {
-  const planes = pasteZoneTargetPlanes(zone, window);
+  const planes = pasteZoneTargetPlanes(zone, window), { width, height } = window;
   if (!planes) return null;
-  const plane = geminiHardMaskPlane(source, mask, window.width, window.height, planes, true);
-  return plane.neighbourOverlap || plane.detachedShadow
-    || maskEdgeCutsThrough(source, mask, plane.rgba, planes.protectedPixels, window.width, window.height, plane.marginPx) ? null : planes;
+  const tight = geminiHardMaskPlane(source, mask, width, height, planes, true);
+  if (tight.neighbourOverlap || tight.detachedShadow || planes.core.some((value, i) => value !== 0 && !tight.rgba[i * 4])) return null;
+  const sent = geminiHardMaskPlane(source, mask, width, height, null, true);
+  return leavesOnlySurface(source, mask, sent.rgba, tight.rgba, planes.protectedPixels, width, height) ? planes : null;
 }
 
-/** For the paid receipt: why a reply was pasted without a paste zone although the app had one. */
-export const pasteZoneFacts = (zone: GeneralImageServiceRequest['pasteZone']): Record<string, number> => zone === PASTE_ZONE_TOO_COMPLEX ? { pasteZoneTooComplex: 1 } : {};
+/**
+ * For the paid receipt of a call whose app sent a paste zone. `hardMaskTight` is 0 here, and 1 only where the Gemini
+ * service drew its mask from the zone; `pasteZoneTooComplex` says why a reply was pasted without one.
+ */
+export const pasteZoneFacts = (zone: GeneralImageServiceRequest['pasteZone'], tight = false): Record<string, number> => zone
+  ? { hardMaskTight: tight ? 1 : 0, ...(zone === PASTE_ZONE_TOO_COMPLEX ? { pasteZoneTooComplex: 1 } : {}) } : {};
 
 /**
  * How much of the reply a followed pixel may take: 255, falling to 1 where the allowance ends in open photo. A shadow
