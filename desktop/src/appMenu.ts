@@ -34,8 +34,9 @@ const EDIT_ROWS: readonly (EditRow | null)[] = [
 ];
 const editRowId = (row: EditRow) => `text.${row.action}`;
 /** Before the page has spoken every editing row works on whatever has the keyboard, as in any Mac app. */
-const TEXT_ONLY: DesktopEditing = { typing: true, on: [] };
-const editRowOn = (row: EditRow, { typing, on }: DesktopEditing) => typing || (row.onPhoto !== undefined && on.includes(row.onPhoto));
+const TEXT_ONLY: DesktopEditing = { typing: true, marked: false, on: [] };
+const editsText = (row: EditRow, { typing, marked }: DesktopEditing) => typing || (marked && row.action === 'copy');
+const editRowOn = (row: EditRow, editing: DesktopEditing) => editsText(row, editing) || (row.onPhoto !== undefined && editing.on.includes(row.onPhoto));
 
 export interface AppMenuActions {
   readonly openSettings: () => void;
@@ -60,13 +61,13 @@ function commandItem(row: DesktopMenuCommand, actions: AppMenuActions): MenuItem
   };
 }
 
-/** A key the page left alone edits text. A choice by hand does too while a field has the keyboard; otherwise it acts on the photo. */
+/** A key the page left alone edits text. A choice by hand does too while a field has the keyboard, and Copy with words highlighted; otherwise it acts on the photo. */
 function editItem(row: EditRow, editing: () => DesktopEditing, actions: AppMenuActions): MenuItemConstructorOptions {
   return {
     id: editRowId(row), label: row.label, enabled: editRowOn(row, editing()),
     ...(row.key === undefined ? {} : { accelerator: row.key }),
     click: (_item, _window, event) => {
-      if (event.metaKey === true || editing().typing) actions.editText(row.action);
+      if (event.metaKey === true || editsText(row, editing())) actions.editText(row.action);
       else if (row.onPhoto !== undefined) actions.choose(row.onPhoto);
     },
   };

@@ -81,12 +81,13 @@ function textHasKeyboard(): boolean {
   while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
   if (focused instanceof HTMLInputElement) return !NO_TEXT_INPUT.test(focused.type);
   return focused instanceof HTMLTextAreaElement || focused instanceof HTMLIFrameElement
-    || (focused instanceof HTMLElement && focused.isContentEditable) || document.getSelection()?.isCollapsed === false;
+    || (focused instanceof HTMLElement && focused.isContentEditable);
 }
 
 function editingNow(commands: readonly MenuCommand[], covered: boolean): DesktopEditing {
   const on = covered ? [] : EDIT_COMMANDS.filter(id => commands.some(command => command.id === id && rowEnabled(command)));
-  return { typing: textHasKeyboard(), on };
+  const typing = textHasKeyboard();
+  return { typing, marked: !typing && document.getSelection()?.isCollapsed === false, on };
 }
 
 /** The rows of every system menu, in the layout's order; a command the layout does not name goes last. */

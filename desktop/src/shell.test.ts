@@ -782,11 +782,12 @@ describe('the system menu', () => {
     clock.now += 100;
     menu.show({ menu: 'Layer', rows: [{ id: 'editor.layer.layer-via-copy', label: 'Layer via Copy', enabled: true, shortcut: 'Cmd+J' }] });
     clock.now += 100;
-    menu.setEditing({ typing: false, on: ['editor.edit.paste-place-image'] });
+    menu.setEditing({ typing: false, marked: true, on: ['editor.edit.paste-place-image', 'editor.edit.copy-composite'] });
     expect(press('Layer via Copy', false)).toEqual(['editor.layer.layer-via-copy']);
     expect(press('Layer via Copy', true)).toEqual([]);
     expect(press('Paste', false)).toEqual(['editor.edit.paste-place-image']);
     expect(press('Paste', true)).toEqual(['text paste']);
+    expect(press('Copy', false)).toEqual(['text copy']);
     menu.clear();
     expect(menu.offers('editor.layer.layer-via-copy')).toBe(false);
   });

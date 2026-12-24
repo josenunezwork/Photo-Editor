@@ -385,8 +385,8 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     goodReply: null, badReplies: [{}, false],
   },
   'window.editing': {
-    good: { typing: false, on: ['editor.edit.undo', 'editor.select.all'] },
-    badRequests: [{ typing: 1, on: [] }, { typing: true }, { typing: true, on: ['editor.file.open'] }, { typing: true, on: ['editor.edit.undo', 'editor.edit.undo'] }, { typing: true, on: new Array(1) }, { typing: true, on: [], label: 'x' }],
+    good: { typing: false, marked: true, on: ['editor.edit.undo', 'editor.select.all'] },
+    badRequests: [{ typing: 1, marked: false, on: [] }, { typing: true, on: [] }, { typing: true, marked: false, on: ['editor.file.open'] }, { typing: true, marked: false, on: ['editor.edit.undo', 'editor.edit.undo'] }, { typing: true, marked: false, on: new Array(1) }, { typing: true, marked: false, on: [], label: 'x' }],
     goodReply: null, badReplies: [{}, false],
   },
   'folders.pick': {

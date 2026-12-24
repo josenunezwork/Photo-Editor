@@ -135,8 +135,11 @@ export const DESKTOP_EDIT_COMMANDS = Object.freeze([
   'editor.edit.undo', 'editor.edit.redo', 'editor.edit.cut-pixels', 'editor.edit.copy-composite', 'editor.edit.paste-place-image', 'editor.select.all',
 ] as const);
 export type DesktopEditCommand = (typeof DESKTOP_EDIT_COMMANDS)[number];
-/** `typing`: a text field has the keyboard, so those rows edit its text. `on`: which of them would act on the photo. */
-export interface DesktopEditing { readonly typing: boolean; readonly on: readonly DesktopEditCommand[] }
+/**
+ * `typing`: a text field has the keyboard, so those rows edit its text. `marked`: no field has it but words in the page are
+ * highlighted, which Copy alone takes. `on`: which rows would act on the photo.
+ */
+export interface DesktopEditing { readonly typing: boolean; readonly marked: boolean; readonly on: readonly DesktopEditCommand[] }
 /** All rows of one menu, in order; `null` is a dividing line. */
 export interface DesktopMenuRequest { readonly menu: DesktopMenu; readonly rows: readonly (DesktopMenuCommand | null)[] }
 
@@ -656,10 +659,10 @@ const menuRequest: Parse<DesktopMenuRequest> = input => {
 };
 
 const editing: Parse<DesktopEditing> = input => {
-  const { typing, on: list } = ownFields(input, ['typing', 'on']) ?? {};
+  const { typing, marked, on: list } = ownFields(input, ['typing', 'marked', 'on']) ?? {};
   const on = ownEntries(list, DESKTOP_EDIT_COMMANDS.length);
-  if (typeof typing !== 'boolean' || on === undefined || !on.every(id => isOneOf(DESKTOP_EDIT_COMMANDS, id)) || new Set(on).size !== on.length) return undefined;
-  return { typing, on: on as DesktopEditCommand[] };
+  if (typeof typing !== 'boolean' || typeof marked !== 'boolean' || on === undefined || !on.every(id => isOneOf(DESKTOP_EDIT_COMMANDS, id)) || new Set(on).size !== on.length) return undefined;
+  return { typing, marked, on: on as DesktopEditCommand[] };
 };
 
 // --- Request and response parsers ------------------------------------------------------------
