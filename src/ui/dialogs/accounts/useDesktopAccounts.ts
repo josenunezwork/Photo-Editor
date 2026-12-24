@@ -1,4 +1,4 @@
-// State for the desktop Accounts dialog: which keys are stored (with their last four characters), the AI command-line
+// State for the desktop Power screen: which keys are stored (with their last four characters), the AI command-line
 // tools' sign-in state, and the engine's setup. Nothing here holds or receives a key: Save hands the typed value to
 // `providerKeyStore` and keeps nothing, and no reply carries one.
 
@@ -38,13 +38,11 @@ export interface DesktopAccountsState {
   readonly checkingClis: boolean;
   /** Null without `engine.setup`, or while it loads. */
   readonly setup: DesktopEngineSetup | null;
-  /** The engine runs now, so a changed key switch needs a restart. */
-  readonly engineRunning: boolean;
   /** The first reads after opening (keys, tools, setup) have all answered or failed, so the rows are in place. */
   readonly loaded: boolean;
 }
 
-const EMPTY: DesktopAccountsState = Object.freeze({ keys: null, clis: null, checkingClis: false, setup: null, engineRunning: false, loaded: false });
+const EMPTY: DesktopAccountsState = Object.freeze({ keys: null, clis: null, checkingClis: false, setup: null, loaded: false });
 
 /** Whether this host can show the Accounts dialog at all. */
 export function hasDesktopAccounts(host: PlatformHost): boolean {
@@ -88,7 +86,7 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
     patch(setup === null || seq !== setupSeq.current ? { keys } : { keys, setup });
   }, [host, store, patch]);
 
-  // Check again on the helper row: only the engine setup is read again, under the same guard. False when the read failed;
+  // Check again on the helper row, and after a fresh look at the tools: only the engine setup is read again, under the same guard. False when the read failed;
   // a reply dropped because a planner switch happened meanwhile still counts as read.
   const reloadSetup = useCallback(async (): Promise<boolean> => {
     const seq = setupSeq.current;
@@ -106,7 +104,9 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
       const reply = await (fresh ? accounts.refresh({}) : accounts.list({}));
       patch({ clis: reply.ok ? reply.value : 'unreadable', checkingClis: false });
     } catch { patch({ clis: 'unreadable', checkingClis: false }); }
-  }, [host, patch]);
+    // A tool just signed in to or installed may now do the thinking.
+    if (fresh) await reloadSetup();
+  }, [host, patch, reloadSetup]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -122,13 +122,6 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
     const accounts = host.accounts;
     let detach = null as (() => void) | null;
     try { detach = accounts?.onChanged(list => patch({ clis: list })) ?? null; } catch { detach = null; }
-    // Read-only engine state; this dialog never starts or stops the engine.
-    const engine = host.engine;
-    let detachEngine = null as (() => void) | null;
-    if (engine !== null) {
-      void engine.status({}).then(reply => { if (reply.ok) patch({ engineRunning: reply.value.state === 'running' }); }, () => undefined);
-      try { detachEngine = engine.onChanged(status => patch({ engineRunning: status.state === 'running' })); } catch { detachEngine = null; }
-    }
     // Back from Terminal (after Sign in…), the rows check again.
     const onFocus = () => { void checkClis(true); };
     window.addEventListener('focus', onFocus);
@@ -138,7 +131,6 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
       patch({ loaded: false });
       window.removeEventListener('focus', onFocus);
       try { detach?.(); } catch { /* Already gone. */ }
-      try { detachEngine?.(); } catch { /* Already gone. */ }
     };
   }, [open, host, reloadKeys, checkClis, patch]);
 

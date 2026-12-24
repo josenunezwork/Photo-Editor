@@ -33,6 +33,7 @@ import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors
 import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER } from '@/lib/automation/generalImage/engineProblem';
 import { SamCleanupUncertainError } from './samCleanup';
 import { GeneralImageServiceScheduler } from './serviceScheduler';
+import { RESTART_QUIET_MS } from './restartHold';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageComputeRunner, type GeneralImageWorkerService, type GeneralImageWorkerServiceOptions, type Sam31WorkerRunner } from './service';
 import type { GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { SAM_SELECTION_VERSION } from '@/lib/segmentation/samSelectionProtocol';
@@ -357,6 +358,8 @@ describe('paired worker HTTP boundary', () => {
   const sourceIdentity={originalSha256:'1'.repeat(64),sourcePixelDigest:await digestGeneralImagePixels(source),width:1,height:1,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const};
   const manifest={schema:'general-image-collection-v1' as const,collectionId:'collection-close',members:[{memberId:'member-1',index:0,kind:'image' as const,source:sourceIdentity,invocation,invocationDigest:await digestGeneralImageMethodInvocation(invocation)}],method:{methodId:'method-1',version:1,contentDigest:await digestGeneralImageMethodDefinition(definition),parentDigest:null,definition,provenance:{model:'sol',route:'repair' as const}},goal:'Tint photo',visualRequirements:[{id:'req-1',text:'Visible tint'}],sharePreviews:true as const,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:1000000,imageMicros:0,totalMicros:1000000},canaryPolicy:{kind:'first-eligible' as const}};
   const admission=await f.call('collection/admit',{version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)});expect(admission.status).toBe(200);
+  // An open set keeps the engine from being restarted, even long after its last request and with no photo being worked on.
+  const soon=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(soon+RESTART_QUIET_MS+1);try{expect((await f.call('restart-hold',{})).status).toBe(409);}finally{clock.mockRestore();}
   const receipt=await admission.json();const parent={version:GENERAL_IMAGE_PROTOCOL,collectionId:receipt.collectionId,manifestDigest:receipt.manifestDigest,ledgerId:receipt.ledgerId,admissionId:receipt.admissionId,executionEpoch:receipt.executionEpoch};
   expect((await f.call('collection/item',{...parent,memberId:'member-1',attemptId:'attempt-close',taskId:'task-close',source,sourceIdentity,deadlineAt:Date.now()+599000})).status).toBe(200);
   const cancelled=f.call('cancel',{taskId:'task-close'}).catch(()=>null);await writing;

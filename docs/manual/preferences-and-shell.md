@@ -21,8 +21,8 @@ and Linux, **Cmd** reads as **Ctrl** throughout.
 Choose **Edit ▸ Preferences…** (**Cmd/Ctrl+,**) from Start or the editor. You can also open **Search Commands**
 (**Cmd/Ctrl+K**) and search for **Preferences** under **Edit**. Search also recognizes *settings*,
 *options*, *configuration*, and *config*.
-In the desktop app **Cmd+,** opens **Accounts** instead, so the menu row shows no key there and
-Keyboard Shortcuts lists the key as **Accounts**.
+In the desktop app **Cmd+,** opens the **Power** screen instead (see [Power](#power)), so the menu row shows no key there and
+Keyboard Shortcuts lists the key as **Power**.
 
 The dialog is titled **Preferences**. Close it with **Close** in the footer, the **✕** in the header
 (tooltip *Close Preferences (Esc)*), the **Esc** key, or a click outside it. There is no separate
@@ -107,13 +107,32 @@ touch the document, and it does not delete presets or saved colors.
 | **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this switch leaves the current layout alone. Sub-description: *Opens Ask beside each photo. Closing Ask turns this off; opening it turns this back on.* | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
 | **Allow paid images** | Shown in builds with AI providers enabled. Sub-description: *Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one. With the image engine on, change the limit from Spending limits… in Ask’s Image Engine panel.* Raising a limit there asks you to confirm the old and new amounts; lowering one does not. | Also adjustable in Ask |
 
-### Accounts
+### Power
 
-In the desktop app, the **Ask** section has one more row, reading *The AI that Ask plans with, AI tools
-and API keys.*, with an **Accounts…** button at its right edge. The button
-closes Preferences and opens the Accounts dialog, the same one **Settings…** opens, where you save,
-test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this Mac?*
-Choose **Forget** to confirm or **Don’t forget** (or press **Esc**) to leave the key as it is.
+In the desktop app, the **Ask** section has one more row, *What does the thinking, what makes pictures, and your
+accounts.*, with a **Power…** button at its right edge. The button closes Preferences and opens the **Power**
+screen, the same one **Settings…** and the engine panel's **Power…** open.
+
+- **Thinking** and **Pictures** are the two large cards. Each names what is used now and what it costs. Click a card to
+  see every source, then click one to use it. A source that isn't ready stays in the list with its one next step:
+  **Sign In…**, **Add a Key**, **Replace Key** or **Check Again**.
+- Choosing a key asks once, saying what it will pay for. **Use This Key** saves the choice and lets the image engine
+  spend with that key. Choosing something else, or **Off** for pictures, stops it again. A key used for one of the two
+  is never used for the other unless you choose it there too.
+- Ask still makes a paid picture only while **Allow paid images** is on, and within your spending limit. While it is off,
+  the Pictures card says *Paid images are off in Preferences*.
+- When nothing is chosen, one suggestion at the top names a setup from the accounts that are ready. It never suggests a
+  key for Thinking. **Use This Setup** chooses it.
+- If the image engine has nothing open and hasn't been used for five minutes, it restarts by itself to use the new choice.
+  Otherwise the choice is saved and the screen says *Takes effect the next time the engine starts.*
+  A Method run or an export in progress counts as open, in any window.
+- **Your accounts** shows each AI tool and key with its state. Paste a key and choose **Save**; it stays in this Mac's
+  keychain and is never shown again, only its last four characters. **Test** checks a key at no cost.
+- **Forget** is in a key's **…** menu and asks first: *Forget the … key on this Mac?* Choose **Forget** to confirm or
+  **Don’t forget** (or press **Esc**) to leave the key as it is.
+  An engine that is running keeps the key until it restarts. The screen says so, with **Restart Engine**, which restarts it
+  only when nothing is open.
+- **On this Mac** shows the cut-out helper, with **Start Cut-out Helper** when it is stopped.
 
 ### This device
 

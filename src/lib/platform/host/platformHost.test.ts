@@ -282,7 +282,7 @@ describe('desktop host accounts section', () => {
   it('keys and engine carry the new members only when their sections are reported', async () => {
     const host = await createDesktopPlatformHost(fakeBridge(capabilitiesOnly(['window', 'keys', 'engine'])).bridge);
     expect(Object.keys(host.keys!).sort()).toEqual(['describe', 'forget', 'get', 'list', 'set', 'test']);
-    expect(Object.keys(host.engine!).sort()).toEqual(['configure', 'onChanged', 'pairing', 'setup', 'start', 'startSandbox', 'status', 'stop']);
+    expect(Object.keys(host.engine!).sort()).toEqual(['configure', 'onChanged', 'pairing', 'setup', 'start', 'startSandbox', 'status', 'stop', 'windowRestart']);
   });
 });
 
@@ -450,6 +450,7 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     badReplies: [{ token: '' }, { token: 'a b' }, { token: 'x'.repeat(513) }, { token: 'abc', origin: 'x' }],
   },
   'awake.hold': { good: {}, badRequests: [{ reason: 'run' }], goodReply: { id: GRANT }, badReplies: [{ id: 'x' }] },
+  'awake.status': { good: {}, badRequests: [{ id: GRANT }], goodReply: { held: true }, badReplies: [{ held: 1 }, {}] },
   'awake.release': { good: { id: GRANT }, badRequests: [{ id: 'nope' }, {}], goodReply: null, badReplies: [{ released: true }] },
   'image.decodeHeic': {
     good: { bytes: BYTES },

@@ -32,7 +32,7 @@ export function engineRestartNote(problem: GeneralImageEngineProblem | null | un
 }
 
 /** The desktop app's own labels (preferencesCopy, accountsCopy, desktopEngineStart), so the words point at real controls. */
-const ACCOUNTS = arrowText('Preferences', 'Accounts…');
+const ACCOUNTS = arrowText('Preferences', 'Power…');
 const RESTART = 'choose Restart Image Engine';
 
 /** Whether this window is the desktop app, which has its own Accounts (sign-ins, keys) and a Restart Image Engine button. */
@@ -78,7 +78,7 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
     case 'usage-limit': {
       const who = name ?? 'The model';
       const until = generalImageEngineProblemResetAt(problem, now);
-      const other = desktop ? `choose another under Ask plans with in ${ACCOUNTS} and ${RESTART}` : 'restart the engine with a different model';
+      const other = desktop ? `choose another for Thinking in ${ACCOUNTS}` : 'restart the engine with a different model';
       return until !== null
         ? `${who} has reached its usage limit until ${upcomingTimeText(until, now, options.locale)}. Try again then, or ${other}.`
         : `${who} has reached its usage limit. Try again when it resets, or ${other}.`;

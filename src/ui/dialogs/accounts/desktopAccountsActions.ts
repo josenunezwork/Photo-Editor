@@ -1,10 +1,11 @@
 // The only renderer callers of the shell channels that act for a person: a $0 key test (`keys.test`), opening a CLI's
-// sign-in in Terminal (`accounts.signIn`), the engine's planner and key-use settings (`engine.configure`) and starting
-// the sandbox (`engine.startSandbox`). Each takes the person's own event and refuses anything else, like
+// sign-in in Terminal (`accounts.signIn`), what drives the engine (`engine.configure`) and starting the sandbox
+// (`engine.startSandbox`). Restarting a running engine for a changed choice goes through the restart
+// Ask hands the host (`windowRestart`), which asks the engine whether it is idle. Each takes the person's own event and refuses anything else, like
 // `desktopEngineStart.ts`: a missing event, another event type, or one a script made (`isTrusted` false). A source-pin
 // test keeps these calls in this file only.
 
-import type { PlatformHost } from '@/lib/platform/host/platformHost';
+import type { EngineRestartOutcome, PlatformHost } from '@/lib/platform/host/platformHost';
 import type {
   DesktopAccountCliId, DesktopEngineConfigure, DesktopEngineSetup, DesktopKeyProvider,
 } from '@/lib/platform/host/desktopBridgeContract';
@@ -70,7 +71,28 @@ export async function startEngineSandbox(click: PersonClick, host: PlatformHost)
   } catch { return null; }
 }
 
+/** What became of a saved choice; `idle` = no engine runs, so there is nothing to restart. */
+export type RestartOutcome = EngineRestartOutcome | 'idle';
+
+/** Restarts a running engine so it uses what the same click just saved. Never unless the engine says it is idle. */
+export async function restartEngineForChoice(click: PersonClick, host: PlatformHost): Promise<RestartOutcome | Refused> {
+  if (!personEvent(click, CLICK)) return REFUSED;
+  const engine = host.engine;
+  if (engine === null) return 'idle';
+  try {
+    const status = await engine.status({});
+    if (!status.ok) return 'next-start';
+    const { state } = status.value;
+    // Starting or finishing up: it may already have read the old choice, and a second stop would race the first.
+    if (state === 'starting' || state === 'draining') return 'next-start';
+    if (state !== 'running') return 'idle';
+    const restart = engine.windowRestart?.current;
+    return restart ? await restart(click) : 'next-start';
+  } catch { return 'failed'; }
+}
+
 export interface DesktopAccountsActions {
+  readonly restartEngine: (click: PersonClick) => Promise<RestartOutcome | Refused>;
   readonly testProviderKey: (click: PersonClick, provider: DesktopKeyProvider) => Promise<KeyTestResult | Refused>;
   readonly signInCli: (click: PersonClick, id: DesktopAccountCliId) => Promise<boolean | Refused>;
   readonly configureEngine: (click: PersonClick, request: DesktopEngineConfigure) => Promise<DesktopEngineSetup | null | Refused>;
@@ -80,6 +102,7 @@ export interface DesktopAccountsActions {
 /** The actions bound to one host; the dialog gets the installed host from its opener. */
 export function desktopAccountsActionsFor(host: PlatformHost): DesktopAccountsActions {
   return Object.freeze({
+    restartEngine: (click: PersonClick) => restartEngineForChoice(click, host),
     testProviderKey: (click: PersonClick, provider: DesktopKeyProvider) => testProviderKey(click, provider, host),
     signInCli: (click: PersonClick, id: DesktopAccountCliId) => signInCli(click, id, host),
     configureEngine: (click: PersonClick, request: DesktopEngineConfigure) => configureEngine(click, request, host),

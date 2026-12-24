@@ -370,6 +370,141 @@ describe('bundled start', () => {
   });
 });
 
+describe('pictures choice', () => {
+  const PREFS = () => nodePath.join(userData, ENGINE_PREFERENCES_FILE);
+  const settings = () => JSON.parse(world.writes.get(nodePath.join(userData, ENGINE_SETTINGS_FILE)) ?? '{}') as Record<string, string>;
+  const savePrefs = (value: unknown) => { world.writes.set(PREFS(), JSON.stringify(value)); };
+  beforeEach(() => {
+    world.executables.add('/opt/homebrew/bin/claude');
+    world.signedIn.add('claude');
+    world.stored.set('openai', FAKE_OPENAI);
+    world.stored.set('gemini', FAKE_GEMINI);
+  });
+
+  it('with nothing saved, the settings file and the environment are what they were before the choice existed', async () => {
+    const before = (planner: string) => `${JSON.stringify(planner === 'claude-cli'
+      ? { 'planner-provider': planner, 'planner-executable': '/opt/homebrew/bin/claude', 'planner-executable-profile': 'installed', sandbox: 'optional' }
+      : { 'planner-provider': planner, sandbox: 'optional' }, null, 2)}\n`;
+    const cases = [
+      [{ planner: null, keyUse: { openai: false, gemini: false } }, 'claude-cli', {}, null],
+      [{ planner: null, keyUse: { openai: true, gemini: false } }, 'claude-cli', { OPENAI_API_KEY: FAKE_OPENAI }, 'openai'],
+      [{ planner: 'claude-cli', keyUse: { openai: true, gemini: true } }, 'claude-cli', { OPENAI_API_KEY: FAKE_OPENAI, GEMINI_API_KEY: FAKE_GEMINI }, 'gemini'],
+      [{ planner: 'openai', keyUse: { openai: true, gemini: true } }, 'openai', { OPENAI_API_KEY: FAKE_OPENAI, GEMINI_API_KEY: FAKE_GEMINI }, 'gemini'],
+    ] as const;
+    for (const [prefs, planner, env, chosen] of cases) {
+      savePrefs(prefs);
+      const text = world.writes.get(PREFS());
+      expect((await prepareBundledStart(deps()))?.env).toEqual(env);
+      expect(world.writes.get(nodePath.join(userData, ENGINE_SETTINGS_FILE))).toBe(before(planner));
+      expect((await engineSetup(deps())).reply.pictures).toEqual({ chosen, choices: ['gemini', 'openai', 'none'], saved: null });
+      // Nothing rewrites the file until the person picks, and a planner pick alone adds no pictures choice.
+      expect(world.writes.get(PREFS())).toBe(text);
+    }
+    savePrefs(cases[2][0]);
+    await configureEngine(deps(), { planner: 'claude-cli' });
+    expect(JSON.parse(world.writes.get(PREFS()) ?? '')).toEqual({ planner: 'claude-cli', keyUse: { openai: true, gemini: true } });
+  });
+
+  it('only the chosen provider’s key reaches the engine, with the matching image-provider', async () => {
+    // Both switches on, as a file edited by hand or left by an older build could say.
+    const on = { openai: true, gemini: true };
+    const start = async (prefs: unknown) => { savePrefs(prefs); const env = (await prepareBundledStart(deps()))?.env; return { env, provider: settings()['image-provider'] }; };
+    expect(await start({ planner: 'claude-cli', keyUse: on, pictures: 'gemini' })).toEqual({ env: { GEMINI_API_KEY: FAKE_GEMINI }, provider: 'gemini' });
+    expect(await start({ planner: 'claude-cli', keyUse: on, pictures: 'openai' })).toEqual({ env: { OPENAI_API_KEY: FAKE_OPENAI }, provider: 'openai' });
+    expect(await start({ planner: 'claude-cli', keyUse: on, pictures: 'none' })).toEqual({ env: {}, provider: 'none' });
+    // A key that does the thinking still reaches it, and pictures stay off.
+    expect(await start({ planner: 'openai', keyUse: on, pictures: 'none' })).toEqual({ env: { OPENAI_API_KEY: FAKE_OPENAI }, provider: 'none' });
+    expect(JSON.stringify(settings())).not.toContain(FAKE_OPENAI);
+  });
+
+  it('the reply may name each provider in use once, and nothing else', async () => {
+    const { reply } = await engineSetup(deps());
+    const parse = DESKTOP_CHANNELS['engine.setup'].response;
+    expect(parse({ ...reply, keysInUse: ['gemini'] })).toEqual({ ...reply, keysInUse: ['gemini'] });
+    expect(parse(reply)).not.toHaveProperty('keysInUse');
+    for (const bad of [['gemini', 'gemini'], ['other'], 'gemini', null]) expect(parse({ ...reply, keysInUse: bad }), String(bad)).toBeUndefined();
+  });
+
+  it('[R1-4] a saved choice pins the keys to this app’s own; without one nothing is written', async () => {
+    savePrefs({ planner: 'claude-cli', keyUse: { openai: false, gemini: true }, pictures: 'gemini' });
+    await prepareBundledStart(deps());
+    expect(settings()['credential-source']).toBe('environment');
+    savePrefs({ planner: 'claude-cli', keyUse: { openai: false, gemini: true } });
+    await prepareBundledStart(deps());
+    expect(settings()).not.toHaveProperty('credential-source');
+  });
+
+  it('[R1-1] an older setup with both keys on: a pick leaves one key reaching the engine', async () => {
+    savePrefs({ planner: 'claude-cli', keyUse: { openai: true, gemini: true } });
+    await configureEngine(deps(), { pictures: 'gemini', keyUse: { provider: 'gemini', allowed: true } });
+    expect((await prepareBundledStart(deps()))?.env).toEqual({ GEMINI_API_KEY: FAKE_GEMINI });
+    expect(readPreferences(deps()).keyUse).toEqual({ openai: false, gemini: true });
+  });
+
+  it('a chosen key that is gone, switched off, unreadable or unknown means no pictures, never the other key', async () => {
+    const run = async (d = deps()) => { const env = (await prepareBundledStart(d))?.env; return { env, provider: settings()['image-provider'] }; };
+    const off = { env: {}, provider: 'none' };
+    savePrefs({ planner: 'claude-cli', keyUse: { openai: true, gemini: false }, pictures: 'gemini' });
+    expect(await run()).toEqual(off);
+    expect((await engineSetup(deps())).reply.pictures).toMatchObject({ chosen: null, saved: 'gemini' });
+    savePrefs({ planner: 'claude-cli', keyUse: { openai: true, gemini: true }, pictures: 'gemini' });
+    const unreadable = deps();
+    expect(await run({ ...unreadable, keys: { ...unreadable.keys, get: async () => { throw new Error('locked'); } } })).toEqual(off);
+    world.stored.delete('gemini');
+    expect(await run()).toEqual(off);
+    savePrefs({ planner: 'claude-cli', keyUse: { openai: true, gemini: true }, pictures: 'something-newer' });
+    expect(await run()).toEqual(off);
+  });
+
+  it('one save sets the choice and the switch; Off and another source turn the switch back off', async () => {
+    const prefs = () => readPreferences(deps());
+    expect(await configureEngine(deps(), { pictures: 'gemini' })).toBe('unavailable-pictures');
+    expect(world.writes.has(PREFS())).toBe(false);
+    expect(await configureEngine(deps(), { pictures: 'gemini', keyUse: { provider: 'gemini', allowed: true } })).toBe('saved');
+    expect(prefs()).toEqual({ planner: null, pictures: 'gemini', keyUse: { openai: false, gemini: true } });
+    expect(await configureEngine(deps(), { pictures: 'openai', keyUse: { provider: 'openai', allowed: true } })).toBe('saved');
+    expect(prefs().keyUse).toEqual({ openai: true, gemini: false });
+    expect(await configureEngine(deps(), { pictures: 'none' })).toBe('saved');
+    expect(prefs()).toEqual({ planner: null, pictures: 'none', keyUse: { openai: false, gemini: false } });
+    world.stored.delete('gemini');
+    expect(await configureEngine(deps(), { pictures: 'gemini', keyUse: { provider: 'gemini', allowed: true } })).toBe('unavailable-pictures');
+    expect(prefs().keyUse.gemini).toBe(false);
+  });
+
+  it('a yes for one job never pays for the other', async () => {
+    // Thinking was once set to Gemini and its key switched off: choosing Gemini for pictures must not revive it.
+    savePrefs({ planner: 'gemini', keyUse: { openai: false, gemini: false } });
+    await configureEngine(deps(), { pictures: 'gemini', keyUse: { provider: 'gemini', allowed: true } });
+    expect((await engineSetup(deps())).reply.planner.chosen).toBe('claude-cli');
+    // The same the other way round.
+    savePrefs({ planner: 'claude-cli', keyUse: { openai: false, gemini: false }, pictures: 'openai' });
+    await configureEngine(deps(), { planner: 'openai', keyUse: { provider: 'openai', allowed: true } });
+    expect((await engineSetup(deps())).reply).toMatchObject({ planner: { chosen: 'openai' }, pictures: { chosen: 'none' } });
+    // Off for pictures keeps the key for thinking, and leaving it for thinking then releases it.
+    await configureEngine(deps(), { pictures: 'openai' });
+    await configureEngine(deps(), { pictures: 'none' });
+    expect(readPreferences(deps())).toEqual({ planner: 'openai', pictures: 'none', keyUse: { openai: true, gemini: false } });
+    await configureEngine(deps(), { planner: 'claude-cli' });
+    expect(readPreferences(deps()).keyUse.openai).toBe(false);
+  });
+
+  it('replies and requests pass the contract, which refuses a chosen key whose switch is off', async () => {
+    await configureEngine(deps(), { pictures: 'gemini', keyUse: { provider: 'gemini', allowed: true } });
+    const reply = (await engineSetup(deps())).reply;
+    const channel = DESKTOP_CHANNELS['engine.setup'];
+    expect(channel.response(reply)).toEqual(reply);
+    expect(channel.response({ ...reply, keyUse: { openai: true, gemini: false } })).toBeUndefined();
+    expect(channel.response({ ...reply, pictures: { ...reply.pictures, chosen: 'agy' } })).toBeUndefined();
+    expect(channel.response({ ...reply, pictures: { ...reply.pictures, key: 'k' } })).toBeUndefined();
+    const { pictures: _pictures, ...older } = reply;
+    expect(channel.response(older)).toEqual(older);
+    const configure = DESKTOP_CHANNELS['engine.configure'];
+    expect(configure.request({ pictures: 'none' })).toEqual({ pictures: 'none' });
+    expect(configure.request({ pictures: 'agy' })).toBeUndefined();
+    expect(configure.request({ pictures: null })).toBeUndefined();
+  });
+});
+
 describe('engineSetup.plannerauto', () => {
   // The automatic planner pick needs a confirmed sign-in (u-plannerauto): an installed CLI is picked by itself only
   // when its own offline status says signed in; otherwise only the person's saved choice is used. The reply carries
