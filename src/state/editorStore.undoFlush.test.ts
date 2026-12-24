@@ -11,7 +11,6 @@ import { DEFAULT_BLEND_IF, type BlendIf, findLayerById, type Layer } from '@/mod
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  decideGestureUndoTarget,
   registerPendingRasterCommit,
   useEditorStore,
   hasLiveRasterGesture,
@@ -19,6 +18,7 @@ import {
   registerLiveRasterGesture,
   type LayerResourceBridge,
 } from './editorStore';
+import { decideGestureUndoTarget } from './gestureUndoTarget';
 import type { CommandSpillController } from './history';
 import { createSelectionFromMask } from '@/model/Selection';
 import {

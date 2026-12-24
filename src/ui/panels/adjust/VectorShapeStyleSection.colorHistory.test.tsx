@@ -284,3 +284,23 @@ describe('Vector colour pick history', () => {
     expect(labels().length).toBe(before);
   });
 });
+
+it('makes taps on the gradient dial one step, and none when they come back, without losing the dial', () => {
+  renderShapeInspector(true);
+  const dial = () => screen.getByRole('slider', { name: COPY.gradientAngle + ' dial' });
+  const tap = (key: string) => { fireEvent.keyDown(dial(), { key }); fireEvent.keyUp(dial(), { key }); };
+  const angle = () => { const gradient = shape().fill.gradient; return gradient?.kind === 'linear' ? gradient.angleDeg : null; };
+  const start = angle()!;
+  const depth = useEditorStore.getState().history.undoStack.length;
+  const added = () => useEditorStore.getState().history.undoStack.length - depth;
+  act(() => { dial().focus(); });
+  const element = dial();
+  tap('ArrowRight'); tap('ArrowRight');
+  expect([angle(), added()]).toEqual([start + 2, 1]);
+  tap('ArrowLeft'); tap('ArrowLeft');
+  expect([angle(), added()]).toEqual([start, 0]);
+  // A rebuilt dial would drop the focus, and the next arrow would nudge the layer.
+  expect(document.activeElement).toBe(element);
+  tap('ArrowRight');
+  expect([angle(), added()]).toEqual([start + 1, 1]);
+});
