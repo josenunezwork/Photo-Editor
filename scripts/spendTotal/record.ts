@@ -3,7 +3,7 @@ import { mkdir, open } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { acquireLoopbackLock, releaseLoopbackLock, resolveSpendLedgerRealPath, type ImageReservationRecord } from '../generalImageWorker/imageReservationLedger';
 import { effectiveSpendCallChargedMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
-import { failedSpendLog, spendCallKey, spendRunKey, wouldExceedCombinedDailyLimit, type SpendEvent, type SpendLogEntry } from './read';
+import { failedSpendLog, openSharedCalls, readToolSpendFile, spendCallKey, spendRunKey, wouldExceedCombinedDailyLimit, type SpendEvent, type SpendLogEntry } from './read';
 
 export interface SpendRecordInput {
   readonly event: SpendEvent;
@@ -61,6 +61,20 @@ export async function recordSpend(logPath: string | null, input: SpendRecordInpu
       + (kept ? 'The line was kept in the fallback record.\n' : 'The spend total will be short by this amount.\n')); } catch { /* Nowhere left to say it. */ }
   } finally {
     if (held) await releaseLoopbackLock(held).catch(() => undefined);
+  }
+}
+
+/**
+ * A run that was stopped after it wrote a charge to its own file and before it wrote it here left a hold open that nothing
+ * else would ever close. This writes the charge its own file has.
+ */
+export async function closeSharedHolds(logPath: string, toolFile: string): Promise<void> {
+  const own = await readToolSpendFile(toolFile).catch((error: unknown) => { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return []; throw error; });
+  const settled = own.filter(call => call.call !== null && call.chargedMicros !== null);
+  if (!settled.length) return;
+  const open = await openSharedCalls(logPath);
+  for (const { call, tool, run, chargedMicros, reservedMicros, at } of settled) {
+    if (open.has(call!)) await recordSpend(logPath, { event: 'settled', tool, run, call: call!, micros: chargedMicros!, reservedMicros, at: new Date(at).toISOString() });
   }
 }
 

@@ -10,6 +10,11 @@ import { encodePngBytes, readImageRgba } from '../engine-eval/imageIo';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import type { SingleCallPayload } from '../engine-eval/imggenCoreFlowPilot';
 import { outsideWrites } from '../engine-eval/removalMaskAtlas';
+import { CLEAN_PLATE } from '@/lib/run/quality/choice';
+import { chooseQuality } from '../quality/choose';
+import { folderPlace, saveQualityChoice } from '../quality/choiceStore';
+import { openRunCropDoor } from '../quality/cropDoor';
+import { classCascadeSending } from './classCascadePaid';
 import { collectCatalogueBatch, removeCatalogueClassCascade } from './catalogueRemovalCascade';
 import * as maskIO from './cohortMaskIO';
 import * as engine from './cohortMaskEngine';
@@ -194,7 +199,7 @@ async function routesFixture(opaqueSource = false, nativeRoiAudit = false) {
   const reserve = vi.fn<Awaited<ReturnType<typeof realLedger>>['generate']>();
   vi.spyOn(spend, 'openCleanPlateLedger').mockImplementation(async (...args) => {
     const ledger = await realLedger(...args);
-    reserve.mockImplementation((id, quote, payload) => ledger.generate(id, quote, payload, send));
+    reserve.mockImplementation((id, quote, payload, _dispatch, options) => ledger.generate(id, quote, payload, send, options));
     return { ...ledger, generate: reserve };
   });
   const finish = vi.spyOn(plate, 'finishCleanPlate');
@@ -254,6 +259,28 @@ cascade_candidate(out, row, dict(decision, candidateSha256=candidate_hash))
     await expect(execute(resolveIsolatedPython(), ['-I', '-B', '-c', checkPublication, out, cleanPlateDigest(unsafeBytes)]))
       .rejects.toThrow('Cascade candidate changed locked native pixels');
     console.info(`Cascade reach: 1 Class H hold, 1 sibling publication, 1 local failure, 1 mocked plate audited at ${width * height} pixels, 1 protected-pixel publication rejection`);
+  } finally {
+    vi.restoreAllMocks();
+    await rm(base, { recursive: true, force: true });
+  }
+}, 75_000);
+
+it.each([['clear', 1], ['person-or-unsure', 0]] as const)('sends a crop through the quality choice: the photo is %s', async (look, sends) => {
+  const { base, input, out, census, send } = await routesFixture(false, true);
+  try {
+    await mkdir(input);
+    await writeFile(census, '[]');
+    const directory = join(base, 'choices'), nobody = { directory, person: () => false, missing: async () => null, ask: async () => null, log: () => undefined };
+    await saveQualityChoice(directory, await folderPlace(input), { quality: 'best', limitMicros: 500_000 });
+    const { spendCap, quality, door } = await classCascadeSending(input, { classCascade: true, paid: false, noPaid: false, spendCap: undefined, paidBatch: false }, true, nobody);
+    expect(door).toBeDefined();
+    const people = { look: vi.fn(async () => look), close: vi.fn(async () => undefined) }, sending = (await chooseQuality({ input, use: CLEAN_PLATE }, nobody)).sending!;
+    const summary = await removeCatalogueClassCascade(input, out, census, 'example-text', 'local-test', spendCap, { quality: quality!,
+      door: folder => openRunCropDoor(sending, folder, { people, shared: null, sentPhotos: join(base, 'sent') }) });
+    const route = JSON.parse(await readFile(join(out, 'cascade-routing.json'), 'utf8'));
+    expect([send.mock.calls.length, summary.providerRequests, people.look.mock.calls.length, people.close.mock.calls.length]).toEqual([sends, sends, 1, 1]);
+    expect(route.quality).toMatchObject({ choice: 'best', unattended: true, savedYes: { limitMicros: 500_000 }, spentMicros: sends * 20_000 });
+    expect([route.quality.sent.length, Object.values(route.quality.kept)]).toEqual([sends, sends ? [] : ['person-or-unsure']]);
   } finally {
     vi.restoreAllMocks();
     await rm(base, { recursive: true, force: true });
