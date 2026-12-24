@@ -226,7 +226,7 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
             <div className="flex flex-wrap items-baseline justify-between gap-x-2">
               <label className="text-[12px] font-medium text-primary" htmlFor={`${id}-color`}>{COPY.color}</label>
               <span className="inline-flex items-center gap-1.5 text-[11px] tabular-nums text-muted">
-                {validSummaryColor ? <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full shadow-[inset_0_0_0_1px_var(--hairline)]" style={{ backgroundColor: validSummaryColor }} /> : null}
+                {validSummaryColor ? <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full shadow-[inset_0_0_0_1px_var(--control-edge)]" style={{ backgroundColor: validSummaryColor }} /> : null}
                 {current(summary.color)}
               </span>
             </div>
