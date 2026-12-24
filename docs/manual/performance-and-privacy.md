@@ -200,8 +200,8 @@ placing an image into an open document.
 If the after-state would exceed the ceiling, the gesture does nothing at all — no texture, no
 history entry, no document change — and you get:
 
-> This change would grow the document to about {size}, above the {limit} in-session safety limit.
-> Reduce the target size, or remove layers, masks, or history first.
+> This change would take the photo to about {size} of memory, above the {limit} in-session safety limit, so nothing was
+> changed. Merge or delete layers you no longer need, or work at a smaller size, then try again.
 
 If the growth cannot be estimated safely:
 
