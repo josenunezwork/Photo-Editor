@@ -91,8 +91,8 @@ export function packagePlan(options) {
       // folder and the engine panel (desktop/src/smokeRealUse.ts).
       requireChecks: [
         'section:engine:bundled-engine-smoke',
-        'dropped-file-readable', 'second-page-stops-file-access',
-        'linked-folder-look', 'engine-panel-opens',
+        'dropped-file-readable', 'second-page-stops-file-access', 'desktop-folder-usable', 'refused-folder-says-so',
+        'linked-folder-look', 'apply-goes-on-after-question', 'engine-panel-opens',
       ],
     },
     // The same smoke, started the way a person starts the app: through LaunchServices, with a GUI

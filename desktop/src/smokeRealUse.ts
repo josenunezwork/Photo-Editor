@@ -1,14 +1,16 @@
-// The two smoke checks that use the app the way a person does. The other checks ask whether a part answers; both
-// faults these guard against (2026-12-23) passed all of them: a Look held every photo of a linked folder as edited, and
-// opening the engine panel took its dialog down.
+// The smoke checks that use the app the way a person does. The other checks ask whether a part answers; the faults
+// these guard against (2026-12-23) passed all of them: a Look held every photo of a linked folder as edited, Apply did
+// nothing after its question about the model was answered, and opening the engine panel took its dialog down.
 //
 // - `linked-folder-look`: import a folder of drawn photos, make a Look on three of them, apply it to all. Passes only
 //   when every photo has a result.
+// - `apply-goes-on-after-question`: Apply first asks about the look model's download. Not Now is pressed once, Apply is
+//   not pressed again, and the run must start.
 // - `engine-panel-opens`: Turn On Image Engine shows the panel. It is not pressed again, so no engine starts. When an
 //   engine already runs on this Mac, the Look shows the panel itself and has no such button; that passes too.
 //
 // Runs only under `--smoke`, on the throwaway data folder. The photos are plain shapes drawn in the page, so the look
-// needs no model and nothing is downloaded. The folder panel is answered here, in the smoke's own process: no flag or
+// gets every result without the model, and nothing is downloaded. The folder panel is answered here, in the smoke's own process: no flag or
 // variable can answer it for a person's app. A step that does not happen names itself on stderr.
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -36,22 +38,22 @@ export interface RealUseOptions {
 
 const STEP_MS = 20_000;
 const POLL_MS = 100;
-const PHOTOS = 4;
+/** One more than the project size (`PLAIN_CHECK_MAX_PHOTOS`) up to which Apply looks for itself whether the model is needed. */
+const PHOTOS = 25;
 
 /**
- * Four plain products of different colour and shape on near-white backdrops, as base64 PNG. Each nearly fills its photo,
+ * Plain products in four shapes, each of its own colour, on near-white backdrops, as base64 PNG. Each nearly fills its photo,
  * so no margin the Look may start with has to enlarge it.
  */
 const DRAW_PHOTOS = `(async () => {
   const drawn = [];
-  for (const [backdrop, colour, width, height, x] of [
-    ['#ececec', '#2f6fae', 420, 820, 505], ['#e4e2dc', '#a8442f', 820, 640, 495],
-    ['#f1f1f1', '#2f7d4f', 340, 840, 510], ['#e8e8ea', '#7a4fa0', 700, 830, 500],
-  ]) {
+  const shapes = [['#ececec', 420, 820, 505], ['#e4e2dc', 820, 640, 495], ['#f1f1f1', 340, 840, 510], ['#e8e8ea', 700, 830, 500]];
+  for (let photo = 0; photo < ${String(PHOTOS)}; photo += 1) {
+    const [backdrop, width, height, x] = shapes[photo % shapes.length];
     const canvas = new OffscreenCanvas(1000, 1000);
     const pen = canvas.getContext('2d');
     pen.fillStyle = backdrop; pen.fillRect(0, 0, 1000, 1000);
-    pen.fillStyle = colour; pen.beginPath(); pen.roundRect(x - width / 2, 510 - height / 2, width, height, 28); pen.fill();
+    pen.fillStyle = 'hsl(' + String(photo * 14) + ' 55% 38%)'; pen.beginPath(); pen.roundRect(x - width / 2, 510 - height / 2, width, height, 28); pen.fill();
     pen.fillStyle = '#ffffff55'; pen.fillRect(x - width * 0.35, 540 - height / 2, width * 0.12, height - 60);
     const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
     let text = '';
@@ -118,8 +120,8 @@ const RUN_OUTCOME = `(async () => {
 
 export async function realUseChecks({ page, dialog, log, stepMs = STEP_MS }: RealUseOptions): Promise<Record<string, boolean>> {
   /** Asks the page until it answers something other than false or null. */
-  const until = async (step: string, script: string, seen = ON_SCREEN): Promise<unknown> => {
-    const deadline = Date.now() + stepMs;
+  const until = async (step: string, script: string, seen = ON_SCREEN, limitMs = stepMs): Promise<unknown> => {
+    const deadline = Date.now() + limitMs;
     for (;;) {
       const answer = await page.run(script);
       if (answer !== false && answer !== null && answer !== undefined) return answer;
@@ -140,6 +142,7 @@ export async function realUseChecks({ page, dialog, log, stepMs = STEP_MS }: Rea
 
   const folder = await mkdtemp(nodePath.join(tmpdir(), 'gimpshop-smoke-photos-'));
   const ownPanel = dialog.showOpenDialog;
+  let wentOn = false;
   try {
     const look = await check('linked-folder-look', async () => {
       const drawn = await page.run(DRAW_PHOTOS) as string[];
@@ -161,13 +164,11 @@ export async function realUseChecks({ page, dialog, log, stepMs = STEP_MS }: Rea
       await until('accept the samples and save the Look',
         `${clickScript(inDialog('Save Look'))} || (${clickScript(inDialog('Accept All Remaining'))}, false)`);
       await press('Apply Look to');
-      // The window closes when the run starts. It may first offer the model download: refuse it and apply again.
-      await until('start the run', `(() => {
-        if (!document.querySelector('[role=dialog]')) return true;
-        if (${clickScript(inDialog('Not Now'))}) setTimeout(() => ${clickScript(inDialog('Apply Look to'))}, 300);
-        return false;
-      })()`);
-      const outcome = await until('finish the run', RUN_OUTCOME) as Record<string, number>;
+      await until('ask about the model, and press Not Now', clickScript(inDialog('Not Now')));
+      // The window closes when the run starts. Nothing is pressed here: the answer alone must start it.
+      await until('start the run after Not Now, with no second press of Apply', `!document.querySelector('[role=dialog]')`);
+      wentOn = true;
+      const outcome = await until('finish the run', RUN_OUTCOME, ON_SCREEN, stepMs * 3) as Record<string, number>;
       if (outcome.succeeded === PHOTOS && Object.keys(outcome).length === 1) return true;
       throw new Error(`the run ended with ${JSON.stringify(outcome)}`);
     });
@@ -186,7 +187,7 @@ export async function realUseChecks({ page, dialog, log, stepMs = STEP_MS }: Rea
       if (opened === 'pressed') await until('show the engine panel', ENGINE_PANEL, ENGINE_PANEL_SEEN);
       return true;
     });
-    return { 'linked-folder-look': look, 'engine-panel-opens': panel };
+    return { 'linked-folder-look': look, 'apply-goes-on-after-question': wentOn, 'engine-panel-opens': panel };
   } finally {
     dialog.showOpenDialog = ownPanel;
     await rm(folder, { recursive: true, force: true }).catch(() => undefined);

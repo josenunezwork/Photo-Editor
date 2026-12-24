@@ -37,10 +37,12 @@ import {
   applyContentsGuards,
   applyDownloadPolicy,
   applyPermissionPolicy,
+  applyRestrictedPickPolicy,
   createAppProtocolHandler,
   createWebPreferences,
   isAppPageAlone,
   isAppUrl,
+  refusedPickMessage,
   type ContentsGuardOptions,
   type GuardedContents,
 } from './windowPolicy';
@@ -408,11 +410,18 @@ async function run(): Promise<void> {
   app.on('web-contents-created', (_event, contents) => {
     applyContentsGuards(contents as unknown as GuardedContents, guardOptions);
   });
-  applyPermissionPolicy(
-    appSession,
-    contents => window !== null && !window.isDestroyed() && contents === window.webContents,
-    () => isAppPageAlone(window === null || window.isDestroyed() ? null : window.webContents, webContents.getAllWebContents()),
-  );
+  const isAppContents = (contents: unknown) => window !== null && !window.isDestroyed() && contents === window.webContents;
+  const appPageIsAlone = () => isAppPageAlone(window === null || window.isDestroyed() ? null : window.webContents, webContents.getAllWebContents());
+  applyPermissionPolicy(appSession, isAppContents, appPageIsAlone);
+  applyRestrictedPickPolicy(appSession, {
+    isAppContents,
+    appPageIsAlone,
+    photoFolders: () => (['desktop', 'documents', 'downloads'] as const).map(name => app.getPath(name)),
+    tellRefused: (isDirectory) => {
+      if (window === null || window.isDestroyed()) return;
+      void dialog.showMessageBox(window, { type: 'info', buttons: ['OK'], ...refusedPickMessage(isDirectory) }).catch(() => undefined);
+    },
+  });
   applyDownloadPolicy(appSession, () => app.getPath('downloads'), existsSync);
 
   const context = {
@@ -447,10 +456,12 @@ async function run(): Promise<void> {
     },
     quit: () => app.quit(),
     confirm: (kind, reason) => {
+      // Nobody answers a sheet in a smoke run, and a sheet stops this process, its time limit included.
+      if (isSmoke) return true;
       const options = quitSheet({ reason, kind });
       const parent = window !== null && !window.isDestroyed() ? window : null;
       // A sheet hangs off its window, so a hidden window is shown first.
-      if (parent !== null && !isSmoke) showHiddenWindow(parent);
+      if (parent !== null) showHiddenWindow(parent);
       return (parent === null ? dialog.showMessageBoxSync(options) : dialog.showMessageBoxSync(parent, options)) === 0;
     },
   });
@@ -643,7 +654,7 @@ async function runSmoke(
   } catch {
     checks.renderer = false;
   }
-  Object.assign(checks, await fileAccessSmoke(window));
+  Object.assign(checks, await fileAccessSmoke(window, dialog));
   checks['window-open-denied-by-handler'] = (denials['window-open'] ?? 0) >= 1;
   Object.assign(checks, await realUseChecks({
     page: {
