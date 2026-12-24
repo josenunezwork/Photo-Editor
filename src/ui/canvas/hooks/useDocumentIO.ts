@@ -116,8 +116,8 @@ import {
   retireRecentCapture,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, recordLinkedProjectSaveAttempt, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
-import { detachedProjectPhotos, getProjectDocumentLink, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
+import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, recordLinkedProjectSaveAttempt, recordProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { detachedProjectPhotos, getProjectDocumentLink, projectDocumentsAtOpen, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { openProjectHub, type OpenProjectHubOptions } from '@/lib/shell/projectHub';
@@ -154,6 +154,7 @@ import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
 import { recordSavedRevertFile } from './savedRevertSource';
+import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { DOCUMENT_TAB_MENU_COPY } from '@/ui/layout/documentTabStripCopy';
@@ -423,6 +424,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const stopLibrary = useLibraryStore.subscribe((state, previous) => { if (state.projects !== previous.projects) noteProjectSavepoints(); });
     return () => { stopReceipts(); stopLibrary(); };
   }, [noteProjectSavepoints]);
+  useSavedProjectPhotoMark({ opened: projectDocumentsAtOpen, readSave: readProjectCollectionSave, recordSave: recordProjectCollectionSave });
   useUnfinishedEditUnloadGuard({ inlineTextEditRef, sourceDocumentEditIsActive });
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
@@ -1258,7 +1260,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         throw new FileOpenRefusal(`This device could not make a ${safeWidth} × ${safeHeight} px canvas. Try a smaller size.`);
       }
       setLoadedDocument(nextDocument, {
-        dirty: true,
+        dirty: false,
         savedProjectName: null,
         startContext: 'blank-canvas',
         transitionToken,
