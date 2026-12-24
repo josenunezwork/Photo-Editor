@@ -40,6 +40,7 @@ import {
 } from './imagePrices';
 import {
   GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS,
+  createGeminiFullFrameImageService,
   createGeminiImageService,
   GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS,
   GEMINI_IMAGE_LITE_REVISION_SUFFIX,
@@ -86,6 +87,10 @@ import jpeg from 'jpeg-js';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './launcherBackend';
 import { archivePaidProviderResponse, paidCarrierDiagnostics, withPaidResponseArchive } from './paidResponseArchive';
 import { createOpenAIImageService } from './openAIImageService';
+import { withImageEscalationAudit } from './imageEscalationReceipt';
+import { outgoingPhotoShare, sentPhotoShare } from '@/lib/automation/generalImage/sentPhotoShare';
+import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
+import { GENERAL_IMAGE_SEND_CARD_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSendCardCopy';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
 
@@ -2509,6 +2514,79 @@ describe('an extra paid call on an allowance shared with a sibling task', () => 
     expect(end.calls.filter(call => call.status !== 'settled')).toEqual([]);
   });
 });
+});
+
+/** One whole-photo Gemini call through the paid runner: what the card shows, what is held, what the call is quoted at and what it costs. */
+describe('a whole photo in its own shape at 2K: shown, held, quoted and charged', () => {
+  const model = 'gemini-nano-banana-3';
+  async function send(width: number, height: number, reportsUsage: boolean) {
+    const rgba = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) rgba.set([60 + Math.round(x * 120 / width), 80 + Math.round(y * 100 / height), (x >> 6 ^ y >> 6) & 1 ? 150 : 90, 255], (y * width + x) * 4);
+    const sent: { response_format: { aspect_ratio: string; image_size: '1K' | '2K' } }[] = [];
+    const adapter = createGeminiFullFrameImageService({
+      apiKey: 'local-test-key', maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true,
+      fetcher: async (_url, init) => {
+        if (init?.method !== 'POST') return Response.json({ models: [{ name: `models/${model}` }] });
+        const body = JSON.parse(String(init.body));
+        sent.push(body);
+        // The stand-in returns the picture it was sent, as a JPEG of the same size.
+        const picture = await decodePngPixels(Buffer.from(body.input.find((part: { type: string }) => part.type === 'image').data, 'base64'));
+        const data = jpeg.encode({ width: picture.width, height: picture.height, data: Buffer.from(picture.data) }, 90).data.toString('base64');
+        const image = body.response_format.image_size === '2K' ? 1680 : 1120;
+        const usage = { total_input_tokens: 1300, initial_input_tokens: 1300, total_cached_tokens: 0,
+          input_tokens_by_modality: [{ modality: 'text', tokens: 180 }, { modality: 'image', tokens: 1120 }],
+          total_output_tokens: image, output_tokens_by_modality: [{ modality: 'image', tokens: image }], total_tool_use_tokens: 0, total_thought_tokens: 200, total_tokens: 1500 + image };
+        return Response.json({ status: 'completed', model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data }] }], ...(reportsUsage ? { usage } : {}) });
+      },
+    });
+    const signal = new AbortController().signal, imageService = (await adapter.status(signal))!;
+    const source: GeneralImageAsset = { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(width, height, rgba)! };
+    const request: GeneralImageServiceRequest = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'shape', intentEpoch: 0, prompt: 'Replace the backdrop with pale oak.', source, mask: null, imageService,
+      maxCostMicros: imageService.maxCostMicrosPerCall, markedPhoto: { share: 1, photo: source, transform: null },
+    };
+    const ledger = createInMemoryImageReservationLedger();
+    await ledger.checkOrCreateAssignment('shape', 5_000_000);
+    const runner = createPaidImageCallRunner(() => ledger, 60_000);
+    const reservedMicros = imageService.maxCostMicrosPerCall;
+    const reservationId = (await runner.reserveSingle({ assignmentId: 'shape', taskId: 'shape', reservedMicros }))!;
+    let quoted = 0, held = 0;
+    const outcome = await runner.dispatchReserved({
+      reservationId, reservedMicros, signal,
+      dispatch: adapterSignal => withImageEscalationAudit(imageService, async body => {
+        quoted = body.quotedMicros;
+        held = ledger.assignmentSnapshot('shape').heldMicros;
+        return true;
+      }, () => adapter.imageEdit(request, adapterSignal)),
+    });
+    expect(outcome.kind).toBe('ok');
+    const { settledMicros, heldMicros } = ledger.assignmentSnapshot('shape');
+    expect(heldMicros).toBe(0);
+    expect(sent).toHaveLength(1);
+    return {
+      canvas: sent[0]!.response_format, quoted, held, charged: settledMicros,
+      shares: [sentPhotoShare(request, 1), outgoingPhotoShare(request)],
+      shown: GENERAL_IMAGE_SEND_CARD_COPY.sharedImageServiceDetail(model, generalImageMoney(imageService.maxCostMicrosPerCall)),
+    };
+  }
+  const usageCost = (image: number) => Math.ceil(1300 * 1.5 + image * 30 + 200 * 7.5);
+
+  it.each([[1600, 1600, '1:1'], [1200, 1600, '3:4'], [1600, 1200, '4:3']] as const)('%i x %i goes on the %s canvas at the 2K price', async (width, height, ratio) => {
+    const call = await send(width, height, true);
+    expect(call.canvas).toMatchObject({ aspect_ratio: ratio, image_size: '2K' });
+    expect(call.quoted).toBe(geminiImageCostBound(model, '2K'));
+    expect(call.charged).toBe(usageCost(1680));
+    // The card names the most a call may hold; the hold is that amount and covers the 2K quote.
+    expect(call.shown).toContain('up to $1.50 reserved per image');
+    expect(call.held).toBe(1_500_000);
+    expect(call.quoted).toBeLessThan(call.held);
+    expect(call.shares).toEqual([1, 1]);
+  }, 60_000);
+
+  it('a reply without usage settles a square photo at the 2K quote, and a 1000 px square stays at the 1K price', async () => {
+    expect(await send(1600, 1600, false)).toMatchObject({ held: 1_500_000, quoted: 812_256, charged: 812_256 });
+    expect(await send(1000, 1000, true)).toMatchObject({ canvas: { image_size: '1K' }, held: 1_500_000, quoted: 795_456, charged: usageCost(1120) });
+  }, 60_000);
 });
 
 describe('paidResponseArchive', () => {

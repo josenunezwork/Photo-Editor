@@ -166,7 +166,14 @@ export interface DesktopAccountCli {
   readonly installed: boolean;
   readonly version?: string;
   readonly signedIn: (typeof DESKTOP_ACCOUNT_SIGNED_IN)[number];
+  /**
+   * Only with `installed: false`: a copy is there, and the app will not run it because another account can change this
+   * folder, link or file on the way to it. The home folder is written `~`. Absent from an older shell.
+   */
+  readonly refusedAt?: string;
 }
+/** `refusals` asks for `refusedAt`, which an older page could not read. An older shell answers `bad-request` to it: ask again with `{}`. */
+export interface DesktopAccountListRequest { readonly refusals?: true }
 export interface DesktopAccountList { readonly clis: readonly DesktopAccountCli[] }
 /** Outcome of a $0 key test; never carries the key or the provider's message. */
 export const DESKTOP_KEY_TEST_RESULTS = Object.freeze(['ok', 'rejected', 'rate-limited', 'unreachable', 'failed'] as const);
@@ -447,10 +454,16 @@ const ACCOUNT_VERSION = /^\d{1,4}(?:\.\d{1,6}){0,3}(?:[+-][0-9A-Za-z.]{1,16})?$/
 const KEY_HINT = /^[A-Za-z0-9_-]{4}$/u;
 const hasKey = (value: Rec, key: string) => Object.prototype.hasOwnProperty.call(value, key);
 
+/** An absolute path, or one in the home folder written `~`. */
+export function isRefusedAt(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= DESKTOP_MAX_PATH_LENGTH && /^(?:\/|~(?:\/|$))/u.test(value) && !CONTROL_OR_FORMAT.test(value);
+}
+
 function isAccountCli(value: unknown): value is DesktopAccountCli {
-  return hasExactKeys(value, ['id', 'installed', 'signedIn'], ['version']) && isOneOf(DESKTOP_ACCOUNT_CLIS, value.id)
+  return hasExactKeys(value, ['id', 'installed', 'signedIn'], ['version', 'refusedAt']) && isOneOf(DESKTOP_ACCOUNT_CLIS, value.id)
     && typeof value.installed === 'boolean' && isOneOf(DESKTOP_ACCOUNT_SIGNED_IN, value.signedIn)
     && (!hasKey(value, 'version') || (typeof value.version === 'string' && ACCOUNT_VERSION.test(value.version)))
+    && (!hasKey(value, 'refusedAt') || (value.installed === false && isRefusedAt(value.refusedAt)))
     // A CLI that is not installed cannot be signed in, and has no version to report.
     && (value.installed === true || (value.signedIn !== 'yes' && !hasKey(value, 'version')));
 }
@@ -488,9 +501,14 @@ const accountList: Parse<DesktopAccountList> = input => {
       id: cli.id, installed: cli.installed,
       ...(cli.version === undefined ? {} : { version: cli.version }),
       signedIn: cli.signedIn,
+      ...(cli.refusedAt === undefined ? {} : { refusedAt: cli.refusedAt }),
     })),
   };
 };
+
+const accountListRequest: Parse<DesktopAccountListRequest> = input => (
+  !hasExactKeys(input, [], ['refusals']) || (hasKey(input, 'refusals') && input.refusals !== true) ? undefined : hasKey(input, 'refusals') ? { refusals: true } : {}
+);
 
 const engineSetup: Parse<DesktopEngineSetup> = input => {
   if (!hasExactKeys(input, ['runtime', 'sandbox', 'planner', 'keyUse', 'nativeModels'], ['pictures', 'keysInUse'])) return undefined;
@@ -880,8 +898,8 @@ export const DESKTOP_CHANNELS = Object.freeze({
         : undefined
     ),
   },
-  'accounts.list': { section: 'accounts', request: empty, response: accountList },
-  'accounts.refresh': { section: 'accounts', request: empty, response: accountList },
+  'accounts.list': { section: 'accounts', request: accountListRequest, response: accountList },
+  'accounts.refresh': { section: 'accounts', request: accountListRequest, response: accountList },
   // Opens the CLI's own login in Terminal; a person's click only. Errors: `not-found`, `unavailable`.
   'accounts.signIn': {
     section: 'accounts',

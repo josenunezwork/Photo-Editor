@@ -617,7 +617,7 @@ export class CodexAppServerRunner {
         ensureActive();
         const child = spawn(input.executable.path, appServerArgs(input.serviceTier ?? CODEX_CLI_DEFAULT_SERVICE_TIER), {
           cwd: workspace, detached: true, stdio: 'pipe',
-          env: { ...codexCliEnvironment(), CODEX_HOME: home, CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED: '1' },
+          env: { ...codexCliEnvironment(process.env, input.executable.requestedPath), CODEX_HOME: home, CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED: '1' },
         });
         slot.server = server = new AppServer(child, workspace, input.authFile, input.executable.identity);
         server.onProgress = resetInactivity;

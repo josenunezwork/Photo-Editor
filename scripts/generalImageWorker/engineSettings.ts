@@ -197,7 +197,7 @@ export async function installedPlannerProfile(provider: string, executable: stri
   const unchanged = async () => { if (executableIdentity(await stat(target)) !== executableIdentity(measured)) throw new PlannerExecutableChangedError(); };
   await unchanged();
   if (provider !== 'codex-cli' && provider !== 'agy-cli') return `${String(size)}:${digest}`;
-  const { stdout } = await run(target, ['--version'], { timeout: 15_000, env: provider === 'codex-cli' ? codexCliEnvironment(env) : agyCliEnvironment(env) });
+  const { stdout } = await run(target, ['--version'], { timeout: 15_000, env: provider === 'codex-cli' ? codexCliEnvironment(env, executable) : agyCliEnvironment(env) });
   await unchanged();
   return `${String(size)}:${digest}:${stdout.trim().split('\n')[0] ?? ''}`;
 }
