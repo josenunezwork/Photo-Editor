@@ -80,7 +80,7 @@ import { Sparkles } from '@/ui/icons/startupIcons';
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { canvasCursor } from './cursors/canvasCursors';
 import { preciseCursorOn, usePreciseCursor } from './cursors/preciseCursor';
-import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand } from './overlay/brushRing';
+import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand } from './overlay/brushRingShapes';
 import { paintBrushRing } from './overlay/brushRingPainter';
 import { readCanvasInk } from './overlay/canvasInk';
 import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';

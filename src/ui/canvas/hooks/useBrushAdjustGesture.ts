@@ -8,7 +8,7 @@ import { brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
 import { toolHasFamily, type ToolId } from '@/model/toolRegistry';
 import { useEditorStore } from '@/state/editorStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import type { BrushRingState } from '@/ui/canvas/overlay/brushRing';
+import type { BrushRingState } from '@/ui/canvas/overlay/brushRingShapes';
 
 export interface BrushAdjustGesture {
   /** Claims the press when it starts a resize drag. */

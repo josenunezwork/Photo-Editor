@@ -277,7 +277,7 @@ import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreview
 import { useCropPutAway } from './useCropPutAway';
 import { SHOWS_PEN_PATH, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
-import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRing';
+import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRingShapes';
 import { framedLayer, madeTextAt } from '@/ui/canvas/madeFrame';
 import { deleteFramedLayer } from '@/ui/canvas/useMadeFrame';
 import { deleteLayerFromPhoto } from '@/ui/canvas/deleteLayerFromPhoto';
