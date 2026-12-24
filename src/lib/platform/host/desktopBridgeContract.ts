@@ -42,8 +42,11 @@ export const DESKTOP_MAX_TOKEN_LENGTH = 512;
 export const DESKTOP_AGY_IMAGE_VERSIONS: readonly string[] = Object.freeze(['1.6.4']);
 /** How long agy may take to say its version. The shell and the engine use this one limit, so neither calls an agy unreadable that the other reads. */
 export const DESKTOP_AGY_VERSION_WAIT_MS = 15_000;
-/** Where the engine says what it makes pictures with: `{ pictures: DesktopPicturesReport | 'checking' }`, to its own link's token only. */
-export const ENGINE_PICTURES_PATH = '/v1/pictures-in-use';
+/**
+ * What the shell asks the engine it started, over the private message channel between the two processes: `{ ask, id }`,
+ * answered with `{ answer, id, pictures: DesktopPicturesReport | 'checking' }`. Nothing else on this computer can ask.
+ */
+export const ENGINE_PICTURES_QUESTION = 'pictures-in-use';
 /**
  * Whether these first four bytes begin a compiled program (Mach-O, one or several architectures, or ELF). The version a
  * launcher script prints says nothing about what it starts next, so only a compiled agy counts as checked.

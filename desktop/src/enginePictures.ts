@@ -1,38 +1,32 @@
 // Asks the running engine what it makes pictures with, for the Power screen. The shell only passes the answer on: what it
 // saved, handed over or found on the disk says nothing sure about an engine that decides for itself.
 
-import { request } from 'node:http';
+import { ENGINE_PICTURES_QUESTION, parsePicturesReport, type DesktopPicturesInUse } from '../../src/lib/platform/host/desktopBridgeContract';
 
-import { DESKTOP_APP_ORIGIN, ENGINE_PICTURES_PATH, parsePicturesReport, type DesktopPicturesInUse } from '../../src/lib/platform/host/desktopBridgeContract';
-import { ENGINE_HOST, ENGINE_PORT } from './engineSupervisor';
-
-/** The engine itself answers `checking` after a second, so a longer silence is an engine too busy to say. */
+/** The engine itself answers `checking` after a second, so a longer silence is an engine still starting or too busy to say. */
 const ANSWER_TIMEOUT_MS = 3_000;
-const ANSWER_MAX_BYTES = 4_096;
 
-/** `token` goes to the engine on this Mac only, as its own link gives it. */
-export function askEnginePictures(token: string, options: { readonly port?: number; readonly timeoutMs?: number } = {}): Promise<DesktopPicturesInUse> {
-  return new Promise(resolve => {
-    const asked = request({
-      host: ENGINE_HOST, port: options.port ?? ENGINE_PORT, path: ENGINE_PICTURES_PATH, method: 'GET', agent: false,
-      headers: { Origin: DESKTOP_APP_ORIGIN, Authorization: `Bearer ${token}`, Accept: 'application/json' },
-    }, reply => {
-      let body = '';
-      reply.setEncoding('utf8');
-      reply.on('data', (chunk: string) => {
-        body += chunk;
-        if (body.length > ANSWER_MAX_BYTES) { done('unknown'); }
-      });
-      reply.on('end', () => { done(reply.statusCode === 200 ? read(body) : 'unknown'); });
-      reply.on('error', () => { done('checking'); });
-    });
-    const timer = setTimeout(() => { done('checking'); }, options.timeoutMs ?? ANSWER_TIMEOUT_MS);
-    const done = (answer: DesktopPicturesInUse) => { clearTimeout(timer); resolve(answer); asked.destroy(); };
-    asked.on('error', () => { done('checking'); });
-    asked.end();
-  });
+/** The message channel between the app and the utility process it started. */
+export interface EngineChannel {
+  postMessage(message: unknown): void;
+  on(event: 'message', listener: (message: unknown) => void): unknown;
+  off(event: 'message', listener: (message: unknown) => void): unknown;
 }
 
-function read(body: string): DesktopPicturesInUse {
-  try { return parsePicturesReport((JSON.parse(body) as { pictures?: unknown } | null)?.pictures) ?? 'unknown'; } catch { return 'unknown'; }
+let lastId = 0;
+
+/** `unknown` for an engine without the channel (a developer's own, started from a folder) or an answer that cannot be read. */
+export function askEnginePictures(engine: EngineChannel | null, timeoutMs = ANSWER_TIMEOUT_MS): Promise<DesktopPicturesInUse> {
+  if (engine === null) return Promise.resolve('unknown');
+  const id = lastId += 1;
+  return new Promise(resolve => {
+    const done = (answer: DesktopPicturesInUse) => { clearTimeout(timer); engine.off('message', onMessage); resolve(answer); };
+    const onMessage = (message: unknown) => {
+      const { answer, id: of, pictures } = (typeof message === 'object' && message !== null ? message : {}) as { answer?: unknown; id?: unknown; pictures?: unknown };
+      if (answer === ENGINE_PICTURES_QUESTION && of === id) done(parsePicturesReport(pictures) ?? 'unknown');
+    };
+    const timer = setTimeout(() => { done('checking'); }, timeoutMs);
+    engine.on('message', onMessage);
+    try { engine.postMessage({ ask: ENGINE_PICTURES_QUESTION, id }); } catch { done('checking'); }
+  });
 }

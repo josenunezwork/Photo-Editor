@@ -1,41 +1,36 @@
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { afterEach, expect, it } from 'vitest';
-import { DESKTOP_APP_ORIGIN, ENGINE_PICTURES_PATH } from '../../src/lib/platform/host/desktopBridgeContract';
+import { EventEmitter } from 'node:events';
+import { expect, it } from 'vitest';
+import { ENGINE_PICTURES_QUESTION } from '../../src/lib/platform/host/desktopBridgeContract';
 import { askEnginePictures } from './enginePictures';
 
-const TOKEN = 'cd'.repeat(32);
-let server = null as Server | null;
-afterEach(() => { server?.closeAllConnections(); server?.close(); server = null; });
-
-/** An engine that answers with `status` and `body`; null never answers. */
-async function engine(status: number, body: string | null) {
-  const seen: unknown[] = [];
-  server = createServer((request, response) => {
-    seen.push([request.method, request.url, request.headers.origin, request.headers.authorization]);
-    if (body !== null) { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(body); }
-  });
-  await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  return { seen, port, ask: () => askEnginePictures(TOKEN, { port, timeoutMs: 200 }) };
+/** An engine that answers each question with `reply`; null never answers. */
+function engine(reply: ((id: number) => unknown[]) | null) {
+  const asked: unknown[] = [];
+  const channel = Object.assign(new EventEmitter(), { postMessage: (message: unknown) => {
+    asked.push(message);
+    if (reply) queueMicrotask(() => { for (const answer of reply((message as { id: number }).id)) channel.emit('message', answer); });
+  } });
+  return { channel, asked };
 }
+const says = (pictures: unknown) => engine(id => [{ answer: ENGINE_PICTURES_QUESTION, id, pictures }]).channel;
 
-it('asks the engine with the link’s token, as the app, and passes on its answer', async () => {
-  const f = await engine(200, JSON.stringify({ pictures: { uses: ['gemini'], holds: ['gemini', 'openai'] } }));
-  expect(await f.ask()).toEqual({ uses: ['gemini'], holds: ['gemini', 'openai'] });
-  expect(f.seen).toEqual([['GET', ENGINE_PICTURES_PATH, DESKTOP_APP_ORIGIN, `Bearer ${TOKEN}`]]);
+it('passes on the answer to its own question, and no other message', async () => {
+  const report = { uses: ['gemini'], holds: ['gemini', 'openai'] };
+  const { channel, asked } = engine(id => [null, 'x', { answer: 'other', id, pictures: 'checking' }, { answer: ENGINE_PICTURES_QUESTION, id: id - 1, pictures: 'checking' }, { answer: ENGINE_PICTURES_QUESTION, id, pictures: report }]);
+  expect(await askEnginePictures(channel)).toEqual(report);
+  expect(asked).toEqual([{ ask: ENGINE_PICTURES_QUESTION, id: expect.any(Number) as number }]);
+  expect(channel.listenerCount('message')).toBe(0);
 });
 
-it('says checking while the engine has not decided or does not answer in time', async () => {
-  expect(await (await engine(200, '{"pictures":"checking"}')).ask()).toBe('checking');
-  server?.close();
-  const silent = await engine(200, null);
-  expect(await silent.ask()).toBe('checking');
-  server?.closeAllConnections(); server?.close();
-  expect(await silent.ask()).toBe('checking');
+it('says checking while the engine has not decided, does not answer in time or cannot be reached', async () => {
+  expect(await askEnginePictures(says('checking'))).toBe('checking');
+  const silent = engine(null).channel;
+  expect(await askEnginePictures(silent, 20)).toBe('checking');
+  expect(silent.listenerCount('message')).toBe(0);
+  expect(await askEnginePictures(Object.assign(new EventEmitter(), { postMessage: () => { throw new Error('gone'); } }))).toBe('checking');
 });
 
-it.each([[404, '{"code":"not-found"}'], [200, 'not json'], [200, '{"pictures":["gemini"]}'], [200, '{"pictures":{"uses":["other"],"holds":["other"]}}'], [200, '{"pictures":"unknown"}'], [200, `"${'x'.repeat(5000)}"`]])(
-  'never guesses from an answer it cannot read: %i %s', async (status, body) => {
-    expect(await (await engine(status, body)).ask()).toBe('unknown');
-  });
+it('never guesses from an answer it cannot read, or for an engine it cannot ask', async () => {
+  for (const pictures of [undefined, 'unknown', ['gemini'], { uses: ['other'], holds: ['other'] }]) expect(await askEnginePictures(says(pictures))).toBe('unknown');
+  expect(await askEnginePictures(null)).toBe('unknown');
+});

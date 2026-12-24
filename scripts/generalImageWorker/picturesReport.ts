@@ -1,4 +1,5 @@
-import type { DesktopPictureService, DesktopPicturesReport } from '@/lib/platform/host/desktopBridgeContract';
+import { ENGINE_PICTURES_QUESTION, type DesktopPictureService, type DesktopPicturesReport } from '@/lib/platform/host/desktopBridgeContract';
+import { isRecord } from '@/lib/guards';
 
 /** One picture service of this engine, and whether it would be used if a picture were asked for now. */
 export interface ReportedPictureService {
@@ -27,4 +28,16 @@ export function createPicturesReport(services: readonly ReportedPictureService[]
     const late = new Promise<'checking'>(resolve => { timer = setTimeout(() => resolve('checking'), waitMs); });
     try { return await Promise.race([running, late]); } finally { clearTimeout(timer); }
   };
+}
+
+/** Electron's channel to the app that started this process (`process.parentPort`); absent in every other start. */
+export interface ShellPort { on(event: 'message', listener: (event: { data: unknown }) => void): unknown; postMessage(message: unknown): void }
+
+/** Answers the Mac app's question about pictures, and no other message. */
+export function answerPicturesQuestion(port: ShellPort | undefined, picturesInUse: (() => Promise<DesktopPicturesReport | 'checking'>) | undefined): void {
+  if (!port || !picturesInUse) return;
+  port.on('message', ({ data }) => {
+    if (!isRecord(data) || data.ask !== ENGINE_PICTURES_QUESTION || !Number.isSafeInteger(data.id)) return;
+    void picturesInUse().then(pictures => { port.postMessage({ answer: ENGINE_PICTURES_QUESTION, id: data.id, pictures }); });
+  });
 }

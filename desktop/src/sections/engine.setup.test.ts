@@ -141,14 +141,15 @@ describe('picturesInUse', () => {
     executables.add('/opt/homebrew/bin/claude').add(agy);
     const children = [] as (EventEmitter & { stdout: EventEmitter })[];
     forked.fork.mockClear().mockImplementation(() => {
-      const child = Object.assign(new EventEmitter(), { pid: process.pid, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn(() => true) });
+      const child = Object.assign(new EventEmitter(), { pid: process.pid, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn(() => true),
+        postMessage: ({ ask: question, id }: { ask: string; id: number }) => { void askPictures(question).then(pictures => { child.emit('message', { answer: question, id, pictures }); }); } });
       children.push(child);
       queueMicrotask(() => child.emit('spawn'));
       return child;
     });
     const files = new Map([['engine-preferences.json', JSON.stringify(preferences)]]);
-    const askPictures = vi.fn<(token: string) => Promise<DesktopPicturesInUse>>(async () => report([]));
-    const created = createSection(context(), { askPictures, setup: { ...setupDeps(), resourcesPath: userData, isNative: async () => true,
+    const askPictures = vi.fn<(question: string) => Promise<DesktopPicturesInUse>>(async () => report([]));
+    const created = createSection(context(), { setup: { ...setupDeps(), resourcesPath: userData, isNative: async () => true,
       exec: async (file, args) => (file === agy && args[0] === '--version' ? version() : ''),
       keys: { list: async () => Object.keys(keys) as never, get: async provider => keys[provider] ?? null },
       readText: path => files.get(nodePath.basename(path)) ?? null, writeAtomic: async (path, text) => { files.set(nodePath.basename(path), text); } } });
@@ -171,7 +172,7 @@ describe('picturesInUse', () => {
       f.askPictures.mockResolvedValue(answer);
       expect(await f.inUse()).toEqual(answer);
     }
-    expect(f.askPictures).toHaveBeenLastCalledWith(TOKEN);
+    expect(f.askPictures).toHaveBeenLastCalledWith('pictures-in-use');
     f.askPictures.mockResolvedValue(report([], ['agy']));
     expect(await f.ask('engine.configure', { pictures: 'none' })).toMatchObject({ picturesInUse: report([], ['agy']), pictures: { chosen: 'none', saved: 'none' } });
     f.child().emit('exit', 0);
@@ -198,6 +199,14 @@ describe('picturesInUse', () => {
     await f.ask('engine.start'); f.say();
     f.askPictures.mockResolvedValue(report(['gemini']));
     await f.inUse();
+    await f.ask('engine.stop');
+    // Finishing its last work, it is not asked any more.
+    f.askPictures.mockClear();
+    expect(await f.inUse()).toEqual(report(['gemini']));
+    expect(f.askPictures).not.toHaveBeenCalled();
+    f.child().emit('exit', 0);
+    await vi.waitFor(async () => { expect(await f.inUse()).toBeNull(); });
+    await f.ask('engine.start'); f.say();
     // An engine that ends while it is asked is not running any more, whatever it answered.
     f.askPictures.mockImplementation(async () => { f.child().emit('exit', 0); return report(['gemini']); });
     expect(await f.inUse()).toBeNull();

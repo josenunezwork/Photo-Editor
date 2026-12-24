@@ -29,8 +29,8 @@
   start of agy, a second try included. Unless it still says agy, nothing new is sent, also when the engine is too busy to
   restart or the file cannot be read. A call that has begun may finish. Until the restart Power says that no new pictures
   go to Antigravity and that one already started may finish, and offers Restart Engine.
-- **Power says what the running engine says.** The engine answers `GET /v1/pictures-in-use`, for its own link's token only,
-  with the services it would use now and those it has had ready, by name and never with a key. It decides that with the
+- **Power says what the running engine says.** The shell asks the engine it started over the private message channel
+  between the two processes, so no port, address or token is involved. The engine answers with the services it would use now and those it has had ready, by name and never with a key. It decides that with the
   checks a picture goes through, wherever a key came from, the developer key session included; only agy's sign-in and a
   service's rest after a refusal are left out, and Power shows those beside it. The shell asks at every read of the setup
   and passes the answer on as `picturesInUse`; it works nothing out itself. Until the engine has decided Power says that it is

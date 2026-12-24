@@ -29,7 +29,7 @@ import {
   prepareBundledStart,
   type EngineSetupDeps,
 } from '../engineSetup';
-import { askEnginePictures } from '../enginePictures';
+import { askEnginePictures, type EngineChannel } from '../enginePictures';
 import { writeFileAtomic } from '../folderGrants';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 import {
@@ -90,6 +90,7 @@ const forkUtility: ForkLike = (entry, args, options) => new Promise<ForkedChildL
       return adapter;
     },
     kill: () => child.kill(),
+    channel: child,
   } as ForkedChildLike;
   child.once('spawn', () => { spawned = true; resolve(adapter); });
   child.on('exit', (code) => {
@@ -125,18 +126,19 @@ function nodeSetupDeps(context: SectionContext): EngineSetupDeps {
   };
 }
 
-export function createSection(context: SectionContext, injected?: { readonly setup?: EngineSetupDeps; readonly askPictures?: (token: string) => Promise<DesktopPicturesInUse> }): DesktopSection {
+export function createSection(context: SectionContext, injected?: { readonly setup?: EngineSetupDeps }): DesktopSection {
   const setupDeps = injected?.setup ?? nodeSetupDeps(context);
   const sandbox = createSandboxControl(setupDeps);
   // Providers only, never a key: what the last start handed the engine.
   let startedWith = [] as readonly DesktopKeyProvider[];
-  const askPictures = injected?.askPictures ?? (token => askEnginePictures(token));
+  // The bundled engine this app started last; a developer's own engine has no such channel.
+  let channel = null as EngineChannel | null;
   // The running engine's last answer about pictures, for while it finishes its last work and answers no more.
   let lastPictures = null as DesktopPicturesInUse | null;
   const supervisor: EngineSupervisor = createEngineSupervisor({
     userDataPath: context.userDataPath,
     resourcesPath: setupDeps.resourcesPath,
-    fork: forkUtility,
+    fork: async (entry, args, options) => { const child = await forkUtility(entry, args, options); channel = child.channel ?? null; return child; },
     prepareBundled: async () => {
       const prepared = await prepareBundledStart(setupDeps);
       startedWith = prepared?.keys ?? [];
@@ -158,7 +160,7 @@ export function createSection(context: SectionContext, injected?: { readonly set
   const picturesNow = async (): Promise<DesktopPicturesInUse | null> => {
     const token = supervisor.pairing();
     if (token !== null) {
-      const answer = await askPictures(token);
+      const answer = await askEnginePictures(supervisor.launch()?.mode === 'bundled' ? channel : null);
       if (supervisor.pairing() === token) { lastPictures = answer; return answer; }
     }
     return isUp() ? lastPictures ?? 'checking' : null;

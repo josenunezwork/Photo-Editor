@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import * as jpeg from 'jpeg-js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
-import { ENGINE_PICTURES_PATH } from '@/lib/platform/host/desktopBridgeContract';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import type { MethodAuthorTransport } from './methodAuthoring';
 import { RESTART_QUIET_MS } from './restartHold';
@@ -74,20 +73,8 @@ async function start(dispatch: MethodAuthorTransport['dispatch']) {
   await service.listen();
   const post = (path: string, body: unknown, authorization = `Bearer ${token}`) => fetch(`http://127.0.0.1:${port}/v1/${path}`,
     { method: 'POST', headers: { Origin: origin, Authorization: authorization, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const pictures = async (authorization = `Bearer ${token}`) => { const reply = await fetch(`http://127.0.0.1:${port}${ENGINE_PICTURES_PATH}`, { headers: { Origin: origin, Authorization: authorization } }); return [reply.status, await reply.json()]; };
-  return { post, pictures, backend, hold: async (authorization?: string) => (await post('restart-hold', {}, authorization)).status };
+  return { post, hold: async (authorization?: string) => (await post('restart-hold', {}, authorization)).status };
 }
-
-it('says what it makes pictures with to the app’s own link only, and never counts as work', async () => {
-  const f = await start(vi.fn<MethodAuthorTransport['dispatch']>());
-  expect(await f.pictures()).toEqual([404, { code: 'not-found' }]);
-  for (const pictures of ['checking', { uses: ['agy'], holds: ['agy'] }] as const) {
-    f.backend.picturesInUse = async () => pictures;
-    expect(await f.pictures()).toEqual([200, { pictures }]);
-  }
-  expect((await f.pictures('Bearer wrong'))[0]).toBe(403);
-  expect(await f.hold()).toBe(200);
-});
 
 it('an unused engine agrees to a restart once, then takes no new work', async () => {
   const dispatch = vi.fn<MethodAuthorTransport['dispatch']>();
