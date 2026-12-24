@@ -1,4 +1,4 @@
-# Filters are set on the photo
+# ADR 2101 — Filters are set on the photo
 
 Decided 2026-12-24 in the second interface round, under the owner's delegation.
 
