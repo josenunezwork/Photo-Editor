@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "efb6e5f7eb7bd0b30e6275978bf1a4ea311ea470",
-  "editorRevision": "efb6e5f7eb7bd0b30e6275978bf1a4ea311ea470",
+  "qualifiedBase": "d5e96c3e365409a4aa51f2927463c055ad2fb6bb",
+  "editorRevision": "d5e96c3e365409a4aa51f2927463c055ad2fb6bb",
   "files": [
     {
       "path": "index.html",
@@ -1841,8 +1841,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "67a81a69b858e92bcae3c4085d568a1991acf59cd7b2b20f048859f63af292fb",
-      "bytes": 270431
+      "sha256": "fae305089a6e8ec2d045149cd56875b24e9c292fc5945aa17235b9719b096a04",
+      "bytes": 269947
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -3571,8 +3571,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentHeadlessKit.ts",
-      "sha256": "0a8fb898fec408d472773c04016de904fd68cd7f6edc0f145f8b1e9bcc4be288",
-      "bytes": 12690
+      "sha256": "f50b609ee53b1403a2b69342676afd1c761230091543f381276ae60ed1ee094d",
+      "bytes": 12917
     },
     {
       "path": "src/lib/automation/agent/agentImageInspection.ts",
@@ -5066,8 +5066,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
-      "sha256": "ba424318720dbdfd0de76769221ec7c7301f0c9d7f02f443cd3ea31108087d6d",
-      "bytes": 58885
+      "sha256": "320c358c831c7073571896ef1649aa26c4f4276c105bb58f354f2b9b6fcd908a",
+      "bytes": 59587
     },
     {
       "path": "src/lib/automation/generalImage/collateralFacts.ts",
@@ -11326,8 +11326,8 @@
     },
     {
       "path": "src/lib/run/contract/outcomes.ts",
-      "sha256": "37d90a05f884809e4d83ee833fff927f88d91943710de0354e759d6bcf21db1a",
-      "bytes": 19252
+      "sha256": "bdf638d55119438e1a6706a42d601e9d9721c94cfb37b5140f199c1e02f53d9e",
+      "bytes": 19299
     },
     {
       "path": "src/lib/run/contract/read.ts",
@@ -11368,6 +11368,26 @@
       "path": "src/lib/run/contract/write.ts",
       "sha256": "bfb14abf95d6d9662d08040a17132be84f3e3ff79e6e9223a0777b8c2a6dd024",
       "bytes": 8962
+    },
+    {
+      "path": "src/lib/run/quality/choice.ts",
+      "sha256": "33b903a8f468e2e2e0931cd88a0fa76be9a25cd678bb47442db57960537ce014",
+      "bytes": 5169
+    },
+    {
+      "path": "src/lib/run/quality/engine.ts",
+      "sha256": "df501ce6f73acc242a7aecb5f9acf33ccb0725a98a4936fbc769d2a528216c25",
+      "bytes": 3018
+    },
+    {
+      "path": "src/lib/run/quality/engineLink.ts",
+      "sha256": "36f166aefeef2f7a43c4cdc02f312b272e933f7248bbf0e1975f6197c443cd7e",
+      "bytes": 1015
+    },
+    {
+      "path": "src/lib/run/quality/words.ts",
+      "sha256": "5f9a45661252dee32fdfce2c688c7a7d93fe4f708574e4d595bbc82b3b6f08ac",
+      "bytes": 15418
     },
     {
       "path": "src/lib/seamCarving.ts",
@@ -15341,8 +15361,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnection.ts",
-      "sha256": "78d167dc29c5e0b479d81a3bcb6460097a0dc0c5476a886a8d075cdbddae3b8d",
-      "bytes": 16538
+      "sha256": "68e99afc0781dd1c1b1eb3815d0ba10819ed0a193ff49329821faec97ed21b7d",
+      "bytes": 16895
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnection.worker.ts",
@@ -21416,8 +21436,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "442d9b1b8d25b31f8813e2fd373b3928d166be186b94bd5cfb3da9a243589562",
-      "bytes": 347076
+      "sha256": "3a22b249d6e368212177d2d41668e73edaea74300ac0567182d622b408a30c3c",
+      "bytes": 347208
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -23938,6 +23958,16 @@
       "path": "src/ui/projects/projectWaitingModel.ts",
       "sha256": "7f953d9a08661b2d16bec244f71d387bcb30def6ca9530ae715f1f11c0e35c4e",
       "bytes": 23960
+    },
+    {
+      "path": "src/ui/projects/quality/ProjectQualityChoice.tsx",
+      "sha256": "88638410fd77975d4319e629e5df042f448087aec26e6210ab1d5ad000a78cc1",
+      "bytes": 7879
+    },
+    {
+      "path": "src/ui/projects/quality/ProjectQualityChoiceLazy.tsx",
+      "sha256": "50d3d88bf7eb1a6f5480f9fbea96554c505ec5d6b4707aee0dc5578302f1bc5f",
+      "bytes": 651
     },
     {
       "path": "src/ui/projects/recorded-lazy/ProjectRunAutomationPicker.tsx",
