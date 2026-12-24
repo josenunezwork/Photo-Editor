@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "04406cb978fdee9e8167d06f4fa02f9bb8270dcc",
-  "editorRevision": "04406cb978fdee9e8167d06f4fa02f9bb8270dcc",
+  "qualifiedBase": "365e96a59dbfde91501087efdb42bc593ab0e422",
+  "editorRevision": "365e96a59dbfde91501087efdb42bc593ab0e422",
   "files": [
     {
       "path": "index.html",
@@ -17356,8 +17356,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/geometryFramePainters.ts",
-      "sha256": "5b9fac7a5f0df5a903064c242138f3708c4741271dd8fa0e53820fe7d8279dc5",
-      "bytes": 7165
+      "sha256": "a665f6e9b6c4b5971fc66b381573b9312040444a83011ec7b3eef15f76219a63",
+      "bytes": 7341
     },
     {
       "path": "src/ui/canvas/overlay/gradientLineCopy.ts",
@@ -17391,8 +17391,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/hoveredHandle.ts",
-      "sha256": "872b63d55d460d0002def87d54eab0e3a9b100bf434b6cd9a4c4d7be66904e65",
-      "bytes": 4079
+      "sha256": "a0ef40ddcffd1630c96a0b72933499f8485966a5553265f8127a2db894c2a433",
+      "bytes": 4087
     },
     {
       "path": "src/ui/canvas/overlay/inlineTextInk.ts",
@@ -17401,13 +17401,13 @@
     },
     {
       "path": "src/ui/canvas/overlay/markPainters.ts",
-      "sha256": "bf198f1c3ae2b0bb38ad189080a128bb1d5cf34c3e17cdeae6c58a57282a6688",
-      "bytes": 5870
+      "sha256": "bed32d3ad1d65a1646e98875985d5e45273ee75cf7242498e9d12caaa3d080de",
+      "bytes": 6343
     },
     {
       "path": "src/ui/canvas/overlay/moveMarkPainters.ts",
-      "sha256": "f2ea36fa333ec1795788dbd74f4f41695b32cc07867fc731cabbc00122f35221",
-      "bytes": 3432
+      "sha256": "c15c9f4e5d54cb9e588f0287680ff549bc10667de83ed32424ebe908e42288b1",
+      "bytes": 5366
     },
     {
       "path": "src/ui/canvas/overlay/notificationCenterCopy.ts",
