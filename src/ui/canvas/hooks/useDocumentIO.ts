@@ -3405,10 +3405,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
         return refuse(`Save needs permission to write ${name}. Grant permission and try again, or use Save Project As…`);
       }
-      // A write to disk can take seconds, and only the status bar says so. A project photo's status is its project's.
-      if (writableHandle && !getProjectDocumentLink(initialDocument.id)) {
+      // Building the file and writing it can take seconds, and only the status bar says so. A project photo's status
+      // is its project's. Building a large photo's file holds the main thread, so "Saving…" gets one paint first.
+      if (!getProjectDocumentLink(initialDocument.id)) {
         statusSaysSaving = true;
         recordLinkedProjectSaveAttempt(initialDocument, { state: 'saving' });
+        // A hidden window paints no frames, so the wait is capped.
+        if (initialDocument.width * initialDocument.height >= 4_000_000 && typeof requestAnimationFrame === 'function') {
+          await new Promise<void>((resolve) => { requestAnimationFrame(() => { setTimeout(resolve, 0); }); setTimeout(resolve, 100); });
+        }
       }
       // A progressively opened photo still shows its 2048 px preview. Wait for
       // the full pixels (after the permission prompt, which needs the user
@@ -3473,6 +3478,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         transitionToken = null;
         releaseTabBusy();
         editFenceHeld = false;
+        // The person is choosing a name, not waiting: "Saving…" returns once a file is chosen.
+        if (statusSaysSaving) {
+          statusSaysSaving = false;
+          recordLinkedProjectSaveAttempt(initialDocument, null);
+        }
         // Any of these files may be the one chosen, and emptied. Copy their documents while the person decides.
         const copiedAhead = [...documentFileHandlesRef.current.keys()];
         const thisDialog = Symbol('save dialog');
@@ -3492,6 +3502,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             return false;
           }
           fileName = pickedHandle.name || fileName;
+          if (!getProjectDocumentLink(initialDocument.id)) {
+            statusSaysSaving = true;
+            recordLinkedProjectSaveAttempt(initialDocument, { state: 'saving' });
+          }
         } catch (error) {
           // A slow archive can outlive the click that asked for it. Keep it, so
           // the next Save opens the dialog at once. If even that fresh click is
