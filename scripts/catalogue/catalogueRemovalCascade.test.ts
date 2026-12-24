@@ -92,13 +92,16 @@ it.each([
     return { ok: true, mimeType: 'image/png' as const, imageBase64: payload.sourcePngBase64, chargedMicros: 51_357, costStatus: 'actual' as const };
   });
   const generate: typeof ledger.generate = (id, quote, payload, _dispatch, options) => ledger.generate(id, quote, payload, send, options);
+  const leaves = { why: undefined, ask: async () => true, ended: async () => undefined, unusable: vi.fn() };
   try {
     const result = await tryCleanPlate('v2-catalogue-mask-0534', {
       ground: { native, working: native },
       support: { ink: { rgb: [215, 30, 80], opacity: 0.7 }, protectedPixels: new Uint8Array(permission.length), footprint: permission },
       atlas: { limit: permission, work: permission, workProtected: new Uint8Array(permission.length) },
       matte: { roi: { x: 0, y: 0, width: 180, height: 180 }, alpha: permission, band: permission.map(value => value ? 0 : 255), reliable: true },
-    }, async () => ({ ...ledger, generate }));
+    }, async () => ({ ...ledger, generate }), 'auto', leaves);
+    // Only an answer with a picture that gave no draft is said to be unusable here; the ledger says it of the others.
+    expect(leaves.unusable).toHaveBeenCalledTimes(dispatches === 2 && !twice && !result.draft ? 1 : 0);
     expect(send).toHaveBeenCalledTimes(dispatches);
     expect(ledger.snapshot().attempted).toBe(dispatches);
     if (dispatches === 2) {

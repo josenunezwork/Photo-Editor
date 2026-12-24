@@ -1,6 +1,8 @@
+import { sayRequestLeaves } from '../quality/neverSent';
+
 /**
  * The one process that holds the provider key for a paid outline. It is started only through the key wrapper (see
- * `sendPaidOutlineViaAiKeys`), reads one request body on stdin, posts it, and prints `{ httpStatus, body }` as JSON.
+ * `sendViaAiKeys` in `quality/paidDoor.ts`), reads one request body on stdin, posts it, and prints `{ httpStatus, body }` as JSON.
  * The key is read from the environment the wrapper sets and is never printed, logged or returned.
  */
 const INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
@@ -14,6 +16,7 @@ async function main(): Promise<void> {
   JSON.parse(body);
   const key = (process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY ?? '').trim();
   if (!key) { process.stdout.write(JSON.stringify({ httpStatus: 0, body: null, error: 'missing-key' }) + '\n'); return; }
+  await sayRequestLeaves();
   const response = await fetch(INTERACTIONS_URL, {
     method: 'POST',
     headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json', 'Api-Revision': API_REVISION },
