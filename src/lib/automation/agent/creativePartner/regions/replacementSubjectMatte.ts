@@ -189,14 +189,29 @@ function outsideOf({ width, height, alpha }: Matte): Uint8Array {
   return planeWhere(labels.length, i => reaching.has(labels[i]!));
 }
 
+/** How far behind the fringe the product must stand out, and how far on its own colour is looked for. */
+const EDGE_REACH = 3, SETTLED = 12;
+/** Least share of the step from backdrop to the product's own colour that a clean edge has made within `EDGE_REACH`. */
+const CLEAN_EDGE = 0.6;
+/** The photo's shorter side over the thinnest fringe anyone sees: one pixel in a catalogue photo, two or three in a large one. */
+const THINNEST_SEEN = 1500;
+
 /**
  * Marks the lit backdrop the matte holds along its outline, a few pixels at most. It counts only where it equals the
  * backdrop outside and the product right behind it clearly does not. Shaded floor proves nothing: a dark sole is as dark.
+ *
+ * Each place along the outline is judged alone, so an edge that blurs over more pixels than `EDGE_REACH` passes here and
+ * fails beside it, and comes out chewed. A longer reach is worse: the cut then follows the noise in the blur. With
+ * `allOrNothing` an outline that is mostly such edge stays whole, as does one whose fringe is mostly too thin to see.
  */
-function markFringe(matte: Matte, backdrop: BackdropSurface, left: number, top: number, released: Uint8Array): void {
+function markFringe(matte: Matte, backdrop: BackdropSurface, left: number, top: number, released: Uint8Array, allOrNothing = false): void {
   const { width, height, rgba, alpha } = matte;
   const outside = outsideOf(matte);
   const deepest = Math.max(3, Math.round(matte.span / 170)), margin = deepest + 5;
+  const thinnest = Math.max(1, Math.round(matte.span / THINNEST_SEEN));
+  // Three numbers for each finished place: where it is, which way is in, how deep the backdrop goes.
+  const finished: number[] = [];
+  let blurred = 0, unseen = 0;
   for (let y = margin; y < height - margin; y += 1) for (let x = margin; x < width - margin; x += 1) {
     const i = y * width + x;
     if (!outside[i]) continue;
@@ -208,10 +223,22 @@ function markFringe(matte: Matte, backdrop: BackdropSurface, left: number, top: 
       if (light.some((value, c) => LINEAR[rgba[back * 4 + c]!]! < LIT * value) || shines(back)) continue;
       let deep = 0, pale = false;
       while (deep <= deepest && apart(rgba, back, i + d * (deep + 1)) <= 14) { deep += 1; pale ||= shines(i + d * deep); }
+      const step = apart(rgba, back, i + d * (deep + EDGE_REACH));
       // Deeper than a matte's fringe, it is the product's own pale lip.
-      if (pale || deep === 0 || deep > deepest || apart(rgba, back, i + d * (deep + 3)) < 40) continue;
-      for (let n = 1; n <= deep; n += 1) if (alpha[i + d * n]! >= 128) released[i + d * n] = 1;
+      if (pale || deep === 0 || deep > deepest || step < 40) continue;
+      finished.push(i, d, deep);
+      if (!allOrNothing) continue;
+      let whole = step;
+      for (let n = EDGE_REACH + 1; n <= SETTLED; n += 1) whole = Math.max(whole, apart(rgba, back, i + d * (deep + n)));
+      if (step < CLEAN_EDGE * whole) blurred += 1;
+      if (deep < thinnest) unseen += 1;
     }
+  }
+  const places = finished.length / 3;
+  if (Math.max(blurred, unseen) > places / 2) return;
+  for (let k = 0; k < finished.length; k += 3) {
+    const i = finished[k]!, d = finished[k + 1]!;
+    for (let n = 1; n <= finished[k + 2]!; n += 1) if (alpha[i + d * n]! >= 128) released[i + d * n] = 1;
   }
 }
 
@@ -484,9 +511,10 @@ export function findCutoutRelease(
   const backdrop = fitBackdrop(width, height, rgba, alpha);
   const { left, top, matte: whole } = win, { width: w, height: h } = whole;
   // A soft-edged grey foot or base fades into the floor just as a shadow does, so a cut-out keeps both. Cast shadow only
-  // helps to find the gaps: a handle stands free of the body once the floor beside it is clear.
+  // helps to find the gaps: a handle stands free of the body once the floor beside it is clear. Where the plan has none
+  // it is not looked for: at full size that is most of the time this step takes.
   const shadow = new Uint8Array(whole.alpha.length);
-  if (backdrop) {
+  if (backdrop && (!openingsPlan || openingsPlan.opened)) {
     const floorTop = floorRows(width, height, alpha);
     if (floorTop !== null) markCastShadow(whole, backdrop, floorTop, left, top, shadow);
   }
@@ -502,7 +530,7 @@ export function findCutoutRelease(
   const openings = new Uint8Array(whole.alpha.length);
   if (plan.opened) markPlannedOpenings(matte, left, top, width, height, plan, openings);
   const released = openings.slice();
-  if (backdrop) markFringe(whole, backdrop, left, top, released);
+  if (backdrop) markFringe(whole, backdrop, left, top, released, true);
   const found = finalizeRelease(whole, released, openings, true);
   if (!found) return null;
   const most = new Uint8Array(alpha.length).fill(255);

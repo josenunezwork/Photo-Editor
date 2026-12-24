@@ -427,6 +427,17 @@ describe('releasing proven backdrop from a full-size matte in place', () => {
     expect(meanOver(alpha, size, box(170, 185, 300, 360))).toBe(255);
   });
 
+  it('leaves an outline whole where the edge blurs over more pixels than the fringe can be read across', () => {
+    // The same tin with its edge blurred over so many pixels, in a matte that reaches two pixels past the blur.
+    const TIN: RGB = [40, 70, 120], solid = box(150, 150, 350, 380), lowered = (blur: number): boolean => {
+      const share = (x: number, y: number): number => Math.max(0, Math.min(1, 0.5 - Math.max(Math.abs(x - 250) - 100, Math.abs(y - 265) - 115) / blur));
+      const { size, rgba } = draw({ product: () => true, colour: (x, y) => { const on = share(x, y); return [CREAM[0] + (TIN[0] - CREAM[0]) * on, CREAM[1] + (TIN[1] - CREAM[1]) * on, CREAM[2] + (TIN[2] - CREAM[2]) * on]; } });
+      return releaseBackdropInMatte(size, size, rgba, heldMatte({ product: solid, colour: () => TIN, grown: blur / 2 + 1.5 }));
+    };
+    expect(lowered(1)).toBe(true);
+    expect(lowered(12)).toBe(false);
+  });
+
   it('keeps what only looks like backdrop: a soft grey foot, a shining pale edge, thin letters close together', () => {
     const outOf = (picture: Picture, matted: Picture = picture): Uint8Array => {
       const { size, rgba } = draw(picture), alpha = heldMatte(matted);
