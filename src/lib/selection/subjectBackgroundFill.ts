@@ -122,6 +122,8 @@ export interface FramedSubjectResult extends RenderFindings {
   readonly rgba: Uint8Array;
   readonly alpha: Float32Array;
   readonly shadowFootprint: Uint8Array;
+  /** The kept contact shadow of this very picture as the opacity of a black layer over the background, on the output grid. */
+  readonly keptShadowAlpha?: Uint8Array;
   readonly resampledSource: Uint8Array;
   readonly transform: LayoutTransform;
   /** Full source-grid product bounds including thin/translucent parts (`alpha >= 0.12`). */
@@ -1598,7 +1600,7 @@ function applyShadowToBackground(
   height: number,
   allowNearBottom = false,
   castDarkening?: Uint8Array,
-  within?: CoverageBox,
+  within?: CoverageBox, opacity?: Uint8Array,
 ): Uint8Array {
   const n = width * height;
   const footprint = new Uint8Array(n);
@@ -1620,6 +1622,7 @@ function applyShadowToBackground(
       const d = rawDark * fadeX * fadeY;
       if (Math.max(d, cast) <= SHADOW_FOOTPRINT_MIN) continue;
       footprint[i] = 1;
+      if (opacity) opacity[i] = Math.round(d * 255);
       const a = alpha[i]!, p = i * 4;
       for (let c = 0; c < 3; c += 1) {
         const fgLin = SRGB8_TO_LINEAR[foreground[p + c]!]!;
@@ -2224,7 +2227,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
   }
 
   let shadowFootprint: Uint8Array = new Uint8Array(dn);
-  let shadowStrokeDetected = false, shadowLeftOut = false;
+  let shadowStrokeDetected = false, shadowLeftOut = false, keptShadowAlpha: Uint8Array | undefined;
   if (shadow === 'rebuild') {
     const darkening = buildRebuiltShadowField(outAlpha, dw, dh, input.shadowStrength, input.allowNearBottomShadow === true);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, input.allowNearBottomShadow);
@@ -2340,8 +2343,9 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
       }
     }
     if (filterStrokes) carryShadeUnderSoftEdge(darkening, outAlpha, distSq, dw, dh, reach);
+    if (!cast) keptShadowAlpha = new Uint8Array(dn);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, false,
-      castDarkening ?? undefined, reach);
+      castDarkening ?? undefined, reach, keptShadowAlpha);
   }
 
   const result = {
@@ -2349,7 +2353,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     height: dh,
     rgba: outRgba,
     alpha: outAlpha,
-    shadowFootprint,
+    shadowFootprint, ...(keptShadowAlpha ? { keptShadowAlpha } : {}),
     ...(shadowStrokeDetected ? { shadowStrokeDetected: true } : {}),
     ...(shadowLeftOut ? { shadowLeftOut: true } : {}),
     ...findings,
