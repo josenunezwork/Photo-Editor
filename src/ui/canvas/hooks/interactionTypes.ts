@@ -25,12 +25,14 @@ import type { StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import type { RadialSymmetryOptions, SymmetryMode } from '@/tools/paint/symmetry';
 import type { LiquifyField } from '@/tools/paint/liquify';
 import type { SmudgeStroke } from '@/tools/paint/smudge';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer, PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { CanvasContextPoint } from '@/ui/canvas/canvasContextMenu';
 
 import type { LocalPoint, RectDragKind, TransformCorners } from '@/ui/canvas/geometry/rectTransform';
 import type { PanSample } from './panCoast';
 import type { StrokeAxisLock } from '@/ui/canvas/hooks/gestureGeometry';
+import type { WandPreviewRequest } from '@/tools/select/wandPreviewScheduler';
+import type { LivewireLinkField, LivewireRegion } from '@/tools/select/livewire';
 
 /** Session state is owned by the interaction hooks, not the CanvasView shell. */
 export interface PanState {
@@ -558,3 +560,53 @@ export type CanvasInteraction =
   | PenInteraction
   | VectorEditInteraction
   | null;
+
+export type CanvasWandPreviewRequest = WandPreviewRequest;
+
+export interface CachedWandPreview {
+  readonly dedupePoint: LocalPoint;
+  readonly exact: boolean;
+  readonly key: string;
+  readonly selection: Selection;
+  readonly sourceKey: string;
+}
+
+/**
+ * One magnetic-lasso gesture's cached pixel source and livewire wavefront.
+ * The pixels are read once per gesture (not per anchor), and the wavefront is
+ * rebuilt only when a new anchor lands or the cursor leaves the solved region
+ * — see GIMP_ALGORITHMS.md §5.9.4.
+ */
+export interface MagneticLivewireSession {
+  /** Document revision + sampling + contrast options the cached wavefront belongs to. */
+  readonly key: string;
+  /** Document revision + sampling options for the worker's uploaded pixel buffer (excludes contrast). */
+  readonly pixelSourceKey: string;
+  readonly pixels: ExportPixelBuffer;
+  readonly space: 'document' | 'layer';
+  readonly layer: Layer | null;
+  anchor: LocalPoint | null;
+  region: LivewireRegion | null;
+  field: LivewireLinkField | null;
+  /** Set when the last region exceeded the solver budget. */
+  overBudget: boolean;
+  /** Bumped on every field write or anchor change so late async replies cannot overwrite newer state. */
+  solveToken: number;
+}
+
+export interface MagneticPathRequest extends WandPreviewRequest {
+  /** Anchor the live path is traced from; part of the scheduler dedupe key. */
+  readonly anchor: LocalPoint;
+}
+
+export interface MagneticPathResult {
+  readonly cursor: LocalPoint;
+  readonly fallback: boolean;
+  readonly path: PointShape[];
+}
+
+export interface BrushFlushState {
+  readonly fingerprint: string;
+  readonly document: EditorDocument | null;
+  readonly bridge: LayerResourceBridge | null;
+}

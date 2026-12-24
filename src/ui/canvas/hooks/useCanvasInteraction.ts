@@ -3,7 +3,6 @@ import { canvasThingAt } from '@/ui/canvas/canvasThing';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import type { Command } from '@/state/history';
 import { paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import {
   useCallback,
@@ -13,7 +12,6 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
-  type MutableRefObject,
   type PointerEvent,
 } from 'react';
 import { publishHeldCombineMode } from '@/lib/selection/heldCombineMode';
@@ -38,14 +36,10 @@ import {
   type SelectionModifierKeys,
 } from '@/lib/selection/selectionInteraction';
 
-import type { Compositor, PaintImageEncoding } from '@/engine/Compositor';
+import type { PaintImageEncoding } from '@/engine/Compositor';
 import {
   filterTileRectsByCoverage,
-  GPU_COVERAGE_BLEED_PX,
   mergeContiguousTileRects,
-  pruneIdenticalRawTextureTilePairs,
-  RASTER_HISTORY_TILE_SIZE,
-  rawTextureTilesByteLength,
   STROKE_HISTORY_SUBTILE_SIZE,
   tightenTileRectsByCoverage,
   tileRectsForDirtyRect,
@@ -63,7 +57,7 @@ import {
   snapResizeDeltaToGuides,
   type RectGuideSnap,
 } from '@/lib/shell/guides';
-import { hasLiveCanvasDraft, noteCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo, takeBackCanvasDraft, type CanvasDraft, type RestoreCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { hasLiveCanvasDraft, noteCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo, takeBackCanvasDraft, type RestoreCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
@@ -71,12 +65,9 @@ import { isRenderableQuad } from '@/lib/homography';
 import {
   documentToSourcePoint,
   layerHasLockedAncestry,
-  layerHasVisibleAncestry,
-  prepareSourceToDocumentPoint,
   sourceSelectionToDocumentOwned,
   sourceToDocumentPoint,
   tryDocumentToSourcePoint,
-  type RasterLayerGeometry,
 } from '@/lib/layer/layerTransform';
 import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color/color';
 import { penAnchorWithSymmetricHandles, penDraftCanClose, penDraftRetakesLast, penDraftToVectorPath, penPathFillShows } from '@/lib/shell/penDraft';
@@ -90,7 +81,7 @@ import {
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import { DELETE_VECTOR_ANCHOR_BLOCKED, deleteVectorAnchor } from '@/lib/vector/vectorPathEdit';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
-import { toolHasFamily, toolsInFamily, type ToolId } from '@/model/toolRegistry';
+import { toolHasFamily, type ToolId } from '@/model/toolRegistry';
 import { shortcutPlatform } from '@/lib/shell/shortcutLabels';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/statusHints';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
@@ -102,7 +93,7 @@ import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, snapRe
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { bumpRevision, updateLayer, type Document as EditorDocument } from '@/model/Document';
-import type { Guide, GuideOrientation } from '@/model/Guide';
+import type { GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   applyFeatherRadius,
@@ -110,7 +101,6 @@ import {
   rasterizeEllipse,
   rasterizePolygon,
   rasterizeRectangle,
-  selectionValueAt,
   type PointShape,
   type Selection,
   type RectShape,
@@ -123,7 +113,7 @@ import {
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
-import { flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
+import { flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions } from '@/state/editorStore';
 import {
   allStrokeDabs,
   beginBrushStroke,
@@ -145,14 +135,12 @@ import {
   selectionClipTexelShift,
   strokeHasCoverage,
   strokeSelectionClip,
-  strokePendingDirtyRect,
   type BrushOptions,
   type BrushSample,
   type BrushStroke,
   type StrokeCoverageStore,
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
-import { convolveCenterWeight } from '@/tools/paint/convolve';
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import { brushRingMetrics } from '@/lib/shell/brushRingMetrics';
@@ -161,16 +149,10 @@ import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSourc
 import { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } from '@/tools/paint/heal';
 import { useCanvasDragUndo } from './useCanvasDragUndo';
 import { useHealWasmPreload } from './useHealWasmPreload';
-import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
-import { applyLiquifyPath as applyLiquifyFieldPath, createLiquifyField, liquifyFieldPixelBounds, liquifyGridSize, type LiquifyDirtyRegion } from '@/tools/paint/liquify';
-import { createSmoother, flushSmoother, smoothPath, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
+import { findSpotHealSource, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
+import { applyLiquifyPath as applyLiquifyFieldPath } from '@/tools/paint/liquify';
+import { createSmoother, flushSmoother, smoothPath } from '@/tools/paint/strokeSmoothing';
 import {
-  beginSmudgeStroke,
-  consumeSmudgePendingRegion,
-  extendSmudgeStroke,
-  materializeSmudgePixels,
-  smudgeStrokeDirtyRect,
-  smudgeStrokeTouchedTileRects,
   type SmudgeOptions,
 } from '@/tools/paint/smudge';
 import { mirrorBrushOptions, mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
@@ -179,9 +161,8 @@ import {
 } from '@/tools/select/fuzzy';
 import { SelectionSourceCache } from '@/tools/select/selectionSourceCache';
 import { clipFillPreview } from '@/tools/select/fillPreview';
-import { createWandPreviewScheduler, wandSamplePoint, type WandPreviewRequest, type WandPreviewScheduler } from '@/tools/select/wandPreviewScheduler';
+import { createWandPreviewScheduler, wandSamplePoint, type WandPreviewScheduler } from '@/tools/select/wandPreviewScheduler';
 import { loadWandSelectionMath, wandSelectionMathIfLoaded } from '@/tools/select/wandSelectionMathLoader';
-import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
 import {
   DEFAULT_DECIMATION_TOLERANCE,
   LivewireWorkerHost,
@@ -193,7 +174,6 @@ import {
   regionExceedsBudget,
   traceLivewirePath,
   type LivewireLinkField,
-  type LivewireRegion,
 } from '@/tools/select/livewire';
 import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
@@ -205,10 +185,9 @@ import {
 import { commitLayerSetMap } from '@/state/layerSetTransform';
 import { redrawScaledShape } from '@/state/sharpLayerScale';
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
-import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
+import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
 import { cropOutputRect, cropTurnAngle, drawnCropRect, horizonAngle, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from '@/tools/cropGeometry';
-import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import { draggedCornerRadius, hitCornerGrip, rectCornerGrips, roundedRectOf, withCornerRadius } from '@/lib/vector/rectCorners';
 import { VECTOR_GRAB_RADIUS_SCREEN_PX } from '@/ui/canvas/overlay/hoveredHandle';
 import {
@@ -233,7 +212,6 @@ import { applyBucketFillToDrawable, bucketFillCoverage, bucketFillCoverageToFull
 import { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 import {
   eraseCoverageForTarget,
-  hasVisibleAlpha,
   samplePixels,
   selectionValue,
   type DrawableTarget,
@@ -248,12 +226,9 @@ import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import {
   createCompatibleRegionTileDiffCommandParts,
   fullLayerHistoryBytes,
-  drawableMatchesBackup,
   imagePixelsRegion,
   planRegionTileHistoryFromRects,
   regionTileRects,
-  regionTilesAreCheaper,
-  tileRectsArea,
   type PixelRegionRect,
   type RegionTileDiff,
   type RegionTileHistoryPlan,
@@ -261,13 +236,8 @@ import {
 } from '@/ui/canvas/pixelOps/regionTileHistory';
 import {
   brushStampOptions,
-  cloneFramePixels,
-  clonePixelsFromStroke,
   coverageEffectForTool,
-  convolveFramePixels,
-  convolveWholeDrawablePixels,
   coverageFlushFingerprint,
-  healPixelsFromStroke,
   spotHealLayerIsEligible,
 } from '@/ui/canvas/pixelOps/strokeSamples';
 import {
@@ -288,8 +258,6 @@ import {
   lassoStartVertexClose,
   magneticSegmentEndsClose,
   snapAngleEndpoint,
-  strokeAxisPoint,
-  type StrokeAxisLock,
   movePressAt,
   moveHistoryLabel,
   moveSelectionIds,
@@ -313,11 +281,9 @@ import { madeTextAt } from '@/ui/canvas/madeFrame';
 import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import { useCanvasWheel } from './useCanvasWheel';
-import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
-import { trackLineStart, CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraightPaintGesture';
+import { trackLineStart, CANVAS_PRESS_FOCUS } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
-import type { GradientLine } from '@/tools/paint/gradient';
-import { useGradientEdit, type GradientEditControls } from './useGradientEdit';
+import { useGradientEdit } from './useGradientEdit';
 import { useQuickSelectGesture, type QuickSelectGesturePorts } from './useQuickSelectGesture';
 import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
 import { DEFAULT_CANVAS_INK, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
@@ -330,34 +296,99 @@ import { alignMoveDrag } from './moveAlignment';
 import { layerCarriedTo, transformSnapScene, transformStep, type TransformSnapScene } from './transformDrag';
 import { paintPickerLoupe, patchCovers, PICKER_PATCH_SIZE, pickerPatch, rgbReadout, samplePatch, type PickerPatch, type PickerSurfacePoint } from './pickerLoupe';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
-import { moveRefusedByLock, toolPressBlock, type ToolPressBlock } from './toolPressBlock';
+import { moveRefusedByLock, toolPressBlock } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 import type {
   CanvasInteraction,
-  CloneSession,
-  ConvolveSession,
   GuideDragSession,
-  InlineTextEditState,
-  InlineTextPress,
   LiquifySession,
   MagneticLassoInteraction,
   PanState,
   PenDraftAnchor,
   PenInteraction,
-  RasterFrameFlush,
-  SmudgeSession,
   TransformInteraction,
+  CanvasWandPreviewRequest,
+  CachedWandPreview,
+  MagneticLivewireSession,
+  MagneticPathRequest,
+  MagneticPathResult,
+  BrushFlushState,
 } from './interactionTypes';
 import { createLiveGeometryFields, keepDraggedSetFrame, type DragPreview } from './liveGeometryFields';
 import { flickVelocity, startPanCoast, trackPan } from './panCoast';
+import {
+  type EditorState,
+  RULER_TOP_HEIGHT,
+  RULER_LEFT_WIDTH,
+  GUIDE_DRAG_SLOP_PX,
+  CROP_CLICK_SLOP,
+  ZOOM_SCRUB_DOUBLE_PX,
+  pointIsOnRulers,
+  rulerOrientationAt,
+  OFF_PHOTO_DRAG_TOOLS,
+  strokeStartPoint,
+  pointerPressure,
+  PICKER_NO_PIXEL_LAYER,
+  TRANSPARENT_PICK,
+  BUCKET_OUTSIDE_LAYER_HINT,
+  QUICK_SELECT_FAILED,
+  WAND_NO_PIXEL_LAYER_HINT,
+  pickerSampleLayer,
+  showCloneSourceToast,
+  sampleAllLayersAction,
+  healDabGeometry,
+  healGeometryHasSourceRoom,
+  healCapacity,
+  canvasDraftOf,
+  QUICK_MASK_REFUSED_TOOLS,
+  GPU_DAB_TOOLS,
+  STROKE_BACKUP_WARM_TOOLS,
+  PICKER_LOUPE_SETTLE_MS,
+  PICKER_LOUPE_MOVING_MS,
+  isProtectedLayerRasterMutationTool,
+  documentDrawableIsHidden,
+  documentOnlyAdvancedByStrokeSave,
+  drawableBecameHidden,
+  bucketTargetIsBlocked,
+  quickMaskSelectionChangedInRect,
+  WAND_WORKER_PIXEL_THRESHOLD,
+  WAND_PROGRESS_HINT_DELAY_MS,
+  gradientPressIsDrag,
+  transformPressIsDrag,
+  snapshotRasterLayerGeometry,
+  DRAG_PREVIEW_REST_PUBLISH_MS,
+  edgeSnapGuides,
+} from './gesturePolicies';
+import {
+  type CanvasInteractionPorts,
+  inlineTextSettlementRequiresRetry,
+  type CircleItRingPortV1,
+  circleItRingGestureFinishedV1,
+  type LassoTraceMode,
+  type CanvasInteractionResult,
+} from './canvasInteractionPorts';
+import {
+  type PendingAsyncTileCommit,
+  type PaintFrameFlushPort,
+  coalescedDocSamples,
+  populateCoalescedDocSamples,
+  tileRectsNearCoverage,
+  tryScheduleAsyncLayerTileCommit,
+  brushOptionsForRasterEffect,
+  strokeAxisLocker,
+  discardUnchangedFullDrawable,
+  type ConvolveFinishPorts,
+  cloneSessionMachine,
+  convolveSessionMachine,
+  smudgeSessionMachine,
+  liquifySessionMachine,
+} from './layerSessionMachines';
+export { applyCloneFrame } from './layerSessionMachines';
+export { type CanvasInteractionPorts, type InlineTextEditSettlement, circleItRingGestureFinishedV1 } from './canvasInteractionPorts';
+export { pickerSampleLayer, isProtectedLayerRasterMutationTool, documentOnlyAdvancedByStrokeSave } from './gesturePolicies';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
-//   1. Shared gesture policies         — Constants, pressure normalization, refusal gates, and brush defaults precede raster side effects.
-//   2. Raster session lifecycle        — Lifecycle grammar, shared settlement, and phase ports preserve pointer, ref, and history ordering.
-//   3. Concrete raster machines        — Clone, convolve, smudge, and liquify keep distinct readback, preview, footprint, and history rules.
-//   4. Interaction contracts            — Ports, the ring seam, the result surface, and the re-export of the three input sub-hooks.
-//   5. Tool session types               — The magnetic livewire cache, its path request and result, and the brush flush fingerprint state.
-//   6. Gesture transaction coordinator  — One closure preserves preview lineage, dispatch priority, cancellation, commit, and cursor state.
+//   1. Gesture transaction coordinator  — One closure preserves preview lineage, dispatch priority, cancellation, commit, and cursor state.
 // Search for "── N." to jump. Readers that parse this file as text: vectorEditInteraction.test.ts, protectedLayerGesture.test.ts, transformCommitPredecessor.test.ts, nudgeListenerPhase.test.ts, ../manualDocumentGeometryHistory.test.ts, ../segmentation-lazy/circleItConsent.contract.test.ts.
 // 2026-09-16 (ADR 0068 §2 addendum): §4's three input sub-hooks are now
 // useCanvasKeyboardInteraction.ts, useCanvasPointerCoordinates.ts and
@@ -368,2021 +399,6 @@ import { flickVelocity, startPanCoast, trackPan } from './panCoast';
 // probe, not grep, before moving anything else out.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// ── 1. Shared gesture policies ───────────────────────────────────────────────
-
-type EditorState = ReturnType<typeof useEditorStore.getState>;
-const RULER_TOP_HEIGHT = 24;
-const RULER_LEFT_WIDTH = 28;
-/** Screen px a press must travel before a guide follows it. */
-const GUIDE_DRAG_SLOP_PX = 2;
-/** Screen px a drawn crop box must reach; a smaller one is a click. */
-const CROP_CLICK_SLOP = 6;
-/** Sideways travel of a Zoom tool Alt-drag that doubles or halves the zoom. */
-const ZOOM_SCRUB_DOUBLE_PX = 120;
-
-function pointIsOnRulers(point: LocalPoint): boolean {
-  return (point.y >= 0 && point.y < RULER_TOP_HEIGHT) || (point.x >= 0 && point.x < RULER_LEFT_WIDTH);
-}
-
-/** The guide a drag from here would give; the corner box where the rulers meet gives none. */
-function rulerOrientationAt(point: LocalPoint): GuideOrientation | null {
-  if (point.y >= 0 && point.y < RULER_TOP_HEIGHT && point.x >= RULER_LEFT_WIDTH) return 'horizontal';
-  return point.x >= 0 && point.x < RULER_LEFT_WIDTH && point.y >= RULER_TOP_HEIGHT ? 'vertical' : null;
-}
-
-/** Tools whose drag may start beside the photo and work from where it enters. */
-const OFF_PHOTO_DRAG_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
-  'brush', 'pencil', 'eraser', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'gradient', 'quickSelect',
-]);
-
-/**
- * Where a stroke starts on its drawable, which may be beside it. A perspective
- * layer must be pressed on: past its vanishing line a point maps to nowhere useful.
- */
-function strokeStartPoint(target: DrawableTarget, docPoint: LocalPoint): LocalPoint | null {
-  const point = tryDocumentToSourcePoint(target.layer, docPoint);
-  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
-  if (target.layer.quad
-    && (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height)) return null;
-  return point;
-}
-
-/**
- * Pointer Events reports 0.5 for an active pointer whose device cannot measure
- * pressure. A mouse therefore always paints at the configured size/flow, while
- * touch keeps a non-sentinel reading from pressure-capable hardware. Pen 0.5 is
- * genuine pressure and passes through. A pen reporting 0 is barely touching (the
- * start or tip of a taper), so it paints at the lightest dab the stamper has.
- */
-export function pointerPressure(
-  event: Pick<PointerEvent<HTMLElement>, 'pointerType' | 'pressure'>,
-): number {
-  if (event.pointerType === 'mouse') return 1;
-  if (event.pointerType === 'pen') return event.pressure > 0 ? event.pressure : 0.05;
-  return event.pressure === 0 || event.pressure === 0.5 ? 1 : event.pressure;
-}
-
-/**
- * Why a Clone drag painted nothing. The source point is set on the CANVAS, not
- * from the tool button in the rail, and it has two routes there: the Alt-click
- * gesture and the Tool Options “Set source” toggle, which is the only one a
- * tablet can produce. Both are named from one fragment in the copy module, so
- * this refusal cannot drift from the Tool Options recipe that teaches it.
- */
-export const cloneSourceRefusalCopy = paintStrokeCopy.cloneSourceRefusal;
-
-/** The Color Picker in Layer mode with no pixel layer selected. */
-export const PICKER_NO_PIXEL_LAYER = 'Select a pixel layer to sample';
-
-/** The loupe's readout over fully see-through pixels, where a click picks nothing. */
-const TRANSPARENT_PICK = 'Transparent';
-
-/** Magic Wand in Layer mode when the active layer has no raster pixels. */
-export const BUCKET_OUTSIDE_LAYER_HINT = 'That spot is outside the layer. Click on the layer, or switch Sample to All layers.';
-const QUICK_SELECT_FAILED = 'Could not read the photo to select from it. Paint again.';
-export const WAND_NO_PIXEL_LAYER_HINT = 'Select a pixel layer, or switch Sample to All layers.';
-
-/** The layer a Layer-mode pick reads: the active pixel layer, locked or not. */
-export function pickerSampleLayer(document: EditorDocument | null): Layer | null {
-  const layer = activeLayerOf(document);
-  return layer?.type === 'raster' ? layer : null;
-}
-
-function showCloneSourceToast(showToast: ShowNotification, documentId: string, message: string, action?: ToastAction) {
-  showToast(message, 'info', action, undefined, {
-    ...operationNotificationPolicy(documentId, 'info'),
-    replaceKey: 'clone-source',
-  });
-}
-
-/** Offers All layers where This layer has nothing to copy, as on a new empty layer over the photo. */
-function sampleAllLayersAction(document: EditorDocument): ToastAction | undefined {
-  if (document.layers.length < 2) return undefined;
-  return {
-    label: paintStrokeCopy.sampleAllLayers,
-    run: () => {
-      const live = useEditorStore.getState();
-      if (live.document?.id === document.id) live.updateToolOptions({ cloneSampleMerged: true });
-    },
-  };
-}
-
-function healDabGeometry(
-  target: DrawableTarget,
-  document: EditorDocument,
-  docPoint: LocalPoint,
-  sourcePoint: LocalPoint | null,
-  sampleMerged: boolean,
-  diameter: number,
-) {
-  const targetCenter = documentToSourcePoint(target.layer, docPoint);
-  const targetRect = spotHealDabRect({ center: targetCenter, width: target.width, height: target.height }, diameter);
-  if (!targetRect) return null;
-
-  const center = sampleMerged ? sourcePoint ?? docPoint
-    : sourcePoint ? documentToSourcePoint(target.layer, sourcePoint) : targetCenter;
-  const { width, height } = sampleMerged ? document : target;
-  if (sourcePoint) {
-    const sourceRect = spotHealDabRect({ center, width, height }, diameter);
-    return sourceRect ? { targetCenter, targetRect, kind: 'sampled' as const, sourceRect } : null;
-  }
-  const plan = spotHealAutomaticSearchPlan(diameter / 2);
-  const searchRect = plan && spotHealSearchRect({ center, width, height }, plan);
-  return plan && searchRect ? {
-    targetCenter,
-    targetRect,
-    kind: 'automatic' as const,
-    searchRect,
-    plan,
-    searchTarget: { x: center.x - searchRect.x, y: center.y - searchRect.y },
-  } : null;
-}
-
-function healGeometryHasSourceRoom(geometry: ReturnType<typeof healDabGeometry>) {
-  if (!geometry) return false;
-  if (geometry.kind === 'sampled') return true;
-  const { searchRect, searchTarget, plan } = geometry;
-  return spotHealSearchHasRoom({ center: searchTarget, width: searchRect.w, height: searchRect.h }, plan);
-}
-
-function healCapacity(diameter: number, geometryAt: (size: number) => ReturnType<typeof healDabGeometry>) {
-  return largestFittingHealDiameter(diameter, (size) => geometryAt(size) !== null,
-    (size) => healGeometryHasSourceRoom(geometryAt(size)));
-}
-
-/** What Undo needs to know of the live draft: its steps, and the words after "Undo" in the menu. */
-function canvasDraftOf(live: CanvasInteraction): CanvasDraft | null {
-  if (!live) return null;
-  switch (live.type) {
-    case 'pen': return { kind: live.type, label: 'Pen anchor', points: live.anchors };
-    case 'magneticLasso': return { kind: live.type, label: 'Lasso point', points: live.anchors };
-    case 'lasso': return live.mode === 'polygon'
-      ? { kind: live.mode, label: 'Lasso point', points: live.points }
-      : { kind: live.mode, label: 'Selection', points: [live.points] };
-    case 'crop': return live.applying || cropFrameAtRest(live) ? null : {
-      kind: live.type,
-      label: 'Crop box',
-      mark: JSON.stringify([live.rect, live.angle ?? 0, live.constrain, live.drawHorizon, live.horizon?.current, live.turn && live.current]),
-    };
-    case 'marquee': return { kind: live.type, label: 'Selection', points: [live] };
-    case 'transform': return { kind: live.type, label: 'Transform', points: [live] };
-    case 'gradient': return { kind: live.type, label: 'Gradient', points: [live] };
-    case 'shape': return { kind: live.type, label: 'Shape', points: [live] };
-    case 'text-placement': return { kind: live.type, label: 'Text box', points: [live] };
-    case 'vectorEdit': return { kind: live.type, label: 'Anchor move', points: [live] };
-  }
-}
-
-/**
- * Raster-mutating gestures that refuse (before any backup/copy side effect)
- * while quick mask is active — the registry's `quick-mask-paused` family.
- *
- * Only brush/pencil/eraser can paint a grayscale mask today — gradient, clone/heal,
- * smudge-family, liquify, and bucket all hard-require a layer target, and
- * dodge/burn/sponge refuse masks — so quick mask routes exactly those three and
- * pauses the rest. Selection tools, move, crop, text, pen, shape, picker, zoom and
- * hand are untouched. The membership is declared once in `src/model/toolRegistry.ts`
- * and read here and by the hint copy, so the refusal and its sentence cannot drift.
- */
-const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(
-  toolsInFamily('quick-mask-paused'),
-);
-
-/** Tools whose dabs the GPU evaluates once `Compositor.loadGpuPaint` has fetched the evaluator. */
-const GPU_DAB_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge', 'blurSharpen']);
-
-/** Tools whose first stroke is pre-warmed on hover: the GPU dab tools plus the stroke tools that stage a backup. */
-const STROKE_BACKUP_WARM_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
-  ...GPU_DAB_TOOLS,
-  'smudge',
-  'heal',
-]);
-
-/**
- * Every tool that writes a layer's pixels. A Smart Object refuses all of them, which is the entire
- * contract the marker buys — transforms, adjustments, masks, styles, opacity, and blend mode are
- * untouched, because those are already non-destructive here.
- *
- * Gesture admission reports the refusal and keeps drawable geometry available
- * to restore an in-progress stroke after its layer is hidden.
- */
-const LAYER_RASTER_MUTATION_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
-  ...QUICK_MASK_REFUSED_TOOLS,
-  'brush',
-  'pencil',
-  'eraser',
-]);
-
-/**
- * The Color Picker's loupe reads the GPU when the pointer settles on a new
- * pixel (PICKER_LOUPE_SETTLE_MS after the last move) and at most every
- * PICKER_LOUPE_MOVING_MS while it keeps leaving the pixels already read, one
- * fenced read in flight at a time. The read never waits on the GPU (see
- * readPickerPatch), so these bound how fresh the loupe is, not what hovering costs.
- */
-const PICKER_LOUPE_SETTLE_MS = 60;
-const PICKER_LOUPE_MOVING_MS = 250;
-
-export function isProtectedLayerRasterMutationTool(
-  activeTool: EditorState['activeTool'],
-): boolean {
-  return LAYER_RASTER_MUTATION_TOOLS.has(activeTool);
-}
-
-function documentDrawableIsHidden(source: EditorDocument | null, layerId = source?.activeLayerId): boolean {
-  if (!source || !layerId) return false;
-  const layer = findLayerById(source.layers, layerId);
-  return Boolean(layer && !layerHasVisibleAncestry(source, layer));
-}
-
-/**
- * A press first settles the stroke save still pending from the last release
- * (`flushPendingRasterCommit`; large drawables read their tiles back
- * asynchronously). That save publishes the same document one revision on,
- * every other field the very object this render planned the press against,
- * so the press is still valid and must not be refused: refusing it dropped a
- * stroke made within a few frames of the last one, but only on photos large
- * enough to save asynchronously. Any other change still refuses the press.
- */
-export function documentOnlyAdvancedByStrokeSave(planned: EditorDocument | null, live: EditorDocument | null): boolean {
-  if (live === planned) return true;
-  if (!planned || !live || live.revision !== planned.revision + 1) return false;
-  const liveKeys = Object.keys(live) as (keyof EditorDocument)[];
-  if (liveKeys.length !== Object.keys(planned).length) return false;
-  return liveKeys.every((key) => key === 'revision' || live[key] === planned[key]);
-}
-
-function drawableBecameHidden(startedIn: EditorDocument | null, layerId: string): boolean {
-  const live = useEditorStore.getState().document;
-  return live !== startedIn && documentDrawableIsHidden(live, layerId);
-}
-
-function bucketTargetIsBlocked(live: EditorState, candidate: DrawableTarget | null): boolean {
-  if (live.quickMaskActive || live.activeTool !== 'bucket' || !live.document || !candidate) {
-    return true;
-  }
-  const liveLayer = activeLayerOf(live.document);
-  if (!liveLayer || liveLayer.id !== candidate.layer.id || liveLayer.locked) {
-    return true;
-  }
-  if (documentDrawableIsHidden(live.document, liveLayer.id)) {
-    return true;
-  }
-  if (candidate.kind === 'layer' && (liveLayer.smartObject || liveLayer.text || liveLayer.vector)) {
-    return true;
-  }
-  if (candidate.kind === 'mask' && !liveLayer.hasMask) {
-    return true;
-  }
-  return false;
-}
-
-function quickMaskSelectionChangedInRect(
-  base: Selection | null,
-  composed: Selection | null,
-  width: number,
-  height: number,
-  dirtyRect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null,
-): boolean {
-  if (base === composed) return false;
-  if (!base || !composed) return true;
-  if (base.width !== composed.width || base.height !== composed.height) return true;
-  const rect = dirtyRect ?? { x: 0, y: 0, w: width, h: height };
-  const x0 = Math.max(0, rect.x);
-  const y0 = Math.max(0, rect.y);
-  const x1 = Math.min(width, rect.x + rect.w);
-  const y1 = Math.min(height, rect.y + rect.h);
-  for (let y = y0; y < y1; y += 1) {
-    const row = y * width;
-    for (let x = x0; x < x1; x += 1) {
-      if (base.data[row + x] !== composed.data[row + x]) return true;
-    }
-  }
-  return false;
-}
-
-interface CoalescedDocSample {
-  readonly docPoint: LocalPoint;
-  readonly pressure: number;
-}
-
-interface PendingAsyncTileCommit {
-  settleSync: () => void;
-  cancel: () => void;
-}
-
-interface PaintFrameFlushPort {
-  readonly dirtyRef: MutableRefObject<boolean>;
-  readonly schedulePaintFrameFlush?: (flush: () => void) => void;
-  readonly presentPaintFrameNow?: () => void;
-  readonly pendingAsyncCommitRef: MutableRefObject<PendingAsyncTileCommit | null>;
-}
-
-function rasterFrameFlush(
-  portRef: MutableRefObject<PaintFrameFlushPort> | undefined,
-  isActive: () => boolean,
-): RasterFrameFlush | null {
-  if (!portRef) return null;
-  const port = portRef.current;
-  return {
-    flushedOnce: false,
-    pendingFrameFlush: false,
-    dirtyRef: port.dirtyRef,
-    scheduleFrameFlush: port.schedulePaintFrameFlush,
-    presentNow: port.presentPaintFrameNow,
-    pendingAsyncCommitRef: port.pendingAsyncCommitRef,
-    isActive,
-  };
-}
-
-function scheduleRasterFrame(
-  flush: RasterFrameFlush | null | undefined,
-  layerId: string,
-  forceSync: boolean,
-  run: () => void,
-): boolean {
-  if (!flush || forceSync || !flush.flushedOnce || !flush.scheduleFrameFlush) return false;
-  if (!flush.pendingFrameFlush) {
-    flush.pendingFrameFlush = true;
-    const queuedIn = useEditorStore.getState().document;
-    flush.scheduleFrameFlush(() => {
-      flush.pendingFrameFlush = false;
-      if (!flush.isActive() || drawableBecameHidden(queuedIn, layerId)) return;
-      run();
-    });
-  }
-  return true;
-}
-
-function completeRasterFrameFlush(
-  flush: RasterFrameFlush | null | undefined,
-  wasFlushedOnce: boolean,
-  presentAfter: boolean,
-): void {
-  if (!flush) return;
-  flush.flushedOnce = true;
-  if (presentAfter && wasFlushedOnce) flush.presentNow?.();
-}
-
-const coalescedDocSamples = new WeakMap<PointerEvent<HTMLElement>, readonly CoalescedDocSample[]>();
-const GPU_CLONE_VISIBLE_SENTINEL = new Uint8Array([0, 0, 0, 255]);
-const GPU_CLONE_EMPTY_SENTINEL = new Uint8Array(4);
-
-function populateCoalescedDocSamples(
-  event: PointerEvent<HTMLElement>,
-  getLocalPoint: (clientX: number, clientY: number) => LocalPoint,
-  screenToDocument: (point: LocalPoint) => LocalPoint,
-): void {
-  const nativeEvent = (event as { nativeEvent?: globalThis.PointerEvent }).nativeEvent
-    ?? (event as unknown as { getCoalescedEvents?: () => globalThis.PointerEvent[] });
-  if (typeof nativeEvent?.getCoalescedEvents !== 'function') {
-    return;
-  }
-  const events = nativeEvent.getCoalescedEvents();
-  if (!events || events.length <= 1) {
-    return;
-  }
-  const samples: CoalescedDocSample[] = [];
-  for (let i = 0; i < events.length; i += 1) {
-    const item = events[i]!;
-    samples.push({
-      docPoint: screenToDocument(getLocalPoint(item.clientX, item.clientY)),
-      pressure: pointerPressure({
-        pointerType: event.pointerType,
-        pressure: item.pressure,
-      }),
-    });
-  }
-  coalescedDocSamples.set(event, samples);
-}
-
-function tryPrepareGpuCloneSource(
-  currentDocument: EditorDocument,
-  target: DrawableTarget,
-  sampleMerged: boolean,
-): ExportPixelBuffer | null {
-  if (
-    target.layer.quad
-    || (currentDocument.selection && selectionClipTexelShift({ ...target.layer, offset: target.offset }, target.width, target.height) === null)
-  ) {
-    return null;
-  }
-  const bridge = useEditorStore.getState().resourceBridge;
-  if (!bridge?.applyGpuCloneDabs) {
-    return null;
-  }
-  if (sampleMerged && !bridge.stageCloneMergedSource?.(currentDocument)) {
-    return null;
-  }
-  return {
-    width: sampleMerged ? currentDocument.width : target.width,
-    height: sampleMerged ? currentDocument.height : target.height,
-    data: GPU_CLONE_EMPTY_SENTINEL,
-  };
-}
-
-function flushGpuCloneSession(
-  session: CloneSession,
-  target: DrawableTarget,
-  opacity: number,
-  forceSync = false,
-  presentAfter = forceSync,
-): boolean {
-  const gpu = session.gpuClone;
-  if (!gpu) {
-    return false;
-  }
-  if (!forceSync && gpu.flushedOnce && gpu.scheduleFrameFlush) {
-    if (!gpu.pendingFrameFlush) {
-      gpu.pendingFrameFlush = true;
-      const queuedIn = useEditorStore.getState().document;
-      gpu.scheduleFrameFlush(() => {
-        gpu.pendingFrameFlush = false;
-        if (!gpu.isActive() || drawableBecameHidden(queuedIn, session.layerId)) return;
-        flushGpuCloneSession(session, target, opacity, true, false);
-      });
-    }
-    return true;
-  }
-  gpu.pendingFrameFlush = false;
-  const wasFlushedOnce = gpu.flushedOnce;
-  const bridge = useEditorStore.getState().resourceBridge;
-  if (!bridge?.applyGpuCloneDabs) {
-    return false;
-  }
-  const rect = combinedPendingStrokeDirtyRect([session.stroke]);
-  const dabs = consumePendingStrokeDabs([session.stroke]);
-  if (!rect || dabs.length === 0) {
-    session.outputPixels = strokeHasCoverage(session.stroke) ? GPU_CLONE_VISIBLE_SENTINEL : GPU_CLONE_EMPTY_SENTINEL;
-    if (presentAfter && wasFlushedOnce) {
-      gpu.presentNow?.();
-    }
-    return true;
-  }
-  const applied = bridge.applyGpuCloneDabs(
-    target.layer.id,
-    session.backupId,
-    gpu.strokeKey,
-    target.width,
-    target.height,
-    rect,
-    dabs,
-    !wasFlushedOnce,
-    opacity,
-    gpu.sampleMerged,
-    session.sampleOffset,
-    session.layerGeometry,
-    strokeSelectionClip([session.stroke]),
-  );
-  if (!applied) {
-    return false;
-  }
-  gpu.flushedOnce = true;
-  clearPendingStrokeBounds([session.stroke]);
-  gpu.dirtyRef.current = true;
-  session.outputPixels = strokeHasCoverage(session.stroke) ? GPU_CLONE_VISIBLE_SENTINEL : GPU_CLONE_EMPTY_SENTINEL;
-  if (presentAfter && wasFlushedOnce) {
-    gpu.presentNow?.();
-  }
-  return true;
-}
-
-/**
- * One GPU Clone frame. A refusal retires the GPU path for the rest of the gesture:
- * the refused flush already drained its dabs, so the float coverage can no longer
- * be trusted and the scoped CPU frame (cumulative rect over the backup) takes over.
- */
-function tryGpuCloneFrame(session: CloneSession, target: DrawableTarget, opacity: number, forceSync = false): boolean {
-  if (!session.gpuClone) return false;
-  if (flushGpuCloneSession(session, target, opacity, forceSync)) return true;
-  session.gpuClone = null;
-  session.needsCumulativeFlush = true;
-  return false;
-}
-
-/**
- * Tile cells a GPU stroke may have changed. Its upsampled float coverage reaches up to
- * GPU_COVERAGE_BLEED_PX past the exact CPU footprint, so a cell is kept when coverage
- * lies within that distance of it, and kept whole: tightening to the CPU footprint
- * would drop exactly the texels the GPU pass bled into.
- */
-function tileRectsNearCoverage(
-  rects: readonly TileCaptureRect[],
-  coverage: Parameters<typeof filterTileRectsByCoverage>[1],
-  width: number,
-  height: number,
-): TileCaptureRect[] {
-  return rects.filter((rect) => {
-    const x = Math.max(0, rect.x - GPU_COVERAGE_BLEED_PX);
-    const y = Math.max(0, rect.y - GPU_COVERAGE_BLEED_PX);
-    const right = Math.min(width, rect.x + rect.width + GPU_COVERAGE_BLEED_PX);
-    const bottom = Math.min(height, rect.y + rect.height + GPU_COVERAGE_BLEED_PX);
-    return filterTileRectsByCoverage([{ x, y, width: right - x, height: bottom - y }], coverage, width).length > 0;
-  });
-}
-
-const ASYNC_TILE_COMMIT_MIN_AREA = 1_000_000;
-const ASYNC_TILE_COMMIT_MIN_DRAWABLE_PIXELS = 4_000_000;
-
-function tryScheduleAsyncLayerTileCommit<Witness>(
-  pendingRef: MutableRefObject<PendingAsyncTileCommit | null>,
-  target: DrawableTarget,
-  backupId: string,
-  rects: readonly TileCaptureRect[],
-  label: string,
-  commitRegionTileCommand: (
-    label: string,
-    target: DrawableTarget,
-    diff: RegionTileDiff,
-    options?: CompletedResourceCommandOptions,
-  ) => Witness,
-  options: CompletedResourceCommandOptions | undefined,
-  disposeBackupOnStart: boolean,
-  onBeforeStart?: () => void,
-  onSettled?: (witness: Witness | null) => void,
-): boolean {
-  if (
-    target.kind !== 'layer'
-    || rects.length === 0
-    || (target.width * target.height < ASYNC_TILE_COMMIT_MIN_DRAWABLE_PIXELS && tileRectsArea(rects) < ASYNC_TILE_COMMIT_MIN_AREA)
-    || !regionTilesAreCheaper(rects, target.width, target.height)
-  ) {
-    return false;
-  }
-  const store = useEditorStore.getState();
-  const bridge = store.resourceBridge;
-  if (!bridge?.beginCaptureDrawableTilePairAsync || !bridge.restoreDrawableTilesChecked) {
-    return false;
-  }
-  pendingRef.current?.settleSync();
-  const expectedDocumentId = useEditorStore.getState().document?.id ?? null;
-  const capture = bridge.beginCaptureDrawableTilePairAsync(
-    target.layer.id,
-    'layer',
-    backupId,
-    target.layer.id,
-    rects,
-    { preferHalfFloat: true },
-  );
-  if (!capture) {
-    return false;
-  }
-  onBeforeStart?.();
-  if (disposeBackupOnStart) {
-    bridge.disposeBackup(backupId);
-  }
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let done = false;
-  let unregisterFromStore: (() => void) | null = null;
-  const finishNow = () => {
-    if (done) return;
-    done = true;
-    unregisterFromStore?.();
-    unregisterFromStore = null;
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
-    if (pendingRef.current === entry) {
-      pendingRef.current = null;
-    }
-    const currentDocumentId = useEditorStore.getState().document?.id ?? null;
-    if (expectedDocumentId !== null && currentDocumentId !== expectedDocumentId) {
-      capture.cancel();
-      onSettled?.(null);
-      return;
-    }
-    const { before, after } = capture.finishSync();
-    if (
-      before.length !== rects.length
-      || after.length !== rects.length
-      || before.some((tile, index) => tile.storage !== after[index]?.storage || tile.role !== after[index]?.role)
-    ) {
-      onSettled?.(null);
-      return;
-    }
-    const pruned = pruneIdenticalRawTextureTilePairs(before, after);
-    if (pruned.before.length === 0) {
-      onSettled?.(null);
-      return;
-    }
-    const diff: RegionTileDiff = {
-      before: pruned.before,
-      after: pruned.after,
-      bytes: rawTextureTilesByteLength(pruned.before) + rawTextureTilesByteLength(pruned.after),
-    };
-    const witness = commitRegionTileCommand(label, target, diff, options);
-    onSettled?.(witness);
-  };
-  const cancel = () => {
-    if (done) return;
-    done = true;
-    unregisterFromStore?.();
-    unregisterFromStore = null;
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
-    if (pendingRef.current === entry) {
-      pendingRef.current = null;
-    }
-    capture.cancel();
-    onSettled?.(null);
-  };
-  const poll = () => {
-    timer = null;
-    if (done) return;
-    if (capture.pollReady()) {
-      finishNow();
-    } else {
-      timer = setTimeout(poll, 2);
-    }
-  };
-  const entry: PendingAsyncTileCommit = { settleSync: finishNow, cancel };
-  pendingRef.current = entry;
-  unregisterFromStore = registerPendingRasterCommit(finishNow);
-  timer = setTimeout(poll, 2);
-  return true;
-}
-
-function tryScheduleCloneAsyncCommit(
-  ports: CloneFinishPorts,
-  session: CloneSession,
-  target: DrawableTarget,
-  label: string,
-): boolean {
-  const pendingRef = session.gpuClone?.pendingAsyncCommitRef;
-  const rects = combinedStrokeTightTileRects([session.stroke]);
-  if (!pendingRef || !rects) {
-    return false;
-  }
-  return tryScheduleAsyncLayerTileCommit(
-    pendingRef as MutableRefObject<PendingAsyncTileCommit | null>,
-    target,
-    session.backupId,
-    rects,
-    label,
-    ports.commitRegionTileCommand,
-    { consumesFreshCanvas: true },
-    false,
-  );
-}
-
-function flushSmudgeSession(
-  session: SmudgeSession,
-  target: DrawableTarget,
-  applyImageReplaceScoped: ApplyImageReplaceScopedPort,
-  forceSync = false,
-  presentAfter = forceSync,
-): void {
-  const flush = session.frameFlush;
-  if (flush && !forceSync && flush.flushedOnce && flush.scheduleFrameFlush) {
-    if (!flush.pendingFrameFlush) {
-      flush.pendingFrameFlush = true;
-      const queuedIn = useEditorStore.getState().document;
-      flush.scheduleFrameFlush(() => {
-        flush.pendingFrameFlush = false;
-        if (!flush.isActive() || drawableBecameHidden(queuedIn, session.layerId)) return;
-        flushSmudgeSession(session, target, applyImageReplaceScoped, true, false);
-      });
-    }
-    return;
-  }
-  if (flush) flush.pendingFrameFlush = false;
-  const pending = consumeSmudgePendingRegion(session.stroke);
-  if (!pending) return;
-  const wasFlushedOnce = flush?.flushedOnce ?? false;
-  if (!applyImageReplaceScoped(target, session.backupId, pending.rect, pending.pixels)) {
-    session.wholeDrawableRewrite = true;
-    if (pending.pixels.byteLength !== target.width * target.height * 4) {
-      const full = materializeSmudgePixels(session.stroke);
-      applyImageReplaceScoped(target, session.backupId, { x: 0, y: 0, w: target.width, h: target.height }, full);
-    }
-  }
-  if (flush) {
-    flush.flushedOnce = true;
-    if (presentAfter && wasFlushedOnce) {
-      flush.presentNow?.();
-    }
-  }
-}
-
-function tryScheduleSmudgeAsyncCommit(
-  ports: SmudgeFinishPorts,
-  session: SmudgeSession,
-  target: DrawableTarget,
-  dirtyRect: PixelRegionRect,
-  label: string,
-): boolean {
-  const pendingRef = session.frameFlush?.pendingAsyncCommitRef;
-  if (!pendingRef) return false;
-  const rects = smudgeStrokeTouchedTileRects(session.stroke) ?? regionTileRects(dirtyRect, target.width, target.height);
-  return tryScheduleAsyncLayerTileCommit(
-    pendingRef as MutableRefObject<PendingAsyncTileCommit | null>,
-    target,
-    session.backupId,
-    rects,
-    label,
-    ports.commitRegionTileCommand,
-    { consumesFreshCanvas: true },
-    false,
-  );
-}
-
-interface GpuConvolveState {
-  readonly strokeKey: string;
-  readonly effect: Extract<PaintCoverageEffect, { type: 'convolve' }>;
-  flushedOnce: boolean;
-  usedGpu: boolean;
-  retired: boolean;
-  needsCumulativeFallback: boolean;
-  readonly readWholeFallback?: () => ExportPixelBuffer | null;
-}
-
-const gpuConvolveSessions = new WeakMap<ConvolveSession, GpuConvolveState>();
-
-function canUseGpuConvolve(currentDocument: EditorDocument, target: DrawableTarget): boolean {
-  return !target.layer.quad
-    && (!currentDocument.selection || selectionClipTexelShift({ ...target.layer, offset: target.offset }, target.width, target.height) !== null)
-    && Boolean(useEditorStore.getState().resourceBridge?.applyGpuBrushDabs);
-}
-
-function isGpuConvolveActive(session: ConvolveSession): boolean {
-  const gpu = gpuConvolveSessions.get(session);
-  return Boolean(gpu && !gpu.retired);
-}
-
-function convolveBrushOptions(options: BrushOptions, deferCpuRaster: boolean): BrushOptions {
-  return deferCpuRaster ? { ...options, deferCpuRaster: true } : options;
-}
-
-function attachGpuConvolveSession(
-  session: ConvolveSession,
-  strokeKey: string,
-  mode: ConvolveSession['mode'],
-  rate: number,
-  readWholeFallback?: () => ExportPixelBuffer | null,
-): void {
-  gpuConvolveSessions.set(session, {
-    strokeKey,
-    effect: { type: 'convolve', mode, centerWeight: convolveCenterWeight(mode, rate) },
-    flushedOnce: false,
-    usedGpu: false,
-    retired: false,
-    needsCumulativeFallback: false,
-    readWholeFallback,
-  });
-}
-
-function convolveFallbackRect(session: ConvolveSession, padBleed: boolean): PixelRegionRect | null {
-  const dirty = strokeDirtyRect(session.stroke);
-  if (!dirty) return null;
-  if (!padBleed) return dirty;
-  const x0 = Math.max(0, dirty.x - GPU_COVERAGE_BLEED_PX);
-  const y0 = Math.max(0, dirty.y - GPU_COVERAGE_BLEED_PX);
-  const x1 = Math.min(session.width, dirty.x + dirty.w + GPU_COVERAGE_BLEED_PX);
-  const y1 = Math.min(session.height, dirty.y + dirty.h + GPU_COVERAGE_BLEED_PX);
-  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
-}
-
-/**
- * Uploads one Blur/Sharpen frame: GPU dabs via `applyGpuBrushDabs` when eligible,
- * otherwise the pixels whose coverage changed since the previous frame convolved
- * on the CPU from the stroke-start source and written in replace mode. A pixel's
- * result depends only on that source and its own coverage, and coverage changes
- * only inside the stroke's pending rect, so every pixel outside it still holds a
- * correct earlier frame. Samples inside one display frame coalesce through
- * `frameFlush`, as Smudge's do; `forceSync` settles them now.
- */
-function flushConvolveSession(
-  session: ConvolveSession,
-  target: DrawableTarget,
-  applyImageReplaceScoped: ApplyImageReplaceScopedPort,
-  opacity: number,
-  forceSync = false,
-  presentAfter = forceSync,
-): void {
-  const clampedOpacity = Math.min(1, Math.max(0, opacity));
-  const flush = session.frameFlush;
-  if (flush && !forceSync && flush.flushedOnce && flush.scheduleFrameFlush) {
-    if (!flush.pendingFrameFlush) {
-      flush.pendingFrameFlush = true;
-      const queuedIn = useEditorStore.getState().document;
-      flush.scheduleFrameFlush(() => {
-        flush.pendingFrameFlush = false;
-        if (!flush.isActive() || drawableBecameHidden(queuedIn, session.layerId)) return;
-        flushConvolveSession(session, target, applyImageReplaceScoped, clampedOpacity, true, false);
-      });
-    }
-    return;
-  }
-  if (flush) flush.pendingFrameFlush = false;
-  const wasFlushedOnce = flush?.flushedOnce ?? false;
-  const gpu = gpuConvolveSessions.get(session);
-  if (gpu && !gpu.retired) {
-    const rect = combinedPendingStrokeDirtyRect([session.stroke]);
-    const dabs = consumePendingStrokeDabs([session.stroke]);
-    if (!rect) {
-      completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
-      return;
-    }
-    const bridge = useEditorStore.getState().resourceBridge;
-    const applied = dabs.length > 0 && Boolean(bridge?.applyGpuBrushDabs?.(
-      target.layer.id,
-      'layer',
-      session.backupId,
-      gpu.strokeKey,
-      target.width,
-      target.height,
-      rect,
-      dabs,
-      !gpu.flushedOnce,
-      [0, 0, 0, 1],
-      clampedOpacity,
-      false,
-      'normal',
-      gpu.effect,
-      strokeSelectionClip([session.stroke]),
-    ));
-    if (applied) {
-      gpu.flushedOnce = true;
-      gpu.usedGpu = true;
-      clearPendingStrokeBounds([session.stroke]);
-      if (flush) flush.dirtyRef.current = true;
-      completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
-      return;
-    }
-    // GPU refused (evaluator not loaded yet, context lost, or selection upload refused):
-    // retire GPU for the rest of this gesture and re-evaluate the cumulative stroke on CPU.
-    gpu.retired = true;
-    gpu.needsCumulativeFallback = true;
-    if (!session.sourceSnapshot && session.sourcePixels.data.length === 0 && gpu.readWholeFallback) {
-      const pixels = gpu.readWholeFallback();
-      if (pixels && pixels.width === target.width && pixels.height === target.height) {
-        session.sourcePixels = pixels;
-      }
-    }
-  }
-  const rect = gpu?.needsCumulativeFallback
-    ? convolveFallbackRect(session, gpu.usedGpu)
-    : strokePendingDirtyRect(session.stroke);
-  if (gpu) gpu.needsCumulativeFallback = false;
-  clearPendingStrokeBounds([session.stroke]);
-  if (!rect) return;
-  if (!session.sourceSnapshot && session.sourcePixels.data.length === 0) return;
-  const full = { x: 0, y: 0, w: target.width, h: target.height };
-  if (session.wholeDrawableRewrite) {
-    const pixels = convolveWholeDrawablePixels(session, clampedOpacity);
-    if (pixels) applyImageReplaceScoped(target, session.backupId, full, pixels);
-  } else if (applyImageReplaceScoped(target, session.backupId, rect, convolveFramePixels(session, rect, clampedOpacity))) {
-    recordConvolveWrittenTiles(session, rect);
-  } else {
-    // The region seam refused: rewrite the whole drawable, now and on every later frame.
-    session.wholeDrawableRewrite = true;
-    const pixels = convolveWholeDrawablePixels(session, clampedOpacity);
-    if (pixels) applyImageReplaceScoped(target, session.backupId, full, pixels);
-  }
-  completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
-}
-
-function recordConvolveWrittenTiles(session: ConvolveSession, rect: PixelRegionRect): void {
-  const size = RASTER_HISTORY_TILE_SIZE;
-  const tilesX = Math.ceil(session.width / size);
-  const tx1 = Math.floor((rect.x + rect.w - 1) / size);
-  const ty1 = Math.floor((rect.y + rect.h - 1) / size);
-  for (let ty = Math.floor(rect.y / size); ty <= ty1; ty += 1) {
-    for (let tx = Math.floor(rect.x / size); tx <= tx1; tx += 1) session.writtenTiles.add(ty * tilesX + tx);
-  }
-}
-
-/** The history tiles a Blur/Sharpen gesture wrote, in grid order, or null when it wrote none. */
-function convolveWrittenTileRects(session: ConvolveSession): TileCaptureRect[] | null {
-  const gpu = gpuConvolveSessions.get(session);
-  if (gpu?.usedGpu && !gpu.retired) {
-    const tight = combinedStrokeTightTileRects([session.stroke]);
-    if (tight) return tight.length > 0 ? tight : null;
-    const dirty = strokeDirtyRect(session.stroke);
-    if (!dirty) return null;
-    const near = tileRectsNearCoverage(
-      tileRectsForDirtyRect(dirty, session.width, session.height),
-      strokeCoverageSource(session.stroke),
-      session.width,
-      session.height,
-    );
-    return near.length > 0 ? near : null;
-  }
-  if (session.writtenTiles.size === 0) return null;
-  const size = RASTER_HISTORY_TILE_SIZE;
-  const tilesX = Math.ceil(session.width / size);
-  return [...session.writtenTiles].sort((a, b) => a - b).map((key) => {
-    const x = (key % tilesX) * size;
-    const y = Math.floor(key / tilesX) * size;
-    return { x, y, width: Math.min(size, session.width - x), height: Math.min(size, session.height - y) };
-  });
-}
-
-function tryScheduleConvolveAsyncCommit(
-  ports: ConvolveFinishPorts,
-  session: ConvolveSession,
-  target: DrawableTarget,
-  rects: readonly TileCaptureRect[],
-  label: string,
-): boolean {
-  const pendingRef = session.frameFlush?.pendingAsyncCommitRef;
-  if (!pendingRef) return false;
-  return tryScheduleAsyncLayerTileCommit(
-    pendingRef as MutableRefObject<PendingAsyncTileCommit | null>,
-    target,
-    session.backupId,
-    rects,
-    label,
-    ports.commitRegionTileCommand,
-    { consumesFreshCanvas: true },
-    false,
-  );
-}
-
-function brushOptionsForRasterEffect(toolOptions: EditorState['toolOptions']): BrushOptions {
-  return {
-    size: toolOptions.brushSize,
-    hardness: toolOptions.brushHardness,
-    opacity: toolOptions.brushOpacity,
-    flow: toolOptions.brushFlow,
-    spacing: toolOptions.brushSpacing,
-    kind: 'brush',
-  };
-}
-
-// ── 2. Raster session lifecycle ──────────────────────────────────────────────
-
-interface LayerSessionIdentity {
-  readonly pointerId: number;
-  readonly layerId: string;
-  readonly backupId: string;
-  readonly width: number;
-  readonly height: number;
-  readonly sourceSnapshot?: { dispose(): void } | null;
-  smoother?: StrokeSmoother;
-  lastRaw?: BrushSample;
-  axisLock?: StrokeAxisLock | null;
-  straightSegment?: boolean;
-}
-
-/**
- * Shift's level-or-upright lock for the samples of one pointer event, for every stroke tool.
- * A Shift-click line runs straight to the clicked point, so it is never locked to an axis.
- */
-function strokeAxisLocker(
-  session: { axisLock?: StrokeAxisLock | null; readonly straightSegment?: boolean },
-  shiftKey: boolean,
-  from: () => LocalPoint,
-) {
-  const { zoom } = useEditorStore.getState().viewport;
-  const held = shiftKey && !session.straightSegment;
-  return (point: LocalPoint): LocalPoint => strokeAxisPoint(session, point, held, zoom, from);
-}
-
-type LayerSessionFinishPlan =
-  | Readonly<{ kind: 'discard' }>
-  | Readonly<{
-      kind: 'history';
-      label: string;
-      finalIdPrefix: string;
-      plan: RegionTileHistoryPlan;
-      options: CompletedResourceCommandOptions | undefined;
-    }>;
-
-type LayerSessionBeginPlan<Session extends LayerSessionIdentity> =
-  | null
-  | Readonly<{ kind: 'handled'; result: boolean }>
-  | Readonly<{
-      kind: 'session';
-      session: Session;
-      target: DrawableTarget;
-      apply: () => void;
-      afterApply?: () => void;
-    }>;
-
-interface LayerSessionSettlementPorts {
-  readonly copyTarget: (target: DrawableTarget, backupId: string) => void;
-  readonly restoreTarget: (target: DrawableTarget, backupId: string) => void;
-  readonly commitRegionTileCommand?: (label: string, target: DrawableTarget, diff: RegionTileDiff, options?: CompletedResourceCommandOptions) => void;
-  readonly commitCompletedResourceCommand: EditorState['commitCompletedResourceCommand'];
-}
-
-type LayerSessionMotion<
-  Session extends LayerSessionIdentity,
-  FramePorts,
-  ContinuePorts extends FramePorts,
-> =
-  | Readonly<{
-      kind: 'smoothed';
-      smoothing: (ports: ContinuePorts) => number;
-      applySample: (ports: FramePorts, session: Session, target: DrawableTarget, sample: BrushSample) => void;
-    }>
-  | Readonly<{
-      kind: 'direct';
-      advance: (ports: ContinuePorts, session: Session, target: DrawableTarget, layerPoint: LocalPoint) => void;
-    }>;
-
-interface LayerSessionMachineDefinition<
-  Session extends LayerSessionIdentity,
-  BeginArguments extends readonly unknown[],
-  BeginPorts,
-  FramePorts,
-  ContinuePorts extends FramePorts,
-  FinishPorts extends FramePorts & LayerSessionSettlementPorts,
-> {
-  readonly publishPoint: 'before-initial-apply' | 'after-initial-apply';
-  readonly continueExtent: 'identity' | 'identity-and-size';
-  readonly prepareBegin: (
-    ports: BeginPorts,
-    sessionRef: MutableRefObject<Session | null>,
-    getTarget: () => DrawableTarget | null,
-    event: PointerEvent<HTMLElement>,
-    docPoint: LocalPoint,
-    ...args: BeginArguments
-  ) => LayerSessionBeginPlan<Session>;
-  readonly motion: LayerSessionMotion<Session, FramePorts, ContinuePorts>;
-  readonly planFinish: (
-    ports: FinishPorts,
-    session: Session,
-    target: DrawableTarget,
-  ) => LayerSessionFinishPlan;
-}
-
-function discardUnchangedFullDrawable(
-  target: DrawableTarget,
-  backupId: string,
-  within?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null,
-): boolean {
-  const bridge = useEditorStore.getState().resourceBridge;
-  if (!bridge?.captureDrawableTiles) return false;
-  const options = target.kind === 'layer' ? { preferHalfFloat: true } : undefined;
-  const unchanged = drawableMatchesBackup({
-    captureTiles: (sourceId, rects) => bridge.captureDrawableTiles!(target.layer.id, target.kind, sourceId, rects, options),
-    captureTilePair: bridge.captureDrawableTilePair
-      ? (beforeId, afterId, rects) => bridge.captureDrawableTilePair!(target.layer.id, target.kind, beforeId, afterId, rects, options)
-      : undefined,
-  }, backupId, target.layer.id, target.width, target.height, within);
-  if (unchanged) bridge.disposeBackup(backupId);
-  return unchanged;
-}
-
-/**
- * The shared synchronous lifecycle for the four layer-backed raster gesture
- * machines. Tool-specific readback, preview, footprint, and labels stay in
- * explicit parameters; ref publication and history settlement live here so a
- * lifecycle fix lands once instead of being copied into four handlers.
- */
-function createLayerSessionMachine<
-  Session extends LayerSessionIdentity,
-  BeginArguments extends readonly unknown[],
-  BeginPorts,
-  FramePorts,
-  ContinuePorts extends FramePorts,
-  FinishPorts extends FramePorts & LayerSessionSettlementPorts,
->(definition: LayerSessionMachineDefinition<Session, BeginArguments, BeginPorts, FramePorts, ContinuePorts, FinishPorts>) {
-  const matchesIdentity = (session: Session, target: DrawableTarget, pointerId: number): boolean => (
-    target.kind === 'layer'
-    && session.pointerId === pointerId
-    && session.layerId === target.layer.id
-  );
-
-  const settle = (
-    sessionRef: MutableRefObject<Session | null>,
-    ports: FinishPorts,
-    session: Session,
-    target: DrawableTarget,
-    plan: LayerSessionFinishPlan,
-  ): void => {
-    if (plan.kind === 'discard' || plan.plan.status === 'no-op') {
-      if (plan.kind === 'discard' && (session as { wholeDrawableRewrite?: boolean }).wholeDrawableRewrite) {
-        ports.restoreTarget(target, session.backupId);
-      }
-      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
-      sessionRef.current = null;
-      return;
-    }
-
-    if (plan.plan.status === 'tiles') {
-      if (!ports.commitRegionTileCommand) throw new Error('Tile history settlement requires a tile commit port.');
-      sessionRef.current = null;
-      ports.commitRegionTileCommand(plan.label, target, plan.plan.diff, plan.options);
-      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
-      return;
-    }
-
-    if (discardUnchangedFullDrawable(target, session.backupId)) {
-      sessionRef.current = null;
-      return;
-    }
-    const finalId = createId(plan.finalIdPrefix);
-    ports.copyTarget(target, finalId);
-    const restoreTarget = ports.restoreTarget;
-    const backupId = session.backupId;
-    ports.commitCompletedResourceCommand(
-      plan.label,
-      () => restoreTarget(target, finalId),
-      () => restoreTarget(target, backupId),
-      [finalId, backupId],
-      fullLayerHistoryBytes(target.width, target.height),
-      plan.options,
-    );
-    sessionRef.current = null;
-  };
-
-  const begin = (
-    sessionRef: MutableRefObject<Session | null>,
-    getTarget: () => DrawableTarget | null,
-    ports: BeginPorts,
-    event: PointerEvent<HTMLElement>,
-    docPoint: LocalPoint,
-    ...args: BeginArguments
-  ): boolean => {
-    const plan = definition.prepareBegin(ports, sessionRef, getTarget, event, docPoint, ...args);
-    if (!plan) return false;
-    if (plan.kind === 'handled') return plan.result;
-
-    if (definition.publishPoint === 'before-initial-apply') {
-      sessionRef.current = plan.session;
-    }
-    plan.apply();
-    if (definition.publishPoint === 'after-initial-apply') {
-      sessionRef.current = plan.session;
-    }
-    plan.afterApply?.();
-    return true;
-  };
-
-  const continueSession = (
-    sessionRef: MutableRefObject<Session | null>,
-    getTarget: () => DrawableTarget | null,
-    ports: ContinuePorts,
-    event: PointerEvent<HTMLElement>,
-    docPoint: LocalPoint,
-  ): boolean => {
-    const session = sessionRef.current;
-    const target = getTarget();
-    if (!session || !target || !matchesIdentity(session, target, event.pointerId)
-      || (definition.continueExtent === 'identity-and-size'
-        && (target.width !== session.width || target.height !== session.height))) return false;
-
-    if (definition.motion.kind === 'direct') {
-      definition.motion.advance(ports, session, target, documentToSourcePoint(target.layer, docPoint));
-      return true;
-    }
-
-    const { lastRaw } = session;
-    if (!session.smoother || !lastRaw) throw new Error('Smoothed session state is unavailable.');
-    const lockedPoint = strokeAxisLocker(session, event.shiftKey, () => sourceToDocumentPoint(target.layer, lastRaw));
-    const coalesced = coalescedDocSamples.get(event);
-    if (coalesced && coalesced.length > 1) {
-      const smoothing = definition.motion.smoothing(ports);
-      let previousRaw = lastRaw;
-      for (let i = 0; i < coalesced.length; i += 1) {
-        const item = coalesced[i]!;
-        const pt = documentToSourcePoint(target.layer, lockedPoint(item.docPoint));
-        const itemRaw: BrushSample = { x: pt.x, y: pt.y, pressure: item.pressure };
-        const smoothed = smoothPath(session.smoother, previousRaw, itemRaw, smoothing);
-        previousRaw = itemRaw;
-        session.lastRaw = itemRaw;
-        for (const sample of smoothed) definition.motion.applySample(ports, session, target, sample);
-      }
-      return true;
-    }
-    const layerPoint = documentToSourcePoint(target.layer, lockedPoint(docPoint));
-    const raw: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
-    const smoothed = smoothPath(session.smoother, lastRaw, raw, definition.motion.smoothing(ports));
-    session.lastRaw = raw;
-    for (const sample of smoothed) definition.motion.applySample(ports, session, target, sample);
-    return true;
-  };
-
-  const finish = (
-    sessionRef: MutableRefObject<Session | null>,
-    getTarget: () => DrawableTarget | null,
-    ports: FinishPorts,
-    pointerId: number,
-  ): boolean => {
-    const session = sessionRef.current;
-    const target = getTarget();
-    if (!session || session.pointerId !== pointerId) return false;
-    if (!target || !matchesIdentity(session, target, pointerId)) {
-      const bridge = useEditorStore.getState().resourceBridge;
-      bridge?.restoreLayer(session.backupId, session.layerId);
-      session.sourceSnapshot?.dispose();
-      bridge?.disposeBackup(session.backupId);
-      sessionRef.current = null;
-      return true;
-    }
-
-    if (definition.motion.kind === 'smoothed') {
-      if (!session.smoother || !session.lastRaw) throw new Error('Smoothed session state is unavailable.');
-      const trailing = flushSmoother(session.smoother, session.lastRaw);
-      if (trailing) definition.motion.applySample(ports, session, target, trailing);
-    }
-    const plan = definition.planFinish(ports, session, target);
-    settle(sessionRef, ports, session, target, plan);
-    return false;
-  };
-
-  return { begin, continue: continueSession, finish } as const;
-}
-
-type CopyTargetPort = (target: DrawableTarget, backupId: string) => void;
-type RestoreTargetPort = (target: DrawableTarget, backupId: string) => void;
-type ApplyImagePort = (
-  target: DrawableTarget,
-  pixels: Uint8Array,
-  opacity: number,
-  replace?: boolean,
-  paintEncoding?: PaintImageEncoding,
-) => void;
-type ApplyImageReplaceScopedPort = (
-  target: DrawableTarget,
-  sourceId: string,
-  rect: PixelRegionRect | null,
-  pixels: Uint8Array,
-) => boolean;
-type PlanTileHistoryPort = (
-  target: DrawableTarget,
-  beforeSourceId: string,
-  rects: readonly TileCaptureRect[],
-) => RegionTileHistoryPlan;
-type ApplyLiquifyPathPort = (session: LiquifySession, from: LocalPoint, to: LocalPoint) => LiquifyDirtyRegion | null;
-/** Composites one rect-packed sub-image over `sourceId`; see `applyImageRegion`. */
-type ApplyImageRegionPort = (
-  target: DrawableTarget,
-  sourceId: string,
-  rect: PixelRegionRect,
-  pixels: Uint8Array,
-  opacity: number,
-  replace?: boolean,
-  paintEncoding?: PaintImageEncoding,
-) => boolean;
-
-/**
- * One Clone frame, scoped to `strokePendingDirtyRect` when the seam allows it.
- * Pixels inside the pending rect are recomposited with their full accumulated
- * coverage over pristine `session.backupId`, while pixels outside it had
- * unchanged coverage and already hold the exact earlier composite over the
- * backup — so pending-only flushes stay byte-identical to cumulative ones.
- * Cumulative `strokeDirtyRect` is used only on mid-gesture GPU retirement or
- * opacity change; whole-drawable fallback still recomputes the entire stroke
- * when the region seam refuses.
- */
-export function applyCloneFrame(
-  ports: Pick<CloneContinuePorts, 'applyImage' | 'applyImageRegion' | 'restoreTarget' | 'toolOptions'>,
-  session: CloneSession,
-  target: DrawableTarget,
-  forceSync = false,
-  presentAfter = forceSync,
-): void {
-  const opacity = ports.toolOptions.brushOpacity / 100;
-  if (tryGpuCloneFrame(session, target, opacity, forceSync)) return;
-  const flush = session.mode === 'clone' ? session.frameFlush : null;
-  if (scheduleRasterFrame(flush, session.layerId, forceSync, () => applyCloneFrame(ports, session, target, true, false))) return;
-  if (flush) flush.pendingFrameFlush = false;
-  const wasFlushedOnce = flush?.flushedOnce ?? false;
-  const needCumulative = Boolean(session.needsCumulativeFlush)
-    || (session.lastAppliedOpacity !== undefined && session.lastAppliedOpacity !== opacity);
-  const rect = session.mode === 'heal'
-    ? null
-    : needCumulative ? strokeDirtyRect(session.stroke) : strokePendingDirtyRect(session.stroke);
-  if (session.mode === 'clone') {
-    clearPendingStrokeBounds([session.stroke]);
-    if (!rect) {
-      if (presentAfter && wasFlushedOnce) flush?.presentNow?.();
-      return;
-    }
-  }
-
-  if (rect && !session.wholeDrawableRewrite) {
-    const scoped = cloneFramePixels(session, rect);
-
-    // Clone builds its paint from sRGB readbacks, so the shader decodes it before compositing.
-    if (ports.applyImageRegion(target, session.backupId, rect, scoped, opacity, false, 'srgb')) {
-      session.outputPixels = scoped;
-      session.hasVisiblePaint = Boolean(session.hasVisiblePaint) || hasVisibleAlpha(scoped);
-      session.needsCumulativeFlush = false;
-      session.lastAppliedOpacity = opacity;
-      completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
-      return;
-    }
-  }
-
-  session.wholeDrawableRewrite = true;
-  session.needsCumulativeFlush = false;
-  session.lastAppliedOpacity = opacity;
-  if (session.sourceSnapshot) {
-    const source = session.sourceSnapshot.readRegion({ x: 0, y: 0, w: session.sourceSnapshot.width, h: session.sourceSnapshot.height });
-    if (!source) throw new Error('Could not read the Clone source.');
-    session.sourcePixels = source;
-  }
-  session.outputPixels = session.mode === 'heal' && session.destPixels
-    ? healPixelsFromStroke(session.stroke, session.sourcePixels, session.destPixels, session.sampleOffset, session.sampleSpace, session.layerGeometry)
-    : clonePixelsFromStroke(session.stroke, session.sourcePixels, session.sampleOffset, session.sampleSpace, session.layerGeometry);
-  session.hasVisiblePaint = Boolean(session.hasVisiblePaint) || hasVisibleAlpha(session.outputPixels);
-  ports.restoreTarget(target, session.backupId);
-  ports.applyImage(target, session.outputPixels, opacity, false, 'srgb');
-  completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
-}
-
-interface CloneBeginPorts {
-  readonly applyImage: ApplyImagePort;
-  readonly applyImageRegion: ApplyImageRegionPort;
-  readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
-  readonly compositorRef: MutableRefObject<Compositor | null>;
-  readonly copyTarget: CopyTargetPort;
-  readonly paintFrameFlushPortRef?: MutableRefObject<PaintFrameFlushPort>;
-  readonly restoreTarget: RestoreTargetPort;
-  readonly showToast: ShowNotification;
-  readonly toolOptions: EditorState['toolOptions'];
-}
-
-interface CloneContinuePorts {
-  readonly applyImage: ApplyImagePort;
-  readonly applyImageRegion: ApplyImageRegionPort;
-  readonly document: EditorDocument | null;
-  readonly restoreTarget: RestoreTargetPort;
-  readonly toolOptions: EditorState['toolOptions'];
-}
-
-interface CloneFinishPorts extends CloneContinuePorts, LayerSessionSettlementPorts {
-  readonly commitRegionTileCommand: NonNullable<LayerSessionSettlementPorts['commitRegionTileCommand']>;
-  readonly planTileHistory: PlanTileHistoryPort;
-}
-
-interface ConvolveBeginPorts {
-  readonly applyImageReplaceScoped: ApplyImageReplaceScopedPort;
-  readonly brushOptions: () => BrushOptions;
-  readonly compositorRef: MutableRefObject<Compositor | null>;
-  readonly copyTarget: CopyTargetPort;
-  readonly mode: EditorState['toolOptions']['blurSharpenMode'];
-  readonly paintFrameFlushPortRef?: MutableRefObject<PaintFrameFlushPort>;
-  readonly rate: number;
-}
-
-interface ConvolveFramePorts {
-  readonly applyImageReplaceScoped: ApplyImageReplaceScopedPort;
-  readonly brushOptions: () => BrushOptions;
-  readonly document: EditorDocument | null;
-}
-
-interface ConvolveContinuePorts extends ConvolveFramePorts {
-  readonly smoothing: number;
-}
-
-interface ConvolveFinishPorts extends ConvolveFramePorts, LayerSessionSettlementPorts {
-  readonly commitRegionTileCommand: NonNullable<LayerSessionSettlementPorts['commitRegionTileCommand']>;
-  readonly planTileHistory: PlanTileHistoryPort;
-  readonly showToast: ShowNotification;
-}
-
-interface SmudgeBeginPorts {
-  readonly applyImageReplaceScoped: ApplyImageReplaceScopedPort;
-  readonly compositorRef: MutableRefObject<Compositor | null>;
-  readonly copyTarget: CopyTargetPort;
-  readonly options: () => SmudgeOptions;
-  readonly paintFrameFlushPortRef?: MutableRefObject<PaintFrameFlushPort>;
-}
-
-interface SmudgeFramePorts {
-  readonly applyImageReplaceScoped: ApplyImageReplaceScopedPort;
-  readonly options: () => SmudgeOptions;
-}
-
-interface SmudgeContinuePorts extends SmudgeFramePorts {
-  readonly smoothing: number;
-}
-
-interface SmudgeFinishPorts extends SmudgeFramePorts, LayerSessionSettlementPorts {
-  readonly commitRegionTileCommand: NonNullable<LayerSessionSettlementPorts['commitRegionTileCommand']>;
-  readonly planTileHistory: PlanTileHistoryPort;
-}
-
-interface LiquifyBeginPorts {
-  readonly applyPath: ApplyLiquifyPathPort;
-  readonly dirtyRef: MutableRefObject<boolean>;
-}
-
-interface LiquifyContinuePorts {
-  readonly applyPath: ApplyLiquifyPathPort;
-  readonly dirtyRef: MutableRefObject<boolean>;
-}
-
-interface LiquifyFinishPorts extends LayerSessionSettlementPorts {
-  readonly commitRegionTileCommand: NonNullable<LayerSessionSettlementPorts['commitRegionTileCommand']>;
-  readonly planTileHistory: PlanTileHistoryPort;
-}
-
-// ── 3. Concrete raster machines ──────────────────────────────────────────────
-
-const cloneSessionMachine = createLayerSessionMachine<
-  CloneSession,
-  [mode?: 'clone' | 'heal'],
-  CloneBeginPorts,
-  CloneContinuePorts,
-  CloneContinuePorts,
-  CloneFinishPorts
->({
-  publishPoint: 'before-initial-apply',
-  continueExtent: 'identity',
-  prepareBegin: (ports, _sessionRef, getTarget, event, docPoint, mode = 'clone') => {
-    const compositor = ports.compositorRef.current;
-    const { document: currentDocument, cloneSource } = useEditorStore.getState();
-    const target = getTarget();
-
-    if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
-    const sourcePoint = cloneSourcePoint(cloneSource, currentDocument.id);
-    if (!sourcePoint) {
-      showCloneSourceToast(ports.showToast, currentDocument.id, cloneSourceRefusalCopy);
-      return null;
-    }
-
-    const layerPoint = documentToSourcePoint(target.layer, docPoint);
-    if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) return null;
-    const sampleMerged = ports.toolOptions.cloneSampleMerged;
-    const sourceBufferPoint = cloneSourceBufferPoint(sourcePoint, currentDocument, target.layer, sampleMerged);
-    if (!sourceBufferPoint) {
-      showCloneSourceToast(ports.showToast, currentDocument.id, paintStrokeCopy.cloneSourceOutside(sampleMerged));
-      return null;
-    }
-    const gpuSource = mode === 'clone' ? tryPrepareGpuCloneSource(currentDocument, target, sampleMerged) : null;
-    const backupId = createId('clone-backup');
-    ports.copyTarget(target, backupId);
-    const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, sampleMerged, backupId, gpuSource !== null);
-    const sourcePixels = sourceSnapshot
-      ? { width: sourceSnapshot.width, height: sourceSnapshot.height, data: new Uint8Array(0) }
-      : sampleMerged ? compositor.readCompositePixelsSrgb(currentDocument) : compositor.readLayerPixelsSrgb(target.layer);
-    if (!sourcePixels) {
-      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-      return null;
-    }
-    const stroke = beginBrushStroke(
-      target.width,
-      target.height,
-      target.offset,
-      { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) },
-      { ...brushOptionsForRasterEffect(ports.toolOptions), deferCpuRaster: gpuSource !== null },
-      currentDocument.selection,
-      target.layer,
-    );
-    const destinationBufferPoint = ports.toolOptions.cloneSampleMerged ? docPoint : layerPoint;
-    const { offset: sampleOffset, nextAlignedOffset } = cloneSampleOffset(
-      sourceBufferPoint,
-      destinationBufferPoint,
-      ports.cloneAlignedOffsetRef.current,
-      ports.toolOptions.cloneAligned,
-    );
-    ports.cloneAlignedOffsetRef.current = nextAlignedOffset;
-    const sampleSpace = ports.toolOptions.cloneSampleMerged ? 'document' as const : 'layer' as const;
-    const layerGeometry = {
-      offset: { ...target.layer.offset },
-      rotation: target.layer.rotation,
-      size: { ...target.layer.size },
-      sourceSize: { ...target.layer.sourceSize },
-      ...(target.layer.quad ? { quad: target.layer.quad } : {}),
-    };
-    const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
-    const session: CloneSession = {
-      pointerId: event.pointerId,
-      layerId: target.layer.id,
-      mode,
-      width: target.width,
-      height: target.height,
-      backupId,
-      stroke,
-      sourceSnapshot,
-      sourcePixels,
-      destPixels: null,
-      outputPixels: new Uint8Array(0),
-      sampleOffset,
-      sampleSpace,
-      layerGeometry,
-      smoother: createSmoother(initialSample),
-      lastRaw: initialSample,
-      gpuClone: gpuSource && ports.paintFrameFlushPortRef ? { strokeKey: backupId, sampleMerged: ports.toolOptions.cloneSampleMerged, flushedOnce: false, pendingFrameFlush: false, dirtyRef: ports.paintFrameFlushPortRef.current.dirtyRef, scheduleFrameFlush: ports.paintFrameFlushPortRef.current.schedulePaintFrameFlush, presentNow: ports.paintFrameFlushPortRef.current.presentPaintFrameNow, pendingAsyncCommitRef: ports.paintFrameFlushPortRef.current.pendingAsyncCommitRef, isActive: () => _sessionRef.current === session } : null,
-      frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
-    };
-    return {
-      kind: 'session',
-      target,
-      session,
-      apply: () => applyCloneFrame(ports, session, target),
-    };
-  },
-  motion: {
-    kind: 'smoothed',
-    smoothing: (ports) => ports.toolOptions.brushSmoothing,
-    applySample: (ports, session, target, sample) => {
-      extendBrushStroke(
-        session.stroke,
-        sample,
-        { ...brushOptionsForRasterEffect(ports.toolOptions), deferCpuRaster: Boolean(session.gpuClone) },
-        ports.document?.selection ?? null,
-      );
-      applyCloneFrame(ports, session, target);
-    },
-  },
-  planFinish: (ports, session, target) => {
-    if (session.gpuClone ? !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true) : session.mode === 'clone') applyCloneFrame(ports, session, target, true);
-    session.sourceSnapshot?.dispose();
-    if (ports.toolOptions.brushOpacity <= 0 || !(session.hasVisiblePaint || hasVisibleAlpha(session.outputPixels))) return { kind: 'discard' };
-    const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stroke';
-    if (session.gpuClone && !session.wholeDrawableRewrite && tryScheduleCloneAsyncCommit(ports, session, target, label)) return { kind: 'discard' };
-    const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
-    const plan = dirtyRect
-      ? ports.planTileHistory(
-          target,
-          session.backupId,
-          combinedStrokeTightTileRects([session.stroke]) ?? (session.gpuClone
-            ? tileRectsNearCoverage(tileRectsForDirtyRect(dirtyRect, target.width, target.height), strokeCoverageSource(session.stroke), target.width, target.height)
-            : filterTileRectsByCoverage(tileRectsForDirtyRect(dirtyRect, target.width, target.height), strokeCoverageSource(session.stroke), target.width)),
-        )
-      : ({ status: 'unavailable' } as const);
-    return { kind: 'history', label, finalIdPrefix: 'clone-final', plan, options: { consumesFreshCanvas: true } };
-  },
-});
-
-const convolveSessionMachine = createLayerSessionMachine<
-  ConvolveSession,
-  [],
-  ConvolveBeginPorts,
-  ConvolveFramePorts,
-  ConvolveContinuePorts,
-  ConvolveFinishPorts
->({
-  publishPoint: 'before-initial-apply',
-  continueExtent: 'identity',
-  prepareBegin: (ports, _sessionRef, getTarget, event, docPoint) => {
-    const compositor = ports.compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-    const target = getTarget();
-    if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
-    const point = strokeStartPoint(target, docPoint);
-    if (!point) return null;
-    const useGpu = canUseGpuConvolve(currentDocument, target);
-    const mode = event.altKey ? (ports.mode === 'blur' ? 'sharpen' : 'blur') : ports.mode;
-    const backupId = createId('convolve-backup');
-    ports.copyTarget(target, backupId);
-    // The stroke-start pixels come from the backup a frame's footprint at a time;
-    // a whole-layer readback here froze a 16 MP press for hundreds of milliseconds.
-    const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId);
-    const sourcePixels = sourceSnapshot || useGpu
-      ? { width: target.width, height: target.height, data: new Uint8Array(0) }
-      : compositor.readLayerPixelsSrgb(target.layer);
-    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) {
-      sourceSnapshot?.dispose();
-      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-      return null;
-    }
-    const initial: BrushSample = { x: point.x, y: point.y, pressure: pointerPressure(event) };
-    const stroke = beginBrushStroke(target.width, target.height, target.offset, initial, convolveBrushOptions(ports.brushOptions(), useGpu), currentDocument.selection, target.layer);
-    const session: ConvolveSession = {
-      pointerId: event.pointerId,
-      layerId: target.layer.id,
-      width: target.width,
-      height: target.height,
-      backupId,
-      stroke,
-      mode,
-      rate: ports.rate,
-      sourceSnapshot,
-      sourcePixels,
-      writtenTiles: new Set(),
-      smoother: createSmoother(initial),
-      lastRaw: initial,
-      frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
-    };
-    if (useGpu) attachGpuConvolveSession(session, backupId, mode, ports.rate, sourceSnapshot ? undefined : () => compositor.readLayerPixelsSrgb(target.layer));
-    return {
-      kind: 'session',
-      target,
-      session,
-      apply: () => flushConvolveSession(session, target, ports.applyImageReplaceScoped, ports.brushOptions().opacity / 100, true),
-    };
-  },
-  motion: {
-    kind: 'smoothed',
-    smoothing: (ports) => ports.smoothing,
-    applySample: (ports, session, target, sample) => {
-      extendBrushStroke(session.stroke, sample, convolveBrushOptions(ports.brushOptions(), isGpuConvolveActive(session)), ports.document?.selection ?? null);
-      flushConvolveSession(session, target, ports.applyImageReplaceScoped, ports.brushOptions().opacity / 100);
-    },
-  },
-  planFinish: (ports, session, target) => {
-    const opacityPercent = ports.brushOptions().opacity;
-    if (opacityPercent <= 0) {
-      session.sourceSnapshot?.dispose();
-      ports.restoreTarget(target, session.backupId);
-      ports.showToast(paintStrokeCopy.zeroOpacityNoPaint, 'info');
-      return { kind: 'discard' };
-    }
-    flushConvolveSession(session, target, ports.applyImageReplaceScoped, opacityPercent / 100, true);
-    session.sourceSnapshot?.dispose();
-    if (!strokeHasCoverage(session.stroke)) return { kind: 'discard' };
-    const label = session.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
-    // Every frame replaced its whole rect from 8-bit pixels, zero-coverage texels
-    // included, so the history tiles are every tile a frame wrote — never fewer.
-    const tileRects = session.wholeDrawableRewrite ? null : convolveWrittenTileRects(session);
-    if (tileRects && tryScheduleConvolveAsyncCommit(ports, session, target, tileRects, label)) return { kind: 'discard' };
-    const plan = tileRects
-      ? ports.planTileHistory(target, session.backupId, tileRects)
-      : ({ status: 'unavailable' } as const);
-    return { kind: 'history', label, finalIdPrefix: 'convolve-final', plan, options: { consumesFreshCanvas: true } };
-  },
-});
-
-const smudgeSessionMachine = createLayerSessionMachine<
-  SmudgeSession,
-  [],
-  SmudgeBeginPorts,
-  SmudgeFramePorts,
-  SmudgeContinuePorts,
-  SmudgeFinishPorts
->({
-  publishPoint: 'before-initial-apply',
-  continueExtent: 'identity',
-  prepareBegin: (ports, _sessionRef, getTarget, event, docPoint) => {
-    const compositor = ports.compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-    const target = getTarget();
-    if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
-    const point = strokeStartPoint(target, docPoint);
-    if (!point) return null;
-    const backupId = createId('smudge-backup');
-    ports.copyTarget(target, backupId);
-    const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId);
-    const sourcePixels = sourceSnapshot
-      ? { width: target.width, height: target.height, data: new Uint8Array(0) }
-      : compositor.readLayerPixelsSrgb(target.layer);
-    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) {
-      sourceSnapshot?.dispose();
-      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-      return null;
-    }
-    const initial: BrushSample = { x: point.x, y: point.y, pressure: pointerPressure(event) };
-    const stroke = beginSmudgeStroke(
-      sourcePixels.data, target.width, target.height, target.layer, initial, ports.options(), currentDocument.selection,
-      sourceSnapshot ? (rect) => sourceSnapshot.readRegion(rect)?.data ?? null : undefined,
-    );
-    const session: SmudgeSession = {
-      pointerId: event.pointerId,
-      layerId: target.layer.id,
-      width: target.width,
-      height: target.height,
-      backupId,
-      stroke,
-      sourceSnapshot,
-      smoother: createSmoother(initial),
-      lastRaw: initial,
-      frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
-    };
-    return {
-      kind: 'session',
-      target,
-      session,
-      apply: () => flushSmudgeSession(session, target, ports.applyImageReplaceScoped, true),
-    };
-  },
-  motion: {
-    kind: 'smoothed',
-    smoothing: (ports) => ports.smoothing,
-    applySample: (ports, session, target, sample) => {
-      extendSmudgeStroke(session.stroke, sample, ports.options());
-      flushSmudgeSession(session, target, ports.applyImageReplaceScoped);
-    },
-  },
-  planFinish: (ports, session, target) => {
-    flushSmudgeSession(session, target, ports.applyImageReplaceScoped, true);
-    session.sourceSnapshot?.dispose();
-    if (!session.wholeDrawableRewrite && !smudgeStrokeDirtyRect(session.stroke)) return { kind: 'discard' };
-    const dirtyRect = session.wholeDrawableRewrite ? null : smudgeStrokeDirtyRect(session.stroke);
-    if (dirtyRect && tryScheduleSmudgeAsyncCommit(ports, session, target, dirtyRect, 'Smudge stroke')) return { kind: 'discard' };
-    const plan = ports.planTileHistory(
-      target,
-      session.backupId,
-      dirtyRect ? smudgeStrokeTouchedTileRects(session.stroke) ?? regionTileRects(dirtyRect, target.width, target.height) : [],
-    );
-    return { kind: 'history', label: 'Smudge stroke', finalIdPrefix: 'smudge-final', plan, options: { consumesFreshCanvas: true } };
-  },
-});
-
-const liquifySessionMachine = createLayerSessionMachine<
-  LiquifySession,
-  [],
-  LiquifyBeginPorts,
-  unknown,
-  LiquifyContinuePorts,
-  LiquifyFinishPorts
->({
-  publishPoint: 'after-initial-apply',
-  continueExtent: 'identity-and-size',
-  prepareBegin: (ports, sessionRef, getTarget, event, docPoint) => {
-    const target = getTarget();
-    const bridge = useEditorStore.getState().resourceBridge;
-    if (!bridge || !target || target.kind !== 'layer') return null;
-    const layerPoint = documentToSourcePoint(target.layer, docPoint);
-    if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) return null;
-
-    if (sessionRef.current?.backupId) {
-      bridge.disposeBackup(sessionRef.current.backupId);
-      sessionRef.current = null;
-    }
-
-    const grid = liquifyGridSize(target.width, target.height);
-    const field = createLiquifyField(grid.width, grid.height);
-    const backupId = createId('liquify-backup');
-    if (!bridge.beginLazyLayerBackup?.(target.layer.id, backupId)) bridge.copyLayer(target.layer.id, backupId);
-    const session: LiquifySession = {
-      pointerId: event.pointerId,
-      layerId: target.layer.id,
-      width: target.width,
-      height: target.height,
-      backupId,
-      field,
-      gridScale: grid.width / target.width,
-      lastLayerPoint: layerPoint,
-      ...liquifyStrokeOptions(target, grid, event.altKey),
-    };
-    const initialDirty = ports.applyPath(session, layerPoint, layerPoint);
-    return {
-      kind: 'session',
-      target,
-      session,
-      apply: () => bridge.applyDisplacementWarp(
-        target.layer.id, backupId, field.width, field.height, field.data, initialDirty,
-      ),
-      afterApply: () => {
-        ports.dirtyRef.current = true;
-      },
-    };
-  },
-  motion: {
-    kind: 'direct',
-    advance: (ports, session, _target, layerPoint) => {
-      const dirty = ports.applyPath(session, session.lastLayerPoint, layerPoint);
-      session.lastLayerPoint = layerPoint;
-      if (!dirty) return;
-      useEditorStore.getState().resourceBridge?.applyDisplacementWarp(session.layerId, session.backupId, session.field.width, session.field.height, session.field.data, dirty);
-      ports.dirtyRef.current = true;
-    },
-  },
-  // The warp copies every texel outside the field's footprint exactly, so the
-  // footprint's tiles are the whole change; an empty field changed nothing.
-  planFinish: (ports, session, target) => {
-    const footprint = liquifyFieldPixelBounds(session.field, target.width, target.height);
-    if (!footprint) return { kind: 'discard' };
-    const plan = ports.planTileHistory(target, session.backupId, regionTileRects(footprint, target.width, target.height));
-    return { kind: 'history', label: 'Liquify', finalIdPrefix: 'liquify-final', plan, options: undefined };
-  },
-});
-
-// ── 4. Interaction contracts ─────────────────────────────────────────────────
-
-export interface CanvasInteractionPorts {
-  readonly askSpotPointActive?: () => boolean;
-  readonly markAskSpot?: (point: LocalPoint) => boolean;
-  readonly straightPaintGesture?: StraightPaintGesturePort;
-  readonly zoomRegionGesture?: ZoomRegionGesturePort;
-  readonly state: CanvasInteractionState;
-  readonly containerRef: MutableRefObject<HTMLElement | null>;
-  readonly cropPreviewCompletionRef?: MutableRefObject<CropPreviewCompletion | null>;
-  readonly compositorRef: MutableRefObject<Compositor | null>;
-  readonly dirtyRef: MutableRefObject<boolean>;
-  readonly tabOperationBusyRef: { readonly current: boolean };
-  readonly document: EditorDocument | null;
-  readonly viewport: Viewport;
-  readonly activeTool: EditorState['activeTool'];
-  readonly activeEditTarget: EditorState['activeEditTarget'];
-  readonly toolOptions: EditorState['toolOptions'];
-  readonly foregroundColor: string;
-  readonly backgroundColor: string;
-  readonly showRulers: boolean;
-  readonly showGuides: boolean;
-  readonly snapToGuides: boolean;
-  readonly openImageInDocumentTab: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<boolean | void>;
-  readonly showToast: ShowNotification;
-  readonly setCursor: EditorState['setCursor'];
-  readonly beginInlineTextPlacement?: (rect: RectShape, bounded: boolean) => void;
-  /** `press` puts the caret where it landed; without it the whole text starts selected. */
-  readonly beginInlineTextEdit: (layer: Layer, creationCommand?: Command, press?: InlineTextPress) => boolean;
-  readonly commitInlineTextEdit: () => InlineTextEditSettlement;
-  readonly inlineTextEdit: InlineTextEditState | null;
-  readonly showZoomReadout: (zoom: number) => void;
-  readonly setViewport: EditorState['setViewport'];
-  readonly zoomAtPoint: EditorState['zoomAtPoint'];
-  readonly addGuide: EditorState['addGuide'];
-  readonly moveGuide: EditorState['moveGuide'];
-  readonly deleteGuide: EditorState['deleteGuide'];
-  readonly applySelection: EditorState['applySelection'];
-  readonly previewDocument: EditorState['previewDocument'];
-  readonly commitDocumentChange: EditorState['commitDocumentChange'];
-  readonly executeManualDocumentGeometry: (operation: DocumentGeometryOperation) => void | Promise<unknown>;
-  readonly commitCompletedResourceCommand: EditorState['commitCompletedResourceCommand'];
-  readonly setForegroundColor: EditorState['setForegroundColor'];
-  readonly setBackgroundColor: EditorState['setBackgroundColor'];
-  readonly recordPickedColor: EditorState['recordPickedColor'];
-  readonly activeRasterLayer: (document: EditorDocument | null) => Layer | null;
-  /**
-   * CR7 Cut 2 — Circle It's ring assist. Absent, or `armed: false`, and the
-   * Lasso behaves exactly as it always has; nothing about this port can change
-   * a selection, and the hook never calls `applySelection` for a ring.
-   */
-  readonly circleItRing?: CircleItRingPortV1;
-  readonly selectionSourceCacheRef?: MutableRefObject<SelectionSourceCache>;
-  readonly resolveWandWorkerHost?: () => Promise<WandSelectWorkerHost | null>;
-  readonly beginWandBusyOverlay?: (onCancel: () => void) => () => void;
-  /** `alone` hides the committed outline, for a preview that already includes it. */
-  readonly previewSelectionOverlay?: (selection: Selection | null, alone?: boolean) => void;
-  readonly presentPaintFrameNow?: () => void;
-  readonly schedulePaintFrameFlush?: (flush: () => void) => void;
-}
-
-/**
- * A canvas departure consumes the inline draft only after this result says the
- * editor settled. Refused and composing drafts retain their exact session.
- */
-export type InlineTextEditSettlement =
-  | Readonly<{ kind: 'settled'; status: 'committed' | 'unchanged' | 'inactive' }>
-  | Readonly<{ kind: 'retained'; status: string }>
-  | Readonly<{ kind: 'queued-for-composition' }>;
-
-function inlineTextSettlementRequiresRetry(settlement: InlineTextEditSettlement): boolean {
-  return settlement.kind !== 'settled' || settlement.status === 'committed';
-}
-
-/**
- * The ring assist's one seam into the interaction hook.
- *
- * `onRingStaged` receives the finished pointer path in document space. It is
- * the ONLY thing pointer-up does for a ring: staging is not accepting, so this
- * callback may open a review surface and may not publish a selection, mint a
- * capability, or push History. `onRingCleared` fires on Escape, on a second
- * press, and on any abandoned gesture, so a staged ring can never outlive the
- * gesture that drew it.
- */
-export interface CircleItRingPortV1 {
-  readonly armed: boolean;
-  readonly onRingStaged: (points: readonly PointShape[]) => void;
-  readonly onRingCleared: () => void;
-  /** A cancelled or empty gesture; unlike clearing, never fires on pointer-down. */
-  readonly onRingCancelled?: () => void;
-}
-
-/**
- * CR7 Cut 2 — the consent boundary of the whole ring assist, as a predicate.
- *
- * True means "this pointer-up finished a Circle It ring", and the pointer-up
- * handler must then STAGE it for review. False means the gesture is an ordinary
- * Lasso, whose pointer-up publishes a selection. Getting this wrong in the
- * permissive direction is precisely the shortcut ADR 0073 refuses in words:
- * pointer-up stages, a labelled press accepts.
- *
- * It is a named export, and named exactly, so the guard can be neutralised
- * mechanically and a test can prove the neutralisation is not equivalent
- * (`circleItConsent.contract.test.ts`).
- */
-export function circleItRingGestureFinishedV1(
-  document: EditorDocument | null,
-  interaction: CanvasInteraction,
-): boolean {
-  // CR7C_MUTATION_GUARD_RING_STAGES
-  return document !== null && interaction?.type === 'lasso' && interaction.mode === 'ring-assist';
-}
-
-type LassoTraceMode = 'polygon' | 'magneticLasso';
-
-export interface CanvasInteractionResult {
-  readonly cancelPaintGesture: (pointerId?: number) => boolean;
-  readonly cursorClass: string;
-  readonly onCanvasClick: (event: ReactMouseEvent<HTMLElement>) => void;
-  readonly onCanvasContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
-  readonly onCanvasDoubleClick: (event: ReactMouseEvent<HTMLElement>) => void;
-  readonly onPointerDown: (event: PointerEvent<HTMLElement>) => void;
-  readonly onPointerMove: (event: PointerEvent<HTMLElement>) => void;
-  readonly endPointer: (event: PointerEvent<HTMLElement>) => void;
-  readonly clearHealEdgeReadout: () => void;
-  readonly healEdgeReadoutRef: MutableRefObject<HTMLDivElement | null>;
-  /** Set while a press with the active tool would be refused; its reason fills the readout. */
-  readonly pressBlock: ToolPressBlock | null;
-  readonly pressBlockReadoutRef: MutableRefObject<HTMLDivElement | null>;
-  /** The gradient still on the canvas to edit, and how its handles change it. Null while a new one is drawn. */
-  readonly gradientLine: GradientLine | null;
-  readonly gradientControls: GradientEditControls;
-  /** The Color Picker's live swatch beside the pointer; filled and placed by the hook. */
-  readonly pickerLoupeRef: MutableRefObject<HTMLDivElement | null>;
-  readonly clearPointerCursor: () => void;
-  readonly commitCrop: (rect: RectShape, options?: { angle?: number; constrain?: boolean }) => void;
-  /**
-   * Finish or abandon a Free Transform without a keyboard. Enter and Escape
-   * were the only routes, and the three commits and the cancel restore are all
-   * private to this hook, so the on-canvas touch strip has to be handed the
-   * same two functions the key handler calls rather than a reconstruction.
-   */
-  readonly commitActiveTransform: (draft: TransformInteraction) => void;
-  readonly cancelActiveTransform: (draft: TransformInteraction) => void;
-  readonly updateCropPreviewRect: (rect: RectShape, changedDimension?: 'width' | 'height') => void;
-}
-
-type CanvasWandPreviewRequest = WandPreviewRequest;
-
-interface CachedWandPreview {
-  readonly dedupePoint: LocalPoint;
-  readonly exact: boolean;
-  readonly key: string;
-  readonly selection: Selection;
-  readonly sourceKey: string;
-}
-
-const WAND_WORKER_PIXEL_THRESHOLD = 1_000_000;
-const WAND_PROGRESS_HINT_DELAY_MS = 200;
-const GRADIENT_MIN_DRAG_CSS_PIXELS = 4;
-/** Screen distance filters click jitter even when zoomed far out. */
-function gradientPressIsDrag(press: LocalPoint, event: { readonly clientX: number; readonly clientY: number }): boolean {
-  return Math.hypot(event.clientX - press.x, event.clientY - press.y) >= GRADIENT_MIN_DRAG_CSS_PIXELS;
-}
-/** Screen travel before a Free Transform press becomes a drag, as for Move: a click on a handle or beside the box changes nothing. */
-const TRANSFORM_MIN_DRAG_CSS_PIXELS = 3;
-
-function transformPressIsDrag(draft: TransformInteraction, clientX: number, clientY: number): boolean {
-  const press = draft.pendingPressClient;
-  return !press || Math.hypot(clientX - press.x, clientY - press.y) >= TRANSFORM_MIN_DRAG_CSS_PIXELS;
-}
-
-function snapshotRasterLayerGeometry(layer: Layer): RasterLayerGeometry {
-  return {
-    offset: { x: layer.offset.x, y: layer.offset.y },
-    rotation: layer.rotation,
-    size: { w: layer.size.w, h: layer.size.h },
-    sourceSize: layerSourceSize(layer),
-    quad: layer.quad ?? null,
-  };
-}
-
-/**
- * The per-stroke Liquify inputs read at the press: the brush scale that makes
- * the warp cover the document-pixel ring on a resized layer, the selection
- * weight, and Alt's flip of the mode.
- */
-function liquifyStrokeOptions(
-  target: DrawableTarget,
-  grid: { width: number; height: number },
-  invertMode: boolean,
-): Pick<LiquifySession, 'brushScale' | 'selectionWeight' | 'invertMode'> {
-  const selection = useEditorStore.getState().document?.selection ?? null;
-  return {
-    brushScale: target.width / Math.max(1, target.layer.size.w),
-    selectionWeight: liquifySelectionWeight(selection, target.layer, target.width, target.height, grid),
-    invertMode,
-  };
-}
-
-/**
- * The selection value of each Liquify grid cell, or `undefined` with no selection.
- * The warp reads the grid bilinearly, so a cell's offset reaches every source
- * pixel within one cell of its centre; a cell takes the least selection value
- * over that span (centre and corners), so no unselected pixel moves on a grid
- * coarser than the layer. Each cell is read once per stroke.
- */
-function liquifySelectionWeight(
-  selection: Selection | null,
-  layer: Layer,
-  width: number,
-  height: number,
-  grid: { width: number; height: number },
-): ((gx: number, gy: number) => number) | undefined {
-  if (!selection) return undefined;
-  const toDocument = prepareSourceToDocumentPoint(snapshotRasterLayerGeometry(layer));
-  const cellW = width / grid.width;
-  const cellH = height / grid.height;
-  const reachX = Math.max(0, cellW - 0.501);
-  const reachY = Math.max(0, cellH - 0.501);
-  const cache = new Float32Array(grid.width * grid.height).fill(-1);
-  const point = { x: 0, y: 0 };
-  const valueAt = (x: number, y: number) => (
-    toDocument(Math.min(width - 0.5, Math.max(0.5, x)), Math.min(height - 0.5, Math.max(0.5, y)), point)
-      ? selectionValueAt(selection, point.x, point.y)
-      : 0
-  );
-  return (gx, gy) => {
-    const index = gy * grid.width + gx;
-    let value = cache[index]!;
-    if (value < 0) {
-      const cx = (gx + 0.5) * cellW;
-      const cy = (gy + 0.5) * cellH;
-      value = valueAt(cx, cy);
-      if (reachX > 0 || reachY > 0) {
-        value = Math.min(value, valueAt(cx - reachX, cy - reachY), valueAt(cx + reachX, cy - reachY), valueAt(cx - reachX, cy + reachY), valueAt(cx + reachX, cy + reachY));
-      }
-      cache[index] = value;
-    }
-    return value;
-  };
-}
-
 /**
  * The three input sub-hooks are leaf modules (SHAPE2 lane B): the keyboard and
  * paste listeners, the coordinate cache, and the ref belt. `useCanvasInteractionState`
@@ -2392,61 +408,7 @@ function liquifySelectionWeight(
  */
 export { useCanvasInteractionState, type CanvasInteractionState };
 
-// ── 5. Tool session types ────────────────────────────────────────────────────
-
-/**
- * One magnetic-lasso gesture's cached pixel source and livewire wavefront.
- * The pixels are read once per gesture (not per anchor), and the wavefront is
- * rebuilt only when a new anchor lands or the cursor leaves the solved region
- * — see GIMP_ALGORITHMS.md §5.9.4.
- */
-interface MagneticLivewireSession {
-  /** Document revision + sampling + contrast options the cached wavefront belongs to. */
-  readonly key: string;
-  /** Document revision + sampling options for the worker's uploaded pixel buffer (excludes contrast). */
-  readonly pixelSourceKey: string;
-  readonly pixels: ExportPixelBuffer;
-  readonly space: 'document' | 'layer';
-  readonly layer: Layer | null;
-  anchor: LocalPoint | null;
-  region: LivewireRegion | null;
-  field: LivewireLinkField | null;
-  /** Set when the last region exceeded the solver budget. */
-  overBudget: boolean;
-  /** Bumped on every field write or anchor change so late async replies cannot overwrite newer state. */
-  solveToken: number;
-}
-
-interface MagneticPathRequest extends WandPreviewRequest {
-  /** Anchor the live path is traced from; part of the scheduler dedupe key. */
-  readonly anchor: LocalPoint;
-}
-
-interface MagneticPathResult {
-  readonly cursor: LocalPoint;
-  readonly fallback: boolean;
-  readonly path: PointShape[];
-}
-
-interface BrushFlushState {
-  readonly fingerprint: string;
-  readonly document: EditorDocument | null;
-  readonly bridge: LayerResourceBridge | null;
-}
-// ── 6. Gesture transaction coordinator ───────────────────────────────────────
-
-/**
- * How long a move or transform drag must rest before its preview is published
- * to the store (panels then show the live position). While the pointer keeps
- * moving only the canvas draws the preview.
- */
-const DRAG_PREVIEW_REST_PUBLISH_MS = 120;
-
-/** The guides a Crop or Marquee edge snaps to now. Alt bypasses them, as it does for Move. */
-function edgeSnapGuides({ altKey }: { readonly altKey: boolean }): readonly Guide[] {
-  const { document, showGuides, snapToGuides } = useEditorStore.getState();
-  return document && showGuides && snapToGuides && !altKey ? document.guides : [];
-}
+// ── 1. Gesture transaction coordinator ───────────────────────────────────────
 
 export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInteractionResult {
   const {
