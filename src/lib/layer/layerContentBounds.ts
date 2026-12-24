@@ -8,6 +8,7 @@
 import { layerDocumentBounds, layerDocumentCorners, tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { quadTransform } from '@/lib/layer/layerQuad';
 import { measureTextInkBounds } from '@/lib/text/text';
+import { measureTextEditingLayout, textFrameBox, type TextFrameBox } from '@/lib/text/textFrame';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { vectorPaintHull, vectorStrokeReach } from '@/lib/vector/vectorPaintHull';
 import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
@@ -122,6 +123,25 @@ export function layerContentCorners(layer: Layer): [Point, Point, Point, Point] 
     { x: box.x + box.w, y: box.y + box.h }, { x: box.x, y: box.y + box.h },
   ].map((point) => trySourceToDocumentPoint(layer, point));
   return corners.every((point) => point !== null) ? corners as [Point, Point, Point, Point] : layerDocumentCorners(layer);
+}
+
+const textFrames = new WeakMap<TextContent, { epoch: string; box: TextFrameBox }>();
+
+/** The corners of the box the Text tool draws round finished words: the same one that is round them while they are typed. */
+export function textLayerFrameCorners(layer: Layer): [Point, Point, Point, Point] {
+  const { text } = layer;
+  if (!text?.content.trim()) return layerContentCorners(layer);
+  const epoch = fontEpoch();
+  let frame = textFrames.get(text);
+  if (frame?.epoch !== epoch) {
+    frame = { epoch, box: textFrameBox(text, measureTextEditingLayout(text)) };
+    textFrames.set(text, frame);
+  }
+  const { x, y, w, h } = frame.box;
+  const left = text.x + x, top = text.y + y;
+  const corners = [{ x: left, y: top }, { x: left + w, y: top }, { x: left + w, y: top + h }, { x: left, y: top + h }]
+    .map((point) => trySourceToDocumentPoint(layer, point));
+  return corners.every((point) => point !== null) ? corners as [Point, Point, Point, Point] : layerContentCorners(layer);
 }
 
 /** The upright document box around what a person sees of this layer. */
