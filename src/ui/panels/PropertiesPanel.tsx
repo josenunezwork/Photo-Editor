@@ -42,10 +42,7 @@ import {
   Plus,
   RotateCcw,
   RotateCw,
-  Ruler,
-  Scan,
   Search,
-  SquareDashed,
   Strikethrough,
   Underline,
   X,
@@ -112,7 +109,7 @@ import {
 } from '@/lib/shell/propertiesPanelNotes';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/text/textCss';
-import { TEXT_STYLE_PRESETS, textStylePresetButtonMeta } from '@/lib/text/textStylePresets';
+import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 import { countTextStylePresets, filterTextStylePresets, textStylePresetSearchEmptyState } from '@/lib/text/textStylePicker';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
@@ -194,6 +191,13 @@ import { LAYER_STYLE_EDITOR_COPY } from './properties/layerStyleEditorCopy';
 import { LayerStyleAngleDial } from './properties/LayerStyleAngleDial';
 import { useLayerStyleCards } from './properties/useLayerStyleCards';
 import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookAppliedText, lookUndoLabel, savedLookText } from './properties/saveLookCopy';
+import { Hidden, SaveLook, ShowOnlyThis, Shown } from '@/ui/icons/glyphs/correct';
+import { QUICK_ADJUSTMENT_GLYPHS, QUICK_STYLE_GLYPHS } from '@/ui/icons/glyphs/extra-slim-adjust';
+import { ContactShadow, Rasterize } from '@/ui/icons/glyphs/layer';
+import { CenterOnCanvas, FitToCanvas, FitWidth } from '@/ui/icons/glyphs/place';
+import { ToSelection } from '@/ui/icons/glyphs/selection';
+import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
+import { TextStylePresetTiles } from './properties/TextStylePresetTiles';
 import { AdjustmentPickerGrid, adjustmentGridStep } from './properties/AdjustmentPickerGrid';
 import { LayerStylePresetTiles } from './properties/LayerStylePresetTiles';
 import { EffectStackSearch } from './properties/EffectStackSearch';
@@ -229,7 +233,7 @@ import { countNoun, shortenName } from '@/lib/shell/copyFormat';
 import { exactTimeText } from '@/lib/shell/timeFormat';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
-import { BUTTON_CHIP, BUTTON_CHIP_GHOST, BUTTON_ICON_MINI, BUTTON_ICON_SMALL, BUTTON_SECONDARY, CHIP_REMOVABLE, CHIP_REMOVABLE_ACTION, CHIP_REMOVABLE_REMOVE } from '@/ui/primitives/buttonStyles';
+import { BUTTON_CHIP_GHOST, BUTTON_ICON, BUTTON_ICON_MINI, BUTTON_ICON_SMALL, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { DockPanelEmpty } from './DockPanelEmpty';
 
 /** Parameterised adjustments and filters (excluding imported 3D LUTs) cancel on Escape while fresh and untouched. */
@@ -339,6 +343,8 @@ interface AddPopoverProps {
   readonly children: ReactNode;
   readonly contentClassName: string;
   readonly iconClassName: string;
+  /** The plus alone, named by `label` in its tooltip: for a panel whose one worded button is something else. */
+  readonly iconOnly?: boolean;
   readonly label: string;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
@@ -352,6 +358,7 @@ function AddPopover({
   children,
   contentClassName,
   iconClassName,
+  iconOnly = false,
   label,
   onCloseAutoFocus,
   onOpenChange,
@@ -361,12 +368,14 @@ function AddPopover({
 }: AddPopoverProps) {
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
-      <Popover.Trigger asChild>
-        <button className={triggerClassName} ref={triggerRef} type="button">
-          <Plus aria-hidden="true" className={iconClassName} />
-          Add
-        </button>
-      </Popover.Trigger>
+      <Tooltip content={iconOnly && !open ? label : null} side="bottom">
+        <Popover.Trigger asChild>
+          <button aria-label={iconOnly ? label : undefined} className={triggerClassName} ref={triggerRef} type="button">
+            <Plus aria-hidden="true" className={iconClassName} />
+            {iconOnly ? null : 'Add'}
+          </button>
+        </Popover.Trigger>
+      </Tooltip>
       <Popover.Portal>
         <Popover.Content
           align="end"
@@ -1019,7 +1028,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     enabledEffectCount,
   );
   const saveLookMeta = effectPresetSaveMeta(effectCount, supportedLookEffectCount, activeLayer.type === 'group');
-  const EffectStackIcon = effectStackToggle.nextEnabled ? Eye : EyeOff;
+  const EffectStackIcon = effectStackToggle.nextEnabled ? Shown : Hidden;
   const effectSoloActive = Boolean(
     document
     && selectedEffectId
@@ -1321,7 +1330,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <div className="flex min-w-0 flex-auto items-baseline gap-1.5" title={activeLayer.name + ' · ' + layerKindLabel}>
             <span className="shrink-0 text-[12px] font-semibold text-primary">{EFFECT_WORKSPACE_COPY.sectionTitle}</span>
             {effectCount === 0
-              ? <span className="shrink-0 text-[11px] text-secondary">{effectSectionSummary(effectCount)}</span>
+              ? <span className="sr-only">{effectSectionSummary(effectCount)}</span>
               : <span className="numeric shrink-0 self-center rounded-full bg-hover px-1.5 text-[11px] leading-4 text-secondary" data-effect-count-chip="true">
                 <span aria-hidden="true">{effectSectionSummary(effectCount)}</span><span className="sr-only">{effectSectionCountLabel(effectCount)}</span>
               </span>}
@@ -1330,7 +1339,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             {/* With no adjustments there is nothing to hide or solo, so Add stands alone. */}
             {effectCount > 0 ? <><TooltipIconButton
               active={effectStackToggle.active}
-              className="h-7 w-6 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               disabled={allEffectsUnavailable}
               label={effectStackToggle.ariaLabel}
               onClick={() => { if (effectBrowser.admit()) setEffectStackEnabled(activeLayer.id, effectStackToggle.nextEnabled); }}
@@ -1338,7 +1347,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               size="sm"
               tooltip={allEffectsUnavailable ? 'The LUT files these adjustments need are missing' : effectStackToggle.tooltip}
             >
-              <EffectStackIcon aria-hidden="true" className="h-3.5 w-3.5" />
+              <EffectStackIcon aria-hidden="true" className="h-4 w-4" />
             </TooltipIconButton>
             <Tooltip content={effectSoloMeta.tooltip} side="bottom">
               <button
@@ -1347,7 +1356,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 aria-label={effectSoloMeta.ariaLabel}
                 aria-pressed={effectSoloActive}
                 className={clsx(
-                  'btn btn-ghost focus-ring mo-press inline-flex h-7 items-center justify-center rounded px-1.5 text-[12px] font-medium transition-colors duration-150 ease-pro',
+                  'btn btn-ghost focus-ring mo-press inline-grid h-7 w-7 place-items-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',
                   effectSoloDisabled
                     ? 'cursor-not-allowed text-muted opacity-dim'
                     : effectSoloActive
@@ -1364,12 +1373,36 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 }}
                 type="button"
               >
-                Solo
+                <ShowOnlyThis aria-hidden="true" className="h-4 w-4" />
               </button>
-            </Tooltip></> : null}
+            </Tooltip></> : <div aria-label={EFFECT_WORKSPACE_COPY.emptyLead} className="flex" data-effect-quick-adds="true" role="group">
+              {EMPTY_EFFECT_QUICK_STARTS.map((option) => {
+                const Glyph = QUICK_ADJUSTMENT_GLYPHS[option.type] ?? Plus;
+                return (
+                  <TooltipIconButton
+                    className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                    key={option.type}
+                    label={'Add ' + option.label}
+                    onClick={() => addAndOpen(() => {
+                      if (canAddToLayer) {
+                        addEffectToActiveLayer(option.type);
+                      } else {
+                        addAdjustmentLayer(option.type);
+                      }
+                    })}
+                    side="bottom"
+                    size="sm"
+                    tooltip={'Add ' + option.label}
+                  >
+                    <Glyph aria-hidden="true" className="h-4 w-4" />
+                  </TooltipIconButton>
+                );
+              })}
+            </div>}
             <AddPopover
               contentClassName="z-dialog w-[404px] max-w-[calc(100vw-16px)] rounded-floating border border-hairline bg-panel-raised p-2 text-[12px] text-primary shadow-floating"
-              iconClassName="h-3.5 w-3.5"
+              iconClassName={designLayer ? 'h-4 w-4' : 'h-3.5 w-3.5'}
+              iconOnly={designLayer}
               label="Add adjustment"
               onCloseAutoFocus={(event) => {
                 if (addedEffectRef.current) event.preventDefault();
@@ -1382,7 +1415,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   setActiveOpType(null);
                 }
               }}
-              triggerClassName="focus-ring inline-flex h-7 items-center gap-0.5 rounded bg-control-fill pl-1.5 pr-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+              triggerClassName={designLayer ? BUTTON_ICON : 'focus-ring inline-flex h-7 items-center gap-0.5 rounded bg-control-fill pl-1.5 pr-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11'}
               triggerRef={effectAddButtonRef}
             >
                   <SearchInput
@@ -1579,29 +1612,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           total={effectCount}
           value={effectBrowser.query}
         /> : null}
-        {activeLayer.effects.length === 0 ? (
-          <div className="px-3 pb-2" data-inspector-effects-empty="true">
-            <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.emptyLead}</p>
-            <div className="mt-1 flex flex-wrap gap-1" data-effect-quick-adds="true">
-              {EMPTY_EFFECT_QUICK_STARTS.map((option) => (
-                <button
-                  className={BUTTON_CHIP}
-                  key={option.type}
-                  onClick={() => addAndOpen(() => {
-                    if (canAddToLayer) {
-                      addEffectToActiveLayer(option.type);
-                    } else {
-                      addAdjustmentLayer(option.type);
-                    }
-                  })}
-                  type="button"
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
+        {activeLayer.effects.length === 0 ? null : (
           <div className="relative isolate space-y-0.5 py-1" ref={effectListRef}>
             <ListMotion of={effectListRef} order={effectBrowser.rows.map(({ node }) => node.id)} />
             {effectBrowser.rows.length === 0 ? <p className="px-3 py-4 text-[12px] text-secondary">{EFFECT_WORKSPACE_COPY.noMatches}</p> : null}
@@ -1674,6 +1685,17 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               placeholder="Search looks…"
               value={lookPresetSearch}
             />
+            <TooltipIconButton
+              className="-mr-1.5 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              disabled={saveLookMeta.disabled}
+              label={saveLookMeta.ariaLabel}
+              onClick={saveLook.open}
+              side="bottom"
+              size="sm"
+              tooltip={saveLookMeta.tooltip}
+            >
+              <SaveLook aria-hidden="true" className="h-4 w-4" />
+            </TooltipIconButton>
           </div>
           <LookStrengthRow
             disabled={!canAddToLayer}
@@ -1711,16 +1733,6 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 <div className={LOOK_GRID_CLASS}>{group.presets.map(renderLookCell)}</div>
               </div>
             ))}
-            <TooltipButton
-              className={`${BUTTON_CHIP_GHOST} justify-self-start`}
-              disabled={saveLookMeta.disabled}
-              label={saveLookMeta.ariaLabel}
-              onClick={saveLook.open}
-              tooltip={saveLookMeta.tooltip}
-            >
-              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-              {SAVE_LOOK_COPY.launch}
-            </TooltipButton>
           </div>
           </div>
         </InspectorInlineDisclosure>
@@ -1790,7 +1802,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             onClick={() => void actions?.addContactShadow()}
             type="button"
           >
-            <Plus aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <ContactShadow aria-hidden="true" className="-ml-0.5 h-4 w-4 shrink-0" />
             {CONTACT_SHADOW_COPY.menu}
           </button>
         </div>
@@ -2163,7 +2175,7 @@ function LayerPositionSection({
         title="Developer handoff"
       >
         <div className="px-3 pb-3">
-          <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
+          <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px_auto] items-center gap-2">
             <div className="min-w-0">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Position snippet</div>
               <div className="mt-0.5 truncate font-mono text-[11px] text-secondary">.{cssClassName}</div>
@@ -2174,6 +2186,9 @@ function LayerPositionSection({
               options={LAYER_HANDOFF_FORMAT_OPTIONS}
               value={handoffFormat}
             />
+            <TooltipIconButton className="-ml-1" label={'Copy ' + handoffFormatLabel} onClick={() => void copyLayerHandoff()} side="bottom" size="sm" tooltip={'Copy ' + handoffFormatLabel}>
+              <CopyAsCode aria-hidden="true" className="h-4 w-4" />
+            </TooltipIconButton>
           </div>
           <pre
             aria-label="Layer position handoff preview"
@@ -2182,14 +2197,6 @@ function LayerPositionSection({
           >
             {handoffPayload.text}
           </pre>
-          <button
-            className={`${BUTTON_SECONDARY} mt-1.5 w-full`}
-            onClick={() => void copyLayerHandoff()}
-            type="button"
-          >
-            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-            Copy {handoffFormatLabel}
-          </button>
         </div>
       </InspectorInlineDisclosure>
     </div>
@@ -2243,7 +2250,12 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
       <div className="flex min-h-7 items-center gap-2">
         <span className="shrink-0 text-[12px] font-semibold text-primary">Digital layout</span>
         <span className="min-w-0 flex-1 truncate text-[11px] text-secondary" title={frame?.name}>{frame ? frame.name : 'None'}</span>
-        {frame ? <div className="flex shrink-0 gap-1"><button className={LAYOUT_FRAME_GHOST_CLASS} onClick={installFrame} type="button">Add</button><button className={LAYOUT_FRAME_GHOST_CLASS} onClick={() => onChange(document.layoutFrames.filter((candidate) => candidate.id !== frame.id))} type="button">Remove</button></div> : <button className={LAYOUT_FRAME_GHOST_CLASS} onClick={installFrame} type="button">Add frame</button>}
+        <div className="-mr-1.5 flex shrink-0 gap-0.5">
+          {frame ? <button className={LAYOUT_FRAME_GHOST_CLASS + ' h-7'} onClick={() => onChange(document.layoutFrames.filter((candidate) => candidate.id !== frame.id))} type="button">Remove</button> : null}
+          <TooltipIconButton label="Add layout frame" onClick={installFrame} side="left" size="sm" tooltip="Add layout frame">
+            <Plus aria-hidden="true" className="h-4 w-4" />
+          </TooltipIconButton>
+        </div>
       </div>
       {document.layoutFrames.length > 1 ? <div className="mt-1 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className={LAYOUT_FRAME_GHOST_CLASS + ' max-w-full truncate aria-pressed:bg-accent-surface-strong aria-pressed:text-primary'} key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} title={candidate.name} type="button">{candidate.name}</button>)}</div> : null}
       {frame ? <div className="mt-1 space-y-0.5" key={frame.id}>
@@ -2530,6 +2542,19 @@ function TextEditorSection({
       <div className="space-y-2 p-3 pt-2">
         <div className="flex items-center gap-0.5">
           <label className="min-w-0 flex-1 text-[12px] font-semibold text-primary" htmlFor={contentId}>{INSPECTOR_TEXT_COPY.content}</label>
+          <button
+            className={BUTTON_SECONDARY + ' mr-1 !px-2.5'}
+            disabled={!canEditOnCanvas}
+            onClick={() => {
+              if (!canEditOnCanvas || !currentDocument) return;
+              if (textContentIsSettled() && actions?.editActiveTextOnCanvas?.(currentDocument.id, layer.id)) return;
+              actions?.showToast(textPlacementCopy.finishCurrentEdit, 'info');
+            }}
+            type="button"
+          >
+            <EditText aria-hidden="true" className="h-4 w-4" />
+            {INSPECTOR_TEXT_COPY.editOnCanvas}
+          </button>
           <Tooltip content={SELECTED_TEXT_FORMAT_COPY.hint} side="bottom">
             <button aria-disabled={locked || undefined} aria-label={SELECTED_TEXT_FORMAT_COPY.launch} className={BUTTON_ICON_SMALL}
               onPointerDown={event => event.preventDefault()}
@@ -2581,18 +2606,6 @@ function TextEditorSection({
         spellCheck={false}
         value={contentDraft?.session.current.currentText.content ?? text.content}
       />
-      <button
-        className={BUTTON_SECONDARY + ' w-full'}
-        disabled={!canEditOnCanvas}
-        onClick={() => {
-          if (!canEditOnCanvas || !currentDocument) return;
-          if (textContentIsSettled() && actions?.editActiveTextOnCanvas?.(currentDocument.id, layer.id)) return;
-          actions?.showToast(textPlacementCopy.finishCurrentEdit, 'info');
-        }}
-        type="button"
-      >
-        {INSPECTOR_TEXT_COPY.editOnCanvas}
-      </button>
       <p aria-live="polite" className="text-[11px] text-secondary empty:sr-only" role="status">{selectedTextFormatting.notice}</p>
       {selectedTextFormatting.review ? <Dialog open title={SELECTED_TEXT_FORMAT_COPY.title}
         description={SELECTED_TEXT_FORMAT_COPY.description} initialFocusRef={formatCancelRef}
@@ -2791,21 +2804,21 @@ function TextEditorSection({
               value={text.overflow ?? 'visible'}
             />
           </div>
-          {(text.boxWidth || text.boxHeight) ? <button className={BUTTON_SECONDARY} disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
+          {(text.boxWidth || text.boxHeight) ? <button className={BUTTON_CHIP_GHOST + ' -ml-2'} disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
         </AdjustmentDisclosure>
         <div className="flex items-center gap-0.5 border-t border-border pt-2" data-inspector-text-quick-actions="true">
           <div aria-label="Place text" className="-ml-1.5 flex" role="group">
             <TooltipIconButton disabled={locked} label="Center text in canvas" onClick={() => runInspectorEdit(() => centerTextLayer(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to center it' : 'Center text in canvas'}>
-              <AlignCenterHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+              <CenterOnCanvas aria-hidden="true" className="h-4 w-4" />
             </TooltipIconButton>
             <TooltipIconButton disabled={locked} label="Fit text to canvas" onClick={() => runInspectorEdit(() => fitTextLayerToBounds(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas'}>
-              <Scan aria-hidden="true" className="h-3.5 w-3.5" />
+              <FitToCanvas aria-hidden="true" className="h-4 w-4" />
             </TooltipIconButton>
             <TooltipIconButton disabled={locked} label="Fit text to canvas width" onClick={() => runInspectorEdit(() => fitTextLayerToWidth(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas width'}>
-              <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
+              <FitWidth aria-hidden="true" className="h-4 w-4" />
             </TooltipIconButton>
             <TooltipIconButton label="Text to selection" onClick={() => runInspectorEdit(() => textLayerToSelection(layer.id))} side="bottom" tooltip="Text to selection">
-              <SquareDashed aria-hidden="true" className="h-3.5 w-3.5" />
+              <ToSelection aria-hidden="true" className="h-4 w-4" />
             </TooltipIconButton>
           </div>
           <TooltipButton
@@ -2815,7 +2828,7 @@ function TextEditorSection({
             onClick={() => runInspectorEdit(() => rasterizeTextLayer(layer.id))}
             tooltip={locked ? 'Unlock the text layer to rasterize it' : 'Rasterizing keeps the pixels and ends editable type.'}
           >
-            <Layers aria-hidden="true" className="h-3.5 w-3.5" />
+            <Rasterize aria-hidden="true" className="h-4 w-4" />
             Rasterize
           </TooltipButton>
         </div>
@@ -2848,8 +2861,19 @@ function TextEditorSection({
             placeholder="Search type styles…"
             value={textStyleSearch}
           />
+          <Tooltip content="Save this text layer's typography as a reusable preset" side="bottom">
+            <button
+              aria-label="Save Type"
+              className={BUTTON_ICON + ' -mr-1.5'}
+              onPointerDown={event => { if (contentComposingRef.current || contentBlurPendingRef.current || contentDraftRef.current?.retainAfterRefusal) event.preventDefault(); }}
+              onClick={textPreset.open}
+              type="button"
+            >
+              <SaveLook aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </Tooltip>
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div className="space-y-1.5">
           {textStylePresetEmptyState ? (
             <div className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 rounded bg-inset px-2 py-1 text-[11px] text-muted">
               <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -2863,63 +2887,8 @@ function TextEditorSection({
               </button>
             </div>
           ) : null}
-          {filteredBuiltInTextStylePresets.map((preset) => {
-            const presetMeta = textStylePresetButtonMeta(preset);
-
-            return (
-              <TooltipButton
-                className={BUTTON_CHIP}
-                disabled={locked}
-                key={preset.id}
-                label={presetMeta.ariaLabel}
-                onClick={() => runInspectorEdit(() => applyTextStylePreset(preset.id))}
-                tooltip={locked ? textPlacementCopy.unlockToStyle : presetMeta.tooltip}
-              >
-                {preset.label}
-              </TooltipButton>
-            );
-          })}
-          {filteredCustomTextStylePresets.map((preset) => {
-            const presetMeta = textStylePresetButtonMeta(preset);
-
-            return (
-            <span
-              className={CHIP_REMOVABLE + ' max-w-full'}
-              key={preset.id}
-              data-type-preset-id={preset.id}
-            >
-              <TooltipButton
-                className={CHIP_REMOVABLE_ACTION + ' min-w-0 truncate'}
-                disabled={locked}
-                label={presetMeta.ariaLabel}
-                onClick={() => runInspectorEdit(() => applyTextStylePreset(preset.id))}
-                tooltip={locked ? textPlacementCopy.unlockToStyle : presetMeta.tooltip}
-              >
-                {preset.label}
-              </TooltipButton>
-              <Tooltip content={'Delete ' + preset.label} side="bottom">
-                <button
-                  aria-label={'Delete ' + preset.label}
-                  className={CHIP_REMOVABLE_REMOVE}
-                  onClick={() => textPreset.openDelete(preset.id)}
-                  type="button"
-                >
-                  <X aria-hidden="true" className="h-3 w-3" />
-                </button>
-              </Tooltip>
-            </span>
-            );
-          })}
-          <Tooltip content="Save this text layer's typography as a reusable preset" side="bottom">
-            <button
-              className={BUTTON_CHIP_GHOST}
-              onPointerDown={event => { if (contentComposingRef.current || contentBlurPendingRef.current || contentDraftRef.current?.retainAfterRefusal) event.preventDefault(); }}
-              onClick={textPreset.open}
-              type="button"
-            >
-              + Save Type
-            </button>
-          </Tooltip>
+          <TextStylePresetTiles builtIn={filteredBuiltInTextStylePresets} custom={filteredCustomTextStylePresets} locked={locked}
+            onApply={(id) => runInspectorEdit(() => applyTextStylePreset(id))} onDelete={textPreset.openDelete} />
           </div>
         </div>
       </InspectorInlineDisclosure>
@@ -2931,7 +2900,7 @@ function TextEditorSection({
         title="Developer handoff"
       >
         <div className="px-3 pb-3">
-          <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
+          <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px_auto] items-center gap-2">
             <div className="min-w-0">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Text snippet</div>
               <div className="mt-0.5 truncate font-mono text-[11px] text-secondary">{handoffDetail}</div>
@@ -2942,6 +2911,9 @@ function TextEditorSection({
               options={TEXT_HANDOFF_FORMAT_OPTIONS}
               value={handoffFormat}
             />
+            <TooltipIconButton className="-ml-1" label={'Copy ' + (TEXT_HANDOFF_FORMAT_OPTIONS.find((option) => option.value === handoffFormat)?.label ?? 'Snippet')} onClick={() => void copyTextFormat(handoffFormat)} side="bottom" size="sm" tooltip={'Copy ' + (TEXT_HANDOFF_FORMAT_OPTIONS.find((option) => option.value === handoffFormat)?.label ?? 'Snippet')}>
+              <CopyAsCode aria-hidden="true" className="h-4 w-4" />
+            </TooltipIconButton>
           </div>
           <pre
             aria-label="Text handoff preview"
@@ -2950,14 +2922,6 @@ function TextEditorSection({
           >
             {handoffPayload.text}
           </pre>
-          <button
-            className={`${BUTTON_SECONDARY} mt-1.5 w-full`}
-            onClick={() => void copyTextFormat(handoffFormat)}
-            type="button"
-          >
-            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-            Copy {TEXT_HANDOFF_FORMAT_OPTIONS.find((option) => option.value === handoffFormat)?.label ?? 'Snippet'}
-          </button>
         </div>
       </InspectorInlineDisclosure>
       </div>
@@ -3255,7 +3219,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
   const saveStyleMeta = layerStylePresetSaveMeta(styleCount);
   const enabledStyleCount = styles.filter((style) => style.enabled).length;
   const layerStylesToggle = layerStyleStackToggleMeta(layer.name, styleCount, enabledStyleCount);
-  const LayerStylesToggleIcon = layerStylesToggle.nextEnabled ? Eye : EyeOff;
+  const LayerStylesToggleIcon = layerStylesToggle.nextEnabled ? Shown : Hidden;
   const styleOptions = useMemo(layerStyleAddOptions, []);
   const filteredStyleOptions = useMemo(() => filterLayerStyleOptions(styleOptions, styleSearch), [styleOptions, styleSearch]);
   const firstVisibleStyle = firstLayerStyleOption(filteredStyleOptions);
@@ -3338,22 +3302,22 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
       <div ref={styleSectionRef} className="space-y-2 p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-[11px] text-secondary">Presets</span>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 -mr-1.5">
           {copiedStyleCount > 0 ? (
             <TooltipIconButton
-              className="h-6 w-6"
+              className="h-7 w-7"
               label={LAYER_STYLE_EDITOR_COPY.paste(copiedStyleCount)}
               onClick={() => runEdit(() => useEditorStore.getState().pasteLayerStyles([layer.id]))}
               side="bottom"
               size="sm"
               tooltip={LAYER_STYLE_EDITOR_COPY.pasteHelp(copiedStyleCount, styleCount > 0)}
             >
-              <ClipboardPaste aria-hidden="true" className="h-3 w-3" />
+              <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>
           ) : null}
           {styleCount > 0 ? (
             <TooltipIconButton
-              className="h-6 w-6"
+              className="h-7 w-7"
               label={LAYER_STYLE_EDITOR_COPY.copy(styleCount)}
               onClick={() => {
                 useEditorStore.getState().copyLayerStyles(layer.id);
@@ -3363,24 +3327,37 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
               size="sm"
               tooltip={LAYER_STYLE_EDITOR_COPY.copy(styleCount)}
             >
-              <ClipboardCopy aria-hidden="true" className="h-3 w-3" />
+              <ClipboardCopy aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>
           ) : null}
+          {/* With no styles there is nothing to hide or save, so the first ones to add take the seats. */}
+          {styleCount > 0 ? <>
           <TooltipIconButton
             active={layerStylesToggle.active}
-            className="h-6 w-6"
-            disabled={styleCount === 0}
+            className="h-7 w-7"
             label={layerStylesToggle.ariaLabel}
             onClick={() => runEdit(() => setLayerStylesEnabled(layer.id, layerStylesToggle.nextEnabled))}
             side="bottom"
             size="sm"
             tooltip={layerStylesToggle.tooltip}
           >
-            <LayerStylesToggleIcon aria-hidden="true" className="h-3 w-3" />
+            <LayerStylesToggleIcon aria-hidden="true" className="h-4 w-4" />
           </TooltipIconButton>
+          <TooltipIconButton disabled={saveStyleMeta.disabled} label={saveStyleMeta.ariaLabel} onClick={stylePreset.open} side="bottom" size="sm" tooltip={saveStyleMeta.tooltip}>
+            <SaveLook aria-hidden="true" className="h-4 w-4" />
+          </TooltipIconButton>
+          </> : EMPTY_LAYER_STYLE_QUICK_STARTS.map((option) => {
+            const Glyph = QUICK_STYLE_GLYPHS[option.type] ?? Plus;
+            return (
+              <TooltipIconButton key={option.type} label={'Add ' + option.label} onClick={() => runEdit(() => addLayerStyle(option.type))} side="bottom" size="sm" tooltip={'Add ' + option.label}>
+                <Glyph aria-hidden="true" className="h-4 w-4" />
+              </TooltipIconButton>
+            );
+          })}
           <AddPopover
             contentClassName="z-dialog w-[278px] rounded-floating border border-hairline bg-panel-raised p-2 text-[12px] text-primary shadow-floating"
-            iconClassName="h-3 w-3"
+            iconClassName="h-4 w-4"
+            iconOnly
             label="Add layer style"
             open={styleAddPopoverOpen}
             onOpenChange={(open) => {
@@ -3389,7 +3366,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                 setActiveStyleType(null);
               }
             }}
-            triggerClassName="focus-ring inline-flex min-h-7 items-center gap-1 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+            triggerClassName={BUTTON_ICON}
           >
                 <div className="mb-2 flex h-7 items-center gap-2 rounded bg-control-fill px-2">
                   <input
@@ -3515,8 +3492,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
       <LayerStylePresetTiles builtIn={filteredBuiltInLayerStylePresets} custom={filteredCustomLayerStylePresets}
         onApply={applyPresetTile} onDelete={stylePreset.openDelete} />
 
-      <div className="flex flex-wrap gap-1">
-        {layerStylePresetEmptyState ? (
+      {layerStylePresetEmptyState ? (
           <div className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 rounded bg-inset px-2 py-1 text-[11px] text-muted">
             <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             <span className="min-w-0 flex-1 leading-4">{layerStylePresetEmptyState.body}</span>
@@ -3529,28 +3505,6 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
             </button>
           </div>
         ) : null}
-        <TooltipButton
-          className={BUTTON_CHIP_GHOST}
-          disabled={saveStyleMeta.disabled}
-          label={saveStyleMeta.ariaLabel}
-          onClick={stylePreset.open}
-          tooltip={saveStyleMeta.tooltip}
-        >
-          + Save styles
-        </TooltipButton>
-      </div>
-      {styleCount === 0 ? <div className="flex flex-wrap items-center gap-1">
-          {EMPTY_LAYER_STYLE_QUICK_STARTS.map((option) => (
-            <button
-              className={BUTTON_CHIP}
-              key={option.type}
-              onClick={() => runEdit(() => addLayerStyle(option.type))}
-              type="button"
-            >
-              {option.label}
-            </button>
-          ))}
-        </div> : null}
 
       {styles.map((style, index) => {
           const styleLabel = LAYER_STYLE_LABELS[style.type];
@@ -3949,6 +3903,8 @@ const EffectOpacityControls = memo(function EffectOpacityControls({ createGestur
     </div>
     <EffectDraftSlider
       createGesture={createGesture}
+      defaultValue={1}
+      kind="opacity"
       label="Effect strength"
       max={1}
       min={0}

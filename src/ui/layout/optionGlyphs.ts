@@ -1,8 +1,17 @@
-import { createElement, type ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
 
 import type { ShapeKind } from '@/model/EditorValueTypes';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { SOLID, createIcon } from '@/ui/icons/createIcon';
+import { Desaturate, Saturate } from '@/ui/icons/glyphs/correct';
+import {
+  AlignedSource, Blur, DistortFrame, GrowPixels, HealSampled, HealSpot, PushPixels, SameSpotSource, ScaleFrame, ShrinkPixels, ToBackground, ToForeground, TwirlPixels,
+} from '@/ui/icons/glyphs/extra-slim-options';
+import { AllLayers, ThisLayer } from '@/ui/icons/glyphs/layer';
+import {
+  CornerPoint, Darken, Everywhere, Highlights, Lighten, Midtones, PickGroup, PickLayer, Shadows, Sharpen, SmoothPoint, SpreadByCorners, SpreadByEdges, TouchingOnly,
+} from '@/ui/icons/glyphs/option';
+import { LassoFree, LassoPolygon, Selection, SelectionEllipse, ToSelection } from '@/ui/icons/glyphs/selection';
 
 const BACK = 'M2.25 2.25H9.75V9.75H2.25Z';
 const FRONT = 'M6.25 6.25H13.75V13.75H6.25Z';
@@ -32,16 +41,35 @@ const ShapeStar = createIcon('shape-star', [
   ['path', { d: 'M8 1.9L9.85 5.75L14.1 6.3L11 9.2L11.75 13.4L8 11.35L4.25 13.4L5 9.2L1.9 6.3L6.15 5.75Z' }],
 ]);
 
-export const COMBINE_ICONS: Record<SelectionCombineMode, ReactNode> = {
-  replace: createElement(CombineNew, { size: 16 }),
-  add: createElement(CombineAdd, { size: 16 }),
-  subtract: createElement(CombineSubtract, { size: 16 }),
-  intersect: createElement(CombineIntersect, { size: 16 }),
+export const COMBINE_ICONS: Record<SelectionCombineMode, LucideIcon> = {
+  replace: CombineNew,
+  add: CombineAdd,
+  subtract: CombineSubtract,
+  intersect: CombineIntersect,
 };
-export const SHAPE_ICONS: Record<ShapeKind, ReactNode> = {
-  rect: createElement(ShapeRectangle, { size: 16 }),
-  ellipse: createElement(ShapeEllipse, { size: 16 }),
-  line: createElement(ShapeLine, { size: 16 }),
-  polygon: createElement(ShapePolygon, { size: 16 }),
-  star: createElement(ShapeStar, { size: 16 }),
+export const SHAPE_ICONS: Record<ShapeKind, LucideIcon> = {
+  rect: ShapeRectangle,
+  ellipse: ShapeEllipse,
+  line: ShapeLine,
+  polygon: ShapePolygon,
+  star: ShapeStar,
 };
+
+/** The values are the ones each control stores, so a glyph is found by the choice it stands for. */
+export const MARQUEE_GLYPHS = { rectangle: Selection, ellipse: SelectionEllipse };
+export const LASSO_GLYPHS = { freehand: LassoFree, polygon: LassoPolygon, 'ring-assist': ToSelection };
+export const SPREAD_GLYPHS = { on: TouchingOnly, off: Everywhere };
+export const CONNECTIVITY_GLYPHS = { orthogonal: SpreadByEdges, diagonal: SpreadByCorners };
+/** Which layers a tool reads; the tools store the answer as on/off or by name. */
+export const SAMPLE_GLYPHS = { on: AllLayers, merged: AllLayers, off: ThisLayer, layer: ThisLayer };
+export const AUTO_SELECT_GLYPHS = { layer: PickLayer, group: PickGroup };
+export const DODGE_BURN_GLYPHS = { dodge: Lighten, burn: Darken };
+export const TONE_GLYPHS = { shadows: Shadows, midtones: Midtones, highlights: Highlights };
+export const SPONGE_GLYPHS = { saturate: Saturate, desaturate: Desaturate };
+export const BLUR_SHARPEN_GLYPHS = { blur: Blur, sharpen: Sharpen };
+export const LIQUIFY_GLYPHS = { push: PushPixels, grow: GrowPixels, shrink: ShrinkPixels, twirl: TwirlPixels };
+export const HEAL_GLYPHS = { automatic: HealSpot, sampled: HealSampled };
+export const SOURCE_GLYPHS = { fixed: SameSpotSource, aligned: AlignedSource };
+export const PICK_TARGET_GLYPHS = { foreground: ToForeground, background: ToBackground };
+export const TRANSFORM_GLYPHS = { scale: ScaleFrame, distort: DistortFrame };
+export const ANCHOR_GLYPHS = { corner: CornerPoint, smooth: SmoothPoint };

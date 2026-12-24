@@ -99,8 +99,6 @@ export function LayerOpacityControl({ layerId, value: settledValue, mixed: settl
   };
   return <div data-layer-opacity-control="true" aria-disabled={!layerId}
     className={clsx('flex h-8 items-center gap-2 rounded px-1 [container-type:inline-size] transition-colors duration-150 ease-pro',
-      // In the Pro dock the panel's top edge would cut the slider's value bubble in half; the number beside it says the same.
-      '[[data-pro-dock-scroll]_&_[data-slider-bubble]]:hidden',
       !layerId && 'cursor-default')}
     onPointerDownCapture={event => {
       setQuiet(true);
@@ -176,7 +174,7 @@ export function LayerOpacityControl({ layerId, value: settledValue, mixed: settl
       }}
       onPointerCancelCapture={event => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
       onLostPointerCapture={event => { if (gesture.current.pointer === event.pointerId) endGesture(); }}>
-      <Slider deferKeyboardCommit ariaLabel={label} label={label} disabledTooltip={tooltip} tooltip={quiet ? undefined : tooltip} disabled={!layerId}
+      <Slider kind="opacity" defaultValue={100} onThumbDoubleClick={() => { if (mixed || value !== 100) setOpacity(100); }} deferKeyboardCommit ariaLabel={label} label={label} disabledTooltip={tooltip} tooltip={quiet ? undefined : tooltip} disabled={!layerId}
         value={value} valueText={layerId ? mixed ? LAYER_OPACITY_DRAFT_COPY.mixed : value.toString() + '%' : '--'}
         onChange={next => {
           if (!mixed && next === value) return;

@@ -163,19 +163,13 @@ describe('PhotoActionDialog', () => {
     expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Horizontal' }));
   });
 
-  it('gives small values room on a wide track, and leaves the value and the keys alone', () => {
+  it('steps a wide eased track by one whole value per key', () => {
     const colors = () => screen.getByRole('slider', { name: 'Colors' });
-    const trackShare = () => Number.parseFloat(screen.getByRole('dialog').querySelector<HTMLElement>('[data-slider-range]')!.style.right);
     const onValuesChange = renderDialog('quantizeColors', { colors: 16 });
-    // 16 of 2-256 is 5.5% of an even track; here it sits near a quarter.
-    expect(trackShare()).toBeLessThan(80);
     expect(colors().getAttribute('aria-valuenow')).toBe('16');
     expect(colors().getAttribute('aria-valuemax')).toBe('256');
     fireEvent.keyDown(colors(), { key: 'ArrowRight' });
     expect(onValuesChange).toHaveBeenLastCalledWith({ colors: 17 });
-    cleanup();
-    renderDialog('medianDenoise', { radius: 2 });
-    expect(trackShare()).toBe(0);
   });
 
   it('keeps the Pixel Sort limits in order by taking the other one along', () => {

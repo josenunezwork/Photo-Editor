@@ -1,4 +1,4 @@
-import { CircleHelp, RotateCcw } from 'lucide-react';
+import { CircleHelp, Plus, RotateCcw } from 'lucide-react';
 import { Pipette } from '@/ui/icons/toolIcons';
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
@@ -17,7 +17,8 @@ import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { Checkbox, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
-import { BUTTON_ICON_SMALL, BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
+import { AutoLevels, Reset } from '@/ui/icons/glyphs/correct';
+import { BUTTON_ICON, BUTTON_ICON_SMALL, BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, resetEffectParameter } from './ParameterSliderControls';
 import { TooltipButton } from './inspectorPrimitives';
 import {
@@ -401,7 +402,7 @@ export function LevelsWidget({ createGesture, histogram, levels, nodeId, onSet }
       {/* One arrow key press on an endpoint is one level, as on the handles above. */}
       <EffectDraftSlider createGesture={gesture} constrain={next => clampFinite(next, min, max)}
         label={label} min={name === 'gamma' ? 0.1 : 0} max={name === 'gamma' ? 10 : 1} step={level ? 1 / TONE_LEVEL_MAX : step}
-        value={current[name]} valueText={String(shown(current[name]))}
+        defaultValue={defaultValue} value={current[name]} valueText={String(shown(current[name]))}
         onThumbDoubleClick={() => resetEffectParameter(gesture, defaultValue, current[name])} />
     </div>;
   };
@@ -424,8 +425,8 @@ export function LevelsWidget({ createGesture, histogram, levels, nodeId, onSet }
       <Select label="Levels channel" onChange={next => setChannel(next as LevelsChannel)}
         options={toneChannelOptions(CHANNEL_LABELS.value, entry => levelsChannelEdited(levels[entry]))} value={channel} />
       <Tooltip content={displayHistogram ? LEVELS_INLINE_COPY.autoHelp : LEVELS_INLINE_COPY.autoUnavailable}>
-        <button aria-disabled={!displayHistogram} className={CURVE_GHOST_BUTTON_CLASS}
-          data-levels-auto="true" onClick={applyAuto} type="button">{LEVELS_INLINE_COPY.auto}</button>
+        <button aria-disabled={!displayHistogram} aria-label={LEVELS_INLINE_COPY.auto} className={BUTTON_ICON}
+          data-levels-auto="true" onClick={applyAuto} type="button"><AutoLevels aria-hidden="true" className="h-4 w-4" /></button>
       </Tooltip>
     </div>
     <div className="space-y-0.5">
@@ -475,7 +476,6 @@ function levelsChannelEdited(state: LevelsMap[LevelsChannel]): boolean {
   return state.lowInput !== 0 || state.gamma !== 1 || state.highInput !== 1 || state.lowOutput !== 0 || state.highOutput !== 1;
 }
 
-const CURVE_GHOST_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press h-7 whitespace-nowrap rounded bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11';
 
 /** Radius of the target around each curve point, in graph units (about a screen pixel each). */
 const CURVE_HIT_RADIUS = 12;
@@ -792,22 +792,25 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         onClose={() => { setPicking(false); pickerButton.current?.focus(); }} /> : null}
       <div className="flex items-center gap-1">
         {/* One button in both states, so the press that reaches the limit keeps focus. aria-disabled, not disabled:
-            a disabled button takes no focus, so its reason would be unreachable. The limit tooltip opens only at the limit. */}
-        <Tooltip content={CURVE_EDIT_COPY.addLimit} open={atPointLimit ? undefined : false} side="top">
-          <button aria-disabled={atPointLimit} aria-label={atPointLimit ? `${CURVE_EDIT_COPY.add} · ${CURVE_EDIT_COPY.addLimit}` : undefined}
-            className={CURVE_GHOST_BUTTON_CLASS} data-curve-add-point="true"
+            a disabled button takes no focus, so its reason would be unreachable. The tooltip names the limit once it is reached. */}
+        <Tooltip content={atPointLimit ? CURVE_EDIT_COPY.addLimit : CURVE_EDIT_COPY.add} side="top">
+          <button aria-disabled={atPointLimit} aria-label={atPointLimit ? `${CURVE_EDIT_COPY.add} · ${CURVE_EDIT_COPY.addLimit}` : CURVE_EDIT_COPY.add}
+            className={BUTTON_ICON} data-curve-add-point="true"
             onClick={() => { if (!atPointLimit) addKeyboardPoint(); }} type="button">
-            {CURVE_EDIT_COPY.add}
+            <Plus aria-hidden="true" className="h-4 w-4" />
           </button>
         </Tooltip>
-        <button
-          aria-disabled={atIdentity}
-          className={CURVE_GHOST_BUTTON_CLASS}
-          onClick={() => { if (!atIdentity) editing.updatePoints(identityPoints, null); }}
-          type="button"
-        >
-          {CURVE_EDIT_COPY.resetChannel}
-        </button>
+        <Tooltip content={CURVE_EDIT_COPY.resetChannel} side="top">
+          <button
+            aria-disabled={atIdentity}
+            aria-label={CURVE_EDIT_COPY.resetChannel}
+            className={BUTTON_ICON}
+            onClick={() => { if (!atIdentity) editing.updatePoints(identityPoints, null); }}
+            type="button"
+          >
+            <Reset aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </Tooltip>
         <CurveReadout points={points} selected={selectedPoint} svgRef={svgRef} />
         <Tooltip content={CURVE_EDIT_COPY.help} side="left">
           <button aria-describedby={feedbackId} aria-label={CURVE_EDIT_COPY.helpLabel}

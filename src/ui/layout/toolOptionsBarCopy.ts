@@ -14,6 +14,9 @@ import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 export const GHOST_OPTION_BUTTON_CLASS =
   'btn btn-ghost focus-ring mo-press h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
+/** Inside More, a control that prints its own name sets it in the row's caption column (w-20 and its gap), under the other captions. */
+export const MORE_OWN_LABEL_CLASS = '[[data-options-more-content]_&]:-ml-[92px] [[data-options-more-content]_&]:w-[84px] [[data-options-more-content]_&]:pl-0 [[data-options-more-content]_&]:text-left';
+
 /** The Mac keyboard labels the key Option; elsewhere it reads Alt. */
 function altModifierWord(platform?: string): 'Option' | 'Alt' {
   return shortcutPlatform(platform) === 'mac' ? 'Option' : 'Alt';
@@ -125,10 +128,15 @@ export const toolOptionsBarCopy = {
   gradientReverseTooltip: 'Swap the start and end colors',
   gradientDitherLabel: 'Dither',
   gradientDitherTooltip: 'Add subtle noise to reduce visible banding in smooth gradients',
-  moveAutoSelectTooltips: {
-    off: 'Drag anywhere to move the selected layer',
-    layer: 'Pick up the layer under the pointer',
-    group: 'Pick up the whole group under the pointer',
+  moveAutoSelect: {
+    caption: 'Auto-select',
+    label: 'Move auto-select',
+    turnOn: 'A drag moves the selected layer, wherever it starts',
+    turnOff: 'A drag picks up what is under the pointer',
+    targets: [
+      { value: 'layer', label: 'Layer', tooltip: 'Pick up the layer under the pointer' },
+      { value: 'group', label: 'Group', tooltip: 'Pick up the whole group under the pointer' },
+    ],
   },
   marqueeSizeCaption: 'Size',
   marqueeSizeLabel: 'Marquee size or ratio',
@@ -139,10 +147,7 @@ export const toolOptionsBarCopy = {
     { value: 'conical', label: 'Conical' },
     { value: 'reflected', label: 'Reflected' },
   ],
-  cropStartCaption: 'Frame',
-  cropStartCanvas: 'Reset',
   cropStartCanvasAria: 'Reset the crop frame',
-  cropStartSelection: 'From selection',
   cropStartSelectionAria: 'Start from selection',
   cropStartCanvasHint: 'Back to the whole photo, or as much as the ratio allows, and straight',
   cropStartSelectionHint: 'Frame the box around the selection; the selection itself stays unchanged until Apply',
@@ -176,7 +181,7 @@ export const toolOptionsBarCopy = {
   cloneTargetNeeded: 'Choose an unlocked pixel layer',
   retouchLayerName: 'Retouch',
   retouchLayerAction: 'New layer',
-  retouchLayerTooltip: 'Retouch on a new empty layer, sampling all layers, so the photo stays untouched',
+  retouchLayerTooltip: 'Retouch on a new empty layer, so the photo stays untouched',
   cloneMaskTarget: 'Select the layer’s pixels to clone',
 
 
@@ -226,7 +231,9 @@ export const toolOptionsBarCopy = {
   healModeLabel: 'Healing mode',
   healEdge: { label: 'Always firm', tooltip: 'Spot Healing keeps a firm edge; switch to Sampled to set Hardness' },
   healAutomaticLabel: 'Spot Healing',
+  healAutomaticTooltip: 'Finds matching texture around the spot by itself',
   healSampledLabel: 'Sampled',
+  healSampledTooltip: 'Copies texture from a source you set',
   healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Healing finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to set a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
 
   /**

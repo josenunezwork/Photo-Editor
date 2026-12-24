@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { layerStyleSliderRange } from '@/lib/shell/propertiesPanelNotes';
 import { useEditorStore } from '@/state/editorStore';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { sliderKindOfParam } from '@/ui/primitives/sliderArt';
 
 import { ADJUSTMENT_CONTROL_COPY as COPY } from './adjustmentControlCopy';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter, sliderOrigin } from './ParameterSliderControls';
@@ -80,6 +81,7 @@ export function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styl
         </span>
       </div>
       <EffectDraftSlider createGesture={createGesture} label={accessibleLabel} max={max} min={min} step={step} value={value}
+        defaultValue={typeof defaultValue === 'number' ? defaultValue : undefined} kind={sliderKindOfParam(spec.name)}
         origin={sliderOrigin({ min, max })} valueText={formatNumber(value, step) + (suffix ? ' ' + suffix : '')}
         onThumbDoubleClick={() => resetEffectParameter(createGesture, defaultValue, value)} />
       <ClampNotice text={clampNotice} />

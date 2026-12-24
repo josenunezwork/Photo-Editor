@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   HUE_RANGE_LABELS,
   SELECTIVE_COLOR_RANGES,
@@ -19,6 +19,7 @@ import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { CurvesWidget, LevelsWidget } from './ToneWidgets';
 import { EffectColorInput, GradientRampWidget } from './GradientRampWidget';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, ScalarSliderControl, formatNumber, resetEffectParameter, sliderOrigin } from './ParameterSliderControls';
+import { sliderKindOfParam } from '@/ui/primitives/sliderArt';
 
 import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import type { OpenEffectColorReview } from './EffectColorReviewLauncher';
@@ -239,12 +240,11 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, displaySc
           max={max} min={min} onSet={update} step={step} unit={suffix || undefined} value={entry}
           onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label + ' ' + label, typed, committed, suffix))} />
       </div>
-      <div className={track ? 'color-balance-track relative' : undefined} data-color-balance-axis={track ? spec.name : undefined}
-        style={track ? { '--balance-gradient': track } as CSSProperties : undefined}>
+      <div data-color-balance-axis={track ? spec.name : undefined}>
         <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={max} min={min} step={step} value={entry}
+          defaultValue={entryDefault} kind={sliderKindOfParam(spec.name)} trackGradient={track}
           origin={sliderOrigin({ min, max })} valueText={format(entry) + suffix}
           onThumbDoubleClick={() => resetEffectParameter(entryGesture, entryDefault, entry)} />
-        {track ? <span aria-hidden="true" data-balance-neutral="" className="pointer-events-none absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-primary" /> : null}
       </div>
       <ClampNotice text={clampNotice} />
     </div>
