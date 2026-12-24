@@ -314,7 +314,7 @@ function settleHubPhotoOpen(token: object | null): void {
   settleHubOpeningPhoto(token, !useEditorStore.getState().hubOpen);
 }
 
-function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
+function publishDocumentTabsBusyToAppFrame(busy: boolean): void {
   const chrome = globalThis.document.querySelector<HTMLElement>('.app-chrome');
   if (!chrome) return;
   if (busy) {
@@ -483,7 +483,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     // without it the preview stays over the real photo until something else redraws the canvas.
     attempt(() => { dirtyRef.current = true; });
     attempt(() => { tabOperationBusyRef.current = false; });
-    attempt(() => { publishDocumentTabsBusyToEditorChrome(false); });
+    attempt(() => { publishDocumentTabsBusyToAppFrame(false); });
     attempt(() => { setDocumentTabsBusy(false); });
     if (firstError !== null) throw firstError;
   }, [dirtyRef, setDocumentTabsBusy, tabOperationBusyRef, tabTransitionRef]);
@@ -492,7 +492,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       tabOperationBusyRef.current = true;
       tabTransitionRef.current = true;
       setDocumentTabsBusy(true);
-      publishDocumentTabsBusyToEditorChrome(true);
+      publishDocumentTabsBusyToAppFrame(true);
     } catch (error) {
       try { releaseTabBusy(); } catch { /* Preserve acquisition failure. */ }
       throw error;
@@ -1944,7 +1944,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!openedDocument || !documentTabsRef.current.some((tab) => tab.id === tabId)) {
       tabTransitionRef.current = false;
       tabOperationBusyRef.current = false;
-      publishDocumentTabsBusyToEditorChrome(false);
+      publishDocumentTabsBusyToAppFrame(false);
       setDocumentTabsBusy(false);
       sourceState.releaseDocumentTransition(transitionToken);
       transitionActive = false;

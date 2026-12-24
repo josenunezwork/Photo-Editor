@@ -239,7 +239,7 @@ describe('installGlobalErrorHandlers', () => {
 describe('isModulePreloadError', () => {
   it('recognises every engine wording for a missing chunk', () => {
     const wordings = [
-      'Failed to fetch dynamically imported module: /assets/EditorChrome-a1b2c3.js',
+      'Failed to fetch dynamically imported module: /assets/lazyEditorSurfaces-a1b2c3.js',
       'error loading dynamically imported module',
       'Importing a module script failed.',
       'Unable to preload CSS for /assets/index-d4e5f6.css',

@@ -2,7 +2,7 @@
  * The editor chrome's Suspense seat.
  *
  * The five chrome surfaces (`ToolOptionsBar`, `Toolbar`, `DocumentTabStrip`,
- * `PanelDock`, `StatusBar`) all resolve from the one lazy `EditorChrome` chunk.
+ * `PanelDock`, `StatusBar`) all resolve from the one `lazyEditorSurfaces` chunk.
  * The tracks that hold them are not the problem: `.app-chrome` templates
  * `var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)`
  * and the editor `<main>` templates `var(--toolbar-w) minmax(0, 1fr) 4px <dock>px`
@@ -23,12 +23,12 @@
  * Boot cost is the constraint (ADR 0068 / §Guardrails): a Suspense fallback must
  * live in the boot chunk, so this module is imported STATICALLY by `AppShell` and
  * is deliberately markup-only — no store reads, no hooks, no imports. It must
- * never be re-exported from `@/ui/layout/EditorChrome`, which is the lazy barrel
+ * never be re-exported from `@/ui/layout/lazyEditorSurfaces`, which is the lazy barrel
  * this component exists to cover.
  */
 
 /** The five editor-chrome surfaces that mount behind the lazy chunk. */
-export type EditorChromeSeat = 'dock' | 'options' | 'rail' | 'status' | 'tabs';
+export type EditorSurfaceSeat = 'dock' | 'options' | 'rail' | 'status' | 'tabs';
 
 /**
  * Each seat's class stack, kept deliberately parallel to the root element of the
@@ -50,7 +50,7 @@ export type EditorChromeSeat = 'dock' | 'options' | 'rail' | 'status' | 'tabs';
  *               whole contract here.
  * - `status`  → `StatusBar.tsx`'s `<footer>`:       `h-statusbar`, `border-t`, `bg-app`.
  */
-const EDITOR_CHROME_SEAT_CLASS: Record<EditorChromeSeat, string> = {
+const EDITOR_SURFACE_SEAT_CLASS: Record<EditorSurfaceSeat, string> = {
   dock: 'graphite-dock min-h-0 border-l border-strong bg-panel',
   options: 'graphite-top h-optionsbar border-b border-strong bg-panel-raised',
   rail: 'w-toolbar border-r border-strong bg-panel',
@@ -58,8 +58,8 @@ const EDITOR_CHROME_SEAT_CLASS: Record<EditorChromeSeat, string> = {
   tabs: 'graphite-tabs h-8 min-h-8 border-b border-strong bg-app [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:min-h-12',
 };
 
-export interface EditorChromeSkeletonProps {
-  readonly seat: EditorChromeSeat;
+export interface EditorSurfacesSkeletonProps {
+  readonly seat: EditorSurfaceSeat;
 }
 
 /**
@@ -72,11 +72,11 @@ export interface EditorChromeSkeletonProps {
  * `CreativeStudioLoadingSurface`) are `role="region"` hosts with live copy a
  * screen reader can act on. On a hidden div it would be inert markup.
  */
-export function EditorChromeSkeleton({ seat }: EditorChromeSkeletonProps) {
+export function EditorSurfacesSkeleton({ seat }: EditorSurfacesSkeletonProps) {
   return (
     <div
       aria-hidden="true"
-      className={EDITOR_CHROME_SEAT_CLASS[seat]}
+      className={EDITOR_SURFACE_SEAT_CLASS[seat]}
       data-editor-chrome-skeleton={seat}
     />
   );
