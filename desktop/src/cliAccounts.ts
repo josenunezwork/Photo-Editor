@@ -26,7 +26,7 @@ import {
   type DesktopAccountCliId,
   type DesktopAccountList,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { candidatePaths, cliProgram, cliSearchPath, isSafeExecutable, newestExecutable, parseVersion, SCRUBBED_PATH, scrubbedEnvironment, versionManagerPaths } from './aiCliCatalog';
+import { candidatePaths, canRunCli, cliSearchPath, isSafeExecutable, newestExecutable, parseVersion, SCRUBBED_PATH, scrubbedEnvironment, versionManagerPaths } from './aiCliCatalog';
 import { DesktopSectionError } from './ipcRouter';
 
 export const ACCOUNT_PROBE_TIMEOUT_MS = 5000;
@@ -64,12 +64,10 @@ export function statusSandboxProfile(denyRead: string): string | null {
 /** The exact text of the sign-in script for `path` and `id`; null when the path is not safe to write. */
 export function signInScript(path: string, id: DesktopAccountCliId): string | null {
   if (!SIGN_IN_PATH.test(path) || !nodePath.isAbsolute(path)) return null;
-  const program = cliProgram(path);
-  if (program === null || !SIGN_IN_PATH.test(program)) return null;
   const argv = SIGN_IN_ARGV[id];
   const search = cliSearchPath(path);
   if (search !== SCRUBBED_PATH && !SIGN_IN_PATH.test(search.replaceAll(':', ''))) return null;
-  return `#!/bin/zsh -f\nexport PATH=${search === SCRUBBED_PATH ? search : `'${search}'`}\nexec '${program}'${argv.map(word => ` ${word}`).join('')}\n`;
+  return `#!/bin/zsh -f\nexport PATH=${search === SCRUBBED_PATH ? search : `'${search}'`}\nexec '${path}'${argv.map(word => ` ${word}`).join('')}\n`;
 }
 
 export interface ProbeOutcome {
@@ -80,7 +78,7 @@ export interface ProbeOutcome {
 
 export interface CliAccountsDeps {
   readonly home: string;
-  /** Kind and mode of the file at `path`, following links; null when absent. */
+  /** Kind and mode of the file at `path`, following links; null when absent or not allowed to run (`canRunCli`). */
   readonly stat: (path: string) => Promise<{ readonly isFile: boolean; readonly mode: number } | null>;
   /** `<file> --version`: no shell, scrubbed env, 5 s. Resolves stdout; rejects on any failure. */
   readonly version: (file: string) => Promise<string>;
@@ -227,7 +225,7 @@ export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
   };
 }
 
-/** `cli` is the catalogued path of the CLI, whose folder sets the search path; `file` is its real path or sandbox-exec. */
+/** `cli` is the catalogued path of the CLI, whose folder sets the search path; `file` is that path or sandbox-exec. */
 function run(file: string, args: readonly string[], options: { cwd: string; cli: string }): Promise<ProbeOutcome> {
   return new Promise(resolve => {
     execFile(file, [...args], {
@@ -247,6 +245,7 @@ export function nodeCliAccountsDeps(denyRead: string): CliAccountsDeps {
   return {
     home: homedir(),
     stat: async (path) => {
+      if (!canRunCli(path)) return null;
       try {
         const info = await nodeFs.stat(path);
         return { isFile: info.isFile(), mode: info.mode };
@@ -255,18 +254,16 @@ export function nodeCliAccountsDeps(denyRead: string): CliAccountsDeps {
       }
     },
     version: async (file) => {
-      const program = cliProgram(file);
-      if (program === null) throw new Error('version failed');
-      const outcome = await run(program, ['--version'], { cwd: homedir(), cli: file });
+      if (!canRunCli(file)) throw new Error('version failed');
+      const outcome = await run(file, ['--version'], { cwd: homedir(), cli: file });
       if (outcome.code !== 0) throw new Error('version failed');
       return outcome.stdout;
     },
     sandboxed: async (file, args) => {
-      const program = cliProgram(file);
-      if (profile === null || program === null) return { code: null, stdout: '' };
+      if (profile === null || !canRunCli(file)) return { code: null, stdout: '' };
       const folder = await nodeFs.mkdtemp(nodePath.join(tmpdir(), 'gimpshop-account-probe-'));
       try {
-        return await run(SANDBOX_EXEC, ['-p', profile, program, ...args], { cwd: folder, cli: file });
+        return await run(SANDBOX_EXEC, ['-p', profile, file, ...args], { cwd: folder, cli: file });
       } finally {
         await nodeFs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
       }

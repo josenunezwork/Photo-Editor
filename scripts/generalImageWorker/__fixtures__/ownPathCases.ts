@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-const program = (path: string): string => { mkdirSync(dirname(path), { recursive: true, mode: 0o755 }); writeFileSync(path, '#!/bin/sh\n'); chmodSync(path, 0o755); return path; };
+const program = (path: string, body = 'echo 9.9.9'): string => { mkdirSync(dirname(path), { recursive: true, mode: 0o755 }); writeFileSync(path, `#!/bin/sh\n${body}\n`); chmodSync(path, 0o755); return path; };
 const link = (path: string, target: string): string => { mkdirSync(dirname(path), { recursive: true, mode: 0o755 }); symlinkSync(target, path); return path; };
 const acl = (entry: string, path: string): void => { execFileSync('/bin/chmod', ['+a', entry, path]); };
 
@@ -11,10 +11,26 @@ export interface OwnPathCase {
   readonly name: string;
   readonly macOnly?: true;
   /** Builds the files under `root`; answers the path to ask about and the real path expected, null when refused. */
+  /** What the app's version check answers by running `path` (null: it must run nothing). Absent: not run. */
+  readonly answers?: string | null;
   readonly build: (root: string) => { readonly path: string; readonly real: string | null };
 }
 
+/** A link in `folder` that reaches a safe program through a folder others can write. */
+const throughOpenFolder = (folder: string): OwnPathCase['build'] => root => {
+  const real = program(join(root, 'safe/cli')); link(join(root, 'shared/hop'), real);
+  const path = link(join(root, folder, 'claude'), join(root, 'shared/hop')); chmodSync(join(root, 'shared'), 0o777);
+  return { path, real: null };
+};
+
 export const OWN_PATH_CASES: readonly OwnPathCase[] = [
+  { name: 'a shim in ~/.local/bin that acts on the name it is called by', answers: '2.1.346', build: root => {
+    const real = program(join(root, 'tools/shim'), 'case "${0##*/}" in claude) echo 2.1.346;; *) exit 1;; esac');
+    return { path: link(join(root, '.local/bin/claude'), real), real };
+  } },
+  { name: 'open hop from ~/.local/bin', answers: null, build: throughOpenFolder('.local/bin') },
+  { name: 'open hop from ~/.npm-global/bin', answers: null, build: throughOpenFolder('.npm-global/bin') },
+  { name: 'open hop from a version manager', answers: null, build: throughOpenFolder('.bun/bin') },
   { name: 'a plain file', build: root => { const path = program(join(root, 'bin/cli')); return { path, real: path }; } },
   { name: 'two safe links, one of them relative', build: root => {
     const real = program(join(root, 'lib/cli.js')); link(join(root, 'mid/hop'), '../lib/cli.js');

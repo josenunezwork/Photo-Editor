@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 
 import { DESKTOP_MAX_AI_REPLY_LENGTH, type DesktopAiRunRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
-import { cliProgram, codexRunOverrides, codexToolsCleared, detectAiCatalog, nodeCatalogDeps, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
+import { canRunCli, codexRunOverrides, codexToolsCleared, detectAiCatalog, nodeCatalogDeps, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 
 export const MAX_IN_FLIGHT = 2;
@@ -61,9 +61,8 @@ function nodeDeps(): AiDeps {
     detect: () => detectAiCatalog(),
     codexCleared: (entry, model) => codexToolsCleared(nodeCatalogDeps(), entry.path, entry.version ?? '', model),
     spawn: (file, args, options) => {
-      const program = cliProgram(file);
-      if (program === null) throw new DesktopSectionError('failed');
-      return spawn(program, [...args], options);
+      if (!canRunCli(file)) throw new DesktopSectionError('failed');
+      return spawn(file, [...args], options);
     },
     env: file => scrubbedEnvironment(process.env, file),
     makeTempDir: () => nodeFs.mkdtemp(nodePath.join(tmpdir(), TEMP_PREFIX)),

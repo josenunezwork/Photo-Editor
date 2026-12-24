@@ -19,7 +19,7 @@ import { parseResponse, DESKTOP_CHANNELS, DESKTOP_EVENTS } from '../../src/lib/p
 import { OWN_PATH_CASES } from '../../scripts/generalImageWorker/__fixtures__/ownPathCases';
 import {
   candidatePaths,
-  cliProgram,
+  canRunCli,
   cliSearchPath,
   resolveOwnPath,
   CODEX_CONFIG_OVERRIDES,
@@ -453,23 +453,52 @@ describe('CLIs installed with a version manager', () => {
     expect(resolveOwnPath(path)).toBe(real);
   });
 
-  it('refuses a link that passes through a folder others can write, and runs the resolved file otherwise', async () => {
+  it.each(OWN_PATH_CASES.filter(entry => entry.answers !== undefined))('runs by the path it was found at, or not at all: $name', async ({ build, answers }) => {
+    const { path } = build(person);
+    const ran = await nodeCatalogDeps().probe(path, ['--version'], 5000).then(text => text.trim(), () => null);
+    expect(ran).toBe(answers);
+    expect(canRunCli(path)).toBe(answers !== null);
+    expect(candidatePaths(person).claude.includes(path)).toBe(answers !== null);
+    // Sign-in finds its copy with this stat, then starts it by the same path.
+    expect((await nodeCliAccountsDeps(nodePath.join(person, 'data')).stat(path)) !== null).toBe(answers !== null);
+    expect(signInScript(path, 'claude')).toContain(`\nexec '${path}' auth login\n`);
+  });
+
+  it('checks again just before a run: a folder opened up after detection runs nothing', async () => {
     const real = put('safe/cli', says('2.1.346'));
-    const cli = nodePath.join(person, NVM, 'v22.4.1/bin/claude');
-    for (const folder of [nodePath.dirname(cli), nodePath.join(person, 'shared')]) mkdirSync(folder, { recursive: true, mode: 0o755 });
-    const hop = nodePath.join(person, 'shared/hop');
-    symlinkSync(real, hop);
-    symlinkSync(hop, cli);
-    expect(candidatePaths(person).claude).toContain(cli);
-    expect(cliProgram(cli)).toBe(real);
-    chmodSync(nodePath.dirname(hop), 0o777);
-    expect(candidatePaths(person).claude).not.toContain(cli);
-    // Opened up after detection: nothing runs.
-    expect(cliProgram(cli)).toBeNull();
-    expect(signInScript(cli, 'claude')).toBeNull();
-    await expect(nodeCatalogDeps().probe(cli, ['--version'], 2000)).rejects.toThrow('probe failed');
-    // The four original folders keep their older rule.
-    expect(cliProgram('/opt/homebrew/bin/not-installed')).toBe('/opt/homebrew/bin/not-installed');
+    const cli = nodePath.join(person, '.local/bin/claude');
+    mkdirSync(nodePath.dirname(cli), { recursive: true });
+    symlinkSync(real, cli);
+    expect((await detect()).runnable.get('claude')?.path).toBe(cli);
+    chmodSync(nodePath.dirname(real), 0o777);
+    await expect(nodeCatalogDeps().probe(cli, ['--version'], 5000)).rejects.toThrow('probe failed');
+    await expect(nodeCliAccountsDeps(nodePath.join(person, 'data')).version(cli)).rejects.toThrow('version failed');
+  });
+
+  it('Homebrew: its bin folder may be writable by the admin group, and nothing beyond it', () => {
+    type Entry = NonNullable<ReturnType<CliFiles['lstat']>>;
+    const world = (folder: string, target: string, over: Record<string, Partial<Entry>> = {}): CliFiles => ({
+      uid: 501,
+      list: () => [],
+      readlink: at => (at === `${folder}/claude` ? target : at === '/h/shared/hop' ? '/h/safe/cli' : null),
+      othersMayWrite: () => false,
+      lstat: (at) => {
+        const kind = at === `${folder}/claude` || at === '/h/shared/hop' ? 'link' : at === '/h/safe/cli' ? 'file' : 'folder';
+        return { kind, mode: kind === 'file' ? 0o755 : at === folder ? 0o775 : 0o755, uid: 501, gid: at === folder ? 80 : 20, ...over[at] };
+      },
+    });
+    for (const folder of ['/opt/homebrew/bin', '/usr/local/bin']) {
+      const cli = `${folder}/claude`;
+      expect(canRunCli(cli, world(folder, '/h/safe/cli'))).toBe(true);
+      expect(canRunCli(cli, world(folder, '/h/shared/hop'))).toBe(true);
+      expect(canRunCli(cli, world(folder, '/h/shared/hop', { '/h/shared': { mode: 0o777 } }))).toBe(false);
+      expect(canRunCli(cli, world(folder, '/h/shared/hop', { '/h/shared': { mode: 0o775, gid: 80 } }))).toBe(false);
+      expect(canRunCli(cli, world(folder, '/h/safe/cli', { [folder]: { mode: 0o777 } }))).toBe(false);
+      expect(canRunCli(cli, world(folder, '/h/safe/cli', { [folder]: { gid: 20 } }))).toBe(false);
+      expect(canRunCli(cli, world(folder, '/h/safe/cli', { [folder]: { uid: 502 } }))).toBe(false);
+    }
+    // The exception belongs to those two folders only.
+    expect(canRunCli('/h/.local/bin/claude', world('/h/.local/bin', '/h/safe/cli'))).toBe(false);
   });
 
   it('finds a CLI under an old Node behind many newer ones without it, and still lists at most 12', () => {
@@ -496,9 +525,9 @@ describe('CLIs installed with a version manager', () => {
       readlink: () => '../claude',
       othersMayWrite: () => false,
       lstat: at => {
-        if (at === path) return { kind: 'link', mode: 0o120755, uid: linkOwner };
-        if (at === '/h/.nvm/versions/node/v22.4.1/claude') return { kind: 'file', mode: 0o100755, uid: owner };
-        return path.startsWith(at) ? { kind: 'folder', mode: 0o040755, uid: at === '/' ? 0 : 501 } : null;
+        if (at === path) return { kind: 'link', mode: 0o120755, uid: linkOwner, gid: 20 };
+        if (at === '/h/.nvm/versions/node/v22.4.1/claude') return { kind: 'file', mode: 0o100755, uid: owner, gid: 20 };
+        return path.startsWith(at) ? { kind: 'folder', mode: 0o040755, uid: at === '/' ? 0 : 501, gid: 20 } : null;
       },
     });
     expect(candidatePaths('/h', files(501)).claude).toContain(path);
