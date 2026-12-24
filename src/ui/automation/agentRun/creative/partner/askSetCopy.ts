@@ -166,8 +166,8 @@ export const ASK_PROJECT_REST_COPY = {
     if (ready > 0) return `${ready} ready`;
     return `${held} ${held === 1 ? 'needs' : 'need'} you`;
   },
-  kept: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} this look`,
-  keptWithSetAside: (count: number, setAside: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} this look · ${setAside.toString()} set aside`,
+  /** The band's word: a photo finished by hand or with Ask is kept too, and may not have the look. */
+  kept: (count: number) => `${countNoun(count, 'photo')} kept`,
   keepReady: (count: number) => `Keep ${count}`,
   showHeld: (count: number) => count === 1 ? 'Show the photo' : `Show the ${count}`,
   exportCount: (count: number) => `Export ${count}`,

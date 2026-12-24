@@ -130,7 +130,7 @@ async function differFound(flagged: number) {
 it('undoes exactly the four kept tiles that differ, the same stored records as Undo on each card', async () => {
   // Reference run: the card's own Undo on each outlier, one at a time.
   renderReview();
-  await screen.findByRole('region', { name: COPY.keptSection(TOTAL) });
+  await screen.findByRole('region', { name: REVIEW_COPY.keptResults(TOTAL) });
   for (const ordinal of OUTLIERS) {
     showAll();
     const button = await within(tile(IDS[ordinal]!)).findByRole('button', { name: COPY.undo });
@@ -156,7 +156,7 @@ it('undoes exactly the four kept tiles that differ, the same stored records as U
   // The per-photo Undo is reached once per flagged kept tile, and never otherwise.
   expect(undo.mock.calls.map(([jobId, ordinal]) => [jobId, ordinal])).toEqual(manualCalls);
   expect(stored()).toEqual(manualRecords);
-  // It writes nothing else: no Keep, no Hold, no confirm dialog titled Undo All Kept.
+  // It writes nothing else: no Keep, no Hold, no confirm dialog titled Undo Every Keep.
   expect(keep).not.toHaveBeenCalled();
   expect(holdWrites.calls).toEqual([]);
   expect(screen.queryByRole('alertdialog')).toBeNull();

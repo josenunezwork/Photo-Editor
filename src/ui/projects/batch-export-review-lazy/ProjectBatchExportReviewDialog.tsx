@@ -434,6 +434,9 @@ function scopeLabel(option: BatchExportScopeOption): string {
   return option.label ?? PROJECT_BATCH_EXPORT_COPY.photoScopes[option.id];
 }
 
+/** What the person reads. The record of an export keeps the choice's own name (`scopeLabel`). */
+const shownScopeLabel = (option: BatchExportScopeOption) => option.id === 'kept' && !option.label ? COPY.withLook : scopeLabel(option);
+
 const isRejected = (ref: LibraryDocumentRef) => (ref as LibraryDocumentRef & { readonly flag?: unknown }).flag === 'reject';
 
 /** Adds "All except rejects" right after All when All holds both rejects and other photos. */
@@ -640,6 +643,9 @@ export function ProjectBatchExportReviewDialog({
   }, [fixedExtras, includeFixed, leftOutIds, scopeDocuments]);
   const activeLabel = !keptOnly && activeScope ? scopeLabel(activeScope) : scope;
   const count = activeDocuments.length;
+  const fixedCount = includeFixed ? fixedExtras.filter(photo => !leftOutIds?.has(photo.id)).length : 0;
+  const shownLabel = lookName && scope === PROJECT_BATCH_EXPORT_COPY.lookScope(lookName) ? COPY.withNamedLook(lookName, fixedCount)
+    : scope === PROJECT_BATCH_EXPORT_COPY.retryKeptScope ? COPY.remainingWithLook : activeLabel;
   const choseBroaderScope = chosenScopeId === activeScope?.id
     && chosenScopeId !== 'edited-kept' && chosenScopeId !== 'kept';
   const usesTemplate = draft.namingPattern === 'template';
@@ -745,7 +751,7 @@ export function ProjectBatchExportReviewDialog({
   }, [activeDocuments, fixKinds, lookStates, usesSavedAppearance]);
   const scopeNotice = checkingLookStatus ? COPY.lookStatus[lookStatus]
     : noFinishedPhotos && count === 0 ? COPY.noFinishedPhotos
-      // "38 photos with a kept look" beside "38 photos" would only repeat the count.
+      // "38 photos with a look" beside "38 photos" would only repeat the count.
       : appearance.kept + appearance.needsCheck > 0 && !(summaryCount > 0 && (appearance.kept === count || (split && appearance.needsCheck === 0))) ? COPY.scopeAppearance(appearance.kept, appearance.needsCheck) : '';
   const savedLine = usesSavedAppearance ? COPY.savedAppearanceHelp
     : appearance.withoutOriginal > 0 ? COPY.originalFallback(appearance.withoutOriginal) : '';
@@ -1106,8 +1112,8 @@ export function ProjectBatchExportReviewDialog({
     if (keptScope.documents.length > 0 || scopeId === 'kept') options.push(keptScope);
     return options.map(option => ({
       value: option.id,
-      label: option.documents.length > 0 ? COPY.scopeOption(scopeLabel(option), option.documents.length)
-        : COPY.scopeOptionEmpty(scopeLabel(option), option.id, lookStatus),
+      label: option.documents.length > 0 ? COPY.scopeOption(shownScopeLabel(option), option.documents.length)
+        : COPY.scopeOptionEmpty(shownScopeLabel(option), option.id, lookStatus),
       disabled: option.documents.length === 0,
     }));
   }, [keptScope, lookStatus, scopeId, scopeOptions]);
@@ -1251,7 +1257,7 @@ export function ProjectBatchExportReviewDialog({
           </div>
         ) : (
           <p className="font-medium text-primary" data-batch-export-scope="true">
-            {PROJECT_BATCH_EXPORT_COPY.photoScopeCount(activeLabel, count)}
+            {PROJECT_BATCH_EXPORT_COPY.photoScopeCount(shownLabel, count)}
           </p>
         )}
         <div className={showScopeNotice ? CALLOUT_CLASS : scopeNotice ? '-mt-1' : '-mt-2'}>

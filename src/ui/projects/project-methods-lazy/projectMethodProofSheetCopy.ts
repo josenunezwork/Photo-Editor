@@ -5,7 +5,8 @@ export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
   title: 'Proof Sheet',
   description: 'Before and after pages to review or share. Prepared on this device; nothing changes in the project.',
   photosLabel: 'Photos',
-  photosKept: (count: number) => `Kept (${count})`,
+  /** Results only: a photo finished by hand has no result to print, though the project counts it as kept. */
+  photosKept: (count: number) => `Kept results (${count})`,
   photosKeptAndReady: (count: number) => `Kept and ready (${count})`,
   photosAll: (count: number) => `All (${count})`,
   pairsPerPageLabel: 'Pairs per page',
@@ -17,6 +18,7 @@ export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
   before: 'Before',
   after: 'After',
   readyBadge: 'Ready',
+  leftOutBadge: 'Left out',
   white: 'White',
   lightGrey: 'Light gray',
   sheetSettings: (
@@ -35,11 +37,12 @@ export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
     anchorClipped ? 'cut edges flush' : '',
     dimensionText(width, height),
   ].filter(Boolean).join(', '),
-  sheetCounts: (kept: number, ready: number, checks: number) => [
-    kept ? `${kept} kept` : '',
+  sheetCounts: (kept: number, ready: number, checks: number, leftOut = 0) => [
+    kept ? countNoun(kept, 'kept result') : '',
     ready ? `${countText(ready)} ready` : '',
     checks ? (checks === 1 ? '1 needs you' : `${checks} need you`) : '',
-  ].filter(Boolean).join(' · ') || '0 kept',
+    leftOut ? `${countText(leftOut)} left out` : '',
+  ].filter(Boolean).join(' · ') || '0 kept results',
   sheetChecksHeading: (count: number) => `Need you (${count})`,
   sheetPage: (page: number, total: number) => `Page ${page} of ${total}`,
   summaryPdf: (pages: number) => `${countNoun(pages, 'page')} · 150 DPI`,

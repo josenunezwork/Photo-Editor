@@ -6,6 +6,7 @@ import { photoDeliveryHeadWitness, type ProjectDeliveryHeads } from '@/lib/libra
 import type { ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { catalogueStage, type CatalogueStageInputs } from '@/ui/projects/catalogue-flow/catalogueStage';
+import { photoDecidedCounts } from './photoDecided';
 import { projectCardDocumentSummary } from '@/ui/projects/browserModel';
 import { EMPTY_PROJECT_PHOTO_QUERY, searchProjectPhotos } from '@/ui/projects/projectPhotoQueryModel';
 import { projectCullWaiting, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
@@ -67,10 +68,11 @@ describe('projectOverview', () => {
     expect(counts(overview)).toEqual([4, 2, 0, 0, 2]);
   });
 
-  it('mid-run: drafts are edited but not checked, and the run is the next step', () => {
+  it('mid-run: drafts are not edited until one is kept, and the run is the next step', () => {
     const documents = photos(6);
     const overview = overviewOf({ documents, states: { p0: 'kept', p1: 'ready', p2: 'ready', p3: 'needs-check' }, resolved: { p2: 'held' } });
-    expect([...overview.ids.edited]).toEqual(['p0', 'p1', 'p2']);
+    expect([...overview.ids.edited]).toEqual(['p0']);
+    expect([...overview.drafts]).toEqual(['p1', 'p2']);
     expect([...overview.ids.checked]).toEqual(['p0']);
     expect(projectNextStep({ overview, waiting: running, cull: null })).toEqual({ kind: 'work', waiting: running });
   });
@@ -148,14 +150,14 @@ describe('projectOverview', () => {
   it('the parts of the bar add up to Chosen', () => {
     const documents = photos(10, index => index === 9 ? { flag: 'reject' } : {});
     const overview = overviewOf({ documents, states: { p0: 'kept', p1: 'kept', p2: 'ready' }, heads: heads(documents.slice(0, 1)), receipt: receipt() });
-    expect(projectStageParts(overview.ids)).toEqual({ delivered: 1, checked: 1, edited: 1, chosen: 6 });
+    expect(projectStageParts(overview.ids)).toEqual({ delivered: 1, checked: 1, edited: 0, chosen: 7 });
   });
 
   it('each stage filter shows exactly the photos its number counts', () => {
     const documents = photos(600, index => index % 10 === 0 ? { flag: 'reject' } : {});
     const states = Object.fromEntries(documents.slice(0, 300).map((ref, index) => [ref.id, index < 200 ? 'kept' : 'ready'] as const));
     const overview = overviewOf({ documents, states, heads: heads(documents.slice(0, 100)), receipt: receipt() });
-    expect(counts(overview)).toEqual([600, 540, 270, 180, 90]);
+    expect(counts(overview)).toEqual([600, 540, 180, 180, 90]);
     for (const stage of PROJECT_STAGES) {
       const shown = searchProjectPhotos(documents, { ...EMPTY_PROJECT_PHOTO_QUERY, lookState: `stage-${stage}` }, undefined, undefined, undefined, overview.ids);
       expect(shown.map(ref => ref.id)).toEqual([...overview.ids[stage]]);
@@ -178,8 +180,23 @@ describe('projectNextStep', () => {
     expect(projectNextStep({ overview: delivered, waiting: null, cull: cullOf(documents) })).toEqual({ kind: 'done' });
   });
 
+  it('drafts are past sorting and past "no look yet", though they are not edits', () => {
+    const documents = photos(6, index => index === 0 ? { flag: 'reject' } : {});
+    const overview = overviewOf({ documents, states: { p1: 'ready' }, resolved: { p1: 'held' } });
+    expect(overview.ids.edited.size).toBe(0);
+    expect(sortingIsNext(overview)).toBe(false);
+    expect(projectNextStep({ overview, waiting: null, cull: cullOf(documents) })).toEqual({ kind: 'export', count: 4 });
+  });
+
   it('is unknown, not a guess, while the look records are unread', () => {
     expect(projectNextStep({ overview: overviewOf({ documents: photos(6), looksKnown: false }), waiting: null, cull: null })).toBeNull();
+  });
+
+  it('never says "0 photos have no look yet" when every photo is out', () => {
+    const documents = photos(6);
+    const fixes = Object.fromEntries(documents.map(ref => [ref.id, 'left-out' as const]));
+    const resolved = Object.fromEntries(documents.map(ref => [ref.id, 'fixed' as const]));
+    expect(projectNextStep({ overview: overviewOf({ documents, resolved, fixes }), waiting: null, cull: null })).toBeNull();
   });
 
   it('suggests a look only with enough photos to suggest one from', () => {
@@ -199,7 +216,7 @@ describe('the tile’s next step and the band’s button', () => {
     const kept = [...overview.ids.checked].length;
     const stage = catalogueStage({
       photoCount: seed.documents.length, importing: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null,
-      cullWaiting: sortingIsNext(overview) ? cull : null, withLook: kept, keptCount: kept, canChooseLook: true,
+      cullWaiting: sortingIsNext(overview) ? cull : null, keptCount: kept, canChooseLook: true,
       delivery: seed.receipt ? { when: 'today', summary: 's', changed: seed.heads ? overview.toDeliver : null } : null, ...over,
     });
     return { step: step?.kind, button: stage.primary?.kind };
@@ -214,5 +231,61 @@ describe('the tile’s next step and the band’s button', () => {
     ['all delivered, with rejects left', { documents, receipt: receipt(), heads: heads(documents.slice(1)) }, {}, 'done', 'export'],
   ] satisfies [string, Seed & { documents: readonly LibraryDocumentRef[] }, Partial<CatalogueStageInputs>, string, string][])('%s', (_name, seed, over, step, button) => {
     expect(band(seed, over)).toEqual({ step, button });
+  });
+});
+
+/** The overview's numbers, the band's line and the tile's bar stand on one page, so no state may set two of them against each other. */
+describe('the overview and the band say the same', () => {
+  const ready = (count: number): ProjectWaiting => ({ label: `${count.toString()} ready`, readyCount: count, destination: { kind: 'review', jobId: 'j', section: 'ready' } });
+  const lines = (seed: Seed & { documents: readonly LibraryDocumentRef[] }) => {
+    const overview = overviewOf(seed);
+    const lookStates = new Map(Object.entries(seed.states ?? {}));
+    const counts = photoDecidedCounts(seed.documents, { lookStates, fixKinds: new Map(Object.entries(seed.fixes ?? {})) });
+    const drafts = Object.values({ ...seed.states, ...seed.resolved }).filter(state => state === 'ready').length;
+    const stage = catalogueStage({
+      photoCount: seed.documents.length, importing: null, importResult: null, exportRun: null, secondaryWaiting: null, cullWaiting: null,
+      waiting: drafts > 0 ? ready(drafts) : null, run: drafts > 0 ? { ready: drafts, held: 0, stopping: false, measured: drafts } : null,
+      keptCount: counts.kept, originals: counts.originals, leftOut: counts.leftOut,
+      exportCount: overview.toDeliver, canChooseLook: true, delivery: null,
+    });
+    return { overview, counts, edited: overview.ids.edited.size, checked: overview.ids.checked.size, headline: stage.headline, note: stage.secondary };
+  };
+  const six = photos(6);
+  const all = <T,>(state: T, count = 6) => Object.fromEntries(six.slice(0, count).map(ref => [ref.id, state] as const));
+  const saved = photos(6, index => index < 2 ? { versions: [version(`v${index.toString()}`)] } : {});
+  const rejectedLast = photos(6, index => index === 5 ? { flag: 'reject' } : {});
+  it.each([
+    ['six drafts, none kept', { documents: six, states: all('ready' as const) }, 0, 0, '6 drafts ready', 'not kept yet'],
+    ['drafts over two saved edits', { documents: saved, states: all('ready' as const) }, 2, 0, '6 drafts ready', 'not kept yet'],
+    ['two kept, four drafts', { documents: six, states: { ...all('ready' as const), ...all('kept' as const, 2) } }, 2, 2, '4 drafts ready', '2 kept so far'],
+    ['one fixed by hand among drafts', { documents: six, states: all('ready' as const), resolved: { p0: 'fixed' }, fixes: { p0: 'by-hand' } }, 1, 1, '5 drafts ready', '1 kept so far'],
+    ['all kept', { documents: six, states: all('kept' as const) }, 6, 6, 'All 6 settled', undefined],
+    ['four kept', { documents: six, states: all('kept' as const, 4) }, 4, 4, '4 photos kept, not exported yet', undefined],
+    ['five kept, one kept and then rejected', { documents: rejectedLast, states: all('kept' as const) }, 5, 5, 'All 6 settled', undefined],
+    ['four kept, one of them then left out', { documents: six, states: all('kept' as const, 4), fixes: { p0: 'left-out' } }, 3, 3, '3 photos kept, not exported yet', undefined],
+    ['every one an original', { documents: six, states: all('needs-check' as const), resolved: all('fixed' as const), fixes: all('original' as const) }, 0, 6, 'All 6 settled', '6 originals'],
+  ] satisfies [string, Seed & { documents: readonly LibraryDocumentRef[] }, number, number, string, string | undefined][])('%s', (_name, seed, edited, checked, headline, note) => {
+    const shown = lines(seed);
+    expect([shown.edited, shown.checked, shown.headline, shown.note]).toEqual([edited, checked, headline, note]);
+  });
+
+  it('holds for every mix of state, answer, flag and saved edit', () => {
+    const states = ['none', 'kept', 'ready', 'needs-check'] as const, fixes = [undefined, 'by-hand', 'ask', 'original', 'left-out'] as const;
+    let seen = 0;
+    for (const state of states) for (const fix of fixes) for (const flag of [undefined, 'reject'] as const) for (const edit of [false, true]) {
+      const documents = [photo(0, { ...(flag ? { flag } : {}), ...(edit ? { versions: [version('v')] } : {}) }), photo(1)];
+      const { overview, counts } = lines({ documents, states: { p0: state }, ...(fix ? { fixes: { p0: fix }, ...(state === 'kept' ? {} : { resolved: { p0: 'fixed' as const } }) } : {}) });
+      const { ids } = overview;
+      // What the band calls kept is edited and checked; the originals it counts are checked; a draft alone is neither.
+      expect(ids.checked.size).toBe(counts.kept + counts.originals);
+      expect(ids.edited.size).toBeGreaterThanOrEqual(counts.kept);
+      if (!edit) expect(ids.edited.size).toBe(counts.kept);
+      seen += 1;
+    }
+    expect(seen).toBe(80);
+  });
+
+  it('an untouched reject is not settled, so the suggested look keeps its place', () => {
+    expect(photoDecidedCounts(rejectedLast, { lookStates: new Map(), fixKinds: new Map() })).toEqual({ kept: 0, originals: 0, leftOut: 0 });
   });
 });

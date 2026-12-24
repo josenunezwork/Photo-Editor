@@ -261,6 +261,7 @@ export async function writeMethodProofSheet(options: WriteMethodProofSheetOption
     keptTotal: entries.filter((entry) => entry.bucket === 'kept').length,
     readyTotal: 0,
     checksTotal: entries.filter((entry) => entry.bucket === 'needs-check').length,
+    leftOutTotal: 0,
   };
 
   const scope: ProofSheetPhotoScope = photosMode === 'written' ? 'kept' : 'all';

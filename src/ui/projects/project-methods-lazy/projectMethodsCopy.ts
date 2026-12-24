@@ -465,7 +465,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     `Look size ${dimensionText(width, height)} · ${countNoun(smaller, 'smaller result')}`,
   reviewNoSharedLogoLearned: 'Logos can be removed or replaced only when at least 3 photos share the same logo.',
   readySection: (count: number) => `Ready (${count})`,
-  keptSection: (count: number) => `Kept (${count})`,
   preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need you (${count})`,
   original: 'Original',
@@ -527,7 +526,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     : 'No smaller draft could be made.',
   showSmallerResults: (count: number) => count === 1 ? 'Show Smaller Result (1)' : `Show Smaller Results (${count})`,
   smallerResultSize: (width: number, height: number) => `Smaller result · ${dimensionText(width, height)}`,
-  keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
+  keptCount: (kept: number, total: number, leftOut = 0) => `${kept} of ${total} kept${leftOut > 0 ? ` · ${leftOut} left out` : ''}`,
   bulkKeepSummary: (requested: number, kept: number, notKept: number, movedToChecks: number) => [
     `Kept ${kept} of ${requested}`,
     movedToChecks > 0 && `${movedToChecks} didn’t pass the full-size check and moved to Need you`,
@@ -627,11 +626,11 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'editor-check': 'The project still has the kept photo. The editor is showing the original: press Redo there, or reopen the photo.',
     'journal-check': 'The project still has the kept photo. Reopen Review Results before trying Undo again.',
     uncertain: 'Undo was interrupted. Check this photo before continuing.', ...PROJECT_PHOTO_TAB_COPY },
-  // Undo All Kept: the per-photo Undo for every kept result of one run
+  // Undo Every Keep: the per-photo Undo for each Keep of one run, photos left out since included
   reviewMore: 'More',
   importMenu: 'Import…',
-  undoAllKept: (count: number) => `Undo All Kept (${count})…`,
-  undoAllTitle: 'Undo All Kept',
+  undoAllKept: (count: number) => `Undo Every Keep (${count})…`,
+  undoAllTitle: 'Undo Every Keep',
   undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep its draft again.'
     : `Put back the originals for ${countNoun(count, 'photo')}? You can keep the drafts again.`,
   undoAllConfirm: 'Put Back Originals',
@@ -646,8 +645,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   versions: 'Versions',
   provenOn: (count: number) => `Checked on ${countNoun(count, 'sample')}`,
   /** `prepared` counts results ready to keep only (photos that need a check are not in it), the same photos Review calls Ready. */
-  coverage: (kept: number, total: number, prepared: number, fresh = 0, waiting = 0) =>
-    [`${kept} of ${total} kept`, prepared ? `${prepared} ready` : '', fresh ? `${fresh} new` : '', waiting ? `${waiting} waiting to try` : ''].filter(Boolean).join(' · '),
+  coverage: (kept: number, total: number, prepared: number, fresh = 0, waiting = 0, leftOut = 0) =>
+    [`${kept} of ${total} kept`, leftOut ? `${leftOut} left out` : '', prepared ? `${prepared} ready` : '', fresh ? `${fresh} new` : '', waiting ? `${waiting} waiting to try` : ''].filter(Boolean).join(' · '),
   apply: 'Apply…',
   applySelected: 'Apply to Selection',
   applyNew: PROJECT_CARD_COPY.applyToNewPhotos,

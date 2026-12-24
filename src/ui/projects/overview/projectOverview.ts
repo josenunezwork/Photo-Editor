@@ -12,6 +12,7 @@ import { photoReplacementEpoch, readPhotoReplacement, versionEpochInReplacement 
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { projectDeliverableDocuments, projectDeliveryDiffDocuments, withoutCulledRejects } from '@/ui/projects/projectDeliverableDocuments';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
+import { photoDecided } from './photoDecided';
 
 /** The stages after Added, in order. `blocked` is not a stage: photos no export from this device can hold. */
 export const PROJECT_STAGES = ['chosen', 'edited', 'checked', 'delivered'] as const;
@@ -38,6 +39,8 @@ export interface ProjectOverview {
   readonly added: number;
   /** Exactly the photos each number counts; the grid filters by these sets. */
   readonly ids: ProjectStageIds;
+  /** Photos whose newest result is a draft nobody has kept. A draft changes no photo, so it is not Edited. */
+  readonly drafts: ReadonlySet<string>;
   readonly looksKnown: boolean;
   /** False when an export asked for photos but which ones it delivered is not on record. */
   readonly deliveryKnown: boolean;
@@ -57,20 +60,21 @@ function hasOwnEdit(ref: LibraryDocumentRef): boolean {
 }
 
 export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
-  const { documents, resolvedStates, fixKinds, receipt, heads } = input;
+  const { documents, resolvedStates, receipt, heads } = input;
   const sameContent = input.sameContent ?? new Set<string>();
   const ids = { chosen: new Set<string>(), edited: new Set<string>(), checked: new Set<string>(), delivered: new Set<string>(), blocked: new Set<string>() };
+  const drafts = new Set<string>();
   for (const ref of documents) {
     const { id } = ref;
-    const fix = fixKinds.get(id);
-    if (ref.flag === 'reject' || fix === 'left-out') continue;
+    const decided = photoDecided(ref, input);
+    if (ref.flag === 'reject' || decided === 'left-out') continue;
     ids.chosen.add(id);
     if (ref.source.kind === 'placeholder') ids.blocked.add(id);
     const state = resolvedStates.get(id) ?? 'none';
-    const own = hasOwnEdit(ref);
-    if (own || state === 'kept' || state === 'ready' || state === 'held' || fix === 'by-hand' || fix === 'ask') ids.edited.add(id);
+    if (state === 'ready' || state === 'held') drafts.add(id);
+    if (hasOwnEdit(ref) || decided === 'kept') ids.edited.add(id);
     // Saving an edit is not a check: only a decision about the photo as it is now counts.
-    if (state === 'kept' || state === 'fixed') ids.checked.add(id);
+    if (decided) ids.checked.add(id);
     if (heads?.heads[id] !== undefined && (heads.heads[id] === photoDeliveryHeadWitness(ref) || sameContent.has(id))) ids.delivered.add(id);
   }
   // The band's own count (`useCatalogueDelivery`), so the tile's number is the one Export Changed carries.
@@ -78,7 +82,7 @@ export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
     ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, input, heads), heads).changedOrNew, sameContent)
     : withoutCulledRejects(projectDeliverableDocuments(documents, input)).documents;
   return {
-    added: documents.length, ids,
+    added: documents.length, ids, drafts,
     looksKnown: input.looksKnown,
     deliveryKnown: heads !== null || receipt === null || receipt.requested === 0,
     toDeliver: waiting.length,
@@ -102,11 +106,11 @@ export function projectStageParts(ids: ProjectStageIds): Readonly<Record<Project
 }
 
 /**
- * Sorting is the next step only until work has gone past it: once a photo is edited or an export was made, rejects
+ * Sorting is the next step only until work has gone past it: once a photo has a draft or an edit, or an export was made, rejects
  * have done their job (they stay out) and asking about them again would hide what is really left.
  */
-export function sortingIsNext(overview: Pick<ProjectOverview, 'ids' | 'lastExport'>): boolean {
-  return overview.ids.edited.size === 0 && overview.lastExport === null;
+export function sortingIsNext(overview: Pick<ProjectOverview, 'ids' | 'drafts' | 'lastExport'>): boolean {
+  return overview.ids.edited.size === 0 && overview.drafts.size === 0 && overview.lastExport === null;
 }
 
 export type ProjectNextStep =
@@ -124,7 +128,7 @@ export const LOOK_MIN_PHOTOS = 3;
  * 2. a look is running, or its results need the person: that;
  * 3. sorting was started and nothing is edited or exported yet: finish sorting;
  * 4. something was exported before: export what the last try left out, or what changed since, else all is delivered;
- * 5. nothing is edited: suggest a look;
+ * 5. nothing is edited or drafted: suggest a look;
  * 6. export what is ready.
  * Null while the records it reads are not known, or when nothing here can be exported.
  */
@@ -133,7 +137,7 @@ export function projectNextStep({ overview, waiting, cull }: {
   readonly waiting: ProjectWaiting | null;
   readonly cull: ProjectWaiting | null;
 }): ProjectNextStep | null {
-  const { added, ids, toDeliver, lastExport } = overview;
+  const { added, ids, drafts, toDeliver, lastExport } = overview;
   if (added === 0) return { kind: 'add' };
   if (waiting) return { kind: 'work', waiting };
   if (!overview.looksKnown || !overview.deliveryKnown) return null;
@@ -143,6 +147,7 @@ export function projectNextStep({ overview, waiting, cull }: {
     const cutShort = lastExport === 'partial' || lastExport === 'failed' || lastExport === 'stopped';
     return { kind: cutShort ? 'finish-export' : 'export-changed', count: toDeliver };
   }
-  if (ids.edited.size === 0 && ids.checked.size === 0 && added >= LOOK_MIN_PHOTOS) return { kind: 'look', count: ids.chosen.size };
+  // With every photo rejected or left out there is no photo a look is missing from.
+  if (ids.chosen.size > 0 && ids.edited.size === 0 && drafts.size === 0 && ids.checked.size === 0 && added >= LOOK_MIN_PHOTOS) return { kind: 'look', count: ids.chosen.size };
   return toDeliver > 0 ? { kind: 'export', count: toDeliver } : null;
 }

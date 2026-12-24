@@ -45,6 +45,8 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubject';
 import { FindLargerOriginalsDialog, type LargerOriginalFileItem } from './FindLargerOriginalsDialog';
 import { prepareMethodComparison, ProjectMethodComparison, type ProjectMethodSectionComparisonView } from './ProjectMethodComparison';
+import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { reviewKeptCounts } from './reviewKeptCounts';
 import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, projectMethodRowsFromItems, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
 import { beginCatalogueKeepAll, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
 import { PROJECT_STATUS_BAND_COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
@@ -144,6 +146,8 @@ interface LookResultsReviewProps {
   /** Need a check opens on this photo's own card (its click-the-product control when offered); `focusAfterRefId` wins. */
   readonly focusRefId?: string;
   readonly project: LibraryProject;
+  /** The page's answers that settle each photo, so a photo kept and then left out is not counted as kept here either. */
+  readonly fixKinds?: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly actions: CanvasActions | null;
   readonly footerHost: HTMLElement | null;
   readonly onDone: () => void;
@@ -174,6 +178,8 @@ interface LookResultsReviewProps {
     readonly opener: HTMLButtonElement;
   }) => void;
 }
+
+const NO_FIX_KINDS: ReadonlyMap<string, ProjectMethodFixKind> = new Map();
 
 export function LookResultsReview(props: LookResultsReviewProps) {
   const { project, jobId } = props;
@@ -822,7 +828,7 @@ function stepReadyCard(
 }
 
 // ── 3. ReviewJob State and Subscriptions ─────────────────────────────────────
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, together = false, focusAfterRefId, focusRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryGroupSameLook, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onRunRest, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: LookResultsReviewProps) {
+function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHost, initialSection, together = false, focusAfterRefId, focusRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryGroupSameLook, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onRunRest, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: LookResultsReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   // A Keep All Ready the band started: a second one is refused, so Review shows that one's progress instead.
   const bandKeeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
@@ -1708,7 +1714,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
       setActivity(null);
     }
   };
-  // `dialog: false` runs without the Undo All Kept dialog (Undo the N That Differ); progress stays in the footer.
+  // `dialog: false` runs without the Undo Every Keep dialog (Undo the N That Differ); progress stays in the footer.
   const undoAll = async (ordinals: readonly number[], { dialog = true }: { readonly dialog?: boolean } = {}) => {
     if (!actions || busy || reviewMutationInProgress.current || !ordinals.length) return;
     reviewMutationInProgress.current = true;
@@ -1907,7 +1913,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
     && groupResolveNotice.override.marginText.marks.some(mark => !savedApprovedShas.has(mark.sha256)),
   );
   const prepared = useMemo(() => rows.filter(isPrepared), [rows]);
-  const preparedCount = prepared.length + rows.filter(row => row.state === 'uncertain' && row.peerBusy && row.hasCandidate).length;
+  const waitingElsewhere = (row: ProjectMethodResultRow) => row.state === 'uncertain' && row.peerBusy && row.hasCandidate;
+  const preparedCount = prepared.length + rows.filter(waitingElsewhere).length;
+  const keptCounts = reviewKeptCounts({ rows, prepared: row => isPrepared(row) || Boolean(waitingElsewhere(row)), documents: project.documents, fixKinds });
+  // The kept results' cards: what Undo and the Kept section act on. What is said to be kept is `keptCounts`.
   const kept = prepared.filter(row => row.state === 'kept').length;
   const keptOrdinals = prepared.filter(row => row.state === 'kept').map(row => row.ordinal);
   const showingSmallerResults = showOnly?.kind === 'smaller-results' && smallerResultSizes.size > 0;
@@ -2131,7 +2140,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
     ? rejectedRow ? COPY.singleKeepCheckFailed(refs.get(rejectedRow.documentRefId)?.title ?? rejectedRow.documentRefId,
       rejectedRow.state === 'needs-check' ? rejectedRow.reason : null) : COPY.keepOutcome['full-size-check-failed']
     : showBulkKeepSummary ? COPY.bulkKeepSummary(keepSummary.requested, keepSummary.kept, keepSummary.notKept.length, movedToChecks)
-      : COPY.keptCount(kept, preparedCount);
+      : COPY.keptCount(keptCounts.kept, keptCounts.total, keptCounts.leftOut);
   const keptIds = rows.filter(row => row.state === 'kept' && refs.has(row.documentRefId)).map(row => row.documentRefId);
   // A Ready card the person answered another way leaves Keep All Ready.
   const leaveReady = ({ state, ordinal }: ProjectMethodResultRow) => { if (state === 'changed' && !held.has(ordinal)) toggleHold(ordinal); };
@@ -2182,8 +2191,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
   const heldReady = (sectionRows: readonly ProjectMethodResultRow[]) => sectionRows.filter(row => row.state === 'changed' && held.has(row.ordinal)).length;
   const heldReadyCount = heldReady(prepared);
   const readySection = { state: 'changed', id: 'method-review-prepared', count: readyCount, heading: COPY.readySection, label: REVIEW_COPY.ready(readyCount - heldReadyCount, heldReadyCount) } as const;
+  const keptLabel = (sectionRows: readonly ProjectMethodResultRow[]) => {
+    const out = sectionRows.filter(row => keptCounts.keptThenLeftOut.has(row.ordinal)).length;
+    return REVIEW_COPY.keptResults(sectionRows.length - out, out);
+  };
   const otherSections = [
-    { state: 'kept', id: 'method-review-kept', count: kept, heading: COPY.keptSection, label: REVIEW_COPY.kept(kept) },
+    { state: 'kept', id: 'method-review-kept', count: kept, heading: null, label: keptLabel(prepared.filter(row => row.state === 'kept')) },
     { state: 'undone', id: 'method-review-undone', count: undoneCount, heading: REVIEW_COPY.undone, label: REVIEW_COPY.undone(undoneCount) },
   ] as const;
   const sections = [readySection, ...otherSections];
@@ -2514,7 +2527,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
       <div className={inHeader ? 'contents' : 'flex flex-wrap items-center justify-between gap-2'}>
         <h4 className={`${inHeader ? 'sr-only ' : ''}scroll-mt-16 text-[13px] font-semibold text-primary`} id={section.id} onKeyDown={event => enterFirstCard(event, () => revealPreparedCard(sectionRows[0]!.documentRefId, true))}
           ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
-          {REVIEW_COPY.withHeld(section.heading(sectionRows.length - heldReady(sectionRows)), heldReady(sectionRows))}
+          {section.heading === null ? keptLabel(sectionRows) : REVIEW_COPY.withHeld(section.heading(sectionRows.length - heldReady(sectionRows)), heldReady(sectionRows))}
         </h4>
         {inHeader ? null : sectionViewControls(section.state, sectionRows) as ReactNode}
       </div>
@@ -2877,7 +2890,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
               {COPY.keepStop}
             </button>
           </> : null}
-          {/* Same flag as the Undo All Kept dialog's Stop: the photo in flight finishes, no further photo is undone. */}
+          {/* Same flag as the Undo Every Keep dialog's Stop: the photo in flight finishes, no further photo is undone. */}
           {activity.kind === 'undo-all' && activity.stoppable ? <button className={BUTTON} data-project-method-undo-differing-stop="true"
             disabled={activity.stopping} type="button" onClick={event => {
               focusReviewStatus(event.currentTarget);
@@ -3015,6 +3028,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
     })() : null}
     {proofSheetOpen ? (
       <ProjectMethodProofSheetDialog
+        fixKinds={fixKinds}
         onClose={() => setProofSheetOpen(false)}
         project={project}
         source={{ kind: 'job', jobId }}
