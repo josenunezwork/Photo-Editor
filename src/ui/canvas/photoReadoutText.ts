@@ -37,10 +37,10 @@ export function cornerRadiusText(radius: number): string {
   return 'Radius ' + Math.round(radius).toString() + ' px';
 }
 
-/** "x 412 px" for a vertical guide, "y 120 px" for a horizontal one. Rulers count pixels. */
+/** "x 412 px" for a vertical guide, "y 120 px" for a horizontal one; the middle of an odd-sized photo is on a half pixel. */
 export function guidePositionText(orientation: GuideOrientation, position: number): string {
   const axis = orientation === 'vertical' ? 'x' : 'y';
-  const rounded = Math.round(position);
+  const rounded = Math.round(position * 10) / 10;
 
   return axis + ' ' + (Object.is(rounded, -0) ? 0 : rounded).toString() + ' px';
 }
