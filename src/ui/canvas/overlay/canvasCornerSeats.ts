@@ -136,6 +136,9 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
   fine: calcBody(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.fine),
 } as const;
 
+/** The element `AppShell` renders for the strip and the pill that takes its place. */
+export const NEXT_STEPS_STRIP_PORTAL_ID = 'contextual-action-bar-portal';
+
 /**
  * The bottom-centre action seat: where the next-steps strip sits,
  * in both disclosure states, and where the instant-effect pill takes its place.

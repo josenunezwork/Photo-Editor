@@ -29,7 +29,7 @@ const FEATHER = 'editor.select.feather';
 const MODIFY_STEPS = ['editor.select.grow', 'editor.select.shrink', 'editor.select.smooth', 'editor.select.border'];
 const OUTLINE_STEPS = ['editor.select.refine-edge', 'editor.select.transform-selection'];
 
-interface SelectionBarProps {
+export interface SelectionBarProps {
   readonly className: string;
   readonly onCopy: () => void;
   readonly onDeselect: () => void;

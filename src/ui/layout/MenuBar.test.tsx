@@ -27,7 +27,6 @@ import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectUndoStack';
 
-const NEXT_STEPS_STRIP_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
 // The palette registration MenuBar hands the command registry: the one place
 // a command's `group` is observable, and `group` is the top-level menu label
@@ -303,7 +302,6 @@ vi.mock('@/ui/layout/CommandPalette', () => ({
 }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
 vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({
-  NEXT_STEPS_STRIP_PORTAL_ID: NEXT_STEPS_STRIP_PORTAL_TEST_ID,
   // The strip itself belongs to another surface; what MenuBar owns is the
   // collapsed state it hands over and the write-through when that changes.
   NextStepsStrip: ({ collapsed, onCollapsedChange }: { collapsed: boolean; onCollapsedChange: (next: boolean) => void }) => (
@@ -340,6 +338,7 @@ vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
 vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({ ColorRangeDialog: () => null }));
 
+import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { MenuBar } from './MenuBar';
 import { LazySurfaceFailure } from './LazySurfaceBoundary';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
@@ -1556,7 +1555,7 @@ describe('menu load recovery controls', () => {
 describe('remembered suggestion-bar dismissal', () => {
   function renderEssentialsWithSuggestions(): void {
     const portal = document.createElement('div');
-    portal.id = NEXT_STEPS_STRIP_PORTAL_TEST_ID;
+    portal.id = NEXT_STEPS_STRIP_PORTAL_ID;
     document.body.appendChild(portal);
     useEditorStore.setState({
       activeTool: 'move',
@@ -1570,25 +1569,25 @@ describe('remembered suggestion-bar dismissal', () => {
 
   afterEach(() => {
     localStorage.clear();
-    document.getElementById(NEXT_STEPS_STRIP_PORTAL_TEST_ID)?.remove();
+    document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID)?.remove();
   });
 
-  it('opens expanded on a fresh profile', () => {
+  it('opens expanded on a fresh profile', async () => {
     renderEssentialsWithSuggestions();
 
-    expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('false');
+    expect((await screen.findByRole('button', { name: 'Contextual actions' })).getAttribute('data-collapsed')).toBe('false');
   });
 
   it('opens hidden once the person has hidden it, and writes the choice through', async () => {
     const user = userEvent.setup();
     renderEssentialsWithSuggestions();
 
-    await user.click(screen.getByRole('button', { name: 'Contextual actions' }));
+    await user.click(await screen.findByRole('button', { name: 'Contextual actions' }));
     expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('true');
     expect(localStorage.getItem('gimpshop:contextualActionBarCollapsed')).toBe('true');
 
     cleanup();
-    document.getElementById(NEXT_STEPS_STRIP_PORTAL_TEST_ID)?.remove();
+    document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID)?.remove();
     renderEssentialsWithSuggestions();
 
     expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('true');

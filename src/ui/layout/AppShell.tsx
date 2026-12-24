@@ -28,10 +28,11 @@ import {
 } from 'react';
 
 import { conditionNotificationPolicy } from '@/lib/platform/notifications';
-import { LazySurfaceBoundary, retryableSurface, SurfaceGroup } from './LazySurfaceBoundary';
+import { LazySurfaceBoundary, retryableSurface } from './LazySurfaceBoundary';
+import { editingTools, importEditorSurfaces } from './editorSurfacesImport';
 import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
-import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/NextStepsStrip';
+import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -154,7 +155,7 @@ const AutomationRoot = retryableSurface(async () => ({
 // isolated with nothing to end the isolation offers no way out but the reload that screen gives.
 }), 'Automation', 'corner', false, { catches: 'loads' });
 
-// All five lazy seats share the lazyEditorSurfaces barrel. Hub actions that open the
+// All five lazy seats share the lazyEditorSurfaces barrel with the photo's own controls (`lazyPhotoControls.tsx`). Hub actions that open the
 // editor start that import on hover, focus or press while preparing the
 // document, and once the Hub has painted one idle callback starts it too
 // (`scheduleIdleEditorEntryWarmup`), so the first open does not wait on the
@@ -167,16 +168,6 @@ const AutomationRoot = retryableSurface(async () => ({
 // unregisters any worker and deletes the `gimpshop-*` caches — so a hosted user
 // on a dead network genuinely cannot reach an unfetched chunk. That is what
 // `LazyBoundary` below is for.
-let editorSurfacesImport: Promise<typeof import('@/ui/layout/lazyEditorSurfaces')> | null = null;
-const importEditorSurfaces = () => {
-  editorSurfacesImport ??= import('@/ui/layout/lazyEditorSurfaces').catch((error: unknown) => {
-    editorSurfacesImport = null;
-    throw error;
-  });
-  return editorSurfacesImport;
-};
-// One file holds all five, so a missing file is one notice with one Try Again, not five.
-const editingTools = new SurfaceGroup('Editing Tools');
 const ToolOptionsBar = retryableSurface(async () => ({
   default: (await importEditorSurfaces()).ToolOptionsBar,
 }), 'Tool Options', 'seat-below', false, { group: editingTools });
