@@ -61,7 +61,7 @@ const ACCENT_BAND: Readonly<Record<SampleProductKind, readonly [number, number]>
  * queue a dropped folder uses, so the sample project is an ordinary project in every way. A device
  * that already has it opens that one, so pressing the sample again never makes "Sample products (2)".
  */
-export function HubSampleProject({ beforeRequest, variant = 'button', blocked = false, onBusyChange }: HubSampleProjectProps) {
+export function useSampleProject({ beforeRequest, blocked = false, onBusyChange }: Omit<HubSampleProjectProps, 'variant'>) {
   const actions = useOptionalCanvasActions();
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -92,9 +92,15 @@ export function HubSampleProject({ beforeRequest, variant = 'button', blocked = 
       onBusyChange?.(false);
     }
   };
+  return { busy, hint, start };
+}
+
+/** The sample project as a picture tile or a small button. */
+export function HubSampleProject({ variant = 'button', ...request }: HubSampleProjectProps) {
+  const { busy, hint, start } = useSampleProject(request);
   if (variant === 'tile') {
     return (
-      <HubSampleTile blocked={blocked} busy={busy} busyLabel={FIRST_RUN_COPY.trySamplesBusy} hint={hint}
+      <HubSampleTile blocked={request.blocked} busy={busy} busyLabel={FIRST_RUN_COPY.trySamplesBusy} hint={hint}
         kind="project" label={FIRST_RUN_COPY.sampleProject}
         button={{ 'data-start-try-samples': 'true', onClick: () => void start() }}
         picture={(
