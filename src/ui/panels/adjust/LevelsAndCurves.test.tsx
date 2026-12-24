@@ -10,9 +10,9 @@ import type { HistogramData } from '@/model/Histogram';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
-import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
+import { CurvesWidget, HistogramStrip, LevelsWidget } from './LevelsAndCurves';
 import { useEffectDraftGesture, type EffectGestureFactory } from './useEffectDraftGesture';
-import { curvePointCount, LEVELS_INLINE_COPY, CURVE_EDIT_COPY, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
+import { curvePointCount, LEVELS_INLINE_COPY, CURVE_EDIT_COPY, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './levelsAndCurvesCopy';
 
 beforeEach(() => {
   Object.defineProperties(HTMLElement.prototype, {
@@ -461,9 +461,9 @@ describe('CurvesWidget point interaction', () => {
 // primitive's `h-7 min-w-7` (28 px) on a coarse pointer, against the 44 px floor
 // the dialog sites opted into. Each sits in a free-height row, so the opt-in
 // costs no fixed-height budget — and a group added here later has to opt in too.
-describe('ToneWidgets coarse-pointer targets', () => {
+describe('LevelsAndCurves coarse-pointer targets', () => {
   it('opts every one of its toggle groups into the 44px floor', () => {
-    const source = readFileSync('src/ui/panels/adjust/ToneWidgets.tsx', 'utf8');
+    const source = readFileSync('src/ui/panels/adjust/LevelsAndCurves.tsx', 'utf8');
     const groups = source.split('<ToggleGroup').slice(1);
 
     expect(groups.length).toBe(2);

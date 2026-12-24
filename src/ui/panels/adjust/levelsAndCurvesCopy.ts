@@ -1,7 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 /**
- * Copy for the Inspector's tone widgets.
+ * Copy for Levels, Curves and the Histogram strip.
  *
  * The Histogram strip used to repeat the word "Histogram" beside a bare sample count, one line
  * under a disclosure already titled "Histogram" — so the one fact a reader needs in order to act on

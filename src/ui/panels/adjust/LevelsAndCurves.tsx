@@ -33,11 +33,11 @@ import {
   HISTOGRAM_SOURCE_LABEL,
   HISTOGRAM_SOURCE_TOOLTIP,
   histogramLevelReadout,
-} from './toneWidgetsCopy';
+} from './levelsAndCurvesCopy';
 
 import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import { AdjustmentDisclosure, ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
-import { LEVELS_INLINE_COPY } from './toneWidgetsCopy';
+import { LEVELS_INLINE_COPY } from './levelsAndCurvesCopy';
 import { RANGE_ADJUSTMENT_COPY } from './rangeAdjustmentCopy';
 import { formatToneLevel, storedToneValue, TONE_LEVEL_MAX, toneLevel, useCurvePointEditing } from './useCurvePointEditing';
 import { useCurveInput } from './useCurveInput';

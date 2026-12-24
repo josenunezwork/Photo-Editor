@@ -17,8 +17,8 @@ import { TooltipProvider } from '@/ui/primitives';
 import { curveSampleTone } from './CurvePhotoPicker';
 import { ParamControlList } from './ParamControl';
 import { RangeAdjustmentEditor, rangeAdjustmentLayout } from './RangeAdjustmentEditor';
-import { CurvesWidget, HistogramStrip } from './ToneWidgets';
-import { CURVE_EDIT_COPY } from './toneWidgetsCopy';
+import { CurvesWidget, HistogramStrip } from './LevelsAndCurves';
+import { CURVE_EDIT_COPY } from './levelsAndCurvesCopy';
 import { buildCurveInputSignature, useCurveInput } from './useCurveInput';
 import { useEffectDraftGesture } from './useEffectDraftGesture';
 
@@ -164,7 +164,7 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and AdjustPanel real de
   });
 
   it('Defect: dragging a newly placed Curves point straight off the graph commits 0 History', () => {
-    // src/ui/panels/adjust/ToneWidgets.tsx:501-518 adds a point on pointerDown, removes it on
+    // src/ui/panels/adjust/LevelsAndCurves.tsx:501-518 adds a point on pointerDown, removes it on
     // pointerUp when outside [-0.06, 1.06], and calls finishPointer(false) -> commitEffectParamChange.
     // Because commitEffectParamChange checks reference equality and normalizedPoints stamps ids onto
     // default points, discarding the brand-new point pushes a spurious no-op "Curves" History step.

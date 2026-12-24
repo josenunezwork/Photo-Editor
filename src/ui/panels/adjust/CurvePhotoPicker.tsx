@@ -6,7 +6,7 @@ import { documentToSourcePoint } from '@/lib/layer/layerTransform';
 import type { CurveChannel, CurveMap } from '@/model/AdjustmentNode';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore, type ScopeSourceData } from '@/state/editorStore';
-import { CURVE_EDIT_COPY } from './toneWidgetsCopy';
+import { CURVE_EDIT_COPY } from './levelsAndCurvesCopy';
 import type { useCurvePointEditing } from './useCurvePointEditing';
 
 type Editing = ReturnType<typeof useCurvePointEditing>;

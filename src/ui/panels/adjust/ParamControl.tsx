@@ -16,7 +16,7 @@ import type { HistogramData } from '@/model/Histogram';
 import { Checkbox, Select } from '@/ui/primitives';
 import { BUTTON_CHIP_GHOST } from '@/ui/primitives/buttonStyles';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
-import { CurvesWidget, LevelsWidget } from './ToneWidgets';
+import { CurvesWidget, LevelsWidget } from './LevelsAndCurves';
 import { EffectColorInput, GradientRampWidget } from './GradientRampWidget';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, ScalarSliderControl, formatNumber, resetEffectParameter, sliderOrigin } from './ParameterSliderControls';
 import { sliderKindOfParam } from '@/ui/primitives/sliderArt';

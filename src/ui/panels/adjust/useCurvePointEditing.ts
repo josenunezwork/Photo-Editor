@@ -6,7 +6,7 @@ import type { CurveChannel, CurveControlPoint, CurveMap } from '@/model/Adjustme
 import { useEditorStore } from '@/state/editorStore';
 import type { EffectDraftToken } from '@/state/effectDraft';
 import { admitCurvePoints, curveCoordinateValue, curveMovement, type CurveCoordinate } from './curvePointEditModel';
-import { CURVE_EDIT_COPY } from './toneWidgetsCopy';
+import { CURVE_EDIT_COPY } from './levelsAndCurvesCopy';
 import type { EffectGesture, EffectGestureFactory } from './useEffectDraftGesture';
 
 interface NumericEdit {
