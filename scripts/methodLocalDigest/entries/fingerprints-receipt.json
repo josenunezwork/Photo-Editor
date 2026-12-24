@@ -1,14 +1,16 @@
 {
-  "base": "cb2b881b10f3bf9f5aedbeb93a0eb518b888544c74d0a2c08175b61b89c46b96",
-  "result": "17c28a19fd36d2a5c070c05aa460e1d62a4dd4b7fdab02ef2ef8b81a524978a9",
+  "base": "17c28a19fd36d2a5c070c05aa460e1d62a4dd4b7fdab02ef2ef8b81a524978a9",
+  "result": "240fac33742249402c08598e20c91cfcdc60d05198a606be9d602c4216865fb0",
   "declarations": [
     {
-      "lane": "mb-er-limits-sam",
+      "lane": "desk-basics",
       "files": [
-        "scripts/generalImageWorker/sam31Runner.ts"
+        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
+        "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
+        "src/lib/automation/project/jobs/projectMethodSourceReader.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only how the child's answer is read changed: the pieces are joined once instead of once per piece. sam31Runner.test.ts reads the same answers from any split and keeps the same refusal for a cut-off, oversized, non-ASCII or crashed answer; the parsed masks, their checks and the size limit are the same."
+      "reason": "Only a photo read through a desktop folder link takes a new way. The reader names that link on its input, and Prepare then compares the photo's size, bytes and pixels as Keep and Review already do, because the link's file date is the time it was read. Snapshots and browser file handles carry no link and keep the whole comparison, date included. Before this every folder photo stopped at the comparison, so no picture made before can differ; projectMethodPhotoPrepare.test.ts shows the folder's stored picture and receipt equal a file handle's, and that other bytes, pixels or size are still held."
     }
   ]
 }
