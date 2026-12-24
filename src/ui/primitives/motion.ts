@@ -22,6 +22,8 @@ export const MOTION_MS = Object.freeze({
   reveal: 520,
   handoff: 560,
   exit: 120,
+  /** A light fading where something landed (`.mo-glow`, `overlayPulse`): it may never move or block anything. */
+  glow: 360,
   tempo: 2400,
   stagger: 40,
   /** A tick or arc drawing itself: the one duration outside the token set. */

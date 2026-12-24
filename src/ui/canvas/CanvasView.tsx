@@ -12,6 +12,7 @@ import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacemen
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { InlineTextInput } from './overlay/InlineTextInput';
+import { beginOverlayFrame, overlayMotionStep } from './overlay/overlayMotion';
 import { useMaskTintStore } from '@/lib/layer/maskTint';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import type { GeometryProgressWork } from './GeometryProgressDialog';
@@ -1124,6 +1125,8 @@ export interface OverlayLiveSignature {
   readonly snapMarks: unknown;
   /** Fade step of the newest snap mark, or -1 with none; stops moving once the mark has gone. */
   readonly snapFadeStep: number;
+  /** `overlayMotionStep()` — moves every frame while a pulse fades on the photo; 0 with none, so rest stays skipped. */
+  readonly motionStep: number;
   /** `hoveredHandleKey` of the handle under the pointer, which is drawn a size up. */
   readonly hoveredHandle: string;
   /** `moveRef.current.marks` — replaced (never mutated) per move while a layer is dragged. */
@@ -1229,6 +1232,7 @@ export function overlayRepaintIsRedundant(
     && painted.liquifyMark === live.liquifyMark
     && painted.snapMarks === live.snapMarks
     && painted.snapFadeStep === live.snapFadeStep
+    && painted.motionStep === live.motionStep
     && painted.hoveredHandle === live.hoveredHandle
     && painted.moveMarks === live.moveMarks
     && painted.moveHover === live.moveHover
@@ -3750,7 +3754,8 @@ export function CanvasView() {
     const pixelWidth = Math.max(1, Math.round(width * dpr));
     const pixelHeight = Math.max(1, Math.round(height * dpr));
 
-    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    const cleared = canvas.width !== pixelWidth || canvas.height !== pixelHeight;
+    if (cleared) {
       canvas.width = pixelWidth;
       canvas.height = pixelHeight;
     }
@@ -3774,6 +3779,12 @@ export function CanvasView() {
       }
     }
     dirtyRef.current = true;
+    if (!cleared) return;
+    // Sizing the canvas wiped the photo, and the scheduled frame comes after this one is shown: draw now, or the room
+    // goes black for a frame. React has not committed the new box and view yet, so they come from the store.
+    const { document: storeDocument, canvasSize, viewport } = useEditorStore.getState();
+    if (storeDocument === latestRef.current.document) latestRef.current = { ...latestRef.current, canvasSize, viewport };
+    renderNowRef.current?.(performance.now());
   }, [setCanvasSize]);
   // Resizing clears the canvas, and a Keep's presentation hold presents nothing, so a resize waits for the hold to end.
   const syncCanvasStageSize = useCallback(() => whenCanvasPresentationFree(applyCanvasStageSize), [applyCanvasStageSize]);
@@ -4946,6 +4957,7 @@ export function CanvasView() {
       viewport = viewportRef.current;
       const quickMaskSession = quickMaskStrokeRef.current;
       const frameNow = performance.now();
+      beginOverlayFrame(frameNow, prefersReducedMotionRef.current);
       // A mark outlives its drag in the ref; only a live drag shows it.
       snapMarks = moveRef.current !== null || guideDragRef.current !== null ? guideSnapMarksRef.current : null;
       // The effect re-runs for a new document, tool or gesture; between runs only the pointer and the view move.
@@ -4974,6 +4986,7 @@ export function CanvasView() {
         selectionCarry: selectionMoveRef.current?.delta ?? null,
         snapMarks,
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
+        motionStep: overlayMotionStep(),
         moveMarks: moveRef.current?.marks ?? null,
         moveHover: activeTool === 'move' ? moveHoverRef.current : null,
         moveSelection: activeTool === 'move' || activeTool === 'transform' ? useEditorStore.getState().selectedLayerIds : null,
