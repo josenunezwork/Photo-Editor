@@ -72,7 +72,7 @@ import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
 import { Component, Fragment, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Blend, Copy, Eye, GripVertical, Scan, X } from 'lucide-react';
+import { Eye, GripVertical } from 'lucide-react';
 import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
@@ -263,8 +263,6 @@ import {
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { IconButton } from '@/ui/primitives/IconButton';
-import { Tooltip } from '@/ui/primitives/Tooltip';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { MenuKeys, MenuReasonTip } from '@/ui/primitives/menuParts';
 import {
@@ -281,8 +279,8 @@ import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   scaleGuides,
 } from '@/lib/shell/guides';
-import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHasOutline, selectionHudSummary } from '@/lib/selection/selectionHud';
-import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
+import { selectionHasOutline } from '@/lib/selection/selectionHud';
+import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
 import {
   conditionNotificationPolicy,
@@ -335,7 +333,7 @@ import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/ca
 import { drawPixelGridLines } from '@/ui/canvas/overlay/pixelGridPainter';
 import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
-import { CANVAS_PRESS_FOCUS, drawsStraightLines, useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
+import { drawsStraightLines, useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
 import { StraightPaintPreview } from '@/ui/canvas/overlay/StraightPaintPreview';
 import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
@@ -455,13 +453,14 @@ import { cropShadeFill, drawCropFrame, drawCropGrid, drawGradientLine, drawHoriz
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { SelectionBar } from './SelectionBar';
+import { useMadeFrame } from './useMadeFrame';
 import { hitMadeFrame, madeFrame, TRANSFORM_MARKS, type FrameMarks } from './madeFrame';
 import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
-  cursorClassForTransformHandle,
   quadCentroid,
   rectHasArea,
   shapeDragHasExtent,
@@ -2484,7 +2483,7 @@ export function CanvasView() {
       reshapedLayerId: renderReshapedLayerId,
       resizingLayerId: renderResizingLayerId,
     };
-  }, [renderCropAngle, renderResizingLayerId]);
+  }, [renderCropAngle, renderReshapedLayerId, renderResizingLayerId]);
 
   useEffect(() => {
     if (hubOpen || !document) {
@@ -4623,6 +4622,8 @@ export function CanvasView() {
       if (marks.middle && !drag) drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
       if (drag && drag.mode !== 'rotate') return;
       transformRotateHandles(quadCorners, viewport.zoom).map(toScreen).forEach((handle, index) => {
+        // At the ends of a line two of them share one spot.
+        if (!marks.corners && index % 2 === 1) return;
         drawHandle(context, 'round', handle, canvasInk, stateOf('rotate', index));
       });
     };
@@ -10231,57 +10232,10 @@ export function CanvasView() {
     updateCropPreviewRect,
   } = canvasInteractionHandlers;
   const canvasPointerBoundary = useCanvasPointerBoundary();
-  /** The hold a press has on the shape or words just made, or null when the press belongs to the tool. */
-  const madeFrameAt = (event: ReactPointerEvent<HTMLElement>, live: EditorDocument | null) => {
-    if (!madeFrameOffered || !live || interactionRef.current || canvasInteractionState.spacePressedRef.current || event.pointerType === 'touch'
-      || annotationPlacementActive || pixelProvenancePlacementActive) return null;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX - bounds.left, y = event.clientY - bounds.top;
-    if (showRulers && (x < RULER_LEFT_WIDTH || y < RULER_TOP_HEIGHT)) return null;
-    const made = madeFrame(live, activeTool, useEditorStore.getState().selectedLayerIds, viewport.zoom);
-    const point = { x: (x - viewport.panX) / viewport.zoom, y: (y - viewport.panY) / viewport.zoom };
-    const handle = made && hitMadeFrame(made, point, viewport.zoom, event.altKey);
-    return made && handle && { handle, made, point };
-  };
-  const [madeFrameCursor, setMadeFrameCursor] = useState<string | null>(null);
-  const trackMadeFrame = (event: ReactPointerEvent<HTMLElement>) => {
-    const held = event.buttons === 0 ? madeFrameAt(event, document) : null;
-    setMadeFrameCursor(held && cursorClassForTransformHandle(held.handle, held.made.corners));
-  };
-  /** Starts Free Transform's own drag on that hold, so its snapping, readouts, Undo step and Escape are the same ones. */
-  const takeMadeFrame = (event: ReactPointerEvent<HTMLElement>): boolean => {
-    if (event.button !== 0 || !madeFrameAt(event, document) || tabOperationBusyRef.current || (document && fullResolutionBlockReason(document.id))) return false;
-    event.preventDefault();
-    // Leaving a field may apply it and change the photo or the view this press was aimed at; then it takes hold of nothing.
-    event.currentTarget.focus(CANVAS_PRESS_FOCUS);
-    flushPendingRasterCommit();
-    const store = useEditorStore.getState();
-    const held = store.viewport === viewport ? madeFrameAt(event, store.document) : null;
-    if (!held || !store.document) return true;
-    const { handle: { index, kind }, made: { corners, layer }, point } = held;
-    setMadeFrameCursor(null);
-    setInteraction({
-      type: 'transform',
-      mode: kind === 'body' ? 'quad-move' : kind,
-      distort: false,
-      // A shape resizes the way it was drawn, freely, with Shift for even; words keep their proportions.
-      lockAspect: Boolean(layer.text),
-      layerId: layer.id,
-      before: store.document,
-      start: point,
-      current: point,
-      startRotation: layer.rotation,
-      rotation: layer.rotation,
-      startCorners: corners,
-      corners,
-      handleIndex: index,
-      pendingPressClient: { x: event.clientX, y: event.clientY },
-    });
-    event.currentTarget.setPointerCapture(event.pointerId);
-    return true;
-  };
-  const takeMadeFrameRef = useRef(takeMadeFrame);
-  takeMadeFrameRef.current = takeMadeFrame;
+  const { cursor: madeFrameCursor, clear: clearMadeFrame, take: takeMadeFrame, track: trackMadeFrame } = useMadeFrame({
+    activeTool, blocked: annotationPlacementActive || pixelProvenancePlacementActive, document, interactionRef, offered: madeFrameOffered,
+    setInteraction, showRulers, spacePressedRef: canvasInteractionState.spacePressedRef, tabOperationBusyRef, viewport,
+  });
   const handleCanvasPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!canvasPointerBoundary.ownsPointerEvent(event)) return;
     // The dab's preview must not sit over the first strokes.
@@ -10329,7 +10283,7 @@ export function CanvasView() {
       }
     }
 
-    if (takeMadeFrameRef.current(event)) return;
+    if (takeMadeFrame(event)) return;
     onPointerDown(event);
     if (
       dirtyRef.current
@@ -10337,7 +10291,7 @@ export function CanvasView() {
     ) {
       renderNowRef.current?.(performance.now());
     }
-  }, [addAnnotation, annotationPlacementActive, canvasInteractionState.cloneRef, canvasInteractionState.strokeRef, canvasPointerBoundary, document, engineError, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
+  }, [addAnnotation, annotationPlacementActive, canvasInteractionState.cloneRef, canvasInteractionState.strokeRef, canvasPointerBoundary, document, engineError, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, takeMadeFrame, viewport]);
   const rulersShown = Boolean(document) && showRulers;
   const horizontalRulerTicks = useRulerTicks(rulersShown, document?.width ?? 0, canvasSize.width, viewport.panX, viewport.zoom);
   const verticalRulerTicks = useRulerTicks(rulersShown, document?.height ?? 0, canvasSize.height, viewport.panY, viewport.zoom);
@@ -10752,7 +10706,7 @@ export function CanvasView() {
       }}
       onPointerDownCapture={canvasPointerBoundary.onPointerDownCapture}
       onPointerDown={handleCanvasPointerDown}
-      onPointerLeave={() => { clearPointerCursor(); setMadeFrameCursor(null); }}
+      onPointerLeave={() => { clearPointerCursor(); clearMadeFrame(); }}
       onPointerMove={(event) => {
         if (canvasPointerBoundary.ownsPointerEvent(event)) {
           onPointerMove(event);
@@ -11304,49 +11258,8 @@ export function CanvasView() {
         <Suspense fallback={null}><TransformSelection barClassName={selectionHudClass} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
       ) : null}
       {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection ? (
-        <div
-          className={selectionHudClass}
-          data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}
-          onPointerDown={(event) => event.stopPropagation()}
-        >
-          <div className={`flex min-h-7 ${selectionBounds ? '' : 'min-w-[min(12rem,100%)]'} flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]`}>
-            <span className="shrink-0 text-muted">Selection</span>
-            <span className="numeric min-w-0 break-words text-secondary" role={selectionIsEmpty ? 'status' : undefined}>
-              {selectionBounds
-                ? selectionHudSummary(selectionBounds, document.selection?.feather ?? 0, quickMaskActive || selectionHasOutline(document.selection))
-                : selectionHudEmptySummary()}
-            </span>
-          </div>
-          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1">
-            {selectionBounds ? (
-              <Tooltip content={selectionHudActionTooltip('fit')} side="top">
-                <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('fit')} onClick={fitSelectionFromHud} size="sm">
-                  <Scan aria-hidden="true" className="h-3.5 w-3.5" />
-                </IconButton>
-              </Tooltip>
-            ) : null}
-            <Tooltip content={selectionHudActionTooltip('deselect', SHORTCUTS.selectNone)} side="top">
-              <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('deselect')} onClick={selectNone} size="sm">
-                <X aria-hidden="true" className="h-3.5 w-3.5" />
-              </IconButton>
-            </Tooltip>
-            <Tooltip content={selectionHudActionTooltip('invert', SHORTCUTS.selectInvert)} side="top">
-              <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('invert')} onClick={invertSelection} size="sm">
-                <Blend aria-hidden="true" className="h-3.5 w-3.5" />
-              </IconButton>
-            </Tooltip>
-            {selectionBounds ? (
-              <button
-                className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
-                onClick={() => void copyCompositeToClipboard(undefined, 'selection')}
-                type="button"
-              >
-                <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-                {selectionHudActionLabel('copy')}
-              </button>
-            ) : null}
-          </div>
-        </div>
+        <SelectionBar className={selectionHudClass} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}
+          onFit={fitSelectionFromHud} onInvert={invertSelection} outlineShown={quickMaskActive || selectionHasOutline(document.selection)} selection={document.selection!} />
       ) : null}
       {selectionRefinement.view ? <Suspense fallback={null}><SelectionRefinementMount workflow={selectionRefinement} /></Suspense> : null}
       {subjectSelection.review ? (

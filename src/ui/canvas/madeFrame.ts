@@ -58,8 +58,10 @@ export function madeFrame(document: EditorDocument | null, activeTool: ToolId, s
 export function hitMadeFrame({ corners, layer, marks }: MadeFrame, point: LocalPoint, zoom: number, altKey: boolean): TransformHandle | null {
   const hit = hitTransformHandle(corners, point, zoom);
   if (hit.kind === 'rotate') {
-    const mark = transformRotateHandles(corners, zoom)[hit.index]!;
-    return Math.hypot(point.x - mark.x, point.y - mark.y) * zoom <= TRANSFORM_HIT_RADIUS.rotate ? hit : null;
+    const turns = transformRotateHandles(corners, zoom);
+    const drawn = turns.findIndex((mark, index) => (marks.corners || index % 2 === 0)
+      && Math.hypot(point.x - mark.x, point.y - mark.y) * zoom <= TRANSFORM_HIT_RADIUS.rotate);
+    return drawn < 0 ? null : { kind: 'rotate', index: drawn };
   }
   if (!marks.corners) {
     // A line is narrower than its handles, so whichever end is close takes the press and the rest of it moves the line.
