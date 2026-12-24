@@ -1198,7 +1198,8 @@
 
 @layer components {
   :root:not([data-theme='light']) .layer-row-active::before,
-  :root:not([data-theme='light']) .layer-row-selected::before {
+  :root:not([data-theme='light']) .layer-row-selected::before,
+  :root:not([data-theme='light']) [data-layer-id]:hover:not(.layer-row-active, .layer-row-selected)::before {
     content: '';
     position: absolute;
     inset: 2px 4px;
@@ -1209,6 +1210,12 @@
 
   :root:not([data-theme='light']) .layer-row-active::before {
     background: var(--accent-surface-strong);
+  }
+
+  /* A row under the pointer keeps the selected row's shape in a fainter wash, so it never reads as a second selection. */
+  :root:not([data-theme='light']) [data-layer-id]:hover:not(.layer-row-active, .layer-row-selected)::before {
+    pointer-events: none;
+    background: color-mix(in srgb, var(--bg-hover) 55%, transparent);
   }
 }
 
@@ -1298,7 +1305,7 @@
     border: 1px solid transparent;
   }
 
-  :root:not([data-theme='light']) :is(.layer-row-active, .layer-row-selected) {
+  :root:not([data-theme='light']) :is(.layer-row-active, .layer-row-selected, [data-layer-id]:hover) {
     background-color: transparent;
   }
 
