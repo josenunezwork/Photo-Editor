@@ -71,7 +71,7 @@ import {
   sourceToDocumentPoint,
   tryDocumentToSourcePoint,
 } from '@/lib/layer/layerTransform';
-import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple } from '@/lib/color/color';
+import { hexToRgba, lumaSrgb, rgbaToHex } from '@/lib/color/color';
 import { penAnchorWithSymmetricHandles, penDraftCanClose, penDraftRetakesLast, penDraftToVectorPath, penPathFillShows } from '@/lib/shell/penDraft';
 import {
   anchorAt,
@@ -286,7 +286,7 @@ import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import { useCanvasWheel } from './useCanvasWheel';
 import { trackLineStart, CANVAS_PRESS_FOCUS } from './useStraightPaintGesture';
-import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
+import { copyDrawableTarget, drawablePaintColor, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import { useGradientEdit } from './useGradientEdit';
 import { useColorPickerSample } from './useColorPickerSample';
 import { useQuickSelectGesture, type QuickSelectGesturePorts } from './useQuickSelectGesture';
@@ -873,11 +873,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const applyCoverage = useCallback(
     (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100, effect?: PaintCoverageEffect, colorHex = foregroundColor) => {
-      const fg = hexToRgba(colorHex);
-      const maskValue = erase ? 0 : lumaSrgb(fg);
-      const color = target.kind === 'mask'
-        ? [maskValue, maskValue, maskValue, 1] as const
-        : rgbaToLinearTuple(fg);
+      const color = drawablePaintColor(target, hexToRgba(colorHex), erase);
       useEditorStore.getState().resourceBridge?.applyCoverage(
         target.layer.id,
         target.kind,
@@ -906,11 +902,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       opacity = toolOptions.brushOpacity / 100,
       effect?: PaintCoverageEffect,
     ) => {
-      const fg = hexToRgba(foregroundColor);
-      const maskValue = erase ? 0 : lumaSrgb(fg);
-      const color = target.kind === 'mask'
-        ? [maskValue, maskValue, maskValue, 1] as const
-        : rgbaToLinearTuple(fg);
+      const color = drawablePaintColor(target, hexToRgba(foregroundColor), erase);
       useEditorStore.getState().resourceBridge?.applyCoverageRegion(
         target.layer.id,
         target.kind,
@@ -974,11 +966,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (gpuStrokeKey && bridge?.applyGpuBrushDabs) {
           const restyle = mustRestyleFullStroke || previousFlush === undefined;
           const dabs = restyle ? allStrokeDabs(strokes) : consumePendingStrokeDabs(strokes);
-          const fg = hexToRgba(foregroundColor);
-          const maskValue = erase ? 0 : lumaSrgb(fg);
-          const color = target.kind === 'mask'
-            ? [maskValue, maskValue, maskValue, 1] as const
-            : rgbaToLinearTuple(fg);
+          const color = drawablePaintColor(target, hexToRgba(foregroundColor), erase);
           if (
             bridge.applyGpuBrushDabs(
               target.layer.id,
@@ -2553,11 +2541,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // Only the filled rectangle is composited from the backup, sampling one
       // coverage byte per pixel. If that is refused, a mask takes the
       // whole-drawable pass: the RGBA region pass skips one of its rounding steps.
-      const fill = hexToRgba(foregroundColor);
-      const gray = lumaSrgb(fill);
       const appliedAsRegion = applyBucketFillToDrawable(
         useEditorStore.getState().resourceBridge, target, backupId, coverage,
-        target.kind === 'mask' ? [gray, gray, gray, 1] : rgbaToLinearTuple(fill), toolOptions.fillOpacity / 100,
+        drawablePaintColor(target, hexToRgba(foregroundColor)), toolOptions.fillOpacity / 100,
       );
       if (appliedAsRegion) {
         dirtyRef.current = true;
@@ -7485,12 +7471,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
                   ? 'Fill with foreground color'
                   : 'Fill with background color';
               const fill = hexToRgba(isBackgroundFill ? backgroundColor : foregroundColor);
-              const maskValue = isClear ? 0 : lumaSrgb(fill);
               applySelectionEdit({
                 target,
                 coverage,
                 label,
-                color: target.kind === 'mask' ? [maskValue, maskValue, maskValue, 1] : rgbaToLinearTuple(fill),
+                color: drawablePaintColor(target, fill, isClear),
                 erase: isClear,
                 options: { consumesFreshCanvas: !isClear && target.kind === 'layer' },
                 onApplied: () => { dirtyRef.current = true; },

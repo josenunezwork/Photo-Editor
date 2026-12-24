@@ -1,0 +1,136 @@
+/**
+ * What Recents lists: pieces of work, not files. Nothing here is stored. The list is read from the records each kind
+ * of saving already keeps: the recent files, each project's photos, and the recovery copies of unsaved work.
+ */
+import { projectOpenedAt } from '@/lib/library/projectOpenedAt';
+import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { RecentFileEntry } from '@/lib/recent/recentFiles';
+import type { DocumentTabSummary } from '@/lib/document/documentTabs';
+import type { RecoveryCopy } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
+
+interface WorkBase { readonly id: string; readonly name: string; readonly at: number }
+export interface RecentFileWork extends WorkBase { readonly kind: 'file'; readonly entry: RecentFileEntry; readonly under?: RecentUnder }
+export interface RecentPhotoWork extends WorkBase { readonly kind: 'photo'; readonly project: LibraryProject; readonly ref: LibraryDocumentRef; readonly under?: RecentUnder }
+/** A project nobody has opened a photo of yet: just imported, or worked on as a whole. */
+export interface RecentProjectWork extends WorkBase { readonly kind: 'project'; readonly project: LibraryProject }
+/** Edits with no save behind them: a recovery copy of an earlier session, or a tab that is open now. */
+export interface RecentUnsavedWork extends WorkBase { readonly kind: 'unsaved'; readonly tab?: DocumentTabSummary; readonly under?: RecentUnder }
+export type RecentWork = RecentFileWork | RecentPhotoWork | RecentProjectWork | RecentUnsavedWork;
+/** The earlier state a piece of work was made from. It is reached from that card and has no card of its own. */
+export type RecentUnder = RecentFileWork | RecentPhotoWork | { readonly kind: 'original'; readonly ref: LibraryDocumentRef };
+
+export const RECENT_WORK_LIMIT = 24;
+/** A batch can touch every photo of a project at once; the project page is the place for the rest. */
+const PHOTOS_PER_PROJECT = 6;
+
+/** An opened file names its document after itself without the extension. */
+const sameName = (fileName: string, title: string) => fileName === title
+  || fileName.replace(/\.[^.]+$/u, '').trim().toLowerCase() === title.trim().toLowerCase();
+
+function linkedFileName(ref: LibraryDocumentRef): string | undefined {
+  if (ref.source.kind === 'handle') return ref.source.handle.name;
+  if (ref.originalHandle) return ref.originalHandle.name;
+  const path = ref.source.kind === 'folder' ? ref.source.path : ref.originalFolder?.path;
+  return path?.slice(path.lastIndexOf('/') + 1);
+}
+
+/** Saved from the editor, rather than brought in by an import. */
+function savedFromEditor(ref: LibraryDocumentRef): boolean {
+  return ref.source.kind === 'snapshot' && ref.source.fidelity === 'editable'
+    && !ref.importedSnapshot && !ref.sourceByteHash && linkedFileName(ref) === undefined;
+}
+
+/** When a person last opened or saved this photo; null for one that was only imported. */
+function photoWorkedAt(ref: LibraryDocumentRef): number | null {
+  if (ref.source.kind === 'placeholder' || (ref.lastOpenedAt === undefined && !savedFromEditor(ref))) return null;
+  // Each save archives the copy before it, so the newest version's time is the time of the last save.
+  return Math.max(ref.lastOpenedAt ?? ref.addedAt, ...(ref.versions ?? []).map(version => version.savedAt));
+}
+
+/**
+ * Whether opening this file led to this project photo. Names repeat ("front.jpg"), so the times must agree too: a file
+ * opened after its copy was saved may be another picture, and stays on the list where it can be found.
+ */
+function madeFrom(photo: RecentPhotoWork, entry: RecentFileEntry): boolean {
+  const { ref } = photo;
+  const file = linkedFileName(ref);
+  if (file !== undefined) return file === entry.name && entry.timestamp <= photo.at;
+  return sameName(entry.name, ref.title) && entry.timestamp <= ref.addedAt;
+}
+
+function fileWork(entry: RecentFileEntry): RecentFileWork {
+  return { kind: 'file', id: entry.id, name: entry.name, at: entry.timestamp, entry };
+}
+
+function withUnder<T extends RecentFileWork | RecentPhotoWork | RecentUnsavedWork>(work: T, under: RecentUnder | undefined): T {
+  return under ? { ...work, under } : work;
+}
+
+/** The one open tab holding unsaved edits of this file. */
+function unsavedTab(work: RecentFileWork, photos: readonly RecentPhotoWork[], tabs: readonly DocumentTabSummary[]): DocumentTabSummary | undefined {
+  if (work.entry.kind === 'export' || photos.some(photo => sameName(work.name, photo.name))) return undefined;
+  const edited = tabs.filter(tab => tab.kind === 'document' && tab.dirty && sameName(work.name, tab.title));
+  return edited.length === 1 ? edited[0] : undefined;
+}
+
+/** Every piece of work, unsaved work first and then the newest. */
+export function recentWork(
+  entries: readonly RecentFileEntry[],
+  projects: readonly LibraryProject[],
+  copies: readonly RecoveryCopy[] = [],
+  tabs: readonly DocumentTabSummary[] = [],
+): RecentWork[] {
+  let photos: RecentPhotoWork[] = [];
+  const untouched: RecentProjectWork[] = [];
+  for (const project of projects) {
+    if (project.archivedAt !== undefined || project.deletedAt !== undefined) continue;
+    const worked: RecentPhotoWork[] = [];
+    for (const ref of project.documents) {
+      const at = photoWorkedAt(ref);
+      if (at !== null) worked.push({ kind: 'photo', id: `photo:${project.id}:${ref.id}`, name: ref.title, at, project, ref });
+    }
+    if (worked.length > 0) photos.push(...worked.sort((a, b) => b.at - a.at).slice(0, PHOTOS_PER_PROJECT));
+    else if (project.documents.length > 0) {
+      untouched.push({ kind: 'project', id: `project:${project.id}`, name: project.name, project,
+        at: Math.max(project.updatedAt, projectOpenedAt(project) ?? 0) });
+    }
+  }
+
+  // A photo opened from a file, and the project photo or .gimpshop file saved from it, are one piece of work.
+  const originals = new Map<string, RecentFileWork>();
+  const oldestFirst = [...photos].sort((a, b) => a.ref.addedAt - b.ref.addedAt);
+  let files: RecentFileWork[] = [];
+  for (const entry of entries) {
+    const work = fileWork(entry);
+    const made = entry.kind !== 'image' ? undefined
+      : oldestFirst.find(photo => !originals.has(photo.id) && madeFrom(photo, entry))
+        ?? entries.find(file => file.kind === 'project' && sameName(file.name, entry.name.replace(/\.[^.]+$/u, '')) && entry.timestamp <= file.timestamp);
+    if (made && !originals.has(made.id)) originals.set(made.id, work);
+    else files.push(work);
+  }
+  files = files.map(work => withUnder(work, originals.get(work.id)));
+  photos = photos.map(photo => withUnder(photo, originals.get(photo.id)
+    ?? (photo.ref.originalHandle || photo.ref.originalFolder ? { kind: 'original', ref: photo.ref } : undefined)));
+
+  const covered = new Set<string>();
+  const unsaved: RecentUnsavedWork[] = [];
+  for (const copy of [...copies].sort((a, b) => b.savedAt - a.savedAt)) {
+    const { link } = copy;
+    const photo = link && photos.find(work => work.project.id === link.projectId && work.ref.id === link.refId);
+    // The saved photo has moved past this copy, so it is no longer the newest state; Recovery Copies still lists it.
+    if (photo && link.head && !matchesProjectPhotoHead(photo.ref, link.head)) continue;
+    const saved = photo ?? (link ? undefined
+      : files.find(work => work.entry.kind !== 'export' && !covered.has(work.id) && sameName(work.name, copy.name) && work.at <= copy.savedAt));
+    if (saved) covered.add(saved.id);
+    unsaved.push(withUnder({ kind: 'unsaved', id: `unsaved:${copy.key}`, name: copy.name.trim() || 'Untitled', at: copy.savedAt }, saved));
+  }
+  for (const work of files) {
+    const tab = covered.has(work.id) ? undefined : unsavedTab(work, photos, tabs);
+    if (!tab) continue;
+    covered.add(work.id);
+    unsaved.push({ kind: 'unsaved', id: `open:${tab.id}`, name: tab.title, at: work.at, tab, under: work });
+  }
+  const saved = [...photos, ...files, ...untouched].filter(work => !covered.has(work.id)).sort((a, b) => b.at - a.at);
+  return [...unsaved, ...saved].slice(0, RECENT_WORK_LIMIT);
+}

@@ -115,7 +115,7 @@ afterEach(() => {
 });
 
 describe('SavedSelectionDialog slot ordinals', () => {
-  it('lists stored selections cleanly in store order and keeps each addressable slot in Details for support', async () => {
+  it('lists stored selections cleanly in store order and keeps each addressable slot in Details', async () => {
     render(<SavedSelectionDialog />);
 
     const source = await screen.findByRole('combobox', { name: 'Stored selection' });
@@ -131,9 +131,8 @@ describe('SavedSelectionDialog slot ordinals', () => {
       expect(labels[slot - 1]).not.toMatch(/Slot |RLE|raw|KB/u);
 
       fireEvent.change(source, { target: { value: entry!.id } });
-      const details = screen.getByText('Details for support').closest('details')!;
+      const details = screen.getByText('Details').closest('details')!;
       expect(details.open).toBe(false);
-      expect(within(details).getByText(`Slot ${slot.toString()}`)).toBeTruthy();
       expect(within(details).getByText(new RegExp(`address this as slot ${slot.toString()}\\.`, 'u'))).toBeTruthy();
     }
   });
@@ -148,31 +147,28 @@ describe('SavedSelectionDialog slot ordinals', () => {
     render(<SavedSelectionDialog />);
 
     // The user who remembers Face as “the second one I saved” is now told, in
-    // Details for support, that Face is slot 1 and Shirt is slot 2.
+    // Details, that Face is slot 1 and Shirt is slot 2.
     const source = await screen.findByRole('combobox', { name: 'Stored selection' });
     expect(agentEntryAtSlot(2)?.name).toBe('Shirt');
     expect(slotLabels()[0]).toBe('Face · 2 × 1');
     expect(slotLabels()[1]).toBe('Shirt · 2 × 1');
 
-    const details = screen.getByText('Details for support').closest('details')!;
-    expect(within(details).getByText('Slot 1')).toBeTruthy();
+    const details = screen.getByText('Details').closest('details')!;
     expect(within(details).getByText(/address this as slot 1\./u)).toBeTruthy();
 
     fireEvent.change(source, { target: { value: agentEntryAtSlot(2)!.id } });
-    expect(within(details).getByText('Slot 2')).toBeTruthy();
     expect(within(details).getByText(/address this as slot 2\./u)).toBeTruthy();
   });
 
-  it('keeps the source picker clean and moves the slot address and technical mask summary into Details for support', async () => {
+  it('keeps the source picker clean and moves the slot address into Details', async () => {
     render(<SavedSelectionDialog />);
 
     const source = await screen.findByRole('combobox', { name: 'Stored selection' });
 
     expect(within(source).getByRole('option', { name: 'Sky · 2 × 1' })).toBeTruthy();
-    const details = screen.getByText('Details for support').closest('details')!;
+    const details = screen.getByText('Details').closest('details')!;
     expect(details.open).toBe(false);
     expect(within(details).getByText(/address this as slot 1\./u)).toBeTruthy();
-    expect(within(details).getByText(/2 × 1 · raw · 2 B/u)).toBeTruthy();
   });
 });
 
@@ -181,7 +177,7 @@ describe('SavedSelectionDialog slot ordinals', () => {
  * leaked "Slot 1 … · RLE · 5 KB" and echoed the typed input in a "Saves as" box.
  * The redesigned form leads with a mask preview, lists stored names cleanly
  * without internal jargon, and tucks slot ordinals and storage sizes under
- * Details for support.
+ * Details.
  */
 describe('SavedSelectionDialog save mode states what it will do', () => {
   function openSave(): void {
@@ -196,7 +192,7 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     return useEditorStore.getState().savedSelectionsForDocument(DOCUMENT_ID);
   }
 
-  it('leads with an active mask preview, lists stored names cleanly, and moves slot/size into Details for support', () => {
+  it('leads with an active mask preview, lists stored names cleanly, and moves slot/size into Details', () => {
     openSave();
     render(<SavedSelectionDialog />);
 
@@ -220,8 +216,8 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     }
     expect(storedList.textContent).not.toMatch(/Slot |RLE|raw|KB/u);
 
-    // Slot ordinals and encoding/KB summaries live under collapsed Details for support.
-    const details = screen.getByText('Details for support').closest('details')!;
+    // Slot ordinals and encoding/KB summaries live under collapsed Details.
+    const details = screen.getByText('Details').closest('details')!;
     expect(details.open).toBe(false);
     for (const [index, entry] of entries.entries()) {
       expect(within(details).getByText(`Slot ${(index + 1).toString()} · ${entry.name}`)).toBeTruthy();
@@ -248,7 +244,7 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     const faceRow = within(storedList).getByText('Face').closest('li');
     expect(faceRow?.getAttribute('data-fact-tone')).toBe('warn');
 
-    const details = screen.getByText('Details for support').closest('details')!;
+    const details = screen.getByText('Details').closest('details')!;
     expect(within(details).getByText(/address this as slot 2\./u)).toBeTruthy();
 
     // The store NORMALIZES before it compares — it trims AND collapses inner
@@ -264,7 +260,7 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     typeName('Left  eye');
     expect(screen.getByText('Replaces “Left eye” (2 × 1)')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Replace Selection' })).toBeTruthy();
-    const updatedDetails = screen.getByText('Details for support').closest('details')!;
+    const updatedDetails = screen.getByText('Details').closest('details')!;
     expect(within(updatedDetails).getByText(/address this as slot 4\./u)).toBeTruthy();
   });
 
@@ -291,7 +287,7 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     expect((screen.getByRole('button', { name: 'Replace Selection' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('renders delete mode cleanly with danger tone, mask preview, clean options, and slot/size in Details for support', () => {
+  it('renders delete mode cleanly with danger tone, mask preview, clean options, and slot/size in Details', () => {
     useEditorStore.getState().openSavedSelectionDialog('delete');
     render(<SavedSelectionDialog />);
 
@@ -302,7 +298,7 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     const labels = slotLabels();
     expect(labels).toEqual(['Sky · 2 × 1', 'Face · 2 × 1', 'Shirt · 2 × 1']);
 
-    const details = screen.getByText('Details for support').closest('details')!;
+    const details = screen.getByText('Details').closest('details')!;
     expect(details.open).toBe(false);
     expect(within(details).getByText('Slot 1')).toBeTruthy();
     expect(within(details).getByText(/2 × 1 · raw · 2 B/u)).toBeTruthy();

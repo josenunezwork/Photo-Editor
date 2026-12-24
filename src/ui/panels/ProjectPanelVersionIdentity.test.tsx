@@ -236,7 +236,7 @@ describe('ProjectPanel save-version document identity', () => {
         })) };
       render(<ProjectEditorPhotoConflictNotice actions={actions} />);
       expect(screen.queryByRole('alert')).toBeNull();
-      await act(async () => { expect(await saveCurrentDocument(actions)).toBe(false); });
+      await act(async () => { expect(await saveCurrentDocument({ ...actions, capturePhotoAtSave: vi.fn() })).toBe(false); });
       expect(await screen.findByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest })).toBeTruthy();
       expect(screen.getByRole('alert').textContent).toBe(PROJECT_LINKED_COPY.stalePhoto);
       expect(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveAsNewVersion })).toBeTruthy();

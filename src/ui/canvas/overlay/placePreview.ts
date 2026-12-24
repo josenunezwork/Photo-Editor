@@ -7,12 +7,8 @@ import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 
+import { CHECKER_CELL, CHECKER_DARK, CHECKER_LIGHT } from './canvasChecker';
 import { inkAlpha, inkCasing, readCanvasInk } from './canvasInk';
-
-/** The canvas's own transparency squares (`checker` in `common.ts`): 8 px cells of these two greys. */
-const CHECKER_CELL = 8;
-const CHECKER_DARK = 46;
-const CHECKER_LIGHT = 58;
 
 interface Box { x: number; y: number; w: number; h: number }
 

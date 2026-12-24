@@ -1,0 +1,13 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "example-two-sizes",
+  "description": "To copy: the whole window at the two desktop sizes.",
+  "steps": [
+    { "step": "seed", "seed": "openImage", "file": "samples/scene.png" },
+    { "step": "goto", "screen": "editor", "workspace": "pro", "ask": "closed" },
+    { "step": "wait", "anchor": "layers-panel" },
+    { "step": "idle", "timeoutMs": 60000 },
+    { "step": "clearToasts" },
+    { "step": "views", "name": "editor", "only": ["1440-dark", "1280-dark"] }
+  ]
+}

@@ -25,6 +25,8 @@ export const DOCUMENT_TAB_STRIP_COPY = {
   /** Read aloud after a keyboard move; on screen the tab shows where it went. */
   moved: (position: number, count: number) => `Moved to position ${position.toString()} of ${count.toString()}`,
   /** The tab's close button uses the File menu's name for the same action ("Close Photo"). */
+  saving: 'Saving…',
+  closeSaving: 'Close Photo when it is saved',
   closeTab: (unsaved: boolean) => (unsaved ? 'Close Photo (unsaved changes)' : 'Close Photo'),
   busyStatus: 'Changing open documents.',
   status: (memoryLabel: string) => memoryLabel,

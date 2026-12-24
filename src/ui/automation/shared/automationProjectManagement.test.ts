@@ -145,7 +145,7 @@ describe('project management shared runtime', () => {
     expect(readProjectCollectionSaveReceipt(edited, before.id, 'd')).toMatchObject({ tileDocumentId: 'cli-edit' });
     expect(resolveProjectCollectionSaveStatus(edited, projects)).toMatchObject({ state: 'saved' });
     expect(documentTabHasUnsavedWork({ dirty: true, session: { document: edited } }, projects)).toBe(false);
-    await expect(saveCurrentDocument(actions)).resolves.toBe(true);
+    await expect(saveCurrentDocument({ ...actions, capturePhotoAtSave: vi.fn() })).resolves.toBe(true);
     expect(captureLibrarySnapshot).toHaveBeenCalledOnce();
     expect(actions.saveProject).not.toHaveBeenCalled();
   });

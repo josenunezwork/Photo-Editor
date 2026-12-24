@@ -10,6 +10,7 @@ import { publishBridgedRecentColor, readBridgedPalette, readBridgedRecentColors 
 import { ColorChannelInputs, ColorNumberField } from './ColorChannelInputs';
 import { COLOR_SQUARE_CLASS, COLOR_STRIP_CLASS, COLOR_THUMB_CLASS, colorSquareStyle, HUE_TRACK } from './colorField';
 import { ColorPickerSwatches, type PickerSwatchColor } from './ColorPickerSwatches';
+import { escapeBelongsToActiveDraft } from './draftInput';
 import { ToggleGroup } from './ToggleGroup';
 import { Tooltip } from './Tooltip';
 import { useBrandKitColors, useColorPick, type ColorPickSource } from './useBrandKitColors';
@@ -78,7 +79,7 @@ export function recentPickerColors(): readonly string[] {
 }
 
 /** Adds a settled pick to the shared recent colours. The list holds opaque colours, so an opacity is dropped. */
-export function rememberPickerColor(hex: string): void {
+function rememberPickerColor(hex: string): void {
   const full = normalizeHex(hex, true);
   if (full) publishBridgedRecentColor(full.slice(0, 7));
 }
@@ -165,10 +166,91 @@ function usePointerFraction(onFraction: (x: number, y: number) => void) {
   };
 }
 
+interface ColorPickVisitOptions {
+  /** The color as the host shows it now. */
+  value: string;
+  /** `value` stands for several different colors, so picking counts even when it is that one. */
+  mixed?: boolean;
+  onChange: (value: string) => void;
+  /** Escape with nothing confirmed: put back the starting color. Without it that color goes through `onChange`. */
+  onCancel?: () => void;
+  /** The visit ended with a changed color that stays. */
+  onClose?: (value: string) => void;
+}
+
+/**
+ * What one visit to the color picker decides, for every popover that holds a `ColorPickerPanel`. A color that was only
+ * tried (dragged, clicked, typed without Enter) goes back on Escape and stays on any other close. Enter on a typed value
+ * is a yes: Escape then goes back no further than that color.
+ */
+export function useColorPickVisit({ mixed = false, onCancel, onChange, onClose, value }: ColorPickVisitOptions) {
+  const openedWith = useRef(value);
+  const latest = useRef(value);
+  const eyedropping = useRef(false);
+  const cancelled = useRef(false);
+  // Over mixed colors a pick counts even when it is the first of them.
+  const pickedOverMixed = useRef(false);
+  /** The color last confirmed with Enter in this visit, and whether another was tried after it. */
+  const confirmed = useRef<string | null>(null);
+  const triedSince = useRef(false);
+  latest.current = value;
+
+  /** Radix closes the popover right after this. */
+  const cancelPick = () => {
+    if (confirmed.current !== null) {
+      // Not a cancel: the close that follows settles the confirmed color, before React has rendered it back into `value`.
+      if (triedSince.current) {
+        onChange(confirmed.current);
+        latest.current = confirmed.current;
+      }
+      return;
+    }
+    cancelled.current = true;
+    if (onCancel) onCancel();
+    else if (latest.current !== openedWith.current) onChange(openedWith.current);
+  };
+  // OS screen picking blurs the window; the popover stays open until the eyedropper settles.
+  const stayWhileEyedropping = (event: Event) => { if (eyedropping.current) event.preventDefault(); };
+
+  return {
+    begin: () => {
+      openedWith.current = value;
+      cancelled.current = false;
+      pickedOverMixed.current = false;
+      confirmed.current = null;
+      triedSince.current = false;
+    },
+    end: () => {
+      eyedropping.current = false;
+      if (cancelled.current || (latest.current === openedWith.current && !pickedOverMixed.current)) return;
+      // Only a color the person actually picked joins the recent row. onClose runs first, so callers with an owned
+      // recent-color workflow commit once cleanly.
+      onClose?.(latest.current);
+      rememberPickerColor(latest.current);
+    },
+    contentProps: {
+      // The first Escape reverts a half-typed value; the next one closes the picker and drops a color that was only tried.
+      onEscapeKeyDown: (event: globalThis.KeyboardEvent) => {
+        if (eyedropping.current || escapeBelongsToActiveDraft(event.target)) event.preventDefault();
+        else cancelPick();
+      },
+      onFocusOutside: stayWhileEyedropping,
+      onInteractOutside: stayWhileEyedropping,
+    },
+    panelProps: {
+      onChange: (next: string) => { pickedOverMixed.current ||= mixed; triedSince.current = true; onChange(next); },
+      onConfirm: (hex: string) => { confirmed.current = hex; triedSince.current = false; },
+      onEyedroppingChange: (active: boolean) => { eyedropping.current = active; },
+    },
+  };
+}
+
 interface ColorPickerPanelProps {
   /** `#rrggbb`, or `#rrggbbaa` when `alpha`. */
   value: string;
   onChange: (value: string) => void;
+  /** Enter applied a typed value: that colour is kept, though the picker stays open. Runs after its `onChange`. */
+  onConfirm?: (value: string) => void;
   /** Enter in a value field with nothing left to apply: the host closes. */
   onDone?: () => void;
   /** Show the opacity strip and emit `#rrggbbaa`. */
@@ -185,7 +267,7 @@ interface ColorPickerPanelProps {
  * and brand kit colours. ColorSwatch puts it in a popover. Every part
  * is reachable by keyboard: the square and strips are sliders (arrows, Shift for 10x, Page, Home, End).
  */
-export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDone, onEyedroppingChange, value }: ColorPickerPanelProps) {
+export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onConfirm, onDone, onEyedroppingChange, value }: ColorPickerPanelProps) {
   // The panel keeps its own HSV so hue and saturation survive at black/grey, where hex cannot carry them.
   const [hsva, setHsva] = useState<Hsva>(() => hexToHsva(value));
   const lastEmitted = useRef(normalizeHex(value, alpha));
@@ -306,10 +388,14 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
     setHexDraft(null);
     setHexTried(false);
   };
+  const confirmShown = () => { if (lastEmitted.current) onConfirm?.(lastEmitted.current); };
   /** Commits a valid draft; an invalid one is kept and flagged after Enter, and reverted on blur. */
   const commitHexDraft = (onInvalid: 'flag' | 'revert') => {
     if (hexDraft === null) return;
-    if (applyHex(hexDraft)) return;
+    if (applyHex(hexDraft)) {
+      if (onInvalid === 'flag') confirmShown();
+      return;
+    }
     if (onInvalid === 'flag') setHexTried(true);
     else revertHexDraft();
   };
@@ -412,7 +498,7 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
         </div>
         <div className="flex items-center gap-2">
         {format !== 'hex' ? (
-          <ColorChannelInputs color={hsva} format={format} key={format} onChange={(next) => commit({ ...next, a: hsva.a })} onDone={onDone} />
+          <ColorChannelInputs color={hsva} format={format} key={format} onChange={(next) => commit({ ...next, a: hsva.a })} onConfirm={confirmShown} onDone={onDone} />
         ) : <input
           aria-label={colorPickerCopy.hex}
           aria-invalid={draftValid ? undefined : 'true'}
@@ -456,7 +542,7 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
           value={hexDraft ?? opaqueHex}
         />}
         {alpha ? (
-          <ColorNumberField className="w-[72px] shrink-0" letter="A" max={100} min={0} name={colorPickerCopy.alphaField} onChange={(percent) => commit({ ...hsvaRef.current, a: percent / 100 })} onDone={onDone} value={hsva.a * 100} />
+          <ColorNumberField className="w-[72px] shrink-0" letter="A" max={100} min={0} name={colorPickerCopy.alphaField} onChange={(percent) => commit({ ...hsvaRef.current, a: percent / 100 })} onConfirm={confirmShown} onDone={onDone} value={hsva.a * 100} />
         ) : null}
         </div>
         {draftValid ? null : <p className="text-[11px] text-ai-error-raised" role="alert">{colorPickerCopy.hexInvalid}</p>}
