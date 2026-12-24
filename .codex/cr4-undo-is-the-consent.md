@@ -150,7 +150,7 @@ The north-star lane row says “filmstrip drag-to-rewind” (.codex/north-star-c
 
 ### 1.11 Phone and live-region assumptions need CR1
 
-The current responsive threshold is encoded in src/lib/shell/agentWorkspaceLayout.ts:33-56. At phone size the workspace is presently a modal sheet: AppShell makes the editor region inert and manages the modal/backdrop at src/ui/layout/AppShell.tsx:195-215,441-452,634-637,734-740, while AgentWorkspaceShell sets dialog semantics at src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx:740-755. The current 375 × 812 contract is pinned at tests/e2e/touch-agent-run.browser.spec.ts:20-32,368-413.
+The current responsive threshold is encoded in src/lib/shell/agentWorkspaceLayout.ts:33-56. At phone size the workspace is presently a modal sheet: AppShell makes the editor region inert and manages the modal/backdrop at src/ui/layout/AppShell.tsx:195-215,441-452,634-637,734-740, while AgentWorkspaceShell sets dialog semantics at src/ui/automation/agentRun/workspace/AskPanel.tsx:740-755. The current 375 × 812 contract is pinned at tests/e2e/touch-agent-run.browser.spec.ts:20-32,368-413.
 
 CanvasView exposes five persistent live regions in the current source — guide, before/after comparison, look preview, effect solo, history scrub (src/ui/canvas/CanvasView.tsx:7016-7037). The north star says five as well (.codex/north-star-canvas-reply.md:203-208). There is no disagreement to record: CR4 consumes those five and adds none (§ 5.8).
 
@@ -857,7 +857,7 @@ If implementation discovers it needs a new command id or tool member, it must st
 | Run-history frame group + hold-to-compare + Rewind action | Registered with CR1's `AgentCanvasReplyControls` host; rendered by that host on desktop and, in peek, through CR1's peek-host portal | Half B |
 | Phone strip contents (summary, **Keep**, **Back to Review**, third control) | CR1's peek-strip slots; CR4 supplies contents only | Half A supplies; CR1 renders |
 
-**CR4 edits neither src/ui/layout/AppShell.tsx nor src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx.** Both are on the negative list below. If the landed CR1 host and strip do not expose the registration surfaces named above — a frame-group registration, a group-scoped action slot, a press-and-hold audition on the trigger, a caller-supplied commit label, and an optional third control — **the implementer stops and gets the path from the orchestrator.** Choosing a mount, editing a shell file, or forking a second chip is not an available fallback (north-star § 11 items 2 and 3).
+**CR4 edits neither src/ui/layout/AppShell.tsx nor src/ui/automation/agentRun/workspace/AskPanel.tsx.** Both are on the negative list below. If the landed CR1 host and strip do not expose the registration surfaces named above — a frame-group registration, a group-scoped action slot, a press-and-hold audition on the trigger, a caller-supplied commit label, and an optional third control — **the implementer stops and gets the path from the orchestrator.** Choosing a mount, editing a shell file, or forking a second chip is not an available fallback (north-star § 11 items 2 and 3).
 
 ### Half A — posture owner may create
 
@@ -942,7 +942,7 @@ This lane runs after both halves compile and before the serial integration gate.
 
 - .codex/README.md, PLAN.md, CLAUDE.md, AGENTS.md, or any existing docs/adr file;
 - .codex/cr1-canvas-reply.md or CR1's implementation at any time; CR1 owns the generic transient canvas slot, the single `AgentCanvasReplyControls` chip + listbox host, the phone peek strip, and the shared AT contract. CR4 registers into them and changes none of their semantics;
-- **src/ui/layout/AppShell.tsx and src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx** — CR1 owns the sheet/modality model; CR4 supplies slot contents only (see Mount rows);
+- **src/ui/layout/AppShell.tsx and src/ui/automation/agentRun/workspace/AskPanel.tsx** — CR1 owns the sheet/modality model; CR4 supplies slot contents only (see Mount rows);
 - CR2 intent/preset files;
 - CR3 handle/scale UI and ledger-strength files, and src/lib/automation/agent/operation/agentTasteLedger.ts's V2 codec — CR3 lands first there and CR4 extends its row type. **effectComparison.ts and Compositor.ts are CR4's, not CR3's** (north-star § 11 item 10);
 - CR5 fan, CR6 finding/mark, and CR7 region/mask files;

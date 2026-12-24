@@ -1,4 +1,4 @@
-import { decodeBlobToImageData } from '@/lib/export/encode';
+import { decodeBlobToImageData } from '@/lib/export/exportFormats';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
 import { boundGeneralImageReferencePixels } from '@/lib/automation/generalImage/approvedReferences';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole } from '@/lib/automation/generalImage/types';

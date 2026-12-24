@@ -7,7 +7,7 @@
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';

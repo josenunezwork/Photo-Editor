@@ -186,7 +186,7 @@ function containAgentWorkspaceModalKeyDown(
   requestClose();
 }
 
-export interface AgentWorkspaceShellProps {
+export interface AskPanelProps {
   /** False while Hub or Zen keeps the live workspace mounted but hidden. */
   readonly active?: boolean;
   /** Presentation only: keep Ask mounted while the ordinary dock is restored. */
@@ -213,7 +213,7 @@ export interface AgentWorkspaceShellProps {
   readonly onRequestSheetMode?: (request: AgentWorkspaceSheetModeRequest) => void;
 }
 
-export function AgentWorkspaceShell({
+export function AskPanel({
   active = true,
   editorPanelsVisible = false,
   onRequestSheetMode,
@@ -222,7 +222,7 @@ export function AgentWorkspaceShell({
   returnFocusRef: _returnFocusRef,
   modalFrameRef,
   sheetMode = 'review',
-}: AgentWorkspaceShellProps) {
+}: AskPanelProps) {
   const focusRequest = useAgentWorkspaceStore((state) => state.focusRequest);
   const automaticOpen = useAgentWorkspaceStore((state) => state.automatic);
   const showEditorPanels = useAgentWorkspaceStore((state) => state.showEditorPanels);

@@ -52,7 +52,7 @@ vi.mock('@/lib/automation/project/jobs/projectMethodTypes', () => ({
 vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', () => ({
   linkedWitnessFileSize: () => '0', PROJECT_METHOD_FILE_DECODER: 'file', PROJECT_METHOD_SNAPSHOT_DECODER: 'snapshot',
 }));
-vi.mock('@/lib/export/encode', () => ({ encodePixelsToBlob: async () => { throw new Error('no encoder'); } }));
+vi.mock('@/lib/export/exportFormats', () => ({ encodePixelsToBlob: async () => { throw new Error('no encoder'); } }));
 vi.mock('@/lib/image/decodeImageSurface', () => ({ decodeImageSurface: vi.fn() }));
 vi.mock('@/lib/image/decodeWorkerClient', () => ({ unpackDecodedImageSurface: vi.fn() }));
 vi.mock('@/lib/library/projectDocuments', () => ({

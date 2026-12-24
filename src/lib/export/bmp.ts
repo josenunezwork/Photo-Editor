@@ -1,6 +1,6 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
-import type { PixelBuffer } from './encode';
+import type { PixelBuffer } from './exportFormats';
 import { DEFAULT_EXPORT_DPI, normalizeImageDpi, pixelsPerMeterFromDpi } from './resolution';
 
 const BITMAP_FILE_HEADER_BYTES = 14;

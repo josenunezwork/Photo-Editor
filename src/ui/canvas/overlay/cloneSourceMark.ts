@@ -1,7 +1,7 @@
-import type { BrushRingMetrics } from '@/lib/shell/brushRingMetrics';
+import type { BrushRingMetrics } from '@/lib/shell/brushCursorRing';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
-import { drawBrushRing } from './brushRing';
+import { drawBrushRing } from './brushRingShapes';
 import { inkAlpha, type CanvasInk } from './canvasInk';
 import { strokeCased } from './markPainters';
 

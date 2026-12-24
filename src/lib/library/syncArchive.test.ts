@@ -5,7 +5,7 @@ import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { createGimpshopArchive, parseGimpshopProject } from '@/lib/project/gimpshop';
 
 import type { LoadedProjectDocumentSnapshot } from './projectDocuments';

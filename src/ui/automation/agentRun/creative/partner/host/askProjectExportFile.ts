@@ -1,4 +1,4 @@
-import { encodePixelsToBlob } from '@/lib/export/encode';
+import { encodePixelsToBlob } from '@/lib/export/exportFormats';
 import type { QuickExportPreset } from '@/lib/export/quickPresets';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';

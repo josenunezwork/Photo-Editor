@@ -1,4 +1,4 @@
-import { changedBrushValue, type BrushRingMetrics, type BrushInHand } from '@/lib/shell/brushRingMetrics';
+import { changedBrushValue, type BrushRingMetrics, type BrushInHand } from '@/lib/shell/brushCursorRing';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { inkAlpha } from '@/ui/canvas/overlay/canvasInk';
 import { overlayPulse, overlayPulseLevel } from '@/ui/canvas/overlay/overlayMotion';
@@ -108,7 +108,7 @@ export function drawBrushSign(context: CanvasRenderingContext2D, at: LocalPoint,
 /**
  * Opacity of one dab at `distance` (0 centre, 1 rim), for the preview fill only.
  * `linear` is the Healing Brush's ramp; the rest use the stamp's curve from
- * `tools/paint/brush.ts`, which brushRing.test.ts holds this to.
+ * `tools/paint/brush.ts`, which brushRingShapes.test.ts holds this to.
  */
 export function brushFalloff(distance: number, hardness: number, linear = false): number {
   const hard = Math.min(1, Math.max(0, hardness / 100));

@@ -13,7 +13,7 @@ export const REVIEW_SEGMENT = `${BUTTON_SEGMENT} tabular-nums`;
 
 const ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_STACKED_CLASS}`;
 
-export interface ProjectMethodReviewMoreItem {
+export interface LookResultsReviewMoreItem {
   readonly key: string;
   readonly label: string;
   /** A Meta line under the label; it also describes the item. */
@@ -28,7 +28,7 @@ export interface ProjectMethodReviewMoreItem {
 }
 
 /** The footer's one overflow menu: the occasional Review actions, so the footer stays one row. */
-export function ProjectMethodReviewMoreMenu({ items }: { readonly items: readonly ProjectMethodReviewMoreItem[] }): ReactNode {
+export function LookResultsReviewMoreMenu({ items }: { readonly items: readonly LookResultsReviewMoreItem[] }): ReactNode {
   const [open, setOpen] = useState(false);
   if (!items.length) return null;
   const ticks = items.some(item => item.checked !== undefined);

@@ -15,7 +15,7 @@ const rest = (needYou: number, setAside: number) =>
   `${setAside > 0 ? ` · ${countText(setAside)} set aside` : ''}${needYou > 0 ? ` · ${needsYou(needYou)}` : ''}`;
 
 /** The one band above a project's photos: what stage the catalogue is in and its one next step. */
-export const CATALOGUE_BAND_COPY = {
+export const PROJECT_STATUS_BAND_COPY = {
   region: 'Project status',
   details: 'Details',
   detailsLabel: 'Project status details',

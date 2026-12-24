@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { encodePixelsToBlob, type PixelBuffer } from './encode';
+import { encodePixelsToBlob, type PixelBuffer } from './exportFormats';
 import { encodeBmp } from './bmp';
 
 interface ParsedBmp {

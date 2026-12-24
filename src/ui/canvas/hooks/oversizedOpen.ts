@@ -1,7 +1,7 @@
 import type { MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
-import { decodeBlobToImageData, imageDataToMask } from '@/lib/export/encode';
+import { decodeBlobToImageData, imageDataToMask } from '@/lib/export/exportFormats';
 import { decodeBlobToSrgbBitmap } from '@/lib/image/open';
 import { ArchiveLimitError } from '@/lib/platform/archiveLimits';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError, TextureLimitError } from '@/lib/platform/gpuTextureLimits';

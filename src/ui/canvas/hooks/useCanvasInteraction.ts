@@ -92,7 +92,7 @@ import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { nextZoomPercent, snapZoomStep, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { fitToWindowViewport, hasMeasuredCanvas } from '@/state/slices/viewportSlice';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, snapRectToPixels } from '@/lib/rect';
-import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { bumpRevision, updateLayer, type Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
@@ -145,7 +145,7 @@ import {
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import { documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset, healSourcePoint, reduceHealSearch, turnedHealCoverage, type HealSourcePlace } from '@/ui/canvas/pixelOps/healTurnedLayer';
-import { brushRingMetrics } from '@/lib/shell/brushRingMetrics';
+import { brushRingMetrics } from '@/lib/shell/brushCursorRing';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } from '@/tools/paint/heal';
@@ -277,7 +277,7 @@ import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreview
 import { useCropPutAway } from './useCropPutAway';
 import { showsPenPath, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
-import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRing';
+import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRingShapes';
 import { framedLayer, madeTextAt } from '@/ui/canvas/madeFrame';
 import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
 import { deleteFramedLayer } from '@/ui/canvas/useMadeFrame';

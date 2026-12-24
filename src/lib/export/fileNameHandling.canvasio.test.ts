@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { canonicalExportFileName, exportFileNameDraft } from '@/lib/export/encode';
+import { canonicalExportFileName, exportFileNameDraft } from '@/lib/export/exportFormats';
 import {
   FolderConflictWriteError,
   folderNameKey,

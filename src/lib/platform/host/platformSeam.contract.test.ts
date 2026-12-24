@@ -146,7 +146,7 @@ describe('platform seam drift check', () => {
 
   it.each([
     ['a feature file naming the bridge global', { path: 'src/ui/Export.tsx', text: 'if (window.gimpshopDesktop) save();' }],
-    ['a feature file testing electron', { path: 'src/lib/export/encode.ts', text: 'const x = navigator.userAgent.includes("Electron");' }],
+    ['a feature file testing electron', { path: 'src/lib/export/exportFormats.ts', text: 'const x = navigator.userAgent.includes("Electron");' }],
     ['a platform flag', { path: 'src/lib/shell/mode.ts', text: 'export const isDesktop = true;' }],
     ['a kind comparison', { path: 'src/ui/Menu.tsx', text: "if (getPlatformHost().kind === 'desktop') return null;" }],
     ['a reversed kind comparison', { path: 'src/ui/Menu.tsx', text: "if ('web' !== host.kind) return null;" }],

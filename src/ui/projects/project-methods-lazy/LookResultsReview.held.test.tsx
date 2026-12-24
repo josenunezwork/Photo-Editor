@@ -43,7 +43,7 @@ vi.mock('@/lib/automation/project/record/index', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/automation/project/record/index')>(),
   projectRecord: () => ({ appendEvent: async (event: { type: string; resultId?: string }) => { recorded.push({ type: event.type, resultId: event.resultId }); return { ok: true }; } }),
 }));
-const { ProjectMethodReview } = await import('./ProjectMethodReview');
+const { LookResultsReview } = await import('./LookResultsReview');
 // Loaded here, so the page's own on-demand load of it is immediate.
 await import('@/lib/automation/project/record/index');
 
@@ -58,7 +58,7 @@ const card = (id: string) => within(screen.getByRole('heading', { name: `Photo $
 function renderReview() {
   const footer = document.createElement('footer');
   document.body.append(footer);
-  render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} />);
+  render(<LookResultsReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} />);
   return within(footer);
 }
 

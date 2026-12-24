@@ -1,5 +1,5 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { preparePixelsInWorker } from '@/lib/automation/generalImage/pixelPreparationClient';
 import { assertCollectionSourceCurrent, COLLECTION_DECODE_REVISION, CollectionSourceError, decodeCollectionSource, type CollectionSourceCurrentness, type CollectionSourceFailure } from './collectionSourceDecode';
 

@@ -1,4 +1,4 @@
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 
 /** Reads the decoder's sRGB bitmap without a premultiplied Canvas2D round trip. */
 export function readExportBitmapPixels(bitmap: ImageBitmap): PixelBuffer {

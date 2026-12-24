@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { exportOutputDimensions, exportResizeDimensions } from '@/lib/export/exportOptions';
 import { saveLastExportPreset } from '@/lib/export/quickPresets';
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportBackground } from '@/lib/export/summary';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -23,8 +23,8 @@ import { EXPORT_BATCH_STOP_LABEL, type ExportBatchControls } from './exportBatch
 import { EXPORT_WORKSPACE_COPY, exportQueueEditLabel } from './exportWorkspaceCopy';
 import { fitExportQueue, type ExportQueueDraft, type ExportSubmission } from './exportWorkspaceModel';
 
-vi.mock('@/lib/export/encode', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/lib/export/encode')>();
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/export/exportFormats')>();
   return {
     ...original,
     decodeBlobToImageData: vi.fn(async () => ({ width: 20, height: 10, data: new Uint8ClampedArray(20 * 10 * 4) })),

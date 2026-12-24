@@ -1,5 +1,5 @@
 import type { ExportBackground } from '@/lib/export/summary';
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { ExportQueueDraft } from './exportWorkspaceModel';

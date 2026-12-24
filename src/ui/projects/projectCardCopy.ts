@@ -2,7 +2,7 @@ import { RETRY_STALE_PROJECT_LOOK_LABEL } from '@/lib/automation/project/jobs/pr
 import type { ProjectColorTag } from '@/lib/library/types';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { exactTimeText, whenFragment } from '@/lib/shell/timeFormat';
-import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY } from './catalogue-flow/projectStatusBandCopy';
 import { projectItemCount, projectSizeText } from './projectDetailCopy';
 
 export const PROJECT_CARD_COPY = {
@@ -48,7 +48,7 @@ export const PROJECT_CARD_COPY = {
   preparing: (done: number, total: number) => `Preparing ${done} of ${total}…`,
   /** A Keep All Ready still running for this project: the band's own words. */
   keeping: (done: number, total: number, stopping: boolean) =>
-    stopping ? CATALOGUE_BAND_COPY.stoppingKeep : CATALOGUE_BAND_COPY.keeping(done, total),
+    stopping ? PROJECT_STATUS_BAND_COPY.stoppingKeep : PROJECT_STATUS_BAND_COPY.keeping(done, total),
   ready: (count: number) => `${countText(count)} ready to keep`,
   cardReady: (count: number) => `${countText(count)} ready`,
   held: (count: number) => `${count} held`,

@@ -1,5 +1,5 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
-import { exportExtension, type ExportFormat } from '@/lib/export/encode';
+import { exportExtension, type ExportFormat } from '@/lib/export/exportFormats';
 import { exportFileNamePreview, type ExportBackground } from '@/lib/export/summary';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { parseExportDeliveryPreset, type ExportDeliveryPreset } from './exportDeliveryPreset';

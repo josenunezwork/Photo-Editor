@@ -1,4 +1,4 @@
-import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type EncodeOptions, type PixelBuffer } from '@/lib/export/encode';
+import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type EncodeOptions, type PixelBuffer } from '@/lib/export/exportFormats';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
 import { exportResizeDimensions } from '@/lib/export/exportOptions';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';

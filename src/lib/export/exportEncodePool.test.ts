@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { EncodeOptions, PixelBuffer } from './encode';
+import type { EncodeOptions, PixelBuffer } from './exportFormats';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
 import {
   batchExportPrepareWindow,

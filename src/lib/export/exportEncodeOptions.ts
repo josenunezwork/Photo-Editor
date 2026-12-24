@@ -1,4 +1,4 @@
-import type { EncodeOptions } from './encode';
+import type { EncodeOptions } from './exportFormats';
 import { exportOutputDimensions } from './exportOptions';
 import type { ExportBackground } from './summary';
 
