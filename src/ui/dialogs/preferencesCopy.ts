@@ -34,6 +34,7 @@ export const PAID_IMAGE_GENERATION_PREFERENCE_COPY = Object.freeze({
 });
 
 export const ACCOUNTS_PREFERENCE_COPY = Object.freeze({
+  label: 'AI and accounts',
   /** What lives behind Power…, said beside the button on the same row. */
   description: 'What does the thinking, what makes pictures, and your accounts.',
   open: 'Power…',

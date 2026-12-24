@@ -12,7 +12,8 @@
  * whose proof no longer holds.
  */
 
-const THUMBNAIL_LONG_EDGE = 64;
+/** Four times a row's 32 px tile, so the panel can show a small layer's content alone and still have pixels for it. */
+const THUMBNAIL_LONG_EDGE = 128;
 const THUMBNAIL_SHORT_EDGE = 4;
 
 /** Capture size in the source's own proportions, so no layer is drawn squashed. */
