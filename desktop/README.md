@@ -37,6 +37,14 @@ script removes tokens and signing variables from the environment. Do not copy th
 machine; Gatekeeper will refuse it there. The fuses are fixed in `electron-builder.yml` and read
 back from the packaged app on every build.
 
+## Files the page may use
+
+The page may read and write only files the person dropped on it or chose in a macOS panel, and only while the app
+window is the only page in its session. A second page in the default session, even a hidden one, ends file access until
+it closes, so give a helper page a session of its own (`src/windowPolicy.ts`, `isAppPageAlone`). The rule matches the
+values one Electron version sends. After an Electron update the smoke's `dropped-file-readable` says whether they
+still hold.
+
 ## The image engine
 
 The packaged app carries the local image engine: `scripts/buildEngine.mjs` (part of
