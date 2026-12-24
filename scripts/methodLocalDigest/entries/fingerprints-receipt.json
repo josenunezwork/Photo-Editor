@@ -1,19 +1,15 @@
 {
-  "base": "a0534be5b177d8bbd4df8ce0dad7801c97909ec94aa4d85f423a6a70f4ef5790",
-  "result": "9547347aeb5f2c448006bbe1da4ff441f47b6b4c55b93b10cf070c113e7ac635",
+  "base": "9547347aeb5f2c448006bbe1da4ff441f47b6b4c55b93b10cf070c113e7ac635",
+  "result": "3b94af6c4e2bcf2713a79a56ce16c0bd1f16cdaa7754da4fa6cde34140623a25",
   "declarations": [
     {
-      "lane": "names-closed",
+      "lane": "pw-photoroom",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
-        "src/lib/automation/recipe/recipeValidation.ts",
-        "src/lib/export/metadata.ts",
-        "src/lib/image/readSrgbExportBitmapPixels.ts",
-        "src/lib/library/projectDocuments.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
+        "src/lib/library/projectPhotoPrep.worker.ts",
+        "src/lib/library/projectPhotoPrepClassical.ts"
       ],
       "kind": "equivalent",
-      "reason": "One import path changed in each file: src/lib/export/encode.ts is now src/lib/export/exportFormats.ts, moved with git mv and otherwise the same bytes. No code that decides pixels, mattes, tones or holds changed."
+      "reason": "Both files now import the photo witness from core/methodSampleWitness.ts, the module methodSampleProof.ts already re-exported it from, so the same function runs. The worker's answers to 39 synthetic requests (stored, linked-file and folder-file photos, and every refusal), recorded before the change in projectPhotoPrep.worker.test.ts, are byte-identical after it."
     }
   ]
 }
