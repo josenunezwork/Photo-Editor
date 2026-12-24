@@ -1,4 +1,4 @@
-# Draft ADR: a named reviewer may answer for stuck batch photos
+# ADR 2076 — Draft ADR: a named reviewer may answer for stuck batch photos
 
 Date: 2026-12-23
 
