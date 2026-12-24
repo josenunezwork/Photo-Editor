@@ -849,7 +849,10 @@ export function createGeneralImageSpendLedger(
           if (errReceipt.chargedMicros > 0) {
             Object.defineProperty(unavailable, 'replyCharged', { value: true });
             // A provider refusal is never a fault of the print itself, whatever reason rides with it.
-            if (classified.reason && !refusal) Object.defineProperty(unavailable, 'replyRefusal', { value: classified.reason });
+            if (classified.reason && !refusal) {
+              Object.defineProperty(unavailable, 'replyRefusal', { value: classified.reason });
+              if (classified.detail) Object.defineProperty(unavailable, 'replyDetail', { value: classified.detail });
+            }
           }
           throw unavailable;
         }
