@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import {
   contextualActionBarAskMeta,
@@ -64,6 +65,8 @@ export function ContextualActionBarMount({
   // underneath the draft, and its audition would replace the draft's pixels.
   const askOpen = useAgentWorkspaceStore(state => __AGENT_RUNS__ && state.open && state.surface === 'ask' && !state.editorPanelsVisible);
   const draftOnPhoto = useCanvasDraftPresent();
+  // Every suggestion would act on the document under text that is still being typed.
+  const typingOnCanvas = useCanvasDraftHistoryStore((state) => state.draft !== null);
   const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
   // Offered only where it opens something: not while a live run holds the
   // workspace, and not while Ask is already open beside the photo.
@@ -112,7 +115,7 @@ export function ContextualActionBarMount({
     }
   }, []);
 
-  if (!portal || !visible || draftOnPhoto || askOpen) {
+  if (!portal || !visible || draftOnPhoto || askOpen || typingOnCanvas) {
     return null;
   }
 
