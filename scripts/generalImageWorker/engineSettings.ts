@@ -14,7 +14,9 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
+import type { GeneralImageProvider } from '@/lib/automation/generalImage/imageProviderRefusal';
 import { isGeneralImageEngineCarry, type GeneralImageEnginePinSide, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
+import { AGY_IMAGE_NOMINAL_CEILING_MICROS } from './agyImageService';
 import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_EFFORTS, agyCliEnvironment } from './agyCliProcess';
 import { AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT, resolveAgyCliRoutes } from './agyCliProvider';
 import { CLAUDE_CLI_EFFORTS, executableIdentity, PlannerExecutableChangedError } from './claudeCliProcess';
@@ -118,7 +120,7 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
     if (value === undefined || args.includes('--' + flag)) continue;
     if ((flag === 'image-provider' && args.includes('--image-providers')) || (flag === 'image-providers' && args.includes('--image-provider'))) continue;
     if (imagesOff && (flag === 'image-cost-micros' || flag === 'image-best-of' || flag === 'image-providers')) continue;
-    if (imageProviderOverride === 'openai' && flag === 'image-best-of') continue;
+    if ((imageProviderOverride === 'openai' || imageProviderOverride === 'agy') && flag === 'image-best-of') continue;
     if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile')) continue;
     if (!cliCritic && (flag === 'critic-executable' || flag === 'critic-executable-profile')) continue;
     if (!cliPlanner && !cliCritic && flag === 'planner-turn-timeout-sec') continue;
@@ -145,6 +147,7 @@ export function defaultEngineImageService(args: readonly string[], available: Re
     // Read the route from `result`, so the provider chosen automatically above counts. Gemini refuses a whole-photo or
     // reference call below GEMINI_IMAGE_MIN_RESERVATION_MICROS, which covers the default model's price bound.
     const route = flag(result, 'image-provider') ?? flag(result, 'image-providers');
+    if (route?.trim() === 'agy') return result; // on without a price: agy bills no call
     const includesGemini = route?.split(',').some(value => value.trim() === 'gemini');
     result.push('--image-cost-micros', includesGemini ? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS) : '500000');
   }
@@ -726,7 +729,7 @@ export async function restartFlags(input: RestartComparisonInput): Promise<strin
   ];
 }
 
-export interface EngineCheck { readonly name: string; readonly ok: boolean; readonly detail: string; readonly fix?: string; readonly missingImageCredentials?: true }
+export interface EngineCheck { readonly name: string; readonly ok: boolean; readonly detail: string; readonly fix?: string; readonly missingImageProvider?: ReturnType<typeof parseImageProviderOrder>[number]; readonly missingImageCredentials?: true }
 export interface EngineDoctorPorts {
   readonly exists: (path: string) => Promise<boolean>;
   /** Resolves with stdout, or rejects when the command fails. */
@@ -787,7 +790,7 @@ function credentialFailure(error: unknown): CredentialFailure {
 type ImageServiceConfig =
   | { readonly kind: 'off' }
   | { readonly kind: 'invalid'; readonly check: EngineCheck }
-  | { readonly kind: 'on'; readonly provider: 'openai' | 'gemini'; readonly providers?: readonly ('openai' | 'gemini')[]; readonly ceiling: number; readonly bestOf?: number };
+  | { readonly kind: 'on'; readonly provider: GeneralImageProvider; readonly providers?: readonly GeneralImageProvider[]; readonly ceiling: number; readonly bestOf?: number };
 
 function parseImageServiceConfig(args: readonly string[], planner: string): ImageServiceConfig {
   const name = 'Image service';
@@ -799,7 +802,7 @@ function parseImageServiceConfig(args: readonly string[], planner: string): Imag
       if (rawProviders === null || args.includes('--image-provider')) throw new Error();
       providers = parseImageProviderOrder(rawProviders);
     } catch {
-      return { kind: 'invalid', check: { name, ok: false, detail: 'Invalid image provider order.', fix: 'Use image-provider or image-providers. For image-providers, list gemini and openai in order without duplicates.' } };
+      return { kind: 'invalid', check: { name, ok: false, detail: 'Invalid image provider order.', fix: 'Use image-provider or image-providers. For image-providers, list gemini, openai and agy in order without duplicates.' } };
     }
   }
   const rawBestOf = flag(args, 'image-best-of');
@@ -817,6 +820,9 @@ function parseImageServiceConfig(args: readonly string[], planner: string): Imag
     }
     return { kind: 'off' };
   }
+  if ((providers ?? [singleProvider]).every(candidate => candidate === 'agy') && (bestOf === null || bestOf < 2)) {
+    return { kind: 'on', provider: 'agy', ceiling: AGY_IMAGE_NOMINAL_CEILING_MICROS, ...(providers ? { providers } : {}) };
+  }
   if (raw === null) {
     if (bestOf !== null && bestOf >= 2) {
       return { kind: 'invalid', check: { name, ok: false, detail: 'image-best-of requires the Gemini image service with image-cost-micros.', fix: 'Set image-provider to gemini and image-cost-micros to at least 1500000, or remove image-best-of.' } };
@@ -824,8 +830,8 @@ function parseImageServiceConfig(args: readonly string[], planner: string): Imag
     return { kind: 'off' };
   }
   const provider = providers?.[0] ?? singleProvider ?? 'openai', ceiling = Number(raw);
-  if (provider !== 'openai' && provider !== 'gemini') {
-    return { kind: 'invalid', check: { name, ok: false, detail: `${provider} is not an image provider.`, fix: 'Set image-provider to gemini or openai, or remove image-cost-micros.' } };
+  if (provider !== 'openai' && provider !== 'gemini' && provider !== 'agy') {
+    return { kind: 'invalid', check: { name, ok: false, detail: `${provider} is not an image provider.`, fix: 'Set image-provider to gemini, openai or agy, or remove image-cost-micros.' } };
   }
   const minimum = (providers ?? [provider]).includes('gemini')
     ? flag(args, 'image-original-reference') === 'enabled' ? GEMINI_IMAGE_MIN_RESERVATION_MICROS : GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS
@@ -834,7 +840,7 @@ function parseImageServiceConfig(args: readonly string[], planner: string): Imag
     return { kind: 'invalid', check: { name, ok: false, detail: `image-cost-micros ${raw} is not a per-request ceiling the ${provider} image service accepts.`, fix: `Set image-cost-micros to a whole number of micro-dollars from ${String(minimum)} to 100000000.` } };
   }
   if (planner !== 'openai' && singleProvider === null && providers === undefined) {
-    return { kind: 'invalid', check: { name, ok: false, detail: 'Select an image provider explicitly when enabling image edits with this planner.', fix: 'Set image-provider to openai or gemini, or remove image-cost-micros.' } };
+    return { kind: 'invalid', check: { name, ok: false, detail: 'Select an image provider explicitly when enabling image edits with this planner.', fix: 'Set image-provider to openai, gemini or agy, or remove image-cost-micros.' } };
   }
   if (bestOf !== null && bestOf >= 2 && provider !== 'gemini') {
     return { kind: 'invalid', check: { name, ok: false, detail: 'image-best-of requires the Gemini image service.', fix: 'Set image-provider to gemini, or remove image-best-of.' } };
@@ -1230,12 +1236,17 @@ async function prepareEngineLaunchFor(args: readonly string[], ports: EngineDoct
 
   if (!imageCheck.missingImageCredentials) return { args: prepared, checks };
 
-  const imageFlags = new Set(['--image-provider', '--image-providers', '--image-cost-micros', '--image-best-of', '--image-original-reference']);
-  const localArgs: string[] = [];
-  for (let index = 0; index < prepared.length; index += 1) {
-    if (imageFlags.has(prepared[index]!)) { index += 1; continue; }
-    localArgs.push(prepared[index]!);
+  const without = (flags: readonly string[]) => prepared.filter((value, index) => !flags.includes(value) && !flags.includes(prepared[index - 1] ?? ''));
+  const imageFlags = ['--image-provider', '--image-providers', '--image-cost-micros', '--image-best-of', '--image-original-reference'];
+  if (config.providers?.includes('agy')) {
+    // agy needs no key, so a missing one takes out only its own service (each billed one, when the session cannot say which).
+    const missing = imageCheck.missingImageProvider;
+    const left = config.providers.filter(provider => provider === 'agy' || (missing !== undefined && provider !== missing));
+    const reduced = await prepareEngineLaunchFor(left.length === 1 ? [...without(imageFlags), '--image-provider', 'agy'] : [...without(['--image-providers']), '--image-providers', left.join(',')], ports);
+    const gone = missing ?? config.providers.filter(provider => provider !== 'agy').join(' and ');
+    return { args: reduced.args, checks: reduced.checks.map(check => check.name === 'Image service' ? { ...check, detail: `${check.detail} Left out, no key: ${gone}.` } : check) };
   }
+  const localArgs = without(imageFlags);
   localArgs.push('--image-provider', 'none');
   const localChecks = await engineDoctor(localArgs, ports);
   const modelChecks = localChecks.filter(check => check.name === 'Planner' || check.name === 'Critic' || check.name === 'Credentials');
@@ -1284,22 +1295,27 @@ function imageServiceCheck(
   if (credentials.failure !== null) return { name, ok: false, detail: credentials.failure.detail, fix: credentials.failure.fix,
     ...(UNAVAILABLE_DETAIL.test(credentials.failure.detail) ? { missingImageCredentials: true } : {}) };
   const { provider, ceiling } = config;
+  const billed = (config.providers ?? [provider]).find(candidate => candidate !== 'agy');
+  if (!billed) {
+    return { name, ok: true, detail: 'On: agy, on your own agy sign-in, not billed per image. Your own Antigravity rules and hooks apply to these calls. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.' };
+  }
   const perRequest = `up to ${dollars(ceiling)} per image request`;
-  const missingProvider = (config.providers ?? [provider]).find(candidate => candidate === 'gemini' ? !credentials.hasGeminiKey : !credentials.hasOpenAIKey);
+  const missingProvider = (config.providers ?? [provider]).find(candidate => candidate === 'agy' ? false : candidate === 'gemini' ? !credentials.hasGeminiKey : !credentials.hasOpenAIKey);
   if (missingProvider) {
     if (credentials.source === 'photo-editor-session') {
-      return { name, ok: false, missingImageCredentials: true, detail: launcherCredentialErrors.unavailable, fix: REFRESH_SESSION_FIX };
+      return { name, ok: false, missingImageCredentials: true, missingImageProvider: missingProvider, detail: launcherCredentialErrors.unavailable, fix: REFRESH_SESSION_FIX };
     }
     const envVarNames = missingProvider === 'gemini' ? 'GEMINI_API_KEY or GOOGLE_API_KEY' : 'OPENAI_API_KEY';
     return {
       name,
       ok: false,
       missingImageCredentials: true,
+      missingImageProvider: missingProvider,
       detail: `On: ${missingProvider}, ${perRequest}, but no ${envVarNames} is in the environment, so image requests to that provider will fail.`,
       fix: `Start the engine with the photo-editor keys so ${envVarNames} is set (${PHOTO_EDITOR_KEYS_COMMAND}), set credential-source to photo-editor-session, or remove image-cost-micros.`,
     };
   }
-  const chargeNote = imageServiceChargeNote(provider, recordedCharges?.[provider]);
+  const chargeNote = (provider === 'agy' ? 'agy images are not billed; the limit is for the next service. Your own Antigravity rules and hooks apply to agy calls. ' : '') + imageServiceChargeNote(billed, recordedCharges?.[billed]);
   const bestOfNote = config.bestOf ? ` Best-of-${String(config.bestOf)} opt-in enabled.` : '';
   const providerSummary = config.providers ? config.providers.join(' → ') : provider;
   return { name, ok: true, detail: `On: ${providerSummary}, ${perRequest}.${bestOfNote} ${chargeNote} Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };

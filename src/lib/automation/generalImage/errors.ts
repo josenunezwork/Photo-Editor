@@ -200,6 +200,8 @@ export function parseGeneralImageImageResponseDiagnostic(value: unknown): Genera
 export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'invalid-request': GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE,
   'invalid-input': 'The image service could not read this photo or mask. Choose New Request and try another photo or selection.',
+  'names-local-file': 'This request names a file on this Mac, so it was not sent through Antigravity.',
+  'unchecked-send': 'A picture may have been sent without the usual check, so the result was thrown away.',
   'token-count-unavailable': 'The image request could not be priced because token counting is unavailable. Check the engine’s provider connection before starting another request.',
   'token-count-rejected': 'The provider refused the image pricing preflight. Update the engine’s image-provider setup before starting another request.',
   'price-unavailable': 'This image model has no verified price bound. Update the engine’s image-provider setup before starting another request.',
