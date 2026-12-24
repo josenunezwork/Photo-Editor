@@ -38,7 +38,7 @@ import {
 } from './accountsCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions, type RestartOutcome } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
-import { agyImageVersionRefusal } from '@/lib/automation/generalImage/agyPlan';
+import { agyImageVersionRefusal } from '@/lib/shell/agyPlan';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';

@@ -6,7 +6,7 @@ import { CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1, creativeAssignmentFollowUpV1 } 
 import { isAskKeepConfirmation, isAskRepeatOnOtherPhotos } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { readDraftScopeFollowUpV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
-import { AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_PLAN_UNCONFIRMED, usedAgyPlan } from '@/lib/automation/generalImage/agyPlan';
+import { AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_PLAN_UNCONFIRMED, usedAgyPlan } from '@/lib/shell/agyPlan';
 import { generalImageReceiptLines, generalImageStopSettlementCopy, generalImageUnconfirmedHoldCopy } from '@/lib/automation/generalImage/imageSpend';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { findLayerById } from '@/model/Layer';

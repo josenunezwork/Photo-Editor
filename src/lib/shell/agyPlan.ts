@@ -1,5 +1,3 @@
-import type { GeneralImageImageReceipt, GeneralImageSpendLedgerSnapshot } from './types';
-
 /**
  * What the app says about money, and which builds it accepts, for pictures made through the person's own Antigravity.
  * The app never sees that account: it knows that it charges nothing itself, and not what Google counts. So no sentence
@@ -19,11 +17,11 @@ export const AGY_PLAN_UNCONFIRMED = `Google has not confirmed a picture request 
  * amount of money is behind it, and no priced service holds this little, so the hold also marks the call as agy's.
  */
 export const AGY_IMAGE_NOMINAL_CEILING_MICROS = 1;
-export const isAgyPlanReceipt = (receipt: Pick<GeneralImageImageReceipt, 'reservedMicros' | 'chargedMicros'>): boolean =>
+export const isAgyPlanReceipt = (receipt: Readonly<{ reservedMicros?: number; chargedMicros: number }>): boolean =>
   receipt.reservedMicros === AGY_IMAGE_NOMINAL_CEILING_MICROS && receipt.chargedMicros === 0;
 
 /** Whether this request has sent, or is sending, a picture request through the person's Antigravity. */
-export function usedAgyPlan(view: Readonly<{ imageReceipts?: readonly GeneralImageImageReceipt[]; spendSnapshot?: GeneralImageSpendLedgerSnapshot | null }>): boolean {
+export function usedAgyPlan(view: Readonly<{ imageReceipts?: readonly Parameters<typeof isAgyPlanReceipt>[0][]; spendSnapshot?: Readonly<{ calls: readonly Readonly<{ status: string; reservedMicros: number }>[] }> | null }>): boolean {
   return (view.imageReceipts ?? []).some(isAgyPlanReceipt)
     || (view.spendSnapshot?.calls ?? []).some(call => call.status !== 'released' && call.reservedMicros === AGY_IMAGE_NOMINAL_CEILING_MICROS);
 }

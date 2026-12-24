@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { agyImageVersionRefusal } from '@/lib/automation/generalImage/agyPlan';
+import { agyImageVersionRefusal } from '@/lib/shell/agyPlan';
 import type { GeneralImageProvider } from '@/lib/automation/generalImage/imageProviderRefusal';
 import { isGeneralImageEngineCarry, type GeneralImageEnginePinSide, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { AGY_IMAGE_NOMINAL_CEILING_MICROS } from './agyImageService';

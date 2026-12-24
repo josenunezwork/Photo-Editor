@@ -6,7 +6,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import jpeg from 'jpeg-js';
 import { isRecord } from '@/lib/guards';
-import { AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_PLAN_RESULT, agyImageVersionRefusal } from '@/lib/automation/generalImage/agyPlan';
+import { AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_PLAN_RESULT, agyImageVersionRefusal } from '@/lib/shell/agyPlan';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { GENERAL_IMAGE_SERVICE_FAILURE_COPY, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
 import { GEMINI_IMAGE_DEFAULT_MODEL, geminiMaskBox, planGeminiRequest } from '@/lib/automation/generalImage/paidImagePlan';

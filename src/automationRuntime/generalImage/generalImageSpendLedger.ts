@@ -1,7 +1,7 @@
 import { generalImageReceiptFromResult } from '@/lib/automation/generalImage/imageReceipt';
 import { imageProviderRefusalOfReason } from '@/lib/automation/generalImage/imageProviderRefusal';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
-import { usedAgyPlan } from '@/lib/automation/generalImage/agyPlan';
+import { usedAgyPlan } from '@/lib/shell/agyPlan';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { GeneralImageAllowanceMismatchError, GeneralImageImageServiceError, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';

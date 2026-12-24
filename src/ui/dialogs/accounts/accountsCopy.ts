@@ -1,7 +1,7 @@
 // Words and pure decisions for the desktop Power screen (docs/adr/2082-draft-adr-one-screen-says-what-drives-the-mac-app.md).
 // "Forget" is the verb for a stored key, as in ADR 0265: it deletes the key from this computer.
 
-import { AGY_PLAN_USE } from '@/lib/automation/generalImage/agyPlan';
+import { AGY_PLAN_USE } from '@/lib/shell/agyPlan';
 import type {
   DesktopAccountCliId, DesktopEngineConfigure, DesktopEnginePictures, DesktopEnginePlanner, DesktopEngineSetup, DesktopKeyProvider, DESKTOP_KEY_TEST_RESULTS,
 } from '@/lib/platform/host/desktopBridgeContract';

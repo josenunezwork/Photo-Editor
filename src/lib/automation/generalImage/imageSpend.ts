@@ -1,5 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
-import { AGY_PLAN_REQUEST, isAgyPlanReceipt } from './agyPlan';
+import { AGY_PLAN_REQUEST, isAgyPlanReceipt } from '@/lib/shell/agyPlan';
 import { formatGeneralImageMoney } from './money';
 import type { GeneralImageImageReceipt, GeneralImageStopSettlement, GeneralImageUpstreamFailureReason } from './types';
 

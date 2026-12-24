@@ -1,4 +1,4 @@
-import { usedAgyPlan } from '@/lib/automation/generalImage/agyPlan';
+import { usedAgyPlan } from '@/lib/shell/agyPlan';
 import { generalImageReceiptLines } from '@/lib/automation/generalImage/imageSpend';
 import { GENERAL_IMAGE_RAIL_STEPS, generalImageLiveStage, generalImageRailStatus, generalImageStageTiming, generalImageStepTrack, type GeneralImageStepTrack } from './generalImageStageTiming';
 import { generalImageTaskInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';

@@ -1,5 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
-import { AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_PLAN_REQUEST, AGY_PLAN_USE } from '@/lib/automation/generalImage/agyPlan';
+import { AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_PLAN_REQUEST, AGY_PLAN_USE } from '@/lib/shell/agyPlan';
 import { generalImageMoney } from './generalImageMoney';
 export { generalImageMoney } from './generalImageMoney';
 import type { GeneralImageActiveRequest, GeneralImageMeasurement, GeneralImageTaskPhase, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';

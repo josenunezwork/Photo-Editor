@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_IMAGE_VERSIONS, AGY_PLAN_REQUEST, AGY_PLAN_RESULT, AGY_PLAN_UNCONFIRMED, AGY_PLAN_USE, agyImageVersionRefusal, usedAgyPlan,
 } from './agyPlan';
-import { AGY_USED_UP_COPY } from './imageProviderRefusal';
-import { generalImageReceiptLines, generalImageSpendCopy, generalImageStopSettlementCopy } from './imageSpend';
-import type { GeneralImageImageReceipt, GeneralImageStopSettlement } from './types';
+import { AGY_USED_UP_COPY } from '@/lib/automation/generalImage/imageProviderRefusal';
+import { generalImageReceiptLines, generalImageSpendCopy, generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
+import type { GeneralImageImageReceipt, GeneralImageStopSettlement } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_SEND_CARD_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSendCardCopy';
 import { formatSendCardPaidHoldDisclosure, pendingPaidActionSummary } from '@/ui/automation/agentRun/generalImage/generalImagePaidDisclosure';
 import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImagePaidHoldSummary, generalImageServiceHoldCopy } from '@/ui/automation/agentRun/generalImage/generalImageCopy';

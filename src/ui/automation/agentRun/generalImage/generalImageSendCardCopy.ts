@@ -1,5 +1,5 @@
 import type { WholePhotoRoute } from '@/automationRuntime/generalImage/imageRouteAvailability';
-import { AGY_PLAN_USE } from '@/lib/automation/generalImage/agyPlan';
+import { AGY_PLAN_USE } from '@/lib/shell/agyPlan';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { GeneralImageExtraData, GeneralImageExtraKind } from './generalImageSendDisclosure';
 
