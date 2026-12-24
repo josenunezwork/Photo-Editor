@@ -1,4 +1,5 @@
 import { assertValidTextureDimensions, Texture, type TextureOptions } from './texture';
+import { TextureRefusedError } from './textureRefusedError';
 
 export class Framebuffer {
   private readonly gl: WebGL2RenderingContext;
@@ -93,7 +94,8 @@ export class Framebuffer {
     const status = this.gl.checkFramebufferStatus(this.gl.FRAMEBUFFER);
 
     if (status !== this.gl.FRAMEBUFFER_COMPLETE) {
-      throw new Error(`Framebuffer incomplete: 0x${status.toString(16)}`);
+      // Its texture has no memory: the graphics card refused it.
+      throw new TextureRefusedError(`Framebuffer incomplete: 0x${status.toString(16)}`);
     }
   }
 }

@@ -74,7 +74,8 @@ import {
   DISPLAY_PYRAMID_MIN_EDGE,
   DisplayPyramid,
 } from './gl/displayPyramid';
-import { discardStaleGlErrors, glBatchClean, glCallClean } from './gl/glErrorPolicy';
+import { discardStaleGlErrors, glBatchClean, glCallClean, glWorkAccepted } from './gl/glErrorPolicy';
+import { TextureRefusedError } from './gl/textureRefusedError';
 import { AdjustmentAreaRefusedError } from './ops/adjustmentAreaTextures';
 import { GRADIENT_FILL_MAX_STOPS, GradientFillPrograms, type GradientFillSpec } from './gl/gradientFill';
 import { beginDeferredProgramLinks, deferProgramLinks, Program } from './gl/program';
@@ -268,6 +269,9 @@ function unionRegionRect(a: RegionRect | null, b: RegionRect | null): RegionRect
   const y = Math.min(a.y, b.y);
   return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 }
+
+/** Carries the sentence a person reads when it reaches one. */
+const UNDO_COPY_REFUSED = 'This device is out of graphics memory, so the change was not made. Close other documents, then try again.';
 
 export class Compositor {
   private readonly canvas: HTMLCanvasElement | OffscreenCanvas;
@@ -4807,6 +4811,62 @@ export class Compositor {
   }
 
   /**
+   * The copy an edit's Undo needs. Throws when the graphics card has no room for it, so the edit stops while the layer is
+   * still whole: done without its copy, a deleted layer could never come back. A layer without pixels needs no copy.
+   */
+  copyLayerForUndo(sourceId: string, targetId: string): void {
+    if (this.copyLayerTexture(sourceId, targetId) || sourceId === targetId || !this.resources.getTexture(sourceId)) return;
+    discardStaleGlErrors(this.gl);
+    throw new TextureRefusedError(UNDO_COPY_REFUSED);
+  }
+
+  /**
+   * Puts a layer back for Undo or Redo. The checked copy first saves what it replaces, which a full graphics card has no
+   * room for; the copy itself needs none, and `sourceId` stays, so it is then made without that safety.
+   */
+  restoreLayerForUndo(sourceId: string, targetId: string): boolean {
+    if (this.restoreLayerTexture(sourceId, targetId)) return true;
+    const source = this.resources.getTexture(sourceId);
+    const destination = this.resources.getTexture(targetId);
+    if (!source || !destination || sourceId === targetId
+      || source.width !== destination.width || source.height !== destination.height) return false;
+    const accepted = glWorkAccepted(this.gl, () => this.copyTexture(source, destination));
+    this.bumpLayerSourceRevision(targetId);
+    return accepted;
+  }
+
+  /**
+   * Runs `make`, which gives a new texture its size and pixels, and returns that texture. A full graphics card hands out
+   * a texture without memory and reports it only when asked, so this asks before anything lets go of the old texture.
+   */
+  private makeWholeTexture(make: (keep: (texture: Texture) => Texture) => void): Texture {
+    const made: Texture[] = [];
+    let accepted = false;
+    try {
+      accepted = glWorkAccepted(this.gl, () => make((texture) => { made.push(texture); return texture; }));
+    } finally {
+      if (!accepted) for (const texture of made) texture.destroy();
+    }
+    if (!accepted) throw new TextureRefusedError(UNDO_COPY_REFUSED);
+    return made[0]!;
+  }
+
+  private newLayerPixels(width: number, height: number): Texture {
+    return new Texture(this.gl, {
+      width, height, internalFormat: this.formats.internalFormat, format: this.formats.format, type: this.formats.type,
+      filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+    });
+  }
+
+  private copyAsLayerPixels(source: Texture): Texture {
+    return this.makeWholeTexture((keep) => this.copyTexture(source, keep(this.newLayerPixels(source.width, source.height))));
+  }
+
+  private copyAsMaskPixels(source: Texture): Texture {
+    return this.makeWholeTexture((keep) => this.copyTexture(source, keep(this.resources.createRgba8Texture(source.width, source.height))));
+  }
+
+  /**
    * GPU-only pre-gesture backup copy for interactive raster strokes. Avoids
    * allocating a rollback texture or forcing a synchronous CPU readback stall
    * on pointerdown; stroke settlement verifies the retained tile diff (or runs
@@ -4922,13 +4982,16 @@ export class Compositor {
     }
     const warmId = kind === 'mask' ? '__warm_mask_stroke_backup__' : '__warm_stroke_backup__';
     try {
-      if (kind === 'mask') {
-        this.resources.createMaskBackupTexture(warmId, source.width, source.height);
-      } else {
-        this.resources.createLayerTexture(warmId, source.width, source.height);
-      }
+      const accepted = glWorkAccepted(this.gl, () => this.takeTextureMemory(kind === 'mask'
+        ? this.resources.createMaskBackupTexture(warmId, source.width, source.height)
+        : this.resources.createLayerTexture(warmId, source.width, source.height)));
       const tex = this.resources.takeLayerTexture(warmId);
       if (!tex) return false;
+      if (!accepted) {
+        // A stroke would paint over pixels this texture cannot keep.
+        tex.destroy();
+        return false;
+      }
       if (kind === 'mask') {
         this.recycledMaskBackupTexture?.destroy();
         this.recycledMaskBackupTexture = tex;
@@ -5008,16 +5071,17 @@ export class Compositor {
           this.recycledBackupTexture = null;
           this.recycledBackupSourceId = null;
           this.resources.adoptLayerTexture(targetId, recycled);
-        } else {
-          this.resources.createLayerTexture(targetId, source.width, source.height);
+        } else if (!glWorkAccepted(this.gl, () => this.takeTextureMemory(this.resources.createLayerTexture(targetId, source.width, source.height)))) {
+          throw new TextureRefusedError(UNDO_COPY_REFUSED);
         }
       }
       this.lazyLayerBackups.set(targetId, createLazyBackupEntry(sourceId, 'layer', source.width, source.height));
       this.bumpLayerSourceRevision(targetId);
       return true;
-    } catch {
+    } catch (error) {
       this.lazyLayerBackups?.delete(targetId);
       if (!existing) this.disposeLayerResource(targetId);
+      if (error instanceof TextureRefusedError) throw error;
       return false;
     }
   }
@@ -5060,8 +5124,8 @@ export class Compositor {
           this.recycledMaskBackupTexture = null;
           this.recycledMaskBackupSourceId = null;
           this.resources.adoptLayerTexture(targetId, recycled);
-        } else {
-          this.resources.createMaskBackupTexture(targetId, source.width, source.height);
+        } else if (!glWorkAccepted(this.gl, () => this.takeTextureMemory(this.resources.createMaskBackupTexture(targetId, source.width, source.height)))) {
+          throw new TextureRefusedError(UNDO_COPY_REFUSED);
         }
       }
       this.lazyLayerBackups.set(targetId, createLazyBackupEntry(layerId, 'mask', source.width, source.height));
@@ -5069,10 +5133,11 @@ export class Compositor {
       this.copyMaskGeometry(layerId, targetId);
       this.bumpLayerSourceRevision(targetId);
       return true;
-    } catch {
+    } catch (error) {
       this.lazyLayerBackups?.delete(targetId);
       this.maskBackupOrigins?.delete(targetId);
       if (!existing) this.disposeLayerResource(targetId);
+      if (error instanceof TextureRefusedError) throw error;
       return false;
     }
   }
@@ -5125,9 +5190,13 @@ export class Compositor {
     }
   }
 
-  replaceLayerTexture(sourceId: string, targetId: string): void {
-    // Recreating the texture below drops the layer's mask, so a size that still fits is copied in place.
-    if (this.restoreLayerTexture(sourceId, targetId)) return;
+  /**
+   * Puts a layer back from its Undo copy, at the copy's size, together with its mask when `maskSourceId` names one. Both
+   * are ready before either is let in, so a refusal leaves the layer as it was and the step can be tried again.
+   */
+  replaceLayerTexture(sourceId: string, targetId: string, maskSourceId?: string): void {
+    // A new texture drops the layer's mask, so a size that still fits is copied in place.
+    if (maskSourceId === undefined && this.restoreLayerTexture(sourceId, targetId)) return;
     this.materializeLazyBackup(sourceId);
     this.materializeLazyBackupsForSource(targetId);
     const source = this.resources.getTexture(sourceId);
@@ -5136,8 +5205,18 @@ export class Compositor {
       return;
     }
 
-    const destination = this.resources.createLayerTexture(targetId, source.width, source.height);
-    this.copyTexture(source, destination);
+    const maskSource = maskSourceId === undefined ? null : this.resources.getTexture(maskSourceId);
+    const mask = maskSource && this.copyAsMaskPixels(maskSource);
+    try {
+      this.resources.adoptLayerTexture(targetId, this.copyAsLayerPixels(source));
+    } catch (error) {
+      mask?.destroy();
+      throw error;
+    }
+    if (mask) {
+      this.resources.setMask(targetId, mask);
+      this.copyMaskGeometry(maskSourceId!, targetId);
+    }
     this.bumpLayerSourceRevision(targetId);
   }
 
@@ -5193,7 +5272,11 @@ export class Compositor {
     this.lazyLayerBackups?.delete(targetId);
     this.maskBackupOrigins?.set(targetId, layerId);
     this.copyMaskGeometry(layerId, targetId);
-    this.copyTexture(source, destination);
+    if (!glWorkAccepted(this.gl, () => this.copyTexture(source, destination))) {
+      this.maskBackupOrigins?.delete(targetId);
+      this.disposeBackupResource(targetId);
+      throw new TextureRefusedError(UNDO_COPY_REFUSED);
+    }
     this.bumpLayerSourceRevision(targetId);
   }
 
@@ -5225,32 +5308,42 @@ export class Compositor {
     this.materializeLazyBackup(sourceId);
     this.materializeLazyBackupsForSource(layerId, 'mask');
     const source = this.resources.getTexture(sourceId);
-    const layerTexture = this.resources.getTexture(layerId);
-
-    if (!source || !layerTexture) {
+    if (!source) return;
+    const live = this.resources.getMask(layerId);
+    if (live && live.width === source.width && live.height === source.height) {
+      this.copyTexture(source, live);
+      this.copyMaskGeometry(sourceId, layerId);
+      this.bumpLayerSourceRevision(layerId);
       return;
     }
-
-    const destination = this.resources.getMask(layerId) ?? this.resources.createMaskTexture(layerId, source.width, source.height);
-    this.copyMaskGeometry(sourceId, layerId);
-    this.copyTexture(source, destination);
-    this.bumpLayerSourceRevision(layerId);
+    this.installMaskCopy(source, sourceId, layerId);
   }
 
   replaceMaskTexture(sourceId: string, layerId: string): void {
     this.materializeLazyBackup(sourceId);
     this.materializeLazyBackupsForSource(layerId, 'mask');
     const source = this.resources.getTexture(sourceId);
-    const layerTexture = this.resources.getTexture(layerId);
+    if (source) this.installMaskCopy(source, sourceId, layerId);
+  }
 
-    if (!source || !layerTexture) {
-      return;
+  private installMaskCopy(source: Texture, sourceId: string, layerId: string): void {
+    const mask = this.copyAsMaskPixels(source);
+    try {
+      // A mask lives beside its layer's texture. A group or adjustment layer that came back from Delete layer without a
+      // mask has none, and its mask would otherwise be lost to an earlier Undo.
+      if (!this.resources.getTexture(layerId)) {
+        this.resources.adoptLayerTexture(layerId, this.makeWholeTexture((keep) => {
+          this.takeTextureMemory(keep(this.newLayerPixels(source.width, source.height)));
+        }));
+      }
+    } catch (error) {
+      mask.destroy();
+      throw error;
     }
-
-    const destination = this.resources.createMaskTexture(layerId, source.width, source.height);
+    this.resources.setMask(layerId, mask);
     this.copyMaskGeometry(sourceId, layerId);
-    this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(layerId);
+    this.invalidate();
   }
 
   /**
@@ -6703,40 +6796,28 @@ export class Compositor {
       return;
     }
 
-    const rendered = Framebuffer.create(this.gl, {
-      width: nextWidth,
-      height: nextHeight,
-      internalFormat: kind === 'mask' ? this.gl.RGBA8 : this.formats.internalFormat,
-      format: this.gl.RGBA,
-      type: kind === 'mask' ? this.gl.UNSIGNED_BYTE : this.formats.type,
-      // Only copied 1:1 into the installed texture below, so it must not be filtered.
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
-    try {
+    // Drawn whole before the old texture is let go: a refusal must not cost the layer.
+    const resampled = this.makeWholeTexture((keep) => {
+      const target = keep(kind === 'mask' ? this.resources.createRgba8Texture(nextWidth, nextHeight) : this.newLayerPixels(nextWidth, nextHeight));
       // A real shrink averages the area under each pixel; a layer off the texel grid takes the coverage-weighted
       // tap so a clear neighbour adds no dark rim. A whole-pixel copy, and a mask kept or enlarged, are unchanged.
       const rect = { x: sourceRect.x, y: sourceRect.y, width: sourceRect.w, height: sourceRect.h };
       const onGrid = Number.isInteger(rect.x) && Number.isInteger(rect.y) && rect.width === nextWidth && rect.height === nextHeight;
       if (Math.max(rect.width / nextWidth, rect.height / nextHeight) > 1.5) {
-        (this.draftDownsampler ??= new DraftDownsampler(this.gl, this.quad)).draw(source, rendered.texture, kind !== 'mask', rect, false);
+        (this.draftDownsampler ??= new DraftDownsampler(this.gl, this.quad)).draw(source, target, kind !== 'mask', rect, false);
       } else if (kind === 'layer' && !onGrid) {
         source.setFilter(this.gl.LINEAR);
         try {
-          (this.coverageTap ??= new CoverageTap(this.gl, this.quad)).draw(source, rendered.texture, rect);
+          (this.coverageTap ??= new CoverageTap(this.gl, this.quad)).draw(source, target, rect);
         } finally {
           source.setFilter(this.gl.NEAREST);
         }
       } else {
-        this.resampleDraftTexture(source, rendered.texture, rect);
+        this.resampleDraftTexture(source, target, rect);
       }
-      const destination = kind === 'mask'
-        ? this.resources.createMaskTexture(layerId, nextWidth, nextHeight)
-        : this.resources.createLayerTexture(layerId, nextWidth, nextHeight);
-      this.copyTexture(rendered.texture, destination);
-    } finally {
-      rendered.destroy();
-    }
+    });
+    if (kind === 'mask') this.resources.setMask(layerId, resampled);
+    else this.resources.adoptLayerTexture(layerId, resampled);
     this.maskMoved(layerId);
     this.bumpLayerSourceRevision(layerId);
   }
@@ -7759,14 +7840,15 @@ export class Compositor {
         this.renderRotate(oldMask, tempMask, clockwise);
       }
 
-      // Recreate at swapped dimensions (this disposes the old texture AND mask — already captured in temps).
-      const newTexture = this.resources.createLayerTexture(layerId, newWidth, newHeight);
-      this.copyTexture(tempTexture.texture, newTexture);
-
-      if (tempMask) {
-        const newMask = this.resources.createMaskTexture(layerId, newWidth, newHeight);
-        this.copyTexture(tempMask.texture, newMask);
+      // Both turned copies are ready before the old texture and mask are let go.
+      const newMask = tempMask && this.copyAsMaskPixels(tempMask.texture);
+      try {
+        this.resources.adoptLayerTexture(layerId, this.copyAsLayerPixels(tempTexture.texture));
+      } catch (error) {
+        newMask?.destroy();
+        throw error;
       }
+      if (newMask) this.resources.setMask(layerId, newMask);
 
       this.maskMoved(layerId);
       this.bumpLayerSourceRevision(layerId);
@@ -8171,6 +8253,22 @@ export class Compositor {
     if (this.pendingDirty !== 'full') {
       this.pendingDirty = unionDirtyState(this.pendingDirty, { layerId, kind, rect });
     }
+  }
+
+  /** Some drivers find memory for a texture only when it is first drawn on, so one pixel is, and a refusal shows now. */
+  private takeTextureMemory(texture: Texture): void {
+    this.withGlState(() => {
+      const target = new Framebuffer(this.gl, texture, false);
+      try {
+        target.bind();
+        this.gl.enable(this.gl.SCISSOR_TEST);
+        this.gl.scissor(0, 0, 1, 1);
+        this.gl.clearColor(0, 0, 0, 0);
+        this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+      } finally {
+        target.destroy();
+      }
+    });
   }
 
   /** Kept as a method so the fake-GL suites can substitute the copy; the GL work is in `blitLazyBackupTileRuns`. */

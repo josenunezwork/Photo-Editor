@@ -68,6 +68,7 @@ import {
   healPixelsFromStroke,
 } from '@/ui/canvas/pixelOps/strokeSamples';
 import { strokeAxisPoint, type StrokeAxisLock } from './gestureGeometry';
+import { copyDrawableTarget, copyForRedo } from './useDrawableTarget';
 import type { CloneSession, ConvolveSession, LiquifySession, RasterFrameFlush, SmudgeSession } from './interactionTypes';
 import {
   type EditorState,
@@ -907,7 +908,7 @@ function createLayerSessionMachine<
       return;
     }
     const finalId = createId(plan.finalIdPrefix);
-    ports.copyTarget(target, finalId);
+    copyForRedo(() => ports.copyTarget(target, finalId));
     const restoreTarget = ports.restoreTarget;
     const backupId = session.backupId;
     ports.commitCompletedResourceCommand(
@@ -1524,7 +1525,7 @@ export const liquifySessionMachine = createLayerSessionMachine<
     const grid = liquifyGridSize(target.width, target.height);
     const field = createLiquifyField(grid.width, grid.height);
     const backupId = createId('liquify-backup');
-    if (!bridge.beginLazyLayerBackup?.(target.layer.id, backupId)) bridge.copyLayer(target.layer.id, backupId);
+    copyDrawableTarget(bridge, target, backupId);
     const session: LiquifySession = {
       pointerId: event.pointerId,
       layerId: target.layer.id,

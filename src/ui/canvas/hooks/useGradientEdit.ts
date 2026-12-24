@@ -12,6 +12,8 @@ import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/cover
 import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 
+import { copyForRedo } from './useDrawableTarget';
+
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 
 /** How long changes from the options bar or a color picker gather before they redraw the gradient. */
@@ -284,7 +286,7 @@ export function useGradientEdit(ports: GradientEditPorts) {
       if (discardUnchanged(target, backupId, written)) return;
     }
     const finalId = createId('gradient-final');
-    copyTarget(target, finalId);
+    copyForRedo(() => copyTarget(target, finalId));
     const key = session?.key ?? createId('gradient-edit');
     const startContext = session?.startContext ?? useEditorStore.getState().documentStartContext;
     // The replaced step carried the blank canvas back on Undo; its replacement must too.

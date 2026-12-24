@@ -9,6 +9,7 @@ import { renderTextToPixels } from '@/lib/text/text';
 import { createId, layerSourceSize, type Layer } from '@/model/Layer';
 
 import { flushPendingRasterCommit, useEditorStore } from './editorStore';
+import { graphicsMemoryNotice } from './graphicsMemoryNotice';
 import { createTextSourceHistory } from './textSourceHistory';
 import { planUniformTextScale } from './textUniformScale';
 
@@ -135,6 +136,18 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
       throw error;
     }
   };
+  // Copied before anything is written, so a refusal changes nothing.
+  const maskBackups = placed.map((layer) => ({ layer, backupId: createId('mask-before') }));
+  try {
+    for (const { layer, backupId } of maskBackups) bridge?.copyMask(layer.id, backupId);
+  } catch (error) {
+    for (const { backupId } of maskBackups) bridge?.disposeBackup(backupId);
+    for (const { resources } of texts) resources.retire();
+    const historyMemoryWarning = graphicsMemoryNotice(error, 'edit');
+    if (!historyMemoryWarning) throw error;
+    useEditorStore.setState({ historyMemoryWarning });
+    return false;
+  }
   try {
     redoTexts();
   } catch {
@@ -150,8 +163,6 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
   replaying = true;
   pending.bytes = 0;
 
-  const maskBackups = placed.map((layer) => ({ layer, backupId: createId('mask-before') }));
-  for (const { layer, backupId } of maskBackups) bridge?.copyMask(layer.id, backupId);
   const flipPixels = () => {
     const live = useEditorStore.getState().resourceBridge;
     for (const id of flips) live?.flipLayer(id, mirror === 'horizontal', mirror === 'vertical');

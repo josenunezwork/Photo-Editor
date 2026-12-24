@@ -285,7 +285,7 @@ import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import { useCanvasWheel } from './useCanvasWheel';
 import { trackLineStart, CANVAS_PRESS_FOCUS } from './useStraightPaintGesture';
-import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
+import { copyDrawableTarget, copyForRedo, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import { useGradientEdit } from './useGradientEdit';
 import { useQuickSelectGesture, type QuickSelectGesturePorts } from './useQuickSelectGesture';
 import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
@@ -1632,7 +1632,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
       const finalId = createId('paint-final');
-      copyTarget(target, finalId);
+      copyForRedo(() => copyTarget(target, finalId));
       straightPaintGesture?.publishing(pointerId);
       const witness = commitCompletedResourceCommand(
         label,
@@ -2597,7 +2597,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (discardUnchangedFullDrawable(target, backupId)) return;
       const finalId = createId('bucket-final');
-      copyTarget(target, finalId);
+      copyForRedo(() => copyTarget(target, finalId));
       commitCompletedResourceCommand(
         fillLabel,
         () => restoreTarget(target, finalId),
