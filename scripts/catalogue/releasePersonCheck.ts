@@ -30,7 +30,7 @@ export interface ReleasePersonReading {
   readonly verdict: 'clear' | 'set-aside' | 'person' | 'unavailable';
   /** Share of the working frame the person mask covers. */
   readonly personShare?: number;
-  /** SAM 3.1's answer: true sees a person or animal, null could not say. Absent when not asked (no mask, or no SAM). */
+  /** SAM 3.1's answer: true sees a person or live animal, null could not say. Absent when not asked (no mask, or no SAM). */
   readonly samSeesPerson?: boolean | null;
   readonly error?: string;
 }
@@ -46,7 +46,7 @@ export interface ReleasePersonPorts {
   readonly segmentPeople: LocalObjectModelPorts['segmentPeople'];
   /** The object model's product plane; absent, a person mask cannot be measured against the product and is kept. */
   readonly segmentObject?: LocalObjectModelPorts['segmentObject'];
-  /** Whether SAM 3.1 confidently sees a person or animal in the frame; null when it cannot say. */
+  /** Whether SAM 3.1 confidently sees a person or live animal in the frame; null when it cannot say. */
   readonly samSeesPerson?: (source: Frame) => Promise<boolean | null>;
 }
 
@@ -88,9 +88,19 @@ export async function readReleasePerson(original: Frame, ports: ReleasePersonPor
   return { verdict: kept ? 'person' : 'set-aside', personShare, samSeesPerson };
 }
 
-const EXCLUDED_NOUNS = ['person', 'animal'] as const;
+/**
+ * Things made in an animal's shape. Six live animals got no answer to either; a clay bull, a jackal statue and a plush
+ * lion each got one at 0.84 or more.
+ */
+const MADE_ANIMAL_NOUNS = ['toy', 'sculpture'] as const;
 
-/** SAM 3.1 asked for a person and an animal, read with Method's own confidence floor (`confidentExclusions`). */
+/** Share of every animal's mask that toys and sculptures must cover. A live pet beside its toy leaves its own mask bare. */
+export const MADE_ANIMAL_COVER = 0.9;
+
+/**
+ * SAM 3.1 asked for a person and an animal, read with Method's own confidence floor (`confidentExclusions`). It calls a
+ * figurine an animal too, so an animal that is wholly a toy or sculpture is the product and does not count.
+ */
 export async function samSeesPersonOrAnimal(port: MethodSamPort, source: Frame): Promise<boolean | null> {
   try {
     const { raster } = downscaleForSam(source);
@@ -103,10 +113,20 @@ export async function samSeesPersonOrAnimal(port: MethodSamPort, source: Frame):
       if (!mask) throw new Error('invalid-local-sam-mask');
       return { mask, score: entry.score };
     });
-    for (const noun of EXCLUDED_NOUNS) {
-      if (confidentExclusions(decode(await port.segment({ ...base, mode: 'text', text: noun }, signal))).length) return true;
+    const ask = async (noun: string) => confidentExclusions(decode(await port.segment({ ...base, mode: 'text', text: noun }, signal))).map(entry => entry.mask);
+    if ((await ask('person')).length) return true;
+    const animals = await ask('animal');
+    if (!animals.length) return false;
+    const made: Uint8Array[] = [];
+    for (const noun of MADE_ANIMAL_NOUNS) {
+      made.push(...await ask(noun));
+      if (animals.every(animal => {
+        let area = 0, covered = 0;
+        animal.forEach((value, i) => { if (value >= 128) { area += 1; if (made.some(mask => mask[i]! >= 128)) covered += 1; } });
+        return covered >= area * MADE_ANIMAL_COVER;
+      })) return false;
     }
-    return false;
+    return true;
   } catch {
     return null;
   }
