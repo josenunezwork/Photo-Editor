@@ -601,7 +601,7 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // cr-precache-evict (2026-09-05, north-star §11.38): the project automation
   // workspace moved out of install precache into `project-automation-lazy/`.
   // Its single door is `AutomationWorkspaceHost`'s
-  // `lazy(() => import('@/ui/automation/projectMission/ProjectAutomationWorkspace'))`,
+  // `lazy(() => import('@/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace'))`,
   // and the recipe workspace hangs off that one module — so banning this
   // one source prefix from the boot set is what keeps the eviction from being
   // silently undone. This is the SECOND, independent arm; the first is the
@@ -615,7 +615,7 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // wholesale, and their remaining static consumers are on-demand chunks that
   // are allowed to reach them. The chunk-name ban on `agent-provider-lazy` is
   // its arm.
-  'src/ui/automation/projectMission/ProjectAutomationWorkspace.',
+  'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.',
 ] as const;
 
 export interface SourcePathPin {

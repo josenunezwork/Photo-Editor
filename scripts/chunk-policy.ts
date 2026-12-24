@@ -129,7 +129,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/library/thumbnailSizing.ts',
   'src/lib/shell/automationBlankDocument.ts',
   'src/state/automationJobsStore.ts',
-  'src/ui/automation/projectMission/projectAutomationModel.ts',
+  'src/ui/automation/applyRecordedSteps/projectAutomationModel.ts',
   'src/ui/automation/shared/automationMutationExecutor.ts',
   'src/ui/automation/shared/automationProjectCommands.ts',
   'src/ui/automation/shared/librarySummaries.ts',

@@ -61,7 +61,7 @@ src/
             host/     # stable Ask subscription and private canvas-session entry
       aiTreatment/    # editor overlay for CLI treatment runs
       jobs/           # durable automation-job and current-run surfaces
-      projectMission/ # project recipe runner and batch model
+      applyRecordedSteps/ # project recipe runner and batch model
       shared/         # cross-lane registries, navigation, and presentation helpers
     creativeStudio/  # lazy zero-authority creative planning surface
     dialogs/         # shared editor dialogs

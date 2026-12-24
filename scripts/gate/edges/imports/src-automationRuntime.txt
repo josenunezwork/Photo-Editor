@@ -6,7 +6,7 @@ dynamic src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/pro
 dynamic src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts
 dynamic src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts
 dynamic src/automationRuntime/AutomationWorkspaceHost.tsx -> src/ui/automation/jobs/ActivityDialog.tsx
-dynamic src/automationRuntime/AutomationWorkspaceHost.tsx -> src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx
+dynamic src/automationRuntime/AutomationWorkspaceHost.tsx -> src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.tsx
 dynamic src/automationRuntime/agentProjectLookRolloutController.ts -> src/ui/automation/agentRun/run/agentRunRestorePointMint.ts
 dynamic src/automationRuntime/useAutomationRuntime.ts -> src/ui/projects/retainProjectBatchResult.ts
 type src/automationRuntime/AutomationBridge.tsx -> src/ui/automation/shared/librarySummaries.ts
@@ -19,7 +19,7 @@ type src/automationRuntime/agentProjectLookRolloutController.ts -> src/lib/autom
 type src/automationRuntime/agentProjectLookRolloutController.ts -> src/lib/automation/project/jobs/projectLookRolloutPlan.ts
 type src/automationRuntime/agentProjectLookRolloutController.ts -> src/lib/automation/project/jobs/types.ts
 type src/automationRuntime/creativePartnerSeriesRuntime.ts -> src/ui/canvas/agent/creativePartnerCandidateAdapter.ts
-value src/automationRuntime/AutomationBridge.tsx -> src/ui/automation/projectMission/projectAutomationModel.ts
+value src/automationRuntime/AutomationBridge.tsx -> src/ui/automation/applyRecordedSteps/projectAutomationModel.ts
 value src/automationRuntime/AutomationBridge.tsx -> src/ui/automation/shared/EditorCommandRegistry.tsx
 value src/automationRuntime/AutomationBridge.tsx -> src/ui/automation/shared/automationMutationExecutor.ts
 value src/automationRuntime/AutomationBridge.tsx -> src/ui/automation/shared/automationProjectCommands.ts
@@ -27,7 +27,7 @@ value src/automationRuntime/AutomationBridge.tsx -> src/ui/canvas/CanvasActionsC
 value src/automationRuntime/AutomationBridge.tsx -> src/ui/projects/projectDocumentLinkage.ts
 value src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/lib/automation/project/jobs/adaptiveCanary.ts
 value src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/lib/automation/project/jobs/index.ts
-value src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/automation/projectMission/projectAutomationModel.ts
+value src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/automation/applyRecordedSteps/projectAutomationModel.ts
 value src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/canvas/CanvasActionsContext.tsx
 value src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/projects/away/quitMarker.ts
 value src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/projects/away/steadyTimer.ts

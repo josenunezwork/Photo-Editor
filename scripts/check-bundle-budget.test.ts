@@ -946,7 +946,7 @@ describe('evaluateBundleBudget', () => {
       // cr-precache-evict: the single door onto the project automation
       // workspace graph, banned from the boot set as the second arm beside the
       // `project-automation-lazy` chunk-name ban.
-      'src/ui/automation/projectMission/ProjectAutomationWorkspace.',
+      'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.',
     ]);
     expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).not.toContain('src/lib/project/projectFileKinds.');
     expect([...ENTRY_FORBIDDEN_SOURCE_PREFIXES]).not.toContain('src/lib/project/projectFileKinds.');

@@ -207,7 +207,7 @@ function useMinuteClock(active: boolean): number {
 }
 
 const ProjectAutomationWorkspace = retryableSurface(async () => ({
-  default: (await import('@/ui/automation/projectMission/ProjectAutomationWorkspace')).ProjectAutomationWorkspace,
+  default: (await import('@/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace')).ProjectAutomationWorkspace,
 }), 'Apply Recorded Steps', 'dialog', { widthClass: 'w-[min(980px,calc(100vw-48px))]', rows: 10, title: null });
 const ActivityDialog = retryableSurface(async () => ({
   default: (await import('@/ui/automation/jobs/ActivityDialog')).ActivityDialog,

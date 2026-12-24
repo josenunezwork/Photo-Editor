@@ -873,7 +873,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionSuggestionText.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/shared/BatchTreatmentJourney.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectVisualAnalysis.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectAutomationWorkspaceCopy.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/applyRecordedSteps/projectAutomationWorkspaceCopy.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/automationCurrentRunCopy.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSelectionContext.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentProviderDeclarationBudget.ts' },
@@ -1194,7 +1194,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   //
   // Reference-image types and the image dimension parser stay in assets for
   // their editor consumers.
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/AutomationCurrentRun.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectIntentTreatmentHandoff.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/localSpatialReview.ts' },

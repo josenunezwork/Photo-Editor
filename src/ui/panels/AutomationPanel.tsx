@@ -94,7 +94,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
-import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/projectMission/projectAutomationModel';
+import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/applyRecordedSteps/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/shared/automationMutationExecutor';
 import { Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';

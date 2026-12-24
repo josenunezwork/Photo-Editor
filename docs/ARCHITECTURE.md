@@ -545,7 +545,7 @@ src/ui/automation/agentRun/creative/partner/host/ stable Ask subscription and pr
 src/ui/canvas/agent/partner/                   lazy private Ask session and native canvas composition
 src/ui/automation/aiTreatment/                 editor overlay for CLI treatment runs
 src/ui/automation/jobs/                        durable-job and current-run presentation
-src/ui/automation/projectMission/              project recipe runner and batch model
+src/ui/automation/applyRecordedSteps/              project recipe runner and batch model
 src/ui/automation/shared/                      cross-lane navigation and presentation helpers
 src/ui/projects/batch-export-review-lazy/      batch export settings, SKU naming, export list, and zip delivery
 src/ui/projects/consistency/          on-device photo measurements and the Check Consistency dialog
