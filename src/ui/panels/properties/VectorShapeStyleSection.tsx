@@ -25,6 +25,7 @@ import {
 } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
 import { ColorSwatch, DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
+import { SwitchFace } from '@/ui/primitives/Switch';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import { undoColorPick } from './undoColorPick';
@@ -454,16 +455,16 @@ function VectorStyleToggle({
         aria-label={vectorStyleToggleLabel(label, checked, disabled ? disabledReason : null)}
         aria-pressed={checked}
         className={clsx(
-          'btn btn-ghost focus-ring mo-press flex h-7 items-center justify-between rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro',
-          checked ? 'bg-accent-surface-strong text-primary' : 'bg-button-fill text-secondary hover:bg-button-fill-hover hover:text-primary',
-          disabled && 'cursor-default text-muted hover:bg-control-fill hover:text-muted',
+          'focus-ring mo-press flex h-7 items-center justify-between rounded pr-1.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11',
+          checked ? 'text-primary' : 'text-secondary',
+          disabled ? 'cursor-default opacity-dim' : 'hover:text-primary',
         )}
         aria-disabled={disabled || undefined}
         onClick={() => { if (!disabled) onChange(!checked); }}
         type="button"
       >
         <span>{label}</span>
-        <span className="numeric text-[11px] text-muted">{checked ? COPY.on : COPY.off}</span>
+        <SwitchFace on={checked} />
       </button>
     </Tooltip>
   );

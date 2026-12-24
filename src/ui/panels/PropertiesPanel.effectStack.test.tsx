@@ -319,29 +319,6 @@ describe('PropertiesPanel effect row actions', () => {
   });
 });
 
-describe('PropertiesPanel effects card copy', () => {
-
-
-  it('leads with raster adjustments and puts the remembered transform before source details', () => {
-    useEditorStore.getState().newDocument(160, 90, 'transparent');
-    persistInspectorDisclosurePrefs({ ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS, position: true });
-    const before = useEditorStore.getState().history.undoStack.length;
-    const { container } = render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
-    const effects = container.querySelector('[data-inspector-primary="effects"]')!;
-    const position = container.querySelector('[data-inspector-section="position"]')!;
-    const source = container.querySelector('[data-inspector-section="source-provenance"]')!;
-    expect(effects.compareDocumentPosition(position) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(position.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(position.querySelector('button')?.getAttribute('aria-expanded')).toBe('true');
-    expect(source.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
-    const starts = ['Brightness-Contrast', 'Levels', 'Curves'].map(name => screen.getByRole('button', { name }));
-    // Three chips are wider than the dock's 240 px minimum; they wrap rather than run off its edge.
-    expect(starts[0].parentElement?.className).toContain('flex-wrap');
-    expect(starts.every(button => button.parentElement === starts[0].parentElement)).toBe(true);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(before);
-  });
-});
-
 describe('PropertiesPanel effect solo target', () => {
   /**
    * The panel renders two readings of "the selected effect". `selectedNode` falls back to

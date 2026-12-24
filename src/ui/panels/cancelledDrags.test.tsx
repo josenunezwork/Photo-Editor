@@ -164,7 +164,7 @@ describe('Escape during a layer drag', () => {
     });
     seedRedoStep();
     render(<LayerControls />);
-    fireEvent.click(screen.getByText(MASK_PROPERTIES_COPY.properties));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + MASK_PROPERTIES_COPY.properties) }));
   }
 
   it('opacity track', () => {

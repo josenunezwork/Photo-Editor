@@ -434,7 +434,7 @@ describe('Inspector layer-style slider history', () => {
     const before = useEditorStore.getState();
     const styles = globalThis.document.querySelector<HTMLElement>('[data-inspector-section="layer-effects"]')!;
     const addStyle = () => {
-      fireEvent.click(within(styles).getByRole('button', { name: 'Add' }));
+      fireEvent.click(within(styles).getByRole('button', { name: 'Add layer style' }));
       const search = screen.getByRole('textbox', { name: 'Search layer styles' });
       fireEvent.change(search, { target: { value: 'Stroke' } });
       fireEvent.keyDown(search, { key: 'Enter' });
