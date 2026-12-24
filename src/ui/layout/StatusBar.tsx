@@ -347,7 +347,7 @@ export function StatusBar() {
     selectionMode: toolOptions.selectionMode,
     healSampled: toolOptions.healAutomatic === false,
     retouchSourceSet,
-    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
+    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector), text: Boolean(activeLayer.text) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
     hasDocument: document !== null,
