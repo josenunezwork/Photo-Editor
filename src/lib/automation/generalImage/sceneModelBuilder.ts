@@ -1986,11 +1986,11 @@ class SceneModelImpl implements SceneModel {
 
       case 'person-selection': {
         if (!this.tools.resolvePersonSelection) {
-          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t select the person on this device.' });
+          return Object.freeze({ status: 'missing', reason: 'No area is marked on this photo.' });
         }
         const raw = await this.tools.resolvePersonSelection(query.regionKey, activeSignal).catch(() => null);
         if (!raw || raw.unreliable) {
-          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t use that selection.' });
+          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t read the marked area.' });
         }
         const alpha = raw.width === this.workingSize.width && raw.height === this.workingSize.height
           ? raw.alpha
@@ -2010,7 +2010,7 @@ class SceneModelImpl implements SceneModel {
         });
         return part
           ? Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) })
-          : Object.freeze({ status: 'missing', reason: 'Couldn\u2019t find the person you selected.' });
+          : Object.freeze({ status: 'missing', reason: 'The marked area is empty.' });
       }
 
       case 'capability-mask': {

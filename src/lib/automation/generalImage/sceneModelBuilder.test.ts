@@ -4,7 +4,7 @@ import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from 
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
 import type { LayerProgram, Raster } from './layerProgramTypes';
 import { encodeGeneralImagePixels } from './pixels';
-import { buildTier0SceneModel, pixelBoxToNormalizedBox } from './sceneModel';
+import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModelTools } from './sceneModel';
 import { fillMatchRing } from './sources/fillSource';
 
 function makeShadedProductPhoto(width: number, height: number): Raster {
@@ -220,5 +220,23 @@ describe('SceneModelBuilder unseeded neutral grounding & adversarial neighbour s
       for (let i = 0; i < lockMask.length; i += 1) if (lockMask[i] && core[i]! >= 128) lockCoreHits += 1;
       expect(lockCoreHits).toBe(0);
     }
+  });
+
+  // The person reads these notes and so does the planner that repairs the edit: "the person" there means someone in the photo.
+  it('blames the marked area, not a person, when the marked area cannot be used', async () => {
+    const size = { width: 8, height: 8 };
+    const pixels = encodeGeneralImagePixels(8, 8, new Uint8Array(8 * 8 * 4).fill(255))!;
+    const reasonWith = async (tools: SceneModelTools) => {
+      const scene = buildTier0SceneModel({ pixels, nativeSize: size, documentRevision: 'marked-area', tools })!;
+      const result = await scene.groundPartQuery('q1', { kind: 'person-selection', regionKey: 'marked-area' });
+      return result.status === 'missing' ? result.reason : result.status;
+    };
+    const reasons = [
+      await reasonWith({}),
+      await reasonWith({ resolvePersonSelection: async () => null }),
+      await reasonWith({ resolvePersonSelection: async () => ({ ...size, alpha: new Uint8Array(8 * 8), score: 1, scoreKind: 'predicted-iou' }) }),
+    ];
+    expect(new Set(reasons).size).toBe(3);
+    for (const reason of reasons) expect(reason).not.toMatch(/\bperson\b/iu);
   });
 });
