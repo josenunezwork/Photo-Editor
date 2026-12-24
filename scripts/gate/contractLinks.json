@@ -547,10 +547,6 @@
       "reason": "Reads temporary cache directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/reviewPack/reviewPack.test.ts",
-      "reason": "Reads temporary run and review-pack directories created inside each test."
-    },
-    {
       "test": "scripts/graphicsPack/images.test.ts",
       "reason": "Reads temporary graphics-pack fixture directories created inside each test."
     },
