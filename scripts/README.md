@@ -87,6 +87,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `render-og-image.ts` | `docs:og-image` | Renders the social card. |
 | `offline-dead-code.ts` | *(imported by `check-bundle-budget.ts`)* | Finds code that every install stores but only on-demand chunks can run. |
 | `source-map-segments.ts` | *(imported by `check-bundle-budget.ts` and `offline-dead-code.ts`)* | Decodes source-map segments. |
+| `roundedBundleBaseline.ts` | *(imported by `check-bundle-budget.ts`)* | Reads the small form of `bundle-baseline.json`: three totals rounded to 1 kB. |
 | `inspect-client-privacy-dist.ts` | `privacy:inspect:dist`, `agentic:inspect:dist` | Proves the built artifact carries no provider credential (ADR 0046). |
 | `smoke-static-deployment.ts` | *(direct: `npx vite-node scripts/smoke-static-deployment.ts <address>`)* | Checks that a live offline build's page matches its live service worker. |
 | `agent-run-build-flags.ts` | *(imported)* | Compile-time Agent Run boundary flags. |

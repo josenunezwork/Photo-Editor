@@ -15,12 +15,7 @@ import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } fro
 import { HEAD_SCRIPTS, offlineDecisionErrors } from './offline-plan';
 import { evaluateOfflineDeadCode, findOfflineDeadCode, type OfflineDeadCode } from './offline-dead-code';
 import { decodeVlqSegment } from './source-map-segments';
-import {
-  findRoundedBaselineDrift,
-  parseRoundedBundleBaseline,
-  type BundleGrowthTotals,
-  type RoundedBundleBaseline,
-} from './roundedBundleBaseline';
+import { findRoundedBaselineDrift, parseRoundedBundleBaseline, type BundleGrowthTotals, type RoundedBundleBaseline } from './roundedBundleBaseline';
 import {
   computeWorkerEvaluatedClosures,
   evaluateWorkerEvaluatedClosures,
