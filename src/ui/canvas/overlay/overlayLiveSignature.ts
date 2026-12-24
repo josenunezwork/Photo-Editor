@@ -49,7 +49,7 @@ export interface OverlayLiveSignature {
   readonly hoveredHandle: string;
   /** `moveRef.current.marks` — replaced (never mutated) per move while a layer is dragged. */
   readonly moveMarks: unknown;
-  /** `moveHoverRef.current` with the Move tool, else null: the layer a press would pick up. */
+  /** The layer whose row the pointer rests on in Layers, else with the Move tool the one a press would pick up. */
   readonly moveHover: string | null;
   /** The store's `selectedLayerIds` with Move or Transform, else null: whose outlines or shared frame are drawn. */
   readonly moveSelection: unknown;

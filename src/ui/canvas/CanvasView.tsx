@@ -4,6 +4,7 @@ import { HUB_KEEP_WAIT, hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/a
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { CullWait } from '@/ui/projects/CullWait';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { readPointedLayerRow } from '@/lib/layer/pointedLayerRow';
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
@@ -3707,7 +3708,7 @@ export function CanvasView() {
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
         motionStep: overlayMotionStep(),
         moveMarks: moveRef.current?.marks ?? null,
-        moveHover: activeTool === 'move' ? moveHoverRef.current : null,
+        moveHover: readPointedLayerRow() ?? (activeTool === 'move' ? moveHoverRef.current : null),
         moveSelection: activeTool === 'move' || activeTool === 'transform' || madeFrameOffered ? useEditorStore.getState().selectedLayerIds : null,
         pressBlocked: pressBlockedRef.current,
         // Under Caps Lock the crosshair stands in for the ring, which still answers a new size.
@@ -4007,6 +4008,8 @@ export function CanvasView() {
           drawMoveOutlines(context, toScreen, moveOutlines(document, selectedLayerIds), canvasInk);
           if (hovered && !selectedLayerIds.includes(hovered)) drawMoveOutlines(context, toScreen, moveOutlines(document, [hovered]), canvasInk, { hover: true });
         }
+      } else if (document && liveSignature.moveHover) {
+        drawMoveOutlines(context, toScreen, moveOutlines(document, [liveSignature.moveHover]), canvasInk, { hover: true });
       }
 
       drawLastPickMark(paintFrame);
