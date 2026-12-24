@@ -13,7 +13,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
-import { proofSheetRingArcs } from './ProjectMethodProofSheetDialog';
+import { ProjectMethodProofSheetDialog, proofSheetRingArcs } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as COPY } from './projectMethodProofSheetCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 
@@ -292,6 +292,22 @@ describe('ProjectMethodProofSheetDialog', () => {
 
     // Project state and Keep ports are untouched
     expect(mocks.keep).not.toHaveBeenCalled();
+  });
+
+  it('counts and prints a kept result left out or rejected since only under All, marked as left out', async () => {
+    const { project: base } = await seedReviewRun(8);
+    const [first, second] = base.documents;
+    const project = { ...base, documents: base.documents.map(ref => ref.id === second!.id ? { ...ref, flag: 'reject' as const } : ref) };
+    render(<ProjectMethodProofSheetDialog fixKinds={new Map([[first!.id, 'left-out']])} onClose={vi.fn()} project={project} source={{ kind: 'job', jobId: 'job-review' }} />);
+    const dialog = await screen.findByRole('dialog', { name: COPY.title });
+    // Of 4 kept: 1 left out, 1 rejected. All still prints all 8 photos.
+    await waitFor(() => expect(dialog.querySelector('[data-proof-sheet-legend]')?.textContent).toBe('2 kept results · 3 ready · 1 needs you · 2 left out'));
+    expect(within(dialog).getByText('Mailbox Square · 8 photos')).toBeTruthy();
+    expect(dialog.querySelectorAll('[data-proof-sheet-tile="left-out"]')).toHaveLength(2);
+    fireEvent.click(within(dialog).getByRole('radio', { name: COPY.photosKept(2) }));
+    expect(await within(dialog).findByText('Mailbox Square · 2 photos')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('radio', { name: COPY.photosKeptAndReady(5) }));
+    expect(await within(dialog).findByText('Mailbox Square · 5 photos')).toBeTruthy();
   });
 
   it('cancels a multi-page render cleanly without requesting a download', async () => {

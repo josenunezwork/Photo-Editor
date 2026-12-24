@@ -645,8 +645,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   versions: 'Versions',
   provenOn: (count: number) => `Checked on ${countNoun(count, 'sample')}`,
   /** `prepared` counts results ready to keep only (photos that need a check are not in it), the same photos Review calls Ready. */
-  coverage: (kept: number, total: number, prepared: number, fresh = 0, waiting = 0) =>
-    [`${kept} of ${total} kept`, prepared ? `${prepared} ready` : '', fresh ? `${fresh} new` : '', waiting ? `${waiting} waiting to try` : ''].filter(Boolean).join(' · '),
+  coverage: (kept: number, total: number, prepared: number, fresh = 0, waiting = 0, leftOut = 0) =>
+    [`${kept} of ${total} kept`, leftOut ? `${leftOut} left out` : '', prepared ? `${prepared} ready` : '', fresh ? `${fresh} new` : '', waiting ? `${waiting} waiting to try` : ''].filter(Boolean).join(' · '),
   apply: 'Apply…',
   applySelected: 'Apply to Selection',
   applyNew: PROJECT_CARD_COPY.applyToNewPhotos,

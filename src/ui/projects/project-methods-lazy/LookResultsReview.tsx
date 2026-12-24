@@ -3028,6 +3028,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
     })() : null}
     {proofSheetOpen ? (
       <ProjectMethodProofSheetDialog
+        fixKinds={fixKinds}
         onClose={() => setProofSheetOpen(false)}
         project={project}
         source={{ kind: 'job', jobId }}

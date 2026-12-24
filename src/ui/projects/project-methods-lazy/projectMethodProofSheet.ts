@@ -55,7 +55,8 @@ export interface ProofSheetEntry {
   readonly documentRefId: string;
   readonly title: string;
   readonly thumbnail: LibraryDocumentRef['thumbnail'];
-  readonly bucket: 'kept' | 'ready' | 'needs-check';
+  /** `left-out`: a kept or ready result whose photo was rejected or left out since. Only All prints it, marked so. */
+  readonly bucket: 'kept' | 'ready' | 'needs-check' | 'left-out';
   readonly reason: string | null;
 }
 
@@ -67,6 +68,7 @@ export interface ProofSheetDataset {
   readonly keptTotal: number;
   readonly readyTotal: number;
   readonly checksTotal: number;
+  readonly leftOutTotal: number;
 }
 
 export interface ProofSheetHeader {
@@ -101,6 +103,7 @@ export interface ProofSheetPlan {
   readonly keptCount: number;
   readonly readyCount: number;
   readonly checkCount: number;
+  readonly leftOutCount: number;
   readonly tallDimensions: {
     readonly width: number;
     readonly height: number;
@@ -171,8 +174,8 @@ export function proofSheetLookSummary(
   return { lookName, settingsLine: version.definition.purpose.trim() };
 }
 
-export function defaultProofSheetScope(dataset: Pick<ProofSheetDataset, 'keptTotal' | 'readyTotal' | 'checksTotal'>): ProofSheetPhotoScope {
-  if (dataset.keptTotal > 0 && dataset.readyTotal === 0 && dataset.checksTotal === 0) return 'kept';
+export function defaultProofSheetScope(dataset: Pick<ProofSheetDataset, 'keptTotal' | 'readyTotal' | 'checksTotal' | 'leftOutTotal'>): ProofSheetPhotoScope {
+  if (dataset.keptTotal > 0 && dataset.readyTotal === 0 && dataset.checksTotal === 0 && dataset.leftOutTotal === 0) return 'kept';
   return 'all';
 }
 
@@ -293,7 +296,7 @@ function summarizeDataset(
     else if (entry.bucket === 'ready') readyTotal += 1;
     else checksTotal += 1;
   }
-  return { projectName, lookName, settingsLine, entries, keptTotal, readyTotal, checksTotal };
+  return { projectName, lookName, settingsLine, entries, keptTotal, readyTotal, checksTotal, leftOutTotal: 0 };
 }
 
 export function tallContactSheetDimensions(totalPages: number): ProofSheetPlan['tallDimensions'] {
@@ -321,13 +324,15 @@ export function planProofSheetPages(
   dateText: string = formatProofSheetDate(),
 ): ProofSheetPlan {
   const pairs = dataset.entries.filter((entry) =>
-    scope === 'kept' ? entry.bucket === 'kept' : entry.bucket === 'kept' || entry.bucket === 'ready',
+    scope === 'kept' ? entry.bucket === 'kept'
+      : entry.bucket === 'kept' || entry.bucket === 'ready' || (scope === 'all' && entry.bucket === 'left-out'),
   );
   const checks = scope === 'all' ? dataset.entries.filter((entry) => entry.bucket === 'needs-check') : [];
   const keptCount = pairs.filter((entry) => entry.bucket === 'kept').length;
   const readyCount = pairs.filter((entry) => entry.bucket === 'ready').length;
+  const leftOutCount = pairs.filter((entry) => entry.bucket === 'left-out').length;
   const checkCount = checks.length;
-  const countsLine = COPY.sheetCounts(keptCount, readyCount, checkCount);
+  const countsLine = COPY.sheetCounts(keptCount, readyCount, checkCount, leftOutCount);
   const showReadyBadge = scope !== 'kept' && keptCount > 0 && readyCount > 0;
 
   const rawPages: Array<
@@ -365,6 +370,7 @@ export function planProofSheetPages(
     keptCount,
     readyCount,
     checkCount,
+    leftOutCount,
     tallDimensions: tallContactSheetDimensions(totalPages),
   };
 }
@@ -643,18 +649,18 @@ export function renderProofSheetPageToContext(
       drawRgbaInsideSquare(ctx, pair?.after ?? null, rightBoxX, boxY, boxSize, COPY.previewUnavailable);
 
       const captionY = boxY + boxSize + (page.pairsPerPage === 6 ? 20 : 17);
-      const showReady = page.showReadyBadge && item.bucket === 'ready';
-      const badgeReserve = showReady ? 52 : 0;
+      const badge = item.bucket === 'left-out' ? COPY.leftOutBadge : page.showReadyBadge && item.bucket === 'ready' ? COPY.readyBadge : null;
+      const badgeReserve = badge ? 52 : 0;
       ctx.fillStyle = '#18181b';
       ctx.font = `500 ${page.pairsPerPage === 6 ? 13.5 : 12.5}px ${FONT_STACK}`;
       ctx.textAlign = 'left';
       ctx.fillText(truncateCanvasText(ctx, item.title, cardWidth - pad * 2 - badgeReserve), leftBoxX, captionY);
 
-      if (showReady) {
+      if (badge) {
         ctx.fillStyle = '#71717a';
         ctx.font = `400 11.5px ${FONT_STACK}`;
         ctx.textAlign = 'right';
-        ctx.fillText(COPY.readyBadge, cardX + cardWidth - pad, captionY);
+        ctx.fillText(badge, cardX + cardWidth - pad, captionY);
         ctx.textAlign = 'left';
       }
     });

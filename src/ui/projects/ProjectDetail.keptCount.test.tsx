@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { saveProject } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -19,6 +20,10 @@ import { TooltipProvider } from '@/ui/primitives';
 import { ProjectBatchExportReviewDialog } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
 import { BATCH_EXPORT_REVIEW_COPY } from './batch-export-review-lazy/batchExportReviewCopy';
 import { LookResultsReview } from './project-methods-lazy/LookResultsReview';
+import { lookKeptCounts } from './project-methods-lazy/lookKeptCounts';
+import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './project-methods-lazy/projectMethodProofSheetCopy';
+import type { SavedProjectMethod } from './project-methods-lazy/projectMethodSavedLooks';
+import { useProjectMethodCoverage } from './useProjectMethodCoverage';
 import { withoutLeftOut } from './projectExportPlan';
 import { askProjectStanding, resetAskProjectStanding } from './askProjectStanding';
 import { ProjectDetail } from './ProjectDetail';
@@ -29,7 +34,7 @@ import type { ProjectWaiting } from './projectWaitingModel';
 
 const mocks = vi.hoisted(() => ({ looks: null as unknown, job: null as unknown, waiting: null as unknown, items: [] as unknown[] }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
-  listItems: async () => ({ items: mocks.items, corruptCount: 0 }), readMethodCandidate: async () => null,
+  listItems: async () => ({ items: mocks.items, corruptCount: 0 }), list: async () => ({ jobs: useAutomationJobsStore.getState().jobs, corruptCount: 0 }), readMethodCandidate: async () => null,
 } }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', async original => ({
   ...(await original<typeof import('@/automationRuntime/automationJobCoordinatorStore')>()),
@@ -60,7 +65,7 @@ const initialLibrary = useLibraryStore.getState();
 const initialEditor = useEditorStore.getState();
 
 const REVIEW_JOB = (count: number, versionJson: string) => ({ id: 'run', status: 'succeeded', lease: null, updatedAt: 1, createdAt: 1, control: { kind: 'none' }, attempts: [],
-  plan: { recipeId: 'look', projectMethod: { projectId: PROJECT, projectCreatedAt: 1, versionJson,
+  plan: { kind: PROJECT_METHOD_JOB_KIND, target: { kind: 'project', projectId: PROJECT }, recipeId: 'look', projectMethod: { projectId: PROJECT, projectCreatedAt: 1, versionJson,
     targets: Array.from({ length: count }, (_, ordinal) => ({ documentRefId: `p${ordinal.toString()}`, ordinal })) } } }) as unknown as AutomationJobRecord;
 
 interface Photo { readonly look: ProjectPhotoLookState; readonly fix?: ProjectMethodFixKind; readonly reject?: true }
@@ -117,8 +122,25 @@ async function show(photos: readonly Photo[]) {
   await waitFor(() => { expect(review.container.querySelector('[data-project-method-review]')).toBeTruthy(); });
   const reviewStatus = footer.querySelector('#method-review-keep-status')!.textContent!;
   const reviewSection = document.getElementById('method-review-kept')?.textContent ?? null;
+  // Its own proof sheet, opened as a person opens it.
+  let proof: { readonly kept: string; readonly counts: string } | null = null;
+  const more = within(footer).queryByRole('button', { name: 'More review actions' });
+  if (more) fireEvent.keyDown(more, { key: 'Enter' });
+  const launch = screen.queryByRole('menuitem', { name: PROOF_SHEET_COPY.launch });
+  if (launch) {
+    fireEvent.click(launch);
+    const counts = await waitFor(() => { const line = document.querySelector('[data-proof-sheet-legend]'); expect(line).toBeTruthy(); return line!.textContent!; });
+    proof = { kept: /Kept results \(\d+\)/.exec(document.querySelector('[data-project-method-proof-sheet]')!.textContent!)![0], counts };
+  }
   review.unmount();
   footer.remove();
+  // The Looks list's line for that look, from the saved run through the hook the list reads.
+  const saved = [{ methodId: 'look', name: 'Look', versions: [] }] as unknown as readonly SavedProjectMethod[];
+  const list = renderHook(() => useProjectMethodCoverage(project, saved, true));
+  await waitFor(() => { expect(list.result.current?.get('look')).toBeTruthy(); });
+  const { keptPhotoIds, runPhotoIds } = list.result.current!.get('look')!;
+  const looksList = lookKeptCounts({ documents, keptPhotoIds: keptPhotoIds!, runPhotoIds: runPhotoIds!, fixKinds });
+  list.unmount();
   useAutomationJobsStore.setState(jobs);
 
   // The sheet as the page opens it: a photo left out is in none of its choices.
@@ -139,7 +161,7 @@ async function show(photos: readonly Photo[]) {
     }
     expect(document.body.textContent).not.toMatch(/kept photos|kept look/i);
   }
-  return { ...seen, inputs, reviewStatus, reviewSection, withLook };
+  return { ...seen, inputs, reviewStatus, reviewSection, proof, looksList, withLook };
 }
 
 beforeEach(() => {
@@ -192,6 +214,10 @@ it.each<[string, readonly Photo[], string, string, string, number, number]>([
   const results = photos.filter(photo => photo.look === 'kept'), out = results.filter(photo => photo.reject ?? photo.fix === 'left-out').length;
   expect(seen.reviewSection).toBe(results.length === 0 ? null
     : `Kept results (${(results.length - out).toString()})${out ? ` · ${out.toString()} left out` : ''}`);
+  // The Looks list names the same two counts, and the proof sheet the same results as Review's Kept section.
+  expect(seen.looksList).toMatchObject({ kept: edited, leftOut });
+  if (results.length) expect(seen.proof?.kept).toBe(`Kept results (${(results.length - out).toString()})`);
+  if (seen.proof) expect(seen.proof.counts.includes('left out')).toBe(out > 0);
   // The sheet counts pictures with a look, a reject among them too, and writes exactly those: never one left out.
   const written = photos.flatMap((photo, index) => photo.look === 'kept' && photo.fix !== 'left-out' ? [`p${index.toString()}`] : []);
   expect(seen.withLook).toEqual(written.length ? { said: written.length, written } : null);

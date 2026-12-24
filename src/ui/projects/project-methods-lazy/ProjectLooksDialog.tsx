@@ -92,6 +92,7 @@ import { sampleReadinessText, sharedSampleReason } from './projectMethodSampleNo
 import { affectedRunIds, defaultRunScope } from './projectMethodAffectedScope';
 import { PROJECT_METHODS_RUN_SCOPE_COPY as SCOPE_COPY } from './projectMethodsRunScopeCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
+import { lookKeptCounts } from './lookKeptCounts';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { LookResultsReviewMenu, type LookResultsReviewMenuItem } from './ProjectMethodUndoAll';
@@ -336,7 +337,9 @@ function reviewReturnFocus(): HTMLElement | null {
   return null;
 }
 
-export function ProjectLooksDialog({ project, fixKinds, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, reviewTogether, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, startLook, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, leftAlone, onClose }: ProjectLooksDialogProps) {
+const NO_FIX_KINDS: ReadonlyMap<string, ProjectMethodFixKind> = new Map();
+
+export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, reviewTogether, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, startLook, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, leftAlone, onClose }: ProjectLooksDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
   const [view, setView] = useState<View>(() => repeatGoal ? 'role' : start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
@@ -1767,10 +1770,13 @@ export function ProjectLooksDialog({ project, fixKinds, selectedIds, actions, re
             // An "Apply to N …" button already says how many photos are new or waiting, so the status line leaves them out.
             const rowApplyCounts = !latest.stale && !fixedScope
               && (newPhotoLimit ? coverage !== null && Boolean(uncoveredInNotice?.length) : Boolean(newPhotoIds?.length));
+            const shown = progress?.keptPhotoIds && progress.runPhotoIds
+              ? lookKeptCounts({ documents: project.documents, keptPhotoIds: progress.keptPhotoIds, runPhotoIds: progress.runPhotoIds, fixKinds })
+              : { kept: progress?.kept ?? 0, leftOut: 0 };
             const metaParts = [
               COPY.version(latest.version.version),
-              progress ? COPY.coverage(progress.kept, progress.total, progress.prepared,
-                rowApplyCounts ? 0 : newPhotoIds?.length ?? 0, rowApplyCounts ? 0 : waitingCount) : '',
+              progress ? COPY.coverage(shown.kept, progress.total, progress.prepared,
+                rowApplyCounts ? 0 : newPhotoIds?.length ?? 0, rowApplyCounts ? 0 : waitingCount, shown.leftOut) : '',
             ].filter(Boolean);
             const settingsLine = [
               method.sourceProjectName ? COPY.fromProject(method.sourceProjectName) : '',
@@ -2358,6 +2364,7 @@ export function ProjectLooksDialog({ project, fixKinds, selectedIds, actions, re
       returnFocus={deleted => (deleted ? null : savedLookMenuTrigger(deletingLook.methodId)) ?? document.getElementById('project-methods-saved') ?? stepContent.current} /> : null}
     {proofSheetMethod ? (
       <ProjectMethodProofSheetDialog
+        fixKinds={fixKinds}
         onClose={() => setProofSheetMethod(null)}
         project={project}
         source={{ kind: 'method', method: proofSheetMethod }}
