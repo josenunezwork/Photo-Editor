@@ -1,4 +1,4 @@
-# Draft ADR: a removal's second paid try says what was wrong with the first
+# ADR 2107 — Draft ADR: a removal's second paid try says what was wrong with the first
 
 Status: draft, 24 December 2026 (lane pq-second-try). Amends ADR 2049.
 
