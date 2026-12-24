@@ -105,6 +105,9 @@ export function DocumentTabStrip() {
   useProjectDocumentLinkStore((state) => state.epoch);
   const activeTabId = actions?.activeDocumentTabId ?? '';
   const busy = actions?.documentTabsBusy ?? true;
+  // A pressed tab looks chosen at once, while its photo is still on the way.
+  const arrivingTabId = useDocumentTabsStore((state) => state.arrivingTabId);
+  const chosenTabId = arrivingTabId ?? activeTabId;
   // Gateway reads deliberately materialize a fresh summary array. Membership
   // changes matter to viewport observation; unrelated summary refreshes do not.
   const tabOrderKey = tabs.map((tab) => tab.id).join('\u0001');
@@ -472,6 +475,7 @@ export function DocumentTabStrip() {
             <ListMotion of={tabRowRef} order={tabs.map((tab) => tab.id)} />
             {labeledDocumentTabs(tabs).map((tab, index) => {
           const active = tab.id === activeTabId;
+          const chosen = tab.id === chosenTabId;
           const tabDirty = tabUnsaved(tab);
           const baseTitle = tabs.find(candidate => candidate.id === tab.id)?.title ?? tab.title;
           const suffix = tab.title.slice(baseTitle.length);
@@ -487,7 +491,7 @@ export function DocumentTabStrip() {
           return (
             <div
               // The active tab is the photo area's own colour and stands on it; the others lie on the bar, a hairline apart.
-              className={`group relative flex min-w-[120px] max-w-[240px] shrink-0 items-center transition-[color,opacity] duration-150 ease-pro ${drag?.tabId === tab.id ? 'opacity-55 ' : ''}${active ? ACTIVE_TAB : 'text-muted hover:text-primary'}`}
+              className={`group relative flex min-w-[120px] max-w-[240px] shrink-0 items-center transition-[color,opacity] duration-150 ease-pro ${drag?.tabId === tab.id ? 'opacity-55 ' : ''}${chosen ? ACTIVE_TAB : 'text-muted hover:text-primary'}`}
               data-document-tab={tab.id}
               data-document-tab-active={active ? 'true' : 'false'}
               key={tab.id}
@@ -508,8 +512,8 @@ export function DocumentTabStrip() {
               onPointerDown={(event) => { if (!transitionBusy) tabDrag.onPointerDown(tab.id, event); }}
               role="presentation"
             >
-              {active ? <TabFeet /> : <span aria-hidden="true" className="pointer-events-none absolute inset-x-0.5 inset-y-1 rounded-inner transition-colors duration-150 ease-pro group-hover:bg-button-fill" />}
-              {!active && index < tabs.length - 1 && tabs[index + 1]?.id !== activeTabId
+              {chosen ? <TabFeet /> : <span aria-hidden="true" className="pointer-events-none absolute inset-x-0.5 inset-y-1 rounded-inner transition-colors duration-150 ease-pro group-hover:bg-button-fill" />}
+              {!chosen && index < tabs.length - 1 && tabs[index + 1]?.id !== chosenTabId
                 ? <span aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 h-3.5 w-px -translate-y-1/2 bg-[var(--hairline-fine)]" /> : null}
               {dropHere || dropLast ? (
                 <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-accent ${dropLast ? 'right-0' : 'left-0'}`} data-tab-drop-line="true" />
@@ -518,7 +522,7 @@ export function DocumentTabStrip() {
               <button
                 aria-controls="canvas-workspace"
                 aria-label={label}
-                aria-selected={active}
+                aria-selected={chosen}
                 // The scroll margins keep the tab's Close button and the strip's arrows clear of each other.
                 className="focus-ring relative scroll-ml-14 scroll-mr-20 flex h-full min-w-0 flex-1 items-center gap-2 rounded-t-inner pl-2.5 pr-1.5 text-left text-[12px]"
                 aria-disabled={transitionBusy || undefined}
@@ -599,7 +603,7 @@ export function DocumentTabStrip() {
                     data-tab-unsaved-dot="true"
                   />
                 ) : null}
-                <X aria-hidden="true" className={`col-start-1 row-start-1 h-3 w-3 transition-opacity duration-150 ease-pro group-hover:opacity-100 group-focus-visible/close:opacity-100 [@media(pointer:coarse)]:opacity-100 ${tabSaving || tabDirty || !active ? 'opacity-0' : 'opacity-70'}`} />
+                <X aria-hidden="true" className={`col-start-1 row-start-1 h-3 w-3 transition-opacity duration-150 ease-pro group-hover:opacity-100 group-focus-visible/close:opacity-100 [@media(pointer:coarse)]:opacity-100 ${tabSaving || tabDirty || !chosen ? 'opacity-0' : 'opacity-70'}`} />
               </button>
               </Tooltip>
             </div>

@@ -13,6 +13,8 @@ export interface DocumentTabsState {
   tabs: DocumentTabSession[];
   activeTabId: string | null;
   busy: boolean;
+  /** The tab a switch is on its way to: the strip shows it as chosen while its photo is fetched. Null at rest. */
+  arrivingTabId: string | null;
   transitioning: boolean;
   /** Opaque transient authority; its concrete shape remains local to canvas automation. */
   automationLease: unknown;
@@ -51,6 +53,7 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
   tabs: [],
   activeTabId: null,
   busy: false,
+  arrivingTabId: null,
   transitioning: false,
   automationLease: null,
   automationIsolation: null,
@@ -80,7 +83,8 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
     publish([...rest.slice(0, at), tab, ...rest.slice(at)]);
     return true;
   },
-  setBusy: (busy) => set({ busy }),
+  // The one place that ends a switch, whether it worked or not.
+  setBusy: (busy) => set({ busy, arrivingTabId: null }),
   setTransitioning: (transitioning) => set({ transitioning }),
   setAutomationLease: (automationLease) => set({ automationLease }),
   setAutomationIsolation: (automationIsolation: unknown) => set({ automationIsolation }),
