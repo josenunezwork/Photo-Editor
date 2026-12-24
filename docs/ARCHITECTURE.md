@@ -613,7 +613,7 @@ implements GPU access, browser IO, transient documents, checked snapshots,
 inspection, and exact resource commands; automation asks only for the typed
 capabilities declared by that port.
 
-The UI directories group operator journeys, not authority. `agentRun/creative/` presents Ask, `agentRun/generalImage/` presents the optional image engine, and `agentRun/workspace/AgentWorkspaceShell` hosts Ask. Provider and source controls used by Ask remain shared. Agent Shift shows scheduled work and Jobs shows durable runs. The treatment overlay displays progress from the CLI, and the project recipe runner queues work to Jobs. Creative Studio remains separately lazy and zero-authority.
+The UI directories group operator journeys, not authority. `agentRun/creative/` presents Ask, `agentRun/generalImage/` presents the optional image engine, and `agentRun/workspace/AskPanel` hosts Ask. Provider and source controls used by Ask remain shared. Agent Shift shows scheduled work and Jobs shows durable runs. The treatment overlay displays progress from the CLI, and the project recipe runner queues work to Jobs. Creative Studio remains separately lazy and zero-authority.
 
 Within the agent contract, brief/capability/delegation/ghost/local/plan directories prepare bounded
 work; execution/layer/selection/recipe directories admit exact typed mutations; MCP, operation, and

@@ -255,17 +255,17 @@ function scheduleIdleEditorEntryWarmup(onSettled: () => void): () => void {
 // into every cold boot. The layout *state* it reads lives in
 // `@/lib/shell/agentWorkspaceLayout`, deliberately outside `src/ui/automation`, so
 // AppShell can know whether the workspace is open without reaching the graph.
-const importAskWorkspace = () => import('@/ui/automation/agentRun/workspace/AgentWorkspaceShell');
+const importAskWorkspace = () => import('@/ui/automation/agentRun/workspace/AskPanel');
 // Ask on a project selection also shows its set starting points, which load as their own small chunk.
 const importAskForSelection = () => Promise.all([
   importAskWorkspace(),
   import('@/ui/automation/agentRun/creative/partner/AskSetStartingPoints'),
 ]);
-const AgentWorkspaceShell = __AGENT_RUNS__
+const AskPanel = __AGENT_RUNS__
   ? retryableLazy(async () => ({
       default: (
         await importAskWorkspace()
-      ).AgentWorkspaceShell,
+      ).AskPanel,
     }))
   : null;
 const CreativeStudioRoot = retryableSurface(async () => ({
@@ -646,7 +646,7 @@ export function AppShell() {
   const agentSheetViewport = useAgentSheetViewport();
   const askSeatForSendingRun = useAskSeatForSendingRun();
   const agentWorkspaceMounted =
-    AgentWorkspaceShell !== null && (agentWorkspaceOpen || agentWorkspaceRetained || askSeatForSendingRun);
+    AskPanel !== null && (agentWorkspaceOpen || agentWorkspaceRetained || askSeatForSendingRun);
   const photoEligible = __AGENT_RUNS__ && !zenMode && showPanels && agentDockBesideAsk
     && !agentSheetViewport && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
       toolbarWidth: TOOL_RAIL_WIDTH, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null;
@@ -1445,7 +1445,7 @@ export function AppShell() {
                   />
                 ) : null}
                 {photoReserved && !agentWorkspaceOpen ? <div aria-hidden="true" style={{ gridColumn: 4 }} /> : null}
-                {agentWorkspaceMounted && AgentWorkspaceShell ? (
+                {agentWorkspaceMounted && AskPanel ? (
                   // Keep the run component mounted while Hub or Zen temporarily
                   // owns the stage. Unmounting would discard the in-memory run,
                   // receipts, and journal without passing through the shell's
@@ -1476,7 +1476,7 @@ export function AppShell() {
                       modalActive={agentWorkspaceModalActive}
                       returnFocusRef={agentWorkspaceReturnFocusRef}
                     ><AskWorkspaceLoadBoundary
-                      onRetry={AgentWorkspaceShell.retry}
+                      onRetry={AskPanel.retry}
                       onReturnToEditor={closeAgentWorkspace}
                       presentation={agentWorkspacePresentation}
                       returnFocusRef={agentWorkspaceReturnFocusRef}
@@ -1493,7 +1493,7 @@ export function AppShell() {
                         }
                       >
                         <ProjectPhotoConflictCanvasContext.Provider value={!hubOpen && !creativeStudioOpen && !agentWorkspaceModalActive}>
-                          <AgentWorkspaceShell
+                          <AskPanel
                             active={agentWorkspaceVisible}
                             editorPanelsVisible={agentManualPanelsActive}
                             onClose={closeAgentWorkspace}

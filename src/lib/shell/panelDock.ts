@@ -151,7 +151,7 @@ export function loadAutomationPanelCollapsed(): boolean {
 
 export function dispatchAutomationPanelCommand(command: AutomationPanelCommand): void {
   // Since IMP30 the Agent Run goal mounts only inside the dedicated Agent
-  // workspace (`AgentWorkspaceShell`), not the dock's Automation panel, so
+  // workspace (`AskPanel`), not the dock's Automation panel, so
   // "focus" — the command that promises the goal field — opens the workspace.
   // `openWorkspace` bumps the layout store's `focusRequest`, and the shell's
   // own opening-focus handoff claims the goal (or the mid-run primary

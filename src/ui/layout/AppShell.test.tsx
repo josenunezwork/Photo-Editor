@@ -85,8 +85,8 @@ vi.mock('@/ui/layout/DocumentTabStrip', () => ({
  */
 const agentShellLoad = vi.hoisted(() => ({ failure: null as Error | null, pending: null as Promise<void> | null }));
 
-vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
-  AgentWorkspaceShell: ({
+vi.mock('@/ui/automation/agentRun/workspace/AskPanel', () => ({
+  AskPanel: ({
     active = true,
     editorPanelsVisible = false,
     onClose,
