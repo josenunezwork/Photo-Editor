@@ -1,4 +1,4 @@
-# Draft ADR: dialogs move, and never blur the photo
+# ADR 2094 — Draft ADR: dialogs move, and never blur the photo
 
 Status: accepted, 24 December 2026, decided by the dialog shell lane of UI round 2 under the owner's delegation.
 
