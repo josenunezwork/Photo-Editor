@@ -596,6 +596,9 @@ describe('generalImageProgramTask.followLock', () => {
     const of = (value: ReturnType<typeof encodeCropPasteZone>) => [...pasteZoneLabels(value as GeneralImagePasteZone)].slice(8);
     expect(of(encodeCropPasteZone(zone, write, crop, stage, { pasteZone: true }))).toEqual([0, 5, 8, 8, 2, 0, 0, 0]);
     expect(of(encodeCropPasteZone({ ...zone, paste: Uint8Array.from([255, 255, 0, 255, 0, 0]) }, write, crop, stage, { pasteZone: true }))).toEqual([0, 5, 4, 8, 2, 0, 0, 0]);
+    // A measured shadow is written like the rest of the area and marked as such; protection and the write area still rule.
+    const shadow = Uint8Array.from([0, 255, 255, 255, 0, 0]);
+    expect(of(encodeCropPasteZone({ ...zone, shadow, paste: Uint8Array.from([255, 255, 0, 255, 0, 0]) }, write, crop, stage, { pasteZone: true }))).toEqual([0, 5, 12, 8, 2, 0, 0, 0]);
   });
 
   it('says so when the zone is over the cap, instead of sending half of it', () => {

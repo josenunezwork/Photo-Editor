@@ -90,8 +90,9 @@ export interface GenerativeSourceRequest {
    * `protect` is never written and is kept out of the drift fit. `paste`, when present, is the whole area the reply may
    * be written over, in place of `alpha`, which stays the mask that is sent; it is for this device and its worker only.
    * `follow` (nonzero, outside both) is where the composition may follow a shadow the reply lifted; likewise never sent.
+   * `shadow` is the target's cast shadow this device measured; without it the worker does not narrow the mask it sends.
    */
-  readonly softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array; follow?: Uint8Array }>;
+  readonly softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array; follow?: Uint8Array; shadow?: Uint8Array }>;
   /**
    * A graphic print (`graphicPrintSource.ts`): `refs[0]` names the person's graphic, `alpha` is the outline to fill and
    * `softZone.core` the on-device placement's ink. The port sends the graphic only when the person approved it for sending.
