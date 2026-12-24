@@ -373,6 +373,74 @@ export function applyLiquifyDab(field: LiquifyField, dab: LiquifyDab): LiquifyGr
 }
 
 /**
+ * One short step of Twirl, Grow or Shrink held in place, `amount` being the part of a full dab it is worth.
+ * `applyLiquifyDab` adds offsets, which is right for a few dabs; added for seconds, Grow would turn the picture inside
+ * out and Twirl would fling it apart. Here each cell takes the offset of the place the small step sends it to,
+ * D'(p) = d(p) + D(p + d(p)), so the picture under the brush goes on turning or growing for as long as it is held.
+ */
+export function applyLiquifyHoldStep(field: LiquifyField, dab: Omit<LiquifyDab, 'dx' | 'dy'>, amount: number): LiquifyGridRect | null {
+  const { width, height, data } = field;
+  if (dab.mode === 'push' || ![dab.x, dab.y, dab.radius, dab.strength, amount].every(Number.isFinite)
+    || dab.radius <= 0 || dab.strength <= 0 || amount <= 0) return null;
+  const minX = Math.max(0, Math.floor(dab.x - dab.radius));
+  const maxX = Math.min(width - 1, Math.ceil(dab.x + dab.radius));
+  const minY = Math.max(0, Math.floor(dab.y - dab.radius));
+  const maxY = Math.min(height - 1, Math.ceil(dab.y + dab.radius));
+  if (maxX < minX || maxY < minY) return null;
+  const w = maxX - minX + 1;
+  const h = maxY - minY + 1;
+  // Read from a copy: a cell must not see a neighbour this step has already moved.
+  const before = new Float32Array(w * h * 2);
+  for (let row = 0; row < h; row += 1) {
+    const from = ((minY + row) * width + minX) * 2;
+    before.set(data.subarray(from, from + w * 2), row * w * 2);
+  }
+  const maxOffset = Math.max(width, height);
+  const sign = dab.reverse ? -1 : 1;
+  let changed = false;
+
+  for (let gy = minY; gy <= maxY; gy += 1) {
+    for (let gx = minX; gx <= maxX; gx += 1) {
+      const offsetX = gx - dab.x;
+      const offsetY = gy - dab.y;
+      const t = Math.hypot(offsetX, offsetY) / dab.radius;
+      if (t >= 1) continue;
+      const selected = dab.selectionWeight ? Math.min(1, Math.max(0, dab.selectionWeight(gx, gy))) : 1;
+      const step = (1 - t * t) * dab.strength * selected * amount * 0.5 * sign;
+      if (step === 0) continue;
+      const stepX = dab.mode === 'twirl' ? -offsetY * step : dab.mode === 'grow' ? -offsetX * step : offsetX * step;
+      const stepY = dab.mode === 'twirl' ? offsetX * step : dab.mode === 'grow' ? -offsetY * step : offsetY * step;
+
+      const x = Math.min(w - 1, Math.max(0, gx + stepX - minX));
+      const y = Math.min(h - 1, Math.max(0, gy + stepY - minY));
+      const x0 = Math.floor(x);
+      const y0 = Math.floor(y);
+      const fx = x - x0;
+      const fy = y - y0;
+      const right = x0 < w - 1 ? 2 : 0;
+      const top = (y0 * w + x0) * 2;
+      const bottom = y0 < h - 1 ? top + w * 2 : top;
+      const at = (axis: 0 | 1) => (
+        (before[top + axis]! * (1 - fx) + before[top + right + axis]! * fx) * (1 - fy)
+        + (before[bottom + axis]! * (1 - fx) + before[bottom + right + axis]! * fx) * fy
+      );
+      let nextX = stepX + at(0);
+      let nextY = stepY + at(1);
+      const magnitude = Math.hypot(nextX, nextY);
+      if (magnitude > maxOffset) {
+        nextX *= maxOffset / magnitude;
+        nextY *= maxOffset / magnitude;
+      }
+      const index = (gy * width + gx) * 2;
+      data[index] = nextX;
+      data[index + 1] = nextY;
+      changed = true;
+    }
+  }
+  return changed ? { x: minX, y: minY, w, h } : null;
+}
+
+/**
  * Step along a Liquify drag segment, accumulate dabs into `field`, and return
  * the touched grid rect mapped to layer pixels (or `null` if nothing changed).
  */

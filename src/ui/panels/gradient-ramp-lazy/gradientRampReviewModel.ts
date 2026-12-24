@@ -21,7 +21,7 @@ export function rampPreview(ramp: GradientRamp): string {
     const red = Number.parseInt(stop.color.slice(1, 3), 16);
     const green = Number.parseInt(stop.color.slice(3, 5), 16);
     const blue = Number.parseInt(stop.color.slice(5, 7), 16);
-    return `rgba(${red}, ${green}, ${blue}, ${stop.opacity}) ${stop.offset * 100}%`;
+    return `rgba(${red}, ${green}, ${blue}, ${stop.opacity}) ${stop.offset * 100}%`; // eslint-disable-line display/rounded-percent -- a CSS gradient stop
   });
   return `linear-gradient(90deg, ${colors.join(', ')}), repeating-conic-gradient(var(--bg-hover) 0% 25%, var(--bg-input) 0% 50%)`;
 }

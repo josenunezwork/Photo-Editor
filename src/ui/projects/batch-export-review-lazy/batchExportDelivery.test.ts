@@ -5,7 +5,7 @@ import { runControlledProjectExport, type ProjectExportFence } from '@/lib/libra
 import { BATCH_EXPORT_FAILURE_COPY, BatchExportRefusal, PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
-import * as encoding from '@/lib/export/encode';
+import * as encoding from '@/lib/export/exportFormats';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 

@@ -161,7 +161,7 @@ import { LAYER_STYLE_SELECTION_WORKFLOW_COPY } from './layerStyleSelectionWorkfl
 import { useLayerPhotographicMergeWorkflow } from './useLayerPhotographicMergeWorkflow';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LayerWorkflowFilters } from './LayerWorkflowFilters';
-import { LAYER_FIND_COPY, LAYER_FIND_SHORTCUT, layerFindShown, loadLayerFindOpen, persistLayerFindOpen } from './layerFind';
+import { LAYER_FIND_COPY, LAYER_FIND_SHORTCUT, layerFindShown, loadLayerFindOpen, persistLayerFindOpen } from './layerFindToggle';
 import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
@@ -3076,7 +3076,7 @@ export function LayersPanel() {
         )}
         </ScrollArea.Viewport>
         <ScrollArea.Scrollbar className="flex w-2.5 touch-none select-none p-0.5 [[data-list-overflows='false']_&]:hidden" orientation="vertical">
-          <ScrollArea.Thumb className="relative flex-1 rounded-full bg-hover" />
+          <ScrollArea.Thumb className="relative flex-1 rounded-full bg-[var(--scroll-thumb)]" />
         </ScrollArea.Scrollbar>
       </ScrollArea.Root>
 
@@ -3892,7 +3892,7 @@ const LayerRow = memo(function LayerRow({
                   thumbnailLayer && layer.type !== 'group' && !layer.text ? 'after:hidden' : 'bg-control-fill',
                   pixelActive && layer.hasMask && ROW_TILE_TARGET_CLASS,
                   // Hidden layers read as off: the eye alone was too quiet a signal.
-                  !shownVisible && 'opacity-50',
+                  !shownVisible && 'opacity-dim',
                 )}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -3929,7 +3929,7 @@ const LayerRow = memo(function LayerRow({
           </span>
           <LayerRowMask handlers={handlers} layer={layer} maskActive={maskActive} thumbnail={thumbnailMask} />
           <div
-            className={clsx('min-w-0 pl-1.5', !shownVisible && 'opacity-50',
+            className={clsx('min-w-0 pl-1.5', !shownVisible && 'opacity-dim',
               // The actions lie over the name's end; the name fades out under them instead of moving.
               !renaming && !dragging && hideUndoCount === 0 && '[@media(pointer:fine)]:group-hover:[mask-image:linear-gradient(to_left,transparent_var(--row-fade),black_calc(var(--row-fade)+16px))]')}
             role="gridcell"

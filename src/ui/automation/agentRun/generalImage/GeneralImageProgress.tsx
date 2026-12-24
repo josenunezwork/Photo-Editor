@@ -1,4 +1,5 @@
-import { generalImageSpendCopy as imageReceiptCopy } from '@/lib/automation/generalImage/imageSpend';
+import { usedAgyPlan } from '@/lib/shell/agyPlan';
+import { generalImageReceiptLines } from '@/lib/automation/generalImage/imageSpend';
 import { GENERAL_IMAGE_RAIL_STEPS, generalImageLiveStage, generalImageRailStatus, generalImageStageTiming, generalImageStepTrack, type GeneralImageStepTrack } from './generalImageStageTiming';
 import { generalImageTaskInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -49,8 +50,11 @@ export function generalImageProgressStopShown(view: Pick<GeneralImageTaskView, '
  * The controller's reservations and settled charges share formatters with the usage details.
  * Image charges can exceed a reservation, so this line must not promise a hard upper bound.
  */
+const agyPlanOnly = (view: GeneralImageTaskView) => view.imageCostMicros < 1_000 && usedAgyPlan(view);
 export function GeneralImageSpendLine({ view, imageAllowanceMicros }: Readonly<{ view: GeneralImageTaskView; imageAllowanceMicros: number | null }>) {
-  return <p data-general-image-spend="true" className="break-words text-[11px] leading-4 text-secondary">{[generalImageSpendCopy(view.modelCostMicros, view.modelAllowanceMicros, view.imageCostMicros, imageAllowanceMicros), ...(view.imageReceipts ?? []).map(imageReceiptCopy)].join(' ')}</p>;
+  // Nothing of the limit is used by a picture made through the person's Antigravity.
+  const limit = agyPlanOnly(view) ? null : imageAllowanceMicros;
+  return <p data-general-image-spend="true" className="break-words text-[11px] leading-4 text-secondary">{[generalImageSpendCopy(view.modelCostMicros, view.modelAllowanceMicros, view.imageCostMicros, limit), ...generalImageReceiptLines(view.imageReceipts)].join(' ')}</p>;
 }
 
 /** A clock that ticks once a second while `ticking`, and stops (no timer at all) otherwise. */
@@ -316,7 +320,7 @@ export function GeneralImageProgressUsage({ view, allowanceMicros, onPaceChange,
   const [open, setOpen] = useState(false);
   const current = useTaskClock(now, !terminal && (open || recordedOutcome));
   const timing = generalImageStageTiming(view);
-  const allowance = generalImageAllowanceCopy(view.imageCostMicros, allowanceMicros);
+  const allowance = generalImageAllowanceCopy(view.imageCostMicros, agyPlanOnly(view) ? null : allowanceMicros);
   const hasSpend = view.modelCostMicros > 0 || view.imageCostMicros > 0 || !!view.imageReceipts?.length;
   const usage = [[view.modelCalls, GENERAL_IMAGE_LIMITS.maxModelCalls, COPY.modelCall], [view.experiments, GENERAL_IMAGE_LIMITS.maxExperiments, COPY.experiment], [view.inspections, generalImageTaskInspectionLimit(view), COPY.inspection], [view.candidates.length, GENERAL_IMAGE_LIMITS.maxCandidates, COPY.draft]] as const;
   return <>

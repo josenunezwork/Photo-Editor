@@ -21,6 +21,8 @@ interface BackdropChoice {
 
 interface Props {
   existingMask: boolean;
+  /** The photo is several layers, which go into a group together. */
+  grouped: boolean;
   keep: (color: string | null) => boolean;
   close: () => void;
   onPreviewChange?: (color: string | null) => void;
@@ -40,7 +42,7 @@ const TRANSPARENT_SWATCH_STYLE: CSSProperties = {
   backgroundSize: '14px 14px',
 };
 
-export function BackgroundReplacementDialog({ existingMask, keep, close, onPreviewChange }: Props) {
+export function BackgroundReplacementDialog({ existingMask, grouped, keep, close, onPreviewChange }: Props) {
   const [backdrop, setBackdrop] = useState<BackdropMode>('white');
   const [color, setColor] = useState(DEFAULT_CUSTOM_BACKDROP);
   const [error, setError] = useState(false);
@@ -106,7 +108,7 @@ export function BackgroundReplacementDialog({ existingMask, keep, close, onPrevi
       icon={PaintBucket}
       tone="tool"
       title={COPY.title}
-      subtitle={existingMask ? COPY.existingMaskInfo : COPY.maskInfo}
+      subtitle={existingMask ? COPY.existingMaskInfo : grouped ? COPY.groupInfo : COPY.maskInfo}
       initialFocusRef={choiceFocusRef}
       overlayClassName="!bg-transparent"
       surfaceWidthClass="w-[min(400px,calc(100vw-24px))]"
@@ -127,7 +129,7 @@ export function BackgroundReplacementDialog({ existingMask, keep, close, onPrevi
           <div
             aria-hidden="true"
             className={
-              'flex h-11 w-14 shrink-0 items-center justify-center overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)]' +
+              'flex h-11 w-14 shrink-0 items-center justify-center overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--control-edge)]' +
               (backdrop === 'none' ? ' checkerboard' : '')
             }
             data-backdrop-preview-swatch={previewColor ?? 'transparent'}
@@ -193,7 +195,7 @@ export function BackgroundReplacementDialog({ existingMask, keep, close, onPrevi
                 >
                   <span
                     aria-hidden="true"
-                    className="mb-1 block h-7 w-7 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--hairline)]"
+                    className="mb-1 block h-7 w-7 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--control-edge)]"
                     data-backdrop-choice-swatch={choice.swatch ?? 'transparent'}
                     style={choice.swatch ? { backgroundColor: choice.swatch } : TRANSPARENT_SWATCH_STYLE}
                   />

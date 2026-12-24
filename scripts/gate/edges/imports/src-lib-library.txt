@@ -7,7 +7,6 @@ type src/lib/library/creativeContinuityDb.ts -> src/lib/automation/agent/creativ
 type src/lib/library/creativeContinuityDb.ts -> src/lib/automation/agent/creativePartner/assignmentTypes.ts
 type src/lib/library/creativeExampleDb.ts -> src/lib/automation/agent/creative/creativeSessionTypes.ts
 type src/lib/library/libraryDb.ts -> src/lib/automation/project/jobs/projectMethodTypes.ts
-type src/lib/library/projectPhotoPrepClassical.ts -> src/lib/automation/generalImage/methodSampleProof.ts
 type src/lib/library/projectPhotoPrepStore.ts -> src/lib/automation/generalImage/methodLocalSubject.ts
 type src/lib/library/projectPhotoPrepStore.ts -> src/lib/marketplace/brandMarks.ts
 type src/lib/library/projectPhotoPrepSubject.ts -> src/lib/marketplace/types.ts
@@ -23,13 +22,11 @@ value src/lib/library/photoMeasurementWorker.ts -> src/lib/marketplace/plainBack
 value src/lib/library/projectLeftovers.ts -> src/lib/automation/generalImage/programMemoryStorage.ts
 value src/lib/library/projectPhotoBrandRaster.ts -> src/lib/marketplace/brandMarks.ts
 value src/lib/library/projectPhotoPrep.worker.ts -> src/lib/automation/generalImage/methodLocalSubject.ts
-value src/lib/library/projectPhotoPrep.worker.ts -> src/lib/automation/generalImage/methodSampleProof.ts
 value src/lib/library/projectPhotoPrep.worker.ts -> src/lib/automation/project/jobs/projectMethodSourceReader.ts
 value src/lib/library/projectPhotoPrep.worker.ts -> src/lib/marketplace/brandMarks.ts
 value src/lib/library/projectPhotoPrepClassical.ts -> src/lib/automation/generalImage/methodLocalSubject.ts
 value src/lib/library/projectPhotoPrepStore.ts -> src/lib/automation/generalImage/methodJsonBudgets.ts
 value src/lib/library/projectPhotoPrepStore.ts -> src/lib/automation/generalImage/methodLocalCatalog.ts
-value src/lib/library/projectPhotoPrepStore.ts -> src/lib/automation/generalImage/methodSampleProof.ts
 value src/lib/library/projectPhotoPrepSubject.ts -> src/lib/automation/generalImage/methodBrandMarks.ts
 value src/lib/library/projectPhotoPrepSubject.ts -> src/lib/automation/generalImage/methodLocalFraming.ts
 value src/lib/library/projectPhotoPrepSubject.ts -> src/lib/automation/generalImage/methodLocalSubject.ts

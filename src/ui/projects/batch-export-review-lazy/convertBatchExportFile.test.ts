@@ -3,7 +3,7 @@ import { PNG } from 'pngjs';
 import { strToU8, zipSync } from 'fflate';
 
 import { readExportBitmapPixels } from '@/engine/readExportBitmapPixels';
-import * as encoding from '@/lib/export/encode';
+import * as encoding from '@/lib/export/exportFormats';
 import { embedPngIccProfile, webpSrgbProfileParts } from '@/lib/export/metadata';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { srgbIccProfile } from '@/lib/export/srgbProfile';

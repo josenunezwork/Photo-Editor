@@ -10,7 +10,7 @@ import { BrandKitsDialog } from './BrandKitsDialog';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
 const ports = vi.hoisted(() => ({ saveTextFile: vi.fn() }));
-vi.mock('@/lib/export/encode', async original => ({ ...await original<typeof import('@/lib/export/encode')>(), saveTextFile: ports.saveTextFile }));
+vi.mock('@/lib/export/exportFormats', async original => ({ ...await original<typeof import('@/lib/export/exportFormats')>(), saveTextFile: ports.saveTextFile }));
 vi.mock('@/lib/export/resize', async original => ({ ...await original<typeof import('@/lib/export/resize')>(), preloadExportResizeWasm: async () => false }));
 
 const lookText = JSON.stringify({ schema: 'general-image-method-v6' });

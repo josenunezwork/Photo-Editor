@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type MutableRefObject, type PointerEvent } from 'react';
 
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import type { BrushRingState } from '@/ui/canvas/overlay/brushRing';
+import type { BrushRingState } from '@/ui/canvas/overlay/brushRingShapes';
 
 /** The part of a pointer event a stroke reads for one sample. */
 type StrokeSampleEvent = Pick<PointerEvent<HTMLElement>, 'pointerId' | 'pointerType' | 'pressure' | 'shiftKey'>;

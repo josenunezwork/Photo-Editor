@@ -61,7 +61,7 @@ src/
             host/     # stable Ask subscription and private canvas-session entry
       aiTreatment/    # editor overlay for CLI treatment runs
       jobs/           # durable automation-job and current-run surfaces
-      projectMission/ # project recipe runner and batch model
+      applyRecordedSteps/ # project recipe runner and batch model
       shared/         # cross-lane registries, navigation, and presentation helpers
     creativeStudio/  # lazy zero-authority creative planning surface
     dialogs/         # shared editor dialogs
@@ -71,9 +71,9 @@ src/
     hub/             # eager Project Hub shell, photo entry, and library navigation
     projects/        # project detail, culling, sync, and archive UI
       batch-export-review-lazy/ # batch export settings, SKU naming, export list, and zip delivery
-      catalogue-check-lazy/ # on-device photo measurements and the Check Consistency dialog
+      consistency/ # on-device photo measurements and the Check Consistency dialog
       duplicates-lazy/ # on-device duplicate matching and removal review
-      deliverables-lazy/ # project destinations: strip, export window, report
+      destinations/ # project destinations: strip, export window, report
       home-lazy/       # project templates and the long projects list
       families-lazy/ # grouped-by-product grid view, shape scanning, and framing checks
       organization-lazy/ # subset, collection append, import-result, replace-on-import, and product-list dialogs
@@ -180,7 +180,7 @@ hold `agentCheckpointDiff.ts`, `agentColorDifference.ts`, and `agentEditCritic.t
 The editor's checkpoint heatmap path through `agentCheckpointDiffImage.ts` is retired. `canvasPort.ts` is the intentionally
 root-level injected seam between UI-neutral agent contracts and canvas/runtime hosts.
 
-**Ask UI residency.** `src/ui/automation/agentRun/workspace/AgentWorkspaceShell` hosts Ask. Its `creative/` and `generalImage/` directories present the on-device assistant and optional image engine; provider and source controls remain shared. Historical directory and command names do not imply the retired reviewed-run workspace is available ([ADR 0101](adr/0101-ask-only-ai-surface.md)).
+**Ask UI residency.** `src/ui/automation/agentRun/workspace/AskPanel` hosts Ask. Its `creative/` and `generalImage/` directories present the on-device assistant and optional image engine; provider and source controls remain shared. Historical directory and command names do not imply the retired reviewed-run workspace is available ([ADR 0101](adr/0101-ask-only-ai-surface.md)).
 
 The detailed contributor map and runtime flows live in
 [`docs/ARCHITECTURE.md`](ARCHITECTURE.md). Keep this tree aligned with the

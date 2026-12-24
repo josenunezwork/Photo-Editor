@@ -17,7 +17,7 @@ function SwatchStrip({ colors, label, marked, tone }: { colors: readonly string[
       {colors.map((color, index) => {
         const isNew = marked?.has(color.toLowerCase()) ?? false;
         return <li aria-label={COPY.swatch(index, color, isNew)} className="relative" key={index} title={color.toUpperCase()}>
-          <span aria-hidden="true" className={'block h-7 w-7 rounded shadow-[inset_0_0_0_1px_var(--hairline)]' + (tone === 'danger' ? ' opacity-70' : '')}
+          <span aria-hidden="true" className={'block h-7 w-7 rounded shadow-[inset_0_0_0_1px_var(--control-edge)]' + (tone === 'danger' ? ' opacity-70' : '')}
             style={{ backgroundColor: color }} />
           {isNew ? <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-accent ring-2 ring-[var(--bg-elevated)]" /> : null}
         </li>;
@@ -54,7 +54,7 @@ export function ExtractedPaletteReview({ review, editable, onSelection }: {
             data-extracted-color={checked ? 'kept' : 'skipped'} key={index}>
             <input aria-label={COPY.select(color, index)} checked={checked} className="sr-only"
               onChange={() => { if (editable) onSelection(review.selectedMask ^ (1 << index)); }} type="checkbox" />
-            <span aria-hidden="true" className={'block h-12 rounded shadow-[inset_0_0_0_1px_var(--hairline)] transition-opacity duration-150 ease-pro' + (checked ? '' : ' opacity-45')}
+            <span aria-hidden="true" className={'block h-12 rounded shadow-[inset_0_0_0_1px_var(--control-edge)] transition-opacity duration-150 ease-pro' + (checked ? '' : ' opacity-45')}
               style={{ backgroundColor: color }} />
             <span aria-hidden="true" className="numeric px-0.5 text-[11px] text-primary">{color.toUpperCase()}</span>
             <span aria-hidden="true" className={'absolute right-2.5 top-2.5 flex h-4 w-4 items-center justify-center rounded-full '

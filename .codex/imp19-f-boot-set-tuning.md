@@ -72,7 +72,7 @@ riding it, all verified at spec-authoring time:
    measured 9.8:1 ratio. Same story for `lucide-react` (`vite.config.ts:209`): the lazy panel/
    automation surfaces import icons that are preloaded for every hub cold boot. The IMP17 sweep
    verified ~13 kB gzip combined for the two chunks.
-4. **The export codec statics inside the preloaded `editor-core` chunk**: `src/lib/export/encode.ts:3–4`
+4. **The export codec statics inside the preloaded `editor-core` chunk**: `src/lib/export/exportFormats.ts:3–4`
    statically imports `encodeBmp` (bmp.ts, 80 lines) and `encodeTiff` (tiff.ts, 321 lines), yet
    every encoder call site is already inside an async function (`encodeTiffExport` :201–213;
    `encodePixelsToBlob` :313–314, :339–340), and the **same file already dynamic-imports**
@@ -194,7 +194,7 @@ approved, keep the palette import static and omit its prefix from §F5.
 
 ### F3 — Export codec statics go dynamic (the Lane-B insulation move)
 
-In `src/lib/export/encode.ts`: delete the two static imports (`:3–4`); at the existing async call
+In `src/lib/export/exportFormats.ts`: delete the two static imports (`:3–4`); at the existing async call
 sites, `const { encodeTiff } = await import('./tiff');` / `const { encodeBmp } = await
 import('./bmp');` — exactly the `./pdf` pattern already in the file. No signature, caller, or
 behavior changes; `bmp.ts` and `tiff.ts` have no other non-test importers (verified). This evicts
@@ -285,7 +285,7 @@ merge:
   render region, the prefetch effect, (F2b: the palette equivalents). Nothing in the `menus`
   literal or its dep array.
 - `src/ui/dialogs/menuBarDialogs.ts` *(new barrel)*
-- `src/lib/export/encode.ts` — the two static imports → dynamic at the existing call sites, only.
+- `src/lib/export/exportFormats.ts` — the two static imports → dynamic at the existing call sites, only.
 - `vite.config.ts` — the `manualChunks` radix/icons rules + helper import, only.
 - `scripts/chunk-policy.ts` *(new)* + `scripts/chunk-policy.test.ts` *(new)*
 - `scripts/check-bundle-budget.ts` — additive rules per §F5; **constants read-only**.
@@ -309,7 +309,7 @@ change), `src/lib/export/tiff.ts` / `bmp.ts` (Lane B's surface), `EditorChrome.t
   lazy consts, mount flag, and dialog render region; B/D own their menu-item additions. If Lane D
   adds a new MenuBar dialog, it lands **statically** in D's lane and the orchestrator (or a
   follow-up) folds it into the barrel — F's barrel is additive-friendly by design.
-- `src/lib/export/encode.ts` — **Lane B** (16-bit TIFF dispatch). F merges first with a minimal
+- `src/lib/export/exportFormats.ts` — **Lane B** (16-bit TIFF dispatch). F merges first with a minimal
   diff; B rebases over it and keeps the dynamic-import shape (its spec should inherit the rule:
   codec imports inside `encode.ts` stay dynamic).
 - `scripts/check-bundle-budget.ts` / `.test.ts` — should be F-exclusive this round (Lane C's

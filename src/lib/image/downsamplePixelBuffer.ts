@@ -1,4 +1,4 @@
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 
 export function fittedDimensionsForEdge(width: number, height: number, maxEdge: number): { width: number; height: number } {
   const safeEdge = Math.max(1, Math.floor(maxEdge));

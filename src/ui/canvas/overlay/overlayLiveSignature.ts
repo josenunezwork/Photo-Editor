@@ -1,6 +1,6 @@
-import type { BrushRingMark } from '@/lib/shell/brushRingMetrics';
+import type { BrushRingMark } from '@/lib/shell/brushCursorRing';
 import { toolHasFamily } from '@/model/toolRegistry';
-import type { BrushRingState } from './brushRing';
+import type { BrushRingState } from './brushRingShapes';
 
 /**
  * The live (ref-read) inputs of one overlay frame — everything the overlay's rAF
@@ -45,11 +45,13 @@ export interface OverlayLiveSignature {
   readonly snapFadeStep: number;
   /** `overlayMotionStep()` — moves every frame while a pulse fades on the photo; 0 with none, so rest stays skipped. */
   readonly motionStep: number;
+  /** The document layer frames are measured from: a tried style's preview while one shows, else the committed one. */
+  readonly framedDocument: unknown;
   /** `hoveredHandleKey` of the handle under the pointer, which is drawn a size up. */
   readonly hoveredHandle: string;
   /** `moveRef.current.marks` — replaced (never mutated) per move while a layer is dragged. */
   readonly moveMarks: unknown;
-  /** `moveHoverRef.current` with the Move tool, else null: the layer a press would pick up. */
+  /** The layer whose row the pointer rests on in Layers, else with the Move tool the one a press would pick up. */
   readonly moveHover: string | null;
   /** The store's `selectedLayerIds` with Move or Transform, else null: whose outlines or shared frame are drawn. */
   readonly moveSelection: unknown;
@@ -135,6 +137,7 @@ export function overlayRepaintIsRedundant(
     && painted.snapMarks === live.snapMarks
     && painted.snapFadeStep === live.snapFadeStep
     && painted.motionStep === live.motionStep
+    && painted.framedDocument === live.framedDocument
     && painted.hoveredHandle === live.hoveredHandle
     && painted.moveMarks === live.moveMarks
     && painted.moveHover === live.moveHover

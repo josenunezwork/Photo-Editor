@@ -1,4 +1,4 @@
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import { exportSummary, type ExportBackground } from '@/lib/export/summary';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
@@ -109,8 +109,16 @@ export const exportSelectedFileSummary = (selected: number, queued: number, file
 // The simple form with one file says only its name ; any other count, or the full form, keeps the counts.
 const exportSimpleSingle = (simple: boolean, selected: number, queued: number) => simple && selected === 1 && queued === 1;
 /** One file says what it will be and, once measured, how large; several say how many. */
-export const exportPrimaryActionLabel = (selected: number, format: ExportFormat, size: string | null) =>
-  selected === 1 ? 'Export ' + EXPORT_IMAGE_COPY.formatNames[format] + (size ? ', ' + size : '') : exportSelectedActionLabel(selected);
+export const exportPrimaryActionLabel = (selected: number, format: ExportFormat, size: string | null, smallerSize: string | null) =>
+  selected === 1 ? ['Export ' + EXPORT_IMAGE_COPY.formatNames[format], smallerSize, size].filter(Boolean).join(', ') : exportSelectedActionLabel(selected);
+/** After the file count, when every file is smaller than the photo. */
+export const exportLargestSize = (size: string) => `up to ${size}, smaller than the photo`;
+/** The size of the largest file, when even that one is smaller than the photo; null when one keeps its size. */
+export function exportSmallerSize(files: readonly { width: number; height: number }[], width: number | null, height: number | null): string | null {
+  if (files.length === 0 || width === null || height === null) return null;
+  const largest = files.reduce((a, b) => (Math.max(b.width, b.height) > Math.max(a.width, a.height) ? b : a));
+  return Math.max(largest.width, largest.height) < Math.max(width, height) ? dimensionText(largest.width, largest.height, '') : null;
+}
 /** Names the place before the press; the web says where the files are headed, never that they were saved. */
 export const exportFooterSummary = (simple: boolean, selected: number, queued: number, fileName: string | null) =>
   (savesGoStraightToDownloads() ? 'Saves to Downloads' : 'Goes to your browser’s downloads') + ' · '

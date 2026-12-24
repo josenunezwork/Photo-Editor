@@ -6,7 +6,7 @@ import { loadProject, saveProject } from '@/lib/library/libraryDb';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import type { LoadedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SyncArchiveSnapshot } from '@/lib/library/syncArchive';

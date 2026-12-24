@@ -1,5 +1,5 @@
 import { isRecord } from '@/lib/guards';
-import type { ExportFormat } from './encode';
+import type { ExportFormat } from './exportFormats';
 import type { ExportBackground } from './summary';
 import { MAX_EXPORT_QUEUE_ITEMS, type ExportWorkspacePreset } from './exportSizePresets';
 

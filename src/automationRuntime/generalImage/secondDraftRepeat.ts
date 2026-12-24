@@ -93,6 +93,8 @@ export interface SecondDraftBook {
   recordRequest(source: PaidSource, roi: PixelRect, alpha: Uint8Array): void;
   /** Runs the paid call of `source` and notes whether a picture came back for it. */
   notePicture<T>(source: PaidSource, call: () => Promise<T> | T): Promise<T>;
+  /** Whether a picture came back for `source`: delivered, or charged and refused by the service's own check. */
+  pictureJudged(source: PaidSource): boolean;
   /** What the service's own check found wrong with the picture that came back for `source`, when it names one cause. */
   refusalReason(source: PaidSource): PaidSecondTryReason | null;
   /**
@@ -161,6 +163,7 @@ export function createSecondDraftBook(
         throw error;
       }
     },
+    pictureJudged: source => replies.has(source),
     refusalReason(source) {
       const reply = replies.get(source);
       return secondTryReasonOfRefusal(reply?.refusal, (host.paidRemovalMaskStyle ?? 'zone') !== 'zone', reply?.detail);

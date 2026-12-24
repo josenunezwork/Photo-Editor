@@ -16,6 +16,7 @@ import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
+import { AGY_PLAN_REQUEST } from '@/lib/shell/agyPlan';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageRetry } from './GeneralImageRetry';
 import { GeneralImageSendCard } from './GeneralImageSendCard';
@@ -206,6 +207,16 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_FOLLOWUP_COPY.retry }));
     expect(session.send).toHaveBeenCalledTimes(1);
     cleanup();
+    const spent = (micros: number, agyPlan: boolean) => {
+      const { container } = render(<GeneralImageFollowups session={session} paidHoldSummary={oneImageHold} imageSpentMicros={micros} agyPlan={agyPlan} />);
+      const text = container.querySelector('[data-general-image-spent]')?.textContent;
+      cleanup();
+      return text;
+    };
+    expect(spent(0, false)).toBe(' · nothing charged yet');
+    // After an Antigravity picture the app knows only what it charged itself.
+    expect(spent(0, true)).toBe(` · ${AGY_PLAN_REQUEST}`);
+    expect(spent(130_000, true)).toBe(` · $0.13 charged so far. ${AGY_PLAN_REQUEST}`);
 
     // Canvas correction (GeneralImageRetry)
     const onCorrection = vi.fn();

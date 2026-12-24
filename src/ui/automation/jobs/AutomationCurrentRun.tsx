@@ -11,7 +11,7 @@ import {
   automationJobDisplayName,
   automationJobSelectedTargetCount,
 } from './automationJobsViewModel';
-import { automationJobLateCancelNotice } from './automationJobsDialogModel';
+import { automationJobLateCancelNotice } from './activityDialogModel';
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
 import { AUTOMATION_CURRENT_RUN_COPY, AUTOMATION_CURRENT_RUN_STALE_COPY, AUTOMATION_CURRENT_RUN_TITLE } from './automationCurrentRunCopy';
 import { BatchTreatmentJourney } from '@/ui/automation/shared/BatchTreatmentJourney';

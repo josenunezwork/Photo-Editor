@@ -1,4 +1,4 @@
-dynamic src/ui/panels/history-recorder-lazy/useApplySavedSteps.ts -> src/ui/automation/projectMission/recordedStepsSource.ts
+dynamic src/ui/panels/history-recorder-lazy/useApplySavedSteps.ts -> src/ui/automation/applyRecordedSteps/recordedStepsSource.ts
 dynamic src/ui/panels/history-recorder-lazy/useApplySavedSteps.ts -> src/ui/projects/projectDocumentLinkage.ts
 dynamic src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx -> src/ui/projects/projectDocumentLinkage.ts
 value src/ui/panels/ProjectPanel.tsx -> src/ui/projects/LibraryThumbnailImage.tsx

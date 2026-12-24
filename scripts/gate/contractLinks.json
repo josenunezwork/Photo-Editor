@@ -104,7 +104,7 @@
     },
     {
       "test": "src/ui/displayNumber.contract.test.ts",
-      "reason": "Scans src/ui and src/lib/shell sources for unrounded percent display sinks and irregular countNoun calls.",
+      "reason": "Scans src/ui and src/lib/shell sources for irregular countNoun calls.",
       "include": ["^src/(?:ui|lib/shell)/.*\\.tsx?$"],
       "exclude": ["\\.test\\."],
       "scopes": ["fast", "gate"]

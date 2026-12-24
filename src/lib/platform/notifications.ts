@@ -23,12 +23,19 @@ export type NotificationSubject =
 export type NotificationEnding =
   | { readonly kind: 'timed'; readonly delayMs: number }
   | { readonly kind: 'condition'; readonly key: string }
-  | { readonly kind: 'dismissed' };
+  | { readonly kind: 'dismissed' }
+  /** A failure whose own action has since worked: it goes once it has been on screen long enough to read. */
+  | { readonly kind: 'over' };
 
 export interface NotificationPolicy {
   readonly subject: NotificationSubject;
   readonly ending: NotificationEnding;
   readonly replaceKey?: string;
+  /**
+   * The attempt this notice reports, naming its action and its own photo or file. A success takes away only a failure
+   * with the same name, so a failure that cannot name both leaves this out and stays until dismissed.
+   */
+  readonly operation?: string;
   /**
    * Of two live notices with one replaceKey, this one keeps its words and actions whichever came first. The card stands
    * as long as either of them does.
@@ -72,17 +79,40 @@ export const NOTICE_KINDS = {
 } as const satisfies Record<NotificationTone, NoticeKind>;
 
 /** Operation outcomes describe an attempt, not a condition that remains true. */
-export function operationNotificationPolicy(documentId: string | null, tone: NotificationTone): NotificationPolicy {
+export function operationNotificationPolicy(documentId: string | null, tone: NotificationTone, operation?: string): NotificationPolicy {
   const { delayMs } = NOTICE_KINDS[tone];
   return {
     subject: { kind: 'document', documentId },
     ending: delayMs === null ? { kind: 'dismissed' } : { kind: 'timed', delayMs },
+    ...(operation ? { operation } : {}),
   };
 }
 
+const failedSaves = new Set<string>();
+
+/** Names one photo's save to one place, so a later save there that works takes the failure away. */
+export function saveOperation(documentId: string, place: string): string {
+  return `save:${documentId}:${place}`;
+}
+
+/** For news of a photo's save while another photo or Projects is on screen: its card shows there too. */
+export function shownEverywhere(policy: NotificationPolicy, key: string): NotificationPolicy {
+  return { ...policy, subject: { kind: 'application', key } };
+}
+
+export function saveFailedPolicy(documentId: string, operation: string): NotificationPolicy {
+  failedSaves.add(operation);
+  return operationNotificationPolicy(documentId, 'error', operation);
+}
+
+/** For a save that worked: the policy that ends its earlier failure, or undefined when it had none. */
+export function saveRecoveredPolicy(documentId: string, operation: string): NotificationPolicy | undefined {
+  return failedSaves.delete(operation) ? operationNotificationPolicy(documentId, 'success', operation) : undefined;
+}
+
 /** An outcome the screen already shows, kept so it can be heard and looked up. */
-export function quietNotificationPolicy(documentId: string | null): NotificationPolicy {
-  return { ...operationNotificationPolicy(documentId, 'success'), quiet: true };
+export function quietNotificationPolicy(documentId: string | null, operation?: string): NotificationPolicy {
+  return { ...operationNotificationPolicy(documentId, 'success', operation), quiet: true };
 }
 
 /** The least time a card with a button stays, so F8 or the pointer can reach it. An undone edit's card still leaves at once. */
@@ -113,11 +143,13 @@ export function recoveryStorageFullPolicy(documentId: string): NotificationPolic
 }
 
 /** A save refused for want of room. It takes the recovery notice's place, so a full device is one notice. */
-export function saveStorageFullPolicy(documentId: string): NotificationPolicy {
-  return { ...operationNotificationPolicy(documentId, 'error'), replaceKey: STORAGE_FULL_REPLACE_KEY, leads: true };
+export function saveStorageFullPolicy(documentId: string, operation?: string): NotificationPolicy {
+  return { ...operationNotificationPolicy(documentId, 'error', operation), replaceKey: STORAGE_FULL_REPLACE_KEY, leads: true };
 }
 
 export interface EditorNotification extends NotificationPolicy {
+  /** The id its card first showed, so a repeat answers on the same card. */
+  card?: number;
   count?: number;
   action?: NotificationAction;
   details?: readonly NotificationDetail[];
@@ -134,9 +166,15 @@ export function snapshotNotificationDetails(details: readonly NotificationDetail
   })));
 }
 
+/** Once the same attempt works, its failure is over. */
+export function endFailuresOf(current: EditorNotification[], { operation, tone }: EditorNotification): EditorNotification[] {
+  if (tone !== 'success' || !operation) return current;
+  return current.map((item) => item.operation === operation && item.ending.kind === 'dismissed' ? { ...item, ending: { kind: 'over' } } : item);
+}
+
 /** History keeps each occurrence. A replacement key updates one live remedy.
  * Identical notices without a key share a card only when they offer the same action: two failures
- * can read alike while each Try Again repeats its own attempt.
+ * can read alike while each Try Again repeats its own attempt. A refusal has nothing to repeat, so its words decide.
  */
 export function appendActiveNotification(
   current: readonly EditorNotification[],
@@ -157,12 +195,13 @@ export function appendActiveNotification(
     && item.message === notification.message
     && JSON.stringify(item.subject) === JSON.stringify(notification.subject)
     && JSON.stringify(item.ending) === JSON.stringify(notification.ending)
-    && item.action?.run === notification.action?.run
+    && item.operation === notification.operation
+    && (notification.tone === 'refused' || item.action?.run === notification.action?.run)
     && item.action?.label === notification.action?.label
     && JSON.stringify(item.details) === JSON.stringify(notification.details));
   if (!previous) return [...current, notification];
   return current.map((item) => item.id === previous.id
-    ? { ...notification, count: (previous.count ?? 1) + 1 }
+    ? { ...notification, card: previous.card ?? previous.id, count: (previous.count ?? 1) + 1 }
     : item);
 }
 

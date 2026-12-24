@@ -25,7 +25,7 @@ const { RECOVERY_RAIL_LABEL, RECOVERY_STARTUP_NOTICE_COPY } = await import('@/ui
 import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryReview';
 
 function session(tabId: string): StoredSession {
-  return { tabId, savedAt: 1 } as StoredSession;
+  return { tabId, name: tabId, savedAt: 1 } as StoredSession;
 }
 
 function tab(id: string): DocumentTabSummary {

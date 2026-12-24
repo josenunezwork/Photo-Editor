@@ -148,6 +148,7 @@ export function useGradientEdit(ports: GradientEditPorts) {
       reverse: toolOptions.gradientReverse,
       dither: toolOptions.gradientDither,
       stops: toolOptions.gradientStops,
+      maskInverted: target.kind === 'mask' && target.layer.maskProperties?.inverted === true,
     };
     const selection = document?.selection ?? null;
     const clipShift = selection ? selectionClipTexelShift(target.layer, target.width, target.height) : null;

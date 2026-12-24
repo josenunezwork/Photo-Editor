@@ -10,7 +10,7 @@ import {
 } from '@/engine/gl/rasterTileRects';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { documentToSourcePoint, prepareSourceToDocumentPoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
-import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import type { PaintCoverageEffect } from '@/model/EditorValueTypes';
 import type { Document as EditorDocument } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
@@ -68,6 +68,7 @@ import {
   healPixelsFromStroke,
 } from '@/ui/canvas/pixelOps/strokeSamples';
 import { strokeAxisPoint, type StrokeAxisLock } from './gestureGeometry';
+import { holdLiquify, isLiquifyHoldStep } from './liquifyHold';
 import { copyDrawableTarget, copyForRedo } from './useDrawableTarget';
 import type { CloneSession, ConvolveSession, LiquifySession, RasterFrameFlush, SmudgeSession } from './interactionTypes';
 import {
@@ -1535,6 +1536,7 @@ export const liquifySessionMachine = createLayerSessionMachine<
       field,
       gridScale: grid.width / target.width,
       lastLayerPoint: layerPoint,
+      holdPoint: layerPoint,
       ...liquifyStrokeOptions(target, grid, event.altKey),
     };
     const initialDirty = ports.applyPath(session, layerPoint, layerPoint);
@@ -1547,12 +1549,15 @@ export const liquifySessionMachine = createLayerSessionMachine<
       ),
       afterApply: () => {
         ports.dirtyRef.current = true;
+        holdLiquify(session, sessionRef, getTarget, ports.dirtyRef);
       },
     };
   },
   motion: {
     kind: 'direct',
     advance: (ports, session, _target, layerPoint) => {
+      session.holdPoint = layerPoint;
+      if (isLiquifyHoldStep(session)) return;
       const dirty = ports.applyPath(session, session.lastLayerPoint, layerPoint);
       session.lastLayerPoint = layerPoint;
       if (!dirty) return;

@@ -6,9 +6,9 @@ import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
-import { activeLayerOf, createAdjustmentLayer } from '@/model/Layer';
-import { insertLayer, insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
+import { activeLayerOf } from '@/model/Layer';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { showNewAdjustmentLayer, withAdjustmentLayer } from './newAdjustmentLayerPreview';
 import { useSmallPhotoPictures, type SmallPictureShelf } from './useSmallPhotoPictures';
 
 type Examples = typeof import('./adjustmentExamples');
@@ -47,14 +47,6 @@ function pictureFrame(document: Document): AdjustmentPictureFrame {
   return { x: within(seen.x + seen.w / 2, w, document.width), y: within(seen.y + seen.h / 2, h, document.height), w, h };
 }
 
-/** The photo with an empty adjustment layer where adding one would put it, for a layer that takes none itself. */
-function withAdjustmentLayer(document: Document): Document {
-  const parentId = parentForNewLayer(document);
-  // A fixed id: the cache knows a photo by its layers, and a new one each time would draw every picture again.
-  const layer = createAdjustmentLayer({ id: 'adjustment-picture:' + document.id, name: '', width: document.width, height: document.height, effects: [], parentId });
-  return insertLayer(document, layer, insertionIndexAboveActive(document, parentId));
-}
-
 export interface AdjustmentPicturesInput {
   readonly actions: CanvasActions | null;
   readonly binding: ReturnType<typeof useMenuEffectPreviewBindings>;
@@ -88,13 +80,16 @@ export function useAdjustmentPictures({ actions, add, binding, canAddToLayer, do
   const layerId = document?.activeLayerId;
   const revision = document?.revision;
   useEffect(() => {
-    // The photo can only try what the layer itself takes; a new adjustment layer has no preview there.
-    if (!tried || !examples || !layerId || !canAddToLayer) return undefined;
+    if (!tried || !examples || !layerId) return undefined;
     let hide: () => void = () => undefined;
     const show = () => {
       const { actions: now, add: addPlain, binding: bind } = latest.current;
       if (!now || canvasDraftPresent()) return;
       const preset = examples.neutralStartPreview(tried);
+      if (!canAddToLayer) {
+        hide = showNewAdjustmentLayer(now, tried, preset) ?? hide;
+        return;
+      }
       if (preset) {
         if (now.previewLookPreset({ kind: 'show', layerId, preset })) hide = () => { latest.current.actions?.previewLookPreset({ kind: 'hide', layerId, presetId: preset.id }); };
         return;

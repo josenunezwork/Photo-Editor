@@ -23,7 +23,7 @@ import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { BATCH_EXPORT_REVIEW_COPY } from './batch-export-review-lazy/batchExportReviewCopy';
 import * as batchExportDelivery from './batch-export-review-lazy/batchExportDelivery';
 import { exportLeftOutText } from './batch-export-review-lazy/export-record/exportRecordCopy';
-import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY } from './catalogue-flow/projectStatusBandCopy';
 import { recordFix } from './projectMethodFixRecords';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
@@ -32,14 +32,14 @@ import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectD
 import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodReturn, requestProjectInstructions, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
-import type { ProjectMethodsDialogProps } from './project-methods-lazy/ProjectMethodsDialog';
+import type { ProjectLooksDialogProps } from './project-methods-lazy/ProjectLooksDialog';
 import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './project-methods-lazy/projectMethodFixCopy';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './project-methods-lazy/projectMethodGroupDecisionCopy';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './project-methods-lazy/projectMethodHandBuilt';
 import * as selectionPort from './useProjectDocumentSelection';
 import { useProjectWaiting } from './useProjectWaiting';
 import * as projectDocuments from '@/lib/library/projectDocuments';
-import * as exportEncoder from '@/lib/export/encode';
+import * as exportEncoder from '@/lib/export/exportFormats';
 import { createDocument } from '@/model/Document';
 import { forgetProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { captureGroupDecision, createProjectMethodGroupDecisions } from './project-methods-lazy/projectMethodGroupDecisions';
@@ -79,15 +79,15 @@ vi.mock('@/lib/library/bulkIngest', () => ({
 let repeatReviewedExportIds = false;
 let reviewedExportClaim: { kept: readonly string[]; originals: readonly string[] } | null = null;
 let exportKeptFixture: { projectId: string; ids: readonly string[]; cards?: readonly string[] } | null = null;
-vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodsDialog', async importOriginal => {
-  const actual = await importOriginal<typeof import('./project-methods-lazy/ProjectMethodsDialog')>();
+vi.mock('@/ui/projects/project-methods-lazy/ProjectLooksDialog', async importOriginal => {
+  const actual = await importOriginal<typeof import('./project-methods-lazy/ProjectLooksDialog')>();
   return {
     ...actual,
-    ProjectMethodsDialog: (props: ProjectMethodsDialogProps) => {
+    ProjectLooksDialog: (props: ProjectLooksDialogProps) => {
       const fixture = exportKeptFixture;
       if (fixture?.projectId !== props.project.id) {
         const claim = reviewedExportClaim;
-        return <><actual.ProjectMethodsDialog {...props} onExportReviewed={repeatReviewedExportIds && props.onExportReviewed ?
+        return <><actual.ProjectLooksDialog {...props} onExportReviewed={repeatReviewedExportIds && props.onExportReviewed ?
           (kept, originals, name, transparent) => props.onExportReviewed?.([...kept, ...kept], [...originals, ...originals], name, transparent)
           : props.onExportReviewed} />
           {claim ? <button type="button" onClick={() => props.onExportReviewed?.(claim.kept, claim.originals, 'White Catalogue', false)}>
@@ -483,7 +483,7 @@ it('unfolds Instructions for Ask, with focus on its row, when Ask asks for them'
   await waitFor(() => expect(document.activeElement).toBe(row()));
 });
 
-it('opens ProjectMethodsDialog scoped to one photo on targetPhotoIds even if a Review return was queued', async () => {
+it('opens ProjectLooksDialog scoped to one photo on targetPhotoIds even if a Review return was queued', async () => {
   const shown = project('methods-target-photo', ['t1', 't2', 't3'].map(id => ({ ...versionedDocument(), id, title: id })));
   useLibraryStore.setState({ projects: [shown] });
   rememberProjectMethodReturn(shown.id, { jobId: 'older-review-job', afterRefId: 't2' });
@@ -688,7 +688,7 @@ describe('Project Detail reviewed selection export', () => {
     renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
     const quick = await waitFor(() => {
       const button = document.querySelector<HTMLButtonElement>('[data-catalogue-band-quick-export]');
-      expect(button?.textContent).toBe(CATALOGUE_BAND_COPY.exportNow(2));
+      expect(button?.textContent).toBe(PROJECT_STATUS_BAND_COPY.exportNow(2));
       return button!;
     }, { timeout: 10_000 });
     expect(quick.getAttribute('aria-label')).not.toContain('need');
@@ -783,7 +783,7 @@ describe('Project Detail reviewed selection export', () => {
     await review.fromMenu('original');
     await waitFor(async () => expect(await review.label()).toBe(FIX_COPY.recorded.original));
     review.finish();
-    await waitFor(() => expect(document.querySelector('[data-catalogue-band-quick-export]')?.textContent).toBe(CATALOGUE_BAND_COPY.exportNow(2)));
+    await waitFor(() => expect(document.querySelector('[data-catalogue-band-quick-export]')?.textContent).toBe(PROJECT_STATUS_BAND_COPY.exportNow(2)));
     expect(await review.label()).toBe(FIX_COPY.recorded.original);
     await openExportReviewed();
     const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
@@ -829,7 +829,7 @@ describe('Project Detail reviewed selection export', () => {
   it('counts the photos to export again after a Full Review group press and after its Undo', async () => {
     const review = await openReview();
     const count = (photos: number) => waitFor(() => expect(document.querySelector('[data-catalogue-band-quick-export]')?.textContent)
-      .toBe(CATALOGUE_BAND_COPY.exportNow(photos)));
+      .toBe(PROJECT_STATUS_BAND_COPY.exportNow(photos)));
     await count(1);
     await review.forGroup('original');
     await count(2);

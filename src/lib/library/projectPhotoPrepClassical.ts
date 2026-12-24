@@ -1,6 +1,6 @@
 import { inflateSync } from 'fflate';
 import { localMethodWorkingSource, type deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
-import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import type { MethodSampleWitness } from '@/lib/automation/core/methodSampleWitness';
 import { readValidPhotoPrep, type PreparedClassicalSubject } from './projectPhotoPrepStore';
 import type { LibraryProject } from './types';
 

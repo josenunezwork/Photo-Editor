@@ -24,6 +24,8 @@ export interface GradientOptions {
   reverse: boolean;
   dither: boolean;
   stops?: readonly GradientStop[];
+  /** Fills an inverted mask: the stored coverage is the complement, so the ramp shows as drawn. */
+  maskInverted?: boolean;
 }
 
 export interface GradientLine {
@@ -199,7 +201,8 @@ export function createGradientPixels(
         encoded.r = linearToSrgbChannel(cr);
         encoded.g = linearToSrgbChannel(cg);
         encoded.b = linearToSrgbChannel(cb);
-        const coverage = toByte(lumaSrgb(encoded) + noise);
+        const shown = toByte(lumaSrgb(encoded) + noise);
+        const coverage = options.maskInverted ? 255 - shown : shown;
         pixels[offset] = coverage;
         pixels[offset + 1] = coverage;
         pixels[offset + 2] = coverage;

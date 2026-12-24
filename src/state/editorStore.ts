@@ -13,7 +13,9 @@ import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
+import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
 import { createTextSourceHistory } from './textSourceHistory';
+import { createVectorSourceHistory } from './vectorSourceHistory';
 import { layerUngroupLockedReason, projectLayerUngroup, ungroupSelectionIds } from '@/lib/layer/layerUngroup';
 import { planLayerGrouping, projectLayerGrouping } from '@/lib/layer/layerGrouping';
 import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
@@ -163,11 +165,11 @@ import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
 import { formatTextRuns, type TextFormatRange, type TextRunFormatChange, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
-import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
+import { canReplaceBackground, planNewBackground, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
-import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector/vector';
+import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
 import { textLayerNameAfterEdit } from '@/lib/text/textLayerName';
@@ -1183,7 +1185,9 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   /** Restore an effect preview exactly, without creating a history command. */
   cancelEffectParamChange: (token: EffectDraftToken) => EffectDraftResult;
   keepEffectDraftCurrentState: (token: EffectDraftToken) => EffectDraftResult;
-  replaceLayerBackground: (source: Document, expectedBridge: LayerResourceBridge, subject: Selection | null, color: string | null) => boolean;
+  /** Without a target the active layer keeps the subject. One Undo takes back the mask, the backdrop and any group made for them. */
+  replaceLayerBackground: (source: Document, expectedBridge: LayerResourceBridge, subject: Selection | null, color: string | null,
+    target?: PhotoMaskTarget, label?: string) => boolean;
   /**
    * Menu selection commands report empty coverage; an explicit combine mode
    * also permits clearing a selection by intersecting with an empty mask.
@@ -2582,7 +2586,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
   // Authored vector sources can predate the current rasterizer/backend. History
   // retains native sources; only new content is rasterized through this helper.
-  const vectorUndoSources = new WeakMap<Layer, string>();
   const renderVectorLayerPixels = (layer: Layer): void => {
     if (!layer.vector) {
       return;
@@ -2792,6 +2795,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: verdict.refusal.message } });
     return false;
   };
+
+  const vectorSourceHistory = createVectorSourceHistory({
+    drawing: { render: (...region) => renderVectorToPixels(...region), paintBounds: vectorPaintBounds, tileRects: tileRectsForDirtyRect },
+    getBridge: () => get().resourceBridge,
+    admit: (layer, keptBytes, workingBytes, undoDocument) => admitSourceHistoryOrWarn(layer, keptBytes, 0, undoDocument, workingBytes),
+    refusal: () => get().documentByteAdmissionWarning!.message,
+    onCleanupFailure: publishHistoryCleanupWarning,
+  });
 
   const disposeCommandsThatRemainDetached = (candidates: readonly Command[]): void => {
     // Disposal releases retained resource/history closures and is therefore a
@@ -7839,104 +7850,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const previousLayer = findLayerById((options?.undoDocument ?? document).layers, layerId);
       if (!previousLayer?.vector) return;
-      const size = layerSourceSize(layer);
-      const memoryBytes = get().resourceBridge ? size.w * size.h * 12 : undefined;
-      // Copy verification: 8 B/px GPU rollback + 32 B/px native CPU readbacks.
-      // Rasterization: main/scratch canvases + returned/copied bytes, <=20 B/px.
-      // Checked replacement: stage/upload/readback texture and bytes, <=20 B/px.
-      // Install-only bridges additionally perform a checked native restore.
-      const initialWorkingBytesPerPixel = get().resourceBridge?.replaceLayerPixelsChecked ? 80 : 120;
-      if (memoryBytes !== undefined && !admitSourceHistoryOrWarn(layer, memoryBytes, initialWorkingBytesPerPixel, options?.undoDocument)) return;
-      const beforeId = createId('vector-before');
-      let afterPixels: Uint8Array | null = null;
-      let retained = false;
-      const restoreBefore = (): void => {
-        const bridge = get().resourceBridge;
-        if (!bridge) return;
-        if (!admitSourceHistoryOrWarn(layer, 0, 40)) throw new Error(get().documentByteAdmissionWarning!.message);
-        if (!retained || bridge.restoreLayerChecked?.(beforeId, layerId) !== true) {
-          throw new Error('Vector source could not be restored exactly.');
-        }
-      };
-      const installAfter = (nextLayer: Layer, pixels: Uint8Array): void => {
-        const bridge = get().resourceBridge;
-        if (!bridge) return;
-        // Replacement stages once and keeps the live mask. A checked refusal
-        // is final: installation cannot safely target that occupied source.
-        if (bridge.replaceLayerPixelsChecked) {
-          if (bridge.replaceLayerPixelsChecked(nextLayer, size.w, size.h, pixels) !== true) {
-            throw new Error('Vector pixels could not be installed atomically.');
-          }
-          return;
-        }
-        // Older checked bridges only install fresh IDs. Never try replacement
-        // on this absent stage; it would upload a full raster before refusing.
-        const stageId = createId('vector-stage');
-        try {
-          if (bridge.installLayerPixelsChecked?.({ ...nextLayer, id: stageId }, size.w, size.h, pixels) !== true) {
-            throw new Error('Vector pixels could not be installed atomically.');
-          }
-          if (bridge.restoreLayerChecked?.(stageId, layerId) !== true) {
-            throw new Error('Vector source could not be restored exactly.');
-          }
-        } finally {
-          try { bridge.disposeBackup(stageId); } catch {
-            publishHistoryCleanupWarning();
-          }
-        }
-      };
-      const replayOptions = {
-        ...options,
-        onRetire: () => {
-          afterPixels = null;
-          if (vectorUndoSources.get(previousLayer) === beforeId) vectorUndoSources.delete(previousLayer);
-        },
-      };
+      const source = vectorSourceHistory.prepare({ layer, previousLayer, next,
+        undoDocument: options?.undoDocument === document ? undefined : options?.undoDocument });
+      if (source === 'refused') return;
+      const historyOptions = { ...options, ...(source?.ownStep ? { coalesceKey: undefined, undoDocument: undefined } : {}), onRetire: source?.retire };
       runDocumentCommand(
         label.trim() || 'Edit vector shape',
         (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
           current.vector && !current.locked ? { ...current, vector: next } : current
         )),
-        (_before, after) => {
-          const bridge = get().resourceBridge;
-          if (!bridge) return;
-          const nextLayer = findLayerById(after.layers, layerId);
-          if (!nextLayer?.vector) return;
-          if (retained) {
-            if (!admitSourceHistoryOrWarn(layer, 0, bridge.replaceLayerPixelsChecked ? 24 : 64)) {
-              throw new Error(get().documentByteAdmissionWarning!.message);
-            }
-            if (!afterPixels) throw new Error('Vector history pixels have been retired.');
-            installAfter(nextLayer, afterPixels);
-            return;
-          }
-          // Copy the exact pre-run native source before the previous coalesced
-          // command is retired. Redo retains only the new immutable sRGB bytes;
-          // it never re-rasterizes an archived sidecar on a different backend.
-          const sourceId = options?.undoDocument && options.undoDocument !== document
-            ? vectorUndoSources.get(previousLayer) : layerId;
-          if (!sourceId || !bridge.copyLayerChecked || !bridge.restoreLayerChecked
-            || (!bridge.replaceLayerPixelsChecked && !bridge.installLayerPixelsChecked)) {
-            throw new Error('Vector history requires checked source copies and installation.');
-          }
-          try {
-            if (bridge.copyLayerChecked(sourceId, beforeId) !== true) throw new Error('Vector source could not be retained exactly.');
-            const rendered = renderVectorToPixels(nextLayer.vector, size.w, size.h);
-            const pixels = new Uint8Array(rendered.buffer, rendered.byteOffset, rendered.byteLength);
-            afterPixels = pixels.byteLength === pixels.buffer.byteLength ? pixels : pixels.slice();
-            installAfter(nextLayer, afterPixels);
-          } catch (error) {
-            afterPixels = null;
-            bridge.disposeBackup(beforeId);
-            throw error;
-          }
-          retained = true;
-          vectorUndoSources.set(previousLayer, beforeId);
-        },
-        restoreBefore,
-        [beforeId],
-        memoryBytes,
-        replayOptions,
+        source?.redo,
+        source?.undo,
+        source?.backupIds,
+        source?.memoryBytes,
+        historyOptions,
       );
 
       // Structural edits (delete anchor) shift the positional indices; clamp
@@ -8328,32 +8255,24 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       } catch { /* Only the live publication determines whether recovery succeeded. */ }
       return { status: settledEffectTokens.has(token) ? 'kept' : 'refused' };
     },
-    replaceLayerBackground: (source, expectedBridge, subject, color) => {
+    replaceLayerBackground: (source, expectedBridge, subject, color, target, label = BACKGROUND_REPLACEMENT_COPY.history) => {
       const state = get();
-      const layer = activeLayerOf(source);
+      const layer = target?.layer ?? activeLayerOf(source);
       if (state.document !== source || state.resourceBridge !== expectedBridge || hasPendingRasterCommit()
-        || !layer || layer.type !== 'raster' || layer.locked || layer.clipToBelow || (layer.hasMask && !layer.maskEnabled)
-        || (color !== null && !/^#[0-9a-f]{6}$/i.test(color))) return false;
-      if (!layer.hasMask && (!subject?.bounds || subject.width !== source.width || subject.height !== source.height)) return false;
-      if (layer.hasMask && color === null) return false;
+        || !layer || !canReplaceBackground(source, layer, subject, color, target)) return false;
 
-      const backdrop = color === null ? null : createRasterLayer({
-        name: layerName(source, BACKGROUND_REPLACEMENT_COPY.layer),
-        width: source.width, height: source.height, parentId: layer.parentId,
-      });
-      const fill = color === null ? undefined : rgbaToLinearTuple(hexToRgba(color));
-      const layers = source.layers.map(candidate => candidate !== layer || layer.hasMask ? candidate : {
-        ...candidate, hasMask: true, maskEnabled: true, maskLinked: true, maskProperties: undefined,
-      });
-      if (backdrop) layers.splice(source.layers.indexOf(layer), 0, backdrop);
+      const { backdrop, fill, layers } = planNewBackground(source, layer, color, layerName(source, BACKGROUND_REPLACEMENT_COPY.layer), target);
       const after = replaceLayers(source, layers, layer.id);
       if (!admitDocumentGrowthOrWarn(source, after)) return false;
       const coverage = !layer.hasMask && subject ? documentSelectionToSource(subject, layer) : null;
-      const afterTarget: ActiveEditTarget | null = coverage ? { kind: 'mask', layerId: layer.id } : state.activeEditTarget;
+      const chosen = layer.id === source.activeLayerId;
+      const afterTarget: ActiveEditTarget | null = coverage ? { kind: 'mask', layerId: layer.id } : chosen ? state.activeEditTarget : null;
+      const afterSelected = chosen ? state.selectedLayerIds : [layer.id];
+      const releaseMask = (bridge: LayerResourceBridge) => { if (layer.type === 'raster') bridge.deleteMask(layer.id); else bridge.disposeLayer(layer.id); };
       if (get().document !== source || get().resourceBridge !== expectedBridge) return false;
 
       executeCommand({
-        label: BACKGROUND_REPLACEMENT_COPY.history,
+        label,
         memoryBytes: coverage?.data.byteLength ?? 0,
         do: () => {
           const bridge = get().resourceBridge;
@@ -8369,19 +8288,19 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             if (get().resourceBridge !== bridge) throw new Error('The backdrop backing store changed.');
           } catch (error) {
             if (maskAttempted) {
-              try { bridge.deleteMask(layer.id); } catch { /* Preserve the install failure. */ }
+              try { releaseMask(bridge); } catch { /* Preserve the install failure. */ }
             }
             if (backdrop) {
               try { bridge.disposeLayer(backdrop.id); } catch { /* Preserve the install failure. */ }
             }
             throw error;
           }
-          setDocumentFromCommand(after, undefined, state.selectedLayerIds, afterTarget);
+          setDocumentFromCommand(after, undefined, afterSelected, afterTarget);
         },
         undo: () => {
           const bridge = get().resourceBridge;
           if (!bridge) throw new Error('The backdrop backing store is unavailable.');
-          if (coverage) bridge.deleteMask(layer.id);
+          if (coverage) releaseMask(bridge);
           if (backdrop) bridge.disposeLayer(backdrop.id);
           setDocumentFromCommand(source, undefined, state.selectedLayerIds, state.activeEditTarget);
         },

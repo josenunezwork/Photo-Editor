@@ -12,7 +12,7 @@ import { lastCopiedRegion, rememberCopiedRegion } from '@/lib/clipboard/pastePla
 import { useEditorStore } from '@/state/editorStore';
 import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryOutcome';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
-import * as exportEncode from '@/lib/export/encode';
+import * as exportEncode from '@/lib/export/exportFormats';
 import type { Document as EditorDocument } from '@/model/Document';
 
 import { useCompositeExport, type CompositeExportPorts, type ReviewedExportRecord } from './useCompositeExport';
@@ -20,8 +20,8 @@ import { useCompositeExport, type CompositeExportPorts, type ReviewedExportRecor
 // The browser-download boundary is the one irreversible side effect in this
 // family; jsdom cannot perform it, so it is observed rather than performed.
 const downloadBlob = vi.fn();
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   downloadBlob: (blob: Blob, fileName: string) => downloadBlob(blob, fileName),
 }));
 
@@ -332,7 +332,7 @@ describe('useCompositeExport', () => {
     const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: compositor }, showToast })));
     try {
       await expect(result.current.exportComposite({ format: 'webp', quality: 0.9 })).rejects.toThrow(EXPORT_DELIVERY_COPY.webpTooLarge);
-      expect(showToast).toHaveBeenCalledWith(EXPORT_DELIVERY_COPY.webpTooLarge, 'error');
+      expect(showToast).toHaveBeenCalledWith(EXPORT_DELIVERY_COPY.webpTooLarge, 'error', undefined, undefined, expect.objectContaining({ operation: expect.any(String) }));
       await expect(result.current.prepareReviewedExport({
         expectedDocument: source, expectedRevision: source.revision, format: 'webp', quality: 0.9, maxBytes: 1_000_000, maxPixels: 1_000_000,
       })).rejects.toThrow(EXPORT_DELIVERY_COPY.webpTooLarge);
@@ -470,7 +470,7 @@ describe('native export handoff evidence and byte limits', () => {
     const { result } = renderHook(() => useCompositeExport({ ...native.ports, hasInlineTextDraft }));
     try {
       await result.current.quickExportPng();
-      expect(native.showToast).toHaveBeenCalledExactlyOnceWith(EXPORT_DELIVERY_COPY.activeTextEdit, 'error');
+      expect(native.showToast).toHaveBeenCalledExactlyOnceWith(EXPORT_DELIVERY_COPY.activeTextEdit, 'error', undefined, undefined, expect.objectContaining({ operation: expect.any(String) }));
       expect(native.compositor.readCompositePixelsSrgb).not.toHaveBeenCalled();
       expect(encode).not.toHaveBeenCalled();
       expect(downloadBlob).not.toHaveBeenCalled();
@@ -671,7 +671,7 @@ describe('native export handoff evidence and byte limits', () => {
       await rejected;
       expect(downloadBlob).not.toHaveBeenCalled();
       expect(native.rememberRecentFile).not.toHaveBeenCalled();
-      expect(native.showToast).toHaveBeenCalledWith(EXPORT_DELIVERY_COPY.failed, 'error');
+      expect(native.showToast).toHaveBeenCalledWith(EXPORT_DELIVERY_COPY.failed, 'error', undefined, undefined, expect.objectContaining({ operation: expect.any(String) }));
     } finally { encode.mockRestore(); }
   });
 

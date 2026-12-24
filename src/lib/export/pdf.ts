@@ -3,7 +3,7 @@ import { zlibSync } from 'fflate';
 import { concatenateBytes as concatenate } from '@/lib/bytes';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
-import type { PixelBuffer } from './encode';
+import type { PixelBuffer } from './exportFormats';
 import type { NormalizedExportMetadata } from './metadata';
 import {
   pdfBoxEntryV1,

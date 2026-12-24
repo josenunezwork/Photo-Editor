@@ -1,4 +1,5 @@
-import { maskGeometry } from '@/lib/layer/maskProperties';
+import { lumaSrgb, rgbaToLinearTuple, type RgbaColor } from '@/lib/color/color';
+import { maskGeometry, maskStoredValue } from '@/lib/layer/maskProperties';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { useCallback } from 'react';
 
@@ -32,6 +33,13 @@ export function useDrawableTarget(ports: DrawableTargetPorts): () => DrawableTar
     const drawable = kind === 'mask' ? maskGeometry(layer) : layer;
     return { layer: drawable, kind, width: sourceSize.w, height: sourceSize.h, offset: drawable.offset };
   }, [ports]);
+}
+
+/** What a stroke or fill writes: linear colour on a layer; on a mask the colour's grey, or black when it erases. */
+export function drawablePaintColor(target: DrawableTarget, color: RgbaColor, erase = false): readonly [number, number, number, number] {
+  if (target.kind !== 'mask') return rgbaToLinearTuple(color);
+  const value = maskStoredValue(target.layer, erase ? 0 : lumaSrgb(color));
+  return [value, value, value, 1];
 }
 
 export interface DrawableBackupPort {

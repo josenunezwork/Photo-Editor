@@ -149,7 +149,7 @@ export function EffectColorReview({ owner, original, sources, available, message
           <div className="flex items-center gap-3 rounded-floating bg-control-fill p-3">
             {([{ label: COPY.original, hex: originalHex }, { label: COPY.candidate, hex: candidate }]).map(({ label, hex }, index) => <div className="flex min-w-0 flex-1 items-center gap-2.5" key={label}>
               {index === 1 ? <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" /> : null}
-              {hex ? <span aria-hidden="true" className="h-8 w-8 shrink-0 rounded shadow-[inset_0_0_0_1px_rgba(128,128,128,0.35)]" style={{ backgroundColor: hex }} /> : null}
+              {hex ? <span aria-hidden="true" className="h-8 w-8 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--control-edge)]" style={{ backgroundColor: hex }} /> : null}
               <div className="min-w-0">
                 <p className={DIALOG_SECTION_LABEL_CLASS}>{label}</p>
                 <p className="break-words font-mono text-[12px] text-primary">{hex?.toUpperCase() ?? COPY.invalid}</p>
@@ -172,7 +172,7 @@ export function EffectColorReview({ owner, original, sources, available, message
                   {choices.map((source) => <button aria-label={COPY.sourceChoiceLabel(source.label, source.hex)} className={CHOICE}
                     data-effect-color-action key={source.key}
                     onClick={() => replace(source.hex)} type="button">
-                    <span aria-hidden="true" className="h-6 w-6 shrink-0 rounded shadow-[inset_0_0_0_1px_rgba(128,128,128,0.35)]" style={{ backgroundColor: source.hex }} />
+                    <span aria-hidden="true" className="h-6 w-6 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--control-edge)]" style={{ backgroundColor: source.hex }} />
                     <span className="min-w-0"><span className="block break-words">{source.label}</span>
                       <span className="block font-mono text-[11px] text-secondary">{source.hex.toUpperCase()}</span>
                       {source.detail ? <span className="block break-words text-[11px] text-muted">{source.detail}</span> : null}

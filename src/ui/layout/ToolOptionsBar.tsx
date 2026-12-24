@@ -286,7 +286,7 @@ export function ToolOptionsBar() {
           aria-keyshortcuts={ariaKeyShortcut(activeToolMeta.shortcut)}
           aria-label={activeToolMeta.ariaLabel}
           aria-live="polite"
-          className="flex min-w-0 shrink items-center gap-2 opacity-60"
+          className="flex min-w-0 shrink items-center gap-2 opacity-dim"
           role="status"
         >
           <ActiveToolIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
@@ -454,7 +454,7 @@ export function ToolOptionsBar() {
         </>
       ) : null}
       {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
-        <MaskPaintToggle black={foregroundColor === '#000000'} inverted={activeLayer?.maskProperties?.inverted === true} />
+        <MaskPaintToggle black={foregroundColor === '#000000'} />
       ) : null}
     </>
   );
@@ -1679,7 +1679,7 @@ function OptionsOverflowMeter({
 
 function gradientPreviewStops(stops: readonly GradientStop[]): string {
   return stops
-    .map((stop) => `${stop.color}${Math.round(stop.opacity * 255).toString(16).padStart(2, '0')} ${stop.offset * 100}%`)
+    .map((stop) => `${stop.color}${Math.round(stop.opacity * 255).toString(16).padStart(2, '0')} ${stop.offset * 100}%`) // eslint-disable-line display/rounded-percent -- a CSS gradient stop
     .join(', ');
 }
 
@@ -2741,19 +2741,19 @@ function QuickMaskPaintToggle({ black }: { black: boolean }) {
   );
 }
 
-/** Black hides and white reveals, unless the mask is inverted: then the same colours do the opposite. */
-function MaskPaintToggle({ black, inverted }: { black: boolean; inverted: boolean }) {
+/** Black hides and white reveals, inverted mask or not. */
+function MaskPaintToggle({ black }: { black: boolean }) {
   const swatch = maskPaintSwatch;
   return (
     <div className="shrink-0">
       <ToggleGroup
         items={[
-          { icon: swatch(!inverted), label: toolOptionsBarCopy.maskHide, tooltip: toolOptionsBarCopy.maskPaintTooltip('Hide', !inverted), value: 'hide' },
-          { icon: swatch(inverted), label: toolOptionsBarCopy.maskReveal, tooltip: toolOptionsBarCopy.maskPaintTooltip('Reveal', inverted), value: 'reveal' },
+          { icon: swatch(true), label: toolOptionsBarCopy.maskHide, tooltip: toolOptionsBarCopy.maskPaintTooltip('Hide', true), value: 'hide' },
+          { icon: swatch(false), label: toolOptionsBarCopy.maskReveal, tooltip: toolOptionsBarCopy.maskPaintTooltip('Reveal', false), value: 'reveal' },
         ]}
         label={toolOptionsBarCopy.maskPaint}
         onValueChange={() => useEditorStore.getState().swapColors()}
-        value={black !== inverted ? 'hide' : 'reveal'}
+        value={black ? 'hide' : 'reveal'}
       />
     </div>
   );

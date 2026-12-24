@@ -212,6 +212,30 @@ export function vectorPathBounds(path: VectorPath, maxError = DEFAULT_FLATTEN_MA
 }
 
 /**
+ * A box no pixel of `content` can fall outside of, or null when nothing is painted. Generous on purpose: a box
+ * that is too large costs a little memory, one that is too small would cut a corner off the shape.
+ */
+export function vectorPaintBounds(content: VectorContent): { x: number; y: number; w: number; h: number } | null {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const shape of content.shapes) {
+    const bounds = vectorPathBounds(shape.path);
+    if (!bounds) continue;
+    const { stroke } = shape;
+    // An aligned stroke reaches its whole width past the path; a square cap adds a diagonal, a mitred corner its limit.
+    const reach = stroke.enabled ? stroke.width * Math.max(
+      Math.SQRT2, (stroke.join ?? VECTOR_STROKE_DEFAULT_JOIN) === 'miter' ? stroke.miterLimit ?? VECTOR_STROKE_DEFAULT_MITER_LIMIT : 0,
+    ) : 0;
+    // Two more pixels for the flattening tolerance and the soft edge.
+    const pad = reach + 2;
+    left = Math.min(left, bounds.x - pad);
+    top = Math.min(top, bounds.y - pad);
+    right = Math.max(right, bounds.x + bounds.w + pad);
+    bottom = Math.max(bottom, bounds.y + bounds.h + pad);
+  }
+  return left > right ? null : { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/**
  * Total area enclosed by the path's **closed** subpaths, in source-space px²,
  * as the sum of each one's absolute shoelace area.
  *
@@ -636,9 +660,13 @@ function createRenderCanvas(width: number, height: number): HTMLCanvasElement | 
  * Returns null when no scratch surface can be had at all, which the caller
  * reports upward as a centred stroke rather than a missing one.
  */
-type StrokeScratchV1 = () => Readonly<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }> | null;
+type StrokeScratchV1 = () => Readonly<{
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  origin: Readonly<{ x: number; y: number }>;
+}> | null;
 
-function createStrokeScratchV1(width: number, height: number): StrokeScratchV1 {
+function createStrokeScratchV1(width: number, height: number, origin: Readonly<{ x: number; y: number }>): StrokeScratchV1 {
   let attempted = false;
   let canvas: HTMLCanvasElement | null = null;
   let ctx: CanvasRenderingContext2D | null = null;
@@ -648,17 +676,18 @@ function createStrokeScratchV1(width: number, height: number): StrokeScratchV1 {
       attempted = true;
       canvas = createRenderCanvas(width, height);
       ctx = canvas?.getContext('2d') ?? null;
+      if (ctx && (origin.x !== 0 || origin.y !== 0)) ctx.translate(-origin.x, -origin.y);
     }
     if (!canvas || !ctx) return null;
     // Reset exactly the state the previous shape could have left behind, so a
     // reused surface behaves exactly like a fresh one. That is the composite
     // op, the alpha and the pixels — the three things `paintAlignedStroke`
-    // touches. No transform is reset because nothing here ever sets one; if
-    // that changes, this reset has to change with it.
+    // touches. The one transform is the region's own origin, set once above and
+    // the same for every shape, so the clear below is given in source pixels.
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
-    ctx.clearRect(0, 0, width, height);
-    return { canvas, ctx };
+    ctx.clearRect(origin.x, origin.y, width, height);
+    return { canvas, ctx, origin };
   };
 }
 
@@ -729,7 +758,7 @@ function paintAlignedStroke(
   scratch.ctx.globalCompositeOperation = 'source-over';
 
   ctx.globalAlpha = clamp01(stroke.alpha);
-  ctx.drawImage(scratch.canvas, 0, 0);
+  ctx.drawImage(scratch.canvas, scratch.origin.x, scratch.origin.y);
 
   return true;
 }
@@ -774,8 +803,16 @@ function paintShape(ctx: CanvasRenderingContext2D, shape: VectorShape, scratchFo
  * a gradient mixed in linear light; stroke honours its own alignment, caps,
  * joins, miter limit, and dash pattern, defaulting to the centred round-capped
  * round-joined solid this module has always drawn.
+ *
+ * `origin` draws only the `width` × `height` region that starts at that whole source pixel, so an
+ * edit to a small shape on a large photo needs canvases the size of the shape.
  */
-export function renderVectorToPixels(content: VectorContent, width: number, height: number): Uint8ClampedArray {
+export function renderVectorToPixels(
+  content: VectorContent,
+  width: number,
+  height: number,
+  origin: Readonly<{ x: number; y: number }> = { x: 0, y: 0 },
+): Uint8ClampedArray {
   const canvasWidth = Math.max(1, Math.floor(Number.isFinite(width) ? width : 1));
   const canvasHeight = Math.max(1, Math.floor(Number.isFinite(height) ? height : 1));
 
@@ -796,9 +833,11 @@ export function renderVectorToPixels(content: VectorContent, width: number, heig
   ctx.lineJoin = VECTOR_STROKE_DEFAULT_JOIN;
   ctx.lineCap = VECTOR_STROKE_DEFAULT_CAP;
 
+  if (origin.x !== 0 || origin.y !== 0) ctx.translate(-origin.x, -origin.y);
+
   // One scratch surface for the whole render, created only if an outside-aligned
   // stroke actually asks for it.
-  const scratchFor = createStrokeScratchV1(canvasWidth, canvasHeight);
+  const scratchFor = createStrokeScratchV1(canvasWidth, canvasHeight, origin);
 
   for (const shape of content.shapes) {
     paintShape(ctx, shape, scratchFor);

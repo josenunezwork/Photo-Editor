@@ -43,6 +43,11 @@ export type LinkedProjectSaveAttempt = { state: 'saving' } | { state: 'failed'; 
 /** Documents whose latest library copy left out a mask that could not be read. */
 const savedWithoutMask = new DocumentIdentityWeakMap<true>();
 const attempts = new DocumentIdentityWeakMap<LinkedProjectSaveAttempt>();
+const documentsBeingWritten = new Set<Document>();
+/** Documents saved with edits the photo did not have when it was opened. */
+const savedWithEdits = new DocumentIdentityWeakMap<boolean>();
+/** By document id, the project version that holds such edits: a tab without edits then shows an older photo. */
+const versionsWithEdits = new Map<string, string>();
 const EMPTY_TAB_IDS: ReadonlySet<string> = new Set();
 
 export const useProjectCollectionSaveStore = create<{ readonly epoch: number }>(() => ({
@@ -56,7 +61,20 @@ export function readLinkedProjectSaveAttempt(document: Document): LinkedProjectS
 export function recordLinkedProjectSaveAttempt(document: Document, attempt: LinkedProjectSaveAttempt | null): void {
   if (attempt) attempts.set(document, attempt);
   else attempts.delete(document);
+  recordDocumentWriting(document, attempt?.state === 'saving');
+}
+
+/** A save to a file or a project started or ended; a file copy of a project photo has no attempt of its own. */
+export function recordDocumentWriting(document: Document, writing: boolean): void {
+  if (writing) documentsBeingWritten.add(document);
+  else documentsBeingWritten.delete(document);
   useProjectCollectionSaveStore.setState(state => ({ epoch: state.epoch + 1 }));
+}
+
+/** By id, because the person may have edited the photo since its save started. */
+export function documentIsBeingWritten(documentId: string): boolean {
+  for (const document of documentsBeingWritten) if (document.id === documentId) return true;
+  return false;
 }
 
 export function recordProjectCollectionSave(
@@ -65,7 +83,18 @@ export function recordProjectCollectionSave(
 ): void {
   // Kept with the version: a later whole capture clears the document's flag before its own row is written, and may fail.
   receipts.set(document, Object.freeze({ ...receipt, ...(savedWithoutMask.has(document) ? { leftMaskOut: true as const } : {}) }));
+  const live = useEditorStore.getState();
+  // Undo and Redo record the same version again for the picture they bring back; the first word on it stands.
+  if (versionsWithEdits.get(document.id) !== receipt.tileDocumentId) {
+    if (savedWithEdits.get(document) ?? (live.document === document && live.dirty)) versionsWithEdits.set(document.id, receipt.tileDocumentId);
+    else versionsWithEdits.delete(document.id);
+  }
   useProjectCollectionSaveStore.setState((state) => ({ epoch: state.epoch + 1 }));
+}
+
+/** Told when Save is chosen: by the time the version is stored the photo on screen may be another one. */
+export function noteSaveHoldsEdits(document: Document, holdsEdits: boolean): void {
+  savedWithEdits.set(document, holdsEdits);
 }
 
 /** Called by each library capture, before its receipt is recorded. */
@@ -154,8 +183,8 @@ export function projectCollectionSavepointMatches(document: Document | null, pro
 /**
  * What the tab dot, the finder, the hub's Continue cards and the window title call unsaved. A file copy clears
  * `dirty` while the project photo still lacks the edits, and closing then still asks, so the mark stays until the
- * project has them. Limited to tabs with a file copy: selecting a layer publishes a new clean Document, and
- * documentTabHasUnsavedWork alone would mark a project photo unsaved on a click in Layers.
+ * project has them. An undo past a project save marks the tab too. Otherwise a clean tab without a file copy is never
+ * marked: selecting a layer publishes a new clean Document, and documentTabHasUnsavedWork alone would mark it.
  */
 export function documentShowsUnsaved(
   dirty: boolean,
@@ -164,19 +193,31 @@ export function documentShowsUnsaved(
   projects: readonly LibraryProject[],
 ): boolean {
   if (projectCollectionSavepointMatches(document, projects)) return false;
-  return dirty || (savedToFile && documentTabHasUnsavedWork({ dirty, session: { document } }, projects));
+  return dirty || showsPhotoFromBeforeSave(document)
+    || (savedToFile && documentTabHasUnsavedWork({ dirty, session: { document } }, projects));
 }
 
-/** Clean tabs whose edits reached a file copy but not their project. */
+/** For a tab without edits: undone past a save, so the project holds a later photo than the tab. */
+function showsPhotoFromBeforeSave(document: Document | null): boolean {
+  const saved = document && getProjectDocumentLink(document.id)?.head?.tileDocumentId;
+  return !!saved && versionsWithEdits.get(document.id) === saved;
+}
+
+/** Clean tabs that do not show what their project holds: edits that reached only a file copy, or a save since undone. */
 export function collectProjectOwedTabIds(
   tabsState: Pick<DocumentTabsState, 'tabs' | 'activeTabId' | 'savedDocumentByTabId'>,
   liveDocument: Document | null,
   projects: readonly LibraryProject[],
 ): ReadonlySet<string> {
-  if (tabsState.savedDocumentByTabId.size === 0) return EMPTY_TAB_IDS;
-  const owed = tabsState.tabs.filter(tab => tab.kind === 'document' && tabsState.savedDocumentByTabId.has(tab.id)
-    && documentShowsUnsaved(false, tab.id === tabsState.activeTabId ? liveDocument : tab.session?.document ?? null, true, projects));
+  const owed = tabsState.tabs.filter(tab => tab.kind === 'document' && documentShowsUnsaved(false,
+    tab.id === tabsState.activeTabId ? liveDocument : tab.session?.document ?? null, tabsState.savedDocumentByTabId.has(tab.id), projects));
   return owed.length === 0 ? EMPTY_TAB_IDS : new Set(owed.map(tab => tab.id));
+}
+
+/** Whether a photo is being written to its file or project now. */
+export function useDocumentIsBeingWritten(): (documentId: string | null | undefined) => boolean {
+  useProjectCollectionSaveStore(state => state.epoch);
+  return documentId => !!documentId && documentIsBeingWritten(documentId);
 }
 
 /** The one unsaved answer for every list of open documents. */

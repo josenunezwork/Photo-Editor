@@ -1,1 +1,1 @@
-value scripts/bench/tiltMeasure/measure.ts -> src/ui/projects/catalogue-check-lazy/catalogueMeasurement.ts
+value scripts/bench/tiltMeasure/measure.ts -> src/ui/projects/consistency/catalogueMeasurement.ts

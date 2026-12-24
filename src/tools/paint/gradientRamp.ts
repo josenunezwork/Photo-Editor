@@ -41,6 +41,7 @@ export function gradientFillSpec(
     reverse: options.reverse,
     linearBlend: options.blendSpace === 'linear',
     dither: options.dither,
+    maskInverted: options.maskInverted,
     stopCount: stops.length,
     stopColors,
     stopOffsets,

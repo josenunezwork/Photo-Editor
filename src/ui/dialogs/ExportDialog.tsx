@@ -15,7 +15,7 @@ import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError } from '@/lib/platform/stor
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
 import { EXPORT_DELIVERY_COPY, exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
 import { exportPresetDelivery, parseExportDeliveryPreset, sameExportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
-import { blobMatchesExportFormat, decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type EncodeOptions, type ExportFormat, type PixelBuffer } from '@/lib/export/encode';
+import { blobMatchesExportFormat, decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type EncodeOptions, type ExportFormat, type PixelBuffer } from '@/lib/export/exportFormats';
 import {
   EXPORT_METADATA_CHARACTER_LIMITS,
   exportMetadataHasValues,
@@ -80,7 +80,7 @@ import {
   editExportQueue, exportNeedsDecision, exportRemainingIndices, fitExportQueue, projectExportQueue, recordExportDelivery, reviseExportRemaining, seedExportQueue,
   type ExportQueueAction, type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
 } from './exportWorkspaceModel';
-import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportRecoveryAnnouncement, exportSizesMerged } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportLargestSize, exportPrimaryActionLabel, exportRecoveryAnnouncement, exportSizesMerged, exportSmallerSize } from './exportWorkspaceCopy';
 import { planExportRemainingRevision } from './exportRemainingRevisionModel';
 import { EXPORT_REMAINING_REVISION_COPY } from './exportRemainingRevisionCopy';
 import { useExportPresetInventory } from './useExportPresetInventory';
@@ -207,7 +207,7 @@ const QUIET_LINK_CLASS = 'btn btn-ghost btn-hit focus-ring relative rounded-inne
 const EXPORT_SAMPLED_COMPARISON_NOTICE = 'Compare Formats works on outputs up to 2,048 px on the long edge. Choose a smaller size to compare.';
 const EXPORT_PRESET_NONE = '__none__';
 /** The preset an export opens on when nothing has been exported on this device yet. */
-const EXPORT_OPENING_PRESET_ID = 'web';
+const EXPORT_OPENING_PRESET_ID = 'jpeg';
 const EXPORT_PRESET_MODIFIED = '__modified__';
 /** 16-bit output never passes the 8-bit resampler, so its queue is one native-size target. */
 const DEEP_SIZE_TARGETS: ExportSizeTarget[] = [{ scale: 1, suffix: '' }];
@@ -920,12 +920,12 @@ export function ExportDialog({
     setExportError(null);
     setExportErrorStorageFull(false);
     previewView.fit(false);
-    // Open ready: the last-used settings, else the Web preset — never an empty "Choose a preset".
+    // Open ready: the last-used settings, else the photo at its own size — never an empty "Choose a preset".
     const last = loadLastExportPreset();
-    const web = quickPresets.find((preset) => preset.id === EXPORT_OPENING_PRESET_ID);
+    const opening = quickPresets.find((preset) => preset.id === EXPORT_OPENING_PRESET_ID);
     if (last) applyQuickPreset({ ...last, id: 'last-used' });
     // The default opening must not change the document's matte: PNG/WebP chosen later export what main did.
-    else if (web) applyQuickPreset({ ...web, background: exportBackground });
+    else if (opening) applyQuickPreset({ ...opening, background: exportBackground });
     setInitializedVisit(visit);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Seed opening settings once per visit after the source is current; a later refresh preserves the person's edits.
   }, [open, openingSettingsPending, review, sourceIsCurrent, visit]);
@@ -1729,11 +1729,12 @@ export function ExportDialog({
   const onlyTarget = selectedDownloadTargets.length === 1 ? selectedDownloadTargets[0] : undefined;
   const actionSize = onlyTarget && !byteLimitDraft.enabled && onlyTarget.format === exportFormat && onlyTarget.scale === activeTarget.scale
     && shownSize && (sizeKnown || lastSizeRef.current?.group === sizeGroup) ? exportSizeText(shownSize) : null;
+  const smallerSize = exportSmallerSize(selectedDownloadTargets, scopedSourceWidth, scopedSourceHeight);
   const exportPrimaryLabel = exporting
     ? exportEncodingLabel
     : partialBatch
       ? remainingRevision ? EXPORT_REMAINING_REVISION_COPY.action : EXPORT_WORKSPACE_COPY.remaining
-      : exportPrimaryActionLabel(selectedTargetCount, selectedDownloadTargets[0]?.format ?? exportFormat, actionSize);
+      : exportPrimaryActionLabel(selectedTargetCount, selectedDownloadTargets[0]?.format ?? exportFormat, actionSize, smallerSize);
   const exportDisabledReason = exporting ? EXPORT_WORKSPACE_COPY.exportPending
     : sourceReason ?? byteLimit.error ?? (avifExportBlocked ? EXPORT_AVIF_PENDING_COPY.actionReason
       : displayedQueueError ?? scopedDimensionsReason ?? queueError
@@ -2164,7 +2165,7 @@ export function ExportDialog({
                           valueText={losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : undefined}
                         />
                       </div>
-                    ) : <p className="min-w-0 flex-1 self-center text-[12px] leading-4 text-secondary">{EXPORT_FLOW_COPY.lossless}</p>}
+                    ) : <p className="min-w-0 flex-1 self-center text-[12px] leading-4 text-secondary">{EXPORT_FLOW_COPY.lossless(effectiveSizeTargets.some((target) => target.scale !== 1))}</p>}
                     <div
                       className="w-[88px] shrink-0 text-right"
                       aria-busy={displayedPreview.status === 'loading' || undefined}
@@ -2464,6 +2465,7 @@ export function ExportDialog({
                     {runRecord
                       ? exportFooterSummary(true, runRecord.total, runRecord.queuedCount, exportProgress?.singleFileName ?? null)
                       : exportFooterSummary(true, selectedTargetCount, formatPlan.queuedCount, selectedDownloadTargets[0]?.fileName ?? null)}
+                    {!runRecord && selectedTargetCount > 1 && smallerSize ? ` · ${exportLargestSize(smallerSize)}` : null}
                   </div>
                   {footerReason ? <p className="mt-1 text-[11px] leading-4 text-primary" role="status">{footerReason}</p> : null}
                   {exportBatchProgress ? (

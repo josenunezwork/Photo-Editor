@@ -1,5 +1,5 @@
 2048 src/ui/projects/CullMode.tsx
 2122 src/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups.tsx
-2365 src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx
-3046 src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx
+2365 src/ui/projects/project-methods-lazy/ProjectLooksDialog.tsx
+3046 src/ui/projects/project-methods-lazy/LookResultsReview.tsx
 5444 src/ui/projects/ProjectDetail.tsx

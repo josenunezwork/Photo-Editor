@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { extractImageDensityFromBytes } from '@/lib/image/density';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 
-import { blobMatchesExportFormat, encodePixelsToBlob, type PixelBuffer } from './encode';
+import { blobMatchesExportFormat, encodePixelsToBlob, type PixelBuffer } from './exportFormats';
 import { exportResizeDimensions } from './exportOptions';
 
 function patternPixels(width: number, height: number, alpha = 255): PixelBuffer {

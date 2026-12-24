@@ -1,0 +1,138 @@
+/**
+ * Which layers carry the photo a person sees. Finding a subject reads the finished picture, while a mask belongs to a
+ * layer, and the selected layer may be empty, a copy underneath, or an adjustment. What acts on a found subject asks here.
+ */
+import { layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { layerHasPaint, layerStrengthAt } from '@/lib/layer/layerContentBounds';
+import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
+import { projectLayerGrouping } from '@/lib/layer/layerGrouping';
+import type { Document } from '@/model/Document';
+import { createGroupLayer, findLayerById, type Layer } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
+import type { Point } from '@/model/types';
+import type { PhotoMaskTarget } from './photoMaskLayers';
+
+export type PhotoMaskTargetResult = { readonly status: 'ready'; readonly target: PhotoMaskTarget }
+  | { readonly status: 'none' } | { readonly status: 'locked'; readonly name: string };
+
+const GRID = 6;
+/** Weaker than this, a layer is a tint over what is under it. */
+const SEEN = 0.25;
+/** From here on, nothing under the layer shows. */
+const COVERS = 0.95;
+/** The share of the subject a placed picture must hold to be part of the photo, not something standing on it. */
+const PART = 0.1;
+
+function gridPoints(x: number, y: number, w: number, h: number): Point[] {
+  const at = (index: number, start: number, length: number) => Math.min(start + length - 1, Math.floor(start + (index + 0.5) * length / GRID));
+  return Array.from({ length: GRID * GRID }, (_, index) => ({ x: at(index % GRID, x, w), y: at(Math.floor(index / GRID), y, h) }));
+}
+
+/** Points well inside the subject; the strongest found when it is too thin or soft to have any. */
+function subjectPoints({ bounds, data, width }: Selection): Point[] {
+  if (!bounds) return [];
+  const points = gridPoints(bounds.x, bounds.y, bounds.w, bounds.h)
+    .map((point) => ({ point, coverage: data[point.y * width + point.x] ?? 0 })).filter(({ coverage }) => coverage > 0);
+  const inside = points.filter(({ coverage }) => coverage >= 0.9);
+  if (inside.length) return inside.map(({ point }) => point);
+  if (points.length) return points.map(({ point }) => point);
+  let best = 0, bestAt = 0;
+  for (let y = bounds.y; y < bounds.y + bounds.h; y += 1) {
+    for (let x = bounds.x; x < bounds.x + bounds.w; x += 1) if (data[y * width + x]! > best) { best = data[y * width + x]!; bestAt = y * width + x; }
+  }
+  return best > 0 ? [{ x: bestAt % width, y: Math.floor(bestAt / width) }] : [];
+}
+
+/** The layer and the groups it sits in, innermost first. */
+function lineage(document: Document, layer: Layer): Layer[] {
+  const line: Layer[] = [];
+  for (let part: Layer | null = layer; part && !line.includes(part); part = findLayerById(document.layers, part.parentId) ?? null) line.push(part);
+  return line;
+}
+
+interface SeenLayer { readonly layer: Layer; readonly share: number; readonly clear: boolean }
+
+/** Every pixel, text and shape layer from the top down, with the share of the points where it is really seen, until nothing under shows. */
+function seenLayers(document: Document, points: readonly Point[]): SeenLayer[] {
+  const seen: SeenLayer[] = [];
+  let open = [...points];
+  for (let index = document.layers.length - 1; index >= 0 && open.length > points.length * 0.03; index -= 1) {
+    const layer = document.layers[index]!;
+    if (layer.type !== 'raster' || layer.clipToBelow) continue;
+    const line = lineage(document, layer);
+    if (line.some(({ visible }) => !visible)) continue;
+    // A group's mask is not measured, so what is inside one never counts as covering.
+    const solid = line.every(({ blendMode, hasMask, maskEnabled, type }) => (blendMode === 'normal' || blendMode === 'pass-through')
+      && !(type === 'group' && hasMask && maskEnabled));
+    const strengths = open.map((point) => layerStrengthAt(document.layers, layer, point));
+    seen.push({ layer, share: strengths.filter((strength) => strength >= SEEN).length / points.length, clear: strengths.some((strength) => strength < SEEN) });
+    if (solid) open = open.filter((_, at) => strengths[at]! < COVERS);
+  }
+  return seen;
+}
+
+const isPicture = ({ text, vector }: Layer) => !text && !vector;
+
+function fillsDocument(document: Document, layer: Layer): boolean {
+  const { x, y, w, h } = layerDocumentBounds(layer);
+  return x <= 1 && y <= 1 && x + w >= document.width - 1 && y + h >= document.height - 1;
+}
+
+/** The layer or group whose mask already cuts the visible photo out, so a new background only has to go under it. */
+export function maskedPhotoLayer(document: Document): Layer | null {
+  const seen = seenLayers(document, gridPoints(0, 0, document.width, document.height)).filter(({ layer, share }) => isPicture(layer) && share >= 0.05);
+  const chosen = seen.find(({ layer }) => layer.id === document.activeLayerId) ?? seen.find(({ layer }) => fillsDocument(document, layer));
+  const owner = chosen && lineage(document, chosen.layer).find(({ hasMask, maskEnabled }) => hasMask && maskEnabled);
+  // A mask that still shows the whole layer has cut nothing out.
+  return owner && (owner.type === 'group' || chosen.clear) ? owner : null;
+}
+
+/** Whether a person sees any of this layer inside the selection. */
+export function layerShowsInSelection(document: Document, layerId: string, selection: Selection): boolean {
+  return seenLayers(document, subjectPoints(selection)).some(({ layer, share }) => layer.id === layerId && share > 0);
+}
+
+/**
+ * Where a mask that keeps `subject` goes: on the one layer that shows it, or on a new group when the photo is several
+ * layers together (a retouch painted above it, an adjustment). Words, shapes and small pictures standing on the photo stay out.
+ */
+export function photoMaskTarget(document: Document, subject: Selection, groupName: string, samePicture: (a: Layer, b: Layer) => boolean): PhotoMaskTargetResult {
+  const seen = seenLayers(document, subjectPoints(subject));
+  let parts = seen.filter(({ layer, share }) => isPicture(layer) && share >= PART).map(({ layer }) => layer);
+  if (!parts.length) parts = seen.filter(({ share }) => share >= PART).map(({ layer }) => layer);
+  if (!parts.length) return { status: 'none' };
+  // Paint anywhere on a layer as large as the photo belongs to the photo, also where the subject is not.
+  parts = seen.map(({ layer }) => layer).filter((layer) => parts.includes(layer)
+    || (isPicture(layer) && fillsDocument(document, layer) && layerHasPaint(layer)));
+
+  const lines = parts.map((layer) => lineage(document, layer).map(({ id }) => id));
+  const parentId = lines[0]!.slice(1).find((id) => lines.every((line) => line.indexOf(id) > 0)) ?? null;
+  const siblings = document.layers.filter((layer) => layer.parentId === parentId);
+  const places = lines.map((line) => siblings.findIndex(({ id }) => line.includes(id)));
+  const first = Math.min(...places);
+  let last = Math.max(...places);
+  // An adjustment right above would change the new background too: white would not stay white.
+  for (let at = last + 1; at < siblings.length; at += 1) {
+    const layer = siblings[at]!;
+    if (layer.type === 'adjustment' || layer.clipToBelow) last = at;
+    else if (layer.type !== 'raster' || !isPicture(layer) || layerHasPaint(layer)) break;
+  }
+  const range = siblings.slice(first, last + 1);
+  const locked = range.find((layer) => layerMaskEditLockedReason(document, layer));
+  if (locked) return { status: 'locked', name: (lineage(document, locked).find((layer) => layer.locked) ?? locked).name };
+
+  const base = range[0]!;
+  const picture = parts[parts.length - 1]!;
+  const copiesBelow = siblings.slice(0, first)
+    .filter((layer) => layer.type === 'raster' && layer.visible && isPicture(layer) && samePicture(layer, picture)).map(({ id }) => id);
+  if (base.type === 'raster' && !base.hasMask && !range.slice(1).some(({ clipToBelow }) => !clipToBelow)) {
+    return { status: 'ready', target: { layer: base, document, copiesBelow } };
+  }
+  const group = createGroupLayer({ name: groupName, width: document.width, height: document.height, parentId, blendMode: 'normal' });
+  const rootIds = range.map(({ id }) => id);
+  const inside = (layer: Layer) => lineage(document, layer).some(({ id }) => rootIds.includes(id));
+  const grouped = projectLayerGrouping(document, {
+    rootIds, parentId, layerIndex: document.layers.reduce((top, layer, at) => (inside(layer) ? at : top), -1),
+  }, group);
+  return { status: 'ready', target: { layer: findLayerById(grouped.layers, group.id) ?? group, document: grouped, copiesBelow } };
+}

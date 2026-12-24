@@ -125,11 +125,13 @@ Symmetry painting is not applied to Quick Mask strokes.
 These single-key shortcuts are ignored while the focus is in a text field, so typing a layer name or
 a brush-tip name never switches tools.
 
-**Workspace placement.** In the **Pro** workspace the toolbar shows all 27 tools directly. When the
-window is too short for one column, the rail widens to two columns, read across and
-then down, with a hairline between families (move and transform, select, crop, paint, fill, retouch,
-type, pen and shape, and view), so with a mouse or trackpad every tool is visible at 1440 × 900. If two columns
-still do not fit, as at 1280 × 720, a chevron appears above and below the tool list, each disabled once you reach
+**Workspace placement.** In the **Pro** workspace the toolbar holds all 27 tools in one column, and
+related tools share a button: Move with Free Transform, Lasso with Magnetic Lasso, Magic Wand with Quick
+Selection, Brush with Pencil, Bucket Fill with Gradient, Clone with Healing Brush, Dodge / Burn with
+Sponge, Blur / Sharpen with Smudge, and Pen with Direct Selection. Hold such a button for a moment, or
+press the **Right arrow** key on it, to choose the other tool; the button then shows the one you used
+last. Each tool keeps its own shortcut. Hairlines part the families. When the window is too short for
+the column, a chevron appears above and below the tool list, each disabled once you reach
 that end, with the cut edge faded; the rail can also be scrolled directly. In
 **Essentials** the toolbar shows a shorter set — Move, Free Transform, Marquee, Crop, Brush, Eraser,
 Bucket Fill, Gradient, Text, Color Picker, Zoom, Hand — and the rest live behind the **More tools**
@@ -154,18 +156,19 @@ Fill**.
 ## The Tool Options bar
 
 The Tool Options bar sits directly under the menu bar and rebuilds itself for the active tool. Its
-left end always shows the tool identity: the tool name, an **Options** badge, and the tool's keyboard
-shortcut. With no document open the whole bar is disabled and shows only the dimmed tool name; the
+left end always shows the tool's name; the shortcut is in the tool button's tooltip. After it come the
+values that matter most, then the mode, then the rest. With no document open the whole bar is disabled and shows only the dimmed tool name; the
 status bar says how to open, paste or create a document.
 
-Two control shapes recur, with whole-word labels (and extra controls moving together into **More**
-when space is tight, then returning to the bar when space is available):
+Two control shapes recur, with whole-word labels (options you
+rarely change wait in **More** and join the bar once changed; when space is tight more of them move
+there, and a dot on **More** says a changed one is inside):
 
 - **Sliders** (labeled `Size`, `Hardness`, `Opacity`, `Flow`, `Smoothing`, `Exposure`, `Rate`, `Strength`,
   `Angle`, `Width`, `Sides`) have a drag track plus a numeric readout on the right. The readout is
   also a scrub handle.
-- **Compact numbers** (labeled `Threshold`, `Spacing`, `Feather`, `Seg`, `W`, `H`, `Size`, `Line`, `Track`) pair a
-  scrub grip with a click-to-type field. Typed values are clamped to the control's range.
+- **Compact numbers** (labeled `Threshold`, `Spacing`, `Feather`, `Segments`, `W`, `H`, `Size`, `Line`, `Track`) pair a
+  scrub grip with a click-to-type field. A field also takes a sum, such as `20+5`. Typed values are clamped to the control's range.
 
 Every scrub handle behaves the same way: drag horizontally to change the value, hold **Shift** while
 dragging for coarse steps (×10) or **Alt** for fine steps (×0.1), **double-click** to reset to that
@@ -173,7 +176,8 @@ control's default, and use the arrow keys when it has keyboard focus.
 
 Tool options are **not** undo-tracked, so changing a slider never appears in History.
 
-The **Pro** Status Bar shows the current recipe on wide windows, for example:
+In **Pro**, the color-depth button in the status bar opens **About this photo**, which shows the current
+recipe, for example:
 
 ```
 Size 48 px · Hardness 80% · Opacity 100% · Flow 100% · Spacing 10%
@@ -201,7 +205,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 
 | Control | Default | Range |
 | --- | --- | --- |
-| Size (`brush-size`) | 48 px | 1–512, on the slider and on `[` / `]` alike |
+| Size (`brush-size`) | 48 px | 1–1000, on the slider and on `[` / `]` alike |
 | Hardness | 80% | 0–100 |
 | Opacity (brush) | 100% | 0–100 |
 | Flow | 100% | 0–100 |
@@ -277,7 +281,10 @@ inside the ring. Healing uses a fixed footprint without pressure scaling.
 **The brush ring.** Every tool that lays down a dab — Brush, Pencil, Eraser, Clone, Healing Brush,
 Dodge / Burn, Sponge, Blur / Sharpen and Smudge — plus Liquify, which has its own size, draws a ring
 at the pointer showing the brush footprint at the current zoom. The ring is red for the Eraser, blue
-for Clone and the Healing Brush, and near-white for every other tool that draws it. When hardness is
+for Clone and the Healing Brush, and near-white for every other tool that draws it. When you change
+the size or hardness it fills for a moment with the brush's softness and shows the new value. A `+` or
+`−` beside it says which way Dodge / Burn, Sponge, Blur / Sharpen and Quick Selection will work.
+**Caps Lock** swaps the ring for a fine crosshair. When hardness is
 between 1 and 99 a second dashed inner ring shows where the falloff begins; at 0 or 100, and for the
 Pencil and Liquify, only the outer ring is drawn. Healing Brush caps its Size control and ring
 at the same 192 px diameter.
@@ -346,7 +353,7 @@ the layer center, so a layer that has been moved or rotated still mirrors about 
 
 - **Vertical** mirrors left ↔ right; **Horizontal** mirrors top ↔ bottom; **Both Axes** gives a
   four-way kaleidoscope.
-- **Radial** adds a **Seg** field (2–16 rotational copies, default 6) and a **Rotations / Mirrored**
+- **Radial** adds a **Segments** field (2–16 rotational copies, default 6) and a **Rotations / Mirrored**
   toggle. *Rotations* paints one copy per segment; *Mirrored* reflects each segment as well, which is
   the classic mandala arrangement.
 
@@ -630,6 +637,7 @@ Alt reverses Grow, Shrink and Twirl; [/] changes size."*
 - **Grow** — swells pixels out from the brush center. Hold Alt (Option on a Mac) as you press to shrink.
 - **Shrink** — pinches pixels in to the brush center. Hold Alt to grow.
 - **Twirl** — turns pixels counterclockwise. Hold Alt to turn clockwise.
+- Hold the button to keep growing, shrinking or turning, also with the pointer still. One hold is one undo step.
 - **Size** (10–512, default 120) — *Diameter of the liquify brush, in pixels.*
 - **Strength** (1–100, default 50) — *How strongly each pass warps the pixels.*
 
@@ -682,7 +690,8 @@ the mask instead of the pixels.
 For Brush, Pencil, and Bucket Fill the mask is single-channel, so the foreground color contributes its
 **luminance**: white paints the mask in, black paints it out, mid grays give partial coverage. The
 Eraser removes mask coverage regardless of the foreground color. **Hide** and **Reveal** in the options
-bar pick the color for you, and **X** swaps them; on an inverted mask white hides and black reveals. A Gradient placed on a mask is
+bar pick the color for you, and **X** swaps them. An inverted mask works the same way: white
+always reveals and black always hides, as its thumbnail shows. A Gradient placed on a mask is
 composited through the compositor's dedicated mask path rather than as color.
 
 Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and Liquify refuse while a mask

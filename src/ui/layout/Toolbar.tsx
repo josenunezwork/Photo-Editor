@@ -28,6 +28,7 @@ import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { maskHintState, toolTooltipMeta } from '@/lib/shell/statusHintText';
 import { useAskAreaHint } from './askAreaHint';
 import { glideViewportChange } from '@/lib/shell/viewportGlide';
+import { useTriedColor } from '@/lib/shell/triedColor';
 import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';
 import {
   type ToolbarColorTarget,
@@ -242,6 +243,7 @@ export function Toolbar() {
   const resetColors = useEditorStore((state) => state.resetColors);
   const foregroundChipRef = useRef<HTMLSpanElement>(null);
   const backgroundChipRef = useRef<HTMLSpanElement>(null);
+  const triedForeground = useTriedColor('foreground'), triedBackground = useTriedColor('background');
   const chipColors = useRef([foregroundColor, backgroundColor]);
   // Reset, a mask target and a picked colour can all exchange the same two values, and those stay instant: only a
   // press of Swap or its key marks the change as a trade.
@@ -521,7 +523,9 @@ export function Toolbar() {
       return;
     }
 
-    if (stop.toolId === null
+    const deletes = event.key === 'Delete' || event.key === 'Backspace';
+
+    if (stop.toolId === null && !deletes
       && (event.key !== 'Escape' || event.target.getAttribute('data-state') === 'open')) {
       return;
     }
@@ -540,7 +544,7 @@ export function Toolbar() {
     event.preventDefault();
     event.stopPropagation();
 
-    if (event.key !== 'Escape') {
+    if (event.key !== 'Escape' && !deletes) {
       return;
     }
 
@@ -555,7 +559,9 @@ export function Toolbar() {
       return;
     }
 
-    canvas.focus({ preventScroll: true });
+    // Delete means nothing on a tool button, so the photo gets the key as if it had focus; the rail keeps its place.
+    if (deletes) canvas.dispatchEvent(new KeyboardEvent('keydown', event.nativeEvent));
+    else canvas.focus({ preventScroll: true });
   };
 
   return (
@@ -732,16 +738,16 @@ export function Toolbar() {
       <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', pro && '[@media(max-height:760px)]:mb-0', !document && 'opacity-dim')} ref={footRef}>
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch
-            className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded-[var(--radius-mark)] border border-strong transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
+            className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded-[var(--radius-mark)] border border-[var(--control-edge)] transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             chipRef={backgroundChipRef}
-            color={backgroundColor}
+            color={triedBackground ?? backgroundColor}
             onChange={previewBackground}
             target="background"
           />
           <ToolbarColorSwatch
             className="focus-ring-within absolute left-0 top-0 h-7 w-7 overflow-hidden rounded-[var(--radius-mark)] border border-primary shadow-[0_0_0_2px_var(--bg-panel)] transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             chipRef={foregroundChipRef}
-            color={foregroundColor}
+            color={triedForeground ?? foregroundColor}
             onChange={previewForeground}
             target="foreground"
           />

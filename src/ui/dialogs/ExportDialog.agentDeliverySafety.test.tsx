@@ -48,8 +48,8 @@ const encodeMocks = vi.hoisted(() => ({
 // ExportDialog measures with the real encoder, but the actual encode/download
 // boundary belongs to the canvas host. Keep this suite deterministic at both
 // seams: mocked preview encoding plus an asserted onSubmit request.
-vi.mock('@/lib/export/encode', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/lib/export/encode')>();
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/export/exportFormats')>();
 
   return {
     ...original,

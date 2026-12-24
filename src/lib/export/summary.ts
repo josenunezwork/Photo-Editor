@@ -1,5 +1,5 @@
-import type { ExportFormat } from './encode';
-import { exportExtension, stripExportExtension } from './encode';
+import type { ExportFormat } from './exportFormats';
+import { exportExtension, stripExportExtension } from './exportFormats';
 import { sanitizeFileName } from '@/lib/project/gimpshop';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { EXPORT_CODEC_COPY } from './exportCodecCopy';
