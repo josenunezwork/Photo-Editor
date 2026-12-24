@@ -7,7 +7,7 @@ import type { GeneralImageFailureHelp } from './generalImageFailureHelp';
 import { EngineStateMark, engineStateMarkAbsent, engineStateMarkKind } from './EngineStateMark';
 import { downloadGeneralImageDiagnostic } from './generalImageDiagnostic';
 import { EngineFailureCard } from './EngineProblemFixRow';
-import { engineFailureForTask, engineFailureSends } from './engineFailureView';
+import { engineFailureForTask } from './engineFailureView';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as COPY } from './generalImageFailureCardCopy';
 import { generalImageFailureReassurance, generalImageFailureTone } from './generalImageRecoveryContext';
 
@@ -24,7 +24,7 @@ const QUIET_ACTION_CLASS = 'focus-ring inline-flex min-h-7 w-fit items-center ro
  * what happened, what to check, then the actions, so it mounts the two halves apart with `part`; without it the card
  * is one block.
  */
-export function GeneralImageFailureCard({ part, view, sentence, help, disabled, retryDisabled, retryDisclosure, retryHold, retryBlockedReason, onRetry, onTryOnDevice, onNewRequest, onKeepAndFinish, checkHistory, canTryOnDevice = false, onOpenEngineDoor }: Readonly<{
+export function GeneralImageFailureCard({ part, view, sentence, help, disabled, retryDisabled, retryDisclosure, retryHold, retryBlockedReason, onRetry, onTryOnDevice, onNewRequest, onKeepAndFinish, checkHistory, engineGone = false, canTryOnDevice = false, onOpenEngineDoor }: Readonly<{
   part?: 'sentence' | 'actions';
   view: GeneralImageTaskView;
   sentence: string;
@@ -39,6 +39,8 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
   onNewRequest: () => void;
   onKeepAndFinish?: (tool: GeneralImageFinishTool) => void;
   checkHistory?: string;
+  /** The engine this request went to was stopped or replaced since, so what it said of itself is moot and only pairing again helps. */
+  engineGone?: boolean;
   /** The request's words can be done on this device, so a usage limit offers that as its quiet second action. */
   canTryOnDevice?: boolean;
   /** The engine door; without one Fix in Image Engine… falls back to desktop Accounts or a connection check. */
@@ -46,7 +48,7 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
 }>) {
   const retryDescriptionId = useId();
   const retry = help?.action === 'try-again';
-  const stop = onKeepAndFinish ? null : engineFailureForTask(view, retry);
+  const stop = onKeepAndFinish || engineGone ? null : engineFailureForTask(view, retry);
   // A draft to keep comes before a used-up plan's wait; the sentence beside it already says when the plan is back.
   const engineFailure = stop?.kind === 'usage-limit' && help === null ? null : stop;
   const action = retry ? onRetry : help?.action === 'try-on-device' ? onTryOnDevice : onNewRequest;
@@ -92,9 +94,9 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
     if (part === 'actions') return null;
     return <EngineFailureCard failure={engineFailure} className={surface}
       mark={<EngineStateMark kind={engineStateMarkKind(view)} absent={engineStateMarkAbsent(view)} className={surface === WARN_SURFACE_CLASS ? 'text-warn' : 'text-secondary'} />}
-      reassurance={generalImageFailureReassurance(view)} busy={disabled || (retryDisabled && engineFailureSends(engineFailure))} onDevice={canTryOnDevice}
+      reassurance={generalImageFailureReassurance(view)} busy={disabled} startRefused={retryDisabled} resend={retry} onDevice={canTryOnDevice}
       consent={retry && (retryHold || retryDisclosure || retryBlockedReason) ? <>{retryHold}{retryDisclosure ? <p>{retryDisclosure}</p> : null}{retryBlockedReason ? <p>{retryBlockedReason}</p> : null}</> : null}
-      details={diagnostic} onTryAgain={onRetry} onSendAgain={retry ? onRetry : onNewRequest} onReword={onNewRequest} onOnDevice={onTryOnDevice} onOpenEngineDoor={onOpenEngineDoor} />;
+      details={diagnostic} onTryAgain={onRetry} onSendAgain={onRetry} onReword={onNewRequest} onOnDevice={onTryOnDevice} onOpenEngineDoor={onOpenEngineDoor} />;
   }
   if (part === 'sentence') return <div data-general-image-failure-sentence="true" data-general-image-failure-tone={generalImageFailureTone(view)} className={`grid gap-1 ${surface}`}>{said}</div>;
   return <section aria-label={COPY.title} data-general-image-failure-help={help?.action ?? undefined} className={part === 'actions' ? 'grid gap-2 px-3' : `grid gap-2 ${surface}`}>

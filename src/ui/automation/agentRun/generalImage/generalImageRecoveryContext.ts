@@ -4,7 +4,8 @@ import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, 
 import type { GeneralImageCandidate, GeneralImageTaskPhase, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import type { GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from '@/automationRuntime/generalImage/generalImageModelRoutingCopy';
-import { engineProblemSentence } from './engineProblemCopy';
+import { engineProblemSentence, engineProblemToolOutdated } from './engineProblemCopy';
+import { engineLimitReset } from './engineProblemFixCopy';
 
 export function isCurrentGeneralImageReview(candidate: GeneralImageCandidate, view: GeneralImageTaskView): boolean {
   return candidate.hardChecks === 'passed' && candidate.review === 'accepted'
@@ -27,11 +28,15 @@ export function hasUnmetGeneralImageRequirements(view: GeneralImageTaskView): bo
 /** Refusal causes a repeat of the same Start cannot cure: the request, the limit or the key has to change first. */
 const UNCURED_BY_RETRY = new Set<GeneralImageModelRefusalCause>(['request-too-large', 'call-over-limit', 'allowance-exhausted', 'schema-rejected', 'provider-rejected', 'provider-auth', 'provider-quota']);
 
+/** When the used-up plan a request stopped on is back, epoch ms, if its tool gave a time worth waiting for; null otherwise. */
+export function generalImageLimitReset(view: GeneralImageTaskView): number | null {
+  return view.terminalReason === 'provider-unavailable' && view.engineProblem?.kind === 'usage-limit' ? engineLimitReset(view.engineProblem.until, Date.now()) : null;
+}
+
 /** A used-up plan that named its reset is the exception: the same request works then, and its card holds the button until then. */
 function curedByRetry(view: GeneralImageTaskView): boolean {
   const cause = view.modelRefusalCause;
-  return !cause || !UNCURED_BY_RETRY.has(cause) || (cause === 'provider-quota' && view.terminalReason === 'provider-unavailable'
-    && view.engineProblem?.kind === 'usage-limit' && view.engineProblem.until !== undefined);
+  return !cause || !UNCURED_BY_RETRY.has(cause) || (cause === 'provider-quota' && generalImageLimitReset(view) !== null);
 }
 
 /**
@@ -134,12 +139,18 @@ export function generalImageRecoveryGuidance(view: GeneralImageTaskView, canRetr
   // A refused model turn names its own next step; the cause is a closed value the controller set, never model text.
   if (view.modelRefusalCause && (view.phase === 'failed' || view.phase === 'partial')) {
     const cause = view.modelRefusalCause;
+    // A used-up plan's own sentence already says when it is back and what to do until then; Send Again is on its card.
+    const reset = generalImageLimitReset(view);
+    if (reset !== null && canRetry) return null;
+    if (reset !== null && reset <= Date.now()) return view.phase === 'failed' || view.candidates.length === 0 ? guidance.failedFresh : view.canProceed ? guidance.proceed : guidance.incomplete;
     return !canRetry && (cause === 'provider-rate-limited' || cause === 'provider-unavailable' || cause === 'turn-deadline') ? guidance.modelRefusalFresh[cause] : guidance.modelRefusal[cause];
   }
   if (view.phase !== 'failed' && view.phase !== 'partial' && view.phase !== 'unsupported') return view.canProceed ? guidance.proceed : null;
   if (view.modelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls) return guidance.modelCallLimit;
   if (view.modelAllowanceMicros > 0 && view.modelCostMicros >= view.modelAllowanceMicros) return guidance.modelAllowanceLimit;
   if (view.canProceed) return guidance.proceed;
+  // A tool too old for the engine: its own sentence names every step, and its card checks for the update instead of sending.
+  if (view.phase === 'failed' && view.terminalReason === 'provider-unavailable' && view.engineProblem && engineProblemToolOutdated(view.engineProblem)) return null;
   if (view.phase === 'failed') return canRetry ? guidance.failed : guidance.failedFresh;
   return view.phase === 'unsupported' ? guidance.unsupported : guidance.incomplete;
 }

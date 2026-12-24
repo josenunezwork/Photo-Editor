@@ -5,9 +5,12 @@ import { upcomingTimeText } from '@/lib/shell/timeFormat';
 // engineProblem.ts is a small leaf and platformHost is already in the shell; nothing of the request panel is imported,
 // so Ask's Send card can read these words without pulling the panel's modules into Ask's chunk.
 
-/** How each tool is named, and the command a person runs to sign in to it; the command only for the command-line tools. */
-const TOOLS: Readonly<Record<GeneralImageEngineProblemTool, Readonly<{ name: string; command?: string }>>> = Object.freeze({
-  'claude-cli': { name: 'Claude Code', command: 'claude' },
+/**
+ * How each tool is named, and the command a person runs to sign in to it; the command only for the command-line tools.
+ * `update` is the tool's own update command, for the one tool the engine names as too old.
+ */
+const TOOLS: Readonly<Record<GeneralImageEngineProblemTool, Readonly<{ name: string; command?: string; update?: string }>>> = Object.freeze({
+  'claude-cli': { name: 'Claude Code', command: 'claude', update: 'claude update' },
   'codex-cli': { name: 'Codex', command: 'codex' },
   'agy-cli': { name: 'Antigravity', command: 'agy' },
   gemini: { name: 'Gemini' },
@@ -18,6 +21,16 @@ const TOOLS: Readonly<Record<GeneralImageEngineProblemTool, Readonly<{ name: str
 /** The sign-in command the sentence names for a command-line tool, so a fix button copies exactly those words; null for the services. */
 export function engineProblemToolCommand(tool: GeneralImageEngineProblemTool | undefined): string | null {
   return tool ? TOOLS[tool].command ?? null : null;
+}
+
+/** The command that updates a tool the engine is too new for, to show and copy; null where the engine never says that. */
+export function engineProblemToolUpdate(tool: GeneralImageEngineProblemTool): string | null {
+  return TOOLS[tool].update ?? null;
+}
+
+/** A tool too old for the engine. Only Claude's provider says so, and it says nothing else with this kind (claudeCliProvider.ts). */
+export function engineProblemToolOutdated(problem: GeneralImageEngineProblem): boolean {
+  return problem.kind === 'cli-not-accepted' && problem.tool === 'claude-cli';
 }
 
 /** Settings a copied start or restart command cannot repeat (engineProblem.ts, `omits`). */
@@ -74,13 +87,13 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
     case 'cli-updated':
       return `${name ?? 'The engine’s command-line tool'} was updated. ${desktop ? 'Choose Restart Image Engine' : 'Restart the engine'}, then send again.${desktop ? '' : leftOut(problem)}`;
     case 'cli-not-accepted':
-      // The engine names this for Claude only when its command-line tool is too old to run a request (claudeCliProvider.ts).
-      if (problem.tool === 'claude-cli') return `${name} is too old for this engine. ${desktop ? `Update it, ${RESTART}` : 'Run claude update in Terminal, restart the engine'}, then send again.`;
+      if (engineProblemToolOutdated(problem)) return `${name} is too old for this engine. ${desktop ? `Update it, ${RESTART}` : `Run ${tool?.update} in Terminal, restart the engine`}, then send again.`;
       return `This engine accepts only one version of ${name ?? 'its command-line tool'}, and a different one is installed. Restarting as before won’t help: start the engine set to accept the installed version, then send again.${desktop || !problem.pin ? '' : leftOut(problem)}`;
     case 'usage-limit': {
       const who = name ?? 'The model';
+      if (problem.until !== undefined && problem.until <= now) return `${who}’s usage limit has reset, so you can send this request now.`;
       const until = generalImageEngineProblemResetAt(problem, now);
-      const other = desktop ? `choose another for Thinking in ${ACCOUNTS}` : 'restart the engine with a different model';
+      const other = desktop ? `open ${ACCOUNTS} and choose another for Thinking` : 'restart the engine with a different model';
       return until !== null
         ? `${who} has reached its usage limit until ${upcomingTimeText(until, now, options.locale)}. Try again then, or ${other}.`
         : `${who} has reached its usage limit. Try again when it resets, or ${other}.`;

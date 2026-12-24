@@ -801,6 +801,7 @@ describe('a used-up Claude plan', () => {
     ['a refused window, then a warning about another window', [fiveHour, recorded[0], sentence], { resetsAtMs: 1_793_924_400_000 }],
     ['a refused window that a later event allows again', [refused(), recorded[0], other], undefined],
     ['two refused windows, back when the later one is', [refused(), fiveHour, other], named],
+    ['two refused windows, one of them without a time', [refused(), refused({ rateLimitType: 'five_hour', resetsAt: undefined }), other], { resetsAtMs: null }],
     ['a server throttle', [errored('Server is temporarily limiting requests (not your usage limit)')], undefined],
     ['words that only mention a limit', [errored('The label says: you\u2019ve hit your limit')], undefined],
   ])('reads %s the same way at exit 1 and at exit 0', (_name, frames, expected) => {

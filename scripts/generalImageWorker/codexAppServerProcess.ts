@@ -305,7 +305,6 @@ class AppServer {
     this.stderrBytes = 0;
     this.upstreamRetries = {};
     this.limitNotices.clear();
-    this.quotaResetsAtMs = null;
   }
 
   hasCacheRoute(role: Role): boolean {

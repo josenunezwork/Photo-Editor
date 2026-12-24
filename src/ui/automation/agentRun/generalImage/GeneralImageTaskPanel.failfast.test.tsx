@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
 import { createGeneralImageFollowupController, generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
@@ -20,8 +20,13 @@ import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGeneratio
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { AskEnginePausedLine, useAskEngineHeldReply } from '@/ui/automation/agentRun/creative/partner/AskEnginePausedLine';
 import { ENGINE_FAIL_FAST, engineFailFastGuard } from './engineFailFastGuard';
+import { engineProblemSentence } from './engineProblemCopy';
+import { ENGINE_FAILURE_COPY, engineProblemFixTime } from './engineProblemFixCopy';
+import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
@@ -115,7 +120,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   workspace.remove();
-  engineFailFastGuard.clear();
+  engineFailFastGuard.recordSuccess();
   vi.unstubAllGlobals();
   vi.useRealTimers();
   act(() => useEditorStore.setState({ document: null }));
@@ -239,7 +244,7 @@ describe('GeneralImageTaskPanel fail-fast outcome recording', () => {
   /** Pairs a worker and starts one request whose controller reports what `onStart` sets (the lane's follow-up). */
   async function startOne(onStart: (setView: (next: GeneralImageTaskView) => void) => Promise<void>, status: GeneralImageWorkerStatus = worker) {
     const controller = childController(onStart);
-    const pairWorker = vi.fn(async () => ({ controller, status }));
+    const pairWorker = vi.fn(async (_address: string) => ({ controller, status }));
     render(
       <TooltipProvider>
         <GeneralImageTaskPanel initialGoal="Replace the sign" onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => source)}
@@ -253,7 +258,7 @@ describe('GeneralImageTaskPanel fail-fast outcome recording', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.start })); });
     for (let i = 0; i < 4; i += 1) await act(async () => {});
-    return controller;
+    return { controller, pairWorker };
   }
   const providerFailure = (taskId: string): GeneralImageTaskView => ({ ...idle, taskId, phase: 'failed', terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-unavailable', source, error: 'Model provider unavailable.' });
 
@@ -352,6 +357,82 @@ describe('GeneralImageTaskPanel fail-fast outcome recording', () => {
     expect(engineFailFastGuard.isPaused()).toBe(false);
     engineFailFastGuard.recordFailure();
     expect(engineFailFastGuard.isPaused()).toBe(false);
+  });
+
+  const usedUp = (taskId: string, until: number): GeneralImageTaskView => ({ ...providerFailure(taskId), modelRefusalCause: 'provider-quota', engineProblem: { kind: 'usage-limit', tool: 'claude-cli', until } });
+  const engineCard = () => document.querySelector('[data-engine-failure-card]');
+
+  it('a used-up plan never pauses Ask, and the line Ask still holds says when the plan is back, not that the engine is', async () => {
+    const until = Date.now() + 120 * 60_000;
+    for (const task of ['limit-a', 'limit-b', 'limit-c']) {
+      await startOne(async setView => { setView(usedUp(task, until)); });
+      cleanup();
+    }
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    // A request held by an earlier pause that has since lifted.
+    const held = { id: 1, goal: 'Replace the sign', express: false, available: true, ownsReply: true, onOpen: vi.fn() };
+    render(<AskEnginePausedLine paused={held} />);
+    const said = () => document.querySelector('[data-engine-failure-sentence]')?.textContent ?? null;
+    /** What Ask keeps as its reply to the held words. */
+    const { result: kept } = renderHook(() => useAskEngineHeldReply(held));
+    await waitFor(() => expect(said()).not.toBeNull());
+    expect(said()).toContain(engineProblemFixTime(until, Date.now()));
+    expect(kept.current).toBe(said());
+    act(() => { engineFailFastGuard.recordSuccess(); });
+    expect(said()).toBe(ENGINE_FAILURE_COPY.back);
+    expect(kept.current).toBe(said());
+  });
+
+  it('a used-up plan thrown by the start is not the third failure either', async () => {
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    await startOne(async () => { throw new GeneralImageModelTurnError('provider-refused', null, null, 'provider-quota'); });
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    expect(engineFailFastGuard.limit()).not.toBeNull();
+  });
+
+  it('while a plan is out the words beside Send Again are its own, and Details moves on when the plan is back', async () => {
+    let setView = null as ((next: GeneralImageTaskView) => void) | null;
+    const { controller } = await startOne(async set => { setView = set; set(usedUp('limit-held', Date.now() + 60 * 60_000)); });
+    vi.useFakeTimers({ now: Date.now() });
+    const until = Date.now() + 60_000;
+    act(() => { setView!(usedUp('limit-held', until)); });
+    const primary = () => document.querySelector<HTMLButtonElement>('[data-engine-failure-primary]')!;
+    const details = () => document.querySelector('[data-general-image-details]')!.textContent!;
+    const described = (primary().getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent ?? '').join(' ');
+    expect(described).toContain(primary().textContent!);
+    expect(described).toContain(engineProblemFixTime(until, Date.now()));
+    expect(described).not.toContain('Try Again');
+    expect(details()).toContain(engineProblemFixTime(until, Date.now()));
+    expect(details()).not.toContain(COPY.newTask);
+    for (let wake = 0; wake < 2; wake += 1) act(() => { vi.advanceTimersByTime(30_000); });
+    for (const stillOut of [engineProblemFixTime(until, Date.now()), engineProblemSentence({ kind: 'usage-limit', tool: 'claude-cli' }), RECOVERY_COPY.guidance.modelRefusal['provider-quota']]) {
+      expect(details()).not.toContain(stillOut);
+    }
+    await act(async () => { fireEvent.click(primary()); });
+    expect(controller.start).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['a used-up plan', usedUp('limit-old', Date.now() + 60 * 60_000)],
+    ['a tool too old', { ...providerFailure('old-tool'), modelRefusalCause: null, engineProblem: { kind: 'cli-not-accepted', tool: 'claude-cli' } }],
+    ['a busy model', providerFailure('busy')],
+  ] as const)('once another engine answers, the card for %s gives way to Pair Again, which pairs with that engine', async (_, view) => {
+    const { pairWorker } = await startOne(async setView => { setView(view); });
+    const pairAgain = () => document.querySelector('[data-general-image-failure-action="pair-again"]');
+    expect(pairAgain()).toBeNull();
+    act(() => { generalImageSessionSetup.offer('ab'.repeat(32)); generalImageConnection.paired({ ...worker, workerId: 'restarted' }); });
+    expect(engineCard()).toBeNull();
+    const address = generalImageSessionAddress();
+    await act(async () => { fireEvent.click(pairAgain()!); });
+    expect(pairWorker.mock.lastCall?.[0]).toBe(address);
+  });
+
+  it('a lost connection comes before a used-up plan too', async () => {
+    await startOne(async setView => { setView(usedUp('limit-lost', Date.now() + 60 * 60_000)); });
+    act(() => { generalImageConnection.transportFailed(); });
+    expect(engineCard()).toBeNull();
+    expect(document.querySelector('[data-general-image-failure-action="pair-again"]')).not.toBeNull();
   });
 
   it('an express start (no click) does not lift the pause (round 4)', async () => {
