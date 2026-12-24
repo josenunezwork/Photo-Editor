@@ -32,6 +32,7 @@ export function ChoiceControl({
   description,
   disabled,
   disabledReason,
+  inputClassName,
   inputRef,
   label,
   onChange,
@@ -40,7 +41,7 @@ export function ChoiceControl({
   rowClassName = DEFAULT_ROW_CLASS,
   type,
   ...props
-}: ChoiceControlProps & { type: 'checkbox' | 'radio' }) {
+}: ChoiceControlProps & { inputClassName?: string; type: 'checkbox' | 'radio' }) {
   const descriptionId = useId();
   const reasonId = useId();
   const reason = disabled ? disabledReason?.trim() || null : null;
@@ -54,6 +55,7 @@ export function ChoiceControl({
         {...props}
         aria-describedby={describedBy}
         aria-disabled={reason ? 'true' : props['aria-disabled']}
+        className={inputClassName}
         disabled={disabled && !reason}
         // Refused: a no-op handler keeps the input controlled, so React puts the box back after the cancelled click.
         onChange={reason ? refuseChange : onChange}
@@ -87,7 +89,7 @@ function refuseChange(): void {}
 /** The whole row is the hit target: 32 px on a fine pointer, 44 px on a coarse one. */
 export const DEFAULT_ROW_CLASS = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
 /** Hover tint on the row; the padding is cancelled by the negative margin so the box does not move. */
-export const ROW_HOVER_CLASS = '-mx-1.5 rounded-[6px] px-1.5 transition-colors duration-[var(--motion-fast)] hover:bg-[var(--control-fill-hover)]';
+export const ROW_HOVER_CLASS = '-mx-1.5 rounded-[6px] px-1.5 transition-colors duration-[var(--motion-fast)] hover:bg-[var(--control-fill-hover)] active:bg-[var(--control-track)]';
 
 export interface CheckboxProps extends ChoiceControlProps {
   /**
