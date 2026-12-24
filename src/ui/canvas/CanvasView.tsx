@@ -312,6 +312,7 @@ import type { InlineTextEditState, InlineTextPress, LayerPickerState } from './h
 import { OPEN_FILE_INPUT_ACCEPT, useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
 import { usePhotoAtSave } from './hooks/usePhotoAtSave';
 import { useProjectSaveFeedback } from '@/ui/canvas/hooks/useProjectSaveFeedback';
+import { saveAfterStroke } from '@/ui/canvas/hooks/saveAfterStroke';
 import {
   createLayerBlendPreview,
   documentForLayerBlendPreview,
@@ -7656,7 +7657,9 @@ export function CanvasView() {
   const projectSaveReady = useCallback(() => !sourceDocumentEditIsActive() && !tabOperationBusyRef.current && deferHeavyWorkRef.current.size === 0,
     [sourceDocumentEditIsActive, tabOperationBusyRef]);
   saveLinkedProjectRef.current = (doc, link) => saveLinkedProjectDocument(doc, link, projectSavePorts, projectSaveReady);
-  const requestDocumentSave = useCallback(() => saveCurrentDocument(projectSavePorts, projectSaveReady), [projectSavePorts, projectSaveReady]);
+  const documentSaveRef = useRef(() => Promise.resolve(false));
+  documentSaveRef.current = () => saveCurrentDocument(projectSavePorts, projectSaveReady);
+  const requestDocumentSave = useCallback(() => saveAfterStroke(() => documentSaveRef.current()), []);
   saveCurrentDocumentRef.current = requestDocumentSave;
   const revertDocumentToSaved = useCallback(async () => {
     try {

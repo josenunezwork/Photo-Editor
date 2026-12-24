@@ -270,6 +270,7 @@ export function NavigatorPanel() {
                 max={1}
                 min={0}
                 onChange={(position) => { zoomViewportAtCenter(useEditorStore.getState, settleSliderZoom(useEditorStore.getState().viewport.zoom, sliderPositionToZoom(position))); }}
+                onThumbDoubleClick={fitView}
                 step={0.001}
                 tooltip="Drag to zoom in or out"
                 value={zoomToSliderPosition(viewport.zoom)}

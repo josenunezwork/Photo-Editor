@@ -10,6 +10,7 @@ import {
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { REFINEMENT_START_RADII } from '@/lib/selection/refinementStartRadii';
 import { selectionAdjustSummary, type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import { SELECTION_REFINEMENT_COPY as COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { refinementSelectionText } from '@/ui/canvas/selectionRefinementControlsCopy';
@@ -125,6 +126,7 @@ export function SelectionAdjustDialog({
           <div className="space-y-1.5">
             <SelectionRefinementNumberInput key={kind} inputRef={radiusInputRef} onCommit={onRadiusChange} value={radius} />
             <Slider
+              defaultValue={REFINEMENT_START_RADII[kind]}
               label={COPY.radius}
               max={1024}
               min={0}
@@ -229,6 +231,7 @@ export function SelectionAdjustDialog({
             />
           </div>
           <Slider
+            defaultValue={REFINEMENT_START_RADII[kind]}
             label={COPY.radius}
             max={1024}
             min={0}

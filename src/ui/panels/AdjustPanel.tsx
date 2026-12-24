@@ -90,7 +90,6 @@ import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clampFinite } from '@/lib/mathUtils';
 import { countOps, filterOpCategories, firstOp, flattenOps, opDescription, adjustmentSearchEmptyState } from '@/lib/shell/adjustmentSearch';
-import { sourceByteSizeLabel, sourceFingerprintLabel } from '@/lib/image/sourceProvenance';
 import { type InspectorDisclosureId, type InspectorDisclosurePrefs, PANEL_DOCK_AUXILIARY_RESET_EVENT } from '@/lib/shell/panelDock';
 import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
@@ -165,12 +164,14 @@ import { useSaveLookWorkflow } from './adjust/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './adjust/SaveLookWorkspace';
 import { STEP_KEY_RUN_HANDLERS } from '@/lib/history/stepKeyRun';
 import { LookStrengthRow } from './adjust/LookStrengthRow';
+import { RasterSourceDetails } from './adjust/RasterSourceDetails';
 import { LOOK_GRID_CLASS, LOOK_PRESET_AUDITION_HELP_ID, LOOK_TILE, LookCell, LookFavoriteButton, LookPresetButton } from './adjust/LookCell';
 import { useSmallPhotoPictures } from './adjust/useSmallPhotoPictures';
 import { LookMoreMenu, type LookMenuAction } from './adjust/LookMoreMenu';
 import { LookRenameField } from './adjust/LookRenameField';
 import { LOOK_GROUP_LABEL, LOOK_LIST_COPY, lookCopyName, lookDeletedText, lookRenamedText } from './adjust/lookListCopy';
 import { groupLooks, nextLookIndex } from '@/lib/effect/lookGrid';
+import { undoLookStrengthRun } from '@/lib/effect/putLookOn';
 import { setFavoriteLook, useFavoriteLookIds } from '@/lib/effect/favoriteLooks';
 import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './adjust/useLayerStylePresetWorkflow';
 import { useTextStylePresetWorkflow } from './adjust/useTextStylePresetWorkflow';
@@ -231,7 +232,6 @@ import {
 } from './adjust/inspectorPrimitives';
 import { stackMoveTarget } from './stackReorder';
 import { countNoun, shortenName } from '@/lib/shell/copyFormat';
-import { exactTimeText } from '@/lib/shell/timeFormat';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_CHIP_GHOST, BUTTON_ICON, BUTTON_ICON_MINI, BUTTON_ICON_SMALL, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -245,11 +245,10 @@ function isCancelableOnEscape(type: AdjustmentOpType): boolean {
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Shared inspector primitives           — Constants and disclosure/popover helpers centralize panel chrome without owning editor state.
 //   2. Panel orchestration                   — Store selectors, lazy LUT loading, look audition, solo preview, and assembly share one reversible lifecycle.
-//   3. Source provenance and preset dialogs  — Source truth and reusable-preset forms stay presentation-only and reject blank names.
-//   4. Geometry and layout frames            — Alignment, transforms, handoff, and guide controls use store actions; frames never alter artwork.
-//   5. Text editing and shared controls      — Drafts, formatting, presets, handoff, and rasterization preserve cancellation and lock refusals.
-//   6. Layer-style registry and stack        — The exhaustive style-spec record drives add, reorder, edit, and preset controls for the active layer.
-//   7. Effect rows and node editor           — Rows manage stack order while registered parameters use begin/preview/commit/cancel transactions.
+//   3. Geometry and layout frames            — Alignment, transforms, handoff, and guide controls use store actions; frames never alter artwork.
+//   4. Text editing and shared controls      — Drafts, formatting, presets, handoff, and rasterization preserve cancellation and lock refusals.
+//   5. Layer-style registry and stack        — The exhaustive style-spec record drives add, reorder, edit, and preset controls for the active layer.
+//   6. Effect rows and node editor           — Rows manage stack order while registered parameters use begin/preview/commit/cancel transactions.
 // Search for "── N." to jump. Readers that parse this file as text: adjust/lutImportBoundary.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1236,6 +1235,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const commitLookStrength = (percent: number) => {
     if (!wornLook || percent === Math.round(wornLook.strength * 100)) return;
     showLookStrength(percent);
+    cancelLookStrengthFrame();
+    stopLookPresetPreview();
+    if (undoLookStrengthRun(wornLook.preset.id, percent / 100)) return;
     changeLook(wornLook.preset, '', wornLook.preset.label + ' ' + percent.toString() + '%');
   };
   const changeLookStrength = (percent: number) => {
@@ -1244,7 +1246,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     lookStrengthFrameRef.current ??= window.requestAnimationFrame(() => {
       lookStrengthFrameRef.current = null;
       const preset = wornLook?.preset ?? triedLookPresetRef.current;
-      if (preset) startLookPresetPreview(preset);
+      // Back where it began, the photo already shows it, and a drag let go there commits nothing that would clear the preview.
+      if (wornLook && lookStrengthPercentRef.current === Math.round(wornLook.strength * 100)) stopLookPresetPreview();
+      else if (preset) startLookPresetPreview(preset);
     });
   };
   const leaveLookStrength = () => {
@@ -1852,63 +1856,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   );
 }
 
-// ── 3. Source provenance and preset dialogs ──────────────────────────────────
-
-function RasterSourceDetails({ layer }: { layer: Layer }) {
-  const provenance = layer.sourceProvenance;
-
-  if (!provenance) {
-    return (
-      <div aria-label="Raster source provenance" data-source-link-state="not-linked" role="group">
-        <p className="px-3 py-2 text-[11px] leading-4 text-muted">
-          This layer was not opened from a file.
-        </p>
-      </div>
-    );
-  }
-
-  const modified = provenance.original.lastModified === null
-    ? 'Unavailable'
-    : exactTimeText(provenance.original.lastModified);
-  const exactByteSize = provenance.original.byteSize.toLocaleString() + ' bytes';
-
-  return (
-    <div
-      aria-label="Raster source provenance"
-      data-source-link-state={provenance.capabilities.linkedFile}
-      role="group"
-    >
-      <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1.5 px-3 py-2 text-[11px] leading-4">
-        <dt className="text-muted">Imported</dt>
-        <dd className="text-secondary">{provenance.importMode === 'open' ? 'Opened as document' : 'Placed as layer'}</dd>
-        <dt className="text-muted">File</dt>
-        <dd className="break-all text-secondary">{provenance.original.name}</dd>
-        <dt className="text-muted">Type</dt>
-        <dd className="break-all font-mono text-secondary">{provenance.original.type}</dd>
-        <dt className="text-muted">File size</dt>
-        <dd className="text-secondary" title={exactByteSize}>
-          {sourceByteSizeLabel(provenance.original.byteSize)}
-        </dd>
-        <dt className="text-muted">Modified</dt>
-        <dd className="text-secondary">{modified}</dd>
-        <dt className="text-muted">File check</dt>
-        <dd>
-          <div className="text-secondary">{sourceFingerprintLabel(provenance)}</div>
-          {provenance.original.fingerprint ? (
-            <code className="block break-all font-mono text-[11px] leading-3 text-muted">
-              {provenance.original.fingerprint.value}
-            </code>
-          ) : null}
-        </dd>
-      </dl>
-      <p className="border-t border-border bg-panel px-3 py-2 text-[11px] leading-4 text-muted">
-        The picture is saved inside this document. To pick up changes to the file, open it again.
-      </p>
-    </div>
-  );
-}
-
-// ── 4. Geometry and layout frames ────────────────────────────────────────────
+// ── 3. Geometry and layout frames ────────────────────────────────────────────
 
 function cropDisabledReason(document: Document | null, layer: Layer, target: LayerAlignTarget, hasSelection: boolean): string | null {
   return pixelLayerFitDisabledReason(layer, 'canvas', hasSelection, 'crop')
@@ -2290,7 +2238,7 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
   );
 }
 
-// ── 5. Text editing and shared controls ──────────────────────────────────────
+// ── 4. Text editing and shared controls ──────────────────────────────────────
 
 function TextEditorSection({
   active,
@@ -3029,7 +2977,7 @@ function textAlignIcon(align: NonNullable<Layer['text']>['align']): ReactNode {
   return <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />;
 }
 
-// ── 6. Layer-style registry and stack ────────────────────────────────────────
+// ── 5. Layer-style registry and stack ────────────────────────────────────────
 
 interface StyleParamSpec {
   name: string;
@@ -3768,7 +3716,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
   );
 }
 
-// ── 7. Effect rows and node editor ───────────────────────────────────────────
+// ── 6. Effect rows and node editor ───────────────────────────────────────────
 
 /**
  * The row's category and opacity text. The panel holds the pre-drag document through an

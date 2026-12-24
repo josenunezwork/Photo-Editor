@@ -48,7 +48,7 @@ const SWATCH_COPY = {
 
 /**
  * A 22px colour swatch (dialog-language.md "Controls"): a hairline ring and a 3px gap frame the colour. A click opens
- * the app's own picker popover (ColorPickerPopover.tsx). A click outside, or Enter in a value field, keeps the new
+ * the app's own picker popover (ColorPickerPopover.tsx). A click outside, or Enter, keeps the new
  * colour; Esc puts the old one back (an Esc while a field holds a draft only reverts that draft). A colour typed and
  * entered while the picker stays open is a yes: Esc then goes back no further than that one. Focus returns to the swatch.
  */
