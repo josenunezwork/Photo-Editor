@@ -1,0 +1,6 @@
+{
+  "lane": "pq-second-try",
+  "files": ["src/lib/automation/generalImage/sources/types.ts"],
+  "kind": "equivalent",
+  "reason": "Adds one type-only `declare readonly replyDetail?: string` field and its comment to SourceUnavailableError. It emits no code: esbuild's output for the file before and after is byte-identical, so no saved Look can render differently."
+}
