@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2c31b2ade0050ab82d5c9ff523d11982d68e4552",
-  "editorRevision": "2c31b2ade0050ab82d5c9ff523d11982d68e4552",
+  "qualifiedBase": "079b96d301ab980060b1f74cc99b013c50bfc3b3",
+  "editorRevision": "079b96d301ab980060b1f74cc99b013c50bfc3b3",
   "files": [
     {
       "path": "index.html",
@@ -3516,8 +3516,8 @@
     },
     {
       "path": "src/index.css",
-      "sha256": "c538f8303e3e2a1a40f8272bb9b2176fab847dc9a20f23055a34e6a2b8a66ed5",
-      "bytes": 67872
+      "sha256": "a07b323b45cb6165b6f55a9fa9ebccb9986406e4c069d1f4c3c74c86d4bf99e0",
+      "bytes": 68338
     },
     {
       "path": "src/lib/autoEnhance.ts",
