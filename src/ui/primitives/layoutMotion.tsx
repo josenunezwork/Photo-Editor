@@ -76,6 +76,114 @@ export class FoldMotion extends Component<FoldMotionProps> {
   override render(): null { return null; }
 }
 
+interface PanelBodyMotionProps {
+  /** The panel's body, under a positioned section that clips it. */
+  readonly of: RefObject<HTMLElement | null>;
+  readonly open: boolean;
+}
+
+/** A panel's content inside a fold: it fades in as the panel opens and leaves a fading copy, scrolled as it was, as it folds. */
+export class PanelBodyMotion extends Component<PanelBodyMotionProps> {
+  override getSnapshotBeforeUpdate(previous: PanelBodyMotionProps): null {
+    const el = this.props.of.current;
+    if (!previous.open || this.props.open || !canPlay(el)) return null;
+    // A copy starts at the top of every scroller, and can only be scrolled once it is in the document.
+    const scrolled = [el, ...el.querySelectorAll('*')].map(node => node.scrollTop);
+    const ghost = leaveGhost(el);
+    if (ghost) [ghost, ...ghost.querySelectorAll('*')].forEach((node, index) => { if (scrolled[index]) node.scrollTop = scrolled[index]; });
+    return null;
+  }
+
+  override componentDidUpdate(previous: PanelBodyMotionProps): void {
+    const el = this.props.of.current;
+    if (!previous.open && this.props.open && canPlay(el)) play(el, [{ opacity: 0 }, { opacity: 1 }], MOTION_MS.move, MOTION_EASE.out);
+  }
+
+  override render(): null { return null; }
+}
+
+interface DockFoldMotionProps {
+  /** The grid whose rows are groups (`[data-pro-dock-group]`) of folding panels (their `section` children). */
+  readonly of: RefObject<HTMLElement | null>;
+  /** Changes when a panel folds, opens or the divider is put back. Any other new layout is simply made. */
+  readonly change: string;
+}
+
+interface DockLayout { readonly rows: string; readonly heights: ReadonlyMap<HTMLElement, number>; readonly scrolls: ReadonlyMap<HTMLElement, number> }
+
+function dockLayout(dock: HTMLElement): DockLayout {
+  const groups = Array.from(dock.querySelectorAll<HTMLElement>(':scope > [data-pro-dock-group]'));
+  return {
+    rows: getComputedStyle(dock).gridTemplateRows,
+    heights: new Map(groups.flatMap(group => Array.from(group.querySelectorAll<HTMLElement>(':scope > section')))
+      .map(section => [section, section.getBoundingClientRect().height])),
+    scrolls: new Map([...groups, ...dock.querySelectorAll<HTMLElement>('[data-pro-dock-scroll]')].map(box => [box, box.scrollTop])),
+  };
+}
+
+/** Whether `dock` is partway through a fold; `then` runs once it has ended, and not if another fold takes over. */
+export function afterDockFold(dock: HTMLElement, then: () => void): boolean {
+  const fold = running.get(dock);
+  if (fold?.playState !== 'running') return false;
+  void fold.finished.then(then, () => undefined);
+  return true;
+}
+
+/**
+ * Folds a whole dock on one clock. One panel opening resizes its neighbours, both groups and the divider, so every
+ * height runs together and the column always adds up. The play waits for a microtask: the dock settles its layout
+ * over several commits before it paints, and the fold runs from the first of them to the last.
+ */
+export class DockFoldMotion extends Component<DockFoldMotionProps> {
+  private from: DockLayout | null = null;
+  private frame = 0;
+
+  override getSnapshotBeforeUpdate(previous: DockFoldMotionProps): null {
+    const dock = this.props.of.current;
+    if (previous.change === this.props.change || this.from || !canPlay(dock)) return null;
+    this.from = dockLayout(dock);
+    // The dock's own effects measure the layout next, and must read it at rest, not partway through the last fold.
+    cancelAnimationFrame(this.frame);
+    for (const el of [dock, ...this.from.heights.keys()]) running.get(el)?.cancel();
+    queueMicrotask(() => {
+      const from = this.from;
+      this.from = null;
+      if (from && dock.isConnected) this.play(dock, from);
+    });
+    return null;
+  }
+
+  override componentDidUpdate(): void { /* React warns about a snapshot with no reader. */ }
+
+  override componentWillUnmount(): void { cancelAnimationFrame(this.frame); }
+
+  private play(dock: HTMLElement, from: DockLayout): void {
+    const to = dockLayout(dock);
+    if (from.rows !== to.rows) play(dock, [{ gridTemplateRows: from.rows }, { gridTemplateRows: to.rows }], MOTION_MS.move, MOTION_EASE.out);
+    for (const [section, end] of to.heights) {
+      // Held for every panel, moved or not: a flexible one would stretch into the room the others have not reached yet.
+      const held = { minHeight: '0px', flexGrow: 0, flexShrink: 0, flexBasis: 'auto' };
+      play(section, [{ ...held, height: `${String(from.heights.get(section) ?? end)}px` }, { ...held, height: `${String(end)}px` }], MOTION_MS.move, MOTION_EASE.out);
+    }
+    // A group still short of its final length would clamp the place it was scrolled to, and a list that follows its
+    // newest row would chase it through heights it only passes. A panel's own list stands where it will end.
+    const scrolls = [...to.scrolls];
+    const clock = running.get([...to.heights.keys()][0] ?? dock);
+    if (!clock) return;
+    const follow = () => {
+      const progress = clock.playState === 'running' ? clock.effect?.getComputedTiming().progress ?? 1 : 1;
+      for (const [box, end] of scrolls) {
+        const start = box.hasAttribute('data-pro-dock-group') ? from.scrolls.get(box) ?? end : end;
+        box.scrollTop = start + (end - start) * progress;
+      }
+      if (progress < 1) this.frame = requestAnimationFrame(follow);
+    };
+    follow();
+  }
+
+  override render(): null { return null; }
+}
+
 interface ListMotionProps {
   /** The element whose children are the rows. React must key them, so a row keeps its node. */
   readonly of: RefObject<HTMLElement | null>;

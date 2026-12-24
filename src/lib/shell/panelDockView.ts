@@ -17,13 +17,14 @@ import {
   PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX,
   PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT,
   PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX,
+  PRO_PANEL_DOCK_LAYER_ROWS,
+  PRO_PANEL_DOCK_LAYERS_MIN_PX,
   PRO_PANEL_DOCK_LOWER_PANEL_IDS,
   PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
   PRO_PANEL_DOCK_PANEL_HEADER_PX,
   PRO_PANEL_DOCK_SPLIT_EVENT,
   PRO_PANEL_DOCK_SPLIT_KEY,
   PRO_PANEL_DOCK_STACK_MIN_ROWS,
-  PRO_PANEL_DOCK_TALL_HEIGHT_PX,
   type ProPanelDockLowerPanelId,
   type ProPanelDockRoom,
   type ProPanelDockRoomInput,
@@ -366,7 +367,7 @@ export function proPanelDockStackHeight(input: ProPanelDockStackInput): number |
   const available = Math.max(0, height - handle);
   const { ceiling, rows, rowsWithin } = desktopProPanelDockRows(available, chrome, row, layerCount);
   const kept = Math.max(
-    height >= PRO_PANEL_DOCK_TALL_HEIGHT_PX ? 4 : 2,
+    PRO_PANEL_DOCK_LAYER_ROWS,
     rowsWithin(available - PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX)
   );
   return Math.max(floor, Math.ceil(Math.min(ceiling, chrome + Math.min(rows, kept) * row)));
@@ -395,12 +396,12 @@ export function proPanelDockHistorySlack(row: number): number {
 }
 
 /**
- * The stack's floor under a placed divider: Layers keeps 216 px, an open Color 84 px, a closed panel
+ * The stack's floor under a placed divider: Layers keeps its own minimum, an open Color 84 px, a closed panel
  * its header, and an open History its reserve beside an open Layers (`historyReserve`), else 84 px.
  */
 export function proPanelDockUserStackMinimum(open: { layers: boolean; history: boolean; color: boolean; historyReserve: number | null }): number {
   const header = PRO_PANEL_DOCK_PANEL_HEADER_PX;
-  return (open.layers ? 216 : header)
+  return (open.layers ? PRO_PANEL_DOCK_LAYERS_MIN_PX : header)
     + (open.history ? open.historyReserve ?? 84 : header)
     + (open.color ? 84 : header)
     + PRO_PANEL_DOCK_STACK_GAPS_PX;
