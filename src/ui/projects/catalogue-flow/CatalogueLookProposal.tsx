@@ -495,7 +495,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   readonly leftAloneIds?: ReadonlySet<string>;
   readonly onLookUsed?: (lookMethodId: string) => void;
 }) {
-  const proposal = useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed, ...(modelReady === undefined ? {} : { modelReady }) });
+  const proposal = useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed, suspended, ...(modelReady === undefined ? {} : { modelReady }) });
   const { adoptSettings } = proposal;
   useEffect(() => { if (adopt) adoptSettings(adopt.settings); },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one adoption per dialog close.

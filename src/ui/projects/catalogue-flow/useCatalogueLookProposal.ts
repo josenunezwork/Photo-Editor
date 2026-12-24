@@ -67,6 +67,8 @@ export interface CatalogueLookProposalHost {
   readonly modelReady?: boolean;
   /** Called once the run is submitted, with the saved look's id, so a choice made before the look existed is recorded. */
   readonly onLookUsed?: (lookMethodId: string) => void;
+  /** The card is hidden behind the Looks dialog, which may ask and run for itself: an answered question starts nothing here. */
+  readonly suspended?: boolean;
 }
 
 /** How long the line that names a replaced sample stays. */
@@ -131,7 +133,7 @@ export function smallerSizeChoice(widening: MarginWidening, choices: readonly Lo
  * click, accepts the samples, saves the look and starts it on every photo through the dialog's own Apply.
  * Unmounting cancels whatever is still being tried; nothing is saved or run before the click.
  */
-export function useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed, modelReady = true }: CatalogueLookProposalHost) {
+export function useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed, modelReady = true, suspended = false }: CatalogueLookProposalHost) {
   const [availability, setAvailability] = useState<Availability>('checking');
   const [view, setView] = useState<ProposalView>('samples');
   const [message, setMessage] = useState<string | null>(null);
@@ -366,11 +368,11 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     lookSaved.current = false;
     await authoring.acceptSamples(authoring.remaining);
   };
-  /** The model question was answered: the run the person already asked for goes on, unless they changed the look since. */
+  /** The model question was answered: the run the person already asked for goes on, unless they changed the look since or the card is hidden. */
   const goOnAfterModelAsk = (withoutModel: boolean) => {
     if (withoutModel) applyWithoutModel(); else dismissModelAsk();
     const asked = askedRun.current;
-    if (!asked || !ready || asked.shown !== version) return;
+    if (suspended || !asked || !ready || asked.shown !== version) return;
     setPressed({ run: runCount, total: authoring.projectPhotoIds.length });
     setCommitting(true);
     void startRun(asked.saved, projectPhotoIdsRef.current);

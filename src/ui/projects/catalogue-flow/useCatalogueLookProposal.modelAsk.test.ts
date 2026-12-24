@@ -38,7 +38,7 @@ afterEach(() => { vi.clearAllMocks(); mocks.version = { definition: {} }; });
 async function askedAfterUse() {
   const onStarted = vi.fn();
   mocks.apply.mockResolvedValueOnce(null).mockResolvedValue({ state: 'submitted', jobId: 'job' });
-  const hook = renderHook(() => useCatalogueLookProposal({ project, onStarted }));
+  const hook = renderHook(({ suspended }) => useCatalogueLookProposal({ project, onStarted, suspended }), { initialProps: { suspended: false } });
   await waitFor(() => expect(hook.result.current.ready).toBe(true));
   await act(async () => { await hook.result.current.applyToAll(); });
   expect(mocks.apply).toHaveBeenCalledTimes(1);
@@ -59,8 +59,18 @@ it.each([['Not Now', true], ['a finished download', false]])('%s starts the run 
 it('starts nothing when the look on the card was changed while the question stood', async () => {
   const { hook, onStarted } = await askedAfterUse();
   mocks.version = { definition: {} };
-  hook.rerender();
+  hook.rerender({ suspended: false });
   await act(async () => { hook.result.current.goOnAfterModelAsk(false); });
   expect(mocks.apply).toHaveBeenCalledTimes(1);
   expect(onStarted).not.toHaveBeenCalled();
+});
+
+it('starts nothing while the Looks dialog covers the card, and the button works again after it', async () => {
+  const { hook, onStarted } = await askedAfterUse();
+  hook.rerender({ suspended: true });
+  await act(async () => { hook.result.current.goOnAfterModelAsk(false); });
+  expect(mocks.apply).toHaveBeenCalledTimes(1);
+  expect(onStarted).not.toHaveBeenCalled();
+  hook.rerender({ suspended: false });
+  expect(hook.result.current.ready).toBe(true);
 });
