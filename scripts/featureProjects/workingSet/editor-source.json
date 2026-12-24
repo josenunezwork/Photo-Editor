@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b61297fffdc3b0dd6976aaa7de4c5f888e28f7a2",
-  "editorRevision": "b61297fffdc3b0dd6976aaa7de4c5f888e28f7a2",
+  "qualifiedBase": "36b6a13166186dc8faf4b63e3a34d62b73bc967e",
+  "editorRevision": "36b6a13166186dc8faf4b63e3a34d62b73bc967e",
   "files": [
     {
       "path": "index.html",
@@ -21706,8 +21706,8 @@
     },
     {
       "path": "src/ui/projects/away/ObjectModelAskLine.tsx",
-      "sha256": "80e515e1a633b06fdee6189099cdeef05c78b239298c98c1bac427f2248db7b3",
-      "bytes": 5409
+      "sha256": "478f0411d523b8dad0a24a81f69d0c0e4e6cb7f49dab32708f5da6339d640f1d",
+      "bytes": 5416
     },
     {
       "path": "src/ui/projects/away/ObjectModelNeedLine.tsx",
@@ -22006,8 +22006,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
-      "sha256": "4044eb50cee8a4f5aa0e81b608ffd4a21a4657fc7a168828b570778358ea1679",
-      "bytes": 53023
+      "sha256": "32ba5b577c5e07666e3c52645c4641da8d04b5fbe36dce8695db166d16593441",
+      "bytes": 53061
     },
     {
       "path": "src/ui/projects/catalogue-flow/LeftAloneLine.tsx",
@@ -22156,8 +22156,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueLookProposal.ts",
-      "sha256": "7523b519fe36b772a58d38b3d83d62b29881ecd47cd34e2a6d60ea78581c0d05",
-      "bytes": 24776
+      "sha256": "e8d1f309a0f926fc1bc75f94c4cf508cb32907ff9545f9a34190f6f622a3a02f",
+      "bytes": 25860
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueQuickExport.ts",
@@ -22186,8 +22186,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useProjectLookApply.ts",
-      "sha256": "fd5147f2161bb25b15788631fa583624fcd179743d017f499ddea553219c3bbe",
-      "bytes": 9835
+      "sha256": "db79d69047097fe23908cf72368142e2c93158dbdbc07fa63ffa107d99732135",
+      "bytes": 9917
     },
     {
       "path": "src/ui/projects/catalogue-flow/useProjectLookAuthoring.ts",
@@ -23056,8 +23056,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "1e677fadb572e20f8421518f5b7a965d67255abb988098c8c314c103bbf42e46",
-      "bytes": 154405
+      "sha256": "e6723a3222af19e377e4a93f3d7e55fa05a3d39ef800bb77ccba1c26c4c336e6",
+      "bytes": 154528
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
