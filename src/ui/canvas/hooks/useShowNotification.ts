@@ -2,7 +2,7 @@ import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import {
-  appendActiveNotification, appendNotificationHistory, conditionNotificationPolicy, NOTICE_KINDS, notificationWasUndone, operationNotificationPolicy,
+  appendActiveNotification, appendNotificationHistory, conditionNotificationPolicy, endFailuresOf, NOTICE_KINDS, notificationWasUndone, operationNotificationPolicy,
   snapshotNotificationDetails, type EditorNotification, type ShowNotification,
 } from '@/lib/platform/notifications';
 import { useEditorStore } from '@/state/editorStore';
@@ -26,6 +26,7 @@ export function useShowNotification(documentId: string | null, setToasts: SetNot
     if (NOTICE_KINDS[tone].isFailure) {
       recordDiagnostic({ kind: 'notification', code: 'editor-notification', message: 'editor-notification-error' });
     }
+    if (notification.operation) setToasts((current) => endFailuresOf(current, notification));
     if (!notification.quiet && !notificationWasUndone(notification, useEditorStore.getState().history.redoStack)) {
       setToasts((current) => appendActiveNotification(current, notification));
     }
