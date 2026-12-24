@@ -16,11 +16,13 @@ export interface ToolLesson {
 
 const SIZE = ['[ ]', 'changes size'] as const;
 
-/** The one gesture that gets a person going with `tool`, in the mode it is in. */
-export function toolLesson(tool: ToolId, options: ToolOptionsState): ToolLesson {
+/** The one gesture that gets a person going with `tool`, in the mode it is in; `movesSelection`: Move would take the selected pixels. */
+export function toolLesson(tool: ToolId, options: ToolOptionsState, movesSelection = false): ToolLesson {
   const alt = altKeyName();
   switch (tool) {
-    case 'move': return { picture: 'move', does: 'Drag to move the layer', also: ['Shift', 'keeps it straight'], made: 'drag' };
+    case 'move': return movesSelection
+      ? { picture: 'move', does: 'Drag to move the selected pixels', also: [alt, 'copies them'], made: 'drag' }
+      : { picture: 'move', does: 'Drag to move the layer', also: ['Shift', 'keeps it straight'], made: 'drag' };
     case 'transform': return { picture: 'transform', does: 'Drag a corner to resize', also: [alt, 'keeps the center'], made: 'drag' };
     case 'marquee': return { picture: options.marqueeShape === 'ellipse' ? 'ellipse' : 'marquee', does: 'Drag across what you want', also: ['Shift', 'keeps sides equal'], made: 'drag' };
     case 'lasso': return options.lassoMode === 'polygon'

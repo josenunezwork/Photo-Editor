@@ -102,6 +102,11 @@ function holdsSelectedPixels(document: EditorDocument, layer: Layer | null, copy
     && (copy || !selectionTakesWholeLayer(document.selection!, layer, pixels)));
 }
 
+/** Whether a drag with the Move tool would now move the selected pixels rather than a whole layer. */
+export function moveToolHoldsSelectedPixels(document: EditorDocument | null): boolean {
+  return document !== null && holdsSelectedPixels(document, activeLayerOf(document));
+}
+
 /** A layer that moves whole takes an outline drawn over it along; an outline round something else stays there. */
 function wholeMoveCarriesSelection(document: EditorDocument, offsets: Record<string, LocalPoint>): boolean {
   const bounds = document.selection?.bounds;
