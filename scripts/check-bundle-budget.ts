@@ -15,7 +15,7 @@ import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } fro
 import { HEAD_SCRIPTS, offlineDecisionErrors } from './offline-plan';
 import { evaluateOfflineDeadCode, findOfflineDeadCode, type OfflineDeadCode } from './offline-dead-code';
 import { decodeVlqSegment } from './source-map-segments';
-import { findRoundedBaselineDrift, parseRoundedBundleBaseline, type BundleGrowthTotals, type RoundedBundleBaseline } from './roundedBundleBaseline';
+import { findRoundedBaselineDrift, parseRoundedBundleBaseline, roundBundleBaseline, type BundleGrowthTotals, type RoundedBundleBaseline } from './roundedBundleBaseline';
 import {
   computeWorkerEvaluatedClosures,
   evaluateWorkerEvaluatedClosures,
@@ -4506,9 +4506,9 @@ function run(): void {
   if (cli.writeBaselinePath !== null) {
     const outPath = resolve(repoRoot, cli.writeBaselinePath);
     mkdirSync(dirname(outPath), { recursive: true });
-    writeFileSync(outPath, `${JSON.stringify(currentBaseline, null, 2)}\n`);
+    writeFileSync(outPath, `${JSON.stringify(roundBundleBaseline(artifactMode, totals), null, 2)}\n`);
     console.log(
-      `Wrote ${cli.writeBaselinePath} (${artifactMode}, revision ${headRevision.slice(0, 9)}, entry ${kb(totals.entryGzipBytes)}, boot ${kb(totals.bootGzipBytes)}, precache JS ${kb(totals.precacheJsGzipBytes)}, ${Object.keys(currentBaseline.chunks).length.toString()} logical chunks).`,
+      `Wrote ${cli.writeBaselinePath} (${artifactMode}, rounded to 1 kB from entry ${kb(totals.entryGzipBytes)}, boot ${kb(totals.bootGzipBytes)}, precache JS ${kb(totals.precacheJsGzipBytes)}).`,
     );
     return;
   }
