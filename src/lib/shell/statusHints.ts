@@ -15,6 +15,8 @@ export interface StatusHintLayer {
    * false by default, which keeps every caller that predates it byte-identical.
    */
   vector?: boolean;
+  /** Whether the layer is words the Text tool frames; optional like `vector`. */
+  text?: boolean;
 }
 
 export interface StatusHintContext {
