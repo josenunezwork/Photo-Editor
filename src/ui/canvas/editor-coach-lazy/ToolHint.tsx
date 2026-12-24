@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
@@ -8,6 +8,7 @@ import type { ToolId } from '@/model/EditorValueTypes';
 import { TOOL_LABELS } from '@/model/toolRegistry';
 import { useEditorStore } from '@/state/editorStore';
 import { BUTTON_CHIP_GHOST, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
+import { moveToolHoldsSelectedPixels } from '@/ui/canvas/hooks/useSelectedPixelsMove';
 import { MOTION_MS, usePresence } from '@/ui/primitives/motion';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
@@ -65,6 +66,19 @@ function useGestureMade(onMade: (tool: ToolId) => void): void {
   }, []);
 }
 
+/** Read when the selection, the layer or what is being edited changes, and not on every step of a drag. */
+function useMovesSelection(asked: boolean): boolean {
+  const selection = useEditorStore((state) => state.document?.selection ?? null);
+  const layerId = useEditorStore((state) => state.document?.activeLayerId ?? null);
+  const chosen = useEditorStore((state) => state.selectedLayerIds);
+  const target = useEditorStore((state) => state.activeEditTarget);
+  return useMemo(
+    () => asked && selection !== null && moveToolHoldsSelectedPixels(useEditorStore.getState().document),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the layer, the chosen layers and the edit target are read from the store
+    [asked, selection, layerId, chosen, target],
+  );
+}
+
 /**
  * The picked tool's one gesture, drawn beside the photo until the hand has made it once. It stands in the empty
  * strip above the photo, clear of the selection bar, and steps aside while a notice or a Look's name stands there;
@@ -108,9 +122,10 @@ export function ToolHint() {
   // What it said stays readable while it leaves, even when the next tool is already in hand.
   const [said, setSaid] = useState({ tool, farewell });
   if (!leaving && mounted && (said.tool !== tool || said.farewell !== farewell)) setSaid({ tool, farewell });
+  const movesSelection = useMovesSelection(mounted && said.tool === 'move');
   if (!mounted) return null;
 
-  const lesson = toolLesson(said.tool, options);
+  const lesson = toolLesson(said.tool, options, movesSelection);
   const finished = done === said.tool || (leaving && learned.includes(said.tool));
   return (
     <div

@@ -47,7 +47,7 @@ they are recorded as existing debt like the rest. None comes from this lane.
   `src/lib/automation/recipe/lookArea.ts` (value)
 - `src/lib/platform/archiveLimits.ts` ->
   `src/lib/image/colorProfile.ts` (value)
-- `src/ui/projects/catalogue-check-lazy/consistencySession.ts` ->
+- `src/ui/projects/consistency/consistencySession.ts` ->
   `src/lib/hosted/localPrivacy.ts` (value)
 
 Follow-up: move the shared parts of these ten down a layer and drop their rows, `projectLeftovers.ts` and `archiveLimits.ts`

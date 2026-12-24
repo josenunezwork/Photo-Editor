@@ -21,7 +21,7 @@ import {
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { DialogIconTile } from '@/ui/primitives/dialogParts';
 
-interface ClearHistoryDialogProps {
+export interface ClearHistoryDialogProps {
   workflow: ReturnType<typeof useHistoryClearWorkflow>;
 }
 

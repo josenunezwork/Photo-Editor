@@ -81,5 +81,5 @@ the person starts needs. It does not cover the SAM 2.1 model behind Ask's marks,
 
 - A new screen that uses the model cannot download it by accident. If it forgets the question, its photos are held.
 - Tests drive the real page client and worker against a counted network (`objectSegmentation.worker.allowed.test.ts`,
-  `projectMethodModelNeed.callSites.test.tsx`, `ProjectMethodsDialog.modelNeedList.test.tsx`).
+  `projectMethodModelNeed.callSites.test.tsx`, `ProjectLooksDialog.modelNeedList.test.tsx`).
 - The command-line batch runs its own copy of the model in Node and is not covered by this record.

@@ -7,6 +7,14 @@ import type { WholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFi
 /** The area the loupe shows, in photo pixels and in CSS pixels alike: that equality is what makes it 1:1. */
 export const LOUPE_WIDTH = 308;
 export const LOUPE_HEIGHT = 188;
+/** On a low window the 100% view gives up this much so that Denoise's last slider stands clear of the footer. */
+const LOW_LOUPE_HEIGHT = 144;
+/** `PREVIEW_ROOM` in FilterDialog switches at the same height. */
+const LOW_WINDOW = 780;
+
+export function loupeHeightFor(windowHeight: number): number {
+  return windowHeight < LOW_WINDOW ? LOW_LOUPE_HEIGHT : LOUPE_HEIGHT;
+}
 
 export interface PixelRect { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 export interface PixelSize { readonly width: number; readonly height: number }
@@ -177,8 +185,8 @@ export function loupeResult(
 }
 
 /** The loupe's rectangle around `center`, kept inside the photo. */
-export function loupeRegion(center: { readonly x: number; readonly y: number }, photo: PixelSize): PixelRect {
-  const w = Math.min(LOUPE_WIDTH, photo.width), h = Math.min(LOUPE_HEIGHT, photo.height);
+export function loupeRegion(center: { readonly x: number; readonly y: number }, photo: PixelSize, height: number): PixelRect {
+  const w = Math.min(LOUPE_WIDTH, photo.width), h = Math.min(height, photo.height);
   return {
     x: Math.max(0, Math.min(photo.width - w, Math.round(center.x - w / 2))),
     y: Math.max(0, Math.min(photo.height - h, Math.round(center.y - h / 2))),

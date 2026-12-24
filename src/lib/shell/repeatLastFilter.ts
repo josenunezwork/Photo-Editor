@@ -42,7 +42,7 @@ type PhotoActionRunner = (options: undefined, params: EditorCommandParameters, s
 export const REPEAT_LAST_FILTER_COPY = {
   idle: 'Repeat Last Filter',
   recent: 'Recent',
-  noFilter: 'Apply a filter first; this repeats it with the same settings',
+  noFilter: 'Apply a filter first',
   noLayer: 'Pick a layer that is not a group',
   noPhotoLayer: 'Pick an unlocked photo layer',
 } as const;

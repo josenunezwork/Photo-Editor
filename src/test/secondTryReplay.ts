@@ -6,7 +6,7 @@ import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerP
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn, nearMissSlotFits } from '@/lib/automation/generalImage/paidTurnCalls';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageImageServiceError, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import { parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -70,6 +70,18 @@ interface Run {
   readonly engineRefusesRepeat?: boolean;
   /** The second draft loses its comparison too. */
   readonly secondLoses?: boolean;
+  /** The comparison's reason when a draft loses; the default is one no check result has. */
+  readonly lostReason?: string;
+  /** The service's reason for refusing the first picture. */
+  readonly refusal?: GeneralImageServiceFailureReason;
+  /** The second picture is refused by the service for this reason. */
+  readonly secondRefusal?: GeneralImageServiceFailureReason;
+  /** The service's own words beside `refusal` / `secondRefusal`; the default is what its check writes for that reason. */
+  readonly refusalDetail?: string;
+  /** What a delivered picture is charged; 0 is a subscription's. */
+  readonly deliveredCharge?: number;
+  /** Every spend slot is always free, so only the flow's own rules bound the number of calls. */
+  readonly slotsAlwaysFree?: boolean;
   /** The turn was shown as one call: no extra slot is declared. */
   readonly oneCall?: boolean;
   /** What the refused first picture is charged; above the hold the service must stop. */
@@ -85,6 +97,13 @@ interface Run {
   /** A real engine instead of the stub: its image edit, and the fields its requests need. */
   readonly engine?: Readonly<{ imageEdit: GeneralImageWorkerPort['imageEdit']; fields: Partial<GeneralImageServiceRequest> }>;
 }
+
+const REFUSAL_DETAIL: Partial<Record<GeneralImageServiceFailureReason, string>> = {
+  'overlay-structure-changed': 'The result erased a neighbouring object in the marked area. [check collateral-object-erased: erased=1, kind=object]',
+  'boundary-spill-rejected': 'This draft spilled across the area edge and left a visible cut when locked to the area.',
+  'misaligned-candidate': 'The result could not match the surrounding tone. [check drift: driftSkipCode=2, driftDeltaEOutsideAfter=15.62, limit=6]',
+  'protected-product-check-failed': 'The result adds unsupported detail in the marked area.',
+};
 
 /** The program task's soft zone, target only: red marks the target on an opaque frame. */
 function softZoneOf(core: Uint8Array, roi: Rect, size: ReplayScene['size']) {
@@ -115,13 +134,18 @@ export async function replay(scene: ReplayScene, options: Run = {}) {
     if (requests.length === 1 && (options.first === 'refused' || options.first === 'blocked')) {
       const receipt = { chargedMicros: options.charge ?? CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros,
         ...(options.first === 'blocked' ? { upstreamFailure: { httpStatus: 200, blockReason: 'SAFETY' } } : {}) };
-      throw new GeneralImageImageServiceError('invalid', 'sent', undefined, options.first === 'refused' ? 'overlay-structure-changed' : undefined, receipt);
+      const reason = options.first === 'refused' ? options.refusal ?? 'overlay-structure-changed' : undefined;
+      throw new GeneralImageImageServiceError('invalid', 'sent', undefined, reason, receipt, undefined, reason && (options.refusalDetail ?? REFUSAL_DETAIL[reason]));
+    }
+    if (requests.length >= 2 && options.secondRefusal) {
+      throw new GeneralImageImageServiceError('invalid', 'sent', undefined, options.secondRefusal,
+        { chargedMicros: CHARGE, costStatus: 'actual', reservedMicros: request.maxCostMicros }, undefined, options.refusalDetail ?? REFUSAL_DETAIL[options.secondRefusal]);
     }
     if (requests.length === 1 && options.first === 'unknown') throw new GeneralImageImageServiceError('unknown', 'unknown');
     if (requests.length === 2 && options.engineRefusesRepeat) throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'repeated-request');
     const reply = requests.length === 1 || options.second === 'same' ? firstReply : paidClean;
     return { pixels: encodeGeneralImagePixels(size.width, size.height, reply.data)!, summary: 'Edited.', measurements: {},
-      chargedMicros: CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros };
+      chargedMicros: options.deliveredCharge ?? CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros };
   });
   const spend = createGeneralImageSpendLedger({ imageEdit } as unknown as GeneralImageWorkerPort, {
     view: () => view, set: partial => { view = { ...view, ...partial, assignmentId: 'assignment-1', taskId: 'near-miss-replay' }; },
@@ -131,11 +155,11 @@ export async function replay(scene: ReplayScene, options: Run = {}) {
   spend.startAssignment(allowance, false, declaredExtraPaidSlots({ nearMissRefine: options.oneCall !== true, graphicPrintRetry: options.graphic === true }));
   spend.planTurn(REGIONAL, allowance);
   const shownHold = REGIONAL + (spend.pendingPaidTurn().remainingExtraHolds ?? []).reduce((sum, hold) => sum + hold, 0);
-  const headroom = () => spend.state.imageServiceBlocked === null && spend.state.taskImageCeilings + REGIONAL <= allowance;
+  const headroom = () => options.slotsAlwaysFree === true || spend.state.imageServiceBlocked === null && spend.state.taskImageCeilings + REGIONAL <= allowance;
   // The program task's ports: the regional route (consent and ceiling, no slot), the second-draft port (an ordinary
   // slot), and the near-miss port (the near-miss slot only).
-  const ordinarySlotFree = () => mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null }, REGIONAL) && headroom();
-  const nearMissSlotFree = () => nearMissSlotFits(spend.turnSlots(), REGIONAL) && headroom();
+  const ordinarySlotFree = () => options.slotsAlwaysFree === true || mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null }, REGIONAL) && headroom();
+  const nearMissSlotFree = () => options.slotsAlwaysFree === true || nearMissSlotFits(spend.turnSlots(), REGIONAL) && headroom();
   const secondDraftAsks: boolean[] = [];
 
   const stickerBox: Rect = { x: 100, y: 200, width: 40, height: 20 };
@@ -169,9 +193,9 @@ export async function replay(scene: ReplayScene, options: Run = {}) {
   const probe = (residual.y + (residual.height >> 1)) * size.width + residual.x + (residual.width >> 1);
   vi.spyOn(paidPatchCompetition, 'paidPatchWins').mockImplementation(async () =>
     (requests.length === 1 ? options.first === 'lost' : options.secondLoses === true)
-      ? { winner: 'local', rankCalls: 0, reason: 'paid-worse-residual' }
+      ? { winner: 'local', rankCalls: 0, reason: options.lostReason ?? 'paid-worse-residual' }
       : { winner: 'paid', rankCalls: 0, reason: 'paid-measurably-better' });
-  const journal: string[] = [];
+  const journal: string[] = [], events: Readonly<{ text: string; event?: string }>[] = [];
 
   const outcome = await runLayerProgramFlow({
     paidPatchCache: createPaidPatchCache(), programId: 'near-miss-replay', sourceSha256: 'c'.repeat(64), goal: options.sticker ? 'Use the image model to generate a blue sticker, and remove the cable.' : 'Remove the white charging cable.',
@@ -181,7 +205,8 @@ export async function replay(scene: ReplayScene, options: Run = {}) {
     signal: new AbortController().signal, isSteerEpochCurrent: () => true,
     groundQuery: query => ({ kind: 'resolved', id: query.id, reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
     competitionConfig: { enabledKinds: { removal: false } }, checkPaidPatchPeople: async () => true,
-    onJournal: (_stage, text) => { journal.push(text); },
+    onJournal: (_stage, text, event) => { journal.push(text); events.push({ text, event }); },
+    lastImageCharge: () => view.imageReceipts?.at(-1),
     hasImageServiceCapacity: () => headroom(),
     maySendAnotherPaidCall: () => { const open = ordinarySlotFree(); secondDraftAsks.push(open); return open; },
     mayRefineNearMiss: nearMissSlotFree,
@@ -230,8 +255,9 @@ export async function replay(scene: ReplayScene, options: Run = {}) {
             ...options.engine?.fields,
           })));
           if (!wire) throw new Error('The paid request does not parse on the worker side.');
+          if (options.slotsAlwaysFree) { spend.startAssignment(allowance, false, ['regional']); spend.planTurn(REGIONAL, allowance); }
           const reply = await spend.dispatchImageEdit(wire, { signal: new AbortController().signal, live: () => true,
-            begin: () => undefined, end: () => undefined, onDelivered: result => result.pixels, ...(req.nearMiss ? { nearMiss: true } : {}) })
+            begin: () => undefined, end: () => undefined, onDelivered: result => result.pixels, ...(req.nearMiss && !options.slotsAlwaysFree ? { nearMiss: true } : {}) })
             // As the program task does: a classified service failure ends this Source, it does not end the run.
             .catch((error: unknown) => { throw error instanceof GeneralImageImageServiceError ? new SourceUnavailableError('source:generative', error.message) : error; });
           const pixels = decodeGeneralImagePixels(reply)!;
@@ -246,7 +272,7 @@ export async function replay(scene: ReplayScene, options: Run = {}) {
     },
   });
   spend.dispose();
-  return { outcome, requests, heldAtSend, journal, imageEdit, firstReply, spend, secondDraftAsks, shownHold, view: () => view };
+  return { outcome, requests, heldAtSend, journal, events, imageEdit, firstReply, spend, secondDraftAsks, shownHold, view: () => view };
 }
 
 export const nearMissAttempts = (outcome: LayerProgramFlowOutcome) => outcome.program?.attempts.filter(a => a.rung === NEAR_MISS_PAID_RUNG) ?? [];

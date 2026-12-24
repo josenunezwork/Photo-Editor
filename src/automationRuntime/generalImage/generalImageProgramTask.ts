@@ -2920,7 +2920,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         // The same route check after a paid call has gone: open only while the turn still admits another paid image.
         maySendAnotherPaidCall: () => regionalRouteOpen() && ports.imageServiceCapacity(true),
         // A removal's second try (near-miss call or second draft) asks only about its own slot; no other paid call can take it.
-        mayRefineNearMiss: () => regionalRouteOpen() && ports.nearMissCapacity?.() === true,
+        mayRefineNearMiss: () => regionalRouteOpen() && ports.nearMissCapacity?.() === true, lastImageCharge: () => ports.view().imageReceipts?.at(-1),
         hasPaidComparisonCapacity: () => {
           const budget = ports.modelTurns.budgetFields(false);
           return ports.remainingTaskMs() >= REGIONAL_PAID_HEADROOM_MS

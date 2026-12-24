@@ -829,7 +829,7 @@ export function toolForKey(key: string, shiftKey: boolean, activeTool: ToolId): 
 const SELECTION_NUDGE_KEY = 'keymap-selection-nudge';
 
 /** The document-pixel step an unmodified or Shift-held Arrow key asks for, or null for other keys. */
-function arrowNudge(key: string, shiftKey: boolean): { x: number; y: number } | null {
+export function arrowNudge(key: string, shiftKey: boolean): { x: number; y: number } | null {
   const step = shiftKey ? 10 : 1;
   switch (key) {
     case 'ArrowLeft': return { x: -step, y: 0 };

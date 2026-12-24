@@ -164,7 +164,7 @@ const PRECACHE_TRIM_PINS: Readonly<Record<string, string>> = {
   'src/lib/automation/project/context/photoContext.ts': 'project-method-batch',
   'src/lib/automation/project/context/photoSceneLog.ts': 'project-method-batch',
   'src/lib/library/brandKitStore.ts': 'brand-kits',
-  'src/ui/dialogs/layeredExportCopy.ts': 'export-dialog',
+  'src/ui/dialogs/layeredExportCopy.ts': 'menu-rare-layered-export',
   'src/lib/export/exportCodecCopy.ts': 'export-dialog',
   'src/lib/library/batchExportFileSize.ts': 'batch-export-review',
   'src/ui/dialogs/colorRangeDialogCopy.ts': 'native-selection',
