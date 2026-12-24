@@ -54,8 +54,6 @@ export const VECTOR_STYLE_COPY = {
   dashScope: 'This dash has a custom pattern. Changing Dash replaces it with an even one.',
   /** Shown only for a gradient with colors between its ends. */
   gradientScope: 'This gradient has more colors. Only the first and last can be changed here.',
-  on: 'On',
-  off: 'Off',
   enableFill: 'Enable vector fill',
   disableFill: 'Disable vector fill',
   enableStroke: 'Enable vector stroke',
