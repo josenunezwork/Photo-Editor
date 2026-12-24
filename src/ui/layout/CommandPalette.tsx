@@ -571,6 +571,15 @@ export function CommandPalette({
       return;
     }
 
+    // Radix's Escape listener attaches after the first paint, but the field is focused before it: an Escape in
+    // that gap closes here. Radix marks the Escapes it handles as default-prevented.
+    if (event.key === 'Escape' && !event.defaultPrevented) {
+      event.preventDefault();
+      captureBeforeClose();
+      onOpenChange(false);
+      return;
+    }
+
     // The key that opened the palette closes it. The global keymap stands down while
     // a modal is open, so without this the chord reached the browser's address bar.
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
