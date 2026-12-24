@@ -792,7 +792,7 @@ export function ToolOptionsBar() {
           ) : null}
           {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool && activeLayer?.name !== toolOptionsBarCopy.retouchLayerName ? group('paint-retouch-layer',
             <Tooltip content={toolOptionsBarCopy.retouchLayerTooltip} side="bottom">
-              <button className={GHOST_OPTION_BUTTON_CLASS} onClick={startRetouchLayer} type="button">{toolOptionsBarCopy.retouchLayerAction}</button>
+              <button className={GHOST_OPTION_BUTTON_CLASS + ' [[data-options-more-content]_&]:-ml-2'} onClick={startRetouchLayer} type="button">{toolOptionsBarCopy.retouchLayerAction}</button>
             </Tooltip>,
           ) : null}
           {activeTool === 'brush' || activeTool === 'eraser' ? (
@@ -1349,16 +1349,16 @@ export function ToolOptionsBar() {
             />
           ) : null}
           {/* Each paint is one thing: its switch, then its color. A line is always a stroke, so it has no switches. */}
-          <div className="flex items-center gap-2">
-            {drawsLine ? null : (
+          {drawsLine ? null : (
+            <div className="flex items-center gap-2">
               <OptionSwitchButton
                 meta={vectorFillSwitchMeta()}
                 onToggle={() => updateToolOptions({ vectorFillEnabled: !options.vectorFillEnabled })}
                 pressed={options.vectorFillEnabled}
               />
-            )}
-            {vectorPaint.fill ? <VectorPaintSwatch color={foregroundColor} paint="fill" /> : null}
-          </div>
+              {vectorPaint.fill ? <VectorPaintSwatch color={foregroundColor} paint="fill" /> : null}
+            </div>
+          )}
           <div className="flex items-center gap-2">
             {drawsLine ? <span aria-hidden="true" className="text-[11px] text-secondary">{vectorStrokeSwitchMeta().label}</span> : (
               <OptionSwitchButton
@@ -1434,7 +1434,6 @@ export function ToolOptionsBar() {
         onOverflow={(groups) => setOverflow({ groups, tool: activeTool })}
         overflowKey={overflowStack.join(' ')}
         paused={moreOpen}
-        pinnedKey={showsSymmetry && options.symmetryMode !== 'off' ? 'paint-symmetry' : ''}
         viewportRef={optionsViewportRef}
         widths={groupWidthsRef.current}
       />
@@ -1458,7 +1457,7 @@ export function ToolOptionsBar() {
           <Popover.Content
             align="end"
             aria-label={toolOptionsBarCopy.moreLabel(activeToolMeta.label)}
-            className={POPOVER_SURFACE_CLASS + ' flex max-h-[var(--radix-popover-content-available-height,calc(100vh-1rem))] max-w-[calc(100vw-16px)] flex-col gap-1 overflow-y-auto p-2'}
+            className={POPOVER_SURFACE_CLASS + ' flex max-h-[var(--radix-popover-content-available-height,calc(100vh-1rem))] max-w-[calc(100vw-16px)] flex-col gap-1 overflow-y-auto p-2 outline-none'}
             collisionPadding={8}
             data-options-more-content=""
             // Focus the panel, not its first control: that control's tooltip
@@ -1527,7 +1526,6 @@ function OptionsOverflowMeter({
   onOverflow,
   overflowKey,
   paused,
-  pinnedKey,
   viewportRef,
   widths,
 }: {
@@ -1539,7 +1537,6 @@ function OptionsOverflowMeter({
   onOverflow: (groups: readonly ToolOptionsGroupId[]) => void;
   overflowKey: string;
   paused: boolean;
-  pinnedKey: string;
   viewportRef: RefObject<HTMLDivElement | null>;
   widths: Map<ToolOptionsGroupId, number>;
 }) {
@@ -1584,7 +1581,6 @@ function OptionsOverflowMeter({
 
     const movable = movableKey === '' ? [] : movableKey.split(' ') as ToolOptionsGroupId[];
     const overflowed = overflowKey === '' ? [] : overflowKey.split(' ') as ToolOptionsGroupId[];
-    const pinned = new Set(pinnedKey === '' ? [] : pinnedKey.split(' ') as ToolOptionsGroupId[]);
     // The sizes the last evaluation read; a ResizeObserver callback that reports
     // the same sizes (its first callback always does) changes nothing.
     let measured = { content: -1, viewport: -1 };
@@ -1597,7 +1593,7 @@ function OptionsOverflowMeter({
       if (more) moreWidthRef.current = more.getBoundingClientRect().width + (Number.parseFloat(getComputedStyle(more).marginLeft) || 0);
       const gap = Number.parseFloat(getComputedStyle(content).columnGap) || 0;
       const isPinned = (id: ToolOptionsGroupId) => {
-        if (pinned.has(id) || portalGroupRef.current === id) return true;
+        if (portalGroupRef.current === id) return true;
         const groupElement = content.querySelector(`[data-options-group="${id}"]`);
         return Boolean(
           groupElement?.contains(globalThis.document.activeElement)
@@ -1648,7 +1644,7 @@ function OptionsOverflowMeter({
     observer?.observe(content);
 
     return () => observer?.disconnect();
-  }, [contentRef, moreButtonRef, moreStays, movableKey, overflowKey, paused, pinnedKey, viewportRef, widths]);
+  }, [contentRef, moreButtonRef, moreStays, movableKey, overflowKey, paused, viewportRef, widths]);
 
   return null;
 }
