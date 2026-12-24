@@ -13,7 +13,9 @@ import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
+import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
 import { createTextSourceHistory } from './textSourceHistory';
+import { createVectorSourceHistory } from './vectorSourceHistory';
 import { layerUngroupLockedReason, projectLayerUngroup, ungroupSelectionIds } from '@/lib/layer/layerUngroup';
 import { planLayerGrouping, projectLayerGrouping } from '@/lib/layer/layerGrouping';
 import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
@@ -167,7 +169,7 @@ import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
-import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector/vector';
+import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
 import { textLayerNameAfterEdit } from '@/lib/text/textLayerName';
@@ -2580,7 +2582,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
   // Authored vector sources can predate the current rasterizer/backend. History
   // retains native sources; only new content is rasterized through this helper.
-  const vectorUndoSources = new WeakMap<Layer, string>();
   const renderVectorLayerPixels = (layer: Layer): void => {
     if (!layer.vector) {
       return;
@@ -2790,6 +2791,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: verdict.refusal.message } });
     return false;
   };
+
+  const vectorSourceHistory = createVectorSourceHistory({
+    drawing: { render: (...region) => renderVectorToPixels(...region), paintBounds: vectorPaintBounds, tileRects: tileRectsForDirtyRect },
+    getBridge: () => get().resourceBridge,
+    admit: (layer, keptBytes, workingBytes, undoDocument) => admitSourceHistoryOrWarn(layer, keptBytes, 0, undoDocument, workingBytes),
+    refusal: () => get().documentByteAdmissionWarning!.message,
+    onCleanupFailure: publishHistoryCleanupWarning,
+  });
 
   const disposeCommandsThatRemainDetached = (candidates: readonly Command[]): void => {
     // Disposal releases retained resource/history closures and is therefore a
@@ -7843,104 +7852,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const previousLayer = findLayerById((options?.undoDocument ?? document).layers, layerId);
       if (!previousLayer?.vector) return;
-      const size = layerSourceSize(layer);
-      const memoryBytes = get().resourceBridge ? size.w * size.h * 12 : undefined;
-      // Copy verification: 8 B/px GPU rollback + 32 B/px native CPU readbacks.
-      // Rasterization: main/scratch canvases + returned/copied bytes, <=20 B/px.
-      // Checked replacement: stage/upload/readback texture and bytes, <=20 B/px.
-      // Install-only bridges additionally perform a checked native restore.
-      const initialWorkingBytesPerPixel = get().resourceBridge?.replaceLayerPixelsChecked ? 80 : 120;
-      if (memoryBytes !== undefined && !admitSourceHistoryOrWarn(layer, memoryBytes, initialWorkingBytesPerPixel, options?.undoDocument)) return;
-      const beforeId = createId('vector-before');
-      let afterPixels: Uint8Array | null = null;
-      let retained = false;
-      const restoreBefore = (): void => {
-        const bridge = get().resourceBridge;
-        if (!bridge) return;
-        if (!admitSourceHistoryOrWarn(layer, 0, 40)) throw new Error(get().documentByteAdmissionWarning!.message);
-        if (!retained || bridge.restoreLayerChecked?.(beforeId, layerId) !== true) {
-          throw new Error('Vector source could not be restored exactly.');
-        }
-      };
-      const installAfter = (nextLayer: Layer, pixels: Uint8Array): void => {
-        const bridge = get().resourceBridge;
-        if (!bridge) return;
-        // Replacement stages once and keeps the live mask. A checked refusal
-        // is final: installation cannot safely target that occupied source.
-        if (bridge.replaceLayerPixelsChecked) {
-          if (bridge.replaceLayerPixelsChecked(nextLayer, size.w, size.h, pixels) !== true) {
-            throw new Error('Vector pixels could not be installed atomically.');
-          }
-          return;
-        }
-        // Older checked bridges only install fresh IDs. Never try replacement
-        // on this absent stage; it would upload a full raster before refusing.
-        const stageId = createId('vector-stage');
-        try {
-          if (bridge.installLayerPixelsChecked?.({ ...nextLayer, id: stageId }, size.w, size.h, pixels) !== true) {
-            throw new Error('Vector pixels could not be installed atomically.');
-          }
-          if (bridge.restoreLayerChecked?.(stageId, layerId) !== true) {
-            throw new Error('Vector source could not be restored exactly.');
-          }
-        } finally {
-          try { bridge.disposeBackup(stageId); } catch {
-            publishHistoryCleanupWarning();
-          }
-        }
-      };
-      const replayOptions = {
-        ...options,
-        onRetire: () => {
-          afterPixels = null;
-          if (vectorUndoSources.get(previousLayer) === beforeId) vectorUndoSources.delete(previousLayer);
-        },
-      };
+      const source = vectorSourceHistory.prepare({ layer, previousLayer, next,
+        undoDocument: options?.undoDocument === document ? undefined : options?.undoDocument });
+      if (source === 'refused') return;
+      const historyOptions = { ...options, ...(source?.ownStep ? { coalesceKey: undefined, undoDocument: undefined } : {}), onRetire: source?.retire };
       runDocumentCommand(
         label.trim() || 'Edit vector shape',
         (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
           current.vector && !current.locked ? { ...current, vector: next } : current
         )),
-        (_before, after) => {
-          const bridge = get().resourceBridge;
-          if (!bridge) return;
-          const nextLayer = findLayerById(after.layers, layerId);
-          if (!nextLayer?.vector) return;
-          if (retained) {
-            if (!admitSourceHistoryOrWarn(layer, 0, bridge.replaceLayerPixelsChecked ? 24 : 64)) {
-              throw new Error(get().documentByteAdmissionWarning!.message);
-            }
-            if (!afterPixels) throw new Error('Vector history pixels have been retired.');
-            installAfter(nextLayer, afterPixels);
-            return;
-          }
-          // Copy the exact pre-run native source before the previous coalesced
-          // command is retired. Redo retains only the new immutable sRGB bytes;
-          // it never re-rasterizes an archived sidecar on a different backend.
-          const sourceId = options?.undoDocument && options.undoDocument !== document
-            ? vectorUndoSources.get(previousLayer) : layerId;
-          if (!sourceId || !bridge.copyLayerChecked || !bridge.restoreLayerChecked
-            || (!bridge.replaceLayerPixelsChecked && !bridge.installLayerPixelsChecked)) {
-            throw new Error('Vector history requires checked source copies and installation.');
-          }
-          try {
-            if (bridge.copyLayerChecked(sourceId, beforeId) !== true) throw new Error('Vector source could not be retained exactly.');
-            const rendered = renderVectorToPixels(nextLayer.vector, size.w, size.h);
-            const pixels = new Uint8Array(rendered.buffer, rendered.byteOffset, rendered.byteLength);
-            afterPixels = pixels.byteLength === pixels.buffer.byteLength ? pixels : pixels.slice();
-            installAfter(nextLayer, afterPixels);
-          } catch (error) {
-            afterPixels = null;
-            bridge.disposeBackup(beforeId);
-            throw error;
-          }
-          retained = true;
-          vectorUndoSources.set(previousLayer, beforeId);
-        },
-        restoreBefore,
-        [beforeId],
-        memoryBytes,
-        replayOptions,
+        source?.redo,
+        source?.undo,
+        source?.backupIds,
+        source?.memoryBytes,
+        historyOptions,
       );
 
       // Structural edits (delete anchor) shift the positional indices; clamp
