@@ -10,6 +10,7 @@ import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getOpDefinition, type ParamSpec } from '@/engine/ops/registry';
 import { DraftNumberInput, Slider } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { Stepper, fitsStepper } from '@/ui/primitives/Stepper';
 
 import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import { ADJUSTMENT_CONTROL_COPY as COPY } from './adjustmentControlCopy';
@@ -35,6 +36,11 @@ interface EffectDraftSliderProps {
   /** Double-click on the thumb, e.g. reset to the default. */
   onThumbDoubleClick?: () => void;
 }
+
+/** A small count in the slider's place: same value, same callbacks, one notch per whole number. */
+const NotchTrack: typeof Slider = ({ disabled, label, max = 12, min = 1, onChange, onCommit, onThumbDoubleClick, value, valueText }) => (
+  <Stepper disabled={disabled} label={label} max={max} min={min} onChange={onChange} onCommit={onCommit} onNotchesDoubleClick={onThumbDoubleClick} value={value} valueText={valueText} />
+);
 
 /** Start before the first changed value; finish once per drag or held keyboard gesture. */
 export function EffectDraftSlider({ createGesture, constrain, label, max, min, step, value, valueText, origin, trackSpan, eased, onThumbDoubleClick }: EffectDraftSliderProps) {
@@ -68,6 +74,7 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
     return finish();
   };
 
+  const Track = fitsStepper({ max, min, step }) ? NotchTrack : Slider;
   return <div
     onKeyDownCapture={event => {
       // A history chord mid-gesture is the kit Slider's to ignore; committing here would turn it into a History entry.
@@ -110,7 +117,7 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
     onPointerCancelCapture={(event) => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
     onLostPointerCapture={(event) => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
   >
-    <Slider deferKeyboardCommit fineDrag label={label} max={max} min={min} step={step} value={value} valueText={valueText}
+    <Track deferKeyboardCommit fineDrag label={label} max={max} min={min} step={step} value={value} valueText={valueText}
       origin={origin} trackSpan={trackSpan} eased={eased} onThumbDoubleClick={onThumbDoubleClick}
       onChange={next => {
         const constrained = constrain?.(next) ?? next;

@@ -1,12 +1,13 @@
 import { useId, useRef, type MouseEvent, type ReactNode, type Ref } from 'react';
 
 import { clsx } from 'clsx';
-import { ChevronDown, FoldVertical } from 'lucide-react';
+import { FoldVertical } from 'lucide-react';
 
 import { PANEL_DOCK_PANEL_LABELS } from '@/lib/shell/panelDock';
 import { panelDockBadgeShowsLabel } from '@/lib/shell/panelDockView';
 import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
+import { FoldMark } from './controlMarks';
 import { PanelBodyMotion } from './layoutMotion';
 import { Tooltip } from './Tooltip';
 
@@ -105,8 +106,7 @@ export function PanelHeader({ title, badge, collapsed, contentId, onShowOnly, on
             </span>
           ) : null}
           {/* Down is open, as in the sections inside a panel; folded points right. */}
-          <ChevronDown aria-hidden="true" className={clsx('ml-auto h-3.5 w-3.5 shrink-0 text-muted transition-[transform,opacity] duration-[var(--mo-move)] group-hover/header:opacity-100',
-            collapsed ? '-rotate-90 opacity-70' : 'opacity-50')} />
+          <FoldMark className={clsx('ml-auto h-3.5 w-3.5 shrink-0 text-muted group-hover/header:opacity-100', collapsed ? 'opacity-70' : 'opacity-50')} open={!collapsed} />
         </button>
       </Tooltip>
       {onShowOnly ? (
