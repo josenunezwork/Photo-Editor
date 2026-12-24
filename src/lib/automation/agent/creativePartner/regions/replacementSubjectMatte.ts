@@ -17,8 +17,8 @@ const LEAST_OPENING = 0.01;
 const RECTANGLE = 0.9;
 /** A neutral part passing more of the backdrop's light than this can be a glass wall. */
 const GLASS_LIGHT = 0.18;
-/** Least share of the backdrop's light at which floor counts as lit. */
-const LIT = 0.85;
+/** Least share of the backdrop's light at which floor counts as lit, and the most: a pale edge that shines is brighter still. */
+const LIT = 0.85, SHINES = 1.06;
 
 interface Matte { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly alpha: Uint8Array; readonly span: number }
 
@@ -203,11 +203,13 @@ function markFringe(matte: Matte, backdrop: BackdropSurface, left: number, top: 
     for (const d of [-1, 1, -width, width]) {
       if (alpha[i + d]! < 128 || alpha[i - d * 3]! >= 128) continue;
       const back = i - d * 3, bx = back % width;
-      if ([0, 1, 2].some(c => LINEAR[rgba[back * 4 + c]!]! < LIT * backdrop.at(left + bx, top + (back - bx) / width, c))) continue;
-      let deep = 0;
-      while (deep <= deepest && apart(rgba, back, i + d * (deep + 1)) <= 14) deep += 1;
+      const light = [0, 1, 2].map(c => backdrop.at(left + bx, top + (back - bx) / width, c));
+      const shines = (j: number): boolean => light.some((value, c) => LINEAR[rgba[j * 4 + c]!]! > SHINES * value);
+      if (light.some((value, c) => LINEAR[rgba[back * 4 + c]!]! < LIT * value) || shines(back)) continue;
+      let deep = 0, pale = false;
+      while (deep <= deepest && apart(rgba, back, i + d * (deep + 1)) <= 14) { deep += 1; pale ||= shines(i + d * deep); }
       // Deeper than a matte's fringe, it is the product's own pale lip.
-      if (deep === 0 || deep > deepest || apart(rgba, back, i + d * (deep + 3)) < 40) continue;
+      if (pale || deep === 0 || deep > deepest || apart(rgba, back, i + d * (deep + 3)) < 40) continue;
       for (let n = 1; n <= deep; n += 1) if (alpha[i + d * n]! >= 128) released[i + d * n] = 1;
     }
   }
@@ -236,8 +238,11 @@ function productWindow(width: number, height: number, rgba: Uint8Array, alpha: U
   return { left, top, matte: { width: w, height: h, span, rgba: partRgba, alpha: partAlpha } };
 }
 
-/** Shares out the edge pixel beside `released` and builds `most` and `lifted` on the cropped window. */
-function finalizeRelease(whole: Matte, released: Uint8Array, openings: Uint8Array): Readonly<{ most: Uint8Array; lifted: Uint8Array }> | null {
+/**
+ * Shares out the edge pixel beside `released` and builds `most` and `lifted` on the cropped window. `betweenParts` is for
+ * a cut-out: in the narrow gap between two letters the pixel past the released one is the next letter, not backdrop.
+ */
+function finalizeRelease(whole: Matte, released: Uint8Array, openings: Uint8Array, betweenParts = false): Readonly<{ most: Uint8Array; lifted: Uint8Array }> | null {
   if (!released.includes(1)) return null;
   const { width, height, rgba, alpha } = whole;
   const most = new Uint8Array(alpha.length).fill(255);
@@ -250,7 +255,8 @@ function finalizeRelease(whole: Matte, released: Uint8Array, openings: Uint8Arra
       // The outline pixel beside a released one mixes both colours; its share of product is read from the two sides.
       const reach = released[i + d] ? 1 : released[i + d * 2] && !released[i - d] ? 2 : 0;
       if (!reach) continue;
-      const out = (i + d * (reach + 1)) * 4, into = (i - d * 3) * 4;
+      const past = i + d * (reach + 1), clear = !betweenParts || released[past] === 1 || alpha[past]! < 128;
+      const out = (clear ? past : i + d * reach) * 4, into = (i - d * 3) * 4;
       let along = 0, length = 0;
       for (let c = 0; c < 3; c += 1) {
         const span = rgba[into + c]! - rgba[out + c]!;
@@ -462,8 +468,8 @@ const RIM_STEPS = 6;
 
 /**
  * What a cut-out gives back to the backdrop, or null when the matte holds none. Enclosed openings are decided once on
- * the fixed 512-px grid via `openGaps` (`planCutoutOpenings`) and refined here at the target size; cast floor shadow,
- * outer fringe and the matte's soft rim are read at the target size.
+ * the fixed 512-px grid via `openGaps` (`planCutoutOpenings`) and refined here at the target size; the outer fringe and
+ * the matte's soft rim are read at the target size. Cast shadow stays, as it does without this step.
  */
 export function findCutoutRelease(
   width: number,
@@ -477,27 +483,27 @@ export function findCutoutRelease(
   if (!win) return null;
   const backdrop = fitBackdrop(width, height, rgba, alpha);
   const { left, top, matte: whole } = win, { width: w, height: h } = whole;
-  const released = new Uint8Array(whole.alpha.length);
+  // A soft-edged grey foot or base fades into the floor just as a shadow does, so a cut-out keeps both. Cast shadow only
+  // helps to find the gaps: a handle stands free of the body once the floor beside it is clear.
+  const shadow = new Uint8Array(whole.alpha.length);
   if (backdrop) {
     const floorTop = floorRows(width, height, alpha);
-    if (floorTop !== null) markCastShadow(whole, backdrop, floorTop, left, top, released);
+    if (floorTop !== null) markCastShadow(whole, backdrop, floorTop, left, top, shadow);
   }
-  const matte: Matte = released.includes(1) ? { ...whole, alpha: whole.alpha.map((value, i) => released[i] ? 0 : value) } : whole;
+  const matte: Matte = shadow.includes(1) ? { ...whole, alpha: whole.alpha.map((value, i) => shadow[i] ? 0 : value) } : whole;
   let plan = openingsPlan;
   if (!plan) {
     const grid = toLitBackdropGrid({ width, height, data: rgba });
     plan = grid.w === width && grid.h === height
-      ? (backdrop ? cutoutOpeningsOnGrid(width, height, grid, alpha, matte, backdrop, left, top, released) : NO_CUTOUT_OPENINGS)
+      ? (backdrop ? cutoutOpeningsOnGrid(width, height, grid, alpha, matte, backdrop, left, top, shadow) : NO_CUTOUT_OPENINGS)
       : planCutoutOpenings(width, height, rgba, alpha);
   }
   if (!backdrop && !plan.opened) return null;
   const openings = new Uint8Array(whole.alpha.length);
-  if (plan.opened) {
-    markPlannedOpenings(matte, left, top, width, height, plan, openings);
-    for (let i = 0; i < openings.length; i += 1) if (openings[i]) released[i] = 1;
-  }
-  if (backdrop) markFringe(matte, backdrop, left, top, released);
-  const found = finalizeRelease(whole, released, openings);
+  if (plan.opened) markPlannedOpenings(matte, left, top, width, height, plan, openings);
+  const released = openings.slice();
+  if (backdrop) markFringe(whole, backdrop, left, top, released);
+  const found = finalizeRelease(whole, released, openings, true);
   if (!found) return null;
   const most = new Uint8Array(alpha.length).fill(255);
   for (let y = 0; y < h; y += 1) most.set(found.most.subarray(y * w, (y + 1) * w), (top + y) * width + left);

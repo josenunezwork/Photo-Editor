@@ -427,6 +427,28 @@ describe('releasing proven backdrop from a full-size matte in place', () => {
     expect(meanOver(alpha, size, box(170, 185, 300, 360))).toBe(255);
   });
 
+  it('keeps what only looks like backdrop: a soft grey foot, a shining pale edge, thin letters close together', () => {
+    const outOf = (picture: Picture, matted: Picture = picture): Uint8Array => {
+      const { size, rgba } = draw(picture), alpha = heldMatte(matted);
+      releaseBackdropInMatte(size, size, rgba, alpha);
+      return alpha;
+    };
+    // A foot out of focus fades to the floor over 30 pixels, as a cast shadow does.
+    const grey: RGB = [205, 205, 204], jar = box(170, 110, 330, 330), held = (x: number, y: number): boolean => jar(x, y) || (Math.abs(x - 250) < 78 && y >= 330 && y < 368);
+    const foot = (x: number, y: number): number => Math.max(0, Math.min(1, (85 - Math.abs(x - 250)) / 30)) * Math.max(0, Math.min(1, (378 - y) / 30));
+    const footed: Picture = { backdrop: grey, product: jar, colour: () => [70, 100, 140], shadow: (x, y) => y < 320 ? 1 : 1 - 0.62 * foot(x, y) };
+    expect(meanOver(outOf(footed, { ...footed, product: held }), SIZE, box(190, 335, 310, 362))).toBe(255);
+
+    // Four pixels of a carton's top, clipped by the light: paler than the backdrop, and next to it in colour.
+    const lip = box(130, 116, 382, 120), shining: Picture = { backdrop: [238, 238, 238], product: (x, y) => lip(x, y) || box(130, 120, 382, 410)(x, y), colour: (_, y) => y < 120 ? [250, 250, 250] : [180, 120, 30] };
+    expect(meanOver(outOf(shining), SIZE, box(140, 117, 372, 120))).toBe(255);
+
+    // Strokes three pixels wide, one apart, in a matte that also holds the gaps between them.
+    const strokes: Shape = (x, y) => x >= 150 && x < 330 && (x - 150) % 4 < 3 && y >= 202 && y < 205;
+    const letters: Picture = { backdrop: [236, 236, 236], product: (x, y) => box(150, 205, 330, 400)(x, y) || strokes(x, y), colour: () => [40, 40, 44] };
+    expect(meanOver(outOf(letters, { ...letters, product: box(150, 202, 330, 400) }), SIZE, (x, y) => strokes(x, y) && x > 156 && x < 320)).toBeGreaterThan(250);
+  });
+
   it('uses openGaps at one fixed size: keeps edge labels (round, rounded-rect 0.89, bar) and opens the same real openings at 320 and 800 px', () => {
     // Finding 1: off-center round label near ONE edge of the mug body must stay whole (rays outward, not through the label).
     const nearEdgeDot = oval(197, 280, 28, 28);
