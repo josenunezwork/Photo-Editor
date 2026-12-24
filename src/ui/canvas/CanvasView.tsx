@@ -82,7 +82,7 @@ import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand } from './ove
 import { paintBrushRing } from './overlay/brushRingPainter';
 import { readCanvasInk } from './overlay/canvasInk';
 import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';
-import { crispLine, drawHandle, drawReadout, strokeCased } from './overlay/markPainters';
+import { drawHandle, drawReadout } from './overlay/markPainters';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
@@ -285,7 +285,7 @@ import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { brushRingMetrics, brushInHand, brushRingMark } from '@/lib/shell/brushRingMetrics';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
-import { countNoun, dimensionText, numberText } from '@/lib/shell/copyFormat';
+import { countNoun, numberText } from '@/lib/shell/copyFormat';
 import {
   prepareRemoveBackgroundReview,
   removeBackgroundReviewIsCurrent,
@@ -441,6 +441,7 @@ import { drawGradientLine } from './overlay/gradientLinePainter';
 import { drawGuides, drawSymmetryAxes } from './overlay/guidePainters';
 import type { OverlayPaintFrame } from './overlay/overlayPaintFrame';
 import { drawLastPickMark, drawPickerSampleFootprint } from './overlay/pickerSamplePainters';
+import { drawRect, drawRectMeasurement, drawSizeChip } from './overlay/rectMeasurementPainters';
 import { drawTransformQuad } from './overlay/transformFramePainter';
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
@@ -500,7 +501,7 @@ import { isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProject
 import { createCanvasIdleRenderController, installObservedDirtyRef, installObservedPresenceRef } from './canvasIdleRenderController';
 import { ANTS_COMMITTED_STEP_MS, ANTS_PREVIEW_STEP_MS, antsDashStep, overlayRepaintIsRedundant, overlayUsesLiveCursor, type OverlayLiveSignature } from './overlay/overlayLiveSignature';
 import { CanvasZoomReadout } from './overlay/CanvasZoomReadout';
-import { rectMeasurementPlacement, transformMeasurement, type RectMeasurementBox } from './overlay/rectMeasurementPlacement';
+import { transformMeasurement } from './overlay/rectMeasurementPlacement';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
@@ -523,7 +524,8 @@ import { rectMeasurementPlacement, transformMeasurement, type RectMeasurementBox
 // placeDocumentCompositeCopy.ts, canvasFileRouting.ts, canvasIdleRenderController.ts,
 // overlay/overlayLiveSignature.ts, overlay/CanvasZoomReadout.tsx, overlay/rectMeasurementPlacement.ts. Then the overlay
 // loop's painters, which take its overlay/overlayPaintFrame.ts: overlay/guidePainters.ts,
-// overlay/pickerSamplePainters.ts, overlay/transformFramePainter.ts and, for the crop shade, overlay/cropFramePainters.ts.
+// overlay/pickerSamplePainters.ts, overlay/transformFramePainter.ts, overlay/rectMeasurementPainters.ts and, for the
+// crop shade, overlay/cropFramePainters.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -3601,31 +3603,6 @@ export function CanvasView() {
       context.restore();
     };
 
-    const drawRect = (rect: RectShape) => {
-      const a = toScreen({ x: rect.x, y: rect.y });
-      const b = toScreen({ x: rect.x + rect.w, y: rect.y + rect.h });
-      context.beginPath();
-      const x = crispLine(a.x, canvasInk);
-      const y = crispLine(a.y, canvasInk);
-      context.rect(x, y, crispLine(b.x, canvasInk) - x, crispLine(b.y, canvasInk) - y);
-      strokeCased(context, canvasInk);
-    };
-
-    const drawSizeChip = (size: { w: number; h: number }, place: (box: RectMeasurementBox) => LocalPoint) => {
-      if (size.w < 1 || size.h < 1) {
-        return;
-      }
-
-      drawReadout(context, dimensionText(Math.round(size.w), Math.round(size.h)), place);
-    };
-
-    const drawRectMeasurement = (rect: RectShape) => drawSizeChip(rect, (box) => rectMeasurementPlacement(
-      toScreen({ x: rect.x, y: rect.y }),
-      { height: rect.h * viewport.zoom, width: rect.w * viewport.zoom },
-      box,
-      canvasSize,
-    ));
-
     const canvasBox = {
       left: showRulers ? RULER_LEFT_WIDTH : 0,
       right: canvasSize.width,
@@ -3647,7 +3624,7 @@ export function CanvasView() {
       drawPointReadout(rotationAngleText(angle), pointer, [...zones, ...floatingSeats]);
     /** The size readout of a frame with handles, given its corners on screen. */
     const drawFrameSize = (corners: TransformCorners, size: { w: number; h: number }, avoid: ReturnType<typeof claimHandles>) => {
-      drawSizeChip(size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
+      drawSizeChip(context, size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
     };
 
     const madeInHand = () => (madeFrameOffered ? madeFrame(document, activeTool, useEditorStore.getState().selectedLayerIds, viewport.zoom) : null);
@@ -3834,9 +3811,9 @@ export function CanvasView() {
         });
         claimHandles({ zones: [], drag: toScreen(interaction.current) });
       } else if (interaction?.type === 'text-placement') {
-        drawRect(interaction.rect);
+        drawRect(paintFrame, interaction.rect);
         if (rectHasArea(interaction.rect)) drawSnapLines(context, toScreen, heldPlacementLines('text', interaction.rect, interaction.snapLines), canvasInk);
-        drawRectMeasurement(interaction.rect);
+        drawRectMeasurement(paintFrame, interaction.rect);
       } else if (interaction?.type === 'lasso') {
         drawLassoDragOverlay(context, {
           mode: interaction.mode,
@@ -3883,7 +3860,7 @@ export function CanvasView() {
         // length and angle at the end being dragged.
         const box = interaction.rect;
         if (toolOptions.shapeKind !== 'line') {
-          drawRectMeasurement(box);
+          drawRectMeasurement(paintFrame, box);
         } else if (Math.hypot(box.w, box.h) >= 1) {
           drawPointReadout(lineMeasureText(box.w, box.h), toScreen({ x: box.x + box.w, y: box.y + box.h }));
         }

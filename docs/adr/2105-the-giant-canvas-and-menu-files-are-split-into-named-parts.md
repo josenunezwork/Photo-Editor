@@ -65,6 +65,7 @@ listener, its dependency list and the quick mask tint stay, so no hook or repain
 | `overlay/pickerSamplePainters.ts` | `drawPickerSampleFootprint` and `drawLastPickMark` |
 | `overlay/transformFramePainter.ts` | `drawTransformQuad`, the outline and handles of the frame in hand |
 | `overlay/cropFramePainters.ts` (existing) | Also `drawCropShield`, the shade over what a crop drops |
+| `overlay/rectMeasurementPainters.ts` | `drawRect`, `drawSizeChip` and `drawRectMeasurement`: a dragged rectangle and the chip with its size |
 
 Later steps (three JSX regions, then three hooks) follow only after their own seam check; two parts were vetoed
 as first planned.
