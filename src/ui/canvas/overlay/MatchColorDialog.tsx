@@ -9,6 +9,7 @@ import { createId } from '@/model/Layer';
 import { createLutAsset, type LutAsset } from '@/model/LutAsset';
 import { MATCH_COLOR_COPY as COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
+import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 import { Dialog, DraftNumberInput, Select, Slider } from '@/ui/primitives';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -88,6 +89,7 @@ function buildSubtitle(review: MatchColorReview): string {
 }
 
 export function MatchColorDialog({ review, sample, preview, keep, close, turnOffCompare }: Props) {
+  usePhotoSheetPreviewHold();
   const [sourceKey, setSourceKey] = useState(() => (
     review.references.length === 1 ? review.references[0]?.key ?? '' : ''
   ));

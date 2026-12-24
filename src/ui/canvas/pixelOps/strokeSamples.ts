@@ -524,13 +524,7 @@ export function healPixelsFromStroke(
 
   return output;
 }
-/** Spot Heal admits only translation-only rasters. A scaled, rotated, or
- * perspective layer needs a document-to-source resampling contract first. */
+/** A turned, resized or distorted layer is healed on its own pixels: see `healTurnedLayer.ts`. */
 export function spotHealLayerIsEligible(layer: Layer): boolean {
-  return layer.type === 'raster'
-    && !layer.locked
-    && !layer.quad
-    && layer.rotation === 0
-    && layer.size.w === layer.sourceSize.w
-    && layer.size.h === layer.sourceSize.h;
+  return layer.type === 'raster' && !layer.locked;
 }
