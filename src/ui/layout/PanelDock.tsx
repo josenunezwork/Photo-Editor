@@ -150,10 +150,11 @@ function canFocusPanelDockTarget(target: HTMLElement | null | undefined): target
 
 /**
  * The adjustment's first setting; null when it has none (3D LUT) or edits on a plot (Curves). Menus are passed over:
- * a focused one takes letters as typeahead, so the next tool key would change its channel instead.
+ * a focused one takes letters as typeahead, so the next tool key would change its channel instead. So are the color
+ * channels of Levels and Curves, which choose what the settings edit.
  */
 function firstEffectControl(editor: HTMLElement): HTMLElement | null {
-  return Array.from(editor.querySelectorAll<HTMLElement>('[role="slider"], [role="radio"][aria-checked="true"], [role="switch"], [role="checkbox"]'))
+  return Array.from(editor.querySelectorAll<HTMLElement>('[role="slider"], [role="radio"][aria-checked="true"]:not([data-tone-channels] *), [role="switch"], [role="checkbox"]'))
     .find(control => canFocusPanelDockTarget(control) && !control.hasAttribute('disabled')) ?? null;
 }
 
