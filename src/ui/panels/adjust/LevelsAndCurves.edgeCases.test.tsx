@@ -429,7 +429,7 @@ describe('White Balance eyedropper, Hue/Saturation ranges, and HistogramStrip ed
     expect(container.textContent).not.toContain('samples');
     // Toggle Log scale and Red channel — no NaN path coordinates.
     fireEvent.click(screen.getByRole('radio', { name: 'Log' }));
-    fireEvent.click(screen.getByRole('radio', { name: 'R' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Red' }));
     for (const path of container.querySelectorAll('path')) {
       expect(path.getAttribute('d')).not.toContain('NaN');
     }

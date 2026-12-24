@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
@@ -9,8 +9,11 @@ import { opDescription, type OpCategoryGroup } from '@/lib/shell/adjustmentSearc
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { Tooltip } from '@/ui/primitives';
 import { adjustmentPickerNewLayerActionLabel, adjustmentPickerPrimaryActionLabel } from './addPickerCopy';
+import { useAdjustmentPictures, type AdjustmentPictureFrame, type AdjustmentPicturesInput } from './useAdjustmentPictures';
+import { useSmallPicture, type SmallPictureShelf } from './useSmallPhotoPictures';
 
-const COLUMNS = 2;
+/** Matches the grid's class below. */
+const COLUMNS = 3;
 
 /** The tile an arrow key reaches: rows stay inside their category, and leaving one keeps the column. */
 export function adjustmentGridStep(
@@ -29,25 +32,52 @@ export function adjustmentGridStep(
   return next ? next[Math.min(column, next.length - 1)]!.type : flat[at]!.type;
 }
 
-function OpGlyph({ path }: { path: string | undefined }) {
+/** The open photo with this adjustment on it; its line drawing until that lands, or when it cannot be drawn. */
+function OpPicture({ active, documentWidth, frame, path, shelf, type }: { active: boolean; documentWidth: number; frame: AdjustmentPictureFrame | null; path: string | undefined; shelf: SmallPictureShelf; type: OpDefinition['type'] }) {
+  const picture = useSmallPicture(shelf, type);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    const context = picture ? canvas?.getContext('2d') : null;
+    if (!canvas || !context || !picture || !frame) return;
+    const scale = picture.width / documentWidth;
+    canvas.width = Math.max(1, Math.round(frame.w * scale));
+    canvas.height = Math.max(1, Math.round(frame.h * scale));
+    const image = context.createImageData(picture.width, picture.height);
+    image.data.set(picture.data);
+    context.putImageData(image, -Math.round(frame.x * scale), -Math.round(frame.y * scale));
+  }, [documentWidth, frame, picture]);
+
   return (
-    <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center">
-      {path ? <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.25} viewBox="0 0 16 16"><path d={path} /></svg> : null}
+    <span aria-hidden="true" className={clsx(
+      'relative grid aspect-[5/3] w-full place-items-center overflow-hidden rounded bg-button-fill text-secondary',
+      'after:pointer-events-none after:absolute after:inset-0 after:rounded after:border',
+      'group-focus-visible/face:after:border-2 group-focus-visible/face:after:border-accent',
+      active ? 'after:border-2 after:border-accent' : 'after:border-hairline',
+    )} data-op-picture={picture ? 'drawn' : 'glyph'}>
+      {path ? <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.25} viewBox="0 0 16 16"><path d={path} /></svg> : null}
+      {picture ? <canvas className="absolute inset-0 h-full w-full bg-panel-raised object-cover" ref={canvasRef}
+        style={{ animation: 'wait-arrive var(--mo-swap) var(--ease-out) backwards' }} /> : null}
     </span>
   );
 }
 
-/** The Add picker's results: one tile per adjustment, a drawing beside its name; what it does is its tooltip. */
-export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment, canAddToLayer, categories, layerName, onActive, onSubmit }: {
+/** The Add list's results: this photo wearing each adjustment, over its name. */
+export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment, canAddToLayer, categories, layerName, onLeave, onRest, onSubmit, pictures }: {
   activeRef: RefObject<HTMLButtonElement>;
   activeType: OpDefinition['type'] | null;
   canAddAsAdjustment: boolean;
   canAddToLayer: boolean;
   categories: readonly OpCategoryGroup[];
   layerName: string;
-  onActive: (type: OpDefinition['type']) => void;
+  /** The pointer left the pictures. */
+  onLeave: () => void;
+  /** The pointer or the keyboard came to this one. */
+  onRest: (type: OpDefinition['type']) => void;
   onSubmit: (op: OpDefinition, asAdjustmentLayer: boolean) => void;
+  pictures: Omit<AdjustmentPicturesInput, 'canAddToLayer'>;
 }) {
+  const { frame, shelf } = useAdjustmentPictures({ ...pictures, canAddToLayer });
   const [glyphs, setGlyphs] = useState<Partial<Record<AdjustmentOpType, string>>>({});
   useEffect(() => {
     let mounted = true;
@@ -55,43 +85,50 @@ export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment
     import('./opGlyphs').then((module) => { if (mounted) setGlyphs(module.OP_GLYPHS); }, () => undefined);
     return () => { mounted = false; };
   }, []);
+  // Arrow keys scroll the list under a still pointer, and the browser reports that as entering a tile.
+  const pointRef = useRef('');
+  const moved = (event: { clientX: number; clientY: number }): boolean => {
+    const point = String(event.clientX) + ',' + String(event.clientY);
+    const changed = point !== pointRef.current;
+    pointRef.current = point;
+    return changed;
+  };
 
-  return categories.map((category) => (
+  return <div className="space-y-3" onMouseLeave={onLeave}>{categories.map((category) => (
     <div key={category.category}>
-      <div className="px-2 pb-1 text-[11px] text-secondary">{category.category}</div>
-      <div className="grid grid-cols-2 gap-0.5">
+      <div className="pb-1 text-[11px] text-secondary">{category.category}</div>
+      <div className="grid grid-cols-3 gap-x-2 gap-y-1.5">
         {category.ops.map((op) => {
           const active = op.type === activeType;
           const label = opDisplayLabel(op.type);
           const newLayerLabel = adjustmentPickerNewLayerActionLabel(label);
           return (
             <div
-              className={clsx('group/op relative flex h-8 min-w-0 rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11', active ? 'bg-active text-primary' : 'text-secondary')}
+              className="relative min-w-0"
               key={op.type}
-              onMouseEnter={() => onActive(op.type)}
+              onFocus={() => onRest(op.type)}
+              onMouseMove={(event) => { if (moved(event)) onRest(op.type); }}
             >
-              <Tooltip content={opDescription(op)} side="left"><Popover.Close asChild>
+              <Popover.Close asChild>
                 <button
                   aria-current={active ? 'true' : undefined}
                   aria-label={adjustmentPickerPrimaryActionLabel(label, layerName, opDescription(op), canAddToLayer)}
-                  className="focus-ring mo-press flex min-w-0 flex-1 items-center gap-1.5 rounded pl-1.5 pr-1 text-left disabled:cursor-not-allowed disabled:opacity-dim"
+                  className="group/face mo-press block w-full min-w-0 text-left outline-none disabled:cursor-not-allowed disabled:opacity-dim"
                   disabled={!canAddToLayer && !canAddAsAdjustment}
                   onClick={() => onSubmit(op, false)}
                   ref={active ? activeRef : undefined}
                   type="button"
                 >
-                  <OpGlyph path={glyphs[op.type]} />
-                  <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary">{label}</span>
+                  <OpPicture active={active} documentWidth={pictures.document?.width ?? 1} frame={frame} path={glyphs[op.type]} shelf={shelf} type={op.type} />
+                  <span className={clsx('block truncate pt-1 text-[11px] leading-4 transition-colors duration-150 ease-pro', active ? 'font-medium text-primary' : 'text-secondary')}>{label}</span>
                 </button>
-              </Popover.Close></Tooltip>
-              {canAddToLayer && canAddAsAdjustment ? (
+              </Popover.Close>
+              {/* On the active tile alone, so opening the list does not mount a tooltip for every tile. */}
+              {active && canAddToLayer && canAddAsAdjustment ? (
                 <Tooltip content={newLayerLabel} side="bottom"><Popover.Close asChild>
                   <button
                     aria-label={newLayerLabel}
-                    className={clsx(
-                      'focus-ring mo-press grid h-full w-6 shrink-0 place-items-center rounded text-secondary transition-[color,opacity] duration-150 ease-pro hover:text-primary focus-visible:opacity-100 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:opacity-100',
-                      active ? 'opacity-100' : 'opacity-0 group-hover/op:opacity-100',
-                    )}
+                    className="focus-ring absolute right-1 top-1 grid h-6 w-6 place-items-center rounded bg-panel text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                     onClick={() => onSubmit(op, true)}
                     type="button"
                   >
@@ -104,5 +141,5 @@ export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment
         })}
       </div>
     </div>
-  ));
+  ))}</div>;
 }
