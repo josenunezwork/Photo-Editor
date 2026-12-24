@@ -176,7 +176,6 @@ import {
   effectComparisonSummary,
   effectComparisonVisibleGeometry,
 } from '@/lib/effect/effectComparison';
-import { clampNumber } from '@/lib/mathUtils';
 import {
   anchorPositionText, cornerRadiusText, guideDragText, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT,
   rotationAngleText, RULER_HINT_TEXT,
