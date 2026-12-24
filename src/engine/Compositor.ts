@@ -4845,12 +4845,8 @@ export class Compositor {
     return accepted;
   }
 
-  private copyAsLayerPixels(source: Texture): Texture {
-    return makeWholeTexture(this.gl, (keep) => this.copyTexture(source, keep(newLayerPixels(this.gl, this.formats, source.width, source.height))));
-  }
-
-  private copyAsMaskPixels(source: Texture): Texture {
-    return makeWholeTexture(this.gl, (keep) => this.copyTexture(source, keep(this.resources.createRgba8Texture(source.width, source.height))));
+  private wholeCopy(source: Texture, kind: DrawableKind): Texture {
+    return makeWholeTexture(this.gl, (keep) => this.copyTexture(source, keep(kind === 'mask' ? this.resources.createRgba8Texture(source.width, source.height) : newLayerPixels(this.gl, this.formats, source.width, source.height))));
   }
 
   /**
@@ -5193,9 +5189,9 @@ export class Compositor {
     }
 
     const maskSource = maskSourceId === undefined ? null : this.resources.getTexture(maskSourceId);
-    const mask = maskSource && this.copyAsMaskPixels(maskSource);
+    const mask = maskSource && this.wholeCopy(maskSource, 'mask');
     try {
-      this.resources.adoptLayerTexture(targetId, this.copyAsLayerPixels(source));
+      this.resources.adoptLayerTexture(targetId, this.wholeCopy(source, 'layer'));
     } catch (error) {
       mask?.destroy();
       throw error;
@@ -5315,7 +5311,7 @@ export class Compositor {
   }
 
   private installMaskCopy(source: Texture, sourceId: string, layerId: string): void {
-    const mask = this.copyAsMaskPixels(source);
+    const mask = this.wholeCopy(source, 'mask');
     try {
       // A mask lives beside its layer's texture. A group or adjustment layer that came back from Delete layer without a
       // mask has none, and its mask would otherwise be lost to an earlier Undo.
@@ -7831,9 +7827,9 @@ export class Compositor {
       }
 
       // Both turned copies are ready before the old texture and mask are let go.
-      const newMask = tempMask && this.copyAsMaskPixels(tempMask.texture);
+      const newMask = tempMask && this.wholeCopy(tempMask.texture, 'mask');
       try {
-        this.resources.adoptLayerTexture(layerId, this.copyAsLayerPixels(tempTexture.texture));
+        this.resources.adoptLayerTexture(layerId, this.wholeCopy(tempTexture.texture, 'layer'));
       } catch (error) {
         newMask?.destroy();
         throw error;
