@@ -630,6 +630,7 @@ Alt reverses Grow, Shrink and Twirl; [/] changes size."*
 - **Grow** — swells pixels out from the brush center. Hold Alt (Option on a Mac) as you press to shrink.
 - **Shrink** — pinches pixels in to the brush center. Hold Alt to grow.
 - **Twirl** — turns pixels counterclockwise. Hold Alt to turn clockwise.
+- Hold the button to keep growing, shrinking or turning, also with the pointer still. One hold is one undo step.
 - **Size** (10–512, default 120) — *Diameter of the liquify brush, in pixels.*
 - **Strength** (1–100, default 50) — *How strongly each pass warps the pixels.*
 

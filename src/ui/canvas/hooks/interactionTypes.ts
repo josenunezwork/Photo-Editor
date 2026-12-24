@@ -263,7 +263,9 @@ export interface LiquifySession {
   backupId: string;
   field: LiquifyField;
   gridScale: number;
+  /** Where the last dab of the drag went; `holdPoint` is where the pointer is now. */
   lastLayerPoint: LocalPoint;
+  holdPoint: LocalPoint;
   /** Source pixels per document pixel, so the warp covers the brush ring on a resized layer. */
   brushScale: number;
   /** Selection value of a grid cell; absent when nothing is selected. */
