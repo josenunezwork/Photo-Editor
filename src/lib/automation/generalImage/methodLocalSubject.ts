@@ -285,10 +285,14 @@ function clearBackdropNoise(alpha: Uint8Array, { width, height, data }: ReturnTy
   return cleared;
 }
 
-/** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
+/**
+ * The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to
+ * be compared against. `freeStanding` reads a plain-backdrop outline by the ceiling of `judgeOnStudioBackdrop`; only a
+ * caller whose object model has looked and refused may set it, since such an outline may hold the product's shadow.
+ */
 export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false,
   clearedMark?: ValidatedLocalMethodMark | null, working = localMethodWorkingSource(source),
-  onBusyScene?: (scene: BusySubjectSceneEvidence) => void, setAsideCornerMarks = false,
+  onBusyScene?: (scene: BusySubjectSceneEvidence) => void, setAsideCornerMarks = false, freeStanding = false,
 ): {
   evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean;
   /** Present (true) only when the busy reading is `quietBusyScene`: the object model may answer it off the busy-scene route. */
@@ -338,7 +342,7 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   if (!alpha) return result({ alpha: null, confidence: 0, reason: 'no-subject', route, borderContact: 1 });
   const noiseCleared = route !== 'plain-background' ? 0 : clearBackdropNoise(alpha, working, source, clearedMark);
   let sanity = maskSanity(alpha, { width, height });
-  if (route === 'plain-background' && cutoutBorderStatistics(working)) sanity = judgeOnStudioBackdrop(sanity);
+  if (freeStanding && route === 'plain-background' && cutoutBorderStatistics(working)) sanity = judgeOnStudioBackdrop(sanity);
   const cutout = hasAlpha && sourceHasTransparentExterior(source.rgba);
   // A real cut-out whose matte reaches all four frame edges was trimmed to its own outline by the vendor: there the
   // frame edge is the trim, not where the camera cut the product. One or two edges still read as a camera cut.
@@ -475,7 +479,7 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   }
   const { width, height } = localMethodWorkingGeometry(source);
   const alpha = upsampleAlpha8Bilinear(admitted.alpha, source.width, source.height, width, height);
-  // The backdrop was measured when this outline was made: only a studio one gets past the ordinary ceiling there.
+  // The backdrop and the object model were asked when this outline was made: only then does it pass the ordinary ceiling.
   const sanity = admitted.route === 'plain-background' ? judgeOnStudioBackdrop(maskSanity(alpha, { width, height })) : maskSanity(alpha, { width, height });
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
   const clipped = borderContact > METHOD_CLIPPED_CONTACT;

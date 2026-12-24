@@ -91,24 +91,34 @@ describe('deriveClassicalSubject on a source-alpha cut-out', () => {
 });
 
 describe('the coverage ceiling on a studio backdrop', () => {
-  /** A dark cloth on white, `inset` px clear of each edge. */
-  const cloth = (inset: number) => {
+  /** A dark cloth `inset` px clear of each edge; `uneven` runs the white backdrop darker in a band down one side. */
+  const cloth = (inset: number, freeStanding = true, uneven = false) => {
     const source = product(600, 600, inset, 0, 255);
     for (let i = 0; i < 600 * 600; i += 1) {
-      const x = i % 600, y = Math.floor(i / 600);
-      const on = x >= inset && x < 600 - inset && y >= inset && y < 600 - inset;
-      source.rgba.set(on ? [30 + (x >> 4) % 3 * 20, 34, 40, 255] : [255, 255, 255, 255], i * 4);
+      const x = i % 600, y = Math.floor(i / 600), on = x >= inset && x < 600 - inset && y >= inset && y < 600 - inset;
+      const white = uneven && x >= 520 ? 205 : 255;
+      source.rgba.set(on ? [30 + (x >> 4) % 3 * 20, 34, 40, 255] : [white, white, white, 255], i * 4);
     }
-    return deriveClassicalSubject(source).evidence;
+    return deriveClassicalSubject(source, false, null, undefined, undefined, false, freeStanding).evidence;
   };
 
-  it('admits a large product clear of every frame edge', () => {
+  it('admits a large product clear of every frame edge only for a caller whose object model has refused', () => {
     // 21 px clear on 600 is 0.865 of the frame.
     expect(cloth(21)).toMatchObject({ reason: null, route: 'plain-background' });
+    expect(cloth(21, false).reason).toMatch(/mask covers 0\.86/);
   });
 
   it('still refuses one that covers more', () => {
     expect(cloth(17).reason).toMatch(/mask covers 0\.89/);
+  });
+
+  it('still refuses one on a border that is not even', () => {
+    const alpha = product(600, 600, 21, 0, 0).rgba.filter((_, i) => i % 4 === 3);
+    state.plainAlpha = Uint8Array.from(alpha);
+    try {
+      expect(cloth(21).reason).toBeNull();
+      expect(cloth(21, true, true).reason).toMatch(/mask covers 0\.86/);
+    } finally { state.plainAlpha = null; }
   });
 
   it('gives an outline handed to it for a studio photo the same ceiling, unless it touches the frame or came another way', () => {
