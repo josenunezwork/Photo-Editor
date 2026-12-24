@@ -46,8 +46,6 @@ const TURNING_CUTS = evenCuts(9);
 export function drawCropGrid(context: CanvasRenderingContext2D, box: ScreenBox, mode: CropGridMode, overlay: CropOverlay = 'thirds'): void {
   context.save();
   context.setLineDash([]);
-  context.lineWidth = 1;
-  context.strokeStyle = mode === 'rest' ? 'rgba(236,236,240,0.22)' : mode === 'dragging' ? 'rgba(236,236,240,0.55)' : 'rgba(236,236,240,0.4)';
   context.beginPath();
   const diagonal = mode !== 'turning' && overlay === 'diagonal';
   if (diagonal) {
@@ -61,13 +59,20 @@ export function drawCropGrid(context: CanvasRenderingContext2D, box: ScreenBox, 
     }
   }
   for (const cut of diagonal ? [] : mode === 'turning' ? TURNING_CUTS : OVERLAY_CUTS[overlay as Exclude<CropOverlay, 'diagonal'>]) {
-    const x = box.x + box.w * cut;
-    const y = box.y + box.h * cut;
+    const x = crisp(box.x + box.w * cut);
+    const y = crisp(box.y + box.h * cut);
     context.moveTo(x, box.y);
     context.lineTo(x, box.y + box.h);
     context.moveTo(box.x, y);
     context.lineTo(box.x + box.w, y);
   }
+  const light = mode === 'rest' ? 0.24 : mode === 'dragging' ? 0.62 : 0.42;
+  // A soft dark edge under the light line, so the lines read on a white product shot too.
+  context.lineWidth = 3;
+  context.strokeStyle = `rgba(14,14,16,${light * 0.2})`;
+  context.stroke();
+  context.lineWidth = 1;
+  context.strokeStyle = `rgba(236,236,240,${light})`;
   context.stroke();
   context.restore();
 }
