@@ -378,7 +378,7 @@ const ProjectContextReturnMount = retryableSurface(async () => (await import('@/
 
 const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates, 'dialog', { widthClass: 'w-[min(440px,calc(100vw-2rem))]', rows: 4 });
 
-const ConsistencyDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-check-lazy/ConsistencyDialog')).ConsistencyDialog }), PROJECT_DETAIL_COPY.checkConsistencyShort, 'dialog', { widthClass: 'w-[min(920px,calc(100vw-2rem))]', rows: 6 });
+const ConsistencyDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/consistency/ConsistencyDialog')).ConsistencyDialog }), PROJECT_DETAIL_COPY.checkConsistencyShort, 'dialog', { widthClass: 'w-[min(920px,calc(100vw-2rem))]', rows: 6 });
 
 const UnreadablePhotosNotice = retryableSurface(async () => ({ default: (await import('@/ui/projects/unreadable-photos/UnreadablePhotosNotice')).UnreadablePhotosNotice }), UNREADABLE_PHOTOS_COPY.tiles, 'inline');
 const ProjectOverviewStrip = retryableSurface(() => import('@/ui/projects/overview-lazy/ProjectOverviewStrip'), PROJECT_DETAIL_COPY.overview, 'inline');

@@ -906,7 +906,7 @@ describe('evaluateBundleBudget', () => {
       'src/ui/projects/overview-lazy/',
       'src/ui/projects/products-lazy/',
       'src/lib/library/products-lazy/',
-      'src/ui/projects/catalogue-check-lazy/',
+      'src/ui/projects/consistency/',
       'src/lib/library/batchExportSettings.',
       'src/lib/library/batchExportNamePlanner.',
       // `f2882f3d` gave Library maintenance its own `library-maintenance` chunk

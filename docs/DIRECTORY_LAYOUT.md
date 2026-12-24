@@ -71,7 +71,7 @@ src/
     hub/             # eager Project Hub shell, photo entry, and library navigation
     projects/        # project detail, culling, sync, and archive UI
       batch-export-review-lazy/ # batch export settings, SKU naming, export list, and zip delivery
-      catalogue-check-lazy/ # on-device photo measurements and the Check Consistency dialog
+      consistency/ # on-device photo measurements and the Check Consistency dialog
       duplicates-lazy/ # on-device duplicate matching and removal review
       destinations/ # project destinations: strip, export window, report
       home-lazy/       # project templates and the long projects list

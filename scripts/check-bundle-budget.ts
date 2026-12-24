@@ -537,7 +537,7 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/ui/projects/overview-lazy/',
   'src/ui/projects/products-lazy/',
   'src/lib/library/products-lazy/',
-  'src/ui/projects/catalogue-check-lazy/',
+  'src/ui/projects/consistency/',
   'src/lib/library/batchExportSettings.',
   'src/lib/library/batchExportNamePlanner.',
   // Install-precached, but parsed only when actual Library maintenance is due.
