@@ -3,7 +3,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createImageProviderFallback, IMAGE_NO_ROOM_COOLDOWN_MS, IMAGE_PROVIDER_COOLDOWN_MS, imageProviderDispatchRefusal } from './imageProviderFallback';
 import { ImageServiceFailure, markImageNoRoomRefusal, markImageQuotaRefusal } from './imageServiceFailure';
-import type { GeneralImageImageService } from './mixedBackend';
+import { createGeneralImageMixedBackend, type GeneralImageImageService } from './mixedBackend';
 
 const signal = new AbortController().signal;
 const descriptors = {
@@ -58,6 +58,48 @@ describe('agy before Gemini', () => {
     expect(gemini).not.toHaveBeenCalled();
     later(IMAGE_NO_ROOM_COOLDOWN_MS + 1);
     expect(await service.status(signal)).toEqual(descriptors.agy);
+  });
+
+  it('keeps a running task on exactly the service it was approved for, and changes nothing for a request that names none', async () => {
+    let geminiUp = true;
+    const refusal = new ImageServiceFailure('rate', 'sent'), agyEdit = vi.fn(async () => { throw refusal; });
+    markImageNoRoomRefusal(refusal);
+    let time = 0;
+    const gemini = vi.fn(async () => ({ pixels: source, summary: 'gemini', measurements: {} }) as never);
+    const { service } = createImageProviderFallback(['agy', 'gemini'], provider => provider === 'agy' ? { status: async () => descriptors.agy, imageEdit: agyEdit }
+      : { status: async () => { if (!geminiUp) throw new Error('down'); return descriptors.gemini; }, imageEdit: gemini }, () => time);
+    // agy is available: only a task already approved for Gemini is told Gemini.
+    for (const none of [undefined, null]) expect(await service.status(signal, none)).toEqual(descriptors.agy);
+    expect(await service.status(signal, descriptors.gemini)).toEqual(descriptors.gemini);
+    // Another price, model or revision is not what was approved.
+    for (const other of [{ maxCostMicrosPerCall: 1 }, { model: 'other' }, { executionRevision: 'gemini-r0' }]) {
+      const changed = { ...descriptors.gemini, ...other };
+      expect(await service.status(signal, changed)).toEqual(descriptors.agy);
+      await expect(service.imageEdit({ ...request('gemini'), imageService: changed, maxCostMicros: changed.maxCostMicrosPerCall }, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+    }
+    // An edit that names no service, or one that is down, goes nowhere.
+    await expect(service.imageEdit({ ...request('gemini'), imageService: undefined }, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+    geminiUp = false;
+    expect(await service.status(signal, descriptors.gemini)).toEqual(descriptors.agy);
+    await expect(service.imageEdit(request('gemini'), signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+    expect([agyEdit.mock.calls.length, gemini.mock.calls.length]).toEqual([0, 0]);
+    geminiUp = true;
+    // While agy rests, a task approved for agy is not told agy, and its yes does not reach Gemini.
+    await expect(service.imageEdit(request('agy'), signal)).rejects.toBe(refusal);
+    expect(await service.status(signal, descriptors.agy)).toEqual(descriptors.gemini);
+    await expect(service.imageEdit(request('agy'), signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+    expect([agyEdit.mock.calls.length, gemini.mock.calls.length]).toEqual([1, 0]);
+    time += IMAGE_NO_ROOM_COOLDOWN_MS + 1;
+    await service.imageEdit(request('gemini'), signal);
+    expect([agyEdit.mock.calls.length, gemini.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('hands the approved service on only when there is one', async () => {
+    const status = vi.fn(async () => descriptors.agy), planner = { status: async () => ({}) } as never;
+    const backend = createGeneralImageMixedBackend({ planner, imageService: { status, imageEdit: vi.fn() } });
+    for (const none of [undefined, null]) await backend.status(signal, none);
+    await backend.status(signal, descriptors.gemini);
+    expect(status.mock.calls).toEqual([[signal], [signal], [signal, descriptors.gemini]]);
   });
 
   it('keeps the long rest for a used-up plan', async () => {

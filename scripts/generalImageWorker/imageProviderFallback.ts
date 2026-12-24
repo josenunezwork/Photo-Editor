@@ -54,8 +54,18 @@ export function createImageProviderFallback(
     service: createService(provider, error => observe(provider, error)),
   }));
 
-  async function resolve(signal: AbortSignal) {
-    for (const route of routes) {
+  /**
+   * The first service in order that is not resting. A running task names the service it was approved for and keeps it, on an
+   * exact match only, when an earlier one is back from its rest; if that service cannot take it, the answer is the usual one.
+   */
+  async function resolve(signal: AbortSignal, approvedService?: unknown) {
+    const approved = approvedService ? parseGeneralImageImageServiceDescriptor(approvedService) : null;
+    const own = approved && await available(routes.filter(route => route.provider === approved.provider), signal);
+    return own && JSON.stringify(own.descriptor) === JSON.stringify(approved) ? own : available(routes, signal);
+  }
+
+  async function available(candidates: readonly ImageRoute[], signal: AbortSignal) {
+    for (const route of candidates) {
       signal.throwIfAborted();
       if (cooldown(route.provider)) continue;
       try {
@@ -69,7 +79,7 @@ export function createImageProviderFallback(
   }
 
   async function dispatch<T>(request: GeneralImageServiceRequest, signal: AbortSignal, run: (service: GeneralImageImageService) => Promise<T>): Promise<T> {
-    const route = await resolve(signal).catch(() => { throw new ImageServiceFailure('unknown', 'notSent'); });
+    const route = await resolve(signal, request.imageService).catch(() => { throw new ImageServiceFailure('unknown', 'notSent'); });
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     // Status can change after the worker admitted this task and reserved its spend. Only the exact consent may dispatch.
     const disclosed = parseGeneralImageImageServiceDescriptor(request.imageService);
@@ -90,8 +100,8 @@ export function createImageProviderFallback(
 
   const reference = routes.find(route => route.service.imageEditWithOriginalReference)?.service;
   const service: GeneralImageImageService = {
-    async status(signal) {
-      const route = await resolve(signal);
+    async status(signal, approvedService) {
+      const route = await resolve(signal, approvedService);
       if (!route) throw new ImageServiceFailure('model-unavailable', 'notSent');
       return route.descriptor;
     },

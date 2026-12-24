@@ -29,6 +29,11 @@
 
 Moving to a billed service is still a new request with its own price and its own yes.
 
+- **A task keeps the service it was approved for.** When agy's rest ends, new tasks start on agy again, and a task the
+  person approved for Gemini meanwhile finishes on Gemini. The worker names the task's approved service when it asks for
+  the current one; the answer is that service only if it is available and its identity, revision and price are the same.
+  A task is never moved: if its own service is gone, the request is refused as before.
+
 ## Consequences
 
 - An edit can take the full 180 seconds when Google stays full. One disclosure record covers all tries of an edit: the
