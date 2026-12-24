@@ -4,6 +4,7 @@ import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/m
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { SMOOTH_BACKDROP, smoothBackdropCutout, type SmoothBackdropCutout, type SmoothBackdropRefused } from '@/lib/marketplace/smoothBackdropCutout';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
+import { liesOnLargerPanel } from './methodLocalPrintedPanel';
 import { deriveSmoothBackdropSubject, smoothBackdropMayAnswer, smoothBackdropRefusalReason, SMOOTH_BACKDROP_ROUTE } from './methodLocalSmoothBackdrop';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import type { Sam31InteractivePrompts } from '@/lib/segmentation/sam31Protocol';
@@ -146,6 +147,9 @@ type SamSession = {
   readonly dispatch: (request: MethodSamRequest) => Promise<MethodSamResponse>;
   readonly text: (noun: string) => Promise<MethodSamResponse>;
 };
+
+/** Share of a free-standing plain outline the object model's own refused outline must fill; a kept shadow left 0.87 to 0.89. */
+const FREE_STANDING_MODEL_COVERAGE = 0.9;
 
 /** Share of a person mask that must lie on the object model's own product before SAM 3.1 may overrule it. */
 export const PERSON_ON_PRODUCT_SHARE = 0.9;
@@ -355,6 +359,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     options.onSceneEvidence ? scene => { busyScene = scene; } : undefined, setAsideMarks);
   const { evidence: initial, working } = classical;
   const classicalReason = initial.reason;
+  let settled = initial;
   const outcome = (
     route: string,
     result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason' | 'failedCapability' | 'platesGivenBack' | 'noiseCleared'>,
@@ -378,11 +383,14 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
         classicalReason,
         attempts,
         ...(result.failedCapability ? { failedCapability: result.failedCapability } : {}),
-        ...(alpha && initial.cornerMarksSetAside ? { cornerMarksSetAside: initial.cornerMarksSetAside } : {}),
+        ...(alpha && settled.cornerMarksSetAside ? { cornerMarksSetAside: settled.cornerMarksSetAside } : {}),
         ...(initial.noiseCleared ? { noiseCleared: initial.noiseCleared } : {}),
       },
     };
   };
+  const admitClassical = (found: typeof initial) => outcome(found.route, { alpha: found.alpha!, confidence: found.confidence,
+    ...(found.platesGivenBack ? { platesGivenBack: true as const } : {}),
+    ...(found.noiseCleared ? { noiseCleared: found.noiseCleared } : {}) });
   const refuse = (route: string, reason: string) => {
     const refusalReason = classicalReason && classicalReason !== reason ? classicalReason + '; ' + reason : reason;
     // The same photo, refused for the same cause, is named by its background; no route or admission changes here.
@@ -531,6 +539,26 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     if (!smoothBackdropMayAnswer(refusalReason, classical, attempts.map(attempt => attempt.reason))) return false;
     return leakedStudioOutline(smoothBackdropCutout(working), (busyScene ?? measureBusyScene(working))?.contrastFrameContact ?? null);
   };
+  /** The object model's admitted outline as this photo's answer, unless it may be only what is printed on a larger product. */
+  const settleObject = (object: { readonly alpha: Uint8Array; readonly confidence: number }, attempt: Attempt) => {
+    const outline = resampleAlphaArea(object.alpha, source.width, source.height, working.width, working.height);
+    if (!liesOnLargerPanel(working, outline, classical.workingAlpha)) {
+      attempts.push(attempt);
+      return outcome(LOCAL_OBJECT_ROUTE, { alpha: object.alpha, confidence: object.confidence });
+    }
+    attempts.push({ ...attempt, reason: 'contradicts-classical-mask' });
+    // Not the smooth-backdrop fallback: it would release the larger object, which may be a board or cloth under the product.
+    return refuse(LOCAL_OBJECT_ROUTE, 'contradicts-classical-mask');
+  };
+  /** After every other route refused: a large product's plain outline, when the object model saw the same product and nobody on it. */
+  const freeStandingOutline = (seen: SubjectMatteMeasures | undefined) => {
+    if (!classicalReason?.startsWith('mask covers') || !seen || seen.excludedOverlap > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap
+      || (seen.classicalCoverage ?? 0) < FREE_STANDING_MODEL_COVERAGE) return null;
+    const plain = deriveClassicalSubject(cleanSource, anchorClipped, markCleared ? validatedMark.mark : null, working, undefined, setAsideMarks, true).evidence;
+    if (!plain.alpha) return null;
+    settled = plain;
+    return admitClassical(plain);
+  };
   const tryObject = async (route: string, samReason?: string, excludedMasks?: readonly Uint8Array[]) => {
     const priorReason = samReason ?? classicalReason ?? 'no-subject';
     // A different model cannot overturn positive evidence of an excluded subject or rival product.
@@ -549,10 +577,9 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     const attempt = object?.attempt ?? { route: LOCAL_OBJECT_ROUTE, reason: 'local-object-model-unavailable' };
     if (leaked) {
       if (object?.status === 'admitted') {
-        attempts.push(attempt);
         // A studio backdrop is not a room: the busy-scene reading is dropped, as the smooth route drops it.
         busyScene = null;
-        return tryPostSubjectCapability(outcome(LOCAL_OBJECT_ROUTE, { alpha: object.alpha, confidence: object.confidence }), excludedMasks);
+        return tryPostSubjectCapability(settleObject(object, attempt), excludedMasks);
       }
       // Refused: main's smooth-backdrop answer, reading the attempts it read on main; the model's attempt is recorded after it.
       const fallback = refuseUnlessSmoothBackdrop(route, priorReason);
@@ -560,23 +587,20 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       return tryPostSubjectCapability(fallback, excludedMasks);
     }
     if (object) {
+      if (object.status === 'admitted') return tryPostSubjectCapability(settleObject(object, attempt), excludedMasks);
       attempts.push(object.attempt);
-      if (object.status === 'admitted') {
-        return tryPostSubjectCapability(outcome(LOCAL_OBJECT_ROUTE, { alpha: object.alpha, confidence: object.confidence }), excludedMasks);
-      }
     } else {
       attempts.push({ route: LOCAL_OBJECT_ROUTE, reason: 'local-object-model-unavailable' });
     }
     const reason = object?.reason ?? 'local-object-model-unavailable';
-    return tryPostSubjectCapability(refuseUnlessSmoothBackdrop(LOCAL_OBJECT_ROUTE, samReason && samReason !== classicalReason ? samReason + '; ' + reason : reason), excludedMasks);
+    const last = refuseUnlessSmoothBackdrop(LOCAL_OBJECT_ROUTE, samReason && samReason !== classicalReason ? samReason + '; ' + reason : reason);
+    return tryPostSubjectCapability((!last.evidence.alpha && freeStandingOutline(object?.attempt.measures)) || last, excludedMasks);
   };
   const savedNoun = artifact.subjectPrompt?.toLowerCase();
   const anchoring = anchorClipped && classicalReason === 'cropped-at-source-frame';
   const explicitSelection = subjectOverride && !GENERIC_NOUNS.has(subjectOverride.toLowerCase());
   if (initial.alpha && !classicalReason) {
-    return tryPostSubjectCapability(outcome(initial.route, { alpha: initial.alpha, confidence: initial.confidence,
-      ...(initial.platesGivenBack ? { platesGivenBack: true as const } : {}),
-      ...(initial.noiseCleared ? { noiseCleared: initial.noiseCleared } : {}) }));
+    return tryPostSubjectCapability(admitClassical(initial));
   }
   if (anchorClipped && classicalReason === 'more-than-one-product') {
     return tryPostSubjectCapability(refuse(initial.route, classicalReason));

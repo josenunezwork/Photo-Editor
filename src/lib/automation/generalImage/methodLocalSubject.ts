@@ -22,10 +22,11 @@ import {
   type ReplacementMarkMatchInput,
 } from '@/lib/marketplace/brandMarks';
 import { chooseMarketplaceCutout, estimateStudioSweepField, sampleStudioSweepAt, studioGlassContour, studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import { areaAverageAlpha as resampleAlphaArea, areaAverageRgba } from '@/lib/selection/areaAverage';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { isBusySceneOrMultiObject, segmentBusySceneSubject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
-import { judgeMaskSanity, MASK_COVERAGE_MAX, maskSanity } from '@/lib/marketplace/subject';
+import { judgeMaskSanity, judgeOnStudioBackdrop, MASK_COVERAGE_MAX, maskSanity } from '@/lib/marketplace/maskSanity';
 import { dilate, erode, labelComponents, type MaskComponent } from '@/lib/marketplace/morphology';
 import { measureMaxSourceEdgeContact, measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
 import { assessSubjectMatteConfidenceV1, assessSubjectMattePlacementV1, restorePunchedLabels } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
@@ -35,6 +36,11 @@ import { srgb8ToLab } from '@/lib/marketplace/color';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { admitBrandMarkInk } from './logoPlacement';
 import { METHOD_CLIPPED_CONTACT, VISIBLE_INK_FLOOR } from './methodLocalFraming';
+import { outlineHoldsBackdrop } from './methodLocalLeakedBackdrop';
+import { SOURCE_CUTOUT_TRANSPARENT_ALPHA, sourceHasTransparentExterior } from './methodLocalSourceAlpha';
+
+export { resampleAlphaArea };
+export { SOURCE_CUTOUT_MIN_TRANSPARENT, SOURCE_CUTOUT_TRANSPARENT_ALPHA, sourceHasTransparentExterior } from './methodLocalSourceAlpha';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Constants and Classical Subject Separation — Route identifiers, working-grid downsampling, classical cutouts, and subject-evidence dispatch.
@@ -136,36 +142,10 @@ export function localMethodWorkingSource(source: { width: number; height: number
   let byEdge = workingSourceMemo.get(source.rgba);
   const hit = byEdge?.get(maxEdge);
   if (hit && hit.srcWidth === source.width && hit.srcHeight === source.height && hit.fingerprint === fingerprint) return hit.result;
-  const result = computeLocalMethodWorkingSource(source, width, height);
+  const result = { width, height, data: areaAverageRgba(source, { width, height }) };
   if (!byEdge) workingSourceMemo.set(source.rgba, byEdge = new Map());
   byEdge.set(maxEdge, { srcWidth: source.width, srcHeight: source.height, fingerprint, result });
   return result;
-}
-
-function computeLocalMethodWorkingSource(source: { width: number; height: number; rgba: Uint8Array }, width: number, height: number) {
-  const xStarts = new Uint32Array(width);
-  const xEnds = new Uint32Array(width);
-  for (let x = 0; x < width; x++) {
-    xStarts[x] = Math.floor(x * source.width / width);
-    xEnds[x] = Math.ceil((x + 1) * source.width / width);
-  }
-  const data = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    const y0 = Math.floor(y * source.height / height), y1 = Math.ceil((y + 1) * source.height / height);
-    for (let x = 0; x < width; x++) {
-      const x0 = xStarts[x]!, x1 = xEnds[x]!;
-      let r = 0, g = 0, b = 0, a = 0;
-      for (let sy = y0; sy < y1; sy++) {
-        const row = sy * source.width * 4;
-        for (let p = row + x0 * 4, end = row + x1 * 4; p < end; p += 4) {
-          r += source.rgba[p]!; g += source.rgba[p + 1]!; b += source.rgba[p + 2]!; a += source.rgba[p + 3]!;
-        }
-      }
-      const count = (x1 - x0) * (y1 - y0), p = (y * width + x) * 4;
-      data[p] = Math.round(r / count); data[p + 1] = Math.round(g / count); data[p + 2] = Math.round(b / count); data[p + 3] = Math.round(a / count);
-    }
-  }
-  return { width, height, data };
 }
 
 /** An optional browser reader supplies only evidence for the live digest and requested framing. */
@@ -180,19 +160,6 @@ export type PreparedClassicalReader = (
  */
 export function quietBusyScene(scene: BusySubjectSceneEvidence | null): boolean {
   return !!scene && scene.studioBorder && !scene.variedBackdrop && (scene.contrastFrameContact ?? 0) <= METHOD_CLIPPED_CONTACT;
-}
-
-/** Source alpha at or below this is genuinely transparent, not a stray non-255 pixel of an opaque photo. */
-export const SOURCE_CUTOUT_TRANSPARENT_ALPHA = 16;
-/** At least this fraction of the source frame must be genuinely transparent for its alpha to count as a cut-out. */
-export const SOURCE_CUTOUT_MIN_TRANSPARENT = 0.01;
-
-/** Whether an RGBA source is a real cut-out: enough of its frame is genuinely transparent. */
-export function sourceHasTransparentExterior(rgba: Uint8Array): boolean {
-  const pixels = rgba.length >> 2, need = Math.ceil(pixels * SOURCE_CUTOUT_MIN_TRANSPARENT);
-  let clear = 0;
-  for (let i = 3; i < rgba.length; i += 4) if (rgba[i]! <= SOURCE_CUTOUT_TRANSPARENT_ALPHA && ++clear >= need) return true;
-  return false;
 }
 
 /** A trimmed cut-out leaves at least this many of the four frame corners genuinely transparent. */
@@ -318,10 +285,14 @@ function clearBackdropNoise(alpha: Uint8Array, { width, height, data }: ReturnTy
   return cleared;
 }
 
-/** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
+/**
+ * The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to
+ * be compared against. `freeStanding` reads a plain-backdrop outline by the ceiling of `judgeOnStudioBackdrop`; only a
+ * caller whose object model has looked and refused may set it, since such an outline may hold the product's shadow.
+ */
 export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false,
   clearedMark?: ValidatedLocalMethodMark | null, working = localMethodWorkingSource(source),
-  onBusyScene?: (scene: BusySubjectSceneEvidence) => void, setAsideCornerMarks = false,
+  onBusyScene?: (scene: BusySubjectSceneEvidence) => void, setAsideCornerMarks = false, freeStanding = false,
 ): {
   evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean;
   /** Present (true) only when the busy reading is `quietBusyScene`: the object model may answer it off the busy-scene route. */
@@ -371,6 +342,7 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   if (!alpha) return result({ alpha: null, confidence: 0, reason: 'no-subject', route, borderContact: 1 });
   const noiseCleared = route !== 'plain-background' ? 0 : clearBackdropNoise(alpha, working, source, clearedMark);
   let sanity = maskSanity(alpha, { width, height });
+  if (freeStanding && route === 'plain-background' && cutoutBorderStatistics(working)) sanity = judgeOnStudioBackdrop(sanity);
   const cutout = hasAlpha && sourceHasTransparentExterior(source.rgba);
   // A real cut-out whose matte reaches all four frame edges was trimmed to its own outline by the vendor: there the
   // frame edge is the trim, not where the camera cut the product. One or two edges still read as a camera cut.
@@ -398,6 +370,9 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   const platesGivenBack = !!restored && unreliable(alpha);
   if (restored) alpha = restored;
   if (!reason && !hasAlpha && unreliable(alpha)) reason = 'not-separated';
+  // A model that knows the product may still answer; without one the photo is held as not separated.
+  if (!reason && (route === 'plain-background' || route === 'contrast')
+    && outlineHoldsBackdrop(alpha, working, sweep ??= estimateStudioSweepField(working))) reason = 'not-separated';
   if (!reason && !clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
   let full: Uint8Array | null = null;
   if (!reason) {
@@ -504,7 +479,8 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   }
   const { width, height } = localMethodWorkingGeometry(source);
   const alpha = upsampleAlpha8Bilinear(admitted.alpha, source.width, source.height, width, height);
-  const sanity = maskSanity(alpha, { width, height });
+  // The backdrop and the object model were asked when this outline was made: only then does it pass the ordinary ceiling.
+  const sanity = admitted.route === 'plain-background' ? judgeOnStudioBackdrop(maskSanity(alpha, { width, height })) : maskSanity(alpha, { width, height });
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
   const clipped = borderContact > METHOD_CLIPPED_CONTACT;
   const verifiedPair = admitted.route === 'sam31-text' || admitted.route === 'sam31-text+source-contour';
@@ -565,22 +541,6 @@ export interface SubjectMatteMeasures {
   readonly classicalOverlap: number | null;
   readonly classicalCoverage: number | null;
   readonly excludedOverlap: number;
-}
-
-/** Area-average resample of an alpha8 plane; exact for downscales, blocky but safe for the rare upscale. */
-export function resampleAlphaArea(src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
-  if (sw === dw && sh === dh) return src.slice();
-  const out = new Uint8Array(dw * dh);
-  for (let y = 0; y < dh; y++) {
-    const y0 = Math.floor(y * sh / dh), y1 = Math.max(y0 + 1, Math.ceil((y + 1) * sh / dh));
-    for (let x = 0; x < dw; x++) {
-      const x0 = Math.floor(x * sw / dw), x1 = Math.max(x0 + 1, Math.ceil((x + 1) * sw / dw));
-      let sum = 0;
-      for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++) sum += src[sy * sw + sx]!;
-      out[y * dw + x] = Math.round(sum / ((x1 - x0) * (y1 - y0)));
-    }
-  }
-  return out;
 }
 
 function significantSubjectMatte(mask: Uint8Array, width: number, height: number) {
@@ -762,7 +722,7 @@ export function consolidateSubjectMatte(mask: Uint8Array, width: number, height:
   return { mask: out, pieces };
 }
 
-function sourceGradient(working: { width: number; height: number; data: Uint8Array }): Float32Array {
+export function sourceGradient(working: { width: number; height: number; data: Uint8Array }): Float32Array {
   const { width: w, height: h, data } = working;
   const gradient = new Float32Array(w * h);
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {

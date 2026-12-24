@@ -113,10 +113,15 @@ A photo with a person or a hand in it is not released as a main image: it is hel
 (`room-scene:lifestyle-source`, grouped under `room-scene`), whichever stage would have released it. Before the
 report is written, every photo about to be released is checked on device with the bundled person model. A person
 mask lying almost wholly on the product (the model can call a watch or a mug a person) is set aside only when the
-object model measures it on the product and SAM 3.1, when installed, confidently sees no person or animal; without
-SAM it keeps the hold. The row carries `personCheck: { verdict, personShare, samSeesPerson }` when the model found a
+object model measures it on the product and SAM 3.1, when installed, confidently sees no person or live animal (an
+animal that SAM also sees as a toy or sculpture is the product); without SAM it keeps the hold. The row carries `personCheck: { verdict, personShare, samSeesPerson }` when the model found a
 mask. A photo the check cannot read is held as `person-check-unavailable`. Its stage outputs stay on disk but are
 not listed as released.
+
+When a photo is held because its product could not be outlined, a [second model](../OUTLINE_LOCAL_SETUP.md) on this
+device can try again, if you set one up. Its picture is only a draft: the photo stays held with
+its reasons, and `secondOutline` on the row says that nothing has checked that the whole product is there. The package
+leaves it out until you accept it on the review sheet.
 
 The command saves its listings, presentation spec, Look and exact `prepare-held-sources.json`
 list beside the `prepared/` and `method/` stage folders. `report.json` gives one row per photo,
@@ -532,6 +537,7 @@ a field-specific error. Every field below is required except `stages` and `shado
 - `margin` is the per-side margin on the subject's longest axis of the intermediate square:
   fill = `1 - 2 × margin`. It is between 0 and 0.475. Differently shaped products do not receive
   equal margins on all four sides. Rectangular targets contain that square, adding white padding.
+  A long shadow cast to one side stays in the picture but does not count toward the size or the middle.
 - Supply 1–32 named sizes, each up to 4000 px per side and 8 MP. The longest-side square master
   must also fit graphics pack's 16 MP source limit. Names are unique ignoring case.
   Images run independently so a catalog can exceed the inner tools' directory-entry limits.

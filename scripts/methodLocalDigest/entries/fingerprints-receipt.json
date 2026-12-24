@@ -1,16 +1,16 @@
 {
-  "base": "240fac33742249402c08598e20c91cfcdc60d05198a606be9d602c4216865fb0",
-  "result": "a61ab7206bade62ab4c2576064d8fbb05c7621ec62fb6229721a10cb02557f41",
+  "base": "1b0f6981e0310385561caf13838a491a639b12af8655a528a90554d95b1553f3",
+  "result": "68f657d17b83de4e918e95d33d51f53abc3d094f38263dfb3e55cc77b4f9ecd7",
   "declarations": [
     {
-      "lane": "mb-er-limits-mem",
+      "lane": "mb-er-shops-holds",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
-        "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
-        "src/lib/automation/project/jobs/projectMethodRunDriver.ts"
+        "src/lib/automation/generalImage/methodLocalSam.ts",
+        "src/lib/automation/generalImage/methodLocalSubject.ts",
+        "src/lib/marketplace/maskSanity.ts"
       ],
-      "kind": "equivalent",
-      "reason": "The change decides only how many photos of a run are made at once and when one is repeated alone; it changes no step that draws a picture or decides a hold. Twelve 12 MP photos stored the same result digest at one, two, four and six at once, as the browser and as main, and a full-size run stored the same digest on the branch and on main; projectMethodBatchPool.parity.heavy.test.ts and the isolation tests hold the stored rows equal, and with memory short no photo was lost or stored differently in the runs recorded in docs/adr/2072-draft-adr-the-mac-app-gives-project-work-one-memory-budget.md."
+      "kind": "identity-change",
+      "reason": "A photo whose plain-backdrop outline covers 0.85 to 0.88 of the frame, on an even studio border and clear of every frame edge, is no longer always held. The object model and the smooth-backdrop route are asked first, as before, and an outline they deliver stays the same. Only when both refuse, and the object model's own outline fills at least 0.9 of the plain one with no person on it, is the plain outline delivered. Without an object model the photo stays held."
     }
   ]
 }

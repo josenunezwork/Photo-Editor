@@ -56,6 +56,8 @@ export const ENGINE_SETTINGS_FLAGS = Object.freeze([
   'planner-turn-timeout-sec', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
   'image-provider', 'image-providers', 'image-cost-micros', 'image-best-of', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root', 'sam31-coreml',
   'lama-python', 'lama-weights', 'lama-runner',
+  // For catalogue runs only (scripts/catalogue/secondOutline.ts): never reaches the worker.
+  'outline-python', 'outline-weights',
   // Engine-only: never reaches the worker (prepareEngineLaunch strips it). `required` (default) or `optional`.
   'sandbox',
 ] as const);
@@ -301,7 +303,7 @@ export const RESOLVED_SETUP_RULES: Readonly<Record<keyof ResolvedEngineSetup, Re
 });
 
 /** Compile-time coverage: every flag in `ENGINE_SETTINGS_FLAGS` maps to a key of `ResolvedEngineSetup` (or is retired). */
-const ENGINE_SETTINGS_FLAG_COVERAGE: Readonly<Record<(typeof ENGINE_SETTINGS_FLAGS)[number], keyof ResolvedEngineSetup | 'retired'>> = Object.freeze({
+const ENGINE_SETTINGS_FLAG_COVERAGE: Readonly<Record<(typeof ENGINE_SETTINGS_FLAGS)[number], keyof ResolvedEngineSetup | 'retired' | 'catalogue-only'>> = Object.freeze({
   'docker-socket': 'dockerSocket',
   'docker-image': 'dockerImage',
   'qualified-python-tools': 'qualifiedPythonTools',
@@ -335,6 +337,8 @@ const ENGINE_SETTINGS_FLAG_COVERAGE: Readonly<Record<(typeof ENGINE_SETTINGS_FLA
   'lama-python': 'lamaPython',
   'lama-weights': 'lamaWeights',
   'lama-runner': 'lamaRunner',
+  'outline-python': 'catalogue-only',
+  'outline-weights': 'catalogue-only',
   sandbox: 'sandbox',
 });
 
@@ -1032,6 +1036,14 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
     checks.push(missing.length === 0 ? { name: 'Object detection', ok: true, detail: 'All three paths exist.' }
       : { name: 'Object detection', ok: false, detail: `Missing or not found: ${missing.join(', ')}.`, fix: 'Set all three of sam31-python, sam31-checkpoint and sam31-code-root to absolute paths that exist, or remove all three.' });
   }
+  const outline = (['outline-python', 'outline-weights'] as const).map(name => [name, flag(args, name)] as const);
+  if (outline.some(([, value]) => value !== null)) {
+    const missing: string[] = [];
+    for (const [name, value] of outline) if (value === null || !isAbsolute(value) || !await ports.exists(value)) missing.push(name);
+    // Never a reason not to start: only catalogue runs use it, and they go on without it.
+    checks.push({ name: 'Second outline', ok: true, detail: missing.length === 0 ? 'Both paths exist. Catalogue runs check the model file before they use it.'
+      : `Not used: ${missing.join(' and ')} missing or not found. Set both to absolute paths that exist, or remove both (docs/OUTLINE_LOCAL_SETUP.md).` });
+  }
   const rawProvider = flag(args, 'planner-provider') ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER;
   const planner: GeneralImagePlannerProvider | null = (GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawProvider)
     ? rawProvider as GeneralImagePlannerProvider
@@ -1142,7 +1154,7 @@ export async function prepareEngineLaunch(args: readonly string[], ports: Engine
   // With an optional sandbox and no runtime, make no docker call, and hand the worker no helpers it could not qualify.
   const noRuntime = optional && !await runtimeAnswers(args, ports);
   const prepared = await prepareEngineLaunchWithImage(args, ports, commandLine, noRuntime);
-  const withoutSandbox = removeFlag(prepared.args, '--sandbox');
+  const withoutSandbox = ['--sandbox', '--outline-python', '--outline-weights'].reduce(removeFlag, prepared.args);
   return { args: noRuntime ? removeInstalledTools(withoutSandbox) : withoutSandbox, checks: prepared.checks };
 }
 

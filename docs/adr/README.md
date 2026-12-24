@@ -395,3 +395,6 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2070 | [Draft ADR mb-er-desk-files: the desktop app's own page may use the files a person gives it](2070-draft-adr-mb-er-desk-files-the-desktop-app-s-own-page-may.md) |
 | 2071 | [ADR draft (mb-er-paid-outline-look): a picture with a paid outline is a draft, never a release](2071-adr-draft-mb-er-paid-outline-look-a-picture-with-a-paid.md) |
 | 2072 | [Draft ADR — the Mac app gives project work one memory budget from the Mac's real RAM](2072-draft-adr-the-mac-app-gives-project-work-one-memory-budget.md) |
+| 2073 | [Draft ADR mb-er-shops-backdrop: a kept shadow is whole or left out, and backdrop is never kept as product](2073-draft-adr-mb-er-shops-backdrop-a-kept-shadow-is-whole-or.md) |
+| 2074 | [Draft ADR: a long cast shadow does not decide where the product stands](2074-draft-adr-a-long-cast-shadow-does-not-decide-where-the.md) |
+| 2075 | [ADR draft (mb-er-second-outline): a second outline is a draft, never a release](2075-adr-draft-mb-er-second-outline-a-second-outline-is-a-draft.md) |

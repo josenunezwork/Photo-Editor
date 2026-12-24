@@ -424,8 +424,8 @@ async function main() {
   const json = flags.has('--json');
   let resumed = 0;
   // Everything a stopped run still needs is loaded before Ctrl+C is taken: a terminal's Ctrl+C also ends the compiler that loads modules here.
-  const [{ continueMethodRun }, { smallPhotosNote }, { writeMethodProofSheet }, escalation] = await Promise.all([
-    import('./catalogue/methodContinue'), import('./catalogue/methodVerdict'), import('./catalogue/proofSheet'),
+  const [{ continueMethodRun }, { smallPhotosNote }, { writeMethodProofSheet }, { secondOutlineForMethodRun }, escalation] = await Promise.all([
+    import('./catalogue/methodContinue'), import('./catalogue/methodVerdict'), import('./catalogue/proofSheet'), import('./catalogue/methodSecondOutline'),
     flags.has('--escalate') ? import('./catalogue/methodEscalate') : null, import('@/lib/automation/generalImage/roleProgram'),
   ]);
   const { receipt, tally } = await continueMethodRun({
@@ -442,12 +442,13 @@ async function main() {
       console.error(`[${progress.completed}/${progress.count}] ${status} ${JSON.stringify(photo.source)}${reason}`);
     },
   }, { resume: flags.has('--resume'), fresh: flags.has('--fresh') });
+  const { line: secondLine, ...second } = await secondOutlineForMethodRun(options, receipt) ?? {};
   const verdicts = { pass: 0, look: 0, held: 0 };
   for (const { verdict } of receipt.rows) if (verdict) verdicts[verdict]++;
   const note = smallPhotosNote(receipt.rows, options, { makesAgain: flags.has('--resume') || flags.has('--fresh'), savesMarks: flags.has('--save-brand-marks') });
   const totals = { methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written,
     needsCheck: receipt.needsCheck, keptOwnSize: receipt.keptOwnSize, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0,
-    ...(receipt.holdGroups ? { holdGroups: receipt.holdGroups } : {}), ...(note ? { notes: [note] } : {}), verdicts, thisRun: tally };
+    ...(receipt.holdGroups ? { holdGroups: receipt.holdGroups } : {}), ...(note ? { notes: [note] } : {}), verdicts, thisRun: tally, ...(secondLine ? { secondOutline: second } : {}) };
   if (json) console.error(`Kept at own size: ${receipt.keptOwnSize}`);
   else console.log(JSON.stringify(totals));
 
@@ -476,6 +477,7 @@ async function main() {
   }
   // Last, so it is the line a person is left with.
   if (note) console.error(note);
+  if (secondLine) console.error(secondLine);
   process.exitCode = receipt.needsCheck ? 2 : 0;
 }
 

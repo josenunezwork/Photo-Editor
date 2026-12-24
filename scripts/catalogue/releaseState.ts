@@ -22,7 +22,7 @@ const RELEASE_RUN = 'release-run.json';
 export const RELEASE_ENTRIES = {
   'release-state.json': 'start', 'release-work.json': 'start', [RELEASE_RUN]: 'start', [RELEASE_TREE_REPORT]: 'start',
   'report.json': 'run', 'listings.json': 'run', 'spec.json': 'run', 'remove-logo.look.json': 'run', 'prepare-held-sources.json': 'run',
-  prepared: 'stage', method: 'stage', 'method-updates': 'stage', outline: 'stage',
+  prepared: 'stage', method: 'stage', 'method-updates': 'stage', outline: 'stage', 'second-outline': 'stage',
   'review-decisions.json': 'review', 'review.html': 'review', 'review.json': 'review',
   '.batch-locks': 'folder', '.batch-pending': 'folder', '.batch-thumbnails': 'folder',
 } as const satisfies Record<string, 'start' | 'run' | 'stage' | 'review' | 'folder'>;
