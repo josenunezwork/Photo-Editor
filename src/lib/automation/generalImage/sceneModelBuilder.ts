@@ -1986,7 +1986,7 @@ class SceneModelImpl implements SceneModel {
 
       case 'person-selection': {
         if (!this.tools.resolvePersonSelection) {
-          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t select the person on this device.' });
+          return Object.freeze({ status: 'missing', reason: this.tools.resolveRemovalSeed ? 'The mark shows which object to remove, not an area to edit.' : 'Couldn\u2019t select the person on this device.' });
         }
         const raw = await this.tools.resolvePersonSelection(query.regionKey, activeSignal).catch(() => null);
         if (!raw || raw.unreliable) {
@@ -2010,7 +2010,7 @@ class SceneModelImpl implements SceneModel {
         });
         return part
           ? Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) })
-          : Object.freeze({ status: 'missing', reason: 'Couldn\u2019t find the person you selected.' });
+          : Object.freeze({ status: 'missing', reason: 'The marked area is empty.' });
       }
 
       case 'capability-mask': {

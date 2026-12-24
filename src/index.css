@@ -1272,6 +1272,13 @@
       width: 36px;
     }
 
+    /* Pro's two columns give up 4px a row in both themes until the window is tall enough to show every tool. */
+    @media (max-height: 875px) {
+      :root #editor-tool-rail[data-tool-columns='2'] .graphite-icon-button.h-9 {
+        height: 32px;
+      }
+    }
+
     /* Panel icon rows keep their breathing room as their buttons follow the compact rhythm. */
     :root:not([data-theme='light']) #editor-panel-dock .graphite-icon-button.h-9 {
       margin-block: 4px;

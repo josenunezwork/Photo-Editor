@@ -280,7 +280,7 @@ change to them is an undoable history entry.
 | Route | How |
 | --- | --- |
 | Drag from a ruler | Drag down from the top ruler for a **horizontal** guide, or right from the left ruler for a **vertical** guide. Rulers must be visible; if guides are hidden, the pull shows them again. |
-| **View ▸ Guides ▸ New Guide…** | A dialog with **Vertical**, **Horizontal** and **Grid**. One guide takes an **X position** / **Y position** in pixels or as a share (`50%`), with a line reading e.g. `Vertical at x = 800 px`. **Grid** takes columns, rows, a margin and a gutter, and **Add Guides** adds them all as one History step. |
+| **View ▸ Guides ▸ New Guide…** | A dialog with **Vertical**, **Horizontal** and **Grid**. One guide takes an **X position** / **Y position** in pixels or as a share (`50%`), with a line reading e.g. `Vertical at x = 800 px`. The guides show on the photo as you type. **Grid** takes columns, rows, a margin and a gutter, and **Add Guides** adds them all as one History step. |
 
 The **New Guide** dialog stays open and explains a rejection rather than closing:
 
@@ -325,8 +325,8 @@ Choose **Guides** (the ruler icon) at the end of the zoom bar to inspect existin
 offscreen and overlapping ones. Filter by orientation and choose a row to review its coordinate.
 Choosing a row leaves the canvas and document unchanged.
 
-Enter an exact position and choose **Move Guide**, or confirm **Delete This Guide**. Each changed
-guide is its own Undo step. **Locate on Canvas** changes the view at the current zoom; hidden guides
+Enter an exact position and choose **Move Guide**, or **Delete…** and then **Delete Guide**. Each changed
+guide is its own Undo step. **Locate** changes the view at the current zoom; hidden guides
 have a separate **Show Guides** action. It does not move the guide itself.
 
 If the document or editing context changes, the review retains its draft without allowing a stale
