@@ -185,7 +185,10 @@ const CHOICE_ROW_CLASS = 'flex items-center justify-between gap-3';
 const CUSTOM_ROW_CLASS = '[&_[role=group]]:text-[12px] [&_[role=group]]:text-secondary';
 
 /** The preview's height by what it holds: neither, presets, a 100% view, both. */
-const PREVIEW_ROOM = ['min-h-7', 'min-h-[114px]', 'min-h-[224px]', 'min-h-[310px]'] as const;
+const PREVIEW_ROOM = [
+  'min-h-7', 'min-h-[114px]',
+  'min-h-[224px] [@media(max-height:779px)]:min-h-[180px]', 'min-h-[310px] [@media(max-height:779px)]:min-h-[266px]',
+] as const;
 
 function ParamControl({
   createGesture,
