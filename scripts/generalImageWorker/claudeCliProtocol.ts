@@ -157,16 +157,22 @@ function supportedThinkingProgress(event: Record<string, unknown>): boolean {
     && typeof event.session_id === 'string' && event.session_id.length > 0 && event.session_id.length <= 160;
 }
 
-/** A used-up plan the CLI itself named. `resetsAtMs` is the time in the record that refused the request, or null. */
+/** A used-up plan the CLI itself named. `resetsAtMs` is the time in the records that refused the request, or null. */
 export type ClaudeCliUsageLimit = Readonly<{ resetsAtMs: number | null }>;
 
 /**
- * The CLI's own limit record (`resetsAt` is epoch seconds). Every recorded warning also carries overageStatus "rejected",
- * and a rejected plan whose turn extra usage paid for was still answered, so only these two fields say "refused".
+ * The CLI's own limit record (`resetsAt` is epoch seconds) of one window, such as the five-hour or the weekly one. Every
+ * recorded warning also carries overageStatus "rejected", and a rejected plan whose turn extra usage paid for was still
+ * answered, so only these two fields say "refused".
  */
-function limitRecord(value: unknown): Readonly<{ refused: boolean; resetsAtMs: number | null }> {
-  const info = record(value), seconds = number(info?.resets_at ?? info?.resetsAt);
-  return { refused: info?.status === 'rejected' && info.isUsingOverage !== true, resetsAtMs: seconds === null ? null : seconds * 1000 };
+function limitRecord(value: unknown): Readonly<{ window: string; refused: boolean; resetsAtMs: number | null }> {
+  const info = record(value), seconds = number(info?.resets_at ?? info?.resetsAt), window = info?.rate_limit_type ?? info?.rateLimitType;
+  return { window: typeof window === 'string' ? window : '', refused: info?.status === 'rejected' && info.isUsingOverage !== true, resetsAtMs: seconds === null ? null : seconds * 1000 };
+}
+
+/** What the CLI writes itself when it stops: its own model name, or an error on the message. Anything else is the model's answer. */
+function cliOwnWords(event: Record<string, unknown>, message: Record<string, unknown>): boolean {
+  return message.model === '<synthetic>' || [event.error, event.api_error, message.error].some(value => value !== undefined && value !== null);
 }
 
 /** The sentences the CLI writes for a used-up plan; a server throttle ("not your usage limit") starts with none of them. */
@@ -188,8 +194,13 @@ export function parseClaudeStream(raw: string, model: string) {
     version: 1, init: 0, status: 0, thinkingTokens: 0, notification: 0, compactBoundary: 0, apiRetry: 0,
     missingSubtype: 0, nonStringSubtype: 0, unknownStringSubtype: 0,
   };
-  /** The latest limit event, and the limit the CLI's typed error class names (2.1.346 sends both). */
-  let limitEvent = null as ReturnType<typeof limitRecord> | null, classedLimit = null as ClaudeCliUsageLimit | null;
+  /**
+   * The windows a limit event refused, with their resets, and the limit the CLI's typed error class names (2.1.346 sends
+   * both). An answer from the model clears them: that request was served, whatever they said. A recorded limit event
+   * comes after the answer of its own request, so once a turn was `answered` an event alone does not explain its failure.
+   */
+  const refusedWindows = new Map<string, number | null>();
+  let answered = false, classedLimit = null as ClaudeCliUsageLimit | null;
   const assistantMetadata: { idSha256: string | null; model: string; stopReason: ReturnType<typeof stopReason>; usage: ReturnType<typeof messageUsage> }[] = [];
   let assistantMetadataTruncated = false;
   const terminalUsage: ReturnType<typeof usageReceipt>[] = [];
@@ -236,7 +247,12 @@ export function parseClaudeStream(raw: string, model: string) {
       if (typeof event.subtype === 'string' && /task|hook|tool|agent/i.test(event.subtype)) toolAttempts += 1;
       continue;
     }
-    if (type === 'rate_limit_event') { limitEvent = limitRecord(event.rate_limit_info ?? event.rateLimitInfo ?? event); continue; }
+    if (type === 'rate_limit_event') {
+      const { window, refused, resetsAtMs } = limitRecord(event.rate_limit_info ?? event.rateLimitInfo ?? event);
+      // A warning about one window says nothing about another that refused.
+      if (refused) refusedWindows.set(window, resetsAtMs); else refusedWindows.delete(window);
+      continue;
+    }
     if (event.api_error === 'usage_limit_reached') classedLimit = { resetsAtMs: limitRecord(record(event.api_error_params)?.rate_limit_info).resetsAtMs ?? classedLimit?.resetsAtMs ?? null };
     if (type === 'assistant' || type === 'user') {
       if (event.parent_tool_use_id !== null && event.parent_tool_use_id !== undefined) { toolAttempts += 1; refusalDiagnostics.parentToolReferenceRejected += 1; }
@@ -247,6 +263,7 @@ export function parseClaudeStream(raw: string, model: string) {
         || own(message, 'is_error') && message.is_error !== false) malformedEvents += 1;
       if (unsupportedMetadata(message) || message.role !== undefined && message.role !== type) { toolAttempts += 1; refusalDiagnostics.unsupportedMessageMetadata += 1; }
       if (type === 'assistant') {
+        if (!cliOwnWords(event, message)) { answered = true; classedLimit = null; refusedWindows.clear(); }
         assistantFrames += 1;
         if (acknowledgementCount > 0) postAcknowledgementAssistantFrames += 1;
         if (message.model !== model) assistantModelMismatch = true;
@@ -293,19 +310,22 @@ export function parseClaudeStream(raw: string, model: string) {
   }
   return { refusalDiagnostics, item, eventCount, terminalCount, malformedEvents, toolAttempts, postTerminalMessages, postAcknowledgementAssistantFrames,
     serializationCalls, failedAttempts, acknowledgementCount, userFrames, toolId, toolInput, assistantFrames, assistantModelMismatch, eventTypes, systemSubtypes, systemEventDiagnostics,
-    limitEvent, classedLimit, assistantMetadata, assistantMetadataTruncated, terminalUsage, terminalUsageTruncated: terminalCount > 4 };
+    refusedWindows, answered, classedLimit, assistantMetadata, assistantMetadataTruncated, terminalUsage, terminalUsageTruncated: terminalCount > 4 };
 }
 
 /**
- * A turn that failed because the plan is used up, from the CLI's own words only: its typed error class, the limit event
- * that refused the request, or an errored result that starts with its limit sentence. Null for a turn that was answered.
- * The time in the sentence ("resets 3pm") is not read, and a warning's time may belong to another limit.
+ * A turn that failed because the plan is used up, from the CLI's own words only: its typed error class, an errored result
+ * that starts with its limit sentence, or a limit event that refused a turn the model never answered. The time is the
+ * refusing record's: the one in the sentence ("resets 3pm") is not read, and a warning's may belong to another window.
  */
-function claudeUsageLimit({ item, terminalCount, limitEvent, classedLimit }: ReturnType<typeof parseClaudeStream>): ClaudeCliUsageLimit | null {
+function claudeUsageLimit({ item, terminalCount, refusedWindows, answered, classedLimit }: ReturnType<typeof parseClaudeStream>): ClaudeCliUsageLimit | null {
   if (terminalCount > 1 || item && item.is_error !== true) return null;
-  const refusedAt = limitEvent?.refused ? limitEvent.resetsAtMs : null;
   const said = typeof item?.result === 'string' && item.terminal_reason !== 'completed' && LIMIT_SENTENCE.test(item.result.slice(0, 200).trimStart());
-  return classedLimit || limitEvent?.refused || said ? Object.freeze({ resetsAtMs: classedLimit?.resetsAtMs ?? refusedAt }) : null;
+  const refusals = [...refusedWindows.values()];
+  if (!classedLimit && !said && (answered || refusals.length === 0)) return null;
+  // The plan is back only when every refused window is, so one without a time leaves the end unknown.
+  const times = refusals.filter(at => at !== null), refusedUntil = times.length > 0 && times.length === refusals.length ? Math.max(...times) : null;
+  return Object.freeze({ resetsAtMs: classedLimit?.resetsAtMs ?? refusedUntil });
 }
 
 export interface ClaudeCliProjectedRequest { readonly system: string; readonly schemaText: string; readonly input: string; readonly imageCount: number }

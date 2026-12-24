@@ -22,7 +22,7 @@ import {
   AGY_ACP_ID_SET_MODEL,
   admitAgyStream,
   agyCliModelUsage,
-  agyResetWait,
+  agyResetWaitMs,
   extractAgyJsonText,
   projectAgyRequest,
 } from './agyCliProtocol';
@@ -355,16 +355,16 @@ describe('Agy ACP protocol projection and admission', () => {
   });
 
   it('reads how long a used-up quota lasts only from a complete "Resets in" duration', () => {
-    expect(agyResetWait('error: Individual quota reached for this model family. Resets in 4h27m19s')).toEqual({ phrase: '4h27m19s', ms: 16_039_000 });
-    expect(agyResetWait('Resets in 9m1s. Resets in 45s.')?.ms).toBe(45_000);
+    expect(agyResetWaitMs('error: Individual quota reached for this model family. Resets in 4h27m19s')).toBe(16_039_000);
+    expect(agyResetWaitMs('Resets in 9m1s. Resets in 45s.')).toBe(45_000);
     // A cut line ("4h27m19s" without its end) must not become an earlier time.
-    for (const text of ['Resets in 4h27m', 'Resets in 4h27m1', 'Resets in 3 days', 'Resets in ', 'resets at 4h27m19s', '']) expect(agyResetWait(text), text).toBeNull();
+    for (const text of ['Resets in 4h27m', 'Resets in 4h27m1', 'Resets in 3 days', 'Resets in ', 'resets at 4h27m19s', '']) expect(agyResetWaitMs(text), text).toBeNull();
 
     const notice = admit(acpFrames(['\u26A0 Individual quota reached. Resets in 44h9m1s.'], null));
-    expect(notice).toMatchObject({ error: { refusalCause: 'provider-quota' }, resetWait: { ms: 158_941_000 } });
+    expect(notice).toMatchObject({ error: { refusalCause: 'provider-quota' }, resetWaitMs: 158_941_000 });
     const failed = acpFrames([]);
     failed[failed.length - 1] = { jsonrpc: '2.0', id: AGY_ACP_ID_PROMPT, error: { code: -32000, message: 'RESOURCE_EXHAUSTED: Individual quota reached. Resets in 4h27m19s' } };
-    expect(admit(failed)).toMatchObject({ error: { refusalCause: 'provider-quota' }, resetWait: { ms: 16_039_000 } });
+    expect(admit(failed)).toMatchObject({ error: { refusalCause: 'provider-quota' }, resetWaitMs: 16_039_000 });
   });
 
   it('pins byte-identical leading prefix across multi-turn planner and critic sequences of one task', () => {
@@ -778,6 +778,11 @@ describe('a used-up Claude plan', () => {
   const errored = (result: string) => ({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error', num_turns: 1, total_cost_usd: 0, modelUsage: {}, result });
   const classed = { type: 'assistant', error: 'rate_limit', api_error: 'usage_limit_reached', api_error_params: { rate_limit_info: { ...info, status: 'rejected' } }, message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'Reworded.' }] } };
   const other = errored('API Error: 529 Overloaded');
+  const sentence = errored('You\u2019ve hit your limit \u00B7 resets 3pm (America/Chicago) \u00B7 /login to switch accounts');
+  const fiveHour = refused({ rateLimitType: 'five_hour', resetsAt: 1_793_924_400 });
+  // Every recorded limit event comes after the answer of the request it is about.
+  const answered = { type: 'assistant', message: { role: 'assistant', model: MODEL, content: [{ type: 'text', text: 'Here is the plan.' }] } };
+  const outOfTries = { type: 'result', subtype: 'error_max_structured_output_retries', is_error: true, num_turns: 2, total_cost_usd: 0, modelUsage: {} };
 
   it.each<[string, Record<string, unknown>[], { resetsAtMs: number | null } | undefined]>([
     ['the seven recorded warnings beside another failure', [...recorded, other], undefined],
@@ -785,8 +790,17 @@ describe('a used-up Claude plan', () => {
     ['a refused event after nine others', [...recorded, recorded[0], recorded[0], refused(), other], named],
     ['a refused event with no result after it', [refused()], named],
     ['a refused event that extra usage paid for', [refused({ isUsingOverage: true }), other], undefined],
-    ['the CLI\u2019s limit sentence, without the time of a warning', [recorded[0], errored('You\u2019ve hit your limit · resets 3pm (America/Chicago) · /login to switch accounts')], { resetsAtMs: null }],
+    ['the CLI\u2019s limit sentence, without the time of a warning', [recorded[0], sentence], { resetsAtMs: null }],
     ['the CLI\u2019s own error class, whatever its sentence says', [classed, errored('Reworded.')], named],
+    ['a refused event before an answer, then another failure', [refused(), answered, outOfTries], undefined],
+    ['a refused event after an answer, then another failure', [answered, refused(), outOfTries], undefined],
+    ['a refused event with only the CLI\u2019s own words after it', [refused(), { type: 'assistant', message: { ...answered.message, model: '<synthetic>' } }, other], named],
+    ['the CLI\u2019s own error class before an answer, then another failure', [classed, answered, other], undefined],
+    ['a refused event after an answer, then the CLI\u2019s limit sentence', [answered, refused(), sentence], named],
+    ['the CLI\u2019s own error class after an answer', [answered, refused(), classed, errored('Reworded.')], named],
+    ['a refused window, then a warning about another window', [fiveHour, recorded[0], sentence], { resetsAtMs: 1_793_924_400_000 }],
+    ['a refused window that a later event allows again', [refused(), recorded[0], other], undefined],
+    ['two refused windows, back when the later one is', [refused(), fiveHour, other], named],
     ['a server throttle', [errored('Server is temporarily limiting requests (not your usage limit)')], undefined],
     ['words that only mention a limit', [errored('The label says: you\u2019ve hit your limit')], undefined],
   ])('reads %s the same way at exit 1 and at exit 0', (_name, frames, expected) => {

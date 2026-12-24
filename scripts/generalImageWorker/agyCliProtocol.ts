@@ -334,16 +334,13 @@ export interface AgyCliStreamDiagnostic {
   readonly jsonRepairs?: readonly AgyJsonRepairKind[];
 }
 
-/** How long agy says a used-up quota lasts, with its own words so a repeated old line can be told from a new one. */
-export type AgyResetWait = Readonly<{ phrase: string; ms: number }>;
-
 export type AgyCliAdmission = Readonly<{
   proposal: GeneralImageProposal | null;
   error: GeneralImageModelTurnError | null;
   diagnostic: AgyCliStreamDiagnostic;
   usage: GeneralImageModelUsage | null;
-  /** Set when the turn was refused for a used-up quota and the same text gave its time. */
-  resetWait?: AgyResetWait;
+  /** How long the used-up quota lasts, from the notice that refused this turn and nothing else. */
+  resetWaitMs?: number;
 }>;
 
 export interface AgyAcpExpectedIds {
@@ -378,10 +375,14 @@ export function agyRefusalCause(failure: Readonly<{ notSignedIn?: boolean; usage
   return failure.notSignedIn ? 'provider-auth' : failure.quotaExhausted ? 'provider-quota' : failure.usageLimited ? 'provider-rate-limited' : null;
 }
 
-/** The last "Resets in 44h9m1s" in `text`. The seconds are required, so a line cut short never gives an earlier time. */
-export function agyResetWait(text: string): AgyResetWait | null {
-  const found = [...text.matchAll(/\bresets in ((?:(\d{1,4})h)?(?:(\d{1,2})m)?(\d{1,2}(?:\.\d{1,9})?)s)(?!\w)/gi)].at(-1);
-  return found ? Object.freeze({ phrase: found[1], ms: Math.round((Number(found[2] ?? 0) * 3600 + Number(found[3] ?? 0) * 60 + Number(found[4])) * 1000) }) : null;
+/**
+ * The wait in the last "Resets in 44h9m1s" of `text`, or null. The seconds are required, so a line cut short never gives
+ * an earlier time. The wait counts from when agy wrote the line, so pass only text one turn was refused with: the warm
+ * server's error output is shared by every turn, and an old line read there again would start the wait over.
+ */
+export function agyResetWaitMs(text: string): number | null {
+  const found = [...text.matchAll(/\bresets in (?:(\d{1,4})h)?(?:(\d{1,2})m)?(\d{1,2}(?:\.\d{1,9})?)s(?!\w)/gi)].at(-1);
+  return found ? Math.round((Number(found[1] ?? 0) * 3600 + Number(found[2] ?? 0) * 60 + Number(found[3])) * 1000) : null;
 }
 
 /** Longest reply text read as an agy refusal notice; a longer non-JSON reply is model output, not a service error. */
@@ -441,13 +442,13 @@ export function admitAgyStream(
     cause: GeneralImageModelRefusalCause | null = null,
     said = '',
   ): AgyCliAdmission => {
-    const resetWait = cause === 'provider-quota' ? agyResetWait(said) : null;
+    const resetWaitMs = cause === 'provider-quota' ? agyResetWaitMs(said) : null;
     return Object.freeze({
       proposal: null,
       error: new GeneralImageModelTurnError(cause ? 'provider-refused' : reason, null, `agy-cli:${admission}`, cause),
       diagnostic: buildDiagnostic(admission),
       usage,
-      ...(resetWait ? { resetWait } : {}),
+      ...(resetWaitMs !== null ? { resetWaitMs } : {}),
     });
   };
 

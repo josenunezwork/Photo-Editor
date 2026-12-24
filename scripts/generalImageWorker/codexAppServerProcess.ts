@@ -90,19 +90,24 @@ export interface CodexAppServerResult {
   readonly usageLimited?: true;
   /** Set only for a used-up quota or billing stop; a transient rate limit sets usageLimited alone. */
   readonly quotaExhausted?: true;
-  /** When the used-up plan comes back (epoch milliseconds), if Codex's latest limit notice said so. */
+  /** When the limit that stopped this turn comes back (epoch milliseconds), if this turn's own notices said so. */
   readonly quotaResetsAtMs?: number;
 }
 
-/**
- * The reset in one of Codex's own limit notices (`resetsAt` is epoch seconds): the last of its used-up windows, because
- * the plan is back only when all of them are. Null when none is used up or one of them gives no time.
- */
-export function codexQuotaResetsAtMs(params: unknown): number | null {
+/** The plan's own limit. A notice without an id is about it, and it is the one limit Codex's stop sentence never names. */
+const PLAN_LIMIT = 'codex';
+
+/** One limit in one of Codex's notices. `name` is null when Codex gave none; `resetsAtMs` when it is not used up or has no time. */
+type CodexLimitNotice = Readonly<{ id: string; name: string | null; usedUp: boolean; resetsAtMs: number | null }>;
+
+/** Reads one `account/rateLimits/updated` notice (`resetsAt` is epoch seconds). A limit is back only when all its used-up windows are. */
+export function codexLimitNotice(params: unknown): CodexLimitNotice {
   const limits = isRecord(params) && isRecord(params.rateLimits) ? params.rateLimits : {};
   const times = [limits.primary, limits.secondary].flatMap(window => isRecord(window) && typeof window.usedPercent === 'number' && window.usedPercent >= 100
     ? [typeof window.resetsAt === 'number' ? window.resetsAt * 1000 : NaN] : []);
-  return times.length > 0 && times.every(Number.isFinite) ? Math.max(...times) : null;
+  const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null;
+  return { id: text(limits.limitId) ?? PLAN_LIMIT, name: text(limits.limitName), usedUp: times.length > 0,
+    resetsAtMs: times.length > 0 && times.every(Number.isFinite) ? Math.max(...times) : null };
 }
 
 export function codexAppServerRefusalCause(result: CodexAppServerResult): GeneralImageModelRefusalCause | null {
@@ -256,6 +261,8 @@ class AppServer {
   usageLimited = false;
   quotaExhausted = false;
   quotaResetsAtMs = null as number | null;
+  /** This turn's newest notice of each limit, by id. Codex reports limits this turn never met too, used up or not. */
+  private readonly limitNotices = new Map<string, CodexLimitNotice>();
   upstreamRetries: RetryNotices = {};
 
   constructor(
@@ -292,6 +299,15 @@ class AppServer {
 
   get failedReason(): Failure | null { return this.damaged?.reason ?? null; }
 
+  /** A warm server's next turn starts from nothing: a limit an earlier turn was told about did not stop this one. */
+  beginTurn(): void {
+    this.stdoutBytes = 0;
+    this.stderrBytes = 0;
+    this.upstreamRetries = {};
+    this.limitNotices.clear();
+    this.quotaResetsAtMs = null;
+  }
+
   hasCacheRoute(role: Role): boolean {
     return this.damaged === null && this.dispatchedRoles.has(role);
   }
@@ -324,7 +340,7 @@ class AppServer {
       return;
     }
     if (typeof event.method !== 'string') throw new Error('Invalid Codex app-server notification.');
-    if (event.method === 'account/rateLimits/updated') this.quotaResetsAtMs = codexQuotaResetsAtMs(event.params);
+    if (event.method === 'account/rateLimits/updated') { const notice = codexLimitNotice(event.params); this.limitNotices.set(notice.id, notice); }
     if (CONTROL_NOTICES.has(event.method)) return;
     try {
       const params = codexObject(event.params);
@@ -353,10 +369,25 @@ class AppServer {
     }
   }
 
+  /**
+   * When the limit that stopped this turn comes back, or null when Codex's words and notices do not settle which one it
+   * was. Its sentence names every limit but the plan's own ("… your usage limit for GPT-6.2-Mini. Switch to another model …").
+   */
+  private stoppedLimitResetsAtMs(message: string): number | null {
+    const notices = [...this.limitNotices.values()], named = /hit your usage limit for (.+?)(?:\.\s|\.?$)/im.exec(message)?.[1].trim().toLowerCase();
+    if (named !== undefined) return notices.find(({ id, name }) => id.toLowerCase() === named || name?.toLowerCase() === named)?.resetsAtMs ?? null;
+    // Without a name it is the plan's own, unless another used-up limit had no name to give or the error has no words.
+    if (notices.some(({ id, name, usedUp }) => usedUp && id !== PLAN_LIMIT && (name === null || message === ''))) return null;
+    return this.limitNotices.get(PLAN_LIMIT)?.resetsAtMs ?? null;
+  }
+
   private checkUsageLimit(value: unknown): void {
     const { serverError, httpStatus } = serverErrorDetails(value);
-    const quota = serverError === 'usageLimitExceeded' || serverError === 'sessionBudgetExceeded' || httpStatus === 402
-      || (isRecord(value) && typeof value.message === 'string' && /hit your usage limit/i.test(value.message));
+    const message = isRecord(value) && typeof value.message === 'string' ? value.message : '';
+    const limit = serverError === 'usageLimitExceeded' || /hit your usage limit/i.test(message);
+    // A billing or session-budget stop is a used-up quota too, but no limit's reset brings it back.
+    const quota = limit || serverError === 'sessionBudgetExceeded' || httpStatus === 402;
+    if (limit) this.quotaResetsAtMs = this.stoppedLimitResetsAtMs(message);
     if (quota) this.quotaExhausted = true;
     if (quota || serverError === 'rateLimitExceeded' || httpStatus === 429) this.usageLimited = true;
   }
@@ -598,9 +629,7 @@ export class CodexAppServerRunner {
         }
         await server.initialize();
       } else {
-        server.stdoutBytes = 0;
-        server.stderrBytes = 0;
-        server.upstreamRetries = {};
+        server.beginTurn();
         server.onProgress = resetInactivity;
         resetInactivity();
       }

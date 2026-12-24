@@ -29,13 +29,12 @@ import {
   AGY_REFUSED_BEFORE_ANY_TURN,
   admitAgyStream,
   agyRefusalCause,
-  agyResetWait,
+  agyResetWaitMs,
   classifyAgyFailureText,
   projectAgyRequest,
   type AgyCliProjectedRequest,
   type AgyCliStreamDiagnostic,
   type AgyPromptBlock,
-  type AgyResetWait,
 } from './agyCliProtocol';
 import {
   AGY_CLI_DEFAULT_EXECUTABLE,
@@ -389,13 +388,10 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     providerState = currentPlannerState(providerState, Date.now());
     return providerState;
   };
-  // Every turn's process diagnostics carry the warm server's shared error output, so an earlier turn's "Resets in" line
-  // comes back: read from there, the same words keep the time they first gave.
-  let lastWait = null as { phrase: string; until: number } | null;
-  const quotaUsedUp = (own: AgyResetWait | null | undefined, shared: AgyResetWait | null = null) => {
-    const now = Date.now(), wait = own ?? shared;
-    if (wait && (own || wait.phrase !== lastWait?.phrase)) lastWait = { phrase: wait.phrase, until: now + wait.ms };
-    return plannerUsageLimit(AGY_CLI_PLANNER_PROVIDER, wait ? lastWait?.until : null, now);
+  /** A used-up quota, with its end when the text that refused this very turn said how long is left. */
+  const quotaUsedUp = (waitMs: number | null | undefined) => {
+    const now = Date.now();
+    return plannerUsageLimit(AGY_CLI_PLANNER_PROVIDER, typeof waitMs === 'number' ? now + waitMs : null, now);
   };
 
   return {
@@ -589,10 +585,6 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             const timedOut = processReceipt.failure === 'deadline' || processReceipt.failure === 'inactivity';
             const refusalCause = processReceipt.failure === 'deadline' ? 'turn-deadline' : timedOut ? null : agyRefusalCause(result);
             const stateKind = generalImageProviderStateKindForCause(refusalCause);
-            const usedUp = stateKind === 'quota' ? quotaUsedUp(agyResetWait(result.ownPromptError ?? ''), agyResetWait(processReceipt.errorDetail ?? '')) : null;
-            if (stateKind) providerState = usedUp?.state ?? { kind: stateKind, since: Date.now() };
-            const baseDetail = `agy-cli:process:${processReceipt.failure ?? 'exit'}`;
-            const detail = processReceipt.errorDetail ? `${baseDetail} (${processReceipt.errorDetail})` : baseDetail;
             // Decided from THIS turn's own prompt response (never the shared server diagnostics): a sibling failed by another
             // turn's error, or a turn whose reply had started, keeps its hold.
             // The cause behind that mark is read from this turn's own prompt error alone; an error that names no quota,
@@ -600,6 +592,12 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             const ownCause = result.ownPromptRefused === true && result.ownPromptError !== undefined
               ? agyRefusalCause(classifyAgyFailureText(result.ownPromptError))
               : null;
+            // Only the error that refused this turn may say when the quota comes back. The shared output keeps the line of
+            // an earlier refusal, whose wait would start over on every later failure and hold Send Again past the reset.
+            const usedUp = stateKind === 'quota' ? quotaUsedUp(ownCause === 'provider-quota' ? agyResetWaitMs(result.ownPromptError ?? '') : null) : null;
+            if (stateKind) providerState = usedUp?.state ?? { kind: stateKind, since: Date.now() };
+            const baseDetail = `agy-cli:process:${processReceipt.failure ?? 'exit'}`;
+            const detail = processReceipt.errorDetail ? `${baseDetail} (${processReceipt.errorDetail})` : baseDetail;
             // Nothing was written to agy in any attempt, so nothing was sent and the hold goes back. A timeout or a cleanup
             // that could not be proved stays uncertain, and so does a refusal of a prompt agy did receive.
             if (!maybeSent && !timedOut && processReceipt.failure !== 'cleanup-uncertain') {
@@ -649,7 +647,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             }
             // A service notice (quota, rate limit, sign-in) read from the reply text is remembered and told like a process refusal.
             const noticeState = generalImageProviderStateKindForCause(error.refusalCause);
-            const usedUp = noticeState === 'quota' ? quotaUsedUp(admission.resetWait) : null;
+            const usedUp = noticeState === 'quota' ? quotaUsedUp(admission.resetWaitMs) : null;
             if (noticeState) providerState = usedUp?.state ?? { kind: noticeState, since: Date.now() };
             if (error.refusalCause === 'provider-auth' && reported !== AGY_CLI_NOT_SIGNED_IN) {
               reported = AGY_CLI_NOT_SIGNED_IN;
