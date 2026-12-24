@@ -5,7 +5,7 @@ dynamic src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/pro
 dynamic src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts
 dynamic src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts
 dynamic src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts
-dynamic src/automationRuntime/AutomationWorkspaceHost.tsx -> src/ui/automation/jobs/AutomationJobsDialog.tsx
+dynamic src/automationRuntime/AutomationWorkspaceHost.tsx -> src/ui/automation/jobs/ActivityDialog.tsx
 dynamic src/automationRuntime/AutomationWorkspaceHost.tsx -> src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx
 dynamic src/automationRuntime/agentProjectLookRolloutController.ts -> src/ui/automation/agentRun/run/agentRunRestorePointMint.ts
 dynamic src/automationRuntime/useAutomationRuntime.ts -> src/ui/projects/retainProjectBatchResult.ts

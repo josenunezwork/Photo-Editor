@@ -988,7 +988,7 @@ export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-awar
  * ships, just in a precached `assets/` chunk.
  */
 export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
-  'src/ui/automation/jobs/AutomationJobsDialog.tsx',
+  'src/ui/automation/jobs/ActivityDialog.tsx',
   'src/ui/automation/jobs/AutomationJobsHistorySearch.tsx',
   'src/ui/automation/jobs/automationJobsHistoryFilter.ts',
   'src/ui/automation/jobs/RunStarterNote.tsx',

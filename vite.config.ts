@@ -467,8 +467,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // offline; without a pin Rollup gives it an `assets/` chunk of its own, which every install then stores for nothing.
   // First, because folder prefixes below would claim some of them.
   ...([
-    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsDialogModel.ts'],
-    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsDialogCopy.ts'],
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/activityDialogModel.ts'],
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/activityDialogCopy.ts'],
     ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsHealthCopy.ts'],
     ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobControlOutcomeCopy.ts'],
     ['automation-jobs-dialog', 'src/lib/automation/project/jobs/planningReceipt.ts'],
