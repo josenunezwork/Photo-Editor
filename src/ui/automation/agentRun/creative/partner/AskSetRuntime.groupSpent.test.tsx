@@ -11,7 +11,7 @@ import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 import type { AskSetEngineCostSummary } from './AskSetReviewSurface';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
-const made = vi.hoisted(() => ({ view: null as unknown }));
+const made = vi.hoisted(() => ({ view: null as unknown, left: 900_000 }));
 vi.mock('./useAskSetController', () => ({
   useAskSetController: () => {
     const [shown, setShown] = useState(made.view as AskSetSessionView);
@@ -21,6 +21,7 @@ vi.mock('./useAskSetController', () => ({
       startSetDraft: async () => undefined,
       retire: () => undefined,
       toggleSkipTile: () => undefined,
+      enginePress: () => () => null,
       startEngine: async (_key: string, onlyTileIds?: ReadonlySet<string>) => {
         const ids = [...(onlyTileIds ?? [])];
         setShown(now => ({
@@ -29,7 +30,7 @@ vi.mock('./useAskSetController', () => ({
           engineRunning: false,
           engineSpend: {
             assignmentId: 'a', allowanceMicros: 0, settledMicros: 100_000, heldMicros: 0,
-            unconfirmedMicros: 0, unmatchedMicros: 0, remainingMicros: 900_000, calls: [],
+            unconfirmedMicros: 0, unmatchedMicros: 0, remainingMicros: made.left, calls: [],
           },
           tiles: now.tiles.map(tile => (ids.includes(tile.id)
             ? { ...tile, status: 'ready', engineDraft: true, afterUrl: 'blob:first-after' } : tile)),
@@ -91,6 +92,7 @@ const engineCost: AskSetEngineCostSummary = {
 
 beforeEach(() => {
   made.view = initialView;
+  made.left = 900_000;
   useLibraryStore.setState({ projects: [project], hubProjectId: 'project' });
 });
 
@@ -105,7 +107,7 @@ it('shows only the set spend line, not a conflicting group spent sentence, when 
     onReply={vi.fn()} bind={vi.fn()} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />);
   await settle();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Try It on 2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Try It on the First Photo' }));
   await settle();
   fireEvent.load(container.querySelector('img[src="blob:first-after"]')!);
   await settle();
@@ -131,7 +133,7 @@ it.each([
   await settle();
   // Offered, before anything is sent: the card already says what it is talking to.
   expect(Boolean(container.querySelector('[data-group-engine-card="offered"] [data-group-engine-stand-in]'))).toBe(standIn);
-  fireEvent.click(screen.getByRole('button', { name: 'Try It on 2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Try It on the First Photo' }));
   await settle();
   fireEvent.load(container.querySelector('img[src="blob:first-after"]')!);
   await settle();
@@ -144,4 +146,20 @@ it.each([
   expect(spendLine).toBe(standIn
     ? 'Stand-in engine, nothing is charged · Reserved $0.00 · Spent $0.10 · Remaining $0.90'
     : 'Reserved $0.00 · Spent $0.10 · Remaining $0.90');
+});
+
+it.each([true, false])('with nothing left, the way to a higher limit opens the photo that goes next where the page has none chosen (%s)', async unchosen => {
+  made.left = 0;
+  const onOpenEngine = vi.fn();
+  const { container } = render(<AskSetRuntime request={{ id: 1, repeat: plan }} actions={null} visible inline engineCost={{ ...engineCost, onOpenEngine, needsPhotoChoice: () => unchosen }}
+    onReply={vi.fn()} bind={vi.fn()} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />);
+  await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Try It on the First Photo' }));
+  await settle();
+  const after = container.querySelector('img[src="blob:first-after"]')!;
+  fireEvent.load(after);
+  await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Review and Send…' }));
+  const next = refIds.find(refId => refId !== after.getAttribute('alt'))!;
+  expect(onOpenEngine.mock.calls).toEqual([['remove the price sticker', ...(unchosen ? [next] : [])]]);
 });

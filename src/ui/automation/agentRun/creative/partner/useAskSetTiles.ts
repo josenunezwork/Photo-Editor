@@ -284,8 +284,11 @@ export function useAskSetTiles(needs: AskSetTilesNeeds) {
     commitTiles(current => current.map(tile => tile.id === tileId ? { ...tile, skipped: true, checked: false, note: COPY.noteSkippedManual } : tile));
   }, [commitTiles, isTileFrozen, recordSkipToggle, refuseWhileBusy, unskipTiles, engineRunActiveRef, followUpSeqRef, followUpStateRef, internalMapRef, tilesRef]);
 
-  /** Puts one photo back in the engine queue: its stopped task is closed and the person runs the engine again. */
-  const queueTileForEngine = useCallback((tileId: string, admit: (tile: AskSetTileView, internal: InternalTileData) => boolean) => {
+  /**
+   * Puts one photo back in the engine queue: its stopped task is closed and the person runs the engine again. `words`:
+   * its own, which every later send of it uses; without them it keeps the ones it has.
+   */
+  const queueTileForEngine = useCallback((tileId: string, admit: (tile: AskSetTileView, internal: InternalTileData) => boolean, words?: string) => {
     const internal = internalMapRef.current.get(tileId);
     const tile = tilesRef.current.find(item => item.id === tileId);
     if (!internal || !tile || !intent || preparingRef.current || newSetPendingRef.current || keepAbortRef.current || engineRunActiveRef.current
@@ -302,6 +305,7 @@ export function useAskSetTiles(needs: AskSetTilesNeeds) {
       internal.enginePresentedPixels = undefined;
       internal.engineEverReady = undefined;
     }
+    if (words !== undefined) internal.engineWords = words;
     internal.engineRepublish = undefined;
     internal.engineKept = undefined;
     internal.engineFailed = false;
@@ -310,11 +314,14 @@ export function useAskSetTiles(needs: AskSetTilesNeeds) {
     internal.engineOutcomeUnknown = undefined;
     internal.errorNote = undefined;
     internal.queuedNote = undefined;
+    internal.engineTold = undefined;
+    internal.engineAnswered = undefined;
     internal.revision += 1;
     commitTiles(current => current.map(item => item.id === tileId ? {
       ...item, status: 'needs-engine', checked: false, afterUrl: null, engineDraft: false,
       engineRetry: false, engineTaskOpen: false, engineQuestion: undefined, engineWholePhotoQuestion: undefined, enginePreviewCandidateId: undefined,
-      subjectReview: null, matteConfidence: 'none', note: COPY.noteWaitingForEngine,
+      engineResult: undefined, engineCorrecting: undefined, enginePhotoChanged: undefined,
+      subjectReview: null, matteConfidence: 'none', note: internal.engineWords === undefined ? COPY.noteWaitingForEngine : COPY.noteWaitingWithOwnWords,
     } : item));
     // The engine bar offers Run again; spending is confirmed again for this run. What the set already spent
     // stays on the bar: the next run counts against the same assignment.
@@ -399,5 +406,13 @@ export function useAskSetTiles(needs: AskSetTilesNeeds) {
   const sendTileToEngine = useCallback((tileId: string) => !refuseWhileBusy() && queueTileForEngine(tileId,
     tile => isSendableToEngine(tile)),
   [queueTileForEngine, refuseWhileBusy]);
-  return { unskipTiles, toggleChecked, toggleSkipTile, retryTile, sendTileToEngine };
+
+  /**
+   * Queues one engine draft to be made again from the start with `words`, on a press that says so: its task takes no
+   * more corrections. The draft on screen ends here; nothing is sent until that press starts the engine on this photo.
+   */
+  const requeueEngineTile = useCallback((tileId: string, words: string) => !refuseWhileBusy() && queueTileForEngine(tileId,
+    tile => tile.engineDraft === true && tile.engineResult !== undefined, words),
+  [queueTileForEngine, refuseWhileBusy]);
+  return { unskipTiles, toggleChecked, toggleSkipTile, retryTile, sendTileToEngine, requeueEngineTile };
 }
