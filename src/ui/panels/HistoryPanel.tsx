@@ -201,6 +201,7 @@ import {
 import { HistoryHoverCard, type HistoryHoverStep } from './HistoryHoverCard';
 import { HistoryRow, historyRowPropsAreEqual, HistoryRunToggle, iconComponentForHistoryIcon, type HistoryRowAnnotationV1 } from './HistoryRow';
 import { groupHistoryRuns, historyRunText, historyTimelineRows, type HistoryRun } from './historyRuns';
+import { historyStepLine, historyStepText } from './historyStepText';
 import { useHistoryScrub } from './useHistoryScrub';
 import { historyBookmarkSearch } from './historyBookmarkSearch';
 import { useRovingRows, type RovingStopProps } from './useRovingRows';
@@ -382,6 +383,12 @@ function withRecordingMerge(annotation: HistoryRowAnnotationV1 | null, count: nu
   return annotation
     ? { badge: annotation.badge + ' · ' + badge, accessibleSuffix: annotation.accessibleSuffix + '. ' + accessibleSuffix }
     : { badge, accessibleSuffix };
+}
+
+/** A folded run is named by the run ("Brush"), unless its step has words and a figure of its own. */
+function rowStepText(entry: { command: Command | null; label: string }, runName: string | undefined) {
+  const step = historyStepText(entry.command, entry.label);
+  return runName !== undefined && step.name === entry.label && !step.figure ? { name: runName } : step;
 }
 
 // ── 2. History panel orchestration ───────────────────────────────────────────
@@ -800,7 +807,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     const { entry } = row;
     const text = row.folded && row.run ? historyRunText(row.run, currentIndex) : null;
     return {
-      name: text ? text.name + ', ' + text.detail : (entry.command && historyCommandTitle(entry.command)) ?? entry.label,
+      name: text ? historyStepLine(rowStepText(entry, text.name)) + ', ' + text.detail
+        : (entry.command && historyCommandTitle(entry.command)) ?? historyStepLine(historyStepText(entry.command, entry.label)),
       detail: historyEntryActionLabel(index, currentIndex),
       time: historyStepTimeLabel(entry.command) ?? null,
       picture: rowPictures.get(index) ?? null,
@@ -1570,7 +1578,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
           tabIndex={-1}
         >
           <p className={currentStateHidden || returnNeedsAttention ? 'break-words text-[11px] font-medium text-primary' : 'sr-only'}>
-            {historyCurrentStateReadout(currentIndex, currentEntry.label)}
+            {historyCurrentStateReadout(currentIndex, historyStepLine(historyStepText(currentEntry.command, currentEntry.label)))}
           </p>
           {currentStateHidden ? (
             <p className="mt-1 text-[11px] leading-4 text-secondary">{HISTORY_CURRENT_STATE_HIDDEN_NOTICE}</p>
@@ -1627,6 +1635,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
               const thumbnail = documentId !== null ? thumbnailCache.thumbnail(thumbnailKey) : null;
               rowPictures.set(entry.index, thumbnail?.dataUrl ?? null);
               const text = folded && run ? historyRunText(run, currentIndex) : null;
+              const shown = rowStepText(entry, text?.name);
               // A folded row keeps its element while History moves inside it: named by the run, not by the step it shows.
               const rowKey = text && documentId !== null ? 'run:' + historyThumbnailKey(documentId, run!.entries[0]!.command, run!.entries[0]!.index) : thumbnailKey;
               return <div className="relative" key={rowKey} role="presentation"><HistoryRow
@@ -1638,7 +1647,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 focusable={entry.index === focusableHistoryIndex}
                 index={entry.index}
                 jumpIndex={jumpIndex}
-                label={text ? text.name : entry.label}
+                label={shown.name}
+                figure={shown.figure}
                 last={position === rows.length - 1}
                 onFocus={handleHistoryRowFocus}
                 onKeyDown={handleHistoryRowKeyDown}
