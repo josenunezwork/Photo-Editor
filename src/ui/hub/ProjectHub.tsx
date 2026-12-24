@@ -47,7 +47,8 @@ import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { useStartRecentProjects } from './startRecentProjects';
-import { RecentsSection, StartRecentRow, type RecentsSectionProps } from './RecentsSection';
+import { focusHubCards } from './hubCardKeys';
+import { RecentsSection, START_CARD_GRID, StartRecentRow, type RecentsSectionProps } from './RecentsSection';
 import { SAMPLE_PHOTO } from './samplePhoto';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { HubDropOverlay } from './HubDropOverlay';
@@ -81,7 +82,7 @@ const StartProjectRow = retryableSurface(async () => ({ default: (await import('
 /** Holds the row's own height while its code loads, so nothing under it moves. */
 const START_PROJECT_ROW_SEAT = <div aria-hidden="true">
   <div className="mb-3 h-4" />
-  <div className="grid grid-cols-3 gap-4"><div><div className="aspect-[4/3] rounded-floating bg-inset" /><div className="h-[58px]" /></div></div>
+  <div className={START_CARD_GRID}><div><div className="aspect-[4/3] rounded-floating bg-panel" /><div className="h-[52px]" /></div></div>
 </div>;
 const loadFolderPicker = async (): Promise<FolderPicker> => (folderPicker ??= await import('./pickFolderAsProject'));
 
@@ -692,6 +693,12 @@ export function ProjectHub(props: ProjectHubProps) {
   // `/` goes to the page's own search field (a project's photos, a long Archived list), else to the Hub's.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // With nothing focused, Down or Right goes straight to the pictures on Start and Recents.
+      if ((event.key === 'ArrowDown' || event.key === 'ArrowRight') && !event.defaultPrevented && document.activeElement === document.body
+        && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && focusHubCards(hubRootRef.current)) {
+        event.preventDefault();
+        return;
+      }
       if (!isFindFieldKey(event)) return;
       if (focusFindField(hubRootRef.current, searchInputRef.current)) event.preventDefault();
     };
@@ -1268,7 +1275,10 @@ export function ProjectHub(props: ProjectHubProps) {
           <nav
             aria-label="Project Hub sections"
             className="flex flex-col gap-1 p-2"
-            onKeyDown={(event) => handleRailKeyDown(event, desktopRailRefs)}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowRight' && shownSection !== 'projects' && focusHubCards(hubRootRef.current)) event.preventDefault();
+              else handleRailKeyDown(event, desktopRailRefs);
+            }}
           >
             {renderRailItems(false, desktopRailRefs)}
           </nav>
@@ -1324,9 +1334,10 @@ export function ProjectHub(props: ProjectHubProps) {
                 openMeta={props.openMeta}
                 pasteMeta={props.pasteMeta}
                 quickCanvasRequest={props.quickCanvasRequest}
-                recent={ownRecents.length > 0 ? (
-                  <StartRecentRow entries={ownRecents} onOpenRecent={props.onOpenRecent} onShowAll={showAllRecents} recentAssets={props.recentAssets} />
-                ) : ownProjects.length > 0 ? <Suspense fallback={START_PROJECT_ROW_SEAT}><StartProjectRow onShowAll={showAllProjects} projects={ownProjects} /></Suspense> : undefined}
+                recent={ownRecents.length > 0 || ownProjects.length > 0 ? <>
+                  {ownRecents.length > 0 ? <StartRecentRow count={ownProjects.length > 0 ? 4 : 8} entries={ownRecents} onOpenRecent={props.onOpenRecent} onShowAll={showAllRecents} recentAssets={props.recentAssets} /> : null}
+                  {ownProjects.length > 0 ? <Suspense fallback={START_PROJECT_ROW_SEAT}><StartProjectRow onShowAll={showAllProjects} projects={ownProjects} /></Suspense> : null}
+                </> : undefined}
                 sampleMeta={props.sampleMeta}
                 sampleTourItems={props.sampleTourItems}
               />
