@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ae77aab5b096c0b394830bd9974e965fe6fdf36c",
-  "editorRevision": "ae77aab5b096c0b394830bd9974e965fe6fdf36c",
+  "qualifiedBase": "f41ab19c92bac64bf30e30240d598fdc3bfe056b",
+  "editorRevision": "f41ab19c92bac64bf30e30240d598fdc3bfe056b",
   "files": [
     {
       "path": "index.html",
@@ -11746,8 +11746,8 @@
     },
     {
       "path": "src/lib/shell/askKeys.ts",
-      "sha256": "effd287b7a11bee711059745a011c6d611f019249764a2a439d5e755f1b7b0a2",
-      "bytes": 11038
+      "sha256": "f3a1f082108f3717c1413678eeabff675feef57b06a282110e54466eda719440",
+      "bytes": 10963
     },
     {
       "path": "src/lib/shell/askPhotoOpen.ts",
@@ -12023,6 +12023,11 @@
       "path": "src/lib/shell/layerSetFixedReason.ts",
       "sha256": "12053f980dbbc180816dbdb006e15bd6cab5ffe9b6d69519cf44b5dcae3e916c",
       "bytes": 635
+    },
+    {
+      "path": "src/lib/shell/layersDeletedText.ts",
+      "sha256": "7d0b77c7567ab9b5db2ee5c706f8c0e8a52a6bacedfc9f92dbafc578bedde4a5",
+      "bytes": 419
     },
     {
       "path": "src/lib/shell/layersPanelDropCopy.ts",
@@ -18446,8 +18451,8 @@
     },
     {
       "path": "src/ui/canvas/useMadeFrame.ts",
-      "sha256": "e180e27f5e3f3183197af8254c6e35359c3c76445a840ccde21bbe98d9cd1f61",
-      "bytes": 5452
+      "sha256": "5129ffacdeaeb8b51194cfef62a59ed2f667f39e17a780da16d4db81f24bcfed",
+      "bytes": 5455
     },
     {
       "path": "src/ui/canvas/vectorEditFill.ts",
@@ -20386,8 +20391,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "8dcb4647a61dbec7e607c8d26584f10a0d617c265589f26924bba14c464c055d",
-      "bytes": 215763
+      "sha256": "c84caa9cc92c504b31e86e145feedf5b33e420a389441e5417a7cdf53743ab58",
+      "bytes": 215811
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -21381,8 +21386,8 @@
     },
     {
       "path": "src/ui/panels/layerDragCopy.ts",
-      "sha256": "3c15adda5afed621764072616b65252f49f9ab8d133e880a43b801849c0fe304",
-      "bytes": 2178
+      "sha256": "cc73c3589bafc543cf94705da1638f43a51d3ec6d727686137db84c1bba762e0",
+      "bytes": 1801
     },
     {
       "path": "src/ui/panels/layerDragGhost.ts",
