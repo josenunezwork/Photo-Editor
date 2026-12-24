@@ -8,6 +8,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
+import type { SavedSelectionHold } from '@/ui/dialogs/savedSelectionReturn';
 import { managementRowLabel } from './savedSelectionManagementCopy';
 
 export type ManagementState = ReturnType<typeof useEditorStore.getState>;
@@ -20,6 +21,8 @@ export interface ManagementView {
   composing: boolean;
   deleting: boolean;
   ready: boolean;
+  /** Set whenever `ready` is false, but for the moment a change is being made. */
+  hold: SavedSelectionHold | null;
   message: string | null;
   outcome: string | null;
   documentName: string;

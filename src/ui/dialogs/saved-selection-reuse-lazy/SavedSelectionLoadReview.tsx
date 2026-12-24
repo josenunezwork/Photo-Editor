@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { MousePointerSquareDashed, TriangleAlert } from 'lucide-react';
 
@@ -13,6 +13,7 @@ import { Checkbox, Select, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { SAVED_SELECTION_DIALOG_COPY, savedSelectionSlotAddressLine } from '@/ui/dialogs/savedSelectionDialogCopy';
+import { SAVED_SELECTION_RETURN_COPY } from '@/ui/dialogs/savedSelectionReturn';
 import { SAVED_SELECTION_LOAD_REVIEW_COPY as COPY } from './savedSelectionLoadReviewCopy';
 import type { LoadRow } from './savedSelectionLoadReviewModel';
 import { useSavedSelectionLoadWorkflow } from './useSavedSelectionLoadWorkflow';
@@ -216,7 +217,7 @@ function SelectionPreviewThumb({
 
 /** Choosers contain detached metadata only; Apply is the sole native mutation gesture. */
 export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
-  const { view, change, review, apply } = useSavedSelectionLoadWorkflow(props);
+  const { view, change, showCurrent, apply } = useSavedSelectionLoadWorkflow(props);
   const entries = props.request?.entries?.deref?.() ?? EMPTY_SAVED_SELECTIONS;
   const entryById = useMemo(() => {
     const map = new Map<string, SavedSelection>();
@@ -229,18 +230,29 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
   // With nothing stored there is nothing to choose, combine or invert: the
   // empty state says why and how to store one, and Apply is not offered.
   const hasRows = view.rows.length > 0;
+  // Choosing changes only this dialog, so it goes on while the window is away; Load itself waits for `view.ready`.
+  const live = view.ready || view.hold === 'away';
 
   // The host focuses Cancel while this review loads. Enter should load the selection, so hand that focus to Apply
   // once it exists; focus the person has moved since stays where they put it.
   const applyRef = useRef<HTMLButtonElement>(null);
   const handedFocusRef = useRef(false);
   const actions = props.actions;
-  const offersApply = Boolean(actions) && view.ready && selected !== undefined;
+  const offersApply = Boolean(actions) && live && selected !== undefined;
   useEffect(() => {
     if (!offersApply || handedFocusRef.current) return;
     handedFocusRef.current = true;
     if (actions?.parentElement?.contains(globalThis.document.activeElement)) applyRef.current?.focus();
   }, [actions, offersApply]);
+
+  // Load can be switched off or replaced under the keyboard: go on at the button that is there now, or at the choice.
+  const sourceRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const active = globalThis.document.activeElement;
+    if (!handedFocusRef.current || (active !== globalThis.document.body && !active?.matches(':disabled'))) return;
+    const button = applyRef.current;
+    (button && !button.disabled ? button : sourceRef.current?.querySelector<HTMLElement>('button:not(:disabled)'))?.focus();
+  }, [view.hold, view.sourceId, view.rows]);
 
   const options = view.rows.map((row) => {
     const label = formatOptionLabel(row, entryById.get(row.id));
@@ -261,7 +273,7 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
       : COPY.none;
 
   const hasStatus = Boolean(view.applyOutcome || view.message);
-  const statusIsWarn = !view.ready && Boolean(view.message);
+  const statusIsWarn = view.hold === 'busy' || view.hold === 'person';
 
   return (
     <div className="space-y-4">
@@ -287,17 +299,17 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
                   <p className="break-words text-[12px] leading-4 tabular-nums text-secondary">{selectedSizeLine}</p>
                 ) : null}
                 <p className="break-words text-[11px] leading-4 tabular-nums text-muted">
-                  {`${view.ready ? COPY.current : COPY.lastReviewed} · ${currentSelectionSummary}`}
+                  {`${live ? COPY.current : COPY.lastReviewed} · ${currentSelectionSummary}`}
                 </p>
               </div>
             </section>
           ) : null}
 
-          <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-2 gap-y-2.5">
+          <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-2 gap-y-2.5" ref={sourceRef}>
             <span className="text-[12px] text-secondary">{COPY.source}</span>
             <Select
               className={SELECT_SINGLE_LINE_CLASS}
-              disabled={!view.ready}
+              disabled={!live}
               label={COPY.sourceLabel}
               onChange={(sourceId) => change({ sourceId })}
               options={options}
@@ -309,7 +321,7 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
                 coarse="floor"
                 label={COPY.combineLabel}
                 value={view.mode}
-                items={SAVED_SELECTION_DIALOG_COPY.combineItems.map((item) => ({ ...item, disabled: !view.ready }))}
+                items={SAVED_SELECTION_DIALOG_COPY.combineItems.map((item) => ({ ...item, disabled: !live }))}
                 onValueChange={(value) => {
                   if (value === 'replace' || value === 'add' || value === 'subtract' || value === 'intersect') {
                     change({ mode: value });
@@ -321,7 +333,7 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
 
           <Checkbox
             checked={view.invert}
-            disabled={!view.ready}
+            disabled={!live}
             id="continuing-saved-selection-invert"
             label={COPY.invert}
             onChange={(event) => change({ invert: event.currentTarget.checked })}
@@ -357,13 +369,13 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
         </div>
       </div>
 
-      {props.actions && (hasRows || !view.ready)
+      {props.actions && (hasRows || view.hold === 'person')
         ? createPortal(
             <>
-              {view.ready ? (
+              {view.hold !== 'person' ? (
                 <button
                   className={DIALOG_SUBMIT_BUTTON_CLASS}
-                  disabled={!selected}
+                  disabled={!selected || view.hold === 'busy'}
                   ref={applyRef}
                   type="button"
                   onClick={() => apply(view.decision)}
@@ -371,8 +383,8 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
                   {COPY.apply}
                 </button>
               ) : (
-                <button className={DIALOG_SUBMIT_BUTTON_CLASS} type="button" onClick={review}>
-                  {COPY.review}
+                <button className={DIALOG_SUBMIT_BUTTON_CLASS} ref={applyRef} type="button" onClick={showCurrent}>
+                  {SAVED_SELECTION_RETURN_COPY.show}
                 </button>
               )}
             </>,
