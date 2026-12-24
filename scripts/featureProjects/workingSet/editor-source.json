@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3f16f0c886a1ce1af71b34dd445bd5aa9cce6569",
-  "editorRevision": "3f16f0c886a1ce1af71b34dd445bd5aa9cce6569",
+  "qualifiedBase": "51c718823e7d6828051b654ec533bb2d48a7b3a7",
+  "editorRevision": "51c718823e7d6828051b654ec533bb2d48a7b3a7",
   "files": [
     {
       "path": "index.html",
@@ -16726,13 +16726,13 @@
     },
     {
       "path": "src/ui/canvas/guide-workflow-lazy/GuideWorkspace.tsx",
-      "sha256": "8878072869ccd82ab53fc24cf2977da03d50f6a92b4aeedb23c8d93d0f5c99dc",
-      "bytes": 15270
+      "sha256": "a64eafcb7e1150b8837dd2502d87da8e758d517a9e20bd3e1b1f29206805aa10",
+      "bytes": 15995
     },
     {
       "path": "src/ui/canvas/guide-workflow-lazy/guideWorkflowCopy.ts",
-      "sha256": "d32ef0c5b2b916384efcfd0833f924c5fae298346ce4c45cf2916d3c266528d0",
-      "bytes": 2810
+      "sha256": "346a519601b404597961aaa23148ab9ba3030b985b0b0404f834ffe5150b80ee",
+      "bytes": 2837
     },
     {
       "path": "src/ui/canvas/guide-workflow-lazy/guideWorkflowModel.ts",
@@ -18176,13 +18176,13 @@
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialog.tsx",
-      "sha256": "52e80af7facbff29e408b12e9fc2ce16323aba7402f7863f64ef0b558387b636",
-      "bytes": 23755
+      "sha256": "3ea75ea29bb81e8d42a68695b0c812ae0eaeeddb5ef5c739f1c927d5e2a023ff",
+      "bytes": 22555
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialogHost.tsx",
-      "sha256": "4959256f5e52ecc597646dd851cd1467e6c9cdea4431eb914b1e2d175592fe71",
-      "bytes": 13969
+      "sha256": "2c61630bd06dc84ba9ac1c23e65c1ca003f0afc36a3f52e652ca731b27cefaaf",
+      "bytes": 17802
     },
     {
       "path": "src/ui/dialogs/DocumentSizeDialog.tsx",
@@ -18306,8 +18306,8 @@
     },
     {
       "path": "src/ui/dialogs/NewGuideDialog.tsx",
-      "sha256": "80fb00bfd040d83f0ef120d67ad2bf5f335aacbad5ec3ce7f1fc76b95842fd8c",
-      "bytes": 14265
+      "sha256": "9c1913b3baaefbcd86aef50c5a87916ead738fc9a89483bd1d502b331c5c9a69",
+      "bytes": 16253
     },
     {
       "path": "src/ui/dialogs/NewLayerDialog.tsx",
@@ -18466,8 +18466,8 @@
     },
     {
       "path": "src/ui/dialogs/colorRangeDialogCopy.ts",
-      "sha256": "13b0d3bab05b4119ffa1e708f9b53cd48296a398bba1325e4ecc3a51db5be68a",
-      "bytes": 1218
+      "sha256": "207a816d2ca0acb868b04dab54a45ae50c0a0a4ee1f6049c679fc7f41adbd040",
+      "bytes": 1517
     },
     {
       "path": "src/ui/dialogs/colorRangeDialogStore.ts",
@@ -18768,6 +18768,11 @@
       "path": "src/ui/dialogs/photoActionSessionMemory.ts",
       "sha256": "2521878700240673f90cdf730287536a659efad7c5e01705b15c480b8e82fca8",
       "bytes": 2692
+    },
+    {
+      "path": "src/ui/dialogs/photoSheet.ts",
+      "sha256": "25f6173f3b1c86a95d0f03d2c6006e5687873514e5f5adb3c4880cf72852ee3c",
+      "bytes": 4013
     },
     {
       "path": "src/ui/dialogs/preferencesCopy.ts",
