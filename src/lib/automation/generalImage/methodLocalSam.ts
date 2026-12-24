@@ -3,7 +3,6 @@ import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { SMOOTH_BACKDROP, smoothBackdropCutout, type SmoothBackdropCutout, type SmoothBackdropRefused } from '@/lib/marketplace/smoothBackdropCutout';
-import { busyObjectMayAnswer, watchingForPeople } from './methodLocalBusyObject';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
 import { liesOnLargerPanel } from './methodLocalPrintedPanel';
 import { deriveSmoothBackdropSubject, smoothBackdropMayAnswer, smoothBackdropRefusalReason, SMOOTH_BACKDROP_ROUTE } from './methodLocalSmoothBackdrop';
@@ -544,29 +543,6 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     // Not the smooth-backdrop fallback: it would release the larger object, which may be a board or cloth under the product.
     return refuse(LOCAL_OBJECT_ROUTE, 'contradicts-classical-mask');
   };
-  /** The object model's outline of a busy scene, or `fallback`: only where SAM 3.1 is sure there is no person or animal. */
-  const askBusyScene = async (fallback: ReturnType<typeof outcome>) => {
-    const seen = await samExclusions();
-    if (seen !== false) {
-      if (seen) attempts.push({ route: LOCAL_OBJECT_ROUTE, reason: 'person-or-animal' });
-      return fallback;
-    }
-    const model = await Promise.all([Promise.resolve().then(getObjectModel!), import('@/lib/segmentation/localObjectSubject')]).catch(() => null);
-    runSignal?.throwIfAborted();
-    const watched = model && watchingForPeople(withCorroboratedPeople(model[0], samExclusions));
-    const object = model && watched && await model[1].resolveLocalObjectSubject(cleanSource, classical, watched.ports, runSignal, { outsideBar: true });
-    runSignal?.throwIfAborted();
-    if (object?.status !== 'admitted') {
-      attempts.push(object?.attempt ?? { route: LOCAL_OBJECT_ROUTE, reason: 'local-object-model-unavailable' });
-      return fallback;
-    }
-    if (watched?.sawPerson()) {
-      attempts.push({ ...object.attempt, reason: 'person-or-animal' });
-      return fallback;
-    }
-    const settled = settleObject(object, object.attempt);
-    return settled.evidence.refusalReason ? fallback : settled;
-  };
   const tryObject = async (route: string, samReason?: string, excludedMasks?: readonly Uint8Array[]) => {
     const priorReason = samReason ?? classicalReason ?? 'no-subject';
     // A different model cannot overturn positive evidence of an excluded subject or rival product.
@@ -574,16 +550,13 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     if (excluded) return refuse(excluded.route, 'person-or-animal');
     const leaked = !!getObjectModel && !localObjectModelMayAnswer(classical) && studioLeak(priorReason);
     if (!getObjectModel || (!leaked && !localObjectModelMayAnswer(classical))) {
-      const scene = busyScene;
-      const fallback = refuseUnlessSmoothBackdrop(route, priorReason);
-      const busy = !!fallback.evidence.refusalReason && !!getObjectModel && busyObjectMayAnswer(classical, () => scene ?? measureBusyScene(working));
-      return tryPostSubjectCapability(busy ? await askBusyScene(fallback) : fallback, excludedMasks);
+      return tryPostSubjectCapability(refuseUnlessSmoothBackdrop(route, priorReason), excludedMasks);
     }
     runSignal?.throwIfAborted();
     const model = await Promise.all([Promise.resolve().then(getObjectModel), import('@/lib/segmentation/localObjectSubject')]).catch(() => null);
     runSignal?.throwIfAborted();
     const ports = model && segmenter ? withCorroboratedPeople(model[0], samExclusions) : model?.[0];
-    const object = model && ports && await model[1].resolveLocalObjectSubject(cleanSource, classical, ports, runSignal, leaked ? { outsideBar: true } : {});
+    const object = model && ports && await model[1].resolveLocalObjectSubject(cleanSource, classical, ports, runSignal, leaked ? { studioLeak: true } : {});
     runSignal?.throwIfAborted();
     const attempt = object?.attempt ?? { route: LOCAL_OBJECT_ROUTE, reason: 'local-object-model-unavailable' };
     if (leaked) {
