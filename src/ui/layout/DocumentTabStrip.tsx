@@ -12,11 +12,12 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
-import { useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
+import { useDocumentIsBeingWritten, useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
 import { getProjectDocumentLink, linkedProjectPhoto, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 
 import type { DocumentTabMenuVisit } from './DocumentTabMenu';
@@ -98,6 +99,7 @@ export function DocumentTabStrip() {
   const openDocuments = useOpenDocumentsLauncher();
   const tabs = actions?.documentTabs ?? EMPTY_DOCUMENT_TABS;
   const tabUnsaved = useDocumentTabUnsaved();
+  const isBeingWritten = useDocumentIsBeingWritten();
   const activeDocumentId = useEditorStore((state) => state.document?.id ?? null);
   const projects = useLibraryStore((state) => state.projects);
   useProjectDocumentLinkStore((state) => state.epoch);
@@ -473,10 +475,12 @@ export function DocumentTabStrip() {
           const tabDirty = tabUnsaved(tab);
           const baseTitle = tabs.find(candidate => candidate.id === tab.id)?.title ?? tab.title;
           const suffix = tab.title.slice(baseTitle.length);
-          const label = tab.title + (tabDirty ? ', unsaved changes' : '');
+          const tabSaving = isBeingWritten(tabDocumentId(tab.id));
+          const saveState = tabSaving ? ', saving' : tabDirty ? ', unsaved changes' : '';
+          const label = tab.title + saveState;
           const { drag } = tabDrag;
           // Nothing over the row while a tab is held or its menu is open.
-          const tabTip = drag || tabMenu ? null : [tab.title, projectPlace(tab.id, baseTitle), DOCUMENT_TAB_STRIP_COPY.origin(tab.origin)].filter(Boolean).join(' · ');
+          const tabTip = drag || tabMenu ? null : [tab.title, tabSaving ? DOCUMENT_TAB_STRIP_COPY.saving : '', projectPlace(tab.id, baseTitle), DOCUMENT_TAB_STRIP_COPY.origin(tab.origin)].filter(Boolean).join(' · ');
           const dropHere = drag !== null && drag.beforeId === tab.id;
           const dropLast = drag !== null && drag.beforeId === null && index === tabs.length - 1;
 
@@ -564,9 +568,9 @@ export function DocumentTabStrip() {
                   tabTitle={tab.title}
                 />
               ) : null}
-              <Tooltip content={DOCUMENT_TAB_STRIP_COPY.closeTab(tabDirty)} side="bottom">
+              <Tooltip content={tabSaving ? DOCUMENT_TAB_STRIP_COPY.closeSaving : DOCUMENT_TAB_STRIP_COPY.closeTab(tabDirty)} side="bottom">
               <button
-                aria-label={`Close ${tab.title}${tabDirty ? ', unsaved changes' : ''}`}
+                aria-label={`Close ${tab.title}${saveState}`}
                 aria-disabled={transitionBusy || undefined}
                 data-tab-no-drag="true"
                 className={`btn btn-hit btn-ghost focus-ring mo-press relative mr-1.5 grid h-5 w-5 shrink-0 place-items-center rounded-inner transition-colors duration-150 ease-pro ${transitionBusy ? 'cursor-default text-[var(--button-disabled-text)]' : 'group/close text-current hover:bg-button-fill-hover'}`}
@@ -578,16 +582,24 @@ export function DocumentTabStrip() {
                 type="button"
               >
                 {/* One dot rule: a dot means unsaved, nothing means saved. The dot rests in the close
-                    button's seat, so a tab never shifts on save, and gives way to the X under the
+                    button's seat, so a tab never shifts on save, turns into the busy mark while the photo is written, and gives way to the X under the
                     pointer or focus. Touch has no hover, so there both stay, the dot at the corner. */}
-                {tabDirty ? (
+                {tabSaving ? (
+                  <span
+                    aria-hidden="true"
+                    className="col-start-1 row-start-1 grid transition-opacity duration-150 ease-pro group-hover:opacity-0 group-focus-visible/close:opacity-0 [@media(pointer:coarse)]:-translate-y-2 [@media(pointer:coarse)]:translate-x-2 [@media(pointer:coarse)]:opacity-100"
+                    data-tab-saving="true"
+                  >
+                    <BusyMark size={12} />
+                  </span>
+                ) : tabDirty ? (
                   <span
                     aria-hidden="true"
                     className="col-start-1 row-start-1 h-1.5 w-1.5 rounded-full bg-current transition-opacity duration-150 ease-pro group-hover:opacity-0 group-focus-visible/close:opacity-0 [@media(pointer:coarse)]:-translate-y-2 [@media(pointer:coarse)]:translate-x-2 [@media(pointer:coarse)]:opacity-100"
                     data-tab-unsaved-dot="true"
                   />
                 ) : null}
-                <X aria-hidden="true" className={`col-start-1 row-start-1 h-3 w-3 transition-opacity duration-150 ease-pro group-hover:opacity-100 group-focus-visible/close:opacity-100 [@media(pointer:coarse)]:opacity-100 ${tabDirty || !active ? 'opacity-0' : 'opacity-70'}`} />
+                <X aria-hidden="true" className={`col-start-1 row-start-1 h-3 w-3 transition-opacity duration-150 ease-pro group-hover:opacity-100 group-focus-visible/close:opacity-100 [@media(pointer:coarse)]:opacity-100 ${tabSaving || tabDirty || !active ? 'opacity-0' : 'opacity-70'}`} />
               </button>
               </Tooltip>
             </div>
