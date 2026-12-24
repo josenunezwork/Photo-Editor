@@ -3,6 +3,7 @@ import { compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity, GeneralI
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { srgbLuma709 } from '@/lib/marketplace/color';
 import {
+  capPaidCarrierMeasurements,
   composePaidCarrierResult,
   refuseChangedHardware,
   composeGenerativeZone,
@@ -1084,12 +1085,20 @@ describe('composePaidCarrierResult.softZone', () => {
   });
 });
 
+it('keeps which mask was sent on a receipt that is full', () => {
+  const full = Object.fromEntries([...Array.from({ length: 40 }, (_, i) => [`other${String(i)}`, i]), ['hardMaskTight', 1]]) as Record<string, number>;
+  const kept = capPaidCarrierMeasurements(full);
+  expect(Object.keys(kept)).toHaveLength(32);
+  expect(kept.hardMaskTight).toBe(1);
+});
+
 // The other provider, the larger photos and the other zone forms: composePaidCarrierResult.heavy.test.ts.
 it('sends the same bytes and holds and charges the same with a paste-back area wider than the sent mask', async () => {
   // Smaller than 1024 x 768 the crop is enlarged for sending, and this fixture's grain fails the alignment check.
-  const { pasteZone, send, changed } = scene(1024, 768);
+  const { softZone, pasteZone, send, changed } = scene(1024, 768), picture = { softZone: softZone(null) };
   const past = (x: number, y: number) => inside(MARK, x, y) && !inside(SENT, x, y);
-  const before = await send('gemini', {}), after = await send('gemini', { pasteZone: pasteZone((x, y) => inside(WIDE, x, y) && !inside(HELD, x, y)) });
+  // With the soft-zone picture a request is built from that alone (with none: geminiImageService.hardMask.test.ts).
+  const before = await send('gemini', picture), after = await send('gemini', { ...picture, pasteZone: pasteZone((x, y) => inside(WIDE, x, y) && !inside(HELD, x, y)) });
   expect(before.sent.length).toBeGreaterThan(1000);
   expect(after.sent === before.sent, 'the same bytes are sent').toBe(true);
   expect(before.result.reservedMicros).toBeGreaterThan(0);

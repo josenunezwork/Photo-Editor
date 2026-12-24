@@ -127,7 +127,7 @@ export function BackgroundReplacementDialog({ existingMask, keep, close, onPrevi
           <div
             aria-hidden="true"
             className={
-              'flex h-11 w-14 shrink-0 items-center justify-center overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)]' +
+              'flex h-11 w-14 shrink-0 items-center justify-center overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--control-edge)]' +
               (backdrop === 'none' ? ' checkerboard' : '')
             }
             data-backdrop-preview-swatch={previewColor ?? 'transparent'}
@@ -193,7 +193,7 @@ export function BackgroundReplacementDialog({ existingMask, keep, close, onPrevi
                 >
                   <span
                     aria-hidden="true"
-                    className="mb-1 block h-7 w-7 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--hairline)]"
+                    className="mb-1 block h-7 w-7 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--control-edge)]"
                     data-backdrop-choice-swatch={choice.swatch ?? 'transparent'}
                     style={choice.swatch ? { backgroundColor: choice.swatch } : TRANSPARENT_SWATCH_STYLE}
                   />

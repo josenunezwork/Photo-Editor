@@ -114,7 +114,7 @@ export interface PredictedDocumentByteGrowthInput {
 const REFUSAL_COPY: Record<DocumentByteAdmissionRefusalCode, (predictedBytes: number, ceilingBytes: number) => string> = {
   'document-bytes-over-ceiling': (predictedBytes, ceilingBytes) => {
     const [predicted, ceiling] = byteSizeAndLimit(predictedBytes, ceilingBytes);
-    return `This change would grow the document to about ${predicted}, above the ${ceiling} in-session safety limit. Reduce the target size, or remove layers, masks, or history first.`;
+    return `This change would take the photo to about ${predicted} of memory, above the ${ceiling} in-session safety limit, so nothing was changed. Merge or delete layers you no longer need, or work at a smaller size, then try again.`;
   },
   'document-bytes-not-estimable': () =>
     'The editor could not tell whether this change fits in memory, so nothing was changed.',

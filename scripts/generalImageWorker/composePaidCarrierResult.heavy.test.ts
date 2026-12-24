@@ -444,6 +444,8 @@ describe.each(['gemini', 'openai'] as const)('a paste-back area wider than the s
       ...(picture ? { picture: await send(provider, today) } : {}) };
     for (const [name, after] of Object.entries(replies)) {
       expect(after.sent === before.sent, `${name}: the same bytes are sent`).toBe(true);
+      // This zone names no measured shadow, so no mask is drawn from it; every receipt of a call that carries a zone says so.
+      expect(after.result.measurements.hardMaskTight, `${name}: which mask went`).toBe(name === 'picture' ? undefined : 0);
       expect([after.result.reservedMicros, after.result.chargedMicros, after.result.disclosure], name).toEqual([before.result.reservedMicros, before.result.chargedMicros, before.result.disclosure]);
       const pixels = decodeGeneralImagePixels(after.result.pixels)!;
       if (name === 'labels' || picture) {
