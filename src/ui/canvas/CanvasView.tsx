@@ -4,6 +4,7 @@ import { HUB_KEEP_WAIT, hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/a
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { CullWait } from '@/ui/projects/CullWait';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { readPointedLayerRow } from '@/lib/layer/pointedLayerRow';
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
@@ -13,6 +14,7 @@ import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { InlineTextStrip } from './overlay/InlineTextStrip';
 import { beginOverlayFrame, overlayMotionStep } from './overlay/overlayMotion';
+import { documentToFrame, idsToFrame } from './overlay/triedLayerFrame';
 import { useMaskTintStore } from '@/lib/layer/maskTint';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import type { GeometryProgressWork } from './GeometryProgressDialog';
@@ -414,6 +416,7 @@ import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplaceme
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
+import { encodePhotoThumbnail, thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
 import { spatialContentAwareFillMutationIsAllowed, sourceRasterEditSessionBlocksTransientDocument, sourceDocumentDraftBlocksTransientDocument, selectionFromSpatialContentAwareFillMask, snapshotSpatialContentAwareFillRequest, type SpatialContentAwareFillRequest } from './pixelOps/spatialContentAwareFill';
 import { type SpatialOpaqueCoverRequest } from './pixelOps/spatialOpaqueCover';
 // `spatialRegionalGaussianBlur` is reached only once a Regional Blur actually
@@ -458,7 +461,8 @@ import {
   type LocalPoint,
   type TransformCorners,
 } from './geometry/rectTransform';
-import { eraseCoverageForTarget, selectionValue } from './pixelOps/coverage';
+import { eraseCoverageForTarget } from './pixelOps/coverage';
+import { healReadableLayer } from './pixelOps/healTurnedLayer';
 import { createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, planRegionTileHistory, regionTileRects, type PixelRegionRect, type RegionTileDiff, type RegionTileHistoryPlan } from './pixelOps/regionTileHistory';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
 import { applySelectionEdit } from './pixelOps/selectionEdit';
@@ -719,40 +723,6 @@ function closeLoadedProjectLayers(layers: LoadedProjectLayer[]): void {
 
 function activeRasterLayer(document: EditorDocument | null): Layer | null {
   return activeUnlockedRasterLayer(document);
-}
-
-const MAX_RETOUCH_REGION_PIXELS = 1_000_000;
-
-/** Maps an explicit selection into an affine raster's exact bounded source region. */
-function redEyeSelectionRegion(
-  layer: Layer,
-  selection: Selection,
-): { rect: { x: number; y: number; w: number; h: number }; coverage: Float32Array } | null {
-  // A document-space rectangular selection cannot be mapped exactly through a
-  // perspective quad without a reviewed homography contract. Rotation likewise
-  // expands the candidate envelope beyond the guaranteed bounded V1 path.
-  if (layer.type !== 'raster' || layer.quad || Math.abs(layer.rotation) > 1e-6 || !selection.bounds) return null;
-  const sourceSize = layerSourceSize(layer);
-  const start = documentToSourcePoint(layer, { x: selection.bounds.x, y: selection.bounds.y });
-  const end = documentToSourcePoint(layer, { x: selection.bounds.x + selection.bounds.w, y: selection.bounds.y + selection.bounds.h });
-  const x0 = Math.max(0, Math.floor(Math.min(start.x, end.x)));
-  const y0 = Math.max(0, Math.floor(Math.min(start.y, end.y)));
-  const x1 = Math.min(sourceSize.w, Math.ceil(Math.max(start.x, end.x)));
-  const y1 = Math.min(sourceSize.h, Math.ceil(Math.max(start.y, end.y)));
-  const w = x1 - x0;
-  const h = y1 - y0;
-  if (w <= 0 || h <= 0 || w * h > MAX_RETOUCH_REGION_PIXELS) return null;
-  const coverage = new Float32Array(w * h);
-  let nonZero = false;
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      const point = sourceToDocumentPoint(layer, { x: x0 + x + 0.5, y: y0 + y + 0.5 });
-      const amount = Math.min(1, Math.max(0, selectionValue(selection, point.x, point.y)));
-      coverage[y * w + x] = amount;
-      nonZero ||= amount > 0;
-    }
-  }
-  return nonZero ? { rect: { x: x0, y: y0, w, h }, coverage } : null;
 }
 
 /** The active layer when it carries a vector sidecar (shape or path layer). */
@@ -3627,7 +3597,7 @@ export function CanvasView() {
       drawSizeChip(context, size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
     };
 
-    const madeInHand = () => (madeFrameOffered ? madeFrame(document, activeTool, useEditorStore.getState().selectedLayerIds, viewport.zoom) : null);
+    const madeInHand = (shown = document) => (madeFrameOffered ? madeFrame(shown, activeTool, idsToFrame(document, shown, useEditorStore.getState().selectedLayerIds), viewport.zoom) : null);
 
     const drawPixelGrid = () => {
       if (document && showPixelGrid) drawPixelGridLines(context, document, viewport, canvasSize);
@@ -3688,7 +3658,9 @@ export function CanvasView() {
         });
       }
       const brushAnswerLevel = brushRingAnswerLevel(brushAnswerRef.current, frameNow, prefersReducedMotionRef.current);
+      const framed = documentToFrame(document, transientDocumentPreviewRef.current?.previewDocument);
       const liveSignature: OverlayLiveSignature = {
+        framedDocument: framed,
         hoveredHandle: hoveredHandleKey(hovered),
         reducedMotion: prefersReducedMotionRef.current,
         surfaceWidth: overlay.width,
@@ -3707,7 +3679,7 @@ export function CanvasView() {
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
         motionStep: overlayMotionStep(),
         moveMarks: moveRef.current?.marks ?? null,
-        moveHover: activeTool === 'move' ? moveHoverRef.current : null,
+        moveHover: readPointedLayerRow() ?? (activeTool === 'move' ? moveHoverRef.current : null),
         moveSelection: activeTool === 'move' || activeTool === 'transform' || madeFrameOffered ? useEditorStore.getState().selectedLayerIds : null,
         pressBlocked: pressBlockedRef.current,
         // Under Caps Lock the crosshair stands in for the ring, which still answers a new size.
@@ -3932,10 +3904,10 @@ export function CanvasView() {
         claimHandles({ zones, drag: pointer });
         // One readout, by the pointer: beside a large box it would be far from where the eyes are.
         if (marks) drawPointReadout(marks.text, pointer, [...zones, ...floatingSeats]);
-      } else if (activeTool === 'transform' && document) {
-        const set = layerSetTarget(document, document.activeLayerId, useEditorStore.getState().selectedLayerIds);
+      } else if (activeTool === 'transform' && framed) {
+        const set = layerSetTarget(framed, framed.activeLayerId, idsToFrame(document, framed, useEditorStore.getState().selectedLayerIds));
         const setFrame = set && layerSetFrame(set);
-        const layer = set ? null : activeRasterLayer(document);
+        const layer = set ? null : activeRasterLayer(framed);
 
         if (setFrame) {
           drawTransformQuad(paintFrame, setFrame);
@@ -3948,7 +3920,7 @@ export function CanvasView() {
           drawFrameSize(shown, layer.quad ? transformMeasurement(quad) : layerContentFrame(layer).size, claimHandles({ zones: transformHandleZones(shown), drag: null }));
         }
       } else if (!interaction) {
-        const made = madeInHand();
+        const made = madeInHand(framed);
         if (made) drawTransformQuad(paintFrame, made.corners, null, made.marks);
       }
 
@@ -3994,7 +3966,7 @@ export function CanvasView() {
 
       if (!handleClaim) handleChromeYield.sync(overlay, null, frameNow);
 
-      if (activeTool === 'move' && document) {
+      if (activeTool === 'move' && framed) {
         const marks = moveRef.current?.marks;
         if (marks) {
           drawMoveOutlines(context, toScreen, marks.outlines, canvasInk, { delta: marks.delta });
@@ -4002,11 +3974,13 @@ export function CanvasView() {
           drawSnapGaps(context, toScreen, marks.gaps, canvasInk);
           drawPointReadout(marks.text, toScreen(marks.pointer));
         } else {
-          const { selectedLayerIds } = useEditorStore.getState();
+          const selectedLayerIds = idsToFrame(document, framed, useEditorStore.getState().selectedLayerIds);
           const hovered = liveSignature.moveHover;
-          drawMoveOutlines(context, toScreen, moveOutlines(document, selectedLayerIds), canvasInk);
-          if (hovered && !selectedLayerIds.includes(hovered)) drawMoveOutlines(context, toScreen, moveOutlines(document, [hovered]), canvasInk, { hover: true });
+          drawMoveOutlines(context, toScreen, moveOutlines(framed, selectedLayerIds), canvasInk);
+          if (hovered && !selectedLayerIds.includes(hovered)) drawMoveOutlines(context, toScreen, moveOutlines(framed, [hovered]), canvasInk, { hover: true });
         }
+      } else if (framed && liveSignature.moveHover) {
+        drawMoveOutlines(context, toScreen, moveOutlines(framed, [liveSignature.moveHover]), canvasInk, { hover: true });
       }
 
       drawLastPickMark(paintFrame);
@@ -4042,6 +4016,7 @@ export function CanvasView() {
               alignedOffset: cloneAlignedOffsetRef.current,
               sampleMerged: toolOptions.cloneSampleMerged,
               targetOffset: layer.offset,
+              targetQuad: layer.quad,
               targetRotation: layer.rotation,
               targetSize: layer.size,
               targetSourceSize: layer.sourceSize,
@@ -5533,7 +5508,7 @@ export function CanvasView() {
     async (
       { background, documentId, expectedDocument, expectedRevision, includeDataUrl = true, includeSourceRawDigest = false, maxBytes, maxEdge, minEdge, rect, scope = 'document' }: CompositeSnapshotRequest = {},
       pixelOutputPurpose: PixelOutputPurpose = 'bounded-composite-snapshot',
-      options?: Readonly<{ asyncReadback?: boolean }>,
+      options?: Readonly<{ asyncReadback?: boolean; photoThumbnail?: boolean }>,
     ): Promise<CompositeSnapshot | null> => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
@@ -5609,7 +5584,9 @@ export function CanvasView() {
               return pixels;
             },
             prepareSource: prepareBoundedPngSource,
-            encode: (source, candidateScale) => encodePreparedBoundedPng(source, candidateScale, matte, flattenAlpha),
+            encode: (source, candidateScale) => options?.photoThumbnail
+              ? encodePhotoThumbnail(source, candidateScale, maxBytes)
+              : encodePreparedBoundedPng(source, candidateScale, matte, flattenAlpha),
             toDataUrl: blobToDataUrl,
           });
           return snapshot ? attachSourceRawDigest(snapshot, sourceRawDigest) : null;
@@ -6116,10 +6093,11 @@ export function CanvasView() {
         const snapshot = await snapshotComposite({
           expectedDocument,
           expectedRevision,
-          maxBytes: MAX_LIBRARY_THUMBNAIL_BYTES,
-          maxEdge: 192,
+          maxBytes: thumbnailImageBytes(MAX_LIBRARY_THUMBNAIL_BYTES),
+          // A card is up to 300 px wide on a screen with two dots to the pixel.
+          maxEdge: 512,
           minEdge: 48,
-        }, undefined, { asyncReadback: true });
+        }, undefined, { asyncReadback: true, photoThumbnail: true });
         let thumbnail = snapshot?.dataUrl;
 
         // Drop an oversized thumbnail rather than let saveRecentAsset reject the
@@ -6906,16 +6884,18 @@ export function CanvasView() {
       showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
       return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, document.revision);
     }
+    const [{ removeRedEyeRegion }, { redEyeSelectionRegion }] = await Promise.all([import('@/tools/paint/redEye'), import('./pixelOps/redEyeRegion')]);
+    if (useEditorStore.getState().document !== document || sourceDocumentEditIsActive()) return canvasActionNoOp(featureLoadDocumentChanged, document.revision);
     const plan = redEyeSelectionRegion(layer, document.selection);
     if (!plan) {
-      showToast('Red-eye removal needs a small selection around the eye, on a photo layer that isn’t rotated or distorted.', 'info');
-      return canvasActionNoOp('Red-eye removal needs a small selection around the eye, on a photo layer that isn’t rotated or distorted.', document.revision);
+      const reason = 'Red-eye removal needs a small selection around the eye, on the photo layer itself.';
+      showToast(reason, 'refused');
+      return canvasActionNoOp(reason, document.revision);
     }
-    const { removeRedEyeRegion } = await import('@/tools/paint/redEye');
-    if (useEditorStore.getState().document !== document || sourceDocumentEditIsActive()) return canvasActionNoOp(featureLoadDocumentChanged, document.revision);
+    const readable = healReadableLayer(layer);
     // This readback is strictly the selected source rectangle; no full-layer
     // 8-bit buffer is created or later re-uploaded.
-    const original = compositor.readLayerRegionPixelsSrgb(layer, plan.rect);
+    const original = compositor.readLayerRegionPixelsSrgb(readable, plan.rect);
     if (!original) {
       showToast(PIXEL_EDIT_FAILURE_COPY.unreadable, 'error');
       return canvasActionNoOp(PIXEL_EDIT_FAILURE_COPY.unreadable, document.revision);
@@ -6950,7 +6930,7 @@ export function CanvasView() {
         // Replace mode has no source read, so use the live id without creating
         // a full-drawable staging copy.
         uploadReplaceRegion: () => bridge.applyImageRegion!(layer.id, 'layer', layer.id, sourceSize.w, sourceSize.h, plan.rect, expected.data, 1, true),
-        readbackRegion: () => compositor.readLayerRegionPixelsSrgb(layer, plan.rect),
+        readbackRegion: () => compositor.readLayerRegionPixelsSrgb(readable, plan.rect),
         restoreTilesChecked: (desired, current) => bridge.restoreDrawableTilesChecked!(layer.id, 'layer', desired, current),
         commit: (diff) => {
           commitLayerTileCommand('Red-eye removal', layer.id, diff, { consumesFreshCanvas: true });
@@ -8469,7 +8449,7 @@ export function CanvasView() {
     const handles = Array.from(event.dataTransfer?.items ?? [])
       .filter(item => item.kind === 'file')
       .map(item => getHandleFromDataTransferItem(item));
-    void handleCanvasDrop(files, handles);
+    void handleCanvasDrop(files, handles, event.altKey);
   }, [handleCanvasDrop]);
   const fileDrag = useWindowFileDrop(handleWindowDrop);
   useLaunchedFiles(openFileByMode, openFileList, showToast);
@@ -9264,6 +9244,7 @@ export function CanvasView() {
           role="status"
         >
           {dropOverlayMeta.label}
+          {dropOverlayMeta.hint ? <span className="font-normal text-secondary">{dropOverlayMeta.hint}</span> : null}
         </div>
       ) : null}
       {busyLabel ? (
@@ -9858,7 +9839,7 @@ export function CanvasView() {
           pointer composites instead of repainting the canvas area. */}
       <div
         aria-hidden="true"
-        className="numeric pointer-events-none absolute left-0 top-0 z-page [&:not([hidden])]:flex h-[156px] w-[124px] flex-col items-center gap-1.5 whitespace-nowrap rounded-floating border border-hairline bg-panel p-2 text-[11px] leading-[14px] text-primary shadow-floating will-change-transform [contain:strict]"
+        className="numeric pointer-events-none absolute left-0 top-0 z-page [&:not([hidden])]:flex h-[170px] w-[124px] flex-col items-center gap-1.5 whitespace-nowrap rounded-floating border border-hairline bg-panel p-2 text-[11px] leading-[14px] text-primary shadow-floating will-change-transform [contain:strict]"
         data-picker-loupe=""
         hidden
         ref={pickerLoupeRef}
@@ -9876,7 +9857,8 @@ export function CanvasView() {
           <span className="absolute inset-0 rounded-full border border-strong" />
         </div>
         <div className="flex flex-col items-center">
-          <span className="font-medium" data-picker-loupe-hex="" />
+          <span className="font-medium" data-picker-loupe-name="" />
+          <span data-picker-loupe-hex="" />
           <span className="text-secondary" data-picker-loupe-rgb="" />
         </div>
       </div>

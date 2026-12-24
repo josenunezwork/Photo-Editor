@@ -28,6 +28,7 @@ import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { maskHintState, toolTooltipMeta } from '@/lib/shell/statusHintText';
 import { useAskAreaHint } from './askAreaHint';
 import { glideViewportChange } from '@/lib/shell/viewportGlide';
+import { useTriedColor } from '@/lib/shell/triedColor';
 import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';
 import {
   type ToolbarColorTarget,
@@ -242,6 +243,7 @@ export function Toolbar() {
   const resetColors = useEditorStore((state) => state.resetColors);
   const foregroundChipRef = useRef<HTMLSpanElement>(null);
   const backgroundChipRef = useRef<HTMLSpanElement>(null);
+  const triedForeground = useTriedColor('foreground'), triedBackground = useTriedColor('background');
   const chipColors = useRef([foregroundColor, backgroundColor]);
   // Reset, a mask target and a picked colour can all exchange the same two values, and those stay instant: only a
   // press of Swap or its key marks the change as a trade.
@@ -734,14 +736,14 @@ export function Toolbar() {
           <ToolbarColorSwatch
             className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded-[var(--radius-mark)] border border-strong transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             chipRef={backgroundChipRef}
-            color={backgroundColor}
+            color={triedBackground ?? backgroundColor}
             onChange={previewBackground}
             target="background"
           />
           <ToolbarColorSwatch
             className="focus-ring-within absolute left-0 top-0 h-7 w-7 overflow-hidden rounded-[var(--radius-mark)] border border-primary shadow-[0_0_0_2px_var(--bg-panel)] transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             chipRef={foregroundChipRef}
-            color={foregroundColor}
+            color={triedForeground ?? foregroundColor}
             onChange={previewForeground}
             target="foreground"
           />

@@ -350,7 +350,7 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 | --- | --- | --- |
 | Edit ▸ Content-Aware Fill | An unlocked raster layer **and** a selection | Coarse-to-fine PatchMatch (Barnes et al. 2009): structure is found on a small copy, then real full-size pixels are copied and evened out at the edge. It looks at the selection plus a margin of 0.8 × its longest edge, from 64 to 768 px, seed 1. |
 | Edit ▸ Smooth Fill | An unlocked raster layer **and** a selection | Harmonic / Laplace fill at full size — the smoothest surface matching the surrounding boundary — with the grain of the photo around it. Best for scratches, wires, and small objects on smooth or gradient backgrounds, where a texture-copy fill would look busy. |
-| Edit ▸ Remove Red-eye | An unlocked raster layer **and** a small, axis-aligned selection around the eye | Reduces only red-dominant pixels inside the selected source region, weighted by exact selection coverage so feathered edges stay smooth. It commits one undoable `Red-eye removal` command; no detector chooses a face, eye, or region. |
+| Edit ▸ Remove Red-eye | An unlocked raster layer **and** a small selection around the eye | Reduces only red-dominant pixels inside the selected source region, weighted by exact selection coverage so feathered edges stay smooth. It commits one undoable `Red-eye removal` command; no detector chooses a face, eye, or region. |
 | Image ▸ Repair & Detail ▸ Match Color to Reference… | An unlocked raster layer and a reference photo or open tab | Transfers color statistics from a chosen reference photo or document. |
 | Image ▸ Repair & Detail ▸ Match Color to Layer Below | An unlocked raster layer with a raster sibling below it in the same group | Reinhard lαβ statistical color transfer: matches the per-channel mean and standard deviation of the nearest raster layer below. Confirms with `Matched colour to <layer name>`. |
 | Color panel ▸ **Extract palette from image** | An open document | Median-cut captures up to 8 colors from the flattened composite. Review the selected subset, resulting Saved order and displaced colors, then choose **Add Selected Colors**. Cancel writes nothing. It does not change document pixels. |
@@ -505,9 +505,8 @@ These are the app's real messages and what they mean.
 - *The document changed during import. The LUT was not added. Choose the file again.* Import finished after
   the selected document, revision, or layer changed, so the parsed asset was not attached.
 - *Select an unlocked raster layer and make a selection around the eye first.* **Remove Red-eye**
-  needs both. *Red-eye removal needs a small selection around the eye, on a photo layer that isn’t rotated or distorted.* means
-  the selected source region is empty or over one million pixels, or the layer is rotated or uses a
-  perspective quad. *No red-eye pixels were found in the selection.* means no pixel met the local
+  needs both. *Red-eye removal needs a small selection around the eye, on the photo layer itself.* means
+  the selection covers none of the layer or over one million of its pixels. *No red-eye pixels were found in the selection.* means no pixel met the local
   red-dominance test, so nothing changed.
 - *The selection does not overlap the active layer.* / *No selected pixels on the active layer.*
   The selection is outside the layer's bounds, or every selected pixel is fully transparent.
