@@ -12,8 +12,7 @@ import { COLOR_SQUARE_CLASS, COLOR_STRIP_CLASS, COLOR_THUMB_CLASS, colorSquareSt
 import { ColorPickerSwatches, type PickerSwatchColor } from './ColorPickerSwatches';
 import { ToggleGroup } from './ToggleGroup';
 import { Tooltip } from './Tooltip';
-import { useBrandKitColors } from './useBrandKitColors';
-import { useColorPick, type ColorPickSource } from './useColorPick';
+import { useBrandKitColors, useColorPick, type ColorPickSource } from './useBrandKitColors';
 import { useDocumentColors } from './useDocumentColors';
 
 /** HSV with hue in degrees [0, 360), saturation and value in [0, 1], alpha in [0, 1]. */

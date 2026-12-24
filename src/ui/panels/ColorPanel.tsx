@@ -77,8 +77,7 @@ import { useExtractedPaletteWorkflow } from '@/ui/panels/color/useExtractedPalet
 import { colorPickerCopy } from '@/ui/primitives/ColorPickerPopover';
 import { COLOR_SQUARE_CLASS, COLOR_STRIP_CLASS, COLOR_THUMB_CLASS, colorSquareStyle, HUE_TRACK } from '@/ui/primitives/colorField';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
-import { useBrandKitColors } from '@/ui/primitives/useBrandKitColors';
-import { useColorPick, type ColorPickSource } from '@/ui/primitives/useColorPick';
+import { useBrandKitColors, useColorPick, type ColorPickSource } from '@/ui/primitives/useBrandKitColors';
 import { useDocumentColors } from '@/ui/primitives/useDocumentColors';
 import { ColorPanelMore } from '@/ui/panels/color/ColorPanelMore';
 import { COLOR_PANEL_MORE_COPY, colorPanelMoreSummary } from '@/ui/panels/color/colorPanelMoreCopy';
