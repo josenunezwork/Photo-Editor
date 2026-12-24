@@ -40,7 +40,9 @@ knows a flag and types a cap for every run. The owner asked for one clear choice
    not in the output folder, so no other output folder and no killed run makes it new again. It is sent again only after the
    person answers the question again; the words say that it may then be paid for twice. Another output folder uses the clear
    answers already paid for on this computer.
-7. **What is sent.** Only a photo no stage of this computer made a usable picture of. Its cut-out is a draft that a person must
+7. **What is sent.** Only a photo no stage of this computer made a usable picture of. So a second outline model that the person
+   set up ([ADR 2075](2075-adr-draft-mb-er-second-outline-a-second-outline-is-a-draft.md)) goes first here; it is not asked about
+   a photo whose paid picture is in the folder. A photo whose draft a person accepted is not sent. Its cut-out is a draft that a person must
    look at; a clean plate is judged by the checks it always had. No product name is sent: a batch has no safe source for one.
 8. **Who is asked.** A person at a terminal, by typing `yes` or `mac`. Return alone, a number or an amount is no answer. A
    shell with a coding agent's or build server's variable counts as nobody. There is no flag for a yes. `--quality mac` holds
@@ -84,6 +86,7 @@ what it sends, and changes in these ways, because it was wrong before:
   time. It said that only a new folder sends them again and that it pays for every outline again.
 - A picture cut out with the service's outline is a held draft and never a release. This landed first, as
   [ADR 2071](2071-adr-draft-mb-er-paid-outline-look-a-picture-with-a-paid.md).
+- While the saved paid answers cannot be read, the second outline model tries nothing, and the release does not count as finished.
 - A raised cap or changed photos go on in the same output folder, and a run that sends nothing keeps the paid drafts.
 
 ## Not decided

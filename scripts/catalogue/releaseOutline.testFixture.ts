@@ -6,6 +6,7 @@ import { hash } from './identity';
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
 import type { PaidReply } from '../quality/paidDoor';
 import type { runCatalogueRelease } from './release';
+import type { SecondOutlineModel } from './secondOutline';
 
 const SIZE = 640;
 const inside = (x: number, y: number) => ((x - 320) / 165) ** 2 + ((y - 325) / 125) ** 2 <= 1;
@@ -46,6 +47,14 @@ export function drawnProvider(usage: unknown = USAGE) {
   };
 }
 
+/** A free second model for the photos in `names`, which `tried` lists as it outlines them. */
+export function drawnSecondOutline(names: readonly string[]) {
+  const tried: number[] = [];
+  const model: SecondOutlineModel = { name: 'free', identity: 'free:1', asks: row => names.includes(row.source),
+    open: async () => ({ runtime: '1', close: async () => undefined, outline: async ({ width, height }) => { tried.push(width); return { alpha: new Uint8Array(width * height).fill(255) }; } }) };
+  return { tried, model };
+}
+
 type Ports = NonNullable<Parameters<typeof runCatalogueRelease>[1]>;
 
 /**
@@ -78,8 +87,9 @@ export async function drawnRelease(photos: readonly string[], provider = drawnPr
       const picture = Buffer.concat([await readFile(join(options.mattes, sourceSha256 + '.png')), Buffer.from(source)]);
       await writeFile(join(options.out, 'results', source), picture);
       made.push(source);
-      rows.push({ ...row, status: 'written', failures: [], outputs: [{ path: 'results/' + source, sha256: hash(picture), verified: true }] });
+      rows.push({ ...row, ...(options.draftsOnly ? { status: 'needs-check', failures: [options.draftsOnly] } : { status: 'written', failures: [] }), outputs: [{ path: 'results/' + source, sha256: hash(picture), verified: true }] });
     }
+    await writeFile(join(options.out, 'receipt.json'), JSON.stringify({ rows }));
     await writeFile(join(options.out, 'rows.ndjson'), rows.map(row => JSON.stringify(row) + '\n').join(''));
     return rows;
   };

@@ -26,12 +26,13 @@ export async function plannedReleaseQuality(options: Asked, directory: string | 
 interface FinishedRow { readonly source: string; readonly status: string; readonly draft?: { readonly stage: string }; readonly prepareReasons: readonly string[]; readonly methodReasons: readonly string[] }
 /**
  * Photos of a release that nothing new is sent for. `finished`: this computer made a picture; one Prepare could not cut out
- * does not count. `people`: a stage named a person, an animal or a lived-in scene, or could not check for people.
+ * does not count, unless a person accepted it (`accepted`). `people`: a stage named a person, an animal or a lived-in scene,
+ * or could not check for people.
  */
-export function photosThatStay(rows: readonly FinishedRow[]): { readonly finished: ReadonlySet<string>; readonly people: ReadonlySet<string> } {
+export function photosThatStay(rows: readonly FinishedRow[], accepted: Iterable<string> = []): { readonly finished: ReadonlySet<string>; readonly people: ReadonlySet<string> } {
   const cutOut = (row: FinishedRow) => row.draft && (row.draft.stage !== 'prepare' || !row.prepareReasons.some(reason => reasonCodeOf(reason) === 'outline-uncertain' || reasonCodeOf(reason) === 'not-cut-out'));
   const seen = (reason: string) => /person|people|animal|lifestyle/iu.test(reason) || ['person-in-photo', 'scene-photo'].includes(reasonCodeOf(reason) ?? '');
-  return { finished: new Set(rows.filter(row => row.status === 'released' || cutOut(row)).map(row => row.source)),
+  return { finished: new Set([...rows.filter(row => row.status === 'released' || cutOut(row)).map(row => row.source), ...accepted]),
     people: new Set(rows.filter(row => [...row.prepareReasons, ...row.methodReasons].some(seen)).map(row => row.source)) };
 }
 

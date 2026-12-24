@@ -16,8 +16,11 @@ export const GENERAL_IMAGE_METHOD_RECIPE_LIMITS = Object.freeze({ steps: 64, hel
 export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodLocalRunner.ts',
   'src/lib/automation/generalImage/methodLocalSubject.ts',
+  'src/lib/automation/generalImage/methodLocalSourceAlpha.ts',
+  'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts',
   'src/lib/automation/generalImage/methodBrandMarks.ts',
   'src/lib/automation/generalImage/methodLocalSam.ts',
+  'src/lib/automation/generalImage/methodLocalPrintedPanel.ts',
   'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts',
   'src/lib/automation/generalImage/sceneModelTypes.ts',
   'src/lib/automation/generalImage/methodSamProtocol.ts',
@@ -26,6 +29,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/segmentation/sam31Protocol.ts',
   'src/lib/automation/generalImage/methodLocalPixels.ts',
   'src/lib/automation/generalImage/methodLocalFraming.ts',
+  'src/lib/automation/generalImage/methodLocalCastShadow.ts',
   'src/lib/automation/generalImage/methodSmallPhoto.ts',
   'src/lib/automation/generalImage/methodLocalOperations.ts',
   'src/lib/automation/generalImage/methodRecipeProtocol.ts',
@@ -171,6 +175,9 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/selection/subjectMattePreparation.ts',
   'src/lib/selection/contactShadowRoi.ts',
   'src/lib/selection/subjectBackgroundFill.ts',
+  'src/lib/selection/keptShadowTears.ts',
+  'src/lib/selection/areaAverage.ts',
+  'src/lib/selection/sourceAlphaCoverage.ts',
   'src/lib/selection/groundedContactShadow.ts',
   'src/tools/select/fuzzy.ts',
   'src/lib/marketplace/layout.ts',
@@ -280,10 +287,10 @@ const SPLIT_BASELINE_DIGEST = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d
  */
 const SAME_LOOK_CODE_DIGESTS = ['68db006600507d1f11cd82c89d893e5d1a01aa1ac1dd419b539dc8e1b2f73785'] as const;
 // Written only by `scripts/methodLocalDigest/cli.ts --settle`; scripts/methodLocalDigest/codeParts.ts says what each covers.
-const LOCAL_METHOD_LOOK_DIGEST: string = '0f67a0e819b589e467b19b53eaf6e0544003b8bf5104232a7ba36435b24deaa4';
-const LOCAL_METHOD_TONE_DIGEST: string = '2e6be10cdc0c2bc015384f9eebebd282476c033635ab446b671df2e5138fe631';
+const LOCAL_METHOD_LOOK_DIGEST: string = '0a5aefaa8f5337b7bffcf05eeebb5c52973d41914201f083f680160097a1af72';
+const LOCAL_METHOD_TONE_DIGEST: string = '51bb6e340f2eeb17ac67aed7ff8e541cac4d8d93df9d9e25ca760b4d3cf09011';
 /** For what is stored per photo file (prepared photos, result basis): the code any Look binds. */
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = '2e6be10cdc0c2bc015384f9eebebd282476c033635ab446b671df2e5138fe631';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = '51bb6e340f2eeb17ac67aed7ff8e541cac4d8d93df9d9e25ca760b4d3cf09011';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

@@ -39,7 +39,7 @@ export interface DecidableRow {
   readonly status: 'released' | 'held';
   readonly sourceSha256?: string | null;
   readonly outputs: readonly ReleaseFile[];
-  readonly draft?: { readonly stage: 'prepare' | 'method' | 'outline'; readonly outputs: readonly ReleaseFile[] };
+  readonly draft?: { readonly stage: 'prepare' | 'method' | 'outline' | 'second-outline'; readonly outputs: readonly ReleaseFile[] };
   readonly advisory?: string;
   readonly smaller?: { readonly note: string; readonly review?: boolean };
   readonly overEnlarged?: { readonly note: string };

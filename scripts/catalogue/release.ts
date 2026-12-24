@@ -1,6 +1,6 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
-import { join, posix, resolve } from 'node:path';
+import { join, posix, relative, resolve, sep } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -23,10 +23,11 @@ import type { FinishedQuality, RunQuality } from '../quality/choose';
 import { photosThatStay, runReleaseOutlines, type plannedReleaseQuality } from './releaseQuality';
 import { releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
 import { paidOutlineSpendCap } from './paidOutlineSpend';
-import { MODEL_OUTLINE_NOTE } from './releaseDecisions';
+import { MODEL_OUTLINE_NOTE, readReleaseDecisions, rowIn, standingDecision } from './releaseDecisions';
 import { decisiveReading, newReleaseWork, readReleaseWork, releaseEngine, releaseMethodRows, saveReleaseWork,
   type ReleaseMethodRow, type ReleaseSource } from './releaseReuse';
-import { isReleaseEntry, markRelease, refuseForeignRelease, refuseOtherForm, RELEASE_STAGES, RELEASE_TREE_REPORT } from './releaseState';
+import { isReleaseEntry, markRelease, refuseForeignRelease, refuseOtherForm, releaseRoot, RELEASE_STAGES, RELEASE_TREE_REPORT } from './releaseState';
+import { acceptedSecondOutlines, runSecondOutline, SECOND_OUTLINE_FOLDER, SECOND_OUTLINE_NOTE, secondOutlineLine, secondOutlineModels, secondOutlineTotals, withAcceptedOutlines, type SecondOutlineModel, type SecondOutlineOutcome } from './secondOutline';
 import { parseSpec } from './spec';
 import { atomic, directory, inside, json, message, outputPath } from './storage';
 
@@ -143,6 +144,8 @@ interface ReleaseDependencies {
   method: (options: MethodRunOptions) => Promise<readonly MethodRunRow[]>;
   /** Called with `--paid-outline`, and without a cap when an earlier run left paid answers to read. */
   outline?: (options: Parameters<typeof runReleaseOutlines>[0]) => Promise<PaidOutlineOutcome>;
+  /** The models that may outline a photo again when its own outline failed; without it none does. */
+  secondOutlines?: () => Promise<readonly SecondOutlineModel[]>;
   /** The person check over the originals about to be released, whatever stage released them. */
   personCheck?: (options: { input: string; method: unknown; sources: readonly string[]; jobs: number }) => Promise<ReadonlyMap<string, ReleasePersonReading>>;
   /** The version of the code and models that make the pictures; without it no work of an earlier run is proven or recorded. */
@@ -152,6 +155,7 @@ interface ReleaseDependencies {
 }
 const dependencies: ReleaseDependencies = {
   engine: releaseEngine,
+  secondOutlines: secondOutlineModels,
   prepare: async options => {
     const { runCatalogue } = await import('./run');
     const manifest = await runCatalogue(options, line => console.error(line));
@@ -263,7 +267,9 @@ interface ReleaseRow {
    * The finished picture of a held photo, from the last stage that made one. It is not released: it is here so a person
    * can look at it and accept it. `width` and `height` are its frame, when the stage recorded one.
    */
-  draft?: { stage: 'prepare' | 'method' | 'outline'; outputs: { path: string; sha256: string }[]; width?: number; height?: number };
+  draft?: { stage: 'prepare' | 'method' | 'outline' | 'second-outline'; outputs: { path: string; sha256: string }[]; width?: number; height?: number };
+  /** The draft was cut out by another on-device model (`secondOutline.ts`): which one, and what a person must look for. */
+  secondOutline?: { model: string; note: string };
   reasons: string[];
   prepareReasons: string[];
   methodReasons: string[];
@@ -376,7 +382,7 @@ function cutOffByPhoto(entries: readonly PrepareRow[]): string {
 }
 
 const PICTURE = /\.(png|jpe?g|webp)$/iu;
-const STAGE_FOLDER = { prepare: 'prepared/', method: 'method/', outline: 'outline/' } as const;
+const STAGE_FOLDER = { prepare: 'prepared/', method: 'method/', outline: 'outline/', 'second-outline': 'second-outline/' } as const;
 
 /** The first of these that finished a picture, given last stage first. */
 function heldDraft(made: readonly (readonly [stage: keyof typeof STAGE_FOLDER, outputs: readonly { path: string; sha256: string }[] | undefined, size?: ReleasedSize, folder?: string])[]): ReleaseRow['draft'] {
@@ -404,7 +410,7 @@ function holdGroupsOf(row: ReleaseRow, method: MethodRunRow | undefined): string
 
 export function combineReleaseReport(prepared: readonly PrepareRow[], method: readonly ReleaseMethodRow[], error?: string,
   skipped: readonly ReleaseSkipped[] = [], outline?: ReleasePaidOutline, frame?: ReleaseFrame,
-  person?: ReadonlyMap<string, ReleasePersonReading>, quality?: RunQuality['record']) {
+  person?: ReadonlyMap<string, ReleasePersonReading>, again?: SecondOutlineOutcome, quality?: RunQuality['record']) {
   const expected = heldReleaseSources(prepared);
   const actual = method.map(row => sourceName(row.source));
   if (new Set(actual).size !== actual.length || actual.some(source => !expected.includes(source))
@@ -440,12 +446,16 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const size = !released ? undefined : finished ? preparedSize(finished) : methodSize(written!);
     const overEnlarged = size && overEnlargedRelease(size, frame, approved ? undefined : finished, methodReasons);
     const smaller = size && smallerRelease(size, finished ? undefined : written, frame);
-    // Only ever a draft, also when it passed every Method check. Never let it into `made`: no check says that such a cut-out is whole.
+    // `second` and `tried` are only ever drafts, also when they passed every Method check. Never let one into `made`: no check says that such a cut-out is whole.
     const second = outline?.rows.find(row => sourceName(row.source) === source);
     const drafted = finished ?? entries.find(row => row.outputs.length > 0);
+    // A paid answer found in another output folder comes after the second try: that picture goes first, unless a person accepted the other.
+    const tried = second?.outputs.length && !again?.summary.photos.some(photo => photo.source === source && photo.status === 'kept') ? undefined : again?.shown.get(source);
     const draft = released ? undefined : heldDraft([
       // A photo held only by the person check already has the picture its stage would have released.
       ...(finished ? [['prepare', finished.outputs, preparedSize(finished)] as const] : []),
+      // Before the paid one only when a person accepted it.
+      ['second-outline', tried?.row.outputs, tried && methodSize(tried.row), tried && tried.folder + '/'],
       ['outline', second?.outputs, second && methodSize(second), `outline/${second?.folder ?? 'method'}/`], ['method', fallback?.outputs, fallback && methodSize(fallback), methodFolder],
       ['prepare', drafted?.outputs, drafted && preparedSize(drafted)],
     ]);
@@ -460,6 +470,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       outputs: !released ? [] : finished ? finished.outputs.map(output => ({ path: 'prepared/' + output.path, sha256: output.sha256 }))
         : written!.outputs.map(output => ({ path: methodFolder + output.path, sha256: output.sha256 })),
       ...(draft ? { draft } : {}),
+      ...(tried && draft?.stage === 'second-outline' ? { secondOutline: { model: tried.model, note: SECOND_OUTLINE_NOTE } } : {}),
       // Prepare's format refusal is not a reason to show once Method has taken the photo over.
       reasons: personHold ? [personHold] : released ? [] : [...new Set([...prepareReasons.filter(reason => !fallback || reason !== 'unsupported-extension'),
         ...methodReasons, ...(error && !fallback ? ['run-incomplete'] : [])])],
@@ -488,7 +499,8 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     releasedForReview: rows.filter(row => row.smaller?.review || row.overEnlarged).length,
     exitCode: error ? 1 : held || skippedPhotos ? 2 : 0, ...(error ? { error } : {}), skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })), rows,
-    ...(outline ? { paidOutline: outline.summary } : {}), ...(quality ? { quality: { ...quality, ...(outline && quality.choice !== 'this-mac' ? { sent: outline.summary.photos.filter(photo => photo.left).map(photo => photo.source),
+    ...(outline ? { paidOutline: outline.summary } : {}), ...(again ? { secondOutline: again.summary } : {}),
+    ...(quality ? { quality: { ...quality, ...(outline && quality.choice !== 'this-mac' ? { sent: outline.summary.photos.filter(photo => photo.left).map(photo => photo.source),
       spentMicros: outline.summary.spend.thisRunMicros } : {}) } satisfies FinishedQuality } : {}) };
 }
 
@@ -511,6 +523,7 @@ export function releaseSummaryText(report: ReturnType<typeof combineReleaseRepor
     const drafts = report.rows.filter(row => row.paidOutline).length;
     if (drafts && (!report.quality || report.quality.choice === 'this-mac')) lines.push(`  ${drafts} held with a draft cut out this way: look at each with catalogue:review. Only one you accept is packaged.`);
   }
+  if (report.secondOutline) lines.push('  ' + secondOutlineLine(report.secondOutline) + '.');
   if (report.error) lines.push('  ' + report.error);
   lines.push(`Report: ${path} (exit ${report.exitCode})`);
   return lines.join('\n');
@@ -799,9 +812,25 @@ async function finishedReport(out: string, sha256: string | undefined, skipped: 
   return await verifyBatchArtifacts(out, report.rows.flatMap(row => [...row.outputs, ...(row.draft?.outputs ?? [])])) ? report : null;
 }
 
+/**
+ * Held photos whose draft a person has accepted: the present one (`rows` are without second outlines), or a second outline
+ * of an earlier run. Another picture in its place would throw that answer away.
+ */
+async function acceptedDrafts(out: string, rows: readonly ReleaseRow[]) {
+  const root = await releaseRoot(out), answers = await readReleaseDecisions(root), folder = relative(root, out).split(sep).join('/');
+  const accepts = (row: ReleaseRow) => {
+    const answer = row.draft && standingDecision(rowIn(folder, row), answers);
+    return Boolean(answer && answer !== 'changed' && answer.decision === 'accept');
+  };
+  const present = rows.filter(accepts).map(row => row.source);
+  const seconds = await acceptedSecondOutlines(out, rows.filter(row => row.status === 'held' && !present.includes(row.source)),
+    (row, outputs) => accepts({ ...row, draft: { stage: 'second-outline', outputs: [...outputs] } }));
+  return { present, seconds };
+}
+
 /** Whether running again could change nothing: no failed photo, no hold worth another try, no check that could not answer. */
 async function settled(report: ReturnType<typeof combineReleaseReport>, prepared: readonly PrepareRow[], method: readonly MethodRunRow[]): Promise<boolean> {
-  if (!report.complete || report.paidOutline?.photos.length || prepared.some(row => row.status === 'error' && PREPARE_READS.test(row.sourceImage))
+  if (!report.complete || report.paidOutline?.photos.length || report.secondOutline?.models.some(model => model.failed) || prepared.some(row => row.status === 'error' && PREPARE_READS.test(row.sourceImage))
     || report.rows.some(row => row.personCheck && !decisiveReading(row.personCheck))) return false;
   const { retryMethodHold } = await import('./methodRun');
   return !method.some(row => retryMethodHold(row, false));
@@ -834,7 +863,10 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       console.error(`Continuing this release: ${changes.modified.length} photo(s) replaced, ${changes.added.length} added, ${changes.removed.length} removed. The others are kept.`);
     }
     const cap = sendingCap(options);
-    if (work && saved && !changes && !saveBrandMarksPath) {
+    const secondOutlines = await ports.secondOutlines?.() ?? [];
+    const secondIdentity = secondOutlines.map(model => model.identity).join('\n') || undefined;
+    // A model set up or taken away since this release finished: only the second try and the report are made again.
+    if (work && saved && !changes && !saveBrandMarksPath && work.secondOutlines === secondIdentity) {
       const finished = await finishedReport(out, work.finished, skipped);
       // A photo that is still held could be sent now, whatever was chosen when the release finished.
       if (finished && (cap === undefined || !finished.held)) {
@@ -857,7 +889,9 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
     if (!saved) await atomic(out, 'report.json', combineReleaseReport(prepared, [], 'Release in progress.', skipped));
     let method: readonly ReleaseMethodRow[] = [];
     let outline: ReleasePaidOutline | undefined;
+    let again = null as SecondOutlineOutcome | null;
     let failure: string | undefined;
+    let answersRead = true;
     try {
       const prepare = (only: string[], fresh: boolean) => ports.prepare({ listings: join(out, 'listings.json'), assets: input, spec: join(out, 'spec.json'),
         out: join(out, 'prepared'), ...(fresh ? { resume: false, fresh: true as const } : { resume: true }), dryRun: false, only, shard: null, concurrency: workers.concurrency });
@@ -886,16 +920,34 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
         console.error('--save-brand-marks: Prepare released every photo, so Method did not run and no brand-mark file was written.');
       }
       if (cap !== undefined && !ports.outline) throw new Error('Paid outline is not available.');
-      if (ports.outline) {
-        const enlargementOnly = new Set(prepared.filter(heldForEnlargementOnly).map(row => sourceName(row.sourceImage)));
-        outline = await releasePaidOutlines({ out, engine, sources, sending: cap !== undefined,
-          bought: summary => { outline = { summary, rows: [] }; },
-          outline: () => ports.outline!({ input, out, rows: method.filter(row => !enlargementOnly.has(sourceName(row.source))), ...(cap !== undefined ? { capMicros: cap } : {}), chosen: options.quality !== undefined,
-            ...(options.quality?.sending ? { quality: options.quality.sending,
-              stay: photosThatStay(combineReleaseReport(prepared, method, undefined, skipped, undefined, frame).rows) } : {}),
-            ...(options.paidOutlineMaxPhotos !== undefined ? { maxPhotos: options.paidOutlineMaxPhotos } : {}) }),
+      const report = () => combineReleaseReport(prepared, method, undefined, skipped, outline, frame, undefined, again ?? undefined).rows;
+      const enlargementOnly = new Set(prepared.filter(heldForEnlargementOnly).map(row => sourceName(row.sourceImage)));
+      /** With no limit it sends nothing and only reads the answers already paid for. */
+      const paidOutlines = (limit: number | undefined, accepted: Iterable<string> = []) => releasePaidOutlines({ out, engine, sources, sending: limit !== undefined,
+        bought: summary => { outline = { summary, rows: [] }; },
+        outline: () => ports.outline!({ input, out, rows: method.filter(row => !enlargementOnly.has(sourceName(row.source))), ...(limit !== undefined ? { capMicros: limit } : {}), chosen: options.quality !== undefined,
+          ...(limit !== undefined && options.quality?.sending ? { quality: options.quality.sending, stay: photosThatStay(report(), accepted) } : {}),
+          ...(options.paidOutlineMaxPhotos !== undefined ? { maxPhotos: options.paidOutlineMaxPhotos } : {}) })
+          // While they cannot be read, a photo may have a paid picture: nothing takes its place, and the release does not count as finished.
+          .catch((error: unknown) => { answersRead = false; throw error; }),
+        method: part => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source),
+          catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...brandMarksOption, ...baselineOption }) });
+      // Under the quality choice only a photo this computer has no picture of may leave, so there the free second outline goes first.
+      const chosen = options.quality?.sending !== undefined;
+      if (ports.outline) outline = await paidOutlines(chosen ? undefined : cap);
+      const secondTry = method.length > 0 && Boolean(secondOutlines.length || await lstat(join(out, SECOND_OUTLINE_FOLDER)).catch(() => null));
+      if (secondTry || chosen) {
+        const rows = report();
+        // While the answers cannot be read no picture they may be about is replaced, and the release does not count as finished.
+        const accepted = await acceptedDrafts(out, rows).catch(() => { answersRead = false; return { present: rows.map(row => row.source), seconds: new Map() }; });
+        // A picture Prepare could cut out and held for something else stays: it may be the right one. So does one from an outline the person paid for.
+        const done = rows.filter(row => row.status === 'released' || row.draft?.stage === 'outline' || row.draft?.stage === 'prepare' && !row.prepareReasons.some(reason => reason.startsWith('segmentation:')));
+        const finished = new Set([...done.map(row => row.source), ...accepted.present, ...accepted.seconds.keys()]);
+        if (secondTry) again = withAcceptedOutlines(await runSecondOutline({ input, out, models: secondOutlines, binding: { engine, binding }, log: line => console.error(line),
+          rows: answersRead ? method.filter(row => !finished.has(sourceName(row.source))) : [],
           method: part => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source),
-            catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...brandMarksOption, ...baselineOption }) });
+            catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...brandMarksOption, ...baselineOption }) }), accepted.seconds);
+        if (chosen) outline = await paidOutlines(cap, [...accepted.present, ...accepted.seconds.keys()]);
       }
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }
@@ -921,14 +973,15 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       }
     }
     let report: ReturnType<typeof combineReleaseReport>;
-    try { report = combineReleaseReport(prepared, method, failure, skipped, outline, frame, person, options.quality?.record); }
-    catch (error) { report = combineReleaseReport(prepared, [], message(error), skipped, undefined, frame, undefined, options.quality?.record); }
+    try { report = combineReleaseReport(prepared, method, failure, skipped, outline, frame, person, again ?? undefined, options.quality?.record); }
+    catch (error) { report = combineReleaseReport(prepared, [], message(error), skipped, undefined, frame, undefined, undefined, options.quality?.record); }
     await atomic(out, 'report.json', report);
     if (work) {
       delete work.finished;
       // A photo swapped while it was being checked would leave its answer under the other one's name.
       if (canonical(await inventory(input).catch(() => null)) !== canonical(sources)) work.people = {};
-      else if (await settled(report, prepared, method)) work.finished = hash(json(report));
+      else if (answersRead && await settled(report, prepared, method)) work.finished = hash(json(report));
+      if (secondIdentity) work.secondOutlines = secondIdentity; else delete work.secondOutlines;
       await saveReleaseWork(out, work);
     }
     if (report.complete) await mark('complete');
@@ -1038,6 +1091,7 @@ export function combineReleaseTree(results: readonly { folder: string; report: R
   const held = sum(report => report.held);
   const skippedPhotos = skipped.filter(entry => entry.photo).length;
   const complete = results.every(({ report }) => report.complete);
+  const again = secondOutlineTotals(results.flatMap(({ report }) => report.secondOutline ?? []));
   const groups = new Map<string, string[]>();
   for (const { folder, report } of results) for (const group of report.holdGroups) {
     groups.set(group.reason, [...(groups.get(group.reason) ?? []), ...group.photos.map(photo => at(folder, photo))]);
@@ -1049,7 +1103,7 @@ export function combineReleaseTree(results: readonly { folder: string; report: R
     exitCode: !complete ? 1 : held || skippedPhotos ? 2 : 0, skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })),
     folders: results.map(({ folder, report }) => ({ folder: folder || '.', report: at(folder, 'report.json'), count: report.count,
-      released: report.released, held: report.held, exitCode: report.exitCode, ...(report.error ? { error: report.error } : {}) })) };
+      released: report.released, held: report.held, exitCode: report.exitCode, ...(report.error ? { error: report.error } : {}) })), ...(again ? { secondOutline: again } : {}) };
 }
 
 /** The terminal lines for a recursive release: the totals, then one line per folder that did not fully release. */
@@ -1061,6 +1115,7 @@ export function releaseTreeSummaryText(report: ReleaseTreeReport, path: string):
     + (report.productCutOff ? `, ${report.productCutOff} to check because the photo cuts the product off` : '') + '.'];
   for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
   for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
+  if (report.secondOutline) lines.push('  ' + secondOutlineLine(report.secondOutline) + '.');
   for (const folder of report.folders.filter(item => item.error)) lines.push(`  ${folder.folder}: ${folder.error}`);
   lines.push(`Report: ${path} (exit ${report.exitCode})`);
   return lines.join('\n');

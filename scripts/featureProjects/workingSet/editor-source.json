@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1182396494bf51d419ff1f773f8c1ab476b113b4",
-  "editorRevision": "1182396494bf51d419ff1f773f8c1ab476b113b4",
+  "qualifiedBase": "7736d4b824221d7f70f9a26e3f29563b30a3332a",
+  "editorRevision": "7736d4b824221d7f70f9a26e3f29563b30a3332a",
   "files": [
     {
       "path": "index.html",
@@ -1501,8 +1501,8 @@
     },
     {
       "path": "scripts/generalImageWorker/engineSettings.ts",
-      "sha256": "69b655854eb91d2d275b9cf94551453e376fc4d00f099108fbca92532510fc7f",
-      "bytes": 80567
+      "sha256": "d9e19d2d3a540e502eec3416dd8eb8542c39806ebec33aa0ed25742206647892",
+      "bytes": 81590
     },
     {
       "path": "scripts/generalImageWorker/finiteChildContext.ts",
@@ -6005,9 +6005,14 @@
       "bytes": 4442
     },
     {
+      "path": "src/lib/automation/generalImage/methodLocalCastShadow.ts",
+      "sha256": "2126df54104511a6c92f33b22c7ff3afab20c416b46ba52836d3d5973e1d8e9d",
+      "bytes": 8182
+    },
+    {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "41a16863c39afd0faa2b8a4ad7702f4f030808037bfb6a3771f1c7ed13ebcc4d",
-      "bytes": 23842
+      "sha256": "05d8992bacf9648f8bcb2aaa3b225cfebd64260c611c1eded0a6ecb2674e1fbc",
+      "bytes": 24223
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -6016,8 +6021,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalFraming.ts",
-      "sha256": "82b550ecd84b5bae30d0a5bd3a5c37f48b44b337b798e6601820c1160369e5a9",
-      "bytes": 28235
+      "sha256": "b15be74708dc44eebb02fbfab33223af3e1d1dfef9059e39fc8e3869d0d4b613",
+      "bytes": 29481
+    },
+    {
+      "path": "src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts",
+      "sha256": "54ecf393d1bd1f82bfcd0623de32b9c0b0cd59a4e18658d5a0c5fc5e91cb87a7",
+      "bytes": 5134
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalMarginTextTestFixtures.ts",
@@ -6031,18 +6041,23 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalPixels.ts",
-      "sha256": "c0747f14f4947365936567d381e1c0ebfa632a5b4d75f680d26848db3056bd4c",
-      "bytes": 2817
+      "sha256": "afc938b0f3be7a6e3615c5314c308dc2d65f4a88aa9aa1d8369f831a861e4f64",
+      "bytes": 5078
+    },
+    {
+      "path": "src/lib/automation/generalImage/methodLocalPrintedPanel.ts",
+      "sha256": "d4df36292d8ca3b8285f1ef5ed45685b56510976366dc001b598a8e8469d3b64",
+      "bytes": 8185
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "0d86a82b285829d2e68c2ee269fc604e08332a91b1bddefa3df73bfdc1b0a14a",
-      "bytes": 117440
+      "sha256": "12c27faa2cfe17efe983df0fcac58556612876e88a9fb9236f1b30a39a17fbf5",
+      "bytes": 118877
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
-      "sha256": "56bff2c25509587a9ab6d63e688b4086068ed416bfd5cde3644eb58160ea9bf3",
-      "bytes": 38576
+      "sha256": "83ef04e3f50706f6a57f25ff2b58cff36142919aa8dbec01a874622a74623b8b",
+      "bytes": 40360
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
@@ -6050,9 +6065,14 @@
       "bytes": 5727
     },
     {
+      "path": "src/lib/automation/generalImage/methodLocalSourceAlpha.ts",
+      "sha256": "5258de43d474ce5b2624c557dda480255bc398275b2412b6417afd352b39f369",
+      "bytes": 868
+    },
+    {
       "path": "src/lib/automation/generalImage/methodLocalSubject.ts",
-      "sha256": "28ddc7d20190951e7a6884c40e6796bbe64366df5b95ef7c8684dbaeacc9a571",
-      "bytes": 109155
+      "sha256": "59a8e897a9a84ae9e0bfd67022dafa7c2dab1809263341c8ff74cf60650094dd",
+      "bytes": 107763
     },
     {
       "path": "src/lib/automation/generalImage/methodModelCopy.ts",
@@ -7396,8 +7416,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
-      "sha256": "8f0747b7b967c4583e7a9a81010612be1ff968962ee1ee932a278ffe3842c832",
-      "bytes": 1168
+      "sha256": "daddd7006c0f983ad0d79779deb5cacf838f5dd9140f71cfa14951858d184a32",
+      "bytes": 1359
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
@@ -10476,8 +10496,8 @@
     },
     {
       "path": "src/lib/marketplace/maskSanity.ts",
-      "sha256": "e2e56db9cf0757c2d0b52edaaa55288bfff5d8c0e8c2ef3196abd2f5513340df",
-      "bytes": 3253
+      "sha256": "f9b1fdb19916f936987df862e856109a43a669c50b9d54daca4810273b87dbf2",
+      "bytes": 3927
     },
     {
       "path": "src/lib/marketplace/morphology.ts",
@@ -11455,6 +11475,11 @@
       "bytes": 9784
     },
     {
+      "path": "src/lib/selection/areaAverage.ts",
+      "sha256": "093490d5ec10cb5ce727587d43a1336d19ef279f5d6c61a9541cc1a45923fcd0",
+      "bytes": 2662
+    },
+    {
       "path": "src/lib/selection/areaMask.worker.ts",
       "sha256": "60e1c3b778a611929050215e13d3999599d9806ae726235356bf0e9db4e3a235",
       "bytes": 859
@@ -11503,6 +11528,11 @@
       "path": "src/lib/selection/heldCombineMode.ts",
       "sha256": "6cdd65abe0ff327569544cfc95639a4cf30144ca68fa5567c944427cc1cd8161",
       "bytes": 1012
+    },
+    {
+      "path": "src/lib/selection/keptShadowTears.ts",
+      "sha256": "43de1468a466d3174391dd1ffc642e875afd9e6afa71e1baedf47931b5b5ffa4",
+      "bytes": 5615
     },
     {
       "path": "src/lib/selection/maskSelection.ts",
@@ -11555,14 +11585,19 @@
       "bytes": 12204
     },
     {
+      "path": "src/lib/selection/sourceAlphaCoverage.ts",
+      "sha256": "0aa6a3204d98a31dca6277f1f83b6db71afb2f2539ebced3ce6f323058e6c107",
+      "bytes": 445
+    },
+    {
       "path": "src/lib/selection/subjectBackgroundColours.ts",
       "sha256": "8a2d6adc09463319369b860610f31c1ca8960297227aa0d209a03c27394bd11f",
       "bytes": 7464
     },
     {
       "path": "src/lib/selection/subjectBackgroundFill.ts",
-      "sha256": "1c3a8297ebdcfabb628fd9c4c4aba66d69c386a4047be42bfa664266eb79c5c3",
-      "bytes": 130794
+      "sha256": "a88e438d1ed843496591192a216c24bcc8257f2c968261ce43621cdcc26a2ece",
+      "bytes": 131919
     },
     {
       "path": "src/lib/selection/subjectMask.ts",
@@ -24371,8 +24406,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "23a85ed76c3959cedce8286eed54b831f95df8e57296867603bb52f357171b5d",
-      "bytes": 238465
+      "sha256": "50770d2605b2b46997c924817850800a6228c21b156280a666c2d51110fdde96",
+      "bytes": 238772
     }
   ]
 }

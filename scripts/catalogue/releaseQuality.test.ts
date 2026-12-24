@@ -8,7 +8,8 @@ import { folderPlace, saveQualityChoice } from '../quality/choiceStore';
 import { classCascadeSending } from './classCascadePaid';
 import { NANO_BANANA_3_OUTLINE_PRICING } from './paidOutlineSpend';
 import { parseReleaseArgs, planCatalogueRelease, releaseSummaryText, runCatalogueRelease, type ReleaseOptions } from './release';
-import { drawnRelease } from './releaseOutline.testFixture';
+import { drawnRelease, drawnSecondOutline } from './releaseOutline.testFixture';
+import { recordReleaseDecisions } from './releaseDecisions';
 import { chooseReleaseQuality, photosThatStay, plannedReleaseQuality, releaseQualityLines, runReleaseOutlines } from './releaseQuality';
 
 const roots: string[] = [];
@@ -29,11 +30,11 @@ async function world(photos: readonly string[]) {
   const start = async (options: Partial<ReleaseOptions> = {}, other: Partial<ChoosePorts> = {}) => {
     const all = { input: release.input, out: release.out, ...options };
     const quality = await chooseReleaseQuality(all, { ...ports, ...other });
-    return runCatalogueRelease({ ...all, quality, recursive: false }, { ...release.ports,
+    return runCatalogueRelease({ ...all, quality, recursive: false }, { ...release.ports, secondOutlines: async () => [second.model],
       outline: asked => runReleaseOutlines(asked, { people, send: body => google.send(body), shared: null, sentPhotos: join(release.root, 'sent') }) });
   };
-  const google = { send: release.provider.send };
-  return { ...release, sent: release.provider.sent, directory, ports, ask, people, run, start, said, google };
+  const google = { send: release.provider.send }, second = { model: drawnSecondOutline([]).model };
+  return { ...release, sent: release.provider.sent, directory, ports, ask, people, run, start, said, google, second };
 }
 
 it('sends nothing before the first yes, asks once, and then sends only within the limit', async () => {
@@ -226,7 +227,32 @@ it('leaves alone photos this computer made a picture of, and those a stage saw a
   const { finished, people } = photosThatStay([row('plain'), row('poor-cut-out', { draft: { stage: 'prepare' } }), row('other-hold', { draft: { stage: 'prepare' }, prepareReasons: ['fill:fail'] }),
     row('second-try', { draft: { stage: 'second-outline' } }), row('person', { prepareReasons: ['people-unchecked'] }), row('room', { prepareReasons: ['room-scene:lifestyle-source'] })]);
   expect([...finished]).toEqual(['other-hold', 'second-try']);
+  expect([...photosThatStay([row('poor-cut-out', { draft: { stage: 'prepare' } })], ['poor-cut-out']).finished]).toEqual(['poor-cut-out']);
   expect([...people]).toEqual(['person', 'room']);
+});
+
+it('sends only what the free second model made no picture of, and nothing a person accepted, also when that model is gone', async () => {
+  const { run, sent, second, out } = await world(['a.png', 'b.png']);
+  second.model = drawnSecondOutline(['a.png']).model;
+  const report = await run();
+  expect(sent).toEqual(['b.png']);
+  expect(report.rows.map(row => row.draft?.stage)).toEqual(['second-outline', 'outline']);
+  expect(releaseQualityLines(report.paidOutline!, report.rows)).toContain('Held and not offered to Google, because this Mac made a picture that needs your look: “a.png”.');
+  const { source, sourceSha256, draft } = report.rows[0]!;
+  await recordReleaseDecisions(out, [{ source, decision: 'accept', sourceSha256, pictures: draft!.outputs.map(item => item.sha256), decidedAt: '2026-01-01T00:00:00.000Z' }]);
+  second.model = drawnSecondOutline([]).model;
+  const later = await run();
+  expect(sent).toEqual([]);
+  expect(later.rows.map(row => row.draft)).toEqual(report.rows.map(row => row.draft));
+});
+
+it('shows the picture already paid for in another output folder before one of the second model', async () => {
+  const { run, sent, second, root } = await world(['a.png']);
+  await run();
+  second.model = drawnSecondOutline(['a.png']).model;
+  const again = await run({ out: join(root, 'out-2') });
+  expect(sent).toEqual([]);
+  expect(again.rows[0]).toMatchObject({ paidOutline: true, draft: { stage: 'outline' } });
 });
 
 it('has no flag that gives a yes, and none at all while the choice is switched off', () => {
