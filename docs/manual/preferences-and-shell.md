@@ -21,7 +21,7 @@ and Linux, **Cmd** reads as **Ctrl** throughout.
 Choose **Edit ▸ Preferences…** (**Cmd/Ctrl+,**) from Start or the editor. You can also open **Search Commands**
 (**Cmd/Ctrl+K**) and search for **Preferences** under **Edit**. Search also recognizes *settings*,
 *options*, *configuration*, and *config*.
-In the desktop app **Cmd+,** opens **Accounts** instead, so the menu row shows no key there and
+In the desktop app **Cmd+,** opens the **Power** screen instead (see [Accounts](#accounts)), so the menu row shows no key there and
 Keyboard Shortcuts lists the key as **Accounts**.
 
 The dialog is titled **Preferences**. Close it with **Close** in the footer, the **✕** in the header
@@ -109,11 +109,26 @@ touch the document, and it does not delete presets or saved colors.
 
 ### Accounts
 
-In the desktop app, the **Ask** section has one more row, reading *The AI that Ask plans with, AI tools
-and API keys.*, with an **Accounts…** button at its right edge. The button
-closes Preferences and opens the Accounts dialog, the same one **Settings…** opens, where you save,
-test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this Mac?*
-Choose **Forget** to confirm or **Don’t forget** (or press **Esc**) to leave the key as it is.
+In the desktop app, the **Ask** section has one more row, *What does the thinking, what makes pictures, and your
+accounts.*, with an **Accounts…** button at its right edge. The button closes Preferences and opens the **Power**
+screen, the same one **Settings…** and the engine panel's **Set up accounts…** open.
+
+- **Thinking** and **Pictures** are the two large cards. Each names what is used now and what it costs. Click a card to
+  see every source, then click one to use it. A source that isn't ready stays in the list with its one next step:
+  **Sign In…**, **Add a Key** or **Check Again**.
+- Choosing a key asks once, saying what it will pay for. **Use This Key** saves the choice and lets the image engine
+  spend with that key. Choosing something else, or **Off** for pictures, stops it again. A key used for one of the two
+  is never used for the other unless you choose it there too.
+- Ask still makes a paid picture only while **Allow paid images** is on, and within your spending limit.
+- When nothing is chosen, one suggestion at the top names a setup from the accounts that are ready. It never suggests a
+  key for Thinking. **Use This Setup** chooses it.
+- If the image engine is running and no task is, it restarts by itself to use the new choice. During a task the choice is
+  saved, and the engine uses it the next time it starts.
+- **Your accounts** shows each AI tool and key with its state. Paste a key and choose **Save**; it stays in this Mac's
+  keychain and is never shown again, only its last four characters. **Test** checks a key at no cost.
+- **Forget** is in a key's **…** menu and asks first: *Forget the … key on this Mac?* Choose **Forget** to confirm or
+  **Don’t forget** (or press **Esc**) to leave the key as it is.
+- **On this Mac** shows the cut-out helper, with **Start Cut-out Helper** when it is stopped.
 
 ### This device
 

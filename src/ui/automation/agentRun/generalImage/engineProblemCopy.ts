@@ -78,7 +78,7 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
     case 'usage-limit': {
       const who = name ?? 'The model';
       const until = generalImageEngineProblemResetAt(problem, now);
-      const other = desktop ? `choose another under Ask plans with in ${ACCOUNTS} and ${RESTART}` : 'restart the engine with a different model';
+      const other = desktop ? `choose another for Thinking in ${ACCOUNTS}` : 'restart the engine with a different model';
       return until !== null
         ? `${who} has reached its usage limit until ${upcomingTimeText(until, now, options.locale)}. Try again then, or ${other}.`
         : `${who} has reached its usage limit. Try again when it resets, or ${other}.`;

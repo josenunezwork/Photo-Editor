@@ -282,7 +282,7 @@ describe('desktop host accounts section', () => {
   it('keys and engine carry the new members only when their sections are reported', async () => {
     const host = await createDesktopPlatformHost(fakeBridge(capabilitiesOnly(['window', 'keys', 'engine'])).bridge);
     expect(Object.keys(host.keys!).sort()).toEqual(['describe', 'forget', 'get', 'list', 'set', 'test']);
-    expect(Object.keys(host.engine!).sort()).toEqual(['configure', 'onChanged', 'pairing', 'setup', 'start', 'startSandbox', 'status', 'stop']);
+    expect(Object.keys(host.engine!).sort()).toEqual(['configure', 'onChanged', 'pairing', 'setup', 'start', 'startSandbox', 'status', 'stop', 'windowRestart']);
   });
 });
 

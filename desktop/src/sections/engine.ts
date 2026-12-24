@@ -5,9 +5,10 @@
 // is a developer override.
 //
 // `engine.setup`, `engine.configure` and `engine.startSandbox` (engineSetup.ts): what the bundled engine will
-// use, the person's planner and per-provider key switches (default off; a change applies at the next start),
+// use, the person's choices for thinking and pictures with the key switches behind them (default off; a change
+// applies at the next start, and the shell never restarts the engine by itself: the page does, from the same click),
 // and a one-click start of an installed colima profile or Docker Desktop. A sandbox started while the engine
-// runs is used after the next engine start; nothing restarts the engine. At quit, after the engine has
+// runs is used after the next engine start. At quit, after the engine has
 // drained, colima is stopped only if this app started it.
 
 import { execFile, spawn } from 'node:child_process';

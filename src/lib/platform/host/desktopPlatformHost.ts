@@ -87,6 +87,7 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
         setup: call('engine.setup'),
         configure: call('engine.configure'),
         startSandbox: call('engine.startSandbox'),
+        windowRestart: { current: null },
         onChanged: (listener: (status: DesktopEventTable['engine.changed']) => void) => subscribe(bridge, 'engine.changed', listener),
       })
       : null,

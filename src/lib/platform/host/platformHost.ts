@@ -50,6 +50,11 @@ export interface PlatformFoldersSection {
   onChanged(listener: (change: DesktopEventTable['folders.changed']) => void): Unsubscribe;
 }
 
+/** What a restart for a changed choice came to. Only `restarted` is in use now; the others wait for the next start. */
+export type EngineRestartOutcome = 'restarted' | 'task-running' | 'next-start' | 'failed';
+/** Restarts the running engine for a person's click and connects this window to it again; refuses while a task runs. */
+export type EngineWindowRestart = (click: { readonly type: string }) => Promise<EngineRestartOutcome>;
+
 /** The local image engine, supervised by the shell. `start` and `stop` answer a person's click only. */
 export interface PlatformEngineSection {
   readonly status: Call<'engine.status'>;
@@ -60,6 +65,11 @@ export interface PlatformEngineSection {
   /** Planner choice and the per-provider key switch; a person's click only. */
   readonly configure: Call<'engine.configure'>;
   readonly startSandbox: Call<'engine.startSandbox'>;
+  /**
+   * Filled by Ask once it loads, since only Ask knows whether a task runs and how to connect this window again. Null means
+   * nobody can say, so nothing may restart the engine. Page-only: nothing here crosses the bridge.
+   */
+  readonly windowRestart?: { current: EngineWindowRestart | null };
   onChanged(listener: (status: DesktopEngineStatus) => void): Unsubscribe;
 }
 

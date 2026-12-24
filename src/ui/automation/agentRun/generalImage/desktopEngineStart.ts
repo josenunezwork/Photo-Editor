@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
-import { getPlatformHost, type PlatformEngineSection } from '@/lib/platform/host/platformHost';
+import { getPlatformHost, type EngineRestartOutcome, type PlatformEngineSection } from '@/lib/platform/host/platformHost';
 import type { DesktopEngineSetup, DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
+import { generalImageConnection } from './generalImageConnection';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
 // Starts and restarts the engine a desktop shell supervises, from the engine panel's Start and Restart buttons only.
@@ -252,6 +253,41 @@ export const desktopEngineStart: DesktopEngineStart = createDesktopEngineStart({
     return generalImageSessionSetup.getOffer() === token;
   },
 });
+
+/**
+ * Restarts for a choice just saved on the Power screen, unless work could be lost. `working` is false both when no task
+ * runs and when the connection was lost under one, so it counts only while this window is connected.
+ */
+export async function restartEngineForChoice(
+  click: PersonClick, store: DesktopEngineStart = desktopEngineStart,
+  connection: Pick<typeof generalImageConnection, 'get' | 'discover'> = generalImageConnection,
+): Promise<EngineRestartOutcome> {
+  const { phase, working } = connection.get();
+  if (working === true) return 'task-running';
+  const before = store.get();
+  if (phase !== 'connected' || before.pending || before.stopping || click?.type !== 'click') return 'next-start';
+  await store.restart(click, () => void connection.discover());
+  // `restart` resolves once the start was asked for; the engine then still has to run and pair.
+  await new Promise<void>(resolve => {
+    let unsubscribe = null as (() => void) | null;
+    let settled = false;
+    const check = () => {
+      const view = store.get();
+      if (settled || view.pending || view.stopping) return;
+      settled = true;
+      unsubscribe?.();
+      resolve();
+    };
+    unsubscribe = store.subscribe(check);
+    if (settled) unsubscribe(); else check();
+  });
+  const after = store.get();
+  return after.state === 'running' && !after.pairingFailed && !after.stopFailed ? 'restarted' : 'failed';
+}
+
+// The Power screen is a layer below Ask and may not import it, so Ask hands it the restart.
+const windowRestart = getPlatformHost().engine?.windowRestart;
+if (windowRestart) windowRestart.current = click => restartEngineForChoice(click);
 
 const noSubscribe = () => () => undefined;
 const nothing = () => null;
