@@ -450,7 +450,7 @@ Refusals are shown inside the dialog:
 
 - "Only 8 selections can be stored per document. Delete one before saving another."
 - A storage-limit refusal explains that live records and their retained Undo history share the
-  session limit. Clear unneeded History or close documents before trying again.
+  session limit. Clear unneeded History or close photos before trying again.
 - "Open or create a document before saving a selection."
 - "Make a selection before saving it."
 
@@ -671,7 +671,7 @@ is deliberately small. Use **Select ▸ Delete Saved Selection…** to free a sl
 existing entry by saving under its exact name.
 
 **"Stored selections and their Undo history would exceed the selection storage limits. Clear unneeded
-History or close documents before trying again."** The encoded coverage exceeded 32 MiB for one entry, or
+History or close photos before trying again."** The encoded coverage exceeded 32 MiB for one entry, or
 the document's stored selections would exceed 64 MiB in total. Shrink the selection, or delete a
 stored one.
 

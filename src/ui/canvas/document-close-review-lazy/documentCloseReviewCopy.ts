@@ -42,7 +42,7 @@ export const DOCUMENT_CLOSE_REVIEW_COPY = {
   current: 'Current at review',
   currentShort: 'Current',
   removeLabel: 'Remove',
-  nativeCloseTitle: 'Close Document',
+  nativeCloseTitle: 'Close Photo',
   dirty: 'Unsaved changes at review',
   dirtyShort: 'Unsaved',
   saved: 'No unsaved changes at review',
@@ -78,7 +78,7 @@ export const DOCUMENT_CLOSE_REVIEW_COPY = {
   stopPending: 'Stopped. A close already in progress will still finish.',
   retired: 'The source, method, focus or foreground changed. Earlier results and chosen names remain for inspection. Review the remaining tabs again before closing another.',
   finished: 'The review has ended. These results are only a record; they do not close anything else.',
-  terminal: 'The final document tab was closed and the editor returned to Project Hub. These results remain available here.',
+  terminal: 'The last photo tab was closed and the editor returned to Project Hub. These results remain available here.',
   uncertain: 'Not sure the tab closed. Check the tab strip before trying again. Further closing from this review is stopped; do not repeat this close from here.',
   outcome: closeOutcomeCopy,
   reason: (outcome: DocumentTabTransitionOutcome) => outcome.reason?.slice(0, 2048) ?? (

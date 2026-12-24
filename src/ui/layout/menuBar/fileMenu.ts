@@ -147,12 +147,12 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
       // gated only as a side effect of living in the File menu, whose group
       // rule classifies everything as external; the loss is the point here.
       {
-        label: 'Close Document',
+        label: 'Close Photo',
         sideEffect: 'destructive',
         commandId: 'editor.file.close-document',
         disabled: !hasDocument,
         // No literal here: the dispatcher below answers with
-        // paletteDisabledReason('File', 'Close Document'), which is the
+        // paletteDisabledReason('File', 'Close Photo'), which is the
         // settled, period-free spelling. The literal was a fourth spelling
         // of the same sentence AND rode on the row even when it was enabled.
         onSelect: () => actions?.closeDocumentTab(actions.activeDocumentTabId),
