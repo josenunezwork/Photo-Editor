@@ -115,8 +115,7 @@ import {
   PRO_PANEL_DOCK_SPLIT_EVENT,
   visiblePanelDockPanelIds,
 } from '@/lib/shell/panelDock';
-import { APPEARANCE_CHOICES, APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
-import { resolveThemeMode } from '@/lib/platform/appearance';
+import { APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
 import {
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
@@ -143,7 +142,6 @@ import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/shell/navigator';
-import { stepViewportZoomAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { createOpenFileResult, useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -183,7 +181,7 @@ import { layerStyleTargetRefusal } from '@/state/slices/layerStyleSlice';
 import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSelection, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { canShowTwoUp, toggleTwoUp, useTwoUpStore } from '@/state/twoUpStore';
+import { canShowTwoUp, useTwoUpStore } from '@/state/twoUpStore';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
@@ -215,6 +213,7 @@ import {
 import { MenuBarMenu } from './menuBar/MenuBarMenu';
 import { menuCommandTitle, menuLeafPaletteId } from './menuBar/menuCommandTitle';
 import { selectMenu } from './menuBar/selectMenu';
+import { viewMenu } from './menuBar/viewMenu';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Deferred UI boundaries         — The Ask button, the command synonyms and the recipe data load on first use; the dialogs are menuBar/lazyMenuBarDialogs.ts.
@@ -3601,142 +3600,14 @@ export function MenuBar() {
           ...opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
         ],
       },
-      {
-        label: 'View',
-        items: [
-          // Read the live zoom at click time rather than closing over it: the
-          // menu literal is memoized below, and a stale closure would step from
-          // whatever zoom the menu was last built at.
-          { label: 'Zoom In', shortcut: SHORTCUTS.zoomIn, disabled: !hasDocument, onSelect: () => { stepViewportZoomAtCenter(useEditorStore.getState, 'in'); } },
-          { label: 'Zoom Out', shortcut: SHORTCUTS.zoomOut, disabled: !hasDocument, onSelect: () => { stepViewportZoomAtCenter(useEditorStore.getState, 'out'); } },
-          { label: 'Fit on Screen', shortcut: SHORTCUTS.fit, disabled: !hasDocument, onSelect: () => actions?.fitToWindow() },
-          { label: 'Actual Size', shortcut: SHORTCUTS.actualSize, disabled: !hasDocument, onSelect: () => actions?.actualSize() },
-          {
-            label: 'Fit Selection',
-            disabled: !canFitViewToSelection,
-            disabledReason: !hasDocument ? noDocumentReason : 'Make a selection before fitting the view to it',
-            onSelect: fitViewToSelection,
-          },
-          {
-            label: 'Fit Active Layer',
-            disabled: !canFitViewToActiveLayer,
-            disabledReason: !hasDocument ? noDocumentReason : 'Select a non-group layer before fitting the view to it',
-            onSelect: fitViewToActiveLayer,
-          },
-          { label: '-' },
-          {
-            commandAliasTitle: 'Compare Effects',
-            commandId: 'editor.view.toggle-before-after-compare',
-            label: 'Before and After',
-            checked: compareEffectsEnabled,
-            standaloneToggle: true,
-            shortcut: SHORTCUTS.compareEffects,
-            disabled: effectComparisonMeta.disabled,
-            disabledReason: !hasDocument ? noDocumentReason : effectComparisonMeta.disabledReason ?? undefined,
-            onSelect: toggleCompareEffects,
-          },
-          {
-            commandId: 'editor.view.toggle-two-up',
-            humanOnly: true,
-            label: 'Two Up',
-            checked: twoUpOpen,
-            standaloneToggle: true,
-            shortcut: SHORTCUTS.twoUp,
-            disabled: !twoUpPossible,
-            disabledReason: 'Open another document to see two at once',
-            onSelect: toggleTwoUp,
-          },
-          { commandId: 'editor.view.toggle-zen-mode', label: 'Zen Mode', checked: zenMode, standaloneToggle: true, shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
-          { label: '-' },
-          { commandId: 'editor.view.toggle-rulers', label: 'Rulers', checked: showRulers, standaloneToggle: true, shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
-          { commandId: 'editor.view.toggle-pixel-grid', label: 'Pixel Grid', checked: showPixelGrid, standaloneToggle: true, shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
-          {
-            label: 'Guides',
-            children: [
-              { commandId: 'editor.view.toggle-guides', label: 'Guides', checked: showGuides, standaloneToggle: true, shortcut: SHORTCUTS.showGuides, disabled: !hasDocument, onSelect: toggleGuides },
-              { commandId: 'editor.view.toggle-snap-to-guides', label: 'Snap to Guides', checked: snapToGuides, standaloneToggle: true, disabled: !hasDocument, onSelect: toggleGuideSnapping },
-              { label: 'New Guide…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGuideDialog },
-              {
-                label: 'Clear Guides',
-                disabled: !hasDocument || !hasGuides,
-                disabledReason: !hasDocument ? noDocumentReason : 'Add a guide before clearing guides',
-                onSelect: clearGuides,
-              },
-            ],
-          },
-          {
-            commandId: 'editor.view.toggle-annotations',
-            humanOnly: true,
-            label: 'Annotations',
-            checked: showAnnotations,
-            standaloneToggle: true,
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
-            onSelect: toggleAnnotations,
-          },
-          {
-            commandId: 'editor.view.add-annotation',
-            humanOnly: true,
-            label: 'Add Annotation',
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
-            onSelect: () => actions?.beginAnnotationPlacement(),
-          },
-          { label: '-' },
-          {
-            label: APPEARANCE_COPY.menu,
-            children: APPEARANCE_CHOICES.map(({ value, label }) => ({
-              actionKey: 'appearance:' + value,
-              humanOnly: true,
-              label,
-              checked: appearance.theme === value,
-              onSelect: () => setAppearanceTheme(value),
-            })),
-          },
-          {
-            label: 'Diagnostics',
-            children: [
-              { commandId: 'editor.view.toggle-performance-hud', label: 'Performance HUD', checked: showPerfHud, standaloneToggle: true, onSelect: togglePerfHud },
-              {
-                commandId: 'editor.view.inspect-pixel-provenance',
-                humanOnly: true,
-                label: 'Inspect Pixel Provenance',
-                disabled: !hasDocument,
-                disabledReason: noDocumentReason,
-                onSelect: () => actions?.beginPixelProvenanceInspection(),
-              },
-              { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyNavigatorViewSummary },
-            ],
-          },
-        ],
-        paletteOnly: [
-          // Window shows this row; it registers here so its id, group and title stay the ones recipes store.
-          allPanelsItem,
-          // The bar's Essentials | Pro toggle and Preferences ▸ Workspace are the workspace controls.
-          {
-            checked: experienceMode === 'essentials',
-            label: 'Use Essentials Workspace',
-            disabled: experienceMode === 'essentials',
-            disabledReason: 'Essentials workspace is already active',
-            onSelect: () => changeExperienceMode('essentials'),
-          },
-          {
-            checked: experienceMode === 'pro',
-            label: 'Use Pro Workspace',
-            disabled: experienceMode === 'pro',
-            disabledReason: 'Pro workspace is already active',
-            onSelect: () => changeExperienceMode('pro'),
-          },
-          // Appearance above is the one theme control in the menu; this quick
-          // flip stays for the palette and recipes.
-          {
-            actionKey: 'appearance:' + (resolveThemeMode(appearance.theme) === 'light' ? 'dark' : 'light'),
-            commandId: 'editor.view.toggle-theme',
-            label: resolveThemeMode(appearance.theme) === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme',
-            onSelect: () => useEditorStore.getState().toggleAppearanceTheme(),
-          },
-        ],
-      },
+      viewMenu({
+        actions, allPanelsItem, appearance, canFitViewToActiveLayer, canFitViewToSelection, changeExperienceMode,
+        clearGuides, compareEffectsEnabled, copyNavigatorViewSummary, effectComparisonMeta, experienceMode,
+        fitViewToActiveLayer, fitViewToSelection, hasDocument, hasGuides, openNewGuideDialog, setAppearanceTheme,
+        showAnnotations, showGuides, showPerfHud, showPixelGrid, showRulers, snapToGuides, toggleAnnotations,
+        toggleCompareEffects, toggleGuides, toggleGuideSnapping, togglePerfHud, togglePixelGrid, toggleRulers, twoUpOpen,
+        twoUpPossible, zenMode,
+      }),
       {
         label: 'Window',
         items: [
