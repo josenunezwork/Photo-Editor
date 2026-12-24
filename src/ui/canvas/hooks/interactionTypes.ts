@@ -29,6 +29,7 @@ import type { PixelBuffer } from '@/lib/export/encode';
 import type { CanvasContextPoint } from '@/ui/canvas/canvasContextMenu';
 
 import type { LocalPoint, RectDragKind, TransformCorners } from '@/ui/canvas/geometry/rectTransform';
+import type { PanSample } from './panCoast';
 import type { StrokeAxisLock } from '@/ui/canvas/hooks/gestureGeometry';
 
 /** Session state is owned by the interaction hooks, not the CanvasView shell. */
@@ -40,6 +41,8 @@ export interface PanState {
   panY: number;
   lastX: number;
   lastY: number;
+  /** The last moments of the drag: how fast the hand was going when it let go. */
+  trail: PanSample[];
   /** The view this drag last wrote. Any other view means something else moved the camera mid-drag. */
   written: Viewport;
 }

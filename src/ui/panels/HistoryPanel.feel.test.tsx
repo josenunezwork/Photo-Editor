@@ -123,4 +123,31 @@ describe('The panel while something is unfinished on the canvas', () => {
     fireEvent.click(first());
     expect(labels()).toEqual(['Paint 0']);
   });
+
+  it('drags along the timeline by Undo and Redo alone, and Escape goes back to where the drag began', () => {
+    useEditorStore.setState((state) => ({ hubOpen: false, zenMode: false, showPanels: true, experienceMode: 'pro', collapsedPanels: { ...state.collapsedPanels, history: false } }));
+    const container = seed();
+    const commands = () => { const { undoStack, redoStack } = useEditorStore.getState().history; return [...undoStack, ...[...redoStack].reverse()]; };
+    const before = commands();
+    const rows = [...container.querySelectorAll<HTMLElement>('[data-history-index]')];
+    rows.forEach((row, position) => vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, position * 36, 200, 36)));
+    const pointer = (type: string, target: EventTarget, y: number) => act(() => {
+      target.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, button: 0, clientY: y }), { pointerId: 1, pointerType: 'mouse' }));
+    });
+    const timeline = container.querySelector<HTMLElement>('[data-history-index]')!.closest<HTMLElement>('[role="listbox"]')!;
+    Object.assign(timeline, { setPointerCapture: () => undefined, hasPointerCapture: () => false });
+
+    pointer('pointerdown', rows[2]!, 90);
+    pointer('pointermove', document, 10);
+    pointer('pointerup', document, 50);
+    expect(labels()).toEqual(['Paint 0']);
+    expect(commands()).toEqual(before);
+
+    pointer('pointerdown', rows[1]!, 50);
+    pointer('pointermove', document, 130);
+    expect(labels()).toEqual(['Paint 0', 'Paint 1', 'Paint 2']);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(labels()).toEqual(['Paint 0']);
+    expect(commands()).toEqual(before);
+  });
 });
