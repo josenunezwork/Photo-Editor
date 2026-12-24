@@ -1,8 +1,9 @@
-import { forwardRef, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
+import { forwardRef, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { clsx } from 'clsx';
 import { ArrowLeftRight, MoreHorizontal, Pin, RefreshCw, X } from 'lucide-react';
-import { ColorsFromPhoto, SaveColor } from '@/ui/icons/glyphs/correct';
+import { ColorsFromPhoto, Harmony, SaveColor } from '@/ui/icons/glyphs/correct';
+import { Tints } from '@/ui/icons/glyphs/color';
 import { Copy } from '@/ui/icons/glyphs/file';
 import { Undo } from '@/ui/icons/glyphs/history';
 import { Contrast } from '@/ui/icons/moreIcons';
@@ -23,7 +24,8 @@ import {
   type ColorContrastRating,
 } from '@/lib/color/colorContrast';
 import { colorContrastReadoutMeta } from '@/lib/color/colorContrastReadout';
-import { colorHarmonySwatches, type ColorHarmonySwatch } from '@/lib/color/colorHarmony';
+import { colorHarmonySwatches } from '@/lib/color/colorHarmony';
+import { colorName } from '@/lib/color/colorName';
 import {
   hueControlMeta,
   hueFromUnit,
@@ -33,11 +35,12 @@ import {
   saturationValueToUnit,
   unitFromOffset,
 } from '@/lib/color/colorPickerControls';
-import { colorToneSwatches, type ColorToneSwatch } from '@/lib/color/colorTones';
+import { colorToneSwatches } from '@/lib/color/colorTones';
+import { clearTriedColor, tryColor, useTriedColor } from '@/lib/color/triedColor';
 import type { ColorSamplerDocumentContext, ColorSamplerReadout, PinnedColorSampler } from '@/lib/color/colorSamplers';
 import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
-import { RECENT_COLORS_EMPTY, recentColorsActionMeta, recentColorsCountMeta, recentColorSwatchMeta } from '@/lib/recent/recentColorsCopy';
+import { RECENT_COLORS_EMPTY, recentColorsActionMeta, recentColorsCountMeta, recentColorSwatchLabel } from '@/lib/recent/recentColorsCopy';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, savedPaletteCssTokensText } from '@/lib/shell/savedColors';
 import {
   generatedPaletteSaveMeta,
@@ -52,7 +55,7 @@ import {
   colorChannelInputMeta,
   colorHexInputMeta,
   colorSwatchActionLabel,
-  colorSwatchSelectMeta,
+  colorSwatchLabel,
   toolbarColorTargetAriaLabel,
   toolbarColorTargetTooltip,
   toolbarResetColorsAriaLabel,
@@ -60,10 +63,10 @@ import {
   toolbarSwapColorsAriaLabel,
   toolbarSwapColorsTooltip,
 } from '@/lib/shell/toolbarColorLabels';
-import { ConfirmDialog, Dropdown, IconButton, Tooltip, TooltipIconButton, type DropdownItem } from '@/ui/primitives';
+import { ConfirmDialog, Dropdown, IconButton, ToggleGroup, Tooltip, TooltipIconButton, type DropdownItem } from '@/ui/primitives';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
-import { clamp01, hsvToRgb, normalizeHexColor, rgbaToHex, type HsvColor } from '@/lib/color/color';
+import { clamp01, hexToRgba, hsvToRgb, lumaSrgb, normalizeHexColor, rgbaToHex, type HsvColor } from '@/lib/color/color';
 import { isPartialColorText, parseColorText } from '@/lib/color/colorText';
 import { countNoun, gridText } from '@/lib/shell/copyFormat';
 import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
@@ -205,7 +208,6 @@ function ColorPanelBody() {
   const resetColors = useEditorStore((state) => state.resetColors);
   const activeColor = activeColorTarget === 'foreground' ? foregroundColor : backgroundColor;
   const setActiveColor = activeColorTarget === 'foreground' ? setForegroundColor : setBackgroundColor;
-  const activeColorName = activeColorTarget === 'foreground' ? 'Foreground' : 'Background';
   const parsedHexDraft = parseColorText(hexDraft);
   const hexInvalid = hexDraft.trim().length > 0 && parsedHexDraft === null && (hexTried || !isPartialColorText(hexDraft));
   const hsv = effectiveColorEntryHsv(activeColor, colorEntry.hints[activeColorTarget]);
@@ -213,8 +215,6 @@ function ColorPanelBody() {
   const hexErrorId = 'color-panel-active-hex-error';
   const contrast = useMemo(() => colorContrastSummary(foregroundColor, backgroundColor), [backgroundColor, foregroundColor]);
   const readableForegroundSuggestion = useMemo(() => readableForegroundSuggestionMeta(backgroundColor), [backgroundColor]);
-  const harmonySwatches = useMemo(() => colorHarmonySwatches(activeColor), [activeColor]);
-  const toneSwatches = useMemo(() => colorToneSwatches(activeColor), [activeColor]);
   const moreSummary = colorPanelMoreSummary({
     lastPickHex: lastPickedColor?.hex ?? null,
     pinnedCount: pinnedColorSamplers.length,
@@ -243,6 +243,15 @@ function ColorPanelBody() {
     setHexDraft(activeColor);
     setHexTried(false);
   }, [activeColor, activeColorTarget]);
+
+  // A new color, another target or a closing panel ends a try; the swatch it began on may be gone without a leave event.
+  useLayoutEffect(() => clearTriedColor, [activeColor, activeColorTarget, maskPainting]);
+  const trySwatchAt = (node: EventTarget) => {
+    const color = node instanceof Element ? node.closest<HTMLElement>('[data-try-color]')?.dataset.tryColor : undefined;
+    if (!color) { clearTriedColor(); return; }
+    // A mask takes only black or white, so a click would give the nearer one.
+    tryColor(activeColorTarget, maskPainting ? lumaSrgb(hexToRgba(color)) >= 0.5 ? '#ffffff' : '#000000' : color);
+  };
 
   const selectColorTarget = (target: ColorTarget) => {
     if (selectedColorTargetRef.current !== target) {
@@ -403,8 +412,8 @@ function ColorPanelBody() {
     if (outcome.status === 'unconfirmed') throw new Error(PALETTE_REVIEW_COPY.unconfirmed);
   };
 
-  const saveGeneratedPalette = (label: string, colors: readonly string[]) => {
-    paletteReview.controller.begin(label === 'harmony' ? 'harmony' : 'tones', colors);
+  const saveGeneratedPalette = (kind: RelatedColorKind, colors: readonly string[]) => {
+    paletteReview.controller.begin(RELATED_COLORS[kind].save, colors);
   };
 
   const copyGeneratedPalette = async (label: string, colors: readonly string[]) => {
@@ -630,23 +639,12 @@ function ColorPanelBody() {
         undoAvailable={savedPaletteUndo !== null}
       />
 
-      <ColorHarmonyGrid
+      <RelatedColorGrid
         activeColor={activeColor}
-        onCopyAll={(colors) => void copyGeneratedPalette('harmony', colors)}
-        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('harmony', colors)}
-        onSaveAll={(colors) => saveGeneratedPalette('harmony', colors)}
+        onCopyAll={(kind, colors) => void copyGeneratedPalette(kind, colors)}
+        onCopyCssTokens={(kind, colors) => void copyGeneratedPaletteCssTokens(kind, colors)}
+        onSaveAll={saveGeneratedPalette}
         onSelect={setActiveColor}
-        swatches={harmonySwatches}
-        target={activeColorTarget}
-      />
-
-      <ColorToneGrid
-        activeColor={activeColor}
-        onCopyAll={(colors) => void copyGeneratedPalette('tone', colors)}
-        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('tone', colors)}
-        onSaveAll={(colors) => saveGeneratedPalette('tone', colors)}
-        onSelect={setActiveColor}
-        swatches={toneSwatches}
         target={activeColorTarget}
       />
     </>
@@ -654,7 +652,15 @@ function ColorPanelBody() {
 
   const targetChips = <ColorTargetChips active={activeColorTarget} backgroundColor={backgroundColor} foregroundColor={foregroundColor} onSelect={selectColorTarget} />;
   return (
-    <div className={essentials ? 'space-y-3 p-3' : 'space-y-2 px-3 pb-3 pt-1'} ref={setPanelRoot}>
+    <div
+      className={essentials ? 'space-y-3 p-3' : 'space-y-2 px-3 pb-3 pt-1'}
+      onBlur={clearTriedColor}
+      onDragStart={clearTriedColor}
+      onFocus={(event: FocusEvent) => { if (event.target.matches(':focus-visible')) trySwatchAt(event.target); }}
+      onPointerLeave={clearTriedColor}
+      onPointerOver={(event) => { if (event.pointerType !== 'touch') trySwatchAt(event.target); }}
+      ref={setPanelRoot}
+    >
       <div className={compactFieldHeight === null ? 'grid grid-cols-1' : 'flex items-start gap-2.5'}>
         {compactFieldHeight === null ? null : targetChips}
         <div className="min-w-0 flex-1">
@@ -674,7 +680,7 @@ function ColorPanelBody() {
         {compactFieldHeight === null ? targetChips : null}
         <div className="grid min-w-0 flex-1 gap-1">
           <div className="flex h-6 items-center gap-1">
-            <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary">{activeColorName}</span>
+            <ColorTargetName color={activeColor} target={activeColorTarget} />
             <Tooltip content={toolbarSwapColorsTooltip(SHORTCUTS.swapColors)} letterKeys side="bottom">
               <IconButton
                 aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
@@ -1506,21 +1512,21 @@ function ColorSwatchGrid({
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color, index) => {
-            const swatchMeta = colorSwatchSelectMeta(sourceLabel(color), color, target);
+            const swatchLabel = colorSwatchLabel(sourceLabel(color), color, target);
 
             return (
-              <Tooltip content={swatchMeta.tooltip} key={color} side="bottom">
+              <SwatchTooltip activeColor={activeColor} color={color} key={color}>
                 <ColorSwatch
                   active={color === activeColor}
                   color={color}
-                  label={swatchMeta.label}
+                  label={swatchLabel}
                   onFocus={() => roving.setActiveKey(color)}
                   onKeyDown={(event) => roving.handleKeyDown(index, event)}
                   onSelect={() => onSelect(color)}
                   ref={roving.registerRef(color)}
                   tabIndex={color === roving.rovingKey ? 0 : -1}
                 />
-              </Tooltip>
+              </SwatchTooltip>
             );
           })}
         </div>
@@ -1591,21 +1597,21 @@ function RecentColorGrid({
       {colors.length > 0 ? (
         <div className="grid grid-cols-12 gap-1 [&>button]:h-[18px] [&>button]:rounded-sm [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2 [@media(pointer:coarse)]:[&>button]:h-11">
           {colors.map((color, index) => {
-            const swatchMeta = recentColorSwatchMeta(color, index, target);
+            const swatchLabel = recentColorSwatchLabel(color, index, target);
 
             return (
-              <Tooltip content={swatchMeta.tooltip} key={color} side="bottom">
+              <SwatchTooltip activeColor={activeColor} color={color} key={color}>
                 <ColorSwatch
                   active={color === activeColor}
                   color={color}
-                  label={swatchMeta.label}
+                  label={swatchLabel}
                   onFocus={() => roving.setActiveKey(color)}
                   onKeyDown={(event) => roving.handleKeyDown(index, event)}
                   onSelect={() => onSelect(color)}
                   ref={roving.registerRef(color)}
                   tabIndex={color === roving.rovingKey ? 0 : -1}
                 />
-              </Tooltip>
+              </SwatchTooltip>
             );
           })}
         </div>
@@ -1826,7 +1832,7 @@ function SavedColorGrid({
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color, index) => {
-            const swatchMeta = colorSwatchSelectMeta('saved color', color, target);
+            const swatchLabel = colorSwatchLabel('saved color', color, target);
             const isRoving = color === roving.rovingKey;
 
             return (
@@ -1855,19 +1861,19 @@ function SavedColorGrid({
                   endSwatchDrag();
                 }}
               >
-                <Tooltip content={swatchMeta.tooltip} side="bottom">
+                <SwatchTooltip activeColor={activeColor} color={color}>
                   <ColorSwatch
                     active={color === activeColor}
                     color={color}
                     describedBy={colors.length > 1 ? moveHintId : undefined}
-                    label={swatchMeta.label}
+                    label={swatchLabel}
                     onFocus={() => roving.setActiveKey(color)}
                     onKeyDown={(event) => handleSavedSwatchKeyDown(color, index, event)}
                     onSelect={() => onSelect(color)}
                     ref={roving.registerRef(color)}
                     tabIndex={isRoving ? 0 : -1}
                   />
-                </Tooltip>
+                </SwatchTooltip>
                 {/*
                   * A touch device has no hover, and the focus reveal arrives
                   * only AFTER the tap that was meant to hit the badge — so
@@ -1924,127 +1930,86 @@ function SavedColorGrid({
 
 // ── 7. Harmony and Tone Suggestions ───────────────────────────────────────────
 
-function ColorHarmonyGrid({
+type RelatedColorKind = 'harmony' | 'tone';
+
+const RELATED_COLORS = {
+  harmony: { grid: 'grid-cols-5', columns: 5, heading: 'Harmony', more: 'More harmony actions', save: 'harmony', swatches: colorHarmonySwatches },
+  tone: { grid: 'grid-cols-6', columns: 6, heading: 'Tints & Shades', more: 'More tint and shade actions', save: 'tones', swatches: colorToneSwatches },
+} as const;
+
+const RELATED_COLOR_ITEMS = [
+  { icon: <Harmony aria-hidden="true" className="h-3.5 w-3.5" />, iconOnly: true, label: RELATED_COLORS.harmony.heading, value: 'harmony' },
+  { icon: <Tints aria-hidden="true" className="h-3.5 w-3.5" />, iconOnly: true, label: RELATED_COLORS.tone.heading, value: 'tone' },
+];
+
+/** Kept while the app is open, so closing the panel or changing the dock does not turn the row back. */
+let lastRelatedKind: RelatedColorKind = 'harmony';
+
+/** One row of colors made from the active one: those that go with it, or its lighter and darker versions. */
+function RelatedColorGrid({
   activeColor,
   onCopyAll,
   onCopyCssTokens,
   onSaveAll,
   onSelect,
-  swatches,
   target,
 }: {
   activeColor: string;
-  onCopyAll: (colors: string[]) => void;
-  onCopyCssTokens: (colors: string[]) => void;
-  onSaveAll: (colors: string[]) => void;
+  onCopyAll: (kind: RelatedColorKind, colors: string[]) => void;
+  onCopyCssTokens: (kind: RelatedColorKind, colors: string[]) => void;
+  onSaveAll: (kind: RelatedColorKind, colors: string[]) => void;
   onSelect: (color: string) => void;
-  swatches: ColorHarmonySwatch[];
   target: ColorTarget;
 }) {
-  const saveMeta = generatedPaletteSaveMeta('harmony', swatches.length);
+  const [kind, setKind] = useState(lastRelatedKind);
+  const set = RELATED_COLORS[kind];
+  const swatches = useMemo(() => set.swatches(activeColor), [activeColor, set]);
+  const saveMeta = generatedPaletteSaveMeta(set.save, swatches.length);
   const swatchColors = swatches.map((swatch) => swatch.color);
   const swatchKeys = swatches.map((swatch) => swatch.id);
   const preferredKey = swatches.find((swatch) => swatch.color === activeColor)?.id ?? null;
-  const roving = useSwatchGridRoving(swatchKeys, preferredKey, 5);
+  const roving = useSwatchGridRoving(swatchKeys, preferredKey, set.columns);
 
   return (
     <div className={SECTION_CLASS}>
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className={DIALOG_SECTION_LABEL_CLASS}>Harmony</div>
-        <div className="flex items-center gap-1">
-          <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
+        <div className={'min-w-0 truncate ' + DIALOG_SECTION_LABEL_CLASS}>{set.heading}</div>
+        <div className="flex shrink-0 items-center gap-1">
+          <ToggleGroup
+            items={RELATED_COLOR_ITEMS}
+            label="Colors made from this one"
+            onValueChange={(next) => { lastRelatedKind = next === 'tone' ? 'tone' : 'harmony'; setKind(lastRelatedKind); }}
+            value={kind}
+          />
+          <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(kind, swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
             <SaveColor aria-hidden="true" className="h-4 w-4" />
           </TooltipIconButton>
           <ColorSetMenu
             items={[
-              { ...COLOR_SET_MENU.copy, onSelect: () => onCopyAll(swatchColors) },
-              { ...COLOR_SET_MENU.css, onSelect: () => onCopyCssTokens(swatchColors) },
+              { ...COLOR_SET_MENU.copy, onSelect: () => onCopyAll(kind, swatchColors) },
+              { ...COLOR_SET_MENU.css, onSelect: () => onCopyCssTokens(kind, swatchColors) },
             ]}
-            label="More harmony actions"
+            label={set.more}
           />
         </div>
       </div>
-      <div className="grid grid-cols-5 gap-1 [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-2">
+      <div className={clsx('grid gap-1 [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-2', set.grid)}>
         {swatches.map((swatch, index) => {
-          const swatchMeta = colorSwatchSelectMeta(swatch.label + ' color', swatch.color, target);
+          const swatchLabel = colorSwatchLabel(swatch.label + ' color', swatch.color, target);
 
           return (
-            <Tooltip content={swatchMeta.tooltip} key={swatch.id} side="bottom">
+            <SwatchTooltip activeColor={activeColor} color={swatch.color} key={swatch.id}>
               <ColorSwatch
                 active={swatch.color === activeColor}
                 color={swatch.color}
-                label={swatchMeta.label}
+                label={swatchLabel}
                 onFocus={() => roving.setActiveKey(swatch.id)}
                 onKeyDown={(event) => roving.handleKeyDown(index, event)}
                 onSelect={() => onSelect(swatch.color)}
                 ref={roving.registerRef(swatch.id)}
                 tabIndex={swatch.id === roving.rovingKey ? 0 : -1}
               />
-            </Tooltip>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function ColorToneGrid({
-  activeColor,
-  onCopyAll,
-  onCopyCssTokens,
-  onSaveAll,
-  onSelect,
-  swatches,
-  target,
-}: {
-  activeColor: string;
-  onCopyAll: (colors: string[]) => void;
-  onCopyCssTokens: (colors: string[]) => void;
-  onSaveAll: (colors: string[]) => void;
-  onSelect: (color: string) => void;
-  swatches: ColorToneSwatch[];
-  target: ColorTarget;
-}) {
-  const saveMeta = generatedPaletteSaveMeta('tones', swatches.length);
-  const swatchColors = swatches.map((swatch) => swatch.color);
-  const swatchKeys = swatches.map((swatch) => swatch.id);
-  const preferredKey = swatches.find((swatch) => swatch.color === activeColor)?.id ?? null;
-  const roving = useSwatchGridRoving(swatchKeys, preferredKey, 6);
-
-  return (
-    <div className={SECTION_CLASS}>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className={DIALOG_SECTION_LABEL_CLASS}>Tints & Shades</div>
-        <div className="flex items-center gap-1">
-          <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
-            <SaveColor aria-hidden="true" className="h-4 w-4" />
-          </TooltipIconButton>
-          <ColorSetMenu
-            items={[
-              { ...COLOR_SET_MENU.copy, onSelect: () => onCopyAll(swatchColors) },
-              { ...COLOR_SET_MENU.css, onSelect: () => onCopyCssTokens(swatchColors) },
-            ]}
-            label="More tint and shade actions"
-          />
-        </div>
-      </div>
-      <div className="grid grid-cols-6 gap-1 [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-2">
-        {swatches.map((swatch, index) => {
-          const swatchMeta = colorSwatchSelectMeta(swatch.label + ' color', swatch.color, target);
-
-          return (
-            <Tooltip content={swatchMeta.tooltip} key={swatch.id} side="bottom">
-              <ColorSwatch
-                active={swatch.color === activeColor}
-                color={swatch.color}
-                label={swatchMeta.label}
-                onFocus={() => roving.setActiveKey(swatch.id)}
-                onKeyDown={(event) => roving.handleKeyDown(index, event)}
-                onSelect={() => onSelect(swatch.color)}
-                ref={roving.registerRef(swatch.id)}
-                tabIndex={swatch.id === roving.rovingKey ? 0 : -1}
-              />
-            </Tooltip>
+            </SwatchTooltip>
           );
         })}
       </div>
@@ -2079,40 +2044,69 @@ function ColorSetMenu({ items, label }: { items: DropdownItem[]; label: string }
   );
 }
 
-interface ColorSwatchProps {
+/** Names a swatch and lays it beside the color it would replace, which may be scrolled out of sight. */
+function SwatchTooltip({ activeColor, children, color }: { activeColor: string; children: ReactElement; color: string }) {
+  return (
+    <Tooltip
+      content={(
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="flex h-3.5 w-7 shrink-0 overflow-hidden rounded-sm shadow-[0_0_0_1px_var(--hairline)]">
+            <span className="flex-1" style={{ backgroundColor: activeColor }} />
+            <span className="flex-1" style={{ backgroundColor: color }} />
+          </span>
+          <span className="font-medium">{colorName(color)}</span>
+          <span className="numeric text-secondary">{color.toUpperCase()}</span>
+        </span>
+      )}
+      side="bottom"
+    >
+      {children}
+    </Tooltip>
+  );
+}
+
+interface ColorSwatchProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'color' | 'onSelect'> {
   active: boolean;
   color: string;
   describedBy?: string;
   label?: string;
-  onFocus?: FocusEventHandler<HTMLButtonElement>;
-  onKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
   onSelect: () => void;
-  tabIndex?: number;
 }
 
+/** `trigger` carries what the tooltip around it hands down; without it no swatch would ever show its tooltip. */
 const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function ColorSwatch(
-  { active, color, describedBy, label, onFocus, onKeyDown, onSelect, tabIndex },
+  { active, 'aria-describedby': tooltipId, color, describedBy, label, onClick, onSelect, ...trigger },
   ref,
 ) {
   return (
     <button
-      aria-describedby={describedBy}
+      {...trigger}
+      aria-describedby={clsx(describedBy, tooltipId) || undefined}
       aria-label={label ?? colorSwatchActionLabel('Use color', color)}
       aria-pressed={active}
       className={clsx(
         'focus-ring h-6 w-full rounded border transition-[border-color,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11',
-        active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border',
+        active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border hover:shadow-[0_0_0_1px_var(--border-control)]',
       )}
-      onClick={onSelect}
-      onFocus={onFocus}
-      onKeyDown={onKeyDown}
+      data-try-color={color}
+      onClick={(event) => { onClick?.(event); onSelect(); }}
       ref={ref}
       style={{ backgroundColor: color }}
-      tabIndex={tabIndex}
       type="button"
     />
   );
 });
+
+/** Which color the panel edits and what a person would call it; while a swatch is tried, the swatch's name. */
+function ColorTargetName({ color, target }: { color: string; target: ColorTarget }) {
+  const tried = useTriedColor(target);
+  return (
+    <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary">
+      {target === 'foreground' ? 'Foreground' : 'Background'}
+      <span className="ml-1.5 font-normal text-secondary">{colorName(tried ?? color)}</span>
+    </span>
+  );
+}
 
 const CHIP_STEP = { x: 22, y: 18 } as const;
 
@@ -2125,6 +2119,7 @@ function ColorTargetChips({ active, backgroundColor, foregroundColor, onSelect }
 }) {
   const chips = useRef<Record<ColorTarget, HTMLButtonElement | null>>({ background: null, foreground: null });
   const shown = useRef({ backgroundColor, foregroundColor });
+  const tried: Record<ColorTarget, string | null> = { background: useTriedColor('background'), foreground: useTriedColor('foreground') };
   useLayoutEffect(() => {
     const before = shown.current;
     shown.current = { backgroundColor, foregroundColor };
@@ -2151,7 +2146,7 @@ function ColorTargetChips({ active, backgroundColor, foregroundColor, onSelect }
         )}
         onClick={() => onSelect(target)}
         ref={(node) => { chips.current[target] = node; }}
-        style={{ backgroundColor: color }}
+        style={{ backgroundColor: tried[target] ?? color }}
         type="button"
       />
     </Tooltip>

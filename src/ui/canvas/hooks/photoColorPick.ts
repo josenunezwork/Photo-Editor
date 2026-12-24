@@ -1,5 +1,6 @@
 import type { Compositor } from '@/engine/Compositor';
 import { rgbaToHex } from '@/lib/color/color';
+import { colorName } from '@/lib/color/colorName';
 import { PHOTO_PICK_CONTROL } from '@/lib/color/photoColorSource';
 import { useEditorStore } from '@/state/editorStore';
 import { readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
@@ -56,11 +57,12 @@ export function pickPhotoColor(compositor: Compositor, loupe: HTMLElement, befor
         const color = samplePatch(patch.pixels, at, size);
         const picked = color && pickableColor(color);
         const hex = picked ? rgbaToHex(picked) : null;
-        const now = part('swatch'), was = part('before'), label = part('hex'), rgb = part('rgb'), grid = part('grid');
+        const now = part('swatch'), was = part('before'), label = part('hex'), rgb = part('rgb'), name = part('name'), grid = part('grid');
         if (now) now.style.backgroundColor = hex ?? before;
         if (was) was.style.backgroundColor = before;
         if (label) label.textContent = hex?.toUpperCase() ?? TRANSPARENT;
         if (rgb) rgb.textContent = hex ? rgbReadout(hex) : '';
+        if (name) name.textContent = hex ? colorName(hex) : '';
         if (grid instanceof HTMLCanvasElement) paintPickerLoupe(grid, patch.pixels, at, size, ink);
         placeBesidePointer(loupe, pointer);
         return;

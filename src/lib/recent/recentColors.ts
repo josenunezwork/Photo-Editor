@@ -58,11 +58,6 @@ export function publishBridgedRecentColor(hex: string): void {
 
 export type RecentColorTarget = 'background' | 'foreground';
 
-export interface RecentColorSwatchMeta {
-  label: string;
-  tooltip: string;
-}
-
 export type RecentColorsAction = 'clear' | 'copy' | 'css' | 'save';
 
 export interface RecentColorsActionMeta {
