@@ -9,12 +9,11 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isChecked, readRecords, SIZE_ALLOWANCE, SIZE_LIMIT, SIZE_SLACK } from './gate/edges/edges.mjs';
 import { findUnregisteredTreeWalkingTests, isTreeWalkingTestSource, loadContractLinks } from './gate/contractLinks.mjs';
+import { LANDING_PINS } from './gate/landingPins.mjs';
 
 const LINKS = 'scripts/gate/contractLinks.json';
 const EDGES = 'scripts/gate/edges';
 const DECLARE = 'scripts/methodLocalDigest/entries/declare';
-/** The landing writes these again from the merged tree, so whose copy a merge keeps does not matter. */
-const PINS = new Set(['scripts/bundle-baseline.json', 'scripts/featureProjects/workingSet/editor-source.json']);
 const LOOK_CHECK = ['node_modules/vite-node/vite-node.mjs', 'scripts/methodLocalDigest/cli.ts', '--check'];
 const BOUNDARY = 'scripts/gate/boundary.mjs';
 const STATIC_CHECKS = ['docs:check', 'comments:check', 'ui:contract:check', 'edges:check', 'agent:parity:check', 'automation:check', 'automation:artifacts:check', 'hosted:check'];
@@ -56,7 +55,7 @@ function changedFiles(root, base) {
 export function mergeState(root, base, fix) {
   const found = nothing();
   const unmerged = zeroed(git(root, 'diff', '--name-only', '--diff-filter=U', '-z'));
-  for (const file of unmerged.filter(file => PINS.has(file))) {
+  for (const file of unmerged.filter(file => LANDING_PINS.has(file))) {
     const main = tryGit(root, 'show', `${base}:${file}`);
     if (fix && main.status === 0) {
       writeFileSync(join(root, file), main.output);
@@ -64,7 +63,7 @@ export function mergeState(root, base, fix) {
       found.fixed.push(`${file}: took the copy of ${base}; the landing writes it again.`);
     } else found.stops.push(`${file}: merge conflict. Fix: node scripts/ready.mjs --fix takes the copy of ${base}; the landing writes it again.`);
   }
-  for (const file of unmerged.filter(file => !PINS.has(file))) found.stops.push(`${file}: merge conflict. Fix: resolve it, then git add ${file}`);
+  for (const file of unmerged.filter(file => !LANDING_PINS.has(file))) found.stops.push(`${file}: merge conflict. Fix: resolve it, then git add ${file}`);
   if (unmerged.length || tryGit(root, 'rev-parse', '-q', '--verify', 'MERGE_HEAD').status === 0) {
     if (!found.stops.length) found.stops.push('A merge is open. Fix: git commit --no-edit');
     return found;
@@ -74,7 +73,7 @@ export function mergeState(root, base, fix) {
   const merge = tryGit(root, 'merge-tree', '--write-tree', '--name-only', '--no-messages', 'HEAD', base);
   if (merge.status > 1) throw new Error(`git merge-tree: ${merge.error.trim()}`);
   const conflicts = merge.status === 1 ? lines(merge.output).slice(1) : [];
-  for (const file of conflicts.filter(file => !PINS.has(file))) {
+  for (const file of conflicts.filter(file => !LANDING_PINS.has(file))) {
     found.stops.push(`${file}: will conflict with ${base}. Fix: git merge ${base}, resolve it, commit`);
   }
   if (!found.stops.length) {

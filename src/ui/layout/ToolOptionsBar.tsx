@@ -1679,7 +1679,7 @@ function OptionsOverflowMeter({
 
 function gradientPreviewStops(stops: readonly GradientStop[]): string {
   return stops
-    .map((stop) => `${stop.color}${Math.round(stop.opacity * 255).toString(16).padStart(2, '0')} ${stop.offset * 100}%`)
+    .map((stop) => `${stop.color}${Math.round(stop.opacity * 255).toString(16).padStart(2, '0')} ${stop.offset * 100}%`) // eslint-disable-line display/rounded-percent -- a CSS gradient stop
     .join(', ');
 }
 
