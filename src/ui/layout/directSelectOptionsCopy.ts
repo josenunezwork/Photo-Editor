@@ -1,0 +1,17 @@
+export const directSelectOptionsCopy = {
+  corner: 'Corner',
+  smooth: 'Smooth',
+  kind: 'Anchor kind',
+  cornerTooltip: 'A sharp point, with no handles',
+  smoothTooltip: 'A curve, with handles that follow its neighbors',
+  remove: 'Delete anchor',
+  pickAnchor: 'Click an anchor on the path first',
+  locked: 'Unlock the layer first',
+  selectPath: 'Select a path',
+  selectPathTooltip: (name: string) => `Select “${name}”`,
+  drawPath: 'Draw a path',
+  drawPathTooltip: 'Switch to the Pen',
+  drawShape: 'Draw a shape',
+  drawShapeTooltip: 'Switch to the Shape tool',
+  noPath: 'No path selected',
+} as const;

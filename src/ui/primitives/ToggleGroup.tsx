@@ -19,6 +19,8 @@ export interface ToggleGroupItem {
   iconOnly?: boolean;
   label: string;
   tooltip?: string;
+  /** The quiet second line under the tooltip's name (see Tooltip). */
+  detail?: string;
   value: string;
 }
 
@@ -157,7 +159,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
         const tooltip = item.disabledReason ?? item.tooltip ?? (item.iconOnly && item.icon ? item.label : undefined);
 
         return tooltip ? (
-          <Tooltip content={tooltip} key={item.value} letterKeys={item.disabledReason === undefined} side="bottom">
+          <Tooltip content={tooltip} detail={item.disabledReason ? undefined : item.detail} key={item.value} letterKeys={item.disabledReason === undefined} side="bottom">
             {control}
           </Tooltip>
         ) : (
