@@ -48,8 +48,8 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoCorrection';
-import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
-import { isVagueBackdropAskV1, otherVagueReadingsV1, vagueBackdropWordsV1, whitenInPlaceV1 } from '@/lib/automation/agent/creativePartner/vagueAskReading';
+import { autoCorrectionKind, readVagueMessageV1, statisticsForAskV1 } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
+import { isVagueBackdropAskV1, otherVagueReadingsV1, vagueBackdropWordsV1 } from '@/lib/automation/agent/creativePartner/vagueAskReading';
 import { noteAskVagueReadings } from '@/ui/automation/agentRun/creative/partner/askNextWordsChoiceReadings';
 import { CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentContextualFollowUpV1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentChangeToUndoV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentLayerFromAreaV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
@@ -810,24 +810,28 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return proposal ? { confident: true, angleMillidegrees: Math.round(((proposal.angle * 180_000) / Math.PI) / 250) * 250 } : { confident: false };
     } catch { return { confident: false }; }
   };
+  /** The message being read. A step of it is no vague request of its own: “clean it up” beside “make it warmer” is part of a specific one. */
+  let message = '';
   /**
-   * The message's steps with “tidy the background”, or “whiten it” on a light backdrop, in the words the background edit
-   * reads. Null leaves the message alone: “it” may be the part a mark or the open draft is about.
+   * “Tidy the background”, or “whiten it” on a light backdrop, in the words the background edit reads. Null leaves the
+   * message alone: “it” may be the part a mark or the open draft is about.
    */
-  const backdropWords = async (request: PhotoStepRequest, steps: readonly string[], signal: AbortSignal): Promise<readonly string[] | null> => {
-    if (request.scope.kind !== 'whole-photo' || !steps.some(isVagueBackdropAskV1) || resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea
+  const backdropWords = async (request: PhotoStepRequest, signal: AbortSignal): Promise<string | null> => {
+    if (request.scope.kind !== 'whole-photo' || !isVagueBackdropAskV1(request.text) || resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea
       || request.graph.operations.some(({ kind, scope }) => kind === 'color-fill'
         || scope.kind === 'region' && scope.regionId !== lightBackgroundRegion?.regionId && !backgroundRegionIds.has(scope.regionId))) return null;
-    const sample = await photoStatistics.get(signal), statistics = sample && lookStatistics(sample);
-    const named = steps.map(step => vagueBackdropWordsV1(step, statistics) ?? step);
-    return named.some((step, index) => step !== steps[index]) ? named : null;
+    const sample = await photoStatistics.get(signal);
+    return vagueBackdropWordsV1(request.text, sample && lookStatistics(sample));
   };
-  /** What else “fix this” may have meant goes to the next-words row, before the answer it stands under. */
+  /** What else “fix this” may have meant, and what Ask saw where it changed nothing. Noted before the answer they go with. */
   const noteOtherReadings = async (request: PhotoStepRequest, graph: CreativeAssignmentGraphV1 | null, signal: AbortSignal): Promise<void> => {
-    const kind = graph && request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' ? autoCorrectionKind(request.text) : null;
+    const { text, attempt: { origin, source } } = request, kind = graph && origin === 'local' && request.scope.kind === 'whole-photo' ? autoCorrectionKind(text) : null;
     const sample = kind === 'all' || kind === 'light' ? await photoStatistics.get(signal) : null;
-    noteAskVagueReadings(graph && sample && !sample.source.document.selection ? { documentId: request.attempt.source.documentId, text: request.text,
-      readings: otherVagueReadingsV1(lookStatistics(sample), graph.operations, kind === 'all' && !graph.operations.some(op => op.kind === 'straighten') ? measureLean() : null) } : null);
+    if (!graph || !sample || sample.source.document.selection) return noteAskVagueReadings(null);
+    const readings = otherVagueReadingsV1(lookStatistics(sample), graph.operations, kind === 'all' && !graph.operations.some(op => op.kind === 'straighten') ? measureLean() : null);
+    const seen = creativeAssignmentFieldChangesV1(request.graph, graph).length > 0 ? null : readings.includes('brighter') ? 'dim' : readings.includes('straighten') ? 'leans'
+      : request.graph.operations.length > 0 || readVagueMessageV1(text)?.complaint ? 'settled' : null;
+    noteAskVagueReadings({ documentId: source.documentId, revision: source.revision, text, readings, seen });
   };
 
   /**
@@ -856,7 +860,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     const looks = steps.some(text => readCreativeAssignmentShopOperationV1(text, request)
       || readSubjectBackgroundRequest(text, 'local', request.attempt.source))
       ? await interpretCompoundPhoto(request, signal, briefWhite, steps)
-      : await stages.interpretPhotoStep({ ...withoutLastPlace(request, target), text: steps.map(whitenInPlaceV1).join(', ') }, signal, briefWhite, clauseOffset);
+      : await stages.interpretPhotoStep({ ...withoutLastPlace(request, target), text: steps.join(', ') }, signal, briefWhite, clauseOffset);
     if (looks.code !== 'interpreted') { automaticProtectionOff = protectionWasOff; return looks; }
     if (marked) return looks;
 
@@ -1704,8 +1708,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           : interpretCreativeAssignmentLocallyV1({ ...unmasked, graph, scope: interpretScope,
             subjectBackgroundCapability: adapter?.getSubjectBackgroundCapability() ?? unmasked.subjectBackgroundCapability,
             text: wholeFrame.text, conversation,
-            photoStatistics: sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null,
-            regionPhotoStatistics: regionStatistics,
+            photoStatistics: statisticsForAskV1(message, sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null),
+            regionPhotoStatistics: statisticsForAskV1(message, regionStatistics), measuredOnce: true,
             hasMarkedTarget: Boolean(markedAreaRegion) || Boolean(sample?.source.document.selection),
             requireRegionalAdjustment: selection !== null && markedAreaRegion !== null,
             subjectBounds,
@@ -1796,6 +1800,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const projectRules = mapProjectBriefRules(currentAskProject()?.brief);
       const briefWhite = projectRules.protectWhiteBackground;
       if (briefWhite) automaticProtectionOff = false;
+      message = request.text;
       productSteps.failure = null;
       refusalCause = null;
       productSteps.blockedByLayers = false;
@@ -1817,19 +1822,19 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       let interpreted: Awaited<ReturnType<typeof stages.interpretPhotoStep>>;
       const placedSteps = compound && !compound.unboundProtection && !compound.exclusion && request.scope.kind === 'whole-photo'
         && !resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea ? readPlacedStepsV1(compound.steps, request.attempt.source) : null;
-      const named = compound && !compound.unboundProtection && !compound.exclusion && !placedSteps && await backdropWords(request, compound.steps, signal) || null;
+      const backdrop = compound && !compound.unboundProtection && !compound.exclusion && !placedSteps ? await backdropWords(request, signal) : null;
       if (signal.aborted) return refused('cancelled');
-      const asked = named ? { ...request, text: named.join(', ') } : request, steps = named ?? compound?.steps ?? [];
+      const asked = backdrop ? { ...request, text: backdrop } : request;
       if (compound?.unboundProtection) {
         interpreted = askHowToProtect(request, compound.unboundProtection);
       } else if (compound?.exclusion) {
         interpreted = await interpretLookExclusion(request, signal, briefWhite, compound.steps, compound.exclusion);
       } else if (placedSteps) {
         interpreted = await interpretPlacedSteps(request, signal, briefWhite, placedSteps);
-      } else if (steps.length > 1
-        && steps.some(text => readCreativeAssignmentShopOperationV1(text, request)
+      } else if (compound && compound.steps.length > 1
+        && compound.steps.some(text => readCreativeAssignmentShopOperationV1(text, request)
           || readSubjectBackgroundRequest(text, 'local', request.attempt.source))) {
-        interpreted = await interpretCompoundPhoto(asked, signal, briefWhite, productSteps.productEditsBeforeWhiteBackdrop(asked, steps), steps);
+        interpreted = await interpretCompoundPhoto(request, signal, briefWhite, productSteps.productEditsBeforeWhiteBackdrop(request, compound.steps), compound.steps);
       } else {
         interpreted = await stages.interpretPhotoStep(asked, signal, briefWhite, undefined, undefined, readNamedObjectStepV1(asked));
       }

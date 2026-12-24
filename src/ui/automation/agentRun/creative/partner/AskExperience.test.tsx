@@ -248,25 +248,57 @@ describe('Ask controlled continuity and admission', () => {
     expect(onDraftChange).toHaveBeenLastCalledWith({ text: 'make it warmer', context: base.inputContext });
   });
 
-  it('offers what else a vague request may have meant, under its open draft and under an answer that changed nothing', async () => {
-    const base = await creativeAssignmentCheckedViewFixtureV1();
-    const doc = createDocument({ name: 'Photo', width: 8, height: 4 });
+  /** A vague request the photo's host has just answered, and what it noted beside the answer. */
+  const vagueAnswer = async (text: string, more: Readonly<{ readings?: readonly ('brighter' | 'straighten')[]; seen?: 'dim' | 'leans' | 'settled' | null }> = {}) => {
+    const base = await creativeAssignmentCheckedViewFixtureV1(), doc = createDocument({ name: 'Photo', width: 8, height: 4 });
     useEditorStore.setState({ document: doc });
     onTestFinished(() => { noteAskVagueReadings(null); act(() => useEditorStore.setState({ document: null })); });
-    noteAskVagueReadings({ documentId: doc.id, text: 'fix this', readings: ['brighter', 'straighten'] });
-    const messages = [{ id: 'turn-1', role: 'user' as const, text: 'fix this', unkept: true, replyDrafted: true }];
-    const onInput = vi.fn();
-    const offered = () => [...document.querySelectorAll<HTMLElement>('[data-ask-next-words="answered"] [data-ask-next-word]')].map(chip => chip.dataset.askNextWord);
-    const mounted = render(<AskExperience {...props({ view: base, messages, onInput })} />);
+    noteAskVagueReadings({ documentId: doc.id, revision: doc.revision, text, readings: ['brighter', 'straighten'], seen: null, ...more });
+    const unchanged = { ...base, viewRevision: base.viewRevision + 1, currentDraft: null, presentation: 'live-document' as const,
+      reply: { kind: 'hint' as const, reason: 'already-there' as const, text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedPhoto } };
+    return { base, doc, unchanged, message: { id: 'turn-1', role: 'user' as const, text },
+      offered: () => [...document.querySelectorAll<HTMLElement>('[data-ask-next-words="answered"] [data-ask-next-word]')].map(chip => chip.dataset.askNextWord) };
+  };
+
+  it('offers what else a vague request may have meant, under its open draft and under an answer that changed nothing', async () => {
+    const { base, unchanged, message, offered } = await vagueAnswer('fix this'), onInput = vi.fn();
+    const drafted = { ...message, unkept: true, replyDrafted: true };
+    const mounted = render(<AskExperience {...props({ view: base, messages: [drafted], onInput })} />);
     expect(offered()).toEqual(['brighter', 'straighten']);
+    // The words name the photo, so a layer selected beside Ask never takes them for its own.
     fireEvent.click(document.querySelector('[data-ask-next-word="straighten"]')!);
-    expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Straighten it', context: base.inputContext }));
-    const unchanged = { ...base, viewRevision: base.viewRevision + 1, currentDraft: null, presentation: 'live-document' as const };
-    mounted.rerender(<AskExperience {...props({ view: unchanged, messages: [{ ...messages[0]!, unkept: false, replyDrafted: false }], onInput })} />);
+    expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Straighten the photo', context: base.inputContext }));
+    mounted.rerender(<AskExperience {...props({ view: unchanged, messages: [{ ...message, unkept: false, replyDrafted: false }], onInput })} />);
     expect(offered()).toEqual(['brighter', 'straighten']);
     // They belong to that one request: other words on the same photo get none.
-    mounted.rerender(<AskExperience {...props({ view: base, messages: [{ ...messages[0]!, id: 'turn-2', text: 'make it warmer' }], onInput })} />);
+    mounted.rerender(<AskExperience {...props({ view: base, messages: [{ ...drafted, id: 'turn-2', text: 'make it warmer' }], onInput })} />);
     expect(offered()).toEqual([]);
+  });
+
+  it('takes those readings away, not greyed out, once the photo they were measured on is edited', async () => {
+    const { doc, unchanged, message, offered } = await vagueAnswer('fix this', { seen: 'dim' });
+    const mounted = render(<AskExperience {...props({ view: unchanged, messages: [message] })} />);
+    const answer = document.querySelector('[data-ask-reply]')?.textContent;
+    expect([offered(), Boolean(answer)]).toEqual([['brighter', 'straighten'], true]);
+    act(() => useEditorStore.setState({ document: { ...doc, revision: doc.revision + 1 } }));
+    mounted.rerender(<AskExperience {...props({ view: { ...unchanged, sourceStatus: 'changed', viewRevision: unchanged.viewRevision + 1 }, messages: [message] })} />);
+    expect(offered()).toEqual([]);
+    // The edit does not make Ask say something else about the photo it answered for.
+    expect(document.querySelector('[data-ask-reply]')?.textContent ?? answer).toBe(answer);
+  });
+
+  it('never calls a photo balanced when a complaint found it may be too dark, or left a draft open', async () => {
+    const balanced = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedPhoto, lines = new Map<string | null, string | null | undefined>();
+    for (const seen of [null, 'dim', 'leans', 'settled'] as const) {
+      const { unchanged, message } = await vagueAnswer('it looks bad', { readings: [], seen }), onReply = vi.fn();
+      const mounted = render(<AskExperience {...props({ view: unchanged, messages: [message], onReply })} />);
+      lines.set(seen, document.querySelector('[data-ask-reply]')?.textContent);
+      // The thread keeps the same sentence.
+      expect(onReply.mock.lastCall).toContain(lines.get(seen));
+      mounted.unmount();
+    }
+    expect(lines.get(null)).toBe(balanced);
+    expect(new Set(lines.values()).size).toBe(4);
   });
 
   it('keeps the first screen to the header, starters, the box and its send, with everything else in one disclosure below', () => {

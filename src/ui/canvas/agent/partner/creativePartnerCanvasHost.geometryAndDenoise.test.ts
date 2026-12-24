@@ -784,16 +784,81 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(exposure(ask.operation('exposure'))).toBe(asked);
   });
 
+  /** A product on an even backdrop with a little grain. */
+  const standing = (backdrop: number, product: readonly number[]) => {
+    const rgba = new Uint8Array(400 * 300 * 4);
+    for (let i = 0; i < 400 * 300; i++) {
+      const x = i % 400, y = Math.floor(i / 400), grain = (x * 7 + y * 13) % 5 - 2;
+      rgba.set([...(x >= 130 && x < 270 && y >= 70 && y < 230 ? product : [backdrop, backdrop, backdrop]).map(value => value + grain), 255], i * 4);
+    }
+    return rgba;
+  };
+  /** Sends each message once the one before it is answered, whatever the answer. */
+  const talk = async (pixels: Uint8Array, ...turns: readonly string[]) => {
+    const { h, view } = await conversing(pixels);
+    for (const text of turns) {
+      const before = view().viewRevision;
+      expect(h.session.client.dispatch({ type: 'submit', text, context: view().inputContext }).code).toBe('accepted');
+      await waitForState(() => {
+        expect(view().viewRevision).toBeGreaterThan(before);
+        expect(view()).toMatchObject({ execution: expect.stringMatching(/^(?:idle|awaiting-choice)$/u), reply: expect.anything() });
+      }, 5000);
+    }
+    const { id, revision } = useEditorStore.getState().document!;
+    return { reply: view().reply!.text, execution: view().execution, noted: peekAskVagueReadings({ id, revision }, turns.at(-1)!),
+      made: (view().currentDraft?.graph.operations ?? []).map(({ instanceId: _instance, ...operation }) => operation) };
+  };
+
   it('offers to straighten after "fix this" on a photo that leans, and not after words about the light', async () => {
-    const readings = async (words: string, tilt: number) => {
-      const { h, view } = await conversing(createTiltedHorizonPixels(400, 300, tilt));
-      h.session.client.dispatch({ type: 'submit', text: words, context: view().inputContext });
-      await waitForState(() => expect(view()).toMatchObject({ execution: 'idle', reply: expect.anything() }));
-      return peekAskVagueReadings(useEditorStore.getState().document!.id, words);
-    };
+    const readings = async (words: string, tilt: number) => (await talk(createTiltedHorizonPixels(400, 300, tilt), words)).noted.readings;
     expect(await readings('fix this', 2)).toContain('straighten');
     expect(await readings('fix this', 0)).not.toContain('straighten');
     expect(await readings('the lighting is bad', 2)).not.toContain('straighten');
+  });
+
+  it('gives a photo its measured lift once, however often it is asked for', async () => {
+    const ask = await conversing(standing(80, [70, 48, 38])), light = () => exposure(ask.operation('exposure'));
+    await ask.say('fix this');
+    const lift = light();
+    await ask.say('Make it brighter');
+    const brighter = light();
+    expect([lift, brighter]).toEqual([1000, 1350]);
+    for (const words of ['fix this', 'something is off', 'fix this and make it warmer']) {
+      await ask.say(words);
+      expect(light(), words).toBe(brighter);
+    }
+    expect(ask.view().reply?.text).not.toContain('wasn’t applied');
+  });
+
+  it.each(['clean it up and make it warmer', 'fix this and make it warmer'])('drafts both steps of “%s”', async words => {
+    const { reply, execution, made } = await talk(standing(160, [130, 120, 100]), words);
+    expect([execution, reply.includes('wasn’t applied')]).toEqual(['idle', false]);
+    expect(made.map(({ kind }) => kind)).toEqual(expect.arrayContaining(['temperature']));
+    expect(made.length).toBeGreaterThan(1);
+  });
+
+  it.each([['darken it, it looks off', 'darken it'], ['the lighting is bad, darken it', 'darken it'], ['make it brighter, the lighting is bad', 'make it brighter'],
+    ['make it warmer, it looks cheap', 'make it warmer']])('takes “%s” for the change it names', async (words, named) => {
+    const photo = standing(165, [70, 30, 20]), { made } = await talk(photo, words);
+    expect(made).toEqual((await talk(photo, named)).made);
+    expect(made).toHaveLength(1);
+  });
+
+  it('changes nothing for a fault in a named thing, and undoes when a complaint is only the reason', async () => {
+    for (const [backdrop, words] of [[80, 'something is off with the label'], [234, 'something is wrong with the logo']] as const) {
+      expect((await talk(standing(backdrop, [70, 48, 38]), words)).made, words).toEqual([]);
+    }
+    for (const [first, words] of [['make it darker', 'undo that, it looks bad'], ['make it warmer', 'undo that, it looks weird']] as const) {
+      expect(await talk(standing(80, [70, 48, 38]), first, words), words).toMatchObject({ made: [], reply: expect.stringMatching(/^Back to your photo\./u) });
+    }
+  });
+
+  it('notes what it saw when a complaint changes nothing: a photo that may be too dark, or an open draft', async () => {
+    const dim = standing(160, [70, 48, 38]);
+    for (const words of ['it looks bad', 'something is off']) expect((await talk(dim, words)).noted, words).toMatchObject({ readings: ['brighter'], seen: 'dim' });
+    const dark = standing(80, [70, 48, 38]), { made, noted } = await talk(dark, 'fix this');
+    expect([made.length > 0, noted.seen]).toEqual([true, null]);
+    expect(await talk(dark, 'fix this', 'something is off')).toMatchObject({ made, noted: { seen: 'settled' } });
   });
 
   it('offers no strength for a straighten alone, which has no look to scale', async () => {

@@ -1,3 +1,12 @@
+import type { AskVagueSeen } from './askNextWordsChoiceReadings';
+
+/** The answer where a vague request changed nothing. "Already looks balanced" would contradict "it looks bad". */
+export const ASK_VAGUE_SEEN_COPY: Readonly<Record<AskVagueSeen, string>> = Object.freeze({
+  dim: 'Almost nothing in this photo is white, so it may be too dark.',
+  leans: 'Nothing to fix in the light or color, but the photo leans a little.',
+  settled: 'Nothing to fix in the light or color. Say what looks off.',
+});
+
 /** Words for the next-step row after Keep and Discard (`AskNextWords`). */
 export const ASK_NEXT_WORDS_COPY = Object.freeze({
   group: 'Next steps',

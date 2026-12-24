@@ -41,7 +41,7 @@ export type AskNextWordsProps = Readonly<{
   stack?: AskSuggestionStack | null;
   /** A discarded turn's words: the row offers Try Again and Edit Words instead. */
   discardedWords?: string | null;
-  /** What else a vague request ("fix this") may have meant on this photo; these lead the row. */
+  /** What else a vague request ("fix this") may have meant on this photo. After Keep the row has none: the photo has changed. */
   readings?: Parameters<typeof askNextWords>[0]['readings'];
   /** At most this many edit chips (after Keep, capped at `ASK_KEPT_NEXT_EDIT_LIMIT`). */
   limit?: number;

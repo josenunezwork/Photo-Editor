@@ -60,11 +60,15 @@ const NEXT_BY_KIND: Readonly<Partial<Record<OperationKind, readonly SuggestionId
   'mark-removal': ['brighter', 'sharper', 'contrast'],
 });
 
-/** The other readings of a vague request, as steps. Straightening needs the level check, so it is no suggestion of its own. */
+/**
+ * The other readings of a vague request, as steps. Their words name the photo: with a layer selected beside Ask, "make it
+ * brighter" can be read as a request about that layer, and these readings were measured on the photo.
+ */
 const READING_STEPS: Readonly<Record<VagueReading, Suggestion>> = Object.freeze({
-  brighter: ASK_NEXT_SUGGESTIONS.brighter,
-  straighten: suggestion('straighten', 'Straighten it', ['straighten'], 'reframe'),
+  brighter: suggestion('brighter', 'Make the photo brighter', ['exposure'], 'relight'),
+  straighten: suggestion('straighten', 'Straighten the photo', ['straighten'], 'reframe'),
 });
+const readingWords = (text: string): string => normalizeAskSuggestionWords(text).replace(/\bthe photo\b/u, 'it');
 
 export const ASK_NEXT_WORDS_LIMIT = ASK_SUGGESTION_LIMIT;
 
@@ -72,8 +76,8 @@ export const ASK_NEXT_WORDS_LIMIT = ASK_SUGGESTION_LIMIT;
  * Next steps after Keep or Discard, filtered against the photo's stack. An unkept draft gets no new-edit chips
  * (corrections live on the photo's refine row). A discarded turn with its own words offers Try Again and Edit Words;
  * otherwise after Keep or Discard the candidate steps pass through `filterAskSuggestions`. After a vague request
- * ("fix this") the other things it may have meant lead, and they alone stand under its open draft or an answer that found
- * nothing to change. Trying the same words again would measure the same photo, so they take Try Again's place.
+ * ("fix this") the other things it may have meant stand alone under its open draft, or under an answer that found nothing
+ * to change. Trying the same words again would measure the same photo, so after Discard they take Try Again's place.
  */
 export function askNextWords({
   graph,
@@ -95,12 +99,12 @@ export function askNextWords({
   readings?: readonly VagueReading[];
   limit?: number;
 }>): readonly AskNextWord[] {
-  // Only a reading turned down in its own words is dropped: "fix the exposure" is no refusal of a brighter photo.
-  const turnedDown = new Set([...stack?.discarded ?? [], ...stack?.refused ?? []].map(normalizeAskSuggestionWords));
-  const others = readings.map(reading => READING_STEPS[reading]).filter(({ text }) => !turnedDown.has(normalizeAskSuggestionWords(text)));
   if (!kept) {
     const words = discardedWords?.trim();
-    const offered = others.slice(0, Math.max(0, limit)).map(({ id, label, text, glyph }) => ({ id, label, text, glyph }));
+    // Only a reading turned down in its own words is dropped: "fix the exposure" is no refusal of a brighter photo.
+    const turnedDown = new Set([...stack?.discarded ?? [], ...stack?.refused ?? []].map(readingWords));
+    const offered = readings.map(reading => READING_STEPS[reading]).filter(({ text }) => !turnedDown.has(readingWords(text)))
+      .slice(0, Math.max(0, limit)).map(({ id, label, text, glyph }) => ({ id, label, text, glyph }));
     if (words) {
       const retry: readonly AskNextWord[] = [
         ...(offered.length > 0 ? offered : [{ id: 'try-again', label: ASK_COPY.tryAgain, text: words, glyph: 'retry' as const }]),
@@ -112,7 +116,7 @@ export function askNextWords({
   }
   if (!graph) return [];
   const present = new Set<OperationKind>(graph.operations.map(operation => operation.kind));
-  const candidates: Suggestion[] = [...others];
+  const candidates: Suggestion[] = [];
   for (const kind of present) {
     for (const id of NEXT_BY_KIND[kind] ?? []) {
       const next = ASK_NEXT_SUGGESTIONS[id];

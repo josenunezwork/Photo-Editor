@@ -9,6 +9,7 @@ import { ASK_PROJECT_COPY } from './askProjectCopy';
 import { askProjectConversationKey } from './askProjectConversations';
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { withExposureEvidence } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
 import { ASK_REFUSAL_CAUSE_COPY, SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type { ReactElement } from 'react';
@@ -788,6 +789,27 @@ describe('Ask production workspace host', () => {
       expect(admitSource).not.toHaveBeenCalled();
     } finally { generalImageSessionSetup.clear(); }
   });
+
+  it.each(['darken it, it looks off', 'the lighting is bad, darken it', 'it looks bad, make it darker', 'it looks bad'])(
+    'keeps “%s” on the device while an engine setup is remembered', async words => {
+      const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+      const { dispatch, admitSource, session } = sessionFixture();
+      // A dark product on a dim backdrop, measured as Ask measures the open photo.
+      const size = 64, rgba = new Uint8Array(size * size * 4), dimensions = { width: size, height: size };
+      for (let i = 0; i < size * size; i++) rgba.set([...(Math.abs(i % size - 31.5) < 16 && Math.abs(Math.floor(i / size) - 31.5) < 16 ? [70, 30, 20] : [165, 165, 165]), 255], i * 4);
+      const statistics = withExposureEvidence(analysePhotoStatistics(rgba, undefined, dimensions), rgba, undefined, dimensions);
+      session.peekPhotoStatistics = () => statistics;
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      try {
+        act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
+        act(() => useEditorStore.setState({ document: createBlankDocument(size, size, 'Product') }));
+        fireEvent.change(await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }), { target: { value: words } });
+        fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+        await waitFor(() => expect(admitSource.mock.calls.length > 0 || screen.queryByTestId('engine-task') !== null).toBe(true));
+        expect(screen.queryByTestId('engine-task')).toBeNull();
+        await waitFor(() => expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: words })));
+      } finally { generalImageSessionSetup.clear(); }
+    });
 
   it.each([false, true])('routes the whole FT09 request from Ask (engine offered: %s)', async offered => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');

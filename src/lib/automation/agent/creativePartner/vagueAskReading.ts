@@ -11,7 +11,8 @@ import { repairAskSpellingV1 } from './spellingRepair';
 const PRONOUN = '(?:it|this|that)';
 const PHOTO = `(?:${PRONOUN}|(?:the|this|that|my) (?:photo|image|picture|shot|pic))`;
 const DEGREE = '(?:(?:a (?:little )?(?:bit|little)|just|really|so|very|pretty|kind of|kinda) )?';
-const FAULT = '(?:off|wrong|bad|weird|odd|strange|terrible|awful|horrible|ugly|cheap|amateurish|unprofessional|not (?:quite )?right|not (?:very )?good)';
+const ONE_FAULT = '(?:off|wrong|bad|weird|odd|strange|terrible|awful|horrible|ugly|cheap|amateurish|unprofessional|not (?:quite )?right|not (?:very )?good)';
+const FAULT = `${ONE_FAULT}(?: and ${DEGREE}${ONE_FAULT})?`;
 const IS = "(?:'s| is| looks| feels| seems)";
 const phrase = (...forms: readonly string[]) => new RegExp(`^(?:${forms.join('|')})$`, 'u');
 
@@ -33,6 +34,10 @@ const TIDY_BACKGROUND = phrase(
 );
 const wordsOf = (text: string) => stripConversationalEdgesV1(repairAskSpellingV1(text).text);
 
+/** Where one thing said ends and the next begins; "so bad" and "cheap and ugly" are one thing. "With" is not here: "fix it with the pen" is one request. */
+const NEXT_PART = new RegExp(`[,;.!?\\n]+|\\s+(?:and|but|so|then|because)\\s+(?!${DEGREE}${ONE_FAULT}\\b)`, 'iu');
+export const askPartsV1 = (text: string): readonly string[] => text.split(NEXT_PART).filter(part => stripConversationalEdgesV1(part) !== '');
+
 /** What a vague request the measured correction can answer is about. */
 export type VagueAsk = 'clean-up' | 'complaint' | 'lighting' | 'polish';
 export function readVagueAsk(text: string): VagueAsk | null {
@@ -44,23 +49,28 @@ export function readVagueAsk(text: string): VagueAsk | null {
 export const isVagueBackdropAskV1 = (text: string): boolean => WHITEN_PHOTO.test(wordsOf(text)) || TIDY_BACKGROUND.test(wordsOf(text));
 
 /**
- * The background request a vague one stands for on this photo, or null to keep its own reading. “Whiten it” is about a
- * light backdrop. Words for the background's state need no click where the product stands out: on a light backdrop, or
- * once Ask has found the one subject. The background edit then cuts the product out by itself.
+ * Light all the way to the edge of the photo. `isStudioLightBackground` also counts near-white pixels anywhere, which a
+ * white product on a dark backdrop has too: whitening that backdrop would be a guess.
+ */
+const hasLightBackdrop = (statistics: PhotoStatistics): boolean =>
+  (statistics.borderHighKeyFraction ?? 0) >= 0.6 && statistics.exposureEvidence?.lightEdge === true;
+
+/**
+ * The background request a vague message stands for on this photo, or null to keep its own reading. Pass the whole
+ * message: “the background is messy, replace it with marble” says what to do. “Whiten it” is about a light backdrop.
+ * Words for the background's state need no click where the product stands out: on a light backdrop, or once Ask has
+ * found the one subject. The background edit then cuts the product out by itself.
  */
 export function vagueBackdropWordsV1(text: string, statistics: PhotoStatistics | null | undefined): string | null {
   if (!statistics) return null;
-  const words = wordsOf(text), light = isStudioLightBackground(statistics);
+  const words = wordsOf(text), light = hasLightBackdrop(statistics);
   if (WHITEN_PHOTO.test(words)) return light ? 'whiten the background' : null;
   return (light || statistics.subjectBounds) && TIDY_BACKGROUND.test(words) ? 'clean up the background' : null;
 }
 
 /** “Whiten it” with no light backdrop to whiten: which part is a question, never a wash over the product's colour. */
 export const asksWhatToWhitenV1 = (text: string, statistics: PhotoStatistics | null | undefined): boolean =>
-  !!statistics?.exposureEvidence && !isStudioLightBackground(statistics) && WHITEN.test(wordsOf(text));
-
-/** A place said beside “whiten it” ("… but not the product") already answers which part: the plain word asks nothing. */
-export const whitenInPlaceV1 = (look: string): string => WHITEN.test(wordsOf(look)) ? 'whiter' : look;
+  !!statistics?.exposureEvidence && !hasLightBackdrop(statistics) && WHITEN.test(wordsOf(text));
 
 /** Another thing a vague request may have meant on this photo. Each is one Ask makes at once, so none leads to a refusal. */
 export type VagueReading = 'brighter' | 'straighten';
@@ -72,9 +82,11 @@ export function otherVagueReadingsV1(
   lean: CreativeAssignmentStraightenProposalV1 | null,
 ): readonly VagueReading[] {
   const readings: VagueReading[] = [];
-  // The light was left alone because a dim white backdrop and a grey one measure the same. The person can tell.
+  // The light was left alone because a dim white backdrop and a grey one measure the same. The person can tell. There a
+  // glint on the product takes up the room below the highlights, but the paper still has it.
   if (statistics && !corrections.some(({ kind }) => kind === 'exposure') && !isStudioLightBackground(statistics)
-    && statistics.highlightChannel > 0 && -Math.log2(linear(statistics.highlightChannel)) >= BRIGHTER_ROOM_STOPS) readings.push('brighter');
+    && (statistics.exposureEvidence?.maybeWhitePaper
+      || statistics.highlightChannel > 0 && -Math.log2(linear(statistics.highlightChannel)) >= BRIGHTER_ROOM_STOPS)) readings.push('brighter');
   if (lean?.confident && Math.abs(lean.angleMillidegrees) >= LEAN_MILLIDEGREES) readings.push('straighten');
   return readings;
 }

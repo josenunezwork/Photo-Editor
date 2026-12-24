@@ -1,7 +1,7 @@
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { isStraightenRequestV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
-import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
+import { autoCorrectionKind, namedCorrectionKind, statisticsForAskV1 } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { isVagueBackdropAskV1, vagueBackdropWordsV1 } from '@/lib/automation/agent/creativePartner/vagueAskReading';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -89,8 +89,8 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   const compound = readCreativeAssignmentCompoundStepsV1(words, document);
   if (compound.unboundProtection || compound.exclusion) return { kind: 'admit-first' };
   // “Tidy the background”, or “whiten it” on a light backdrop, is a background edit. Until the photo is measured only the session can tell.
-  if (compound.steps.some(step => photoStatistics ? vagueBackdropWordsV1(step, photoStatistics) !== null : isVagueBackdropAskV1(step))) {
-    return { kind: photoStatistics && compound.steps.length === 1 ? 'subject-background' : 'admit-first' };
+  if (photoStatistics ? vagueBackdropWordsV1(words, photoStatistics) !== null : isVagueBackdropAskV1(words)) {
+    return { kind: photoStatistics ? 'subject-background' : 'admit-first' };
   }
   if (compound.steps.length > 1 && compound.steps.some(step => readSubjectBackgroundRequest(step, 'local', document) !== null)) {
     return { kind: 'admit-first' };
@@ -174,7 +174,7 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
       scope: { kind: 'whole-photo' },
       text: wholeFrame.text,
       conversation: emptyConversation,
-      photoStatistics,
+      photoStatistics: statisticsForAskV1(words, photoStatistics),
     });
   } catch {
     return { kind: 'admit-first' };
@@ -196,7 +196,7 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   }
   if (
     photoStatistics === null
-    && (autoCorrectionKind(wholeFrame.text) !== null || clauses.some(clause => autoCorrectionKind(clause.wording) !== null))
+    && (autoCorrectionKind(wholeFrame.text) !== null || clauses.some(clause => namedCorrectionKind(clause.wording) !== null))
   ) {
     return { kind: 'admit-first' };
   }
@@ -211,6 +211,9 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
 
   if (interpreted.graph.operations.length === 0 && clauses.every(clause => clause.support !== 'executable')) {
     if (clauses.every(clause => clause.support === 'already-satisfied' && describeAlreadySatisfiedReplyV1(clause.wording) !== null)) {
+      // “Fix this” found nothing to change. Only the session can say what it saw instead, a lean included, and offer it.
+      const vague = autoCorrectionKind(words);
+      if (vague !== null && vague !== 'colour') return { kind: 'admit-first' };
       const reply = describeAlreadySatisfiedReplyV1(words) ?? describeAlreadySatisfiedReplyV1(clauses[0]!.wording);
       return { kind: 'instant-unserved', brief: interpreted.brief, refusal: null, reply };
     }

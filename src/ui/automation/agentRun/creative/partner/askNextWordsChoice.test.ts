@@ -4,6 +4,7 @@ import type { CreativeAssignmentOperationV1 } from '@/lib/automation/agent/creat
 import { isStraightenRequestV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { askNextWords } from './askNextWordsChoice';
 import { noteAskVagueReadings, peekAskVagueReadings } from './askNextWordsChoiceReadings';
+import { askOnDeviceGraphV1 } from './askOnDevice';
 
 const WORDS = 'fix this';
 const graph = (...kinds: CreativeAssignmentOperationV1['kind'][]) => ({ ...creativeAssignmentGraphFixtureV1(),
@@ -11,13 +12,6 @@ const graph = (...kinds: CreativeAssignmentOperationV1['kind'][]) => ({ ...creat
 const ids = (input: Parameters<typeof askNextWords>[0]) => askNextWords(input).map(step => step.id);
 
 describe('the other readings of a vague request in the next-words row', () => {
-  it('leads the one step after Keep with a reading the kept edit does not already hold', () => {
-    const kept = { graph: graph('brightness-contrast'), kept: true, limit: 1 };
-    expect(ids({ ...kept, readings: ['brighter', 'straighten'] })).toEqual(['brighter']);
-    expect(ids({ ...kept, graph: graph('exposure'), readings: ['brighter', 'straighten'] })).toEqual(['straighten']);
-    expect(ids(kept)).toEqual(['vibrant']);
-  });
-
   it('takes the place of trying the same words again after Discard', () => {
     const discarded = { graph: graph('brightness-contrast'), kept: false, discarded: true, discardedWords: WORDS, stack: { discarded: [WORDS] } };
     expect(ids({ ...discarded, readings: ['brighter', 'straighten'] })).toEqual(['brighter', 'straighten', 'edit-words']);
@@ -29,25 +23,38 @@ describe('the other readings of a vague request in the next-words row', () => {
     expect(ids({ graph: graph('brightness-contrast'), kept: false })).toEqual([]);
     const answered = { graph: null, kept: false };
     expect(ids(answered)).toEqual([]);
-    const steps = askNextWords({ ...answered, readings: ['straighten'] });
-    expect(steps.map(step => step.id)).toEqual(['straighten']);
-    expect(isStraightenRequestV1(steps[0]!.text)).toBe(true);
+    expect(ids({ ...answered, readings: ['straighten'] })).toEqual(['straighten']);
+  });
+
+  it('asks for the photo by name, so a layer selected beside Ask never takes the words, and drafts what the short words do', () => {
+    const steps = askNextWords({ graph: null, kept: false, readings: ['brighter', 'straighten'] });
+    expect(steps.every(({ text }) => /\bthe photo\b/u.test(text))).toBe(true);
+    const [brighter, straighten] = steps.map(({ text }) => text) as [string, string];
+    const photo = { documentId: 'mug', width: 1200, height: 800 };
+    const drafted = (text: string) => askOnDeviceGraphV1(text, photo)?.operations;
+    expect(drafted(brighter)).toMatchObject([{ kind: 'exposure', scope: { kind: 'whole-photo' } }]);
+    expect(drafted(brighter)).toEqual(drafted('make it brighter'));
+    expect(isStraightenRequestV1(straighten)).toBe(true);
   });
 
   it('drops a reading only when that reading itself was turned down', () => {
     const answered = { graph: null, kept: false, readings: ['brighter', 'straighten'] as const };
     expect(ids({ ...answered, stack: { discarded: ['fix the exposure'] } })).toEqual(['brighter', 'straighten']);
     expect(ids({ ...answered, stack: { discarded: ['Make it brighter.'], refused: ['straighten it'] } })).toEqual([]);
+    expect(ids({ ...answered, stack: { discarded: askNextWords(answered).map(({ text }) => text) } })).toEqual([]);
   });
 });
 
 describe('the noted readings', () => {
   afterEach(() => noteAskVagueReadings(null));
-  it('belong to the words and the photo they were measured for', () => {
-    noteAskVagueReadings({ documentId: 'mug', text: WORDS, readings: ['brighter'] });
-    expect(peekAskVagueReadings('mug', ` ${WORDS} `)).toEqual(['brighter']);
-    expect(peekAskVagueReadings('lamp', WORDS)).toEqual([]);
-    expect(peekAskVagueReadings('mug', 'warmer')).toEqual([]);
-    expect(peekAskVagueReadings(undefined, WORDS)).toEqual([]);
+  it('belong to the words and to the photo as it was measured', () => {
+    const mug = { id: 'mug', revision: 3 };
+    noteAskVagueReadings({ documentId: 'mug', revision: 3, text: WORDS, readings: ['brighter'], seen: 'dim' });
+    expect(peekAskVagueReadings(mug, ` ${WORDS} `)).toMatchObject({ readings: ['brighter'], seen: 'dim' });
+    for (const [document, words] of [[{ ...mug, id: 'lamp' }, WORDS], [mug, 'warmer'], [null, WORDS]] as const) {
+      expect(peekAskVagueReadings(document, words)).toEqual({ readings: [], seen: null });
+    }
+    // An edit ends the offers. The answer stays the one that was given.
+    expect(peekAskVagueReadings({ ...mug, revision: 4 }, WORDS)).toEqual({ readings: [], seen: 'dim' });
   });
 });

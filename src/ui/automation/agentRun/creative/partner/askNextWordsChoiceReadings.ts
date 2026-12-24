@@ -1,19 +1,28 @@
 import type { VagueReading } from '@/lib/automation/agent/creativePartner/vagueAskReading';
 
-type NotedReadings = Readonly<{ documentId: string; text: string; readings: readonly VagueReading[] }>;
+/** What Ask saw where a vague request changed nothing: too little white, a lean, or nothing it can fix. */
+export type AskVagueSeen = 'dim' | 'leans' | 'settled';
+type VagueAnswer = Readonly<{ readings: readonly VagueReading[]; seen: AskVagueSeen | null }>;
+type NotedAnswer = VagueAnswer & Readonly<{ documentId: string; revision: number; text: string }>;
+
+const NOTHING_NOTED: VagueAnswer = Object.freeze({ readings: Object.freeze([]), seen: null });
 
 /**
- * What else the newest vague request may have meant, measured by the photo's host as it read the words. In memory, for
- * one request on one photo. The host notes it before the answer settles, so the panel finds it when it draws the
- * answer and nothing has to listen for a change.
+ * What else the newest vague request may have meant and what Ask saw, measured by the photo's host as it read the words.
+ * In memory, for one request on one photo. The host notes it before the answer settles, so the panel finds it when it
+ * draws the answer and nothing has to listen for a change.
  */
-let noted = null as NotedReadings | null;
+let noted = null as NotedAnswer | null;
 
-export function noteAskVagueReadings(next: NotedReadings | null): void {
+export function noteAskVagueReadings(next: NotedAnswer | null): void {
   noted = next;
 }
 
-/** The other readings for these words on this photo; none for any other request. */
-export function peekAskVagueReadings(documentId: string | null | undefined, text: string): readonly VagueReading[] {
-  return noted !== null && noted.documentId === documentId && noted.text.trim() === text.trim() ? noted.readings : [];
+/**
+ * The note for these words on this photo; nothing for any other request. An edit takes the readings away, because they
+ * were measured before it. What Ask saw stays: it is the answer already given, and must not turn into another one.
+ */
+export function peekAskVagueReadings(document: Readonly<{ id: string; revision: number }> | null | undefined, text: string): VagueAnswer {
+  if (!noted || noted.documentId !== document?.id || noted.text.trim() !== text.trim()) return NOTHING_NOTED;
+  return noted.revision === document.revision ? noted : { ...NOTHING_NOTED, seen: noted.seen };
 }

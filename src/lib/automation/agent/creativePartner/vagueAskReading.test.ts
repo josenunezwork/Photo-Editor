@@ -1,25 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
+import { autoCorrectionKind } from './autoCorrectionRequest';
 import { interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
 import { analyseLookPhoto } from './lookPhotoAnalysis';
 import { analysePhotoStatistics, type PhotoStatistics } from './photoStatistics';
 import { withExposureEvidence } from './photoStatisticsExposure';
 import { issueSubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
-import { isVagueBackdropAskV1, otherVagueReadingsV1, readVagueAsk, vagueBackdropWordsV1 } from './vagueAskReading';
+import { asksWhatToWhitenV1, isVagueBackdropAskV1, otherVagueReadingsV1, readVagueAsk, vagueBackdropWordsV1 } from './vagueAskReading';
 
 type Rgb = readonly [number, number, number];
 const SIZE = 48, BROWN: Rgb = [70, 48, 38], PALE: Rgb = [150, 142, 132];
-/** One product on an even backdrop, measured as Ask measures the open photo. */
-function measured(backdrop: number, product: Rgb = BROWN): PhotoStatistics {
+/** One product, `wide` and `high` of the frame, on an even backdrop, measured as Ask measures the open photo. */
+function measured(backdrop: number | Rgb, product: Rgb = BROWN, wide = 0.375, high = 0.54): PhotoStatistics {
   const data = new Uint8Array(SIZE * SIZE * 4), dimensions = { width: SIZE, height: SIZE };
+  const around: Rgb = typeof backdrop === 'number' ? [backdrop, backdrop, backdrop] : backdrop, middle = (SIZE - 1) / 2;
   for (let i = 0; i < SIZE * SIZE; i++) {
-    const x = i % SIZE, y = Math.floor(i / SIZE);
-    data.set([...(x >= 15 && x < 33 && y >= 12 && y < 38 ? product : [backdrop, backdrop, backdrop]), 255], i * 4);
+    const on = Math.abs(i % SIZE - middle) < SIZE * wide / 2 && Math.abs(Math.floor(i / SIZE) - middle) < SIZE * high / 2;
+    data.set([...(on ? product : around), 255], i * 4);
   }
   return analyseLookPhoto({ ...dimensions, data }, withExposureEvidence(analysePhotoStatistics(data, undefined, dimensions), data, undefined, dimensions))!;
 }
-const LIGHT = measured(234), DIM = measured(160), DIM_PALE = measured(160, PALE);
+/** A photo dark all over is lifted; a dim backdrop alone may be white paper or a grey wall, so its light stays. */
+const LIGHT = measured(234), DIM = measured(160), DIM_PALE = measured(160, PALE), DARK = measured(80);
 const { exposureEvidence: _evidence, ...BATCH } = DIM;
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
@@ -44,18 +47,28 @@ const COMPLAINTS = ['something is off', "something's not right with this photo",
 
 describe('vague words on the photo open in Ask', () => {
   it('gives “clean it up” and an unnamed complaint the correction the Clean up button makes', () => {
-    const button = read('enhance', DIM);
+    const button = read('enhance', DARK);
     expect(kinds(button)).toContain('exposure');
     for (const words of [...CLEAN_UP, ...COMPLAINTS]) {
-      const reading = read(words, DIM);
+      const reading = read(words, DARK);
       expect(reading.made, words).toEqual(button.made);
       expect(reading.support, words).toEqual(button.support);
     }
-    const inArea = read('clean it up', DIM, marked(DIM));
+    const inArea = read('clean it up', DARK, marked(DARK));
     expect(inArea.made).toEqual(button.made);
     expect(inArea.graph.operations.every(({ scope }) => scope.kind === 'region')).toBe(true);
-    for (const words of ['the lighting is bad', 'bad lighting', 'the light looks off']) expect(read(words, DIM).made, words).toEqual(read('fix the lighting', DIM).made);
-    expect(read('make it look expensive', DIM).made).toEqual(read('make it look professional', DIM).made);
+    for (const words of ['the lighting is bad', 'bad lighting', 'the light looks off']) expect(read(words, DARK).made, words).toEqual(read('fix the lighting', DARK).made);
+    expect(read('make it look expensive', DARK).made).toEqual(read('make it look professional', DARK).made);
+  });
+
+  it('reads a message that is vague in every part as one request, and no other', () => {
+    for (const words of ['it looks bad, fix it', 'Something is off. Can you fix this photo?', 'fix it because it looks cheap', 'clean it up and make it better', 'it looks cheap and ugly', "it's bad so enhance it", 'fix it and make it better']) {
+      expect([autoCorrectionKind(words), read(words, DARK).made], words).toEqual(['all', read('enhance', DARK).made]);
+    }
+    expect(autoCorrectionKind('the lighting is bad, fix it')).toBe('light');
+    for (const words of ['it looks bad, make it darker', 'the lighting is bad, darken it', 'fix the colors, it looks bad', 'clean it up and make it warmer', 'something is off with the label', 'undo that, it looks bad', 'fix it with the pen']) {
+      expect(autoCorrectionKind(words), words).toBeNull();
+    }
   });
 
   it('keeps the readings project sets run on, which carry no exposure evidence', () => {
@@ -84,6 +97,15 @@ describe('vague words on the photo open in Ask', () => {
     expect(read('whiten it', DIM, marked(DIM)).made).toEqual([{ kind: 'exposure', exposureMilliEv: 240 }, { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -350 }]);
   });
 
+  it.each<[string, Rgb]>([['charcoal', [60, 60, 64]], ['blue', [50, 90, 170]], ['wood', [120, 80, 45]]])('asks which part to whiten for a white product that fills the frame on a %s backdrop', (_name, backdrop) => {
+    for (const size of [0.7, 0.8, 0.94]) {
+      const statistics = measured(backdrop, [242, 242, 240], size, size), { subjectBounds: _found, ...unfound } = statistics;
+      for (const words of ['whiten it', 'make it whiter', 'whiten this photo']) expect(vagueBackdropWordsV1(words, statistics), `${words}, ${size}`).toBeNull();
+      expect(asksWhatToWhitenV1('whiten it', statistics), `${size}`).toBe(true);
+      expect(vagueBackdropWordsV1('tidy the background', unfound), `${size}`).toBeNull();
+    }
+  });
+
   it('takes the background words past the click only on a light backdrop or once the subject is found', () => {
     const { subjectBounds: _found, ...cream } = LIGHT;
     for (const words of ['tidy the background', 'the background is messy', 'fix the background', 'clean the backdrop up', 'make the background look nicer']) {
@@ -93,18 +115,24 @@ describe('vague words on the photo open in Ask', () => {
     }
   });
 
-  it('does not add the same measured amounts to a draft that already holds them', () => {
-    const next = (words: string, previous: ReturnType<typeof read>) => {
+  it('does not add a measured amount to a draft that already holds as much', () => {
+    const next = (words: string, previous: ReturnType<typeof read>, more: Partial<Input> = { measuredOnce: true }) => {
       const intentRevision = previous.brief.intentRevision + 1;
-      return read(words, DIM, { graph: previous.graph, brief: { ...previous.brief, intentRevision }, attempt: { ...creativeAssignmentAttemptFixtureV1(), intentRevision } });
+      return read(words, DARK, { graph: previous.graph, brief: { ...previous.brief, intentRevision }, attempt: { ...creativeAssignmentAttemptFixtureV1(), intentRevision }, ...more });
     };
-    const first = read('fix this', DIM), again = next('something is off', first);
-    expect(again.made).toEqual(first.made);
-    expect(again.brief.clauses.at(-1)?.support).toBe('already-satisfied');
-    // A step taken since stays, and what the draft still holds is not added to it.
-    const warmer = next('make it warmer', first);
-    expect(warmer.made).not.toEqual(first.made);
-    expect(next('fix this', warmer).made).toEqual(warmer.made);
+    const light = (reading: ReturnType<typeof read>) => reading.made.flatMap(operation => operation.kind === 'exposure' ? [operation.exposureMilliEv] : [])[0] ?? 0;
+    const first = read('fix this', DARK), lift = light(first);
+    expect(lift).toBeGreaterThanOrEqual(800);
+    for (const words of ['fix this', 'something is off', 'clean it up']) expect(next(words, first).made, words).toEqual(first.made);
+    const brighter = next('Make it brighter', first);
+    expect(light(brighter)).toBeGreaterThan(lift);
+    for (const words of ['fix this', 'the lighting is bad', 'fix this and make it warmer']) expect(light(next(words, brighter)), words).toBe(light(brighter));
+    // A smaller step the same way becomes the measured one; a step the other way is kept and counted.
+    const some = next('Make it brighter', read('make it warmer', DARK)), less = next('darken it', read('make it warmer', DARK));
+    expect([light(some) < lift, light(next('fix this', some))]).toEqual([true, lift]);
+    expect(light(next('fix this', less))).toBe(lift + light(less));
+    // A project set adds, as its recorded runs do.
+    expect(light(next('fix this', first, {}))).toBe(2 * lift);
   });
 
   it('still darkens when the words say the photo is too bright', () => {
@@ -115,11 +143,16 @@ describe('vague words on the photo open in Ask', () => {
 describe('what else a vague request may have meant', () => {
   const lean = (angleMillidegrees: number) => ({ confident: true, angleMillidegrees }) as const;
   it('offers Brighter where the light was left alone and there is room for it', () => {
-    expect(kinds(read('fix this', DIM_PALE))).not.toContain('exposure');
-    expect(otherVagueReadingsV1(DIM_PALE, read('fix this', DIM_PALE).made, null)).toEqual(['brighter']);
-    expect(otherVagueReadingsV1(DIM, read('fix this', DIM).made, null)).toEqual([]);
+    for (const dim of [DIM, DIM_PALE]) {
+      expect(kinds(read('fix this', dim))).not.toContain('exposure');
+      expect(otherVagueReadingsV1(dim, read('fix this', dim).made, null)).toEqual(['brighter']);
+    }
+    expect(otherVagueReadingsV1(DARK, read('fix this', DARK).made, null)).toEqual([]);
     expect(otherVagueReadingsV1(LIGHT, read('fix this', LIGHT).made, null)).toEqual([]);
-    expect(otherVagueReadingsV1({ ...DIM_PALE, highlightChannel: 1 }, [], null)).toEqual([]);
+    // A glint takes up the room below the highlights, but dim paper still has it.
+    const glinting = { ...DIM_PALE, highlightChannel: 1 };
+    expect(otherVagueReadingsV1(glinting, [], null)).toEqual(['brighter']);
+    expect(otherVagueReadingsV1({ ...glinting, exposureEvidence: undefined }, [], null)).toEqual([]);
   });
 
   it('offers Straighten only for a lean the level check is sure of', () => {

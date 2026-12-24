@@ -62,6 +62,7 @@ import { ASK_CHIP_CLASS } from './askConversationStyle';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { AskNextWords } from './AskNextWords';
 import { peekAskVagueReadings } from './askNextWordsChoiceReadings';
+import { ASK_VAGUE_SEEN_COPY } from './askNextWordsCopy';
 import { AskKeptSeatContext, type AskKeptOffers, type AskKeptSeat } from './askKeptStep';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1, readCreativeAssignmentLayerFromAreaV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { layerFromAreaRefusalForV1 } from '@/ui/canvas/agent/layerFromAreaRefusal';
@@ -1146,6 +1147,8 @@ export function AskExperience(props: AskExperienceProps) {
   // A glare request drafts on the device as recovered highlights: say the glare is still there and offer the engine.
   const glareOffer = askGlareOffer({ requestText: latestMessage?.text, areaMarked: markedMask !== null, onOpenEngine, onConnectEngine,
     draftGraph: !setReviewOpen && !taskWorkspaceActive && replySettled && currentRequestDrafted && !kept && !undone && view.reply?.kind === 'draft' ? view.currentDraft?.graph ?? null : null });
+  // "Fix this": what else it may have meant, which is no new idea and so offered beside a draft too, and what Ask saw where it changed nothing.
+  const vague = engineRouted || !replySettled ? null : peekAskVagueReadings(openDocument, latestWords);
   // A removal (or "this") the quick edits did not understand is answered in Ask's own words, naming the tool that can.
   const removalHint = (removalTarget !== null || pointRequest) && !activeAskArea.hasArea && !currentRequestDrafted && view.reply?.kind === 'hint' && view.reply.reason === 'not-understood';
   const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
@@ -1158,7 +1161,7 @@ export function AskExperience(props: AskExperienceProps) {
     : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? ASK_COPY.enginePromptForRequest(engineWords)
     : latestMessage?.replyDrafted === false ? (latestMessage.reply === unboundRefusal ? null : latestMessage.reply ?? null)
     : removalHint ? sayFailure(ASK_REFUSAL_COPY.unsupported)
-    : glareOffer.withNote(onDeviceWords(askReplyLineV1(view)))));
+    : glareOffer.withNote(vague?.seen ? ASK_VAGUE_SEEN_COPY[vague.seen] : onDeviceWords(askReplyLineV1(view)))));
   const replyLine = areaWords(askedReplyLine);
   // A request refused while an area is marked is answered with up to three things that do work in an area.
   const areaRefused = !engineRouted && activeAskArea.hasArea && hasOpenPhoto && replySettled && !kept && !undone && !currentRequestDrafted
@@ -1418,8 +1421,7 @@ export function AskExperience(props: AskExperienceProps) {
     && !(props.canReviewProject && parsePhotoTriageRequest(latestWords) !== null);
   // An unkept draft gets no new-edit chips in the thread: its corrections are the refine row on the photo, and new ideas
   // wait for Keep or Discard (result:2). After Keep the one Next row holds the edits, Same on Other Photos and Export.
-  // "Fix this" also offers what else it may have meant on this photo, with a draft or without: that is no new idea.
-  const nextReadings = engineRouted || !replySettled ? [] : peekAskVagueReadings(openDocument?.id, latestWords);
+  const nextReadings = vague?.readings ?? [];
   const nextMoment = unkeptDraft ? nextReadings.length > 0 && !showProgressive ? 'answered' as const : null
     : kept && !undone && !setReviewOpen ? 'kept' as const : discardedTurn ? 'discarded' as const
       : nextReadings.length > 0 && view.currentDraft === null && !undone && !setReviewOpen && !taskWorkspaceActive ? 'answered' as const : null;

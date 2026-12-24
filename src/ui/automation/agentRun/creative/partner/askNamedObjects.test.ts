@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { canDraftCreativeAssignmentInRegionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { withExposureEvidence } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
 import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { askEngineOpenLabel, askEngineOpenTarget } from './askEngineOpenRoute';
@@ -76,6 +79,52 @@ describe('askNamesUnreadObjectV1', () => {
       'make the colors warmer', 'make the lighting warmer', 'make the shadows blue', 'brighten the eyes', 'make the midtones brighter', 'make the darks brighter', '']) {
       expect(askNamesUnreadObjectV1(words), words).toBe(false);
     }
+  });
+});
+
+describe('a request that is vague only in part, or not at all', () => {
+  /** Where each of these went before Ask knew any vague words. With an engine set up, Send starts it at once for the second list. */
+  const DEVICE = [
+    'darken it, it looks off', 'the lighting is bad, darken it', 'it looks bad, make it darker', 'make it brighter, the lighting is bad', 'make it warmer, it looks cheap',
+    'clean it up and make it warmer', 'fix this and make it warmer', 'clean up the background, replace it with marble', 'whiten it and make it warmer', 'whiten it and remove the label',
+    'it looks bad, crop it to square', 'it looks off, straighten it', 'fix the lighting, it looks bad', 'fix the colors, it looks bad', 'the lighting is bad, add contrast',
+    'clean it up, then crop to a square', 'clean it up for my shop', 'clean it up but keep the label', 'fix this but not the background', 'enhance it and remove the background',
+    'make it better and add a shadow', 'tidy the background and make it brighter', 'whiten the background and fix this', 'remove the background, it looks bad', 'whiten it but not the product',
+    'clean it up and remove the wires', 'something is off, make the label blue', 'the background looks bad, blur it', 'make it brighter and tidy the background', 'fix it with the pen',
+    'something is off and add a vignette', 'darken it', 'make it brighter', 'make it warmer', 'crop to square', 'whiten the background', 'make the label blue', 'sharpen it', 'add contrast', 'black and white',
+    'clean up the label', 'whiten the teeth', 'fix the color cast', 'white balance', 'blur the background', 'increase contrast and sharpen it', 'clean it up a bit', 'clean it up more', 'whiten it more',
+    'make it pop', 'make it nicer', 'it looks flat', 'it looks dull', "it's too dark", "it's too bright",
+  ];
+  const ENGINE = [
+    'something is off with the label', 'something is wrong with the logo', 'something is weird with the shadow', 'something is wrong with the handle', 'the background is messy, replace it with marble',
+    'tidy the background and add a plant', 'it looks bad, remove the label', 'it looks cheap, make the background marble', 'it looks bad on the left', 'the lighting is bad on the left',
+    'undo that, it looks bad', 'never mind, it looks bad', 'make it look expensive and warmer', 'it looks bad, try again', 'it looks weird, what happened?', 'it looks bad with the shadow',
+    'the light looks off, make it a sunset', 'it looks cheap, put it on a beach', 'remove the label', 'remove the background', 'add a plant', 'replace the background with marble', 'put it on a beach', 'fix the label',
+    'clean up the wires', 'make the background white', 'undo that', 'what is wrong with it?', 'does it look bad?', 'is the lighting bad?', "it doesn't look bad", 'not bad', "don't clean it up", "don't fix it",
+    'it looks good', 'nothing is wrong', 'it looks amazing', 'make it amazing', 'make it look like a magazine', 'mejora la foto', 'more', 'a bit less', 'start over', 'make it less cheap', 'make it look like an ad',
+  ];
+  const VAGUE = [
+    'fix this', 'enhance', 'make it better', 'fix the lighting', 'fix the exposure', 'clean it up', 'make it cleaner', 'it looks bad', 'something is off', 'it looks cheap and ugly', 'the lighting is bad', 'make it look expensive',
+    'it looks bad, fix it', 'something is off, can you fix it?', 'clean it up and make it better', "it doesn't look right", 'whiten it',
+  ];
+  const measured = (backdrop: readonly number[], product: readonly number[]) => {
+    const data = new Uint8Array(64 * 64 * 4), dimensions = { width: 64, height: 64 };
+    for (let i = 0; i < 64 * 64; i++) data.set([...(Math.abs(i % 64 - 31.5) < 15 && Math.abs(Math.floor(i / 64) - 31.5) < 15 ? product : backdrop), 255], i * 4);
+    const plain = analysePhotoStatistics(data, undefined, dimensions);
+    return { open: withExposureEvidence(plain, data, undefined, dimensions), plain };
+  };
+  it.each([
+    ['dim', measured([165, 165, 165], [70, 30, 20])], ['very dark', measured([80, 80, 80], [70, 48, 38])],
+    ['well exposed', measured([234, 234, 234], [120, 80, 60])], ['blown-out', measured([255, 241, 201], [255, 69, 69])],
+  ])('goes where it went, and drafts what it drafted, on a %s photo', (_name, { open, plain }) => {
+    const stays = (words: string) => autoCorrectionKind(words) !== null || askOnDeviceServesV1(words, photo, open);
+    const draft = (words: string, statistics: typeof open) => JSON.stringify(askOnDeviceGraphV1(words, photo, statistics)?.operations);
+    expect(DEVICE.filter(words => !stays(words))).toEqual([]);
+    expect(ENGINE.filter(stays)).toEqual([]);
+    // A project set's numbers carry no evidence, so they read every request as Ask did before.
+    expect([...DEVICE, ...ENGINE].filter(words => draft(words, open) !== draft(words, plain))).toEqual([]);
+    // Vague all through, a request is answered here.
+    expect(VAGUE.filter(words => !stays(words))).toEqual([]);
   });
 });
 
