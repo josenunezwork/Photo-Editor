@@ -327,7 +327,7 @@ import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
 import { extractedSwatchesToast } from './paletteExtractCopy';
 import { PICKER_LOUPE_CANVAS_SIZE } from './hooks/pickerLoupe';
 import { pickerSampleLayer, useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
-import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
+import { cropFrameAtRest, useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
@@ -2408,7 +2408,7 @@ export function CanvasView() {
     // deferred commit until their pointerup/cancel path settles. Saving or a
     // document transition here could serialize a pre-commit model after its
     // pixels have already changed.
-    || interactionRef.current !== null
+    || (interactionRef.current !== null && !cropFrameAtRest(interactionRef.current))
     || moveRef.current !== null
     || sourceDocumentDraftIsActive()
   ), [healStrokeRef, cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);

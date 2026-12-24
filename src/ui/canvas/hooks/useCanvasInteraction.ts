@@ -305,6 +305,7 @@ import { nextWheelRun, panWithinReach, queueWheelStep, wheelStep, type WheelRun,
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
+import { cropCoversPhoto, cropFrameAtRest } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
 import { SHOWS_PEN_PATH, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
@@ -515,7 +516,7 @@ function canvasDraftOf(live: CanvasInteraction): CanvasDraft | null {
     case 'lasso': return live.mode === 'polygon'
       ? { kind: live.mode, label: 'Lasso point', points: live.points }
       : { kind: live.mode, label: 'Selection', points: [live.points] };
-    case 'crop': return {
+    case 'crop': return live.applying || cropFrameAtRest(live) ? null : {
       kind: live.type,
       label: 'Crop box',
       mark: JSON.stringify([live.rect, live.angle ?? 0, live.constrain, live.drawHorizon, live.horizon?.current, live.turn && live.current]),
@@ -2176,7 +2177,7 @@ export interface CanvasInteractionPorts {
   readonly applySelection: EditorState['applySelection'];
   readonly previewDocument: EditorState['previewDocument'];
   readonly commitDocumentChange: EditorState['commitDocumentChange'];
-  readonly executeManualDocumentGeometry: (operation: DocumentGeometryOperation) => void;
+  readonly executeManualDocumentGeometry: (operation: DocumentGeometryOperation) => void | Promise<unknown>;
   readonly commitCompletedResourceCommand: EditorState['commitCompletedResourceCommand'];
   readonly setForegroundColor: EditorState['setForegroundColor'];
   readonly setBackgroundColor: EditorState['setBackgroundColor'];
@@ -6524,12 +6525,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const angle = options?.angle ?? 0;
       if (!rectHasArea(rect)) return;
       const crop = cropOutputRect(rect, currentDocument, angle, options?.constrain !== false);
+      if (cropCoversPhoto(crop, currentDocument, angle)) return;
       const operation: DocumentGeometryOperation = { kind: 'crop', x: crop.x, y: crop.y, width: crop.w, height: crop.h, ...(angle ? { angle } : {}) };
       // The shared executor rejects while a source document edit is active.
       // Retire this crop interaction before entering its synchronous preflight.
+      // The painted frame stays until the cropped photo is in the store, where
+      // useCropPreviewEntry swaps it: without it the uncropped photo would show for some frames.
+      const applying = { source: currentDocument, rect: crop };
       interactionRef.current = null;
-      setInteraction(null);
-      executeManualDocumentGeometry(operation);
+      setInteraction((current) => (current?.type === 'crop'
+        ? { ...current, rect, angle, constrain: options?.constrain, drag: undefined, turn: undefined, applying }
+        : null));
+      void Promise.resolve(executeManualDocumentGeometry(operation)).catch(() => undefined).then(() => {
+        if (useEditorStore.getState().document !== currentDocument) return;
+        // Nothing was cropped, so the box is the person's again.
+        setInteraction((current) => (current?.type === 'crop' && current.applying === applying ? { ...current, applying: undefined } : current));
+      });
     },
     [executeManualDocumentGeometry, interactionRef, setInteraction],
   );
@@ -7282,14 +7293,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'crop' && interaction?.type === 'crop') {
+      if (interaction.applying?.source === document) {
+        event.preventDefault();
+        return;
+      }
       if (interaction.drawHorizon) {
         startRectPointer(event, { ...interaction, horizon: { start: docPoint, current: docPoint, pointerId: event.pointerId, baseAngle: interaction.angle ?? 0 } });
         return;
       }
       const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
       const target = rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
+      // A box round the whole photo has nowhere to move, so a drag inside it draws a new one below.
+      const draws = target === 'move' && cropCoversPhoto(cropRect, document, interaction.angle);
 
-      if (target && target !== 'draw') {
+      if (target && target !== 'draw' && !draws) {
         const started = startRectPointer(event, {
           ...interaction,
           current: docPoint,
@@ -8166,7 +8183,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           if (interaction.drawHorizon) return 'draw';
           const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
           if (!rectHasArea(cropRect)) return null;
-          return hitCropTarget(cropRect, docPoint, viewport.zoom) ?? (cropPressTurns(cropRect, docPoint, viewport.zoom, document) ? cropTurnCursor(docPoint, document) : null);
+          const target = hitCropTarget(cropRect, docPoint, viewport.zoom);
+          // As the press: inside a box round the whole photo a drag draws.
+          if (target === 'move' && cropCoversPhoto(cropRect, document, interaction.angle)) return 'draw';
+          return target ?? (cropPressTurns(cropRect, docPoint, viewport.zoom, document) ? cropTurnCursor(docPoint, document) : null);
         })()
       : null;
 
@@ -9168,7 +9188,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const target = state.document;
       if (target?.id !== from.id) return 'never';
       // The box belongs to Crop; another tool keeps it waiting until Crop is active again.
-      return !interactionRef.current
+      return (!interactionRef.current || cropFrameAtRest(interactionRef.current))
         && !hasLiveCanvasDraft()
         && state.activeTool === 'crop'
         && target.width === from.width
@@ -9598,7 +9618,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
       }
 
-      if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction) {
+      if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && (!interaction || cropFrameAtRest(interaction))) {
         // A layer or selection drag lives outside `interaction`; filling under
         // it would commit the live drag preview as the fill's before-document.
         // A live stroke is still writing pixels; a fill under it is refused.
