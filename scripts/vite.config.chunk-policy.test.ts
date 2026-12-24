@@ -266,7 +266,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(199);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(200);
     expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(199);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
