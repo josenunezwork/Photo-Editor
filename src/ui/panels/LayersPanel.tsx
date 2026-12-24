@@ -1074,7 +1074,7 @@ const LAYER_MASK_MENU_LABEL = 'Masks';
 const MOVE_NOTICE_MS = 3500;
 const MASK_HINT_MS = 5000;
 /** The plate that says what a drop or press will do, drawn where the pointer is. */
-const DROP_WORDS_CLASS = 'pointer-events-none absolute z-20 w-max truncate rounded bg-accent px-1.5 text-[11px] font-medium leading-[18px] text-on-accent';
+const DROP_WORDS_CLASS = 'pointer-events-none absolute z-20 w-max truncate rounded bg-action px-1.5 text-[11px] font-medium leading-[18px] text-on-action';
 /** Where a group's name and gray line start, past the chevron that hangs in the gutter: level with its children's names. */
 const GROUP_META_INSET_PX = 14;
 /** The edge is painted over the picture; a ring on the button itself sits under an opaque thumbnail. */
