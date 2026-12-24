@@ -1285,7 +1285,7 @@ fixed stacking scale so a new overlay picks its tier deliberately instead of inv
 | Tier | `z-` | Occupants |
 |---|---|---|
 | Chrome accents | `z-10` | inline badges/accents that only need to clear their own row |
-| Canvas HUD | `z-20` | over-canvas widgets: zoom/view bar, selection bar, next-steps strip |
+| Canvas bars | `z-20` | over-canvas widgets: zoom/view bar, selection bar, next-steps strip |
 | Pages | `z-page` | `ProjectHub` (`absolute inset-0 bg-app`), the notification bell, drag-drop and zoom readouts |
 | Full-bleed modal layers | `z-cover` | `CullMode` (opaque `bg-app`, above the hub), the busy/engine-error overlays |
 | Notices | `z-notice` | the notice seat in `AppShell`, over the hub and Cull |

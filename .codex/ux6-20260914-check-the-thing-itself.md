@@ -678,7 +678,7 @@ spec's integration instructions are recorded last.
 > refusal reason in its accessible name: `:10664`/`:10709`/`:10713` zoom out/in/fit take
 > `label={…Meta.label}` → `viewportZoomActionLabel` (`src/lib/shell/viewportZoom.ts:74-82`
 > returns `'Open a document to ' + meta.disabledVerb`); `:10759`/`:10762` rulers and pixel
-> grid → `canvasHudToggleLabel` (`src/lib/shell/canvasHud.ts:33-40` returns
+> grid → `canvasHudToggleLabel` (`canvasHud.ts:33-40`, a file since deleted, returns
 > `DISABLED_TOGGLE_LABELS[toggle]`); `:10726` the `100%` actual-size button takes `aria-
 > label={actualSizeMeta.label}` on the same disabled-verb path; `:10667-10679` the zoom
 > input's wrapper `<div>` takes `aria-label={zoomInputMeta.ariaLabel}` with

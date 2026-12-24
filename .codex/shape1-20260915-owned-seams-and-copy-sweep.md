@@ -92,7 +92,7 @@ The benefit is stated as lane parallelism and one-owner truth, never as size:
 Owns: `src/ui/canvas/CanvasView.tsx` (single writer this wave), `src/ui/canvas/overlay/CanvasViewBar.tsx`
 (new), `src/ui/canvas/overlay/canvasCornerSeats.ts` (new) and their tests, `CanvasView.viewChrome.contract.test.ts`,
 `transientDocumentPreviewWiring.contract.test.ts`, one-line constant adoptions in
-`src/ui/canvas/overlay/NotificationCenter.tsx:25`, `src/ui/canvas/overlay/ContextualActionBar.tsx:45`
+`src/ui/canvas/overlay/NotificationCenter.tsx:25`, `src/ui/canvas/overlay/NextStepsStrip.tsx:45`
 and `src/ui/layout/AppShell.tsx:1329`, and the ADR 0068 §2 CanvasView addendum.
 
 1. **Scanner audit first (ADR 0068 §4.2, the QR2 recipe).** `chmod 000 src/ui/canvas/CanvasView.tsx`,

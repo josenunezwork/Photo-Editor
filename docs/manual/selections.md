@@ -590,7 +590,7 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 The **status bar** shows `Selection:` followed by, for example, `240 × 180 px · box 3.2% of canvas ·
 feather 4 px`, or `No selection`. The percentage is the bounding box's share of the canvas, not the
 selected area's — for a wand pick or a lasso the two differ, and **Copy Selection Status** on the
-canvas HUD reports the weighted coverage. Its tooltip adds the origin.
+selection bar reports the weighted coverage. Its tooltip adds the origin.
 
 The **on-canvas selection bar** appears whenever the selection has bounds, and shows its size and any
 feather beside four buttons:
