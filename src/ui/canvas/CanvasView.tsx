@@ -224,7 +224,7 @@ import {
 } from '@/lib/platform/fsAccess';
 import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/libraryDb';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
-import type { RecentFileKind } from '@/lib/recent/recent';
+import type { RecentFileKind } from '@/lib/recent/recentFiles';
 import {
   isCurrentRecentCapture,
   retireRecentCapture,

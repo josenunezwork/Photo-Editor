@@ -997,7 +997,7 @@ and its File System Access declarations support the feature-detected platform wr
   Restart recovery is intentionally RGBA8 with empty history; ordinary live tabs and exact context recovery remain the
   lossless paths.
 - `src/lib/platform/archiveLimits.ts` and `src/lib/platform/gpuTextureLimits.ts`: shared ZIP-expansion and WebGL-allocation preflight boundaries.
-- `src/lib/recent/recent.ts`: local recent-file metadata. Browser security still requires re-picking real files.
+- `src/lib/recent/recentFiles.ts`: local recent-file metadata. Browser security still requires re-picking real files.
 - `src/lib/platform/fsAccess.ts`: a thin, feature-detected wrapper around the File System Access API (`showOpenFilePicker`,
   `showDirectoryPicker`, `DataTransferItem.getAsFileSystemHandle`, and `queryPermission`/`requestPermission`
   re-grant). Every caller gates its UI on `supportsFileSystemAccess()` / `supportsDirectoryPicker()` and branches to a
