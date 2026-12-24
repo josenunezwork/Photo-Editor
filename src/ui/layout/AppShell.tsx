@@ -621,7 +621,6 @@ export function AppShell() {
   const setAgentWorkspaceSharedWidth = useAgentWorkspaceStore((state) => state.setSharedWidth);
   const askDockExpanded = useAgentWorkspaceStore((state) => state.askDockExpanded);
   const agentDockBesideAsk = useAgentWorkspaceStore((state) => state.dockBesideAsk);
-  const experienceMode = useEditorStore((state) => state.experienceMode);
   const closeAgentWorkspace = useCallback(() => {
     const state = useAgentWorkspaceStore.getState();
     if (state.hubAskProjectId !== null) {
