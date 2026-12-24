@@ -3479,10 +3479,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         releaseTabBusy();
         editFenceHeld = false;
         // The person is choosing a name, not waiting: "Saving…" returns once a file is chosen.
-        if (statusSaysSaving) {
-          statusSaysSaving = false;
-          recordLinkedProjectSaveAttempt(initialDocument, null);
-        }
+        if (statusSaysSaving) { statusSaysSaving = false; recordLinkedProjectSaveAttempt(initialDocument, null); }
         // Any of these files may be the one chosen, and emptied. Copy their documents while the person decides.
         const copiedAhead = [...documentFileHandlesRef.current.keys()];
         const thisDialog = Symbol('save dialog');
@@ -3502,10 +3499,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             return false;
           }
           fileName = pickedHandle.name || fileName;
-          if (!getProjectDocumentLink(initialDocument.id)) {
-            statusSaysSaving = true;
-            recordLinkedProjectSaveAttempt(initialDocument, { state: 'saving' });
-          }
+          if (!getProjectDocumentLink(initialDocument.id)) { statusSaysSaving = true; recordLinkedProjectSaveAttempt(initialDocument, { state: 'saving' }); }
         } catch (error) {
           // A slow archive can outlive the click that asked for it. Keep it, so
           // the next Save opens the dialog at once. If even that fresh click is
