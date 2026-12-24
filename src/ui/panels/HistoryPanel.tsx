@@ -126,9 +126,9 @@ import {
   HISTORY_COPY_SUMMARY_FAILED,
   HISTORY_COPY_SUMMARY_LABEL,
   HISTORY_KIND_FILTERS_LABEL,
-  HISTORY_RECIPE_EDIT_FIRST_HINT,
-  HISTORY_RECIPE_READY_HINT,
-  HISTORY_RECIPE_REDO_FIRST_HINT,
+  SAVE_STEPS_EDIT_FIRST_HINT,
+  SAVE_STEPS_READY_HINT,
+  SAVE_STEPS_REDO_FIRST_HINT,
   HISTORY_RECORD_HINT,
   HISTORY_RECORD_LABEL,
   HISTORY_RECORDING_BAR_LABEL,
@@ -207,13 +207,13 @@ import { useRovingRows, type RovingStopProps } from './useRovingRows';
 import { useHistoryBookmarkWorkflow, type HistoryBookmarkReview } from './useHistoryBookmarkWorkflow';
 import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
 import { HistoryTimelineReturnNotice, historyTimelineReturnNeedsAttention } from './HistoryTimelineReturnNotice';
-import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
+import { useSaveSteps } from './useSaveSteps';
 import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_CHIP_TOGGLE, BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { setHistoryRecordingDocument, useHistoryRecordingStore } from './HistoryPanelRecording';
-import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
+import { SAVE_STEPS_COPY } from './saveStepsCopy';
 import { useHistoryBookmarkReturnReview } from './useHistoryBookmarkReturnReview';
 import {
   HISTORY_BOOKMARK_RETURN_REVIEW_COPY,
@@ -234,7 +234,7 @@ import { DockPanelEmpty } from './DockPanelEmpty';
 
 const BOOKMARK_ROW_STOPS = ['jump', 'menu'] as const;
 /** Shared by the enabled and the refused menu item so the accessible name cannot drift. */
-const RECIPE_RECORDER_LABEL = HISTORY_RECIPE_WORKFLOW_COPY.title;
+const SAVE_STEPS_LABEL = SAVE_STEPS_COPY.title;
 
 /**
  * Below this many timeline entries, with no search or kind filter active, the search box and the
@@ -440,8 +440,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   const hasHistoryCommands = history.undoStack.length > 0 || history.redoStack.length > 0;
   const currentIndex = currentHistoryIndex(history);
   const clearHistoryWorkflow = useHistoryClearWorkflow();
-  const recipeWorkflow = useHistoryRecipeWorkflow();
-  const RecipeRecorder = recipeWorkflow.Recorder;
+  const saveSteps = useSaveSteps();
+  const SaveStepsDialog = saveSteps.Dialog;
   const [historySearch, setHistorySearch] = useState('');
   const [historyKindFilter, setHistoryKindFilter] = useState<HistoryIcon | null>(null);
   // Sticky once a person opens Find or types into it: clearing a filter never hides the box they
@@ -580,10 +580,10 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   // A refused button stays focusable, so its tooltip and name can say why it waits.
   const recipeRecorderDisabled = !hasDocument || history.undoStack.length === 0;
   const recipeRecorderTooltip = history.undoStack.length > 0
-    ? HISTORY_RECIPE_READY_HINT
+    ? SAVE_STEPS_READY_HINT
     : history.redoStack.length > 0
-      ? HISTORY_RECIPE_REDO_FIRST_HINT
-      : HISTORY_RECIPE_EDIT_FIRST_HINT;
+      ? SAVE_STEPS_REDO_FIRST_HINT
+      : SAVE_STEPS_EDIT_FIRST_HINT;
   const createBookmarkRefusal = !hasDocument || entries.length === 1 ? HISTORY_BOOKMARK_EDIT_FIRST_HINT
     : activeBookmarks.length >= MAX_HISTORY_BOOKMARKS ? historyBookmarkLimitLabel(MAX_HISTORY_BOOKMARKS) : null;
   const recordHint = documentId === null ? HISTORY_RECORD_NO_DOCUMENT_HINT : HISTORY_RECORD_HINT;
@@ -969,7 +969,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
 
   const openCreateBookmarkDialog = () => {
     bookmarkReturnReview.close();
-    if (recipeWorkflow.review) recipeWorkflow.close(recipeWorkflow.review.visit);
+    if (saveSteps.review) saveSteps.close(saveSteps.review.visit);
     const review = bookmarkWorkflow.begin(history, documentId, renderedReplacementEpoch);
     if (!review) return;
     setBookmarkDraftName(historyBookmarkDefaultName(activeBookmarks));
@@ -978,7 +978,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
 
   const openRenameBookmarkDialog = (bookmark: HistoryBookmark) => {
     bookmarkReturnReview.close();
-    if (recipeWorkflow.review) recipeWorkflow.close(recipeWorkflow.review.visit);
+    if (saveSteps.review) saveSteps.close(saveSteps.review.visit);
     bookmarkWorkflow.close();
     setBookmarkDraftName(bookmark.name);
     setBookmarkDialog({ kind: 'rename', bookmarkId: bookmark.id });
@@ -1104,14 +1104,14 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   const reviewBookmarkReturn = (bookmark: HistoryBookmark, origin: HTMLButtonElement) => {
     bookmarkWorkflow.close();
     setBookmarkDialog(null);
-    if (recipeWorkflow.review) recipeWorkflow.close(recipeWorkflow.review.visit);
+    if (saveSteps.review) saveSteps.close(saveSteps.review.visit);
     bookmarkReturnReview.begin(bookmark, origin);
   };
   const openRecipeReview = (origin: HTMLButtonElement) => {
     bookmarkReturnReview.close();
     bookmarkWorkflow.close();
     setBookmarkDialog(null);
-    recipeWorkflow.begin(origin);
+    saveSteps.begin(origin);
   };
 
   const showBookmarkInTimeline = (bookmark: HistoryBookmark, origin: HTMLButtonElement) => {
@@ -1357,7 +1357,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             detail={recipeRecorderTooltip}
             disabled={recipeRecorderDisabled}
             icon={SaveSteps}
-            meta={{ ariaLabel: recipeRecorderDisabled ? RECIPE_RECORDER_LABEL + ': ' + recipeRecorderTooltip : RECIPE_RECORDER_LABEL, tooltip: RECIPE_RECORDER_LABEL }}
+            meta={{ ariaLabel: recipeRecorderDisabled ? SAVE_STEPS_LABEL + ': ' + recipeRecorderTooltip : SAVE_STEPS_LABEL, tooltip: SAVE_STEPS_LABEL }}
             onClick={(event) => {
               // The recorder opens only from a focused opener, and a click does not focus a button in Safari.
               event.currentTarget.focus({ preventScroll: true });
@@ -1431,8 +1431,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 <DropdownMenu.Item
                   {...(recipeRecorderDisabled ? REFUSED_ROW_PROPS : {})}
                   aria-label={recipeRecorderDisabled
-                    ? dropdownItemDisabledMeta(RECIPE_RECORDER_LABEL, true, recipeRecorderTooltip).ariaLabel
-                    : RECIPE_RECORDER_LABEL}
+                    ? dropdownItemDisabledMeta(SAVE_STEPS_LABEL, true, recipeRecorderTooltip).ariaLabel
+                    : SAVE_STEPS_LABEL}
                   className={HISTORY_MORE_MENU_ITEM_CLASS}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
@@ -1443,7 +1443,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                     recipeSelectionPendingRef.current = 'recipe';
                   }}
                 >
-                  <span className={MENU_ROW_DIM_CLASS}>{RECIPE_RECORDER_LABEL}</span>
+                  <span className={MENU_ROW_DIM_CLASS}>{SAVE_STEPS_LABEL}</span>
                   <span className="text-[11px] leading-4 text-secondary">{recipeRecorderTooltip}</span>
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
@@ -1765,12 +1765,12 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         onSubmit={submitBookmarkDialog}
         open={bookmarkDialog !== null}
       />
-      {recipeWorkflow.review && !RecipeRecorder ? <p className="wait-quiet text-[11px] text-secondary" role="status">{HISTORY_RECIPE_WORKFLOW_COPY.loading}</p> : null}
-      {recipeWorkflow.loadFailed ? <div className="space-y-2 rounded-floating border border-warn-border bg-warn-surface p-2.5" role="status">
-        <p className="text-[11px] text-primary">{HISTORY_RECIPE_WORKFLOW_COPY.loadFailed}</p>
-        <button className="focus-ring rounded bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover" onClick={recipeWorkflow.dismissLoadFailure} type="button">{HISTORY_RECIPE_WORKFLOW_COPY.dismiss}</button>
+      {saveSteps.review && !SaveStepsDialog ? <p className="wait-quiet text-[11px] text-secondary" role="status">{SAVE_STEPS_COPY.loading}</p> : null}
+      {saveSteps.loadFailed ? <div className="space-y-2 rounded-floating border border-warn-border bg-warn-surface p-2.5" role="status">
+        <p className="text-[11px] text-primary">{SAVE_STEPS_COPY.loadFailed}</p>
+        <button className="focus-ring rounded bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover" onClick={saveSteps.dismissLoadFailure} type="button">{SAVE_STEPS_COPY.dismiss}</button>
       </div> : null}
-      {recipeWorkflow.review && RecipeRecorder ? <RecipeRecorder workflow={recipeWorkflow} /> : null}
+      {saveSteps.review && SaveStepsDialog ? <SaveStepsDialog workflow={saveSteps} /> : null}
     </div>
   );
 }

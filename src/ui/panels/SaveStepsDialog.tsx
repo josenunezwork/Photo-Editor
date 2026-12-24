@@ -29,7 +29,7 @@ import {
 } from '@/ui/primitives/dialogParts';
 import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
-import type { HistoryRecipeRecorderProps } from './useHistoryRecipeWorkflow';
+import type { SaveStepsDialogProps } from './useSaveSteps';
 
 const NO_ENDPOINT = 'none';
 const endpointValue = (index: number | null) => index === null ? NO_ENDPOINT : String(index);
@@ -47,7 +47,7 @@ function endpointTitle(rows: readonly { index: number; label: string }[], curren
 }
 
 /** Keep text fields mounted for the exact visit, including stale review and retained save feedback. */
-export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderProps) {
+export function SaveStepsDialog({ workflow }: SaveStepsDialogProps) {
   const [name, setName] = useState<string>(() => historyRecorderDefaultName(loadCustomAutomationRecipes().map((recipe) => recipe.name)));
   const [description, setDescription] = useState('');
   const [presentedVisit, setPresentedVisit] = useState<object | null>(null);

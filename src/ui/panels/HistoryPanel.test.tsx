@@ -42,7 +42,7 @@ import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 import { createHistoryBookmark, persistHistoryBookmarks, reconcileHistoryBookmarks, type HistoryBookmark } from '@/lib/history/historyBookmarks';
 import { createHistoryState } from '@/state/history';
 import { HISTORY_MEMORY_RELEASE_WARNING, historyMemoryUsageMeta } from '@/lib/history/historySummary';
-import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
+import { SAVE_STEPS_COPY } from './saveStepsCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { addLayer, createBlankDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -691,7 +691,7 @@ describe('h1 — the recipe refusal stays reachable', () => {
 
     const item = await openMoreActions(user);
     expect(item.getAttribute('aria-disabled')).toBeNull();
-    expect(item.getAttribute('aria-label')).toBe(HISTORY_RECIPE_WORKFLOW_COPY.title);
+    expect(item.getAttribute('aria-label')).toBe(SAVE_STEPS_COPY.title);
     await user.click(item);
 
     await waitFor(() => expect(screen.getByRole('dialog')).toBeDefined());

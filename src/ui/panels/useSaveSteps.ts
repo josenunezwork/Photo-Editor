@@ -5,19 +5,19 @@ import { useEditorStore } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 
 type LiveState = ReturnType<typeof useEditorStore.getState>;
-export interface HistoryRecipeReview {
+export interface SaveStepsReview {
   readonly visit: object;
   readonly revision: number;
   readonly documentId: string;
   readonly name: string;
   readonly phase: 'reviewed' | 'stale' | 'retired';
 }
-export interface HistoryRecipeRecorderProps {
-  readonly workflow: HistoryRecipeWorkflow;
+export interface SaveStepsDialogProps {
+  readonly workflow: SaveStepsWorkflow;
 }
-export interface HistoryRecipeWorkflow {
-  readonly review: HistoryRecipeReview | null;
-  readonly Recorder: ComponentType<HistoryRecipeRecorderProps> | null;
+export interface SaveStepsWorkflow {
+  readonly review: SaveStepsReview | null;
+  readonly Dialog: ComponentType<SaveStepsDialogProps> | null;
   readonly loadFailed: boolean;
   readonly begin: (opener: HTMLElement) => void;
   readonly read: (visit: object) => LiveState | null;
@@ -28,7 +28,7 @@ export interface HistoryRecipeWorkflow {
   readonly invalidate: (visit: object) => void;
 }
 interface Owner {
-  review: HistoryRecipeReview;
+  review: SaveStepsReview;
   document: WeakRef<Document>;
   history: WeakRef<HistoryState>;
   epoch: number;
@@ -78,7 +78,7 @@ function mayPresent(owner: Owner): boolean {
     && (active === owner.opener.deref() || active === owner.focusOrigin?.deref()
       || active === globalThis.document.body || active === globalThis.document.documentElement);
 }
-function phase(owner: Owner, state: LiveState): HistoryRecipeReview['phase'] {
+function phase(owner: Owner, state: LiveState): SaveStepsReview['phase'] {
   if (owner.review.phase === 'retired' || state.hubOpen || state.document?.id !== owner.review.documentId
     || state.documentReplacementEpoch !== owner.epoch) return 'retired';
   if (owner.review.phase === 'stale' || state.document !== owner.document.deref()
@@ -89,12 +89,12 @@ function phase(owner: Owner, state: LiveState): HistoryRecipeReview['phase'] {
 }
 
 /** The resident owner admits one optional visit without retaining native History commands. */
-export function useHistoryRecipeWorkflow(): HistoryRecipeWorkflow {
+export function useSaveSteps(): SaveStepsWorkflow {
   const ownerRef = useRef<Owner | null>(null);
   const mountedRef = useRef(false);
   const focusFrameRef = useRef<number | null>(null);
-  const [review, setReview] = useState<HistoryRecipeReview | null>(null);
-  const [Recorder, setRecorder] = useState<ComponentType<HistoryRecipeRecorderProps> | null>(null);
+  const [review, setReview] = useState<SaveStepsReview | null>(null);
+  const [Dialog, setDialog] = useState<ComponentType<SaveStepsDialogProps> | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
 
   const release = useCallback(() => {
@@ -109,7 +109,7 @@ export function useHistoryRecipeWorkflow(): HistoryRecipeWorkflow {
     return () => { mountedRef.current = false; release(); };
   }, [release]);
 
-  const publishPhase = useCallback((owner: Owner, next: HistoryRecipeReview['phase']) => {
+  const publishPhase = useCallback((owner: Owner, next: SaveStepsReview['phase']) => {
     if (!mountedRef.current || ownerRef.current !== owner || next === owner.review.phase) return;
     owner.review = { ...owner.review, phase: next };
     if (!owner.presented) {
@@ -168,13 +168,13 @@ export function useHistoryRecipeWorkflow(): HistoryRecipeWorkflow {
       window.removeEventListener('blur', depart);
     };
     setReview(owner.review);
-    void import('./HistoryRecipeRecorderDialog').then((module) => {
+    void import('./SaveStepsDialog').then((module) => {
       if (!mountedRef.current || ownerRef.current !== owner) return;
       if (owner.presented) return;
       if (phase(owner, useEditorStore.getState()) !== 'reviewed' || !mayPresent(owner)) {
         release(); setReview(null); return;
       }
-      setRecorder(() => module.HistoryRecipeRecorderDialog);
+      setDialog(() => module.SaveStepsDialog);
     }).catch(() => {
       if (!mountedRef.current || ownerRef.current !== owner || owner.presented) return;
       release(); setReview(null); setLoadFailed(true);
@@ -233,5 +233,5 @@ export function useHistoryRecipeWorkflow(): HistoryRecipeWorkflow {
     const owner = ownerRef.current;
     if (owner?.review.visit === visit) publishPhase(owner, 'stale');
   }, [publishPhase]);
-  return { review, Recorder, loadFailed, begin, read, refresh, close, admitPresentation, dismissLoadFailure, invalidate };
+  return { review, Dialog, loadFailed, begin, read, refresh, close, admitPresentation, dismissLoadFailure, invalidate };
 }
