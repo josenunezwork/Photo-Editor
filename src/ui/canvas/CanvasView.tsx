@@ -1,3 +1,4 @@
+import { restoreStoredAdjustmentAreas } from '@/model/AdjustmentArea';
 import { DialogWait, WaitLine } from '@/ui/primitives/Waiting';
 import { HUB_KEEP_WAIT, hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
@@ -155,6 +156,7 @@ import { DOCUMENT_DEPTH_COPY } from './hooks/projectSaveCopy';
 import { planGeometryOfSettled, reportLostMasks, settleMissingMasks, settleRestoredMasks } from './missingLayerMasks';
 import { prepareRecoveryProjectLink } from './recoveryProjectLink';
 import { installRecoveredDocument } from './recoverySessionView';
+import { useShowNotification } from './hooks/useShowNotification';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
   AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
@@ -281,20 +283,14 @@ import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySu
 import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
 import {
-  appendActiveNotification,
   conditionNotificationPolicy,
   recoveryStorageFullPolicy,
   operationNotificationPolicy,
-  notificationsAfterClear, notificationWasUndone,
+  notificationsAfterClear,
   retireNotificationCondition,
-  appendNotificationHistory,
-  snapshotNotificationDetails,
   type EditorNotification,
-  type NotificationDetail,
   type NotificationLifetime,
-  type NotificationPolicy,
 } from '@/lib/platform/notifications';
-import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { brushCursorMetrics, liquifyRingMark, type LiquifyRingMark } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
@@ -423,7 +419,7 @@ import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
-import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
+import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastTone } from './CanvasActionsContext';
 import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
 import { matchColorReferences, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
 import type { LutAsset } from '@/model/LutAsset';
@@ -1937,7 +1933,6 @@ export function CanvasView() {
   const zoomReadoutControllerRef = useRef<((zoom: number) => void) | null>(null);
   const lastViewportActivityAtRef = useRef(-Infinity);
   const previousViewportRef = useRef<ContextViewportSample | null>(null);
-  const toastIdRef = useRef(0);
   const scheduleRenderRef = useRef<() => void>(() => {});
   const cancelIdleRetirementRef = useRef<() => void>(() => {});
   const dirtyRef = useRef(true);
@@ -5559,26 +5554,7 @@ export function CanvasView() {
     zoomReadoutControllerRef.current?.(zoom);
   }, []);
 
-  const showToast = useCallback((message: string, tone: ToastTone = 'info', action?: ToastAction, details?: readonly NotificationDetail[], policy?: NotificationLifetime | NotificationPolicy) => {
-    toastIdRef.current += 1;
-    const id = toastIdRef.current;
-    const documentId = document?.id ?? null;
-    const resolvedPolicy = typeof policy === 'string' ? conditionNotificationPolicy(documentId, policy)
-      : policy ?? operationNotificationPolicy(documentId, tone);
-    const notification: EditorNotification = { action, createdAt: Date.now(), id, message, tone, ...resolvedPolicy, ...(details?.length ? { details: snapshotNotificationDetails(details) } : {}) };
-    // Mirror error-tone toasts into the local diagnostic ring buffer so an
-    // exported bug report counts surfaced failures as well as uncaught throws.
-    // Display text can name private files; only a fixed code enters diagnostics.
-    // Never records the info/success tones — those are not failures.
-    if (tone === 'error') {
-      recordDiagnostic({ kind: 'notification', code: 'editor-notification', message: 'editor-notification-error' });
-    }
-    if (!notification.quiet && !notificationWasUndone(notification, useEditorStore.getState().history.redoStack)) {
-      setToasts((current) => appendActiveNotification(current, notification));
-    }
-    setNotificationHistory((current) => appendNotificationHistory(current, notification));
-    // Timed toasts expire inside NotificationCenter, which pauses them under the pointer or focus.
-  }, [document?.id]);
+  const showToast = useShowNotification(document?.id ?? null, setToasts, setNotificationHistory);
   // The grid only draws close up, so turning it on from further out would look broken.
   const pixelGridWasShownRef = useRef(showPixelGrid);
   useEffect(() => {
@@ -6398,10 +6374,10 @@ export function CanvasView() {
 
       // Read before the document goes live; a missing project or photo restores unlinked.
       const linkRestoredDocument = await prepareRecoveryProjectLink(session.projectLink);
-      const settled = await settleRestoredMasks(session, {
+      const settled = await settleRestoredMasks(session, restoreStoredAdjustmentAreas({
         ...migrateRecoveryDocumentMetadata(session.document),
         selection,
-      });
+      }));
       const sourceDocument: EditorDocument = settled.document;
       assertDocumentFitsTextureLimit(sourceDocument, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(sourceDocument);
@@ -6518,7 +6494,7 @@ export function CanvasView() {
           runtimeProject.document.selection?.data ?? null,
         );
         installRecoveredDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections },
-          { install: setLoadedDocument, link: linkRestoredDocument });
+          { install: setLoadedDocument, link: linkRestoredDocument, showToast });
         compositor.invalidate();
         if (restoredIn8Bit) {
           showToast(compositor.caps.colorBufferFloat ? DOCUMENT_DEPTH_COPY.recoveredIn8Bit : DOCUMENT_DEPTH_COPY.recoveredOn8BitDevice, 'info', undefined, undefined, { ...operationNotificationPolicy(null, 'info'), subject: { kind: 'application', key: 'restored-depth' } });

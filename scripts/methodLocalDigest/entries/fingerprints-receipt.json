@@ -1,17 +1,16 @@
 {
-  "base": "6298c2e60556b52743a6ee34ec74ddd125937df0667c7106efab6ce6381f2c50",
-  "result": "0c6756caa548558763722f86d6b30598e0884876fb502e5195ff34cad142b416",
+  "base": "240fac33742249402c08598e20c91cfcdc60d05198a606be9d602c4216865fb0",
+  "result": "a61ab7206bade62ab4c2576064d8fbb05c7621ec62fb6229721a10cb02557f41",
   "declarations": [
     {
-      "lane": "eng-leftinplace",
+      "lane": "mb-er-limits-mem",
       "files": [
-        "src/lib/automation/generalImage/layerProgramRunner.ts",
-        "src/lib/automation/generalImage/matteWriteScope.ts",
-        "src/lib/automation/generalImage/sceneModelAnalysis.ts",
-        "src/lib/automation/generalImage/sceneModelBuilder.ts"
+        "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
+        "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
+        "src/lib/automation/project/jobs/projectMethodRunDriver.ts"
       ],
       "kind": "equivalent",
-      "reason": "The only behaviour change is in protectedMarkWriteScope: a found product gives up the finder's own pixels of a removed object to that object's local removal. That code runs only for parts of kind product or product-subpart that listPartMeta returns, and only for a target whose part meta carries objectFind on an atlas with getFoundMask. The atlases a saved Look, role method or recorded automation runs on (catalogueLayerRunner, methodLocalRunner, projectRoleBatch, recordedRoleAtlas) have none of the three, so the scopes are the ones they had. sceneModelBuilder.ts only adds the objectFind field to a part's meta and getFoundMask to its atlas (computed by new functions in sceneModelAnalysis.ts); its masks, parts and scopes are unchanged and nothing else reads either. In layerProgramRunner.ts a reframed atlas carries getFoundMask over when the atlas it wraps has one, and names the methods it leaves out as undefined; for these atlases it answers as before. localRemovalWriteScope is new and called only by the Ask flow."
+      "reason": "The change decides only how many photos of a run are made at once and when one is repeated alone; it changes no step that draws a picture or decides a hold. Twelve 12 MP photos stored the same result digest at one, two, four and six at once, as the browser and as main, and a full-size run stored the same digest on the branch and on main; projectMethodBatchPool.parity.heavy.test.ts and the isolation tests hold the stored rows equal, and with memory short no photo was lost or stored differently in the runs recorded in docs/adr/2072-draft-adr-the-mac-app-gives-project-work-one-memory-budget.md."
     }
   ]
 }

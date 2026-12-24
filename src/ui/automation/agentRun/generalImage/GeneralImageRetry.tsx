@@ -1,5 +1,5 @@
 import { AskRefineRow, type AskRefineDoubt, type AskRefineNotDoneChip } from '@/ui/automation/agentRun/creative/partner/AskRefineRow';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
+import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 
 /** The corrections an engine result offers beside Less / More: the old menu's other three are what those already say. */

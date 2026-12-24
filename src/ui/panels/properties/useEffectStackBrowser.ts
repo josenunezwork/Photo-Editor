@@ -1,3 +1,4 @@
+import { adjustmentUnavailable } from '@/model/AdjustmentNode';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 
 import { hasOp } from '@/engine/ops/registry';
@@ -8,7 +9,7 @@ import type { Command } from '@/state/history';
 import { stackMoveTarget } from '@/ui/panels/stackReorder';
 import { effectStackResults } from './effectStackBrowserModel';
 import { effectStackDragContextMatches, effectStackDragDestination, effectStackDragOwnsState, type EffectStackDragDestination, type EffectStackDragOwner } from './effectStackDragModel';
-import { EFFECT_WORKSPACE_COPY, effectDragCompletedText, effectStackResultText, effectWorkspaceActionLabel, selectedEffectToggleOutcomeLabel } from './effectWorkspaceCopy';
+import { EFFECT_WORKSPACE_COPY, effectDragCompletedText, effectStackResultText, effectWorkspaceActionLabel, selectedEffectToggleOutcomeLabel, unavailableAdjustmentHelp } from './effectWorkspaceCopy';
 import { useInspectorEffectUndo } from './useInspectorEffectUndo';
 import type { GradientRamp } from '@/model/AdjustmentNode';
 import { boundedGradientRamp, gradientRampContextMatches, gradientRampOwnsState, gradientRampsEqual, type GradientRampApplyResult, type GradientRampReviewOwner } from './gradientRampReviewOwner';
@@ -218,8 +219,8 @@ export function useEffectStackBrowser(context: BrowserContext) {
     }
     if (!node || (action !== 'toggle' && owner.state.selectedEffectId !== nodeId)) return;
     if (selectedToggle && !node.enabled) {
-      if (node.disabledReason === 'missing-lut-asset') {
-        setMessage(EFFECT_WORKSPACE_COPY.missingLutHelp);
+      if (adjustmentUnavailable(node)) {
+        setMessage(unavailableAdjustmentHelp(node));
         return;
       }
       if (!hasOp(node.type)) {
@@ -232,7 +233,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
       return;
     }
     if (action === 'strength' && (node.opacity ?? 1) === 1) return;
-    if (action === 'toggle' && node.disabledReason === 'missing-lut-asset' && !node.enabled) return;
+    if (action === 'toggle' && adjustmentUnavailable(node)) return;
     if ((action === 'up' || action === 'down') && queryRef.current.length > 0) {
       setMessage(EFFECT_WORKSPACE_COPY.reorderHelp);
       return;
@@ -265,8 +266,8 @@ export function useEffectStackBrowser(context: BrowserContext) {
             selectedRefusal = EFFECT_WORKSPACE_COPY.selectedTargetUnavailable;
             return;
           }
-          if (!liveNode.enabled && liveNode.disabledReason === 'missing-lut-asset') {
-            selectedRefusal = EFFECT_WORKSPACE_COPY.missingLutHelp;
+          if (adjustmentUnavailable(liveNode)) {
+            selectedRefusal = unavailableAdjustmentHelp(liveNode);
             return;
           }
           if (!liveNode.enabled && !hasOp(liveNode.type)) {

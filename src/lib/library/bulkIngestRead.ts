@@ -6,6 +6,7 @@
 
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
 import type { PixelBuffer } from '@/lib/export/encode';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
@@ -16,7 +17,7 @@ import type { TiffLayeredImage } from '@/lib/image/tiffLayers';
 import { MAX_ARCHIVE_COMPRESSED_BYTES, assertArchiveCompressedSize } from '@/lib/platform/archiveLimits';
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
-import { parseGimpshopProject } from '@/lib/project/gimpshop';
+import { ADJUSTMENT_AREA_PROJECT_VERSION, documentWithProjectSelection, parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterFile } from '@/lib/project/openRaster';
 
 import { readCaptureMetadata } from './captureMetadata';
@@ -348,10 +349,17 @@ async function readGimpshopSnapshot(file: File): Promise<SnapshotDecode> {
   }
 
   const compositeBytes = parsed.compositeAsset ? parsed.files[parsed.compositeAsset] : undefined;
+  // The import keeps no selection, but an older file's selection is also where its adjustments apply. A damaged one
+  // switches those off instead of refusing the file.
+  const stored = parsed.manifest.version < ADJUSTMENT_AREA_PROJECT_VERSION ? parsed.manifest.document.selection : null;
+  const pixels = stored ? await decodePngToPixels(parsed.files[stored.asset]!).catch(() => null) : null;
+  const selection = stored && pixels && pixels.width === stored.width && pixels.height === stored.height
+    ? createSelectionFromMask(stored.width, stored.height, Float32Array.from({ length: pixels.width * pixels.height }, (_, index) => pixels.data[index * 4]! / 255), stored.feather)
+    : null;
 
   return {
     title: parsed.document.name,
-    document: parsed.document,
+    document: { ...documentWithProjectSelection(parsed.document, parsed.manifest, selection, stored !== null && !selection), selection: null },
     composite: compositeBytes ? await decodePngToPixels(compositeBytes) : null,
     readLayerPixels: (layer) => layerPixels.get(layer.id) ?? null,
     readMaskPixels: (layer) => maskPixels.get(layer.id) ?? null,

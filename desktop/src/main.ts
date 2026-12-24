@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir, totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, session, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, session, shell, webContents, type MenuItemConstructorOptions } from 'electron';
 
 import {
   createEmitter,
@@ -27,7 +27,9 @@ import {
   type InvokeEventLike,
   type LoadedSections,
 } from './ipcRouter';
+import { fileAccessSmoke } from './fileAccessSmoke';
 import { applyMemoryFlags } from './memoryFlags';
+import { realUseChecks } from './smokeRealUse';
 import { aliveReason, closeAction, hiddenNotice, quitSheet, type AliveReason, type UnloadKind } from './stayAlive';
 import {
   APP_ENTRY_URL,
@@ -37,6 +39,7 @@ import {
   applyPermissionPolicy,
   createAppProtocolHandler,
   createWebPreferences,
+  isAppPageAlone,
   isAppUrl,
   type ContentsGuardOptions,
   type GuardedContents,
@@ -405,7 +408,11 @@ async function run(): Promise<void> {
   app.on('web-contents-created', (_event, contents) => {
     applyContentsGuards(contents as unknown as GuardedContents, guardOptions);
   });
-  applyPermissionPolicy(appSession, contents => window !== null && !window.isDestroyed() && contents === window.webContents);
+  applyPermissionPolicy(
+    appSession,
+    contents => window !== null && !window.isDestroyed() && contents === window.webContents,
+    () => isAppPageAlone(window === null || window.isDestroyed() ? null : window.webContents, webContents.getAllWebContents()),
+  );
   applyDownloadPolicy(appSession, () => app.getPath('downloads'), existsSync);
 
   const context = {
@@ -524,12 +531,15 @@ async function run(): Promise<void> {
     setTimeout(() => {
       process.stdout.write(`${JSON.stringify({ ok: false, checks: { timeout: false } })}\n`);
       finish(1);
-    }, 90_000).unref();
+    }, SMOKE_TIMEOUT_MS).unref();
   }
   await window.loadURL(APP_ENTRY_URL + hash);
 }
 
 // --- Smoke -----------------------------------------------------------------------------------
+
+/** Long enough for the real-use checks on a busy Mac; package.mjs waits longer than this for each smoke. */
+const SMOKE_TIMEOUT_MS = 150_000;
 
 /** Runs in the page's main world. Returns named booleans; never throws. */
 export function rendererChecks(workerUrl: string | null): string {
@@ -633,7 +643,19 @@ async function runSmoke(
   } catch {
     checks.renderer = false;
   }
+  Object.assign(checks, await fileAccessSmoke(window));
   checks['window-open-denied-by-handler'] = (denials['window-open'] ?? 0) >= 1;
+  Object.assign(checks, await realUseChecks({
+    page: {
+      run: script => window.webContents.executeJavaScript(script, true) as Promise<unknown>,
+      reload: () => new Promise((resolve) => {
+        window.webContents.once('did-finish-load', () => resolve());
+        window.webContents.reload();
+      }),
+    },
+    dialog,
+    log: (line) => { process.stderr.write(`${line}\n`); },
+  }));
 
   // Chromium asks will-frame-navigate first; a refusal there means will-navigate never fires.
   const navigationDenials = () => (denials.navigate ?? 0) + (denials['frame-navigate'] ?? 0);

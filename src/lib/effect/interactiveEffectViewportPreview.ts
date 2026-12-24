@@ -38,7 +38,6 @@ function sameNonEffectLayerProps(a: Layer, b: Layer): boolean {
     || a.rotation !== b.rotation
     || a.quad !== b.quad
     || a.adjustmentScope !== b.adjustmentScope
-    || a.adjustmentSelection !== b.adjustmentSelection
   ) {
     return false;
   }

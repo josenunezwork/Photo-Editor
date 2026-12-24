@@ -1,4 +1,5 @@
 import { measurePointTextInkV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1 } from '@/lib/text/pointTextSourcePlan';
+import { layerUnitMap, rebaseAdjustmentAreas } from '@/model/AdjustmentArea';
 import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
 
@@ -10,6 +11,7 @@ export interface UniformTextScalePlan {
   readonly size: Size;
   readonly sourceSize: Size;
   readonly text: TextContent;
+  readonly effects: Layer['effects'];
 }
 
 /**
@@ -111,5 +113,12 @@ export function planUniformTextScale(
   }
 
   const size = { w: nextW, h: nextH };
-  return { quad: undefined, offset: nextLayerOffset, size, sourceSize: { ...size }, text: nextText };
+  // The pixel box is fitted to the words again, so an area is read from where the stretched layer would lie.
+  const stretched = { w: layer.size.w * scale, h: layer.size.h * scale };
+  const effects = rebaseAdjustmentAreas(
+    layer.effects,
+    layerUnitMap({ ...layer, offset: offsetFromTopLeft(nextOffset, stretched.w, stretched.h), size: stretched }, 0, 0),
+    layerUnitMap({ ...layer, offset: nextLayerOffset, size }, 0, 0),
+  );
+  return { quad: undefined, offset: nextLayerOffset, size, sourceSize: { ...size }, text: nextText, effects };
 }

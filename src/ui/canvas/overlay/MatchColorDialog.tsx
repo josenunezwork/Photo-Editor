@@ -165,7 +165,13 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
     const gen = previewGenRef.current + 1;
     previewGenRef.current = gen;
     try {
-      const { after, node } = buildLutEffect(review.source, review.target.id, asset, strength / 100);
+      const draft = buildLutEffect(review.source, review.target.id, asset, strength / 100);
+      if (!draft.ok) {
+        clearActiveLease();
+        setFeedback(draft.message);
+        return;
+      }
+      const { after, node } = draft;
       if (stableNodeIdRef.current?.asset !== asset) {
         stableNodeIdRef.current = { asset, nodeId: node.id };
       } else {

@@ -1,0 +1,82 @@
+/**
+ * Whether the fonts a CSS family list asks for are really there. `document.fonts.check` cannot say: it answers true
+ * for any family the page has not declared with @font-face, installed or not. Import-free: lazy chunks share it.
+ */
+
+/** The platform's own interface fonts: naming one asks for whatever the device has, so it is always there. */
+const PLATFORM_FAMILIES = new Set(['system-ui', '-apple-system', 'blinkmacsystemfont', 'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded']);
+const LAST_RESORT_FAMILIES = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'math', 'emoji', 'fangsong']);
+
+/** An unquoted CSS keyword the browser always answers with some font. Quoted, the same word names a font. */
+export function isGenericFontFamily(family: string): boolean {
+  const name = family.trim().toLowerCase();
+  return PLATFORM_FAMILIES.has(name) || LAST_RESORT_FAMILIES.has(name);
+}
+
+/** The list's families exactly as written, quotes and escapes kept, so each can go back into a font shorthand. */
+function splitFamilies(list: string): string[] {
+  const families: string[] = [];
+  let current = '';
+  let quote = '';
+  for (let i = 0; i < list.length; i += 1) {
+    const ch = list[i]!;
+    if (ch === ',' && !quote) { families.push(current); current = ''; continue; }
+    current += ch;
+    if (ch === '\\') { i += 1; current += list[i] ?? ''; continue; }
+    if (quote) { if (ch === quote) quote = ''; } else if (ch === '"' || ch === "'") quote = ch;
+  }
+  families.push(current);
+  return families.map(family => family.trim()).filter(Boolean);
+}
+
+let probe: CanvasRenderingContext2D | null = null;
+/** A string's size in `font`: its width, and the font's own line box, which tells a symbol font without these letters apart. */
+function measure(font: string): string {
+  probe ??= document.createElement('canvas').getContext('2d');
+  if (!probe) throw new Error('No 2D canvas context to look for a font.');
+  probe.font = font;
+  const size = probe.measureText('mmwWMiIl10 @&gQ');
+  return [size.width, size.fontBoundingBoxAscent, size.fontBoundingBoxDescent].join();
+}
+
+/** A missing family draws exactly as the fallback behind it, for both fallbacks; no real font equals both. */
+function drawsAsItself(family: string): boolean {
+  return ['serif', 'monospace'].some(fallback => measure(`72px ${family}, ${fallback}`) !== measure(`72px ${fallback}`));
+}
+
+/**
+ * True when the list asks for a font the device has: a named family that is there, or a platform font. A closing
+ * `sans-serif` or `serif` counts only in a list that names no font: pickers and imports add one to every name, so
+ * `"Acme", sans-serif` without Acme is a substitute, not the font that was asked for.
+ */
+export function fontFamilyListIsThere(list: string, isThere: (family: string) => boolean): boolean {
+  const families = splitFamilies(list);
+  const named = families.filter(family => !isGenericFontFamily(family));
+  if (named.length === 0) return families.length > 0;
+  return families.some(family => PLATFORM_FAMILIES.has(family.toLowerCase())) || named.some(isThere);
+}
+
+/** Families found so far, for the page fonts they were found with. Misses are not kept: the font may be installed next. */
+const found = new Set<string>();
+let foundWith = '';
+
+/**
+ * Private: a canvas ignores a font it cannot parse and keeps the last one, so an invalid name would measure as some
+ * other font. `pageFontIsReady` asks `document.fonts.check` first, which throws for such a name.
+ */
+function pageFontFamilyIsThere(family: string): boolean {
+  const pageFonts = Array.from(document.fonts, face => `${face.family}:${face.status}`).join('\n');
+  if (pageFonts !== foundWith) { found.clear(); foundWith = pageFonts; }
+  if (found.has(family)) return true;
+  const there = drawsAsItself(family);
+  if (there) found.add(family);
+  return there;
+}
+
+/**
+ * True when `text` can be drawn now in the font `font` asks for: no declared page font is still loading, and
+ * `families` (the list inside `font`) is really there. Throws, like `check`, when `font` is not a valid shorthand.
+ */
+export function pageFontIsReady(font: string, families: string, text?: string): boolean {
+  return document.fonts.check(font, text) && fontFamilyListIsThere(families, pageFontFamilyIsThere);
+}

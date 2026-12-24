@@ -90,7 +90,9 @@ export function draw(w: number, h: number, photo64: string, mask64: string, colo
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); cover.uploadPixels(flip(mask, w, h, 1)); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   const node = fillNode(colour, found), used = new Set<WebGLProgram>(), uniforms = new Set<string>(), use = gl.useProgram;
   gl.useProgram = (program: WebGLProgram) => { if (program) used.add(program); use.call(gl, program); };
-  let result: any; try { result = ops.applyEffects(source, [node], w, h, null, cover); } finally { delete gl.useProgram; }
+  // A commit from before adjustments had areas takes the live selection's clip ahead of the mask.
+  const mix = 'keepAdjustmentAreas' in ops ? [cover] : [null, cover];
+  let result: any; try { result = ops.applyEffects(source, [node], w, h, ...mix); } finally { delete gl.useProgram; }
   for (const program of used) for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) uniforms.add(gl.getActiveUniform(program, i).name.replace(/\\[0\\]$/, ''));
   let filled: any = new Float32Array(w * h * 4);
   result.framebuffer.bind(); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, filled); filled = flip(filled, w, h, 4);

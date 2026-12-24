@@ -1,4 +1,5 @@
 import { instantiateOpPresetNodes, opPresetInstanceKey } from '@/engine/ops/presets';
+import { pageFontIsReady } from '@/lib/text/fontPresence';
 import { renderTextToPixels } from '@/lib/text/text';
 import { renderVectorToPixels } from '@/lib/vector/vector';
 import { createDocument, type Document } from '@/model/Document';
@@ -78,7 +79,7 @@ function fontsAreReady(record: FontReadinessRecord): boolean {
     return typeof document !== 'undefined'
       && document.fonts === record.fonts
       && record.fonts.status === 'loaded'
-      && record.fonts.check(`16px ${record.stack}`);
+      && pageFontIsReady(`16px ${record.stack}`, record.stack);
   } catch { return false; }
 }
 
