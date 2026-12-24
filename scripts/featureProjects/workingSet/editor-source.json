@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3ffb1db172c6bb6a8a58cf2185d62da1fc27a200",
-  "editorRevision": "3ffb1db172c6bb6a8a58cf2185d62da1fc27a200",
+  "qualifiedBase": "fc7627099dd4b068832c07b837062054b22e28c6",
+  "editorRevision": "fc7627099dd4b068832c07b837062054b22e28c6",
   "files": [
     {
       "path": "index.html",
@@ -19705,9 +19705,14 @@
       "bytes": 20090
     },
     {
+      "path": "src/ui/panels/HistoryHoverCard.tsx",
+      "sha256": "b324606312ef10f36fecf44f8dd3b5975b38bff3469cd43e1d4bbb912fbee5e3",
+      "bytes": 7983
+    },
+    {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "de10073802cb1a743c9d2a8daa223a442e5b545efdab8a70b318c16bc238f379",
-      "bytes": 113983
+      "sha256": "055e204bc8c512c986aaa75ea66addceb68b8bc5b107f16bd7645fea31b00d7f",
+      "bytes": 113706
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",
@@ -19746,13 +19751,13 @@
     },
     {
       "path": "src/ui/panels/LayerOpacityControl.tsx",
-      "sha256": "d5972b851379c31e489f5a95371434f4da8b91e46abff686a7a51cf5a59e5414",
-      "bytes": 10888
+      "sha256": "f26faf1f598d98ae164c6b6d969407bdac64d0e524725f236738002ce7bff796",
+      "bytes": 11767
     },
     {
       "path": "src/ui/panels/LayerOpacityRecovery.tsx",
-      "sha256": "f177213843b9070b777870ed283538c4d724a71b2d1c335e12bdfae24e2dd5c1",
-      "bytes": 8802
+      "sha256": "4c4d4580f788322709c9c831edb6a5b9a5747ae815da411fdf3c6888a5ec3664",
+      "bytes": 10754
     },
     {
       "path": "src/ui/panels/LayerSelectionWorkspace.tsx",
@@ -21071,8 +21076,8 @@
     },
     {
       "path": "src/ui/primitives/ScrubValue.tsx",
-      "sha256": "f43932a92bd2755e363b529f860753608ecb386e6a17cc549a09fdc1b97341c3",
-      "bytes": 9083
+      "sha256": "043abcb079be8d03fff1b754f0b674dfa1f7bfcb9461a698c4580439b7a6f9c8",
+      "bytes": 9120
     },
     {
       "path": "src/ui/primitives/SearchInput.tsx",
@@ -21126,8 +21131,8 @@
     },
     {
       "path": "src/ui/primitives/Tooltip.tsx",
-      "sha256": "df64c2334c40a50028946fc034c6866a81ca5bb269dd1fb42021a9bd8f4c68ee",
-      "bytes": 9634
+      "sha256": "5bfa67668972b171930569aea9801b7167f6fb3a90a54d9ebc81d59f2ab28bd5",
+      "bytes": 9832
     },
     {
       "path": "src/ui/primitives/TooltipIconButton.tsx",
