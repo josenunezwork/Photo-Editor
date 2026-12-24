@@ -732,7 +732,7 @@ export function Toolbar() {
       <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', pro && '[@media(max-height:760px)]:mb-0', !document && 'opacity-dim')} ref={footRef}>
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch
-            className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded-[var(--radius-mark)] border border-strong transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
+            className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded-[var(--radius-mark)] border border-[var(--control-edge)] transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             chipRef={backgroundChipRef}
             color={backgroundColor}
             onChange={previewBackground}
