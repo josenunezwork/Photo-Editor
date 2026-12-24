@@ -2,7 +2,7 @@ import type { ProjectCollectionSaveStatus } from '@/lib/document/documentStats';
 import type { LibraryProject } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
 
-import { readLinkedProjectSaveAttempt, readProjectCollectionSave } from './projectCollectionSaveState';
+import { documentIsBeingWritten, readLinkedProjectSaveAttempt, readProjectCollectionSave } from './projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentMatchesOpenHead } from './projectDocumentLinkState';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
@@ -19,7 +19,7 @@ export function resolveProjectCollectionSaveStatus(
   const link = getProjectDocumentLink(document.id);
   if (!link) {
     // A photo's first save makes its project, and a file opened from disk has none: no link to name yet.
-    if (readLinkedProjectSaveAttempt(document)?.state === 'saving') return { state: 'saving', projectName: document.name.trim() || 'Untitled' };
+    if (documentIsBeingWritten(document.id)) return { state: 'saving', projectName: document.name.trim() || 'Untitled' };
     const name = detachedProjectPhotos.get(document.id)?.projectName;
     return name ? { state: 'detached', projectName: name, reason: COPY.photoRemoved(name) } : null;
   }
@@ -32,7 +32,7 @@ export function resolveProjectCollectionSaveStatus(
   }
   if (ref.source.kind === 'placeholder') return { state: 'failed', projectName: project.name, reason: COPY.changed };
   const attempt = readLinkedProjectSaveAttempt(document);
-  if (attempt?.state === 'saving') return { ...attempt, projectName: project.name };
+  if (documentIsBeingWritten(document.id)) return { state: 'saving', projectName: project.name };
   const receipt = readProjectCollectionSave(document, projects);
   if (receipt && receipt.projectId === project.id && receipt.refId === ref.id) {
     return { state: 'saved', projectName: project.name };

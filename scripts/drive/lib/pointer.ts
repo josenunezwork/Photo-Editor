@@ -23,9 +23,8 @@ export function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 }
 
-/** The intermediate points of one eased move, about one per 16 ms, at least 8; the last is the target. */
-export function easedPath(from: { x: number; y: number }, to: { x: number; y: number }, ms: number): { x: number; y: number }[] {
-  const steps = Math.max(8, Math.round(ms / 16));
+/** The intermediate points of one eased move, `steps` of them (default one per 16 ms, at least 8); the last is the target. */
+export function easedPath(from: { x: number; y: number }, to: { x: number; y: number }, ms: number, steps = Math.max(8, Math.round(ms / 16))): { x: number; y: number }[] {
   const points: { x: number; y: number }[] = [];
   for (let index = 1; index <= steps; index += 1) {
     const e = easeInOutCubic(index / steps);
@@ -37,19 +36,32 @@ export function easedPath(from: { x: number; y: number }, to: { x: number; y: nu
 export class Pointer {
   x: number;
   y: number;
+  /** When the button last went down and up, on the pointer's clock: what a strip of frames is timed from. */
+  pressedAt = 0;
+  releasedAt = 0;
 
   constructor(private readonly mouse: DriveMouse, private readonly clock: DriveClock = realClock, start = { x: 720, y: 450 }) {
     this.x = start.x;
     this.y = start.y;
   }
 
-  /** Moves to (x, y) over `ms`, paced to the wall clock. `ms` 0 jumps. */
-  async to(x: number, y: number, ms = 600): Promise<void> {
+  private async down(): Promise<void> {
+    this.pressedAt = this.clock.now();
+    await this.mouse.down();
+  }
+
+  private async up(): Promise<void> {
+    await this.mouse.up();
+    this.releasedAt = this.clock.now();
+  }
+
+  /** Moves to (x, y) over `ms` in `steps` moves, paced to the wall clock. `ms` 0 jumps. */
+  async to(x: number, y: number, ms = 600, steps?: number): Promise<void> {
     if (ms <= 0) {
       await this.mouse.move(x, y);
     } else {
       const start = this.clock.now();
-      const path = easedPath({ x: this.x, y: this.y }, { x, y }, ms);
+      const path = easedPath({ x: this.x, y: this.y }, { x, y }, ms, steps);
       for (let index = 0; index < path.length; index += 1) {
         const point = path[index]!;
         await this.mouse.move(point.x, point.y);
@@ -74,45 +86,67 @@ export class Pointer {
 
   /** One press where the pointer already is, at once: what a person's late click lands on. */
   async press(): Promise<void> {
-    await this.mouse.down();
+    await this.down();
     await this.clock.sleep(60);
-    await this.mouse.up();
+    await this.up();
   }
 
-  /** Presses at the first point, moves through the rest over `ms` in all, releases at the last. */
-  async drag(points: readonly { x: number; y: number }[], ms = 900): Promise<void> {
+  /** Presses at the first point, moves through the rest over `ms` in all (in `steps` moves in all), releases at the last. */
+  async drag(points: readonly { x: number; y: number }[], ms = 900, steps?: number): Promise<void> {
     if (points.length < 2) throw new Error('A drag needs at least two points.');
-    await this.to(points[0]!.x, points[0]!.y);
-    await this.mouse.down();
-    const each = ms / (points.length - 1);
-    for (const point of points.slice(1)) await this.to(point.x, point.y, each);
+    if (this.x !== points[0]!.x || this.y !== points[0]!.y) await this.to(points[0]!.x, points[0]!.y);
+    await this.down();
+    const legs = points.length - 1;
+    const each = steps === undefined ? undefined : Math.max(1, Math.round(steps / legs));
+    for (const point of points.slice(1)) await this.to(point.x, point.y, ms / legs, each);
     await this.clock.sleep(80);
-    await this.mouse.up();
+    await this.up();
   }
 }
 
 /**
- * Page init script for `--cursor`: draws an arrow that follows real pointer events and a ring on press.
- * Added by this script to its own browser, never by the app. Self-contained (serialised into the page).
+ * Page init script: draws the pointer the app asked for, because a headless screencast has none. Where the app sets
+ * its own cursor (`cursor: url(...) x y`, src/ui/canvas/cursors) that same picture is drawn at its hotspot; anywhere
+ * else an arrow. Added by app:drive and the filming script to their own browser, never by the app. Self-contained (serialised).
  */
 export function installDriveCursor(): void {
+  const ARROW = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 13.8 L10.6 20.4 L13.2 19.2 L10.2 12.8 L16.4 12.6 Z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>')}`;
   const add = (): void => {
     if (!document.documentElement || document.getElementById('__drive-cursor')) return;
-    const arrow = document.createElement('div');
-    arrow.id = '__drive-cursor';
-    arrow.style.cssText = 'position:fixed;left:0;top:0;width:22px;height:22px;z-index:2147483647;pointer-events:none;transform:translate(-100px,-100px);';
-    arrow.innerHTML = '<svg width="22" height="22" viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 13.8 L10.6 20.4 L13.2 19.2 L10.2 12.8 L16.4 12.6 Z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+    const cursor = document.createElement('img');
+    cursor.id = '__drive-cursor';
+    cursor.alt = '';
+    cursor.setAttribute('aria-hidden', 'true');
+    cursor.style.cssText = 'position:fixed;left:0;top:0;max-width:none;z-index:2147483647;pointer-events:none;transform:translate(-100px,-100px);';
+    cursor.src = ARROW;
     const ring = document.createElement('div');
     ring.id = '__drive-cursor-ring';
-    ring.style.cssText = 'position:fixed;left:0;top:0;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;border:2px solid rgba(255,255,255,.95);box-shadow:0 0 0 1px rgba(0,0,0,.35);z-index:2147483646;pointer-events:none;opacity:0;';
-    document.documentElement.append(arrow, ring);
-    const move = (event: MouseEvent): void => {
-      arrow.style.transform = `translate(${(event.clientX - 3).toString()}px,${(event.clientY - 2).toString()}px)`;
-      ring.style.left = `${event.clientX.toString()}px`;
-      ring.style.top = `${event.clientY.toString()}px`;
+    ring.style.cssText = 'position:fixed;left:0;top:0;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:2px solid rgba(255,255,255,.95);box-shadow:0 0 0 1px rgba(0,0,0,.4);z-index:2147483646;pointer-events:none;opacity:0;';
+    document.documentElement.append(cursor, ring);
+    let x = -100, y = -100, down = false;
+    const draw = (): void => {
+      const under = document.elementFromPoint(x, y);
+      const css = under ? getComputedStyle(under).cursor : 'auto';
+      const own = /^url\("([^"]+)"\)\s+([\d.]+)\s+([\d.]+)/.exec(css);
+      const src = own ? own[1]! : ARROW;
+      if (cursor.getAttribute('src') !== src) cursor.setAttribute('src', src);
+      // `cursor: none` means the app draws its own (a brush ring), so nothing goes on top of it.
+      cursor.style.opacity = css === 'none' ? '0' : '1';
+      const dx = own ? Number(own[2]) : 3, dy = own ? Number(own[3]) : 2;
+      cursor.style.transform = `translate(${(x - dx).toString()}px,${(y - dy).toString()}px)`;
+      ring.style.left = `${x.toString()}px`;
+      ring.style.top = `${y.toString()}px`;
     };
+    const move = (event: MouseEvent): void => { x = event.clientX; y = event.clientY; draw(); };
+    // A tool change by key swaps the cursor without a pointer move, so it is looked at between moves too.
+    setInterval(() => { if (!down) draw(); }, 120);
     addEventListener('pointermove', move, true);
+    // A dragged layer row is a native drag, during which the page gets no pointer events.
+    addEventListener('dragover', move, true);
+    addEventListener('dragend', () => { down = false; }, true);
+    addEventListener('pointerup', () => { down = false; }, true);
     addEventListener('pointerdown', (event) => {
+      down = true;
       move(event);
       ring.style.transition = 'none';
       ring.style.opacity = '1';

@@ -195,11 +195,11 @@ const TEXT_REACH = 0.3;
 const MAX_REACH = 128;
 
 /**
- * Whether a person sees this layer under the pointer, or a few pixels from it: its pixels, its mask, its own and its
- * groups' opacity, and the layer it is clipped to.
+ * How strongly this layer shows under a point, or a few pixels from it, 0 to 1: its pixels, its mask, its own and its
+ * groups' opacity, and the layer it is clipped to. Null when the canvas cannot say.
  */
-export function layerClearlyVisibleAt(layers: readonly Layer[], layer: Layer, documentPoint: Point): boolean {
-  if (!readAlphaNear) return true;
+function measuredStrengthAt(layers: readonly Layer[], layer: Layer, documentPoint: Point, enough: number): number | null {
+  if (!readAlphaNear) return null;
   let strength = 1;
   const seen = new Set<string>();
   for (let part: Layer | undefined = layer; part && !seen.has(part.id); part = layers.find(({ id }) => id === part!.parentId)) {
@@ -208,14 +208,32 @@ export function layerClearlyVisibleAt(layers: readonly Layer[], layer: Layer, do
   }
   const base = clippingBaseForLayer(layers, layer.id);
   for (const part of base?.type === 'raster' ? [layer, base] : [layer]) {
-    if (strength < CLEARLY_VISIBLE) return false;
+    if (strength < enough) return strength;
     const point = tryDocumentToSourcePoint(part, documentPoint);
-    if (!point) return false;
+    if (!point) return 0;
     const grab = SHAPE_GRAB_PX * Math.max(1, layerSourceSize(part).w / Math.max(1, part.size.w));
     const reach = Math.min(MAX_REACH, Math.max(grab, part.text ? part.text.fontSize * TEXT_REACH : 0));
     strength *= readAlphaNear(part, point, reach) ?? 0;
   }
-  return strength >= CLEARLY_VISIBLE;
+  return strength;
+}
+
+/** Whether a person sees this layer under the pointer, or a few pixels from it. */
+export function layerClearlyVisibleAt(layers: readonly Layer[], layer: Layer, documentPoint: Point): boolean {
+  return (measuredStrengthAt(layers, layer, documentPoint, CLEARLY_VISIBLE) ?? 1) >= CLEARLY_VISIBLE;
+}
+
+/** How strongly a layer shows at a point inside its own frame, 0 to 1. Without a canvas to ask, a layer is as strong as its frame. */
+export function layerStrengthAt(layers: readonly Layer[], layer: Layer, documentPoint: Point): number {
+  const point = tryDocumentToSourcePoint(layer, documentPoint);
+  const { w, h } = layerSourceSize(layer);
+  if (!point || point.x < 0 || point.y < 0 || point.x > w || point.y > h) return 0;
+  return measuredStrengthAt(layers, layer, documentPoint, 0) ?? 1;
+}
+
+/** Whether a pixel layer has anything on it. Without a canvas to ask, it does. */
+export function layerHasPaint(layer: Layer): boolean {
+  return !readPixelBounds || readPixelBounds(layer) !== null;
 }
 
 /**

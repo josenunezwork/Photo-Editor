@@ -19,6 +19,8 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { clearProjectDocumentLinks } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY as COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveCurrentDocument } from '@/ui/projects/saveLinkedProjectDocument';
+import { photoWhileOpen } from '@/ui/projects/savePhotoWhileOpen';
+import { capturePhotoAtSave } from './photoAtSave';
 import { useDocumentIO, useDocumentLifecycle, type DocumentIOPorts, type DocumentLifecyclePorts } from './useDocumentIO';
 
 vi.mock('@/lib/export/exportFormats', async (original) => ({ ...await original<typeof import('@/lib/export/exportFormats')>(), downloadBlob: vi.fn() }));
@@ -52,10 +54,17 @@ function app() {
   };
   const io = renderHook(() => useDocumentIO(ports as unknown as DocumentIOPorts)).result;
   const lifecycle = renderHook(() => useDocumentLifecycle(ports as unknown as DocumentLifecyclePorts)).result;
-  const save = () => saveCurrentDocument({
-    captureLibrarySnapshot: io.current.captureLibrarySnapshot, showToast, saveProject: vi.fn(),
-    snapshotComposite: async () => card.refuses && card.small ? null : { dataUrl: 'data:image/png;base64,YQ==' },
-  } as unknown as CanvasActions);
+  const save = () => {
+    const actions = {
+      captureLibrarySnapshot: io.current.captureLibrarySnapshot, showToast, saveProject: vi.fn(),
+      snapshotComposite: async () => card.refuses && card.small ? null : { dataUrl: 'data:image/png;base64,YQ==' },
+    } as unknown as CanvasActions;
+    // This environment draws no canvas, so only the small picture is stood in for.
+    return saveCurrentDocument({ ...actions, capturePhotoAtSave: taken => ({
+      ...capturePhotoAtSave(taken, { compositor: compositorRef.current, tabId: 'source', holdsUnchanged: () => true, noteMaskLeftOut: vi.fn(), showToast }),
+      thumbnail: photoWhileOpen(taken, actions).thumbnail,
+    }) });
+  };
   return { card, save, saveFile: () => lifecycle.current.saveProject('photo.gimpshop'), showToast };
 }
 const photos = async () => (await loadProjectsStrict()).flatMap(project => project.documents);

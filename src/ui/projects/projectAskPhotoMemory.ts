@@ -1,5 +1,5 @@
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
-import { askLiveBakeScope, askSavedBakeScope, markAskPhotoKeepsBaked, unmarkAskPhotoKeepsBaked } from '@/lib/library/askPhotoEditMemory';
+import { askLiveBakeScope, askSavedBakeScope, markAskPhotoKeepsBaked, readAskPhotoEditMemory, unmarkAskPhotoKeepsBaked } from '@/lib/library/askPhotoEditMemory';
 import type { LibraryProject } from '@/lib/library/types';
 import type { Command } from '@/state/history';
 import { getProjectDocumentLink } from './projectDocumentLinkage';
@@ -15,6 +15,12 @@ export function projectAskPhotoBakeScopes(documentId: string): readonly string[]
   const live = askLiveBakeScope(documentId);
   const tileDocumentId = getProjectDocumentLink(documentId)?.tileDocumentIdAtOpen;
   return tileDocumentId ? [live, askSavedBakeScope(tileDocumentId)] : [live];
+}
+
+/** The kept looks whose pixels are baked into the photo as it is now. */
+export function bakedAskPhotoVisits(memoryKey: string, documentId: string): readonly string[] {
+  const scopes = projectAskPhotoBakeScopes(documentId);
+  return readAskPhotoEditMemory(memoryKey).filter(keep => keep.bakedIn?.some(scope => scopes.includes(scope))).map(keep => keep.visit);
 }
 
 const marks = new WeakMap<Command, { key: string; scope: string; visits: readonly string[] }>();

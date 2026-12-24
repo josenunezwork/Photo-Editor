@@ -18,6 +18,7 @@ import {
   SHORTCUT_SHEET_SOURCE_PATHS,
   RENDERER_FIRST_USE_SOURCE_PATHS,
   AUTOMATION_RUNTIME_AND_BACKGROUND_FEATURE_PINS,
+  hasLoadTimeEffects,
   EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES,
   IMAGE_ENGINE_COLLECTION_SOURCE_PATHS,
   IMAGE_ENGINE_CORE_SOURCE_PATHS,
@@ -472,8 +473,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsHealthCopy.ts'],
     ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobControlOutcomeCopy.ts'],
     ['automation-jobs-dialog', 'src/lib/automation/project/jobs/planningReceipt.ts'],
-    ['automation-panel', 'src/lib/automation/recipe/automationRunReports.ts'],
-    ['automation-panel', 'src/lib/automation/recipe/automationPanelReports.ts'],
     ['automation-panel', 'src/lib/automation/recipe/automationBridgeHealth.ts'],
     ['menu-rare-desktop-runs', 'src/lib/automation/project/hotFolder/hotFolderRun.ts'],
     ['menu-rare-desktop-runs', 'src/lib/automation/project/hotFolder/hotFolderLedger.ts'],
@@ -2960,6 +2959,7 @@ export default defineConfig(({ command }) => {
     // without exposing sources to every visitor.
     sourcemap: speed.sourcemap,
     rollupOptions: {
+      treeshake: { moduleSideEffects: hasLoadTimeEffects },
       output: {
         onlyExplicitManualChunks: true,
         // Keep source paths and mappings for commit-matched symbolication and

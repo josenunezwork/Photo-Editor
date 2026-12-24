@@ -398,7 +398,7 @@ function SavedSelectionCompactDialog() {
   });
 
   // The stored order is the slot order, and the slot number is the only handle
-  // automation steps have on a stored selection — kept under Details for support
+  // automation steps have on a stored selection — kept under Details
   // so main controls stay free of slot/RLE/KB jargon while remaining inspectable.
   const saveSupportFacts: DialogFact[] = savedSelections.map((entry, index) => ({
     label: `Slot ${(index + 1).toString()} · ${entry.name}`,
@@ -574,9 +574,9 @@ function SavedSelectionCompactDialog() {
               </section>
             ) : null}
 
-            <DialogDetails summary="Details for support">
+            <DialogDetails summary="Details">
               <div className="space-y-2">
-                <DialogChecklist facts={saveSupportFacts} label="Selection details for support" />
+                <DialogChecklist facts={saveSupportFacts} label="Selection details" />
                 <div className="space-y-1 px-1 text-[11px] leading-4 text-muted">
                   <p>{SAVED_SELECTION_DIALOG_COPY.descriptions.save}</p>
                   {saveOutcome.kind === 'replace' ? (
@@ -658,15 +658,15 @@ function SavedSelectionCompactDialog() {
               <Checkbox
                 checked={invert}
                 id="saved-selection-invert"
-                label="Invert the stored selection before combining"
+                label="Invert the stored selection first"
                 onChange={(event) => setInvert(event.currentTarget.checked)}
               />
             ) : null}
 
             {selected ? (
-              <DialogDetails summary="Details for support">
+              <DialogDetails summary="Details">
                 <div className="space-y-2">
-                  <DialogChecklist facts={selectedSupportFacts} label="Selection details for support" />
+                  <DialogChecklist facts={selectedSupportFacts} label="Selection details" />
                   <div className="space-y-1 px-1 text-[11px] leading-4 text-muted">
                     <p className="break-words">{savedSelectionSlotAddressLine(selectedIndex + 1)}</p>
                     <p>{SAVED_SELECTION_DIALOG_COPY.descriptions[mode]}</p>

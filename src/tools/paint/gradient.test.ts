@@ -568,9 +568,9 @@ describe('gradientRamp', () => {
 
     it('has the shader encode the paint to sRGB before taking mask luma, and only on masks', () => {
       const source = gradientFillFragmentShader(false);
-      const maskBranch = source.slice(source.indexOf('if (uMode == 2) {'), source.indexOf('} else {', source.indexOf('if (uMode == 2) {')));
+      const maskBranch = source.slice(source.indexOf('if (uMode >= 2) {'), source.indexOf('} else {', source.indexOf('if (uMode >= 2) {')));
       expect(maskBranch).toMatch(/linear_to_srgb\(clamp\(paint\.rgb, 0\.0, 1\.0\)\)/);
-      expect(source.slice(source.indexOf('} else {', source.indexOf('if (uMode == 2) {')))).toContain('outColor = srcOver(dst, paint, opacity);');
+      expect(source.slice(source.indexOf('} else {', source.indexOf('if (uMode >= 2) {')))).toContain('outColor = srcOver(dst, paint, opacity);');
     });
   });
 });

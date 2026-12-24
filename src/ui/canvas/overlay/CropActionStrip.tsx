@@ -81,6 +81,9 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   // Why a typed number was not taken at all; the field still shows it, and the next change replaces this.
   const [refusal, setRefusal] = useState('');
   const [refusedField, setRefusedField] = useState('');
+  // A number typed since the last Enter: that Enter shows its frame, and the next one crops.
+  const typedRef = useRef(false);
+  const [frameSet, setFrameSet] = useState(false);
   const statusId = useId();
   const [analysing, setAnalysing] = useState(false);
   const [autoMessage, setAutoMessage] = useState('');
@@ -95,6 +98,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const startStep = () => {
     clearAutoMessage();
     setClampNote('');
+    setFrameSet(false);
   };
   const [wasIdle, setWasIdle] = useState(idle);
   if (idle !== wasIdle) {
@@ -103,9 +107,20 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       clearAutoMessage();
       setClampNote('');
       setRefusal('');
+      setFrameSet(false);
       setMoreOpen(false);
     }
   }
+
+  /** Enter in a number field just typed in: the frame is shown and the field stays in hand. False when it should crop. */
+  const showTypedFrame = (field: HTMLElement) => {
+    if (!typedRef.current || !(field instanceof HTMLInputElement) || field.type !== 'number'
+      || !Number.isFinite(field.valueAsNumber) || field.valueAsNumber < Number(field.min)) return false;
+    typedRef.current = false;
+    setFrameSet(true);
+    field.select();
+    return true;
+  };
 
   const applyPreview = (returnFocus: boolean) => {
     const strip = stripRef.current;
@@ -169,7 +184,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
 
   const problem = finishFields ? cropActionStripCopy.finishFields : refusal;
   // What happened, or the step under way, shows beside the bar. The standing hint is only spoken: the status bar shows one.
-  const note = idle ? '' : problem || clampNote || (drawing ? cropActionStripCopy.drawing : analysing ? cropActionStripCopy.analysing : autoMessage);
+  const note = idle ? '' : problem || clampNote || (drawing ? cropActionStripCopy.drawing : analysing ? cropActionStripCopy.analysing : autoMessage || (frameSet ? cropActionStripCopy.frameSet : ''));
   const status = idle ? cropActionStripCopy.idle
     : note || (lockedRatio ? cropActionStripCopy.locked(lockedRatio) + ' · ' : '') + cropActionStripCopy.liveHint;
   const noteTone = problem ? 'text-ai-error-raised' : 'text-secondary';
@@ -181,8 +196,15 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       className="relative z-20 h-0 w-full min-w-0 shrink-0"
       data-crop-preview={idle ? undefined : 'true'}
       // A refused or blank field shows the box value again on blur, so its reason no longer describes anything.
-      onBlurCapture={() => { setRefusal(''); setFinishFields(false); }}
-      onChangeCapture={() => {
+      onBlurCapture={(event) => {
+        setRefusal('');
+        setFinishFields(false);
+        setFrameSet(false);
+        if (!event.currentTarget.contains(event.relatedTarget)) typedRef.current = false;
+      }}
+      onChangeCapture={(event) => {
+        typedRef.current = event.target instanceof HTMLInputElement && event.target.type === 'number';
+        setFrameSet(false);
         setFinishFields(false);
         setClampNote('');
         setRefusal('');
@@ -206,7 +228,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         event.stopPropagation();
         if (event.repeat) return;
         if (event.key === 'Escape') cancelPreview();
-        else applyPreview(true);
+        else if (!showTypedFrame(target)) applyPreview(true);
       }}
       ref={stripRef}
       role="group"
