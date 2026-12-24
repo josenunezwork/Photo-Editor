@@ -11,7 +11,8 @@ import type { TextBoxDragMark } from '@/ui/canvas/hooks/useInlineTextBox';
 import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
 
 import { HANDLE_FILL, readCanvasInk } from './canvasInk';
-import { READOUT_TEXT, crispLine, handleSize } from './markPainters';
+import { crispLine, handleSize } from './markPainters';
+import { PhotoPlate } from './PhotoPlate';
 
 /** Which edges a handle takes: -1 the left or top one, 1 the right or bottom one. */
 interface FrameHandle { readonly kind: 'corner' | 'edge'; readonly index: number; readonly sx: -1 | 0 | 1; readonly sy: -1 | 0 | 1; readonly label: string }
@@ -236,10 +237,10 @@ export function InlineTextFrame({ box, onLayoutChange, onScale, overflowing, poi
         }} />
       </button>;
     })}
-    {heldHandle && readoutAt ? <span aria-hidden="true" className="numeric pointer-events-none absolute left-0 top-0 whitespace-nowrap rounded-[5px] px-1.5 py-1 text-[11px] leading-3"
-      data-text-frame-readout="true" style={{
-        backgroundColor: 'rgba(31,31,34,0.94)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.16)', color: READOUT_TEXT,
+    {heldHandle && readoutAt ? <PhotoPlate className="absolute left-0 top-0" data-text-frame-readout="true"
+      style={{
         transform: `translate(${Math.round(readoutAt.x) + (heldHandle.sx < 0 ? -14 : 14)}px, ${Math.round(readoutAt.y) + (heldHandle.sy < 0 ? -14 : 14)}px) translate(${heldHandle.sx < 0 ? '-100%' : '0'}, ${heldHandle.sy < 0 ? '-100%' : '0'})`,
-      }}>{boxed ? dimensionText(Math.round(box.w), Math.round(box.h)) : text.fontSize.toString() + ' px'}</span> : null}
+      }}
+      text={boxed ? dimensionText(Math.round(box.w), Math.round(box.h)) : text.fontSize.toString() + ' px'} /> : null}
   </div>;
 }
