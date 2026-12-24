@@ -539,7 +539,10 @@ Opacity applies to every dab. Spot Healing keeps a firm core with a feathered ed
 
 One completed stroke commits one **Healing brush** History entry. Undo restores the exact original
 tiles, including overlapping dabs. A canceled stroke restores its tiles without writing History.
-The tool refuses a dab if its brush boundary, source footprint, or transformed layer cannot be represented safely.
+The tool refuses a dab when there is no room for its brush or its source at an edge.
+
+Healing works on a layer that is straightened, turned, resized, flipped or distorted. The brush stays round on screen, and
+the repair is made on the layer's own pixels, so nothing else in the photo is resampled.
 
 In Ask, “remove the spot”, “remove this blemish” and “clean up the dust” arm Spot Healing. Click the spot to apply one repair; Ask returns with Undo beside the receipt.
 
