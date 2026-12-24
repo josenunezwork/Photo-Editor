@@ -62,6 +62,18 @@ docs/HOSTED_DEPLOYMENT.md first.
   In a shared tree never `git stash`, `git checkout -- <file>`, `git restore`, `git reset --hard` or `git add -A`;
   never rewrite `baseline-green-*`, `release-*` or `gate-green` tags.
 
+## Names
+- Name a thing with the word a person sees on screen (Adjust, Look, Bookmark, Filter). One concept, one word: a new
+  word replaces the old one in the same change, and `docs/GLOSSARY.md` names the old word as not to be used.
+- Name a file for what it holds: a component file for its component, a hook file for its hook. A file that only
+  re-exports says so (`lazy…`, `index`); no file is named for something that lives elsewhere.
+- Pick the name a new reader would type first, unique enough that one `git grep` finds the thing and only it: no bare
+  common word (`open`, `current`, `workspace`), no `utils`, `helpers`, `parts` or `misc`, no history (`new`, `v2`, a lane name).
+- A function that changes something, waits or throws starts with a verb; a boolean reads `is`, `has` or `can`; pairs
+  match (`load`/`save`, `open`/`close`, `add`/`remove`).
+- A rename is one concept per commit, moved with `git mv`, with its symbol, docs and glossary row; command ids,
+  shortcuts, saved formats, storage keys, routes, public flags and looked-up `data-*` ids never change with it.
+
 ## Tests
 - Test what would lose work, money, privacy or trust if it broke: spending, consent and what leaves the device,
   credentials and security boundaries, stored data and file formats, Keep and Undo, saved and exported pixels,
