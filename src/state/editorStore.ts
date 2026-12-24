@@ -4171,7 +4171,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       layer.effects = placement.effects;
     }
     const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, layer.parentId);
-    if (placement && !admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
+    // Every shape, path or shadow is a layer as large as the photo.
+    if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
 
     runDocumentCommand(
       label,
