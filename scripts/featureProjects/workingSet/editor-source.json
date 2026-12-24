@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "06384bc82ce374fb0b6b7e8ef23444d3356af358",
-  "editorRevision": "06384bc82ce374fb0b6b7e8ef23444d3356af358",
+  "qualifiedBase": "c6aaea27a34e506484be475990a11bbc04cddfcb",
+  "editorRevision": "c6aaea27a34e506484be475990a11bbc04cddfcb",
   "files": [
     {
       "path": "index.html",
@@ -19391,8 +19391,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "00e1a226f5e081ef6fa9148a735b2bde56491115a7491246adbeb9061d6384fc",
-      "bytes": 144198
+      "sha256": "97cb0db8725358181396b1eef9a757385e01c5dbfcdf328e973801eddc69f240",
+      "bytes": 146211
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
@@ -19566,13 +19566,13 @@
     },
     {
       "path": "src/ui/layout/toolOptionsBarCopy.ts",
-      "sha256": "086ca40d193de1538e06bbec489de0e01574b106788c65b144fe1c4a20ec6991",
-      "bytes": 12370
+      "sha256": "2791d24b2b9a272ca1c6af0fb8f203d1d329748f6f6369dd8818a2b6a3fb2f79",
+      "bytes": 12963
     },
     {
       "path": "src/ui/layout/toolOptionsOverflow.ts",
-      "sha256": "8842d5266ca8cc5b9c18727357652b9afb9699d8022017f3142d30d51b38da25",
-      "bytes": 4645
+      "sha256": "2877351172ca244576daabb9056c83ba1272f19fdb81c3912a806bce36ab4189",
+      "bytes": 4725
     },
     {
       "path": "src/ui/layout/toolbarCopy.ts",

@@ -118,6 +118,7 @@ import { MoveAlignControls, MoveDistributeControls, useAlignReference } from './
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
 import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
+import { SwitchFace } from '@/ui/primitives/Switch';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 
@@ -140,6 +141,8 @@ const GradientStopHandles = retryableSurface(async () => ({ default: (await impo
 /** Tool popovers are popovers, not modals: the elevated surface without a DialogIconTile header. */
 const POPOVER_SURFACE_CLASS = 'z-dialog rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
 const POPOVER_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex items-center rounded bg-button-fill text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
+/** One width for the Hardness slider and for the words that stand in for it, so Opacity starts at the same x after either. */
+const HARDNESS_SLOT_CLASS = 'w-[170px]';
 const POPOVER_ACTIVE_ROW_CLASS = 'bg-accent-surface text-primary';
 
 const criteria = toolOptionsBarCopy.selectCriteria.map((criterion) => ({ ...criterion }));
@@ -205,6 +208,7 @@ export function ToolOptionsBar() {
   const pickerLayerSampleAvailability = activeLayer?.type === 'raster' ? 'available' : 'missing';
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand' || activeTool === 'quickSelect';
   const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
+  const isSizedTool = isPaintTool || activeTool === 'quickSelect' || activeTool === 'liquify';
   const quickMaskReroutesTool = quickMaskActive && toolHasFamily(activeTool, 'basic-paint');
   const quickMaskPausesTool = quickMaskActive && QUICK_MASK_REFUSED_TOOL_IDS.has(activeTool);
   const showsPaintBlendMode = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil');
@@ -413,6 +417,21 @@ export function ToolOptionsBar() {
     return <OptionsGroupSlot id={id}>{node}</OptionsGroupSlot>;
   };
 
+  // Which mask a stroke edits. A sized tool shows it after its sliders, so Size stays where the hand expects it.
+  const maskControls = (
+    <>
+      {quickMaskReroutesTool || quickMaskPausesTool ? (
+        <>
+          <QuickMaskStatePill paused={quickMaskPausesTool} />
+          {quickMaskReroutesTool && activeTool !== 'eraser' ? <QuickMaskPaintToggle black={foregroundColor === '#000000'} /> : null}
+        </>
+      ) : null}
+      {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
+        <MaskPaintToggle black={foregroundColor === '#000000'} inverted={activeLayer?.maskProperties?.inverted === true} />
+      ) : null}
+    </>
+  );
+
   const row = (
     <>
       <Tooltip
@@ -432,7 +451,9 @@ export function ToolOptionsBar() {
             used to carry a 178 px alignment floor, an "Options" chip that only
             restated the region's name, and a shortcut chip the tooltip and
             `aria-keyshortcuts` already state; all three went (UX13) so every
-            Brush and Text control fits at 1440 without More. */}
+            Brush and Text control fits at 1440 without More. The floor is back
+            on purpose, and only as wide as the longest name: it starts every
+            tool's first control at the same x, so Size never moves. */}
         {/* ARIA 1.2 maps a roleless div to role=generic, where naming is
             PROHIBITED: the browser discarded this cluster's name and exposed it
             unnamed, so the sentence it states -- and the shortcut it advertises
@@ -451,35 +472,20 @@ export function ToolOptionsBar() {
           aria-keyshortcuts={ariaKeyShortcut(activeToolMeta.shortcut)}
           aria-label={activeToolMeta.ariaLabel}
           aria-live="polite"
-          className="flex min-w-0 shrink-0 items-center gap-2"
+          className="flex min-w-[118px] shrink-0 items-center gap-2"
           role="status"
         >
           <ActiveToolIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
           <span className="truncate text-[12px] font-medium text-primary">{activeToolMeta.label}</span>
         </div>
       </Tooltip>
-      <Separator orientation="vertical" />
-      {quickMaskReroutesTool || quickMaskPausesTool ? (
-        <>
-          <QuickMaskStatePill paused={quickMaskPausesTool} />
-          {quickMaskReroutesTool && activeTool !== 'eraser' ? <QuickMaskPaintToggle black={foregroundColor === '#000000'} /> : null}
-        </>
-      ) : null}
-
-      {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
-        <MaskPaintToggle black={foregroundColor === '#000000'} inverted={activeLayer?.maskProperties?.inverted === true} />
-      ) : null}
+      <span className="-mx-1 h-6"><Separator orientation="vertical" /></span>
+      {isSizedTool ? null : maskControls}
 
       {isSelectionTool ? (
         <>
           {activeTool === 'quickSelect' ? (
             <>
-              <ToggleGroup
-                items={quickSelectModeToggleItems()}
-                label="Selection mode"
-                onValueChange={(value) => updateToolOptions({ quickSelectMode: value === 'subtract' ? 'subtract' : 'add' })}
-                value={heldCombineMode ?? options.quickSelectMode}
-              />
               <SliderField
                 ariaLabel="Quick selection brush size"
                 eased
@@ -491,6 +497,13 @@ export function ToolOptionsBar() {
                 onChange={(quickSelectSize) => updateToolOptions({ quickSelectSize })}
                 tooltip={toolOptionsBarCopy.quickSelectSizeTooltip}
                 value={options.quickSelectSize}
+              />
+              {maskControls}
+              <ToggleGroup
+                items={quickSelectModeToggleItems()}
+                label="Selection mode"
+                onValueChange={(value) => updateToolOptions({ quickSelectMode: value === 'subtract' ? 'subtract' : 'add' })}
+                value={heldCombineMode ?? options.quickSelectMode}
               />
               {group('quick-select-sample-source', <ToggleGroup
                 items={quickSelectSampleSourceToggleItems()}
@@ -657,8 +670,35 @@ export function ToolOptionsBar() {
         </>
       ) : null}
 
+      {/* One order for every brush: Size, Hardness, Opacity and Flow, the tool's own strength, its modes, then the rest.
+          What two tools share sits at the same x in both, so a tool switch moves none of it. */}
       {isPaintTool ? (
         <>
+          {/*
+            The range is shared with the `[`/`]` keys (see BRUSH_SIZE_MAX): the
+            slider used to stop at 256 while the keyboard ran to 512, so the
+            readout printed values this control could not represent and one
+            ArrowDown on it halved the brush.
+          */}
+          <SliderField {...toolSliderMeta('brush-size')} eased unit="px" value={activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize} min={BRUSH_SIZE_MIN} max={activeTool === 'heal' ? options.healAutomatic === true ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
+          {/* A fixed edge is said in the slider's place and width, so Opacity stays put. Spot Healing keeps its edge
+              between 80 and 95%, too narrow a range to see or to be worth a slider. */}
+          {activeTool === 'pencil' && paintFixedBehavior ? group('paint-hardness',
+            <FixedHardness behavior={paintFixedBehavior} />,
+          ) : (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? group('paint-hardness',
+            <FixedHardness behavior={toolOptionsBarCopy.tipEdgePill} />,
+          ) : activeTool === 'heal' && options.healAutomatic !== false ? group('paint-hardness',
+            <FixedHardness behavior={toolOptionsBarCopy.healEdge} />,
+          ) : group('paint-hardness',
+            <div className={HARDNESS_SLOT_CLASS}><SliderField {...toolSliderMeta('brush-hardness')} unit="%" value={activeTool === 'heal' ? healEffectiveHardness(options.healHardness) : options.brushHardness} {...(activeTool === 'heal' ? { max: HEAL_HARDNESS_MAX, min: 0 } : {})} onChange={(hardness) => updateToolOptions(activeTool === 'heal' ? { healHardness: hardness } : { brushHardness: hardness })} /></div>,
+          )}
+          {activeTool !== 'smudge' ? group('paint-opacity', <SliderField {...toolSliderMeta('brush-opacity')} unit="%" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />) : null}
+          {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} unit="%" value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}
+          {activeTool === 'dodgeBurn' ? <SliderField ariaLabel="Dodge and burn exposure" unit="%" defaultValue={50} label="Exposure" max={100} min={0} onChange={(dodgeBurnExposure) => updateToolOptions({ dodgeBurnExposure })} tooltip="How much each stroke lightens or darkens" value={options.dodgeBurnExposure} /> : null}
+          {activeTool === 'sponge' ? <SliderField ariaLabel="Sponge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(spongeRate) => updateToolOptions({ spongeRate })} tooltip="How much each stroke changes the color" value={options.spongeRate} /> : null}
+          {activeTool === 'blurSharpen' ? <SliderField ariaLabel="Blur and sharpen rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(blurSharpenRate) => updateToolOptions({ blurSharpenRate })} tooltip={toolOptionsBarCopy.blurSharpenRateTooltip} value={options.blurSharpenRate} /> : null}
+          {activeTool === 'smudge' ? <SliderField ariaLabel="Smudge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} /> : null}
+          {maskControls}
           {activeTool === 'heal' && !quickMaskPausesTool ? (
             <ToggleGroup
               items={[
@@ -688,21 +728,21 @@ export function ToolOptionsBar() {
               />
             </>
           ) : null}
-          {(activeTool === 'clone' || (activeTool === 'heal' && options.healAutomatic === false)) && !quickMaskPausesTool ? (
+          {(activeTool === 'clone' || (activeTool === 'heal' && options.healAutomatic === false)) && !quickMaskPausesTool ? group('paint-source-alignment',
             <ToggleGroup
               items={cloneAlignmentToggleItems(activeTool)}
               label={activeTool === 'heal' ? 'Healing source alignment' : 'Clone source alignment'}
               onValueChange={(value) => updateToolOptions({ cloneAligned: value === 'aligned' })}
               value={options.cloneAligned ? 'aligned' : 'fixed'}
-            />
+            />,
           ) : null}
-          {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool ? (
+          {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool ? group('paint-sample-source',
             <ToggleGroup
               items={cloneSampleSourceToggleItems()}
               label={activeTool === 'heal' ? 'Heal sample' : 'Clone sample'}
               onValueChange={(value) => updateToolOptions({ cloneSampleMerged: value === 'merged' })}
               value={options.cloneSampleMerged ? 'merged' : 'layer'}
-            />
+            />,
           ) : null}
           {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool && activeLayer?.name !== toolOptionsBarCopy.retouchLayerName ? group('paint-retouch-layer',
             <Tooltip content={toolOptionsBarCopy.retouchLayerTooltip} side="bottom">
@@ -711,6 +751,9 @@ export function ToolOptionsBar() {
           ) : null}
           {activeTool === 'brush' || activeTool === 'eraser' ? (
             <BrushTipPicker activeTool={activeTool} options={options} updateToolOptions={updateToolOptions} />
+          ) : null}
+          {(activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? group('paint-tip-angle',
+            <BrushTipAngleControls activeTool={activeTool} options={options} updateToolOptions={updateToolOptions} />,
           ) : null}
           {activeTool === 'dodgeBurn' ? (
             <>
@@ -733,33 +776,23 @@ export function ToolOptionsBar() {
                 onValueChange={(value) => updateToolOptions({ dodgeBurnRange: value as DodgeBurnRange })}
                 value={options.dodgeBurnRange}
               />
-              <SliderField ariaLabel="Dodge and burn exposure" unit="%" defaultValue={50} label="Exposure" max={100} min={0} onChange={(dodgeBurnExposure) => updateToolOptions({ dodgeBurnExposure })} tooltip="How much each stroke lightens or darkens" value={options.dodgeBurnExposure} />
             </>
           ) : null}
           {activeTool === 'sponge' ? (
-            <>
-              <ToggleGroup
-                items={toolOptionsBarCopy.spongeModes.map((mode) => ({ ...mode }))}
-                label="Sponge mode"
-                onValueChange={(value) => updateToolOptions({ spongeMode: value as SpongeMode })}
-                value={options.spongeMode}
-              />
-              <SliderField ariaLabel="Sponge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(spongeRate) => updateToolOptions({ spongeRate })} tooltip="How much each stroke changes the color" value={options.spongeRate} />
-            </>
+            <ToggleGroup
+              items={toolOptionsBarCopy.spongeModes.map((mode) => ({ ...mode }))}
+              label="Sponge mode"
+              onValueChange={(value) => updateToolOptions({ spongeMode: value as SpongeMode })}
+              value={options.spongeMode}
+            />
           ) : null}
           {activeTool === 'blurSharpen' ? (
-            <>
-              <ToggleGroup
-                items={toolOptionsBarCopy.blurSharpenModes.map((mode) => ({ ...mode }))}
-                label="Blur or sharpen mode"
-                onValueChange={(value) => updateToolOptions({ blurSharpenMode: value as BlurSharpenMode })}
-                value={options.blurSharpenMode}
-              />
-              <SliderField ariaLabel="Blur and sharpen rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(blurSharpenRate) => updateToolOptions({ blurSharpenRate })} tooltip={toolOptionsBarCopy.blurSharpenRateTooltip} value={options.blurSharpenRate} />
-            </>
-          ) : null}
-          {activeTool === 'smudge' ? (
-            <SliderField ariaLabel="Smudge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} />
+            <ToggleGroup
+              items={toolOptionsBarCopy.blurSharpenModes.map((mode) => ({ ...mode }))}
+              label="Blur or sharpen mode"
+              onValueChange={(value) => updateToolOptions({ blurSharpenMode: value as BlurSharpenMode })}
+              value={options.blurSharpenMode}
+            />
           ) : null}
           {showsPaintBlendMode ? group('paint-blend-mode',
             <div className="flex items-center gap-2">
@@ -836,24 +869,6 @@ export function ToolOptionsBar() {
               ) : null}
             </div>,
           ) : null}
-          {/*
-            The range is shared with the `[`/`]` keys (see BRUSH_SIZE_MAX): the
-            slider used to stop at 256 while the keyboard ran to 512, so the
-            readout printed values this control could not represent and one
-            ArrowDown on it halved the brush.
-          */}
-          <SliderField {...toolSliderMeta('brush-size')} eased unit="px" value={activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize} min={BRUSH_SIZE_MIN} max={activeTool === 'heal' ? options.healAutomatic === true ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
-          {/* The fixed-edge pills hold the hardness slot, so they leave with it. Spot Healing keeps its edge between
-              80 and 95%, too narrow a range to see or to be worth a slider. */}
-          {activeTool === 'pencil' && paintFixedBehavior ? group('paint-hardness',
-            <FixedBehaviorPill behavior={paintFixedBehavior} />,
-          ) : (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? group('paint-hardness',
-            <FixedBehaviorPill behavior={toolOptionsBarCopy.tipEdgePill} />,
-          ) : activeTool === 'heal' && options.healAutomatic !== false ? null : group('paint-hardness',
-            <SliderField {...toolSliderMeta('brush-hardness')} unit="%" value={activeTool === 'heal' ? healEffectiveHardness(options.healHardness) : options.brushHardness} {...(activeTool === 'heal' ? { max: HEAL_HARDNESS_MAX, min: 0 } : {})} onChange={(hardness) => updateToolOptions(activeTool === 'heal' ? { healHardness: hardness } : { brushHardness: hardness })} />,
-          )}
-          {activeTool !== 'smudge' ? group('paint-opacity', <SliderField {...toolSliderMeta('brush-opacity')} unit="%" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />) : null}
-          {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} unit="%" value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}
           {activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' ? group('paint-pressure', (
             <div className="flex items-center gap-2">
               <span className="whitespace-nowrap text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{toolOptionsBarCopy.brushPressure}</span>
@@ -882,12 +897,6 @@ export function ToolOptionsBar() {
 
       {activeTool === 'liquify' ? (
         <>
-          <ToggleGroup
-            items={toolOptionsBarCopy.liquifyModes()}
-            label="Liquify mode"
-            onValueChange={(value) => updateToolOptions({ liquifyMode: value as LiquifyMode })}
-            value={options.liquifyMode}
-          />
           <SliderField
             ariaLabel="Liquify brush size"
             eased
@@ -910,6 +919,13 @@ export function ToolOptionsBar() {
             onChange={(liquifyStrength) => updateToolOptions({ liquifyStrength })}
             tooltip={toolOptionsBarCopy.liquifyStrengthTooltip}
             value={options.liquifyStrength}
+          />
+          {maskControls}
+          <ToggleGroup
+            items={toolOptionsBarCopy.liquifyModes()}
+            label="Liquify mode"
+            onValueChange={(value) => updateToolOptions({ liquifyMode: value as LiquifyMode })}
+            value={options.liquifyMode}
           />
         </>
       ) : null}
@@ -1016,18 +1032,16 @@ export function ToolOptionsBar() {
               value={options.gradientBlendSpace}
             />
           </div>)}
-          {group('gradient-reverse', (
-            <Tooltip content={toolOptionsBarCopy.gradientReverseTooltip} side="bottom">
-              <button aria-label={toolOptionsBarCopy.gradientReverseAria} aria-pressed={options.gradientReverse} className={GHOST_OPTION_BUTTON_CLASS}
-                onClick={() => updateToolOptions({ gradientReverse: !options.gradientReverse })} type="button">{toolOptionsBarCopy.gradientReverseLabel}</button>
-            </Tooltip>
-          ))}
-          {group('gradient-dither', (
-            <Tooltip content={toolOptionsBarCopy.gradientDitherTooltip} side="bottom">
-              <button aria-label={toolOptionsBarCopy.gradientDitherLabel} aria-pressed={options.gradientDither} className={GHOST_OPTION_BUTTON_CLASS}
-                onClick={() => updateToolOptions({ gradientDither: !options.gradientDither })} type="button">{toolOptionsBarCopy.gradientDitherLabel}</button>
-            </Tooltip>
-          ))}
+          {group('gradient-reverse', <OptionSwitchButton
+            meta={{ ariaLabel: toolOptionsBarCopy.gradientReverseAria, label: toolOptionsBarCopy.gradientReverseLabel, tooltip: toolOptionsBarCopy.gradientReverseTooltip }}
+            onToggle={() => updateToolOptions({ gradientReverse: !options.gradientReverse })}
+            pressed={options.gradientReverse}
+          />)}
+          {group('gradient-dither', <OptionSwitchButton
+            meta={{ label: toolOptionsBarCopy.gradientDitherLabel, tooltip: toolOptionsBarCopy.gradientDitherTooltip }}
+            onToggle={() => updateToolOptions({ gradientDither: !options.gradientDither })}
+            pressed={options.gradientDither}
+          />)}
         </>
       ) : null}
 
@@ -1320,7 +1334,7 @@ export function ToolOptionsBar() {
               value={options.vectorStrokeWidth}
             />
           ) : null}
-          {vectorPaint.fill || vectorPaint.stroke ? group('vector-colors', <VectorColorPill
+          {vectorPaint.fill || vectorPaint.stroke ? group('vector-colors', <VectorColorSwatches
             backgroundColor={backgroundColor}
             fillEnabled={vectorPaint.fill}
             foregroundColor={foregroundColor}
@@ -2347,7 +2361,7 @@ function BrushTipPicker({
     <>
       <Popover.Root onOpenChange={setListOpen} open={listOpen}>
         <Popover.Trigger asChild>
-          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="btn btn-quiet focus-ring mo-press flex h-7 w-[124px] items-center gap-2 rounded bg-button-fill pl-1 pr-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover" type="button">
+          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="btn btn-quiet focus-ring mo-press flex h-7 w-[116px] items-center gap-2 rounded bg-button-fill pl-1 pr-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover" type="button">
             <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
               {activeId === null
                 ? <RoundTipThumbnail hardness={options.brushHardness} size="h-3.5 w-3.5" />
@@ -2403,12 +2417,6 @@ function BrushTipPicker({
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
-      {activeId ? (
-        <>
-          <SliderField ariaLabel="Brush tip angle" unit="°" defaultValue={0} label="Angle" max={360} min={0} onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} tooltip="Turn the tip" value={angle} />
-          <ToggleGroup items={[{ value: 'fixed', label: 'Fixed angle', tooltip: 'Keep the tip at the angle you set' }, { value: 'follow', label: 'Follows stroke', tooltip: 'Turn the tip to follow the stroke' }]} label="Brush tip rotation" onValueChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipFollowDirection: value === 'follow' } : { brushTipFollowDirection: value === 'follow' })} value={followsDirection ? 'follow' : 'fixed'} />
-        </>
-      ) : null}
       {pendingDeleteId !== null ? (
         <ConfirmDialog body={pendingDelete ? 'Delete the custom brush tip “' + pendingDelete.name + '”? This removes its locally stored image.' : 'Delete this custom brush tip?'}
           confirmLabel="Delete Tip" facts={[{ label: 'Removes the stored image from this browser', tone: 'danger' }, { label: 'Strokes already painted are not changed', tone: 'muted' }]} icon={Trash2} subtitle="Custom brush tip" tone="danger" failureMessage={toolOptionsBarCopy.brushTipDeleteFailed} onConfirm={confirmDelete}
@@ -2418,11 +2426,28 @@ function BrushTipPicker({
   );
 }
 
-/** An on/off option as one pressed button, drawn like Reverse and Dither. */
-function OptionSwitchButton({ meta, onToggle, pressed }: { meta: ToolSwitchOptionMeta; onToggle: () => void; pressed: boolean }) {
+/** How an image tip turns, for the tool whose tip it is. */
+function BrushTipAngleControls({ activeTool, options, updateToolOptions }: {
+  activeTool: 'brush' | 'eraser'; options: ToolOptionsState; updateToolOptions: (options: Partial<ToolOptionsState>) => void;
+}) {
+  const angle = activeTool === 'eraser' ? options.eraserTipAngle : options.brushTipAngle;
+  const followsDirection = activeTool === 'eraser' ? options.eraserTipFollowDirection : options.brushTipFollowDirection;
+  return (
+    <div className="flex items-center gap-4">
+      <SliderField ariaLabel="Brush tip angle" unit="°" defaultValue={0} label="Angle" max={360} min={0} onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} tooltip="Turn the tip" value={angle} />
+      <ToggleGroup items={[{ value: 'fixed', label: 'Fixed angle', tooltip: 'Keep the tip at the angle you set' }, { value: 'follow', label: 'Follows stroke', tooltip: 'Turn the tip to follow the stroke' }]} label="Brush tip rotation" onValueChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipFollowDirection: value === 'follow' } : { brushTipFollowDirection: value === 'follow' })} value={followsDirection ? 'follow' : 'fixed'} />
+    </div>
+  );
+}
+
+/** An on/off option: its name and the form controls' switch, so it never reads as the chosen one of several. */
+function OptionSwitchButton({ meta, onToggle, pressed }: { meta: ToolSwitchOptionMeta & { ariaLabel?: string }; onToggle: () => void; pressed: boolean }) {
   return (
     <Tooltip content={meta.tooltip} side="bottom">
-      <button aria-label={meta.label} aria-pressed={pressed} className={GHOST_OPTION_BUTTON_CLASS} onClick={onToggle} type="button">{meta.label}</button>
+      <button aria-checked={pressed} aria-label={meta.ariaLabel ?? meta.label} className="focus-ring group/switch -mx-2 flex h-7 shrink-0 items-center gap-2 rounded px-2 text-[11px] [[data-options-more-content]_&]:mx-0 [[data-options-more-content]_&]:px-0" onClick={onToggle} role="switch" type="button">
+        <span className={clsx('whitespace-nowrap text-secondary transition-colors duration-[var(--mo-hover)] ease-pro group-hover/switch:text-primary', MORE_OWN_LABEL_CLASS)}>{meta.label}</span>
+        <SwitchFace on={pressed} />
+      </button>
     </Tooltip>
   );
 }
@@ -2430,8 +2455,8 @@ function OptionSwitchButton({ meta, onToggle, pressed }: { meta: ToolSwitchOptio
 // ── 7. Status and Intent Guidance ─────────────────────────────────────────────
 
 /**
- * The five pills below all expand an abbreviated readout into a sentence, and
- * all five used to carry that sentence as an `aria-label` on a bare `<div>`.
+ * The readouts below all expand an abbreviated readout into a sentence, and
+ * all used to carry that sentence as an `aria-label` on a bare `<div>`.
  * A div with no role maps to `role=generic`, where ARIA 1.2 PROHIBITS naming:
  * Chromium discards the label and exposes the element unnamed. jsdom does not
  * implement the prohibition, so the assertions passed on markup the browser
@@ -2439,11 +2464,12 @@ function OptionSwitchButton({ meta, onToggle, pressed }: { meta: ToolSwitchOptio
  * assistive technology and put the sentence beside it as content, which no role
  * prohibits. The visible text is unchanged.
  */
-function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: string } }) {
+function FixedHardness({ behavior }: { behavior: { label: string; tooltip: string } }) {
   return (
     <Tooltip content={behavior.tooltip} side="bottom">
-      <div className="flex h-7 items-center rounded bg-control-fill px-2 text-[11px] text-secondary">
-        <span aria-hidden="true">{behavior.label}</span>
+      <div className={'flex h-7 items-center gap-2 whitespace-nowrap text-[11px] text-secondary ' + HARDNESS_SLOT_CLASS}>
+        <span aria-hidden="true" className={MORE_OWN_LABEL_CLASS}>{toolSliderMeta('brush-hardness').label}</span>
+        <span aria-hidden="true" className="text-primary">{behavior.label}</span>
         <span className="sr-only">{behavior.tooltip}</span>
       </div>
     </Tooltip>
@@ -2729,57 +2755,29 @@ function QuickMaskStatePill({ paused }: { paused: boolean }) {
   );
 }
 
-/**
- * Names the two swatches a new vector layer actually samples, so the options bar
- * never implies the tool owns its own colors: fill = foreground, stroke = background,
- * captured at creation time and editable afterwards in the Adjust panel.
- */
 // ── 8. Vector Color and Numeric Primitives ─────────────────────────────────────
 
-function VectorColorPill({
-  backgroundColor,
-  fillEnabled,
-  foregroundColor,
-  strokeEnabled,
-}: {
-  backgroundColor: string;
-  fillEnabled: boolean;
-  foregroundColor: string;
-  strokeEnabled: boolean;
+/**
+ * The two colors a new vector layer takes, each one the swatch it samples: fill = foreground, stroke = background,
+ * read when the layer is made and edited afterwards in the Adjust panel. A pick here is a pick on the tool rail.
+ */
+function VectorColorSwatches({ backgroundColor, fillEnabled, foregroundColor, strokeEnabled }: {
+  backgroundColor: string; fillEnabled: boolean; foregroundColor: string; strokeEnabled: boolean;
 }) {
-  if (!fillEnabled && !strokeEnabled) {
-    return null;
-  }
-
-  const detail = [
-    fillEnabled ? 'fill ' + foregroundColor.toUpperCase() + ' (foreground)' : null,
-    strokeEnabled ? 'stroke ' + backgroundColor.toUpperCase() + ' (background)' : null,
-  ].filter((part): part is string => part !== null).join(' · ');
-  const spoken = 'New vector layer colors: ' + detail;
-
+  // Every tick of a drag; the picker adds the settled color to Recent when it closes.
+  const swatches = [
+    fillEnabled ? { ...toolOptionsBarCopy.vectorColors.fill, color: foregroundColor, pick: useEditorStore.getState().setForegroundColor } : null,
+    strokeEnabled ? { ...toolOptionsBarCopy.vectorColors.stroke, color: backgroundColor, pick: useEditorStore.getState().setBackgroundColor } : null,
+  ].filter((entry) => entry !== null);
   return (
-    <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in the Adjust panel.'} side="bottom">
-      <div className="flex h-7 items-center gap-2 rounded bg-control-fill px-2 text-[11px] text-secondary">
-        {fillEnabled ? (
-          <span
-            aria-hidden="true"
-            className="h-3 w-3 rounded-sm border border-strong"
-            style={{ backgroundColor: foregroundColor }}
-          />
-        ) : null}
-        {strokeEnabled ? (
-          <span
-            aria-hidden="true"
-            className="h-3 w-3 rounded-sm border-2 border-strong"
-            style={{ borderColor: backgroundColor }}
-          />
-        ) : null}
-        <span aria-hidden="true">
-          {fillEnabled && strokeEnabled ? 'Foreground / Background' : fillEnabled ? 'Foreground' : 'Background'}
-        </span>
-        <span className="sr-only">{spoken}</span>
-      </div>
-    </Tooltip>
+    <div className="flex items-center gap-4">
+      {swatches.map(({ color, label, pick, tooltip }) => (
+        <div className="flex items-center gap-2" key={label}>
+          <span aria-hidden="true" className="whitespace-nowrap text-[11px] text-secondary">{label}</span>
+          <ColorSwatch hideLabel label={label} onChange={(next) => pick(next, false)} tooltip={{ content: tooltip, side: 'top' }} value={color} />
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -2809,7 +2807,7 @@ function SliderField({
   max?: number;
   step?: number;
   defaultValue?: number;
-  /** For a brush size: small sizes get most of the short track. */
+  /** For a brush size: a longer track, most of it for small sizes, and Shift-drag for a finer step. */
   eased?: boolean;
   onChange: (value: number) => void;
   /** Appended to the readout: "px" (spaced), "%" or "°". Omit for a bare count. */
@@ -2821,7 +2819,7 @@ function SliderField({
       <Tooltip content={tooltip} side="bottom">
         <div className="flex shrink-0 items-center gap-2">
           <span className={clsx('shrink-0 whitespace-nowrap text-[11px] text-secondary', MORE_OWN_LABEL_CLASS)}>{label}</span>
-          <div className="w-16 shrink-0"><Slider ariaLabel={ariaLabel} eased={eased} label={label} max={max} min={min} onChange={onChange} step={step} value={value} /></div>
+          <div className={clsx('shrink-0', eased ? 'w-[140px]' : 'w-16')}><Slider ariaLabel={ariaLabel} eased={eased} fineDrag={eased} label={label} max={max} min={min} onChange={onChange} step={step} value={value} /></div>
         </div>
       </Tooltip>
       {/*
@@ -2832,7 +2830,7 @@ function SliderField({
       */}
       <ScrubValue
         begin={noopTransaction}
-        className={clsx('shrink-0 whitespace-nowrap text-right text-[11px]', unit === 'px' ? 'w-[52px]' : 'w-11')}
+        className={clsx('shrink-0 whitespace-nowrap text-left text-[11px]', unit === 'px' ? 'w-[52px]' : 'w-10')}
         commit={noopTransaction}
         defaultValue={defaultValue}
         format={(next) => Math.round(next).toString() + unitText}
