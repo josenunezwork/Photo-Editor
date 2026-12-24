@@ -244,7 +244,7 @@ one layer, not the image.
 
 Owns: `src/model/toolRegistry.ts`, `src/model/toolRegistry.test.ts`,
 `src/model/toolRegistry.contract.test.ts`, `src/ui/panels/ChannelsPanel.tsx`,
-`src/ui/panels/ChannelsPanel.test.tsx`, `src/ui/panels/properties/ToneWidgets.tsx` and 1
+`src/ui/panels/ChannelsPanel.test.tsx`, `src/ui/panels/adjust/LevelsAndCurves.tsx` and 1
 more.
 
 ### Lane R5-H — The 44 px floor reaches every dialog action, and keys on the pointer (M)
@@ -764,7 +764,7 @@ spec's integration instructions are recorded last.
 > row tooltip, the stack summary and the search index. A post-fix sweep for `'Raster
 > layer'` in non-test source found two more ladders: `src/lib/shell/statusBar.ts:40`
 > (`layerKindLabel`, feeding the status bar's `Active layer: … · Raster layer`) and
-> `src/ui/panels/PropertiesPanel.tsx:718`. Neither file is in this lane's positive
+> `src/ui/panels/AdjustPanel.tsx:718`. Neither file is in this lane's positive
 > ownership list — `PropertiesPanel.tsx` belongs to lane R5-H — so neither was touched.
 > A third, `renameLayerSetupSummary` at `src/lib/layer/layerMeta.ts:362`, IS in this
 > lane's file but was deliberately left: its parameter is `Pick<Layer, 'name' |
@@ -857,7 +857,7 @@ spec's integration instructions are recorded last.
 > **DEVIATION (implementation, 2026-09-14): ToneWidgets.tsx did not already import
 > Tooltip.** The brief said of the Histogram strip, 'Give the strip's label a Tooltip
 > (the panel already imports one)'. Verified false: before this change
-> `src/ui/panels/properties/ToneWidgets.tsx:14` imported exactly `{ Select, ToggleGroup
+> `src/ui/panels/adjust/LevelsAndCurves.tsx:14` imported exactly `{ Select, ToggleGroup
 > } from '@/ui/primitives'`. `Tooltip` was added to that same named import — no new
 > module specifier, and `Tooltip` already resides in the panels chunk — so the
 > correction is a one-word edit, not a new dependency. Recorded because the brief also
