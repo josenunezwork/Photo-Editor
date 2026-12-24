@@ -461,7 +461,8 @@ import {
   type LocalPoint,
   type TransformCorners,
 } from './geometry/rectTransform';
-import { eraseCoverageForTarget, selectionValue } from './pixelOps/coverage';
+import { eraseCoverageForTarget } from './pixelOps/coverage';
+import { healReadableLayer } from './pixelOps/healTurnedLayer';
 import { createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, planRegionTileHistory, regionTileRects, type PixelRegionRect, type RegionTileDiff, type RegionTileHistoryPlan } from './pixelOps/regionTileHistory';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
 import { applySelectionEdit } from './pixelOps/selectionEdit';
@@ -722,40 +723,6 @@ function closeLoadedProjectLayers(layers: LoadedProjectLayer[]): void {
 
 function activeRasterLayer(document: EditorDocument | null): Layer | null {
   return activeUnlockedRasterLayer(document);
-}
-
-const MAX_RETOUCH_REGION_PIXELS = 1_000_000;
-
-/** Maps an explicit selection into an affine raster's exact bounded source region. */
-function redEyeSelectionRegion(
-  layer: Layer,
-  selection: Selection,
-): { rect: { x: number; y: number; w: number; h: number }; coverage: Float32Array } | null {
-  // A document-space rectangular selection cannot be mapped exactly through a
-  // perspective quad without a reviewed homography contract. Rotation likewise
-  // expands the candidate envelope beyond the guaranteed bounded V1 path.
-  if (layer.type !== 'raster' || layer.quad || Math.abs(layer.rotation) > 1e-6 || !selection.bounds) return null;
-  const sourceSize = layerSourceSize(layer);
-  const start = documentToSourcePoint(layer, { x: selection.bounds.x, y: selection.bounds.y });
-  const end = documentToSourcePoint(layer, { x: selection.bounds.x + selection.bounds.w, y: selection.bounds.y + selection.bounds.h });
-  const x0 = Math.max(0, Math.floor(Math.min(start.x, end.x)));
-  const y0 = Math.max(0, Math.floor(Math.min(start.y, end.y)));
-  const x1 = Math.min(sourceSize.w, Math.ceil(Math.max(start.x, end.x)));
-  const y1 = Math.min(sourceSize.h, Math.ceil(Math.max(start.y, end.y)));
-  const w = x1 - x0;
-  const h = y1 - y0;
-  if (w <= 0 || h <= 0 || w * h > MAX_RETOUCH_REGION_PIXELS) return null;
-  const coverage = new Float32Array(w * h);
-  let nonZero = false;
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      const point = sourceToDocumentPoint(layer, { x: x0 + x + 0.5, y: y0 + y + 0.5 });
-      const amount = Math.min(1, Math.max(0, selectionValue(selection, point.x, point.y)));
-      coverage[y * w + x] = amount;
-      nonZero ||= amount > 0;
-    }
-  }
-  return nonZero ? { rect: { x: x0, y: y0, w, h }, coverage } : null;
 }
 
 /** The active layer when it carries a vector sidecar (shape or path layer). */
@@ -6916,16 +6883,18 @@ export function CanvasView() {
       showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
       return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, document.revision);
     }
+    const [{ removeRedEyeRegion }, { redEyeSelectionRegion }] = await Promise.all([import('@/tools/paint/redEye'), import('./pixelOps/redEyeRegion')]);
+    if (useEditorStore.getState().document !== document || sourceDocumentEditIsActive()) return canvasActionNoOp(featureLoadDocumentChanged, document.revision);
     const plan = redEyeSelectionRegion(layer, document.selection);
     if (!plan) {
-      showToast('Red-eye removal needs a small selection around the eye, on a photo layer that isn’t rotated or distorted.', 'info');
-      return canvasActionNoOp('Red-eye removal needs a small selection around the eye, on a photo layer that isn’t rotated or distorted.', document.revision);
+      const reason = 'Red-eye removal needs a small selection around the eye, on the photo layer itself.';
+      showToast(reason, 'refused');
+      return canvasActionNoOp(reason, document.revision);
     }
-    const { removeRedEyeRegion } = await import('@/tools/paint/redEye');
-    if (useEditorStore.getState().document !== document || sourceDocumentEditIsActive()) return canvasActionNoOp(featureLoadDocumentChanged, document.revision);
+    const readable = healReadableLayer(layer);
     // This readback is strictly the selected source rectangle; no full-layer
     // 8-bit buffer is created or later re-uploaded.
-    const original = compositor.readLayerRegionPixelsSrgb(layer, plan.rect);
+    const original = compositor.readLayerRegionPixelsSrgb(readable, plan.rect);
     if (!original) {
       showToast(PIXEL_EDIT_FAILURE_COPY.unreadable, 'error');
       return canvasActionNoOp(PIXEL_EDIT_FAILURE_COPY.unreadable, document.revision);
@@ -6960,7 +6929,7 @@ export function CanvasView() {
         // Replace mode has no source read, so use the live id without creating
         // a full-drawable staging copy.
         uploadReplaceRegion: () => bridge.applyImageRegion!(layer.id, 'layer', layer.id, sourceSize.w, sourceSize.h, plan.rect, expected.data, 1, true),
-        readbackRegion: () => compositor.readLayerRegionPixelsSrgb(layer, plan.rect),
+        readbackRegion: () => compositor.readLayerRegionPixelsSrgb(readable, plan.rect),
         restoreTilesChecked: (desired, current) => bridge.restoreDrawableTilesChecked!(layer.id, 'layer', desired, current),
         commit: (diff) => {
           commitLayerTileCommand('Red-eye removal', layer.id, diff, { consumesFreshCanvas: true });
