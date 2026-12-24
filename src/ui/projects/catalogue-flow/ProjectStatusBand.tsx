@@ -35,9 +35,9 @@ import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
 import { ProjectWaitingReviewMenu } from '@/ui/projects/ProjectWaitingNotice';
 import type { ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
-import { CATALOGUE_BAND_COPY as COPY, RESULT_GRID_COPY } from './catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY as COPY, RESULT_GRID_COPY } from './projectStatusBandCopy';
 import {
-  catalogueBandFillsPrimary, catalogueBandShown, nextRunPace, runPaceLine, RUNNING_STALL_MS,
+  projectStatusBandFillsPrimary, projectStatusBandShown, nextRunPace, runPaceLine, RUNNING_STALL_MS,
   type CatalogueDetail, type CatalogueRunSplit, type CatalogueStage, type RunPace,
 } from './catalogueStage';
 import { useHeldAfterSwap, useStartHeldAfterStop } from '@/ui/primitives/startHeldAfterStop';
@@ -193,12 +193,12 @@ const MEASURING_IN_WORDS = /^([\d,]+)\s+drafts?\s+·\s+([\d,]+)\s+measured at fu
 const readCount = (text: string | undefined) => Number((text ?? '').replaceAll(',', ''));
 const ACTIVE_PROGRESS_STAGES: ReadonlySet<CatalogueStage['stage']> = new Set(['importing', 'exporting', 'keeping', 'running']);
 
-function catalogueBandLiveInput(
+function projectStatusBandLiveInput(
   model: CatalogueStage,
   batch: CatalogueBatch | null,
   split: CatalogueRunSplit | null,
 ): ThrottledLiveAnnouncementOptions {
-  if (!catalogueBandShown(model)) return { phase: 'hidden', text: '', progress: null, throttle: false };
+  if (!projectStatusBandShown(model)) return { phase: 'hidden', text: '', progress: null, throttle: false };
   const checks = model.secondaryChecks;
   const line = [model.headline, model.secondary].filter(Boolean).join(' · ');
   const defaultText = checks ? model.headline : line;
@@ -378,7 +378,7 @@ function useRunPaceLine(split: CatalogueRunSplit | undefined, stopping: boolean)
   return split && done !== null && !stopping ? runPaceLine(pace, done, split.total, stalled) : '';
 }
 
-export interface CatalogueBandHandlers {
+export interface ProjectStatusBandHandlers {
   readonly onOpenWaiting: (destination: ProjectWaitingDestination, opener: HTMLButtonElement) => void;
   readonly onStopImport: () => void;
   readonly onStopExport: () => void;
@@ -559,7 +559,7 @@ export function CatalogueInlineNotice({
  * The one band between a project's toolbar and its photos: a dot, one line saying where the catalogue stands,
  * and its one next step on the right. Everything the old stacked strips carried stays one click away in Details.
  */
-export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, below = null, exportFiles = null, showChanged = null, notice = null, noticeKey = 0, onNoticeDone, handlers }: {
+export function ProjectStatusBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, below = null, exportFiles = null, showChanged = null, notice = null, noticeKey = 0, onNoticeDone, handlers }: {
   readonly model: CatalogueStage;
   /** The content for each Details section the model names; a section without content is left out. */
   readonly details: Partial<Record<CatalogueDetail, ReactNode>>;
@@ -586,7 +586,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   readonly noticeKey?: number;
   /** Called once the notice finishes fading out (or at 4 s under reduced motion). */
   readonly onNoticeDone?: () => void;
-  readonly handlers: CatalogueBandHandlers;
+  readonly handlers: ProjectStatusBandHandlers;
 }) {
   const parsed = useMemo(() => catalogueBatchFromModel(model), [model.stage, model.headline]); // eslint-disable-line react-hooks/exhaustive-deps -- the count comes from these two fields only
   const batchKey = batchOverride ? `${String(batchOverride.done)}/${String(batchOverride.total)}/${batchOverride.failedAt?.join(',') ?? ''}` : '';
@@ -611,11 +611,11 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     if (!heldAfterStop || !document.activeElement?.matches('[data-catalogue-band-primary]') || !seats.current?.contains(document.activeElement)) return;
     seats.current.querySelector<HTMLElement>('[data-catalogue-band-export-change]')?.focus();
   }, [heldAfterStop]);
-  const liveAnnouncement = useThrottledLiveAnnouncement(catalogueBandLiveInput(model, batch, split));
+  const liveAnnouncement = useThrottledLiveAnnouncement(projectStatusBandLiveInput(model, batch, split));
   // Beside the band and mounted without it: a live region that arrives together with its words is often not read, and
   // the band arrives with "a run started". Both returns are a pair, so React keeps this one element.
   const spokenLine = <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">{liveAnnouncement}</span>;
-  if (!catalogueBandShown(model)) return <>{null}{spokenLine}</>;
+  if (!projectStatusBandShown(model)) return <>{null}{spokenLine}</>;
   const { primary } = model;
   const sections = model.details.filter(key => details[key] != null);
   // A page that wires no stop keeps the way into Review the running band had.
@@ -643,7 +643,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const quick = exportKind && quickExport && quickExport.count > 0 && model.stage !== 'export-problem' && handlers.onQuickExport
     ? quickExport : null;
   // The filled style follows the one rule the header shares, so the page never shows two filled primaries.
-  const fill = catalogueBandFillsPrimary(model) ? PRIMARY : TINTED;
+  const fill = projectStatusBandFillsPrimary(model) ? PRIMARY : TINTED;
   const exportsRemaining = primary?.kind === 'export' && primary.retryRemaining === true && handlers.onRetryExport !== undefined;
   const quickAgain = model.stage === 'delivered';
   const quickLabel = !quick ? null : primary?.kind === 'export-changed' ? COPY.exportChangedNow(quick.count)

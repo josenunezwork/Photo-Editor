@@ -2,8 +2,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
-import { CatalogueBand, type CatalogueBandHandlers } from './CatalogueBand';
-import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
+import { ProjectStatusBand, type ProjectStatusBandHandlers } from './ProjectStatusBand';
+import { PROJECT_STATUS_BAND_COPY as COPY } from './projectStatusBandCopy';
 import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
 
 afterEach(cleanup);
@@ -15,13 +15,13 @@ const base: CatalogueStageInputs = {
 const current = { when: 'Just now', summary: 'ZIP sent to Downloads · 8 photos', changed: 0 };
 const quick = { count: 12, summary: 'JPEG, full size, as a ZIP' };
 
-function handlers(): { [K in keyof CatalogueBandHandlers]-?: ReturnType<typeof vi.fn> } {
+function handlers(): { [K in keyof ProjectStatusBandHandlers]-?: ReturnType<typeof vi.fn> } {
   return { onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),
     onExportChanged: vi.fn(), onRetryExport: vi.fn(), onDismissNewPhotos: vi.fn(), onKeepReady: vi.fn(), onStopKeep: vi.fn(),
     onShowProposal: vi.fn(), onOpenLooks: vi.fn(), onQuickExport: vi.fn(), onPauseRun: vi.fn(), onStopRun: vi.fn(), onLookThrough: vi.fn() };
 }
 
-describe('CatalogueBand: export where the work ends', () => {
+describe('ProjectStatusBand: export where the work ends', () => {
   it.each([
     ['all settled and not exported', {}, COPY.exportNow(12), 'onExport'],
     ['exported and current', { delivery: current }, COPY.exportAgainNow, 'onExport'],
@@ -30,7 +30,7 @@ describe('CatalogueBand: export where the work ends', () => {
     const spy = handlers();
     const delivery = (patch as { delivery?: { changed: number } }).delivery;
     const count = delivery?.changed ? delivery.changed : quick.count;
-    render(<CatalogueBand model={catalogueStage({ ...base, ...patch })} details={{}} quickExport={{ ...quick, count }} handlers={spy} />);
+    render(<ProjectStatusBand model={catalogueStage({ ...base, ...patch })} details={{}} quickExport={{ ...quick, count }} handlers={spy} />);
     const button = screen.getByRole('button', { name: COPY.exportNowLabel(label, quick.summary) });
     expect(button.textContent).toBe(label);
     expect(document.querySelectorAll('[data-catalogue-band-primary]')).toHaveLength(1);
@@ -45,21 +45,21 @@ describe('CatalogueBand: export where the work ends', () => {
 
   it('gives the one-click export a tooltip only for a held reason, never its own label again', async () => {
     const reason = 'Unavailable while another action finishes';
-    const view = render(<CatalogueBand model={catalogueStage(base)} details={{}} quickExport={quick} handlers={handlers()} />);
+    const view = render(<ProjectStatusBand model={catalogueStage(base)} details={{}} quickExport={quick} handlers={handlers()} />);
     const quickButton = () => document.querySelector<HTMLButtonElement>('[data-catalogue-band-quick-export]')!;
     fireEvent.focus(quickButton());
     // A tooltip opens a moment after focus; none has by then.
     await new Promise(resolve => { setTimeout(resolve, 50); });
     expect(screen.queryAllByRole('tooltip')).toEqual([]);
     fireEvent.blur(quickButton());
-    view.rerender(<CatalogueBand model={catalogueStage(base)} details={{}} quickExport={quick} primaryDisabledReason={reason} handlers={handlers()} />);
+    view.rerender(<ProjectStatusBand model={catalogueStage(base)} details={{}} quickExport={quick} primaryDisabledReason={reason} handlers={handlers()} />);
     fireEvent.focus(quickButton());
     expect((await screen.findAllByRole('tooltip'))[0]!.textContent).toBe(reason);
   });
 
   it('keeps the dialog button until the remembered settings are read', () => {
     const spy = handlers();
-    render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={spy} />);
+    render(<ProjectStatusBand model={catalogueStage(base)} details={{}} handlers={spy} />);
     fireEvent.click(screen.getByRole('button', { name: COPY.exportPhotos }));
     expect(spy.onExport).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: COPY.exportChangeLabel })).toBeNull();
@@ -67,7 +67,7 @@ describe('CatalogueBand: export where the work ends', () => {
 
   it('sends a failed export back through the dialog, never one click', () => {
     const spy = handlers();
-    render(<CatalogueBand model={catalogueStage({ ...base, exportRun: { pending: false, stopping: false, label: '2 failed', problem: true } })}
+    render(<ProjectStatusBand model={catalogueStage({ ...base, exportRun: { pending: false, stopping: false, label: '2 failed', problem: true } })}
       details={{}} quickExport={quick} handlers={spy} />);
     fireEvent.click(screen.getByRole('button', { name: COPY.exportPhotos }));
     expect(spy.onExport).toHaveBeenCalledTimes(1);
@@ -81,7 +81,7 @@ describe('CatalogueBand: export where the work ends', () => {
       ...base,
       exportRun: { pending: false, stopping: false, label: '1 photo to check', problem: true, canRetryRemaining: true },
     });
-    const view = render(<CatalogueBand model={retryModel} details={{}} quickExport={quick} handlers={spy} />);
+    const view = render(<ProjectStatusBand model={retryModel} details={{}} quickExport={quick} handlers={spy} />);
     const retryButton = screen.getByRole('button', { name: PROJECT_BATCH_EXPORT_COPY.resume });
     expect(retryButton.getAttribute('data-catalogue-band-retry-export')).toBe('true');
     expect(screen.queryByRole('button', { name: COPY.exportChangeLabel })).toBeNull();
@@ -92,18 +92,18 @@ describe('CatalogueBand: export where the work ends', () => {
 
     // Without onRetryExport wired, the same button falls back to onExport.
     const { onRetryExport: _omitted, ...withoutRetry } = spy;
-    view.rerender(<CatalogueBand model={retryModel} details={{}} quickExport={quick} handlers={withoutRetry} />);
+    view.rerender(<ProjectStatusBand model={retryModel} details={{}} quickExport={quick} handlers={withoutRetry} />);
     fireEvent.click(screen.getByRole('button', { name: PROJECT_BATCH_EXPORT_COPY.resume }));
     expect(spy.onExport).toHaveBeenCalledTimes(1);
   });
 
   it('offers no one-click export when nothing would be exported', () => {
-    render(<CatalogueBand model={catalogueStage(base)} details={{}} quickExport={{ ...quick, count: 0 }} handlers={handlers()} />);
+    render(<ProjectStatusBand model={catalogueStage(base)} details={{}} quickExport={{ ...quick, count: 0 }} handlers={handlers()} />);
     expect(screen.getByRole('button', { name: COPY.exportPhotos })).toBeTruthy();
   });
 
   it('follows the page’s busy state for both buttons', () => {
-    render(<CatalogueBand model={catalogueStage(base)} details={{}} quickExport={quick} primaryDisabledReason="Unavailable while another action finishes" handlers={handlers()} />);
+    render(<ProjectStatusBand model={catalogueStage(base)} details={{}} quickExport={quick} primaryDisabledReason="Unavailable while another action finishes" handlers={handlers()} />);
     const reason = ' — Unavailable while another action finishes';
     expect(screen.getByRole('button', { name: COPY.exportNowLabel(COPY.exportNow(12), quick.summary) + reason }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: COPY.exportChangeLabel + reason }).getAttribute('aria-disabled')).toBe('true');
@@ -111,7 +111,7 @@ describe('CatalogueBand: export where the work ends', () => {
 
   it('never offers export over a run that is still working', () => {
     const live = { label: 'Preparing 3 of 11…', destination: { kind: 'review', jobId: 'run', section: 'progress' } } as const;
-    render(<CatalogueBand model={catalogueStage({ ...base, waiting: live })} details={{}} quickExport={quick} handlers={handlers()} />);
+    render(<ProjectStatusBand model={catalogueStage({ ...base, waiting: live })} details={{}} quickExport={quick} handlers={handlers()} />);
     expect(document.querySelector('[data-catalogue-band-quick-export]')).toBeNull();
   });
 
@@ -119,7 +119,7 @@ describe('CatalogueBand: export where the work ends', () => {
     const onToggle = vi.fn();
     const changedModel = catalogueStage({ ...base, delivery: { ...current, changed: 2 } });
     const view = render(
-      <CatalogueBand model={changedModel} details={{}} quickExport={{ ...quick, count: 2 }}
+      <ProjectStatusBand model={changedModel} details={{}} quickExport={{ ...quick, count: 2 }}
         showChanged={{ active: false, onToggle }} handlers={handlers()} />,
     );
     const showChangedBtn = screen.getByRole('button', { name: COPY.showChanged });
@@ -128,7 +128,7 @@ describe('CatalogueBand: export where the work ends', () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
 
     view.rerender(
-      <CatalogueBand model={changedModel} details={{}} quickExport={{ ...quick, count: 2 }}
+      <ProjectStatusBand model={changedModel} details={{}} quickExport={{ ...quick, count: 2 }}
         showChanged={{ active: true, onToggle }} handlers={handlers()} />,
     );
     const showAllBtn = screen.getByRole('button', { name: COPY.showAll });
@@ -138,7 +138,7 @@ describe('CatalogueBand: export where the work ends', () => {
 
     // Hidden on other stages (such as delivered / up to date).
     view.rerender(
-      <CatalogueBand model={catalogueStage({ ...base, delivery: current })} details={{}} quickExport={quick}
+      <ProjectStatusBand model={catalogueStage({ ...base, delivery: current })} details={{}} quickExport={quick}
         showChanged={{ active: false, onToggle }} handlers={handlers()} />,
     );
     expect(screen.queryByRole('button', { name: COPY.showChanged })).toBeNull();
@@ -147,7 +147,7 @@ describe('CatalogueBand: export where the work ends', () => {
 });
 
 it.each([['export-problem', 'bg-warn'], ['delivered', 'bg-success']] as const)('marks the export row of Details for the %s stage', (stage, tone) => {
-  render(<CatalogueBand model={{ ...catalogueStage(base), stage, headline: 'Export', details: ['export-run'] }}
+  render(<ProjectStatusBand model={{ ...catalogueStage(base), stage, headline: 'Export', details: ['export-run'] }}
     details={{ 'export-run': <p>Results</p> }} handlers={handlers()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Project status details' }));
   expect(document.querySelector('[data-catalogue-band-detail="export-run"] > span')!.className).toContain(tone);

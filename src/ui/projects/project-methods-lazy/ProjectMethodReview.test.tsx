@@ -33,7 +33,7 @@ import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReview
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHOD_INSPECTOR_COPY as INSPECT_COPY } from './projectMethodInspectorCopy';
 import { ProjectMethodComparison, prepareMethodComparison } from './ProjectMethodComparison';
-import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
 import { beginCatalogueKeepAll, catalogueKeepAllProgress, endCatalogueKeepAll, stopCatalogueKeepAll } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
 
 vi.mock('./ProjectMethodComparison', async importOriginal => {
@@ -480,7 +480,7 @@ it('shows the band\'s running Keep in Review instead of a Keep All Ready that wo
   const bulk = await footer.findByRole('button', { name: COPY.keepPassing(3) });
   await waitFor(() => expect(bulk).toHaveProperty('disabled', false));
   act(() => { beginCatalogueKeepAll(project.id, 3); });
-  const keeping = await footer.findByRole('button', { name: CATALOGUE_BAND_COPY.keeping(0, 3) });
+  const keeping = await footer.findByRole('button', { name: PROJECT_STATUS_BAND_COPY.keeping(0, 3) });
   expect(keeping).toHaveProperty('disabled', true);
   expect(footer.queryByRole('button', { name: COPY.keepPassing(3) })).toBeNull();
   act(() => { endCatalogueKeepAll(project.id); });

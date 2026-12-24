@@ -47,7 +47,7 @@ import { FindLargerOriginalsDialog, type LargerOriginalFileItem } from './FindLa
 import { prepareMethodComparison, ProjectMethodComparison, type ProjectMethodSectionComparisonView } from './ProjectMethodComparison';
 import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, projectMethodRowsFromItems, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
 import { beginCatalogueKeepAll, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
-import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
 import { useExportHeldUnderPointer } from '@/ui/projects/catalogue-flow/exportHeldUnderPointer';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
@@ -1663,7 +1663,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
       lastRefresh.current = { terminal: Boolean(latest && !projectMethodReviewIsLive(latest)), updatedAt: latest?.updatedAt };
       if (reviewGone.current) {
         // Review closed mid-Keep: the project page reads the same job store, so only the person's message is left to say.
-        if (summary && summary.kept < summary.requested && !signal.aborted) actions.showToast(CATALOGUE_BAND_COPY.keptSome(summary.kept, summary.requested), 'error');
+        if (summary && summary.kept < summary.requested && !signal.aborted) actions.showToast(PROJECT_STATUS_BAND_COPY.keptSome(summary.kept, summary.requested), 'error');
       } else {
         await refresh(true);
         reviewMutationInProgress.current = false;
@@ -2914,7 +2914,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
           const keepAll = <button aria-describedby={unseenPassing.length > 0 ? 'method-review-unseen-status' : undefined} className={PRIMARY}
             disabled={busy || bandKeeping !== null || checkingLookVersion || keepPassingCount === 0 || awaitingBulkCapacity}
             {...busyRefusal(footerHeld, event => keepAllReady(event.currentTarget))} type="button">
-            {bandKeeping && !busy ? CATALOGUE_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(keepPassingCount)}
+            {bandKeeping && !busy ? PROJECT_STATUS_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(keepPassingCount)}
           </button>;
           return unseenPassing.length > 0 ? <Tooltip content={REVIEW_COPY.notYetSeen(unseenPassing.length)} side="top">{keepAll}</Tooltip> : keepAll;
         })() : showKeepAgain ? <button className={exportKeptPrimary ? BUTTON : PRIMARY} disabled={busy || checkingLookVersion}

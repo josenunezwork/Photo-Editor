@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
-import { CatalogueBand, type CatalogueBandHandlers } from './CatalogueBand';
+import { ProjectStatusBand, type ProjectStatusBandHandlers } from './ProjectStatusBand';
 import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
 
 // The browser look's H3: when Keep ends, Export lands in Keep's seat under a still pointer, so a second click meant
@@ -18,14 +18,14 @@ const base: CatalogueStageInputs = {
 const readyBand = { ...base, waiting: ready, run: { ready: 5, held: 0, stopping: false, measured: 5 } };
 const keepingBand = { ...base, waiting: ready, keeping: { done: 2, total: 5, stopping: false } };
 
-function handlers(): { [K in keyof CatalogueBandHandlers]-?: ReturnType<typeof vi.fn> } {
+function handlers(): { [K in keyof ProjectStatusBandHandlers]-?: ReturnType<typeof vi.fn> } {
   return { onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),
     onExportChanged: vi.fn(), onRetryExport: vi.fn(), onDismissNewPhotos: vi.fn(), onKeepReady: vi.fn(), onStopKeep: vi.fn(),
     onShowProposal: vi.fn(), onOpenLooks: vi.fn(), onQuickExport: vi.fn(), onPauseRun: vi.fn(), onStopRun: vi.fn(), onLookThrough: vi.fn() };
 }
 const primary = () => document.querySelector<HTMLButtonElement>('[data-catalogue-band-primary]')!;
 
-describe('CatalogueBand: Keep and Stop in one seat', () => {
+describe('ProjectStatusBand: Keep and Stop in one seat', () => {
   // The first photo is ready while the run goes on: the seat turns from Stop Export to Keep.
   const exporting = { ...readyBand, exportRun: { pending: true, stopping: false, label: 'Exporting 2 of 6…', problem: false } };
   it.each([
@@ -34,8 +34,8 @@ describe('CatalogueBand: Keep and Stop in one seat', () => {
   ] as const)('%s', (_name, before, after, handler) => {
     vi.useFakeTimers();
     const spy = handlers();
-    const view = render(<CatalogueBand model={catalogueStage(before)} details={{}} handlers={spy} />);
-    view.rerender(<CatalogueBand model={catalogueStage(after)} details={{}} handlers={spy} />);
+    const view = render(<ProjectStatusBand model={catalogueStage(before)} details={{}} handlers={spy} />);
+    view.rerender(<ProjectStatusBand model={catalogueStage(after)} details={{}} handlers={spy} />);
     primary().focus();
     act(() => { vi.advanceTimersByTime(100); });
     expect(primary().getAttribute('aria-disabled')).toBe('true');
@@ -49,8 +49,8 @@ describe('CatalogueBand: Keep and Stop in one seat', () => {
   });
   it('a Stop pressed right after Keep stops at once', () => {
     const spy = handlers();
-    const view = render(<CatalogueBand model={catalogueStage(readyBand)} details={{}} handlers={spy} />);
-    view.rerender(<CatalogueBand model={catalogueStage(keepingBand)} details={{}} handlers={spy} />);
+    const view = render(<ProjectStatusBand model={catalogueStage(readyBand)} details={{}} handlers={spy} />);
+    view.rerender(<ProjectStatusBand model={catalogueStage(keepingBand)} details={{}} handlers={spy} />);
     expect(primary().getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(primary());
     expect(spy.onStopKeep).toHaveBeenCalledTimes(1);
