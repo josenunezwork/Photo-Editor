@@ -8,6 +8,7 @@ import { dilate } from '@/lib/marketplace/morphology';
 import { measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
 import { resampleAxisWeights } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
+import { placeProductBesideShadow } from './methodLocalCastShadow';
 import { KEEP_SIZE_MIN_FILL } from './methodRecipeTypes';
 
 export { KEEP_SIZE_MIN_FILL };
@@ -83,6 +84,8 @@ export interface LocalMethodFramingOptions {
   readonly whenTooSmall?: 'needs-check' | 'keep-size';
   /** Original subject bounds on the source grid, used by `measureLocalMethodPlacement` without reading `transform`. */
   readonly sourceBox?: Rect;
+  /** The product without a long shadow beside it (`productBesideCastShadow`): it is centred and sized, and `box` stays in the frame. */
+  readonly productBox?: Rect;
   /** Preserve horizontal centring when vertical clearance retains enough product scale. */
   readonly preferVerticalClearance?: boolean;
   readonly baseline?: { readonly fraction: number; readonly contactY: number };
@@ -386,7 +389,11 @@ function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number
 }
 
 export function planLocalMethodLayout(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions): LayoutTransform | null {
-  return chooseSubjectBand(box, source, canvas, margin, clipped, options)?.transform ?? null;
+  const base = chooseSubjectBand(box, source, canvas, margin, clipped, options)?.transform ?? null;
+  // A ground line or a flush edge already says where the outline goes, and a full band is proved clear of the mark only as it is.
+  if (!base || !options?.productBox || clipped || options.baseline || options.useFullBand) return base;
+  const beside = placeProductBesideShadow(base, box, options.productBox, margin);
+  return options.reservedMark && overlapsMarkClearance(beside.placedBox, options.reservedMark, canvas) ? base : beside;
 }
 
 export function isLocalMethodMarginAdjusted(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions): boolean {
@@ -480,7 +487,7 @@ export function measureLocalMethodPlacement(bounds: Rect, canvas: Size & Partial
 
 function measureOutlinePlacement(bounds: Rect, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions) {
   const width = bounds.width / canvas.width, height = bounds.height / canvas.height;
-  if (!options?.baseline && !options?.reservedMark && options?.whenTooSmall !== 'keep-size') {
+  if (!options?.baseline && !options?.productBox && !options?.reservedMark && options?.whenTooSmall !== 'keep-size') {
     if (!clipped) return {
       positionError: Math.max(Math.abs((bounds.x + bounds.width / 2) / canvas.width - 0.5), Math.abs((bounds.y + bounds.height / 2) / canvas.height - 0.5)),
       fillError: Math.abs(Math.max(width, height) - (1 - 2 * margin)),
@@ -496,9 +503,17 @@ function measureOutlinePlacement(bounds: Rect, canvas: Size, margin: number, cli
     };
   }
   const sourceBox = options.sourceBox ?? bounds;
-  const expected = chooseSubjectBand(sourceBox, { width: Math.max(sourceBox.x + sourceBox.width, 1), height: Math.max(sourceBox.y + sourceBox.height, 1) }, canvas, margin, clipped, options);
+  const reach = { width: Math.max(sourceBox.x + sourceBox.width, 1), height: Math.max(sourceBox.y + sourceBox.height, 1) };
+  const expected = chooseSubjectBand(sourceBox, reach, canvas, margin, clipped, options);
   if (!expected) return { positionError: 1, fillError: 1 };
   const { band, clampedToNative } = expected;
+  if (options.productBox && !clipped && !options.baseline) {
+    const { left, right, top, bottom } = planLocalMethodLayout(sourceBox, reach, canvas, margin, clipped, options)!.placedBox;
+    return {
+      positionError: Math.max(Math.abs(bounds.x + bounds.width / 2 - (left + right) / 2) / canvas.width, Math.abs(bounds.y + bounds.height / 2 - (top + bottom) / 2) / canvas.height),
+      fillError: Math.abs(Math.max(width, height) - Math.max((right - left) / canvas.width, (bottom - top) / canvas.height)),
+    };
+  }
   if (!clipped) {
     const baseline = options?.baseline;
     const mark = options?.useFullBand ? null : options?.reservedMark;

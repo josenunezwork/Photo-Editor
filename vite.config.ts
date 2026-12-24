@@ -548,9 +548,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/model/LutAsset.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/model/adjustmentAreaRecords.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/askSetWorkerOps.ts' },
-  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalFraming.ts' },
-  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalOperations.ts' },
-  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalPixels.ts' },
+  ...(['methodLocalCastShadow', 'methodLocalFraming', 'methodLocalOperations', 'methodLocalPixels', 'methodLocalSourceAlpha'] as const)
+    .map((name): ManualChunkSourcePin => ({ chunk: 'agent-set-pixels', match: 'exact', path: `src/lib/automation/generalImage/${name}.ts` })),
   // Set preparation and method review share the backdrop math without importing the marketplace UI.
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/marketplace/pointProductBackdrop.ts' },
   // Framing layout and copy are read by the set-pixels worker; prefix rules would place them in agent-run (UI).
@@ -1631,7 +1630,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/automationJobNarration.ts' },
   // The hosted sign-in gate reads the focus trap at start-up, so that build leaves it shared.
   { chunk: 'review-viewport', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/ui/primitives/modalFocusTrap.ts' },
-  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/groundedContactShadow.ts' },
+  ...(['groundedContactShadow', 'keptShadowTears', 'areaAverage', 'sourceAlphaCoverage'] as const)
+    .map((name): ManualChunkSourcePin => ({ chunk: 'set-photo-math', match: 'exact', path: `src/lib/selection/${name}.ts` })),
   ...([
     'src/state/projectPhotoKeepHistory.ts',
     'src/ui/hooks/useRealUnmount.ts',
@@ -2122,7 +2122,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSam.ts' },
   // Only methodLocalSam reads the smooth-backdrop route; on the generalImage/ prefix it made project-method import agent-image-task back.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalPrintedPanel.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSubject.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodModelCopy.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSamProtocol.ts' },
   // The object fallback reads saved-method matte checks. Warming selection must not load that graph.
