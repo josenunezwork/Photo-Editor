@@ -297,6 +297,9 @@ opened from, and where it is saved. A document opened from a project photo also 
 
 ### Closing
 
+In the Mac app **Cmd+W** (**File ▸ Close Photo** in the system menu bar) closes the photo and **Shift+Cmd+W** the
+window; with no photo open Cmd+W closes the window.
+
 Close with the tab's **×** (tooltip **Close Document**, or **Close Document (unsaved changes)** when
 dirty), by middle-clicking the tab, or via **File ▸ Close Document** — which is classed as a
 *destructive* command because it discards the document with its layers and undo history.
@@ -675,7 +678,8 @@ A DNG named `.tif` is read as the RAW it is.
 ### Quick Export and Quick Export PNG
 
 **File ▸ Quick Export** (`Alt+Shift+Cmd/Ctrl+E`) repeats your last **Export Image** settings (or
-opens **Export Image** when none are remembered or the remembered scope no longer applies).
+opens **Export Image** when none are remembered or the remembered scope no longer applies). When the file is smaller than the photo, the notice gives its size.
+The first export starts at the photo's own size; later ones start from your last settings.
 **File ▸ Quick Export PNG** encodes the visible document composite as a lossless PNG at native size
 and downloads it immediately. No dialog, no options.
 
