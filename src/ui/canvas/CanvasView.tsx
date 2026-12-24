@@ -77,10 +77,8 @@ import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { canvasCursor } from './cursors/canvasCursors';
-import {
-  brushFalloffInk, brushRingAnswerLevel, brushRingCorner, drawBrushFalloff, drawBrushRing, drawBrushSign, drawBrushTrail,
-  newBrushRingAnswer, noteBrushInHand, type BrushHud,
-} from './overlay/brushRing';
+import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand, type BrushHud } from './overlay/brushRing';
+import { paintBrushRing } from './overlay/brushRingPainter';
 import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
 import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';
 import { READOUT_FONT, READOUT_TEXT, crisp, crispLine, drawHandle, drawReadoutPlate, drawTargetMark, readoutTextWidth, strokeCased, type HandleState } from './overlay/markPainters';
@@ -301,7 +299,7 @@ import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText, numberText } from '@/lib/shell/copyFormat';
-import { mirrorPoints, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
+import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
   removeBackgroundReviewIsCurrent,
@@ -489,7 +487,6 @@ import {
 } from './snapshot/snapshotEncode';
 import {
   CANVAS_GUIDE_DRAFT_ID,
-  drawLiquifyRingMarks,
   drawPenAnchors,
   drawVectorEditAnchors,
   drawGuideSnapMarks,
@@ -4944,19 +4941,6 @@ export function CanvasView() {
       return { left: pillX, right: pillX + pillWidth, top: pillY, bottom: pillY + pillHeight };
     };
 
-    /** The middle of the part of the photo on screen; of the canvas when it is scrolled right out of view. */
-    const visiblePhotoCenter = ({ width, height }: { readonly width: number; readonly height: number }): LocalPoint => {
-      const middle = (from: number, to: number, start: number, end: number) => {
-        const low = Math.max(from, start);
-        const high = Math.min(to, end);
-        return low < high ? (low + high) / 2 : (start + end) / 2;
-      };
-      return {
-        x: middle(viewport.panX, viewport.panX + width * viewport.zoom, canvasBox.left, canvasBox.right),
-        y: middle(viewport.panY, viewport.panY + height * viewport.zoom, canvasBox.top, canvasBox.bottom),
-      };
-    };
-
     const pickedSource = cloneSourcePoint(cloneSource, document?.id);
     const cloneLayer = activeTool === 'clone' ? activeRasterLayer(document) : null;
     const cloningMask = Boolean(cloneLayer?.hasMask && activeEditTarget?.layerId === cloneLayer.id && activeEditTarget.kind === 'mask');
@@ -5391,57 +5375,13 @@ export function CanvasView() {
         cloneCursorPreviewRef.current.reset();
       }
 
-      // The ring is a registry fact, not a list: `brush-cursor` is exactly the set
-      // of tools that draw it, and `brushCursorMetrics` already refuses every other
-      // tool, so this gate is only a data-availability check.
-      // A new size or hardness is answered even off the photo or where a press would be refused: it changes the brush, not the photo.
-      const answer = brushAnswerLevel > 0 ? brushAnswerRef.current.adjusting : null;
-      const ringShown = brushCursorRef.current !== null && !pressBlockedRef.current;
-      if (toolHasFamily(activeTool, 'brush-cursor') && document && (ringShown || answer)) {
-        const cursor = brushCursorRef.current ?? visiblePhotoCenter(document);
-        const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom, brushCursorTip);
-
-        const { adjusting: dragging = null, trail = null } = liveSignature.brushHud ?? {};
-        const adjusting = dragging ?? answer;
-        if (metrics && (dragging || !liveSignature.brushRingHidden)) {
-          const ringInk = activeTool === 'eraser' ? '#ef4444' : activeTool === 'clone' || activeTool === 'heal' ? canvasInk.ink : '#ececf0';
-          const light = (alpha: number) => inkAlpha(ringInk, alpha);
-          // The answer's light goes out; a ring the pointer holds stays.
-          const answerAlpha = dragging ? 1 : brushAnswerLevel;
-          const ringAlpha = ringShown ? 1 : answerAlpha;
-          if (adjusting) {
-            context.globalAlpha = answerAlpha;
-            const laysPaint = !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil');
-            drawBrushFalloff(context, cursor, metrics, adjusting, brushFalloffInk(laysPaint ? foregroundColor : null));
-          }
-          context.globalAlpha = ringAlpha;
-          if (trail) drawBrushTrail(context, cursor, toScreen(trail), light);
-          // Fainter rings where symmetry will paint too; Quick Mask strokes are never mirrored.
-          if (!quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')) {
-            const axis = { cx: viewport.panX + document.width * viewport.zoom / 2, cy: viewport.panY + document.height * viewport.zoom / 2 };
-            const radial = { mirror: toolOptions.symmetryMirror, segments: toolOptions.symmetrySegments };
-            context.globalAlpha = 0.55 * ringAlpha;
-            for (const copy of mirrorPoints(cursor, toolOptions.symmetryMode, axis, radial)) {
-              drawBrushRing(context, copy, { ...metrics, innerRadius: null }, light);
-            }
-            context.globalAlpha = ringAlpha;
-          }
-          drawBrushRing(context, cursor, metrics, light);
-          const { ringMark } = liveSignature;
-          const limit = { right: canvasBox.right - 16, bottom: canvasBox.bottom - Math.max(canvasSize.fitInsets?.bottom ?? 0, 16) };
-          if (ringMark === 'plus' || ringMark === 'minus') {
-            // Where the value plate goes, so only one of them shows; a tiny brush keeps it clear of the crosshair.
-            if (!adjusting) drawBrushSign(context, brushRingCorner(cursor, Math.max(metrics.outerRadius, 8), 10, limit), ringMark);
-          } else drawLiquifyRingMarks(context, cursor, metrics.outerRadius, ringMark);
-          if (adjusting) {
-            context.globalAlpha = answerAlpha;
-            const plate = brushRingCorner(cursor, metrics.outerRadius, 0, { right: limit.right - 90, bottom: limit.bottom - 34 });
-            // Below the pointer sits the line that says why a press is refused.
-            const refused = brushCursorRef.current !== null && pressBlockedRef.current;
-            drawHudPill(adjusting.label, refused ? { x: plate.x, y: 2 * cursor.y - plate.y - 48 } : plate);
-          }
-          context.globalAlpha = 1;
-        }
+      if (document) {
+        paintBrushRing(context, {
+          activeTool, toolOptions, tip: brushCursorTip, document, viewport, toScreen, canvasBox,
+          controlsHeight: canvasSize.fitInsets?.bottom ?? 0, quickMaskActive, foregroundColor, canvasInk,
+          pointer: brushCursorRef.current, pressBlocked: pressBlockedRef.current, ringHidden: liveSignature.brushRingHidden,
+          hud: liveSignature.brushHud, mark: liveSignature.ringMark, answer: brushAnswerRef.current.adjusting, answerLevel: brushAnswerLevel, drawPlate: drawHudPill,
+        });
       }
 
       frame = window.requestAnimationFrame(draw);
