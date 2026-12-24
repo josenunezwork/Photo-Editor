@@ -5,6 +5,7 @@
 // the raw output itself, so the masks are the ones its own session would give.
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { workerProgram } from '../batchBuild/built';
 import { openLocalModelRunner, type LocalModelName, type LocalModelRun } from '../marketplaceBatch/localObjectModel';
 
 /** The reason every failed shared request carries: the worker's object route then refuses as it would on a failed load. */
@@ -54,8 +55,8 @@ export interface SharedObjectModelOptions {
 export const OWN_PROCESS_GROUP = { detached: process.platform !== 'win32' } as const;
 
 function forkSharedObjectModel(): SharedObjectModelChild {
-  return fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
-    [fileURLToPath(import.meta.url), '--shared-object-model'],
+  const [program, ...args] = workerProgram(fileURLToPath(import.meta.url));
+  return fork(program, [...args, '--shared-object-model'],
     { ...OWN_PROCESS_GROUP, serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] }) as SharedObjectModelChild;
 }
 

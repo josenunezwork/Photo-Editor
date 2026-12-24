@@ -108,6 +108,7 @@ const CATALOGUE_OFF_ROUTE: Readonly<Record<string, string>> = {
   'scripts/methodLocalDigest/runCode.ts': 'names the code identity itself',
   'src/lib/platform/archiveLimits.ts': 'bounds the read-back of an already verified output when a completed run is delivered',
   'scripts/catalogue/batchJournal.ts': 'held-out path guard (refuseHeldOutPath) on input and output paths; no output pixel, matte or hold depends on it',
+  'scripts/batchBuild/built.ts': 'which program starts a worker: the source, or vite-node\'s own output for exactly the checked-out commit; the photo is still computed by the listed methodWorker.ts',
   'scripts/catalogue/batchSupervisor.ts': 'worker death handling: retry, stop and process cleanup; a photo is only ever computed by the listed methodWorker.ts',
   'scripts/catalogue/methodVerdict.ts': 'words for people, from a row whose hold is already decided',
   'scripts/catalogue/catalogueFolderInput.ts': 'which folder entries are inputs',
