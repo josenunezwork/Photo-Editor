@@ -13,6 +13,8 @@ export function imageProviderDispatchRefusal(failure: ImageServiceFailure): Gene
 }
 
 function refusalReason(error: ImageServiceFailure): GeneralImageProviderRefusal['reason'] | null {
+  // A subscription can be used up before anything leaves; its marked refusal rests the provider either way.
+  if (error.dispatch === 'notSent' && isImageQuotaRefusal(error)) return 'quota';
   if (error.dispatch !== 'sent' || error.kind === 'content' || isGeneralImageUpstreamSafetyOrPolicyBlock(error.receipt?.upstreamFailure)) return null;
   if (error.kind === 'billing') return 'billing';
   if (isImageQuotaRefusal(error)) return 'quota';
@@ -41,7 +43,8 @@ export function createImageProviderFallback(
     if (!reason) return;
     const refusal = { provider, reason };
     cooling.set(provider, { refusal, until: now() + IMAGE_PROVIDER_COOLDOWN_MS });
-    dispatchRefusals.set(error, refusal);
+    // A failure that sent nothing carries no refusal: the wire refuses that pair.
+    if (error.dispatch === 'sent') dispatchRefusals.set(error, refusal);
   };
   const routes: readonly ImageRoute[] = providers.map(provider => ({
     provider,
