@@ -34,10 +34,28 @@ level, with no hook, ref or effect of its own, that only the file's coordinator 
 Later steps (the lasso, colour picker, wand and bucket gestures, then the gesture keys) follow only after
 their own seam check; two of them were vetoed as first planned.
 
-## The other two files
+## `src/ui/canvas/CanvasView.tsx`, first landing
 
-`CanvasView.tsx` and `MenuBar.tsx` are split the same way, each after its own seam check names its parts and
-the order.
+Only module-level code above the `CanvasView` component moves: no hook, ref, state or effect of the component.
+
+| Part | Holds |
+|---|---|
+| `LocalSelectionFirstUse.tsx` | The Local Selection first-use dialog, its retry boundary, the object selection mount and the Circle it ring review mount |
+| `canvasActionOutcomes.ts` | `canvasActionNoOp`, `canvasActionAppliedAtRevision`, `canvasActionApplied` |
+| `compositeSnapshotIdentity.ts` | The composite and library snapshot identity checks, the reviewed export bound and the source digest stamp |
+| `placeDocumentCompositeCopy.ts` | The four guards of a copy placed from another document |
+| `canvasFileRouting.ts` | Which files and names open, the project archive and Photoshop sniffs, the project file name |
+| `canvasIdleRenderController.ts` | The observed dirty and presence refs and the idle render controller |
+| `overlay/overlayLiveSignature.ts` | `OverlayLiveSignature`, the marching ants step, the idle repaint fence and the live cursor test |
+| `overlay/CanvasZoomReadout.tsx` | The zoom percentage shown while zooming |
+| `overlay/rectMeasurementPlacement.ts` | Where the size chip goes, and the size of a transformed quad |
+
+`CanvasView.tsx` re-exports the names tests import from it today. Later steps (the overlay painters, then three
+JSX regions, then three hooks) follow only after their own seam check; two parts were vetoed as first planned.
+
+## `MenuBar.tsx`
+
+Split the same way, after its own seam check names its parts and the order.
 
 ## What keeps the files from growing back
 
