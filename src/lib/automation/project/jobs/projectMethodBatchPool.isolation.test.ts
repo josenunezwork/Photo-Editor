@@ -346,6 +346,31 @@ it('makes a photo again with nothing beside it when the shared budget ran short 
   expect(committed).toEqual(Array.from({ length: 9 }, (_, ordinal) => `photo ${ordinal}`));
 });
 
+it('starts the attempt made alone only after the photo beside it has ended', async () => {
+  const log: string[] = [];
+  let endSecond = () => {};
+  const second = new Promise<void>(resolve => { endSecond = resolve; });
+  let firstAttempts = 0;
+  const run = runOrderedProjectMethodWindow<string>({
+    from: 0, end: 2, workers: 2, byteLimit: Infinity, estimateBytes: () => 1, estimateRunningBytes: () => 1,
+    shared: { byteLimit: 8, hasRoom: () => true },
+    async prepare(ordinal) {
+      log.push(`start ${ordinal}`);
+      if (ordinal === 0 && ++firstAttempts === 1) throw new RangeError('Array buffer allocation failed');
+      if (ordinal === 1) await second;
+      log.push(`end ${ordinal}`);
+      return `photo ${ordinal}`;
+    },
+    isolate: () => 'lost',
+    commit(_ordinal, value) { log.push(value); return true; },
+  });
+  // Every step but photo 1's own end is a microtask, so one timer turn is enough for a repeat that does not wait.
+  await new Promise(resolve => setTimeout(resolve));
+  endSecond();
+  await run;
+  expect(log).toEqual(['start 0', 'start 1', 'end 1', 'start 0', 'end 0', 'photo 0', 'photo 1']);
+});
+
 it('goes on one photo at a time while the window has no room for two', async () => {
   let active = 0;
   let widest = 0;
@@ -432,6 +457,26 @@ it('finishes when a photo that never reached a worker is made again while the on
   });
   expect(asked).toBe(2);
   expect(order).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+});
+
+it('ends the idle workers of a run once it has no room for a photo beside another', async () => {
+  const s = await eightPhotos();
+  const { claim, parsed } = await claimed(s);
+  vi.stubGlobal('navigator', { hardwareConcurrency: 8, deviceMemory: 8 });
+  let room = true;
+  // Only the asks for a photo's own bytes are refused: the looks find room, so no photo is made again.
+  stubbed.budget = { byteLimit: 6 * 1024 ** 3, hasRoom: bytes => bytes <= PROJECT_WORK_SLACK_BYTES || room };
+  let before = 0;
+  let live = 0;
+  const workers = stubWorkers(ordinal => {
+    if (ordinal === 1) { room = false; before = workers.created(); }
+    // Read during the run: its end terminates every worker.
+    if (ordinal === 7) live = workers.created() - workers.terminated.length;
+    return { kind: 'skip', reason: 'held' };
+  });
+  expect(await apply(s, claim, parsed)).toEqual({ stopped: false, markCheckError: null });
+  expect(before).toBeGreaterThan(1);
+  expect(live).toBe(1);
 });
 
 it('gives idle workers back when memory is short and keeps the one the next photo gets', async () => {
