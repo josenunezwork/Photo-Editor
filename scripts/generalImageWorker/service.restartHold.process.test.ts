@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import type { MethodAuthorTransport } from './methodAuthoring';
+import { RESTART_QUIET_MS } from './restartHold';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService, type GeneralImageWorkerServiceOptions } from './service';
 
 const origin = 'http://127.0.0.1:38483';
@@ -40,7 +41,15 @@ const turn = {
 
 let service = null as GeneralImageWorkerService | null;
 let directory = '';
-afterEach(async () => { await service?.close(); service = null; await rm(directory, { recursive: true, force: true }); });
+afterEach(async () => { vi.restoreAllMocks(); await service?.close(); service = null; await rm(directory, { recursive: true, force: true }); });
+
+/** Past the quiet time, so only what is really open can say no. */
+async function later(): Promise<void> {
+  // The engine notes the end of a request just after its reply arrives here.
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const real = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(real + RESTART_QUIET_MS + 1);
+}
 
 async function start(dispatch: MethodAuthorTransport['dispatch']) {
   directory = await mkdtemp(join(tmpdir(), 'restart-hold-'));
@@ -89,6 +98,7 @@ it('a Method being written is work: no restart, and its paid call goes on', asyn
   });
   const reply = f.post(PROJECT_METHOD_AUTHORING.path, methodRequest());
   await dispatched;
+  await later();
   expect(await f.hold()).toBe(409);
   expect(aborted).toBe(false);
   finish();
@@ -101,5 +111,6 @@ it('a Method being written is work: no restart, and its paid call goes on', asyn
 it('a task waiting for the person’s answer is work', async () => {
   const f = await start(vi.fn());
   expect((await f.post('turn', turn)).status).toBe(200);
+  await later();
   expect(await f.hold()).toBe(409);
 });

@@ -26,7 +26,7 @@ export interface OpenEngineWork {
   readonly paidCalls: number;
 }
 
-export function createRestartHold(openWork: () => OpenEngineWork, now: () => number = Date.now) {
+export function createRestartHold(openWork: () => OpenEngineWork, now: () => number = () => Date.now()) {
   let lastRequest = null as number | null;
   let heldUntil = 0;
   return {
