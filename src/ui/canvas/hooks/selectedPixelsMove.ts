@@ -5,6 +5,7 @@ import { updateLayer, type Document as EditorDocument } from '@/model/Document';
 import { createId, layerSourceSize, type Layer } from '@/model/Layer';
 import type { RectShape, Selection } from '@/model/Selection';
 import type { Command } from '@/state/history';
+import { withTransientRevision } from '@/state/effectStateHelpers';
 import { useEditorStore } from '@/state/editorStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { eraseCoverageForTarget, intersectRects, type DrawableTarget, type SelectionEditCoverage } from '@/ui/canvas/pixelOps/coverage';
@@ -15,6 +16,7 @@ import {
 import { keepSelectionOnCanvas, shiftSelectionPastEdges } from './carriedSelection';
 import { layerOnPixelRect, layerRoomForMove, unionRect, widenedLayer } from './layerRoomForMove';
 import { copyDrawableTarget, restoreDrawableTarget } from './useDrawableTarget';
+import { widenedMaskForMove } from './widenedMaskForMove';
 
 // Moving selected pixels, loaded with the first selection the Move tool meets.
 //
@@ -106,7 +108,8 @@ export function beginSelectedPixelsMove(
   // While its pixels are dragged a small layer is as wide as the canvas; the drop cuts it back to what it holds.
   const room = layerRoomForMove(document, layer, bridge.maxTextureSize ?? Infinity);
   const wide = typeof room === 'object' ? room : null;
-  const shown = wide?.document ?? document;
+  // Marked as a preview: the tab would else store it, and storing ends a run of arrow keys after one press.
+  const shown = wide ? withTransientRevision(wide.document) : document;
   const held = wide?.layer ?? layer;
   const { w: width, h: height } = layerSourceSize(held);
   const area = wide ? shifted(coverage.rect, { x: -wide.rect.x, y: -wide.rect.y }) : coverage.rect;
@@ -115,11 +118,14 @@ export function beginSelectedPixelsMove(
   const regrid = (id: string, rect: RectShape) => bridge.resampleDrawable(id, 'layer', rect, rect.w, rect.h);
 
   const beforeId = createId('move-pixels-before');
+  const mask = widenedMaskForMove(gl, compositor, bridge, layer);
   const originalId = kept?.originalId ?? (wide ? createId('move-pixels-original') : beforeId);
   if (wide) {
     bridge.copyLayer(layer.id, beforeId);
+    mask.keep();
     // The layer first: that fills in a kept copy which still borrows tiles from it.
     regrid(layer.id, wide.rect);
+    mask.layOn(wide.rect);
     if (kept) regrid(originalId, wide.rect);
     else copyDrawableTarget(bridge, target, originalId);
   } else copyDrawableTarget(bridge, target, beforeId);
@@ -127,11 +133,13 @@ export function beginSelectedPixelsMove(
     const now = useEditorStore.getState();
     if (wide) {
       now.resourceBridge?.replaceLayer(beforeId, layer.id);
+      mask.putBack();
       if (kept) regrid(originalId, ownRect);
       else bridge.disposeBackup(originalId);
       if (now.document === shown) now.previewDocument(document);
     }
     bridge.disposeBackup(beforeId);
+    mask.dispose();
   };
   const drawable = compositor.resources.getTexture(layer.id);
   const original = compositor.resources.getTexture(originalId);
@@ -222,7 +230,9 @@ export function beginSelectedPixelsMove(
         bridge.copyLayer(beforeId, keptOriginal);
       }
       if (wide || past) {
+        mask.keep();
         regrid(layer.id, rect);
+        mask.layOn(wide ? shifted(rect, wide.rect) : rect);
         regrid(keptOriginal, rect);
       }
       if (past) {
@@ -253,6 +263,7 @@ export function beginSelectedPixelsMove(
         // The area was empty on this layer: only the outline has moved.
         bridge.disposeBackup(beforeId);
         if (keptOriginal !== beforeId) bridge.disposeBackup(keptOriginal);
+        mask.dispose();
         if (shown !== document) state.previewDocument(document);
         state.setSelectionDirect(selection, 'Move selection');
         return true;
@@ -265,15 +276,23 @@ export function beginSelectedPixelsMove(
       } else {
         // More than half the layer, or a layer that grew: History keeps two whole copies, and the run needs one of its own.
         const afterId = createId('move-pixels-after');
-        const putPixels = (id: string) => (resized ? liveBridge()?.replaceLayer(id, layer.id) : restoreDrawableTarget(liveBridge(), finalTarget, id));
+        const masks = resized ? mask.handOver() : null;
+        const putPixels = (id: string, maskId?: string) => {
+          if (!resized) return restoreDrawableTarget(liveBridge(), finalTarget, id);
+          liveBridge()?.replaceLayer(id, layer.id);
+          // The new size dropped the layer's mask.
+          if (maskId) liveBridge()?.replaceMask(maskId, layer.id);
+        };
         copyDrawableTarget(bridge, finalTarget, afterId);
         if (keptOriginal === beforeId) {
           keptOriginal = createId('move-pixels-original');
           bridge.copyLayer(beforeId, keptOriginal);
         }
         state.commitCompletedDocumentResourceCommand(label, document, after,
-          () => putPixels(afterId), () => putPixels(beforeId), [afterId, beforeId], fullLayerHistoryBytes(rect.w, rect.h));
+          () => putPixels(afterId, masks?.afterId), () => putPixels(beforeId, masks?.beforeId),
+          [afterId, beforeId, ...(masks ? [masks.afterId, masks.beforeId] : [])], fullLayerHistoryBytes(rect.w, rect.h) * (masks ? 2 : 1));
       }
+      mask.dispose();
       const command = topCommand();
       const committed = useEditorStore.getState().document;
       if (committed) compositor.adoptCachedCompositeRevision(committed);
