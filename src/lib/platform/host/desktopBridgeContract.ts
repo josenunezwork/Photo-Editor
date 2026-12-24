@@ -596,7 +596,7 @@ export function isMenuShortcut(value: unknown): value is string {
 function isMenuLabel(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '' && value.length <= DESKTOP_MAX_MENU_LABEL_LENGTH
     && !CONTROL_OR_FORMAT.test(value) && !/[^ ][\\/]|[\\/][^ ]/u.test(value)
-    && !SYSTEM_WORDS.test(value.normalize('NFKC').toLowerCase().replace(/ (?:gimpshop|web)\b/gu, '').replace(/[.…]+$/u, '').replace(/\s+/gu, ' ').trim());
+    && !SYSTEM_WORDS.test(value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').replace(/ (?:gimpshop|web)\b/gu, '').replace(/[ .]+$/u, '').trimStart());
 }
 
 function isMenuFolder(value: unknown): value is string {
