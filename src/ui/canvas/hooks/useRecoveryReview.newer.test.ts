@@ -74,7 +74,7 @@ describe('recovery review: newer-than-saved line and the Library', () => {
     const hydrateLibrary = vi.fn(async () => true);
     useLibraryStore.setState({ hydrated: false, projects: [], hydrateLibrary });
     const { unmount } = renderHook(() => useRecoveryReview(vi.fn()));
-    expect(readRecoveryInventory).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(readRecoveryInventory).toHaveBeenCalledTimes(1));
     unmount();
     resolveRead({ status: 'read', sessions: [session] });
     await settle();

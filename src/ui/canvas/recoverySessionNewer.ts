@@ -1,6 +1,6 @@
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryProject } from '@/lib/library/types';
-import { isTiledRecoverySession, recoveryCheckpointNewerThanSave, type StoredSession } from '@/lib/platform/sessionRecovery';
+import { isTiledRecoverySession, recoveryCheckpointNewerThanSave, type StoredSession } from '@/lib/platform/lazySessionRecovery';
 import { linkedProjectPhoto } from '@/ui/projects/projectDocumentLinkState';
 
 import { resolveRecoveryProjectLink } from './recoveryProjectLink';
