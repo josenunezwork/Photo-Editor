@@ -1,10 +1,17 @@
 /**
+ * A field is always `:focus-visible`, even when clicked, so the 2 px keyboard ring shouted at every click into one. The
+ * caret already says where the keys go: a hairline in the same ink is enough. More contrast keeps the full ring.
+ */
+const FIELD_FOCUS = '[@media(prefers-contrast:no-preference)]:focus-visible:!outline-1 [@media(prefers-contrast:no-preference)]:focus-visible:!-outline-offset-1 focus-visible:bg-control-fill-hover '
+  + 'aria-[invalid=true]:focus-visible:!outline-danger ';
+
+/**
  * The one text-field look (docs/DESIGN_SYSTEM.md, Form controls): filled, no border, 32 px in a dialog and 28 px in a
  * panel, beside the 28 px number field and select. Written out whole because Tailwind scans source text.
  * `:read-only` also matches a disabled field, so its dimming is limited to an enabled one.
  */
 const FIELD_FACE =
-  'control-field focus-ring min-w-0 rounded border-0 bg-control-fill text-primary transition-colors duration-150 ease-pro '
+  FIELD_FOCUS + 'control-field focus-ring min-w-0 rounded border-0 bg-control-fill text-primary transition-colors duration-150 ease-pro '
   + 'placeholder:text-muted hover:bg-control-fill-hover '
   + 'enabled:read-only:cursor-default enabled:read-only:opacity-70 enabled:read-only:hover:bg-control-fill '
   + 'disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] '
