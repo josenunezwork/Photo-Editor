@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
+import * as Popover from '@radix-ui/react-popover';
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter,
-  AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, BoxSelect, Frame, Layers, type LucideIcon,
+  AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, BoxSelect, ChevronDown, Frame, Layers, type LucideIcon,
 } from 'lucide-react';
 
 import {
@@ -12,7 +13,7 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
-import { ToggleGroup, TooltipIconButton } from '@/ui/primitives';
+import { Separator, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
 
 import { moveArrangeCopy as COPY } from './moveArrangeCopy';
 
@@ -80,11 +81,12 @@ function ArrangeButtons({ kinds, reference }: { kinds: readonly LayerArrangeKind
   });
 }
 
-/** The Move tool's align buttons, with what they align to. */
-export function MoveAlignControls({ onReferenceChange, reference }: {
+interface AlignReferenceProps {
   onReferenceChange: (reference: LayerArrangeReference) => void;
   reference: LayerArrangeReference;
-}) {
+}
+
+function AlignReferenceToggle({ named = false, onReferenceChange, reference }: AlignReferenceProps & { named?: boolean }) {
   const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
   const several = useEditorStore((state) => state.selectedLayerIds.length > 1);
   const reasons: Record<LayerArrangeReference, string | undefined> = {
@@ -94,22 +96,66 @@ export function MoveAlignControls({ onReferenceChange, reference }: {
   };
 
   return (
+    <ToggleGroup
+      items={(['canvas', 'selection', 'layers'] as const).map((value) => {
+        const Icon = REFERENCE_ICONS[value];
+        return {
+          value, label: COPY.references[value], icon: named ? undefined : <Icon aria-hidden="true" className="h-3.5 w-3.5" />, iconOnly: !named,
+          disabled: Boolean(reasons[value]), disabledReason: reasons[value],
+        };
+      })}
+      label={COPY.caption}
+      onValueChange={(value) => onReferenceChange(value as LayerArrangeReference)}
+      value={reference}
+    />
+  );
+}
+
+/** The Move tool's align buttons, with what they align to: in the row while several layers are selected. */
+export function MoveAlignControls(props: AlignReferenceProps) {
+  return (
     <div className="flex items-center gap-2">
       <span className="text-[11px] text-secondary">{COPY.caption}</span>
-      <ToggleGroup
-        items={(['canvas', 'selection', 'layers'] as const).map((value) => {
-          const Icon = REFERENCE_ICONS[value];
-          return {
-            value, label: COPY.references[value], icon: <Icon aria-hidden="true" className="h-3.5 w-3.5" />, iconOnly: true,
-            disabled: Boolean(reasons[value]), disabledReason: reasons[value],
-          };
-        })}
-        label={COPY.caption}
-        onValueChange={(value) => onReferenceChange(value as LayerArrangeReference)}
-        value={reference}
-      />
-      <div className="flex items-center"><ArrangeButtons kinds={ALIGN_KINDS} reference={reference} /></div>
+      <AlignReferenceToggle {...props} />
+      <div className="flex items-center"><ArrangeButtons kinds={ALIGN_KINDS} reference={props.reference} /></div>
     </div>
+  );
+}
+
+/** The same controls behind one button, for a single layer. It stays open, so left and then top is two clicks. */
+export function MoveAlignMenu(props: AlignReferenceProps) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <button
+          className="btn btn-quiet focus-ring mo-press flex h-7 shrink-0 items-center gap-1.5 rounded bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover data-[state=open]:bg-button-fill-hover"
+          type="button"
+        >
+          <AlignStartVertical aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
+          {COPY.menu}
+          <ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="start"
+          aria-label={COPY.menuLabel}
+          className="z-dialog flex flex-col gap-2 rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
+          collisionPadding={8}
+          // Focus the panel, not its first control, whose tooltip would open with it and take the first Escape.
+          onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement | null)?.focus(); }}
+          sideOffset={6}
+          tabIndex={-1}
+        >
+          <AlignReferenceToggle {...props} named />
+          <div className="flex items-center justify-between">
+            <ArrangeButtons kinds={ALIGN_KINDS} reference={props.reference} />
+            <span className="mx-1 h-5"><Separator orientation="vertical" /></span>
+            <ArrangeButtons kinds={DISTRIBUTE_KINDS} reference={props.reference} />
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 
