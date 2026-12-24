@@ -6,6 +6,7 @@
 // - the window's webPreferences (sandboxed, isolated, no Node, no spellcheck download);
 // - permission request/check handlers and the device handler (allow three permissions, main frame,
 //   app origin only), and the one shape of file check Electron sends for the app's own page;
+// - the answer to a pick of a folder Chromium blocks by itself (the Desktop, the home folder, ~/Library);
 // - navigation, redirect, frame-navigation and window-open guards, and webview denial;
 // - `will-download` saving into Downloads under a unique, sanitised name;
 // - the `gimpshop://` protocol handler: realpath containment in the web folder, MIME types, and the
@@ -181,6 +182,60 @@ export function applyPermissionPolicy<C>(
     isAppFileCheck(contents, permission, requestingOrigin, details) && appPageIsAlone()
   ));
   session.setDevicePermissionHandler(() => false);
+}
+
+// --- Folders Chromium blocks -----------------------------------------------------------------
+
+/** The part of Electron's `file-system-access-restricted` details the shell reads. */
+export interface RestrictedPick<C> {
+  readonly origin: string;
+  readonly isDirectory: boolean;
+  readonly path: string;
+  readonly frame: FrameLike | null;
+  readonly webContents: C | null;
+}
+
+export interface RestrictedPickSession<C> {
+  on(event: 'file-system-access-restricted', listener: (event: unknown, details: RestrictedPick<C>, answer: (action: 'allow' | 'deny') => void) => void): unknown;
+}
+
+export interface RestrictedPickOptions<C> {
+  readonly isAppContents: (contents: C | null) => boolean;
+  readonly appPageIsAlone: () => boolean;
+  /** The blocked folders a person keeps photos in: the Desktop, Documents and Downloads. */
+  readonly photoFolders: () => readonly string[];
+  /** Says that the pick was refused. The page only sees a cancelled pick, so nothing else tells the person. */
+  readonly tellRefused: (isDirectory: boolean) => void;
+}
+
+/**
+ * Chromium will not hand a page the home folder, the Desktop, Documents, Downloads or a system folder. It asks the shell
+ * through this event, and with no listener the page's pick never settles, so every path here must answer.
+ *
+ * Only the app window's own page, while it is alone, gets one of `photoFolders`, and only that exact folder. The home
+ * folder stays refused, as it is for a linked folder (folderGrants.ts, `refusedRoot`): a handle to it also reaches
+ * ~/Library, with this app's keys, and the shell's start-up files.
+ */
+export function applyRestrictedPickPolicy<C>(session: RestrictedPickSession<C>, options: RestrictedPickOptions<C>): void {
+  session.on('file-system-access-restricted', (_event, details, answer) => {
+    const { frame } = details;
+    const isAppPage = options.isAppContents(details.webContents) && details.origin === APP_CHECK_ORIGIN
+      && frame !== null && frame.parent === null && isAppUrl(frame.url);
+    if (isAppPage && options.appPageIsAlone() && details.isDirectory
+      && options.photoFolders().some(folder => nodePath.resolve(folder) === nodePath.resolve(details.path))) {
+      answer('allow');
+      return;
+    }
+    answer('deny');
+    if (isAppPage) options.tellRefused(details.isDirectory);
+  });
+}
+
+/** The words for a refused pick. */
+export function refusedPickMessage(isDirectory: boolean): { readonly message: string; readonly detail: string } {
+  return isDirectory
+    ? { message: 'GIMPshop can’t use this folder', detail: 'It also holds files that your Mac and other apps rely on. Choose the folder your photos are in.' }
+    : { message: 'GIMPshop can’t use this file', detail: 'It is in a folder that your Mac or other apps rely on. Choose a file somewhere else.' };
 }
 
 // --- Navigation and windows ------------------------------------------------------------------
