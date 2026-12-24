@@ -484,7 +484,8 @@ async function main() {
   process.exitCode = receipt.needsCheck ? 2 : 0;
 }
 
-review.run(main).catch(error => {
+/** Settles when the command has done everything, its exit code included; it never rejects. */
+export const ended: Promise<void> = review.run(main).catch(error => {
   exit.threw(error);
   console.error(error instanceof Error ? error.message : 'Method run failed.');
   process.exitCode = 1;
