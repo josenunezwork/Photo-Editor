@@ -5,6 +5,7 @@ export const LAYER_MOVE_COPY = {
   selectedTitle: 'Move Selected Layers',
   openTooltip: 'Choose where the selected layers go',
   unavailable: 'Select a layer to choose a destination',
+  onlyLayer: 'There is only one layer, so nothing to move past',
   description: 'Choose a destination and position. Browsing keeps your layer selection unchanged. Selected groups move with their children.',
   search: 'Search destinations',
   placeholder: 'Search layer names and paths…',
