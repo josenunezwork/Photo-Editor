@@ -629,7 +629,8 @@ export function ExportDialog({
     : quickPresetIsModified ? null
       : (quickPresetId === 'last-used' ? quickPresets.find((preset) => !quickPresetDiffers(preset)) : shownQuickPreset)?.id ?? null;
   // Double-click on Quality puts back the chosen preset's quality (82% for Web).
-  const chosenPresetQuality = (quickPresetId === 'last-used' ? lastPreset : selectedQuickPreset)?.quality;
+  // With no preset chosen it is the 92% the editor starts from (MenuBar).
+  const defaultQuality = (quickPresetId === 'last-used' ? lastPreset : selectedQuickPreset)?.quality ?? 0.92;
   const targetValidationError = effectiveSizeTargets
     .map((target) => exportTargetValidationError(scopedSourceWidth, scopedSourceHeight, target.scale, previewOptions.squareSize))
     .find((error): error is string => error !== null) ?? null;
@@ -2156,7 +2157,7 @@ export function ExportDialog({
                           </span>
                         </div>
                         <Slider
-                          defaultValue={chosenPresetQuality === undefined ? undefined : Math.round(chosenPresetQuality * 100)}
+                          defaultValue={Math.round(defaultQuality * 100)}
                           label="Export quality"
                           max={100}
                           min={1}
