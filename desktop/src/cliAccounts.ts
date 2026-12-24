@@ -22,6 +22,7 @@ import { homedir, tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 
 import {
+  DESKTOP_AGY_VERSION_WAIT_MS,
   DESKTOP_ACCOUNT_CLIS,
   isRefusedAt,
   type DesktopAccountCli,
@@ -85,7 +86,7 @@ export interface CliAccountsDeps {
   /** What `accountRefusal` answers for this home; asked only for a CLI with no copy that may run. */
   readonly refusedAt: (id: DesktopAccountCliId) => string | null;
   /** `<file> --version`: no shell, scrubbed env, 5 s. Resolves stdout; rejects on any failure. */
-  readonly version: (file: string) => Promise<string>;
+  readonly version: (file: string, timeoutMs?: number) => Promise<string>;
   /** Whether `file` is a compiled program, not a launcher script. */
   readonly isNative: (file: string) => Promise<boolean>;
   /** Runs `file args` under the status sandbox (network denied, our data unreadable), empty cwd, scrubbed env, 5 s. */
@@ -199,14 +200,15 @@ export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
     if (path === undefined) return null;
     // The version of agy decides whether it may make pictures, and a launcher script's answer is not that of what it starts next.
     if (id === 'agy' && !await deps.isNative(path)) return { path, authCommands: true };
+    if (id === 'agy') return withVersion(path, true, DESKTOP_AGY_VERSION_WAIT_MS);
     if (id !== 'claude') return withVersion(path, true);
     // A claude without the offline auth commands is reported but never probed.
     const help = await deps.sandboxed(path, CLAUDE_AUTH_HELP).catch(() => ({ code: null, stdout: '' }));
     return withVersion(path, help.code === 0 && claudeHasAuthCommands(help.stdout));
   };
 
-  const withVersion = async (path: string, authCommands: boolean): Promise<Found> => {
-    const version = parseVersion(await deps.version(path).catch(() => ''));
+  const withVersion = async (path: string, authCommands: boolean, timeoutMs?: number): Promise<Found> => {
+    const version = parseVersion(await deps.version(path, timeoutMs).catch(() => ''));
     return { path, authCommands, ...(version !== null && ACCOUNT_VERSION.test(version) ? { version } : {}) };
   };
 
@@ -269,10 +271,10 @@ export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
 }
 
 /** `cli` is the catalogued path of the CLI, whose folder sets the search path; `file` is that path or sandbox-exec. */
-function run(file: string, args: readonly string[], options: { cwd: string; cli: string }): Promise<ProbeOutcome> {
+function run(file: string, args: readonly string[], options: { cwd: string; cli: string; timeoutMs?: number }): Promise<ProbeOutcome> {
   return new Promise(resolve => {
     execFile(file, [...args], {
-      timeout: ACCOUNT_PROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: PROBE_OUTPUT_BUFFER, shell: false, windowsHide: true,
+      timeout: options.timeoutMs ?? ACCOUNT_PROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: PROBE_OUTPUT_BUFFER, shell: false, windowsHide: true,
       env: scrubbedEnvironment(process.env, options.cli), cwd: options.cwd, encoding: 'utf8',
     }, (error, stdout) => {
       const code = error === null ? 0 : typeof (error as { code?: unknown }).code === 'number' && (error as { killed?: boolean }).killed !== true
@@ -290,9 +292,9 @@ export function nodeCliAccountsDeps(denyRead: string): CliAccountsDeps {
     refusedAt: id => accountRefusal(id, homedir()),
     stat: statCli,
     isNative: isNativeProgram,
-    version: async (file) => {
+    version: async (file, timeoutMs) => {
       if (!canRunCli(file)) throw new Error('version failed');
-      const outcome = await run(file, ['--version'], { cwd: homedir(), cli: file });
+      const outcome = await run(file, ['--version'], { cwd: homedir(), cli: file, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
       if (outcome.code !== 0) throw new Error('version failed');
       return outcome.stdout;
     },

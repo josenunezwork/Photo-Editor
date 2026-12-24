@@ -95,12 +95,34 @@ describe('General Image launcher recipient configuration', () => {
       const service = async () => (await backend.status(new AbortController().signal)).imageService;
       await writeFile(choice, '{"pictures":"agy"}');
       expect(await service()).toMatchObject({ provider: 'agy' });
+      expect(await backend.picturesInUse?.()).toEqual({ uses: ['agy'], holds: ['agy'] });
       await writeFile(choice, '{"pictures":"none"}');
       expect(await service()).toBeNull();
+      expect(await backend.picturesInUse?.()).toEqual({ uses: [], holds: ['agy'] });
     } finally { await rm(root, { recursive: true, force: true }); }
     for (const bad of [['--image-provider', 'gemini', '--agy-image-choice-file', '/tmp/choice'], ['--image-provider', 'agy', '--agy-image-choice-file', 'choice']]) {
       expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'openai', ...bad])).toThrow('--agy-image-choice-file');
     }
+  });
+
+  it('reports the picture services it holds, whoever gave it the keys, and never a key', async () => {
+    const keys = { OPENAI_API_KEY: 'fixture-openai', GEMINI_API_KEY: 'fixture-gemini' };
+    const report = async (args: string[], environment: Record<string, string> = keys) => {
+      const fetcher = vi.fn<typeof fetch>(async () => { throw new Error('A report calls nobody.'); });
+      const said = await createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration(['--planner-provider', 'openai', ...args]), environment, 'worker-1', fetcher).picturesInUse?.();
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(JSON.stringify(said)).not.toContain('fixture');
+      return said;
+    };
+    const both = { uses: ['gemini', 'openai'], holds: ['gemini', 'openai'] }, nothing = { uses: [], holds: [] };
+    expect(await report(['--image-providers', 'gemini,openai', '--image-cost-micros', '1500000'])).toEqual(both);
+    expect(await report(['--image-providers', 'gemini,openai', '--image-cost-micros', '1500000'], { OPENAI_API_KEY: 'fixture-openai' })).toEqual({ uses: ['openai'], holds: ['openai'] });
+    expect(await report(['--image-providers', 'gemini,openai', '--image-cost-micros', '1500000'], { GEMINI_API_KEY: 'fixture-gemini' })).toEqual({ uses: ['gemini'], holds: ['gemini'] });
+    // The key does the thinking only.
+    expect(await report(['--image-provider', 'none'])).toEqual(nothing);
+    expect(await report([])).toEqual(nothing);
+    // An agy whose version could not be read at the start has no approval, so none of its pictures are made either.
+    expect(await report(['--image-provider', 'agy', '--agy-image-executable', process.execPath])).toEqual(nothing);
   });
 
   it('takes the agy for images from its own setting, whichever tool plans, and only with agy as an image service', async () => {

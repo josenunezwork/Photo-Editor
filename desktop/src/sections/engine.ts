@@ -19,7 +19,7 @@ import { homedir } from 'node:os';
 
 import { safeStorage, utilityProcess } from 'electron';
 
-import { DESKTOP_APP_ORIGIN, type DesktopKeyProvider, type DesktopPictureService } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { DESKTOP_APP_ORIGIN, type DesktopKeyProvider, type DesktopPicturesInUse } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { createCliAccounts, nodeCliAccountsDeps } from '../cliAccounts';
 import {
   configureEngine,
@@ -29,6 +29,7 @@ import {
   prepareBundledStart,
   type EngineSetupDeps,
 } from '../engineSetup';
+import { askEnginePictures } from '../enginePictures';
 import { writeFileAtomic } from '../folderGrants';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 import {
@@ -124,12 +125,14 @@ function nodeSetupDeps(context: SectionContext): EngineSetupDeps {
   };
 }
 
-export function createSection(context: SectionContext, injected?: { readonly setup?: EngineSetupDeps }): DesktopSection {
+export function createSection(context: SectionContext, injected?: { readonly setup?: EngineSetupDeps; readonly askPictures?: (token: string) => Promise<DesktopPicturesInUse> }): DesktopSection {
   const setupDeps = injected?.setup ?? nodeSetupDeps(context);
   const sandbox = createSandboxControl(setupDeps);
   // Providers only, never a key: what the last start handed the engine.
   let startedWith = [] as readonly DesktopKeyProvider[];
-  let startedPictures = null as readonly DesktopPictureService[] | null;
+  const askPictures = injected?.askPictures ?? (token => askEnginePictures(token));
+  // The running engine's last answer about pictures, for while it finishes its last work and answers no more.
+  let lastPictures = null as DesktopPicturesInUse | null;
   const supervisor: EngineSupervisor = createEngineSupervisor({
     userDataPath: context.userDataPath,
     resourcesPath: setupDeps.resourcesPath,
@@ -137,22 +140,33 @@ export function createSection(context: SectionContext, injected?: { readonly set
     prepareBundled: async () => {
       const prepared = await prepareBundledStart(setupDeps);
       startedWith = prepared?.keys ?? [];
-      startedPictures = prepared?.pictures ?? null;
       return prepared === null ? null : { env: prepared.env };
     },
     spawn: (command, args, options) => spawn(command, [...args], { ...options, stdio: [...options.stdio] }) as unknown as ChildLike,
     isListening,
     kill: (pid, signal) => { process.kill(pid, signal); },
     startTimeOf,
-    onChange: status => context.emit('engine.changed', { state: status.state }),
+    onChange: status => {
+      if (status.state === 'starting') lastPictures = null;
+      context.emit('engine.changed', { state: status.state });
+    },
   });
 
   const reply = () => ({ state: supervisor.status().state });
+  const isUp = () => ['running', 'starting', 'draining'].includes(supervisor.status().state);
+  /** Only ever the engine's own answer; before its first one, that it is being checked. */
+  const picturesNow = async (): Promise<DesktopPicturesInUse | null> => {
+    const token = supervisor.pairing();
+    if (token !== null) {
+      const answer = await askPictures(token);
+      if (supervisor.pairing() === token) { lastPictures = answer; return answer; }
+    }
+    return isUp() ? lastPictures ?? 'checking' : null;
+  };
   const setupReply = async () => {
     const { reply: setup } = await engineSetup(setupDeps);
-    const { state } = supervisor.status();
-    const up = state === 'running' || state === 'starting' || state === 'draining';
-    return { ...setup, keysInUse: up ? startedWith : [], picturesInUse: up ? startedPictures : null };
+    const picturesInUse = await picturesNow();
+    return { ...setup, keysInUse: isUp() ? startedWith : [], picturesInUse };
   };
 
   return {

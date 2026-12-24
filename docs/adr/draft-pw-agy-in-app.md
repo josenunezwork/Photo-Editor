@@ -29,9 +29,15 @@
   start of agy, a second try included. Unless it still says agy, nothing new is sent, also when the engine is too busy to
   restart or the file cannot be read. A call that has begun may finish. Until the restart Power says that no new pictures
   go to Antigravity and that one already started may finish, and offers Restart Engine.
-- **Power says what the running engine does.** The shell reports the services an engine was started to use (`picturesInUse`),
-  for an older setup with no saved choice too. One function (`picturesHeld`) compares them with the saved choice; whenever
-  they differ Power says what the engine still does, a key it may still charge first, with Restart Engine.
+- **Power says what the running engine says.** The engine answers `GET /v1/pictures-in-use`, for its own link's token only,
+  with the services it would use now and those it has had ready, by name and never with a key. It decides that with the
+  checks a picture goes through, wherever a key came from, the developer key session included; only agy's sign-in and a
+  service's rest after a refusal are left out, and Power shows those beside it. The shell asks at every read of the setup
+  and passes the answer on as `picturesInUse`; it works nothing out itself. Until the engine has decided Power says that it is
+  checking, and asks again. Whenever the answer differs from the saved choice Power says what still gets photos, with
+  Restart Engine. What a restart would bring is the app's own estimate and is never said to be happening now.
+- **One wait for agy's version.** The shell and the engine both allow 15 seconds, and both refuse an agy that has not said its
+  version by then.
 - **Nobody else may change agy.** The engine asks the path rule the shell found agy by again before every start, so a folder
   opened to others while it runs stops agy with nothing sent.
 - **Which versions may.** Only builds on which the image gate was really tried: today 1.6.4 (`AGY_IMAGE_VERSIONS`), whichever

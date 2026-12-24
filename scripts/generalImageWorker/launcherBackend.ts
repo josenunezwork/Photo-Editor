@@ -12,7 +12,8 @@ import {
   type AgyCliRouteConfiguration,
   type AgyCliTurnDiagnostic,
 } from './agyCliProvider';
-import { AGY_IMAGE_NOMINAL_CEILING_MICROS, createAgyImageService } from './agyImageService';
+import { AGY_IMAGE_NOMINAL_CEILING_MICROS, createAgyImageService, type AgyImageService } from './agyImageService';
+import { createPicturesReport } from './picturesReport';
 import { AGY_CLI_EFFORTS } from './agyCliProcess';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
 import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
@@ -451,7 +452,14 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
     modelBackend = createGeneralImageHybridBackend({ planner, critic });
   }
   const imageCost = configuration.imageCost;
-  if (imageCost === null) return modelBackend;
+  if (imageCost === null) return { ...modelBackend, picturesInUse: createPicturesReport([]) };
+  let agyImages = null as AgyImageService | null;
+  const held: Record<GeneralImageProvider, () => Promise<boolean>> = {
+    openai: async () => (environment.OPENAI_API_KEY ?? '').trim() !== '',
+    gemini: async () => (environment.GEMINI_API_KEY?.trim() || environment.GOOGLE_API_KEY?.trim() || '') !== '',
+    agy: async () => await agyImages?.usable() ?? false,
+  };
+  const picturesInUse = createPicturesReport((configuration.imageProviders ?? [configuration.imageProvider]).map(provider => ({ provider, usable: held[provider] })));
   const imageRequestTimeout = turnTimeoutMs !== undefined && turnTimeoutMs > 300_000 ? { requestTimeoutMs: turnTimeoutMs } : {};
   let newerImageModel = null as string | null;
   const newerGeminiImageModel = () => newerImageModel;
@@ -463,12 +471,13 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       const [executable, profile] = configuration.agyImageExecutable !== undefined ? [configuration.agyImageExecutable, configuration.agyImageExecutableProfile]
         : configuration.plannerProvider === 'agy-cli' ? [configuration.plannerExecutable, configuration.plannerExecutableProfile]
         : effectiveCriticProvider === 'agy-cli' ? [configuration.criticExecutable, configuration.criticExecutableProfile] : [];
-      return archive(createAgyImageService({
+      agyImages = createAgyImageService({
         ...(executable ? { executablePath: executable } : {}),
         ...(profile ? { executableProfile: { version: 'approved at launch', versionLine: profile.versionLine ?? '', bytes: profile.bytes, sha256: profile.sha256 } } : {}),
         ...(configuration.agyImageChoiceFile === undefined ? {} : { choiceFile: configuration.agyImageChoiceFile }),
         onUnavailable: reason => { process.stderr.write(`Image service: ${reason}\n`); },
-      }));
+      });
+      return archive(agyImages);
     }
     if (provider === 'openai') return archive(createOpenAIImageService({ ...common, apiKey: environment.OPENAI_API_KEY ?? '', allowApprovedReferences: true }));
     const key = environment.GEMINI_API_KEY?.trim() || environment.GOOGLE_API_KEY?.trim() || '';
@@ -486,7 +495,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   };
   if (configuration.imageProviders) {
     const fallback = createImageProviderFallback(configuration.imageProviders, createService);
-    return createGeneralImageMixedBackend({ planner: modelBackend, imageService: fallback.service, providerRefusal: fallback.refusal, newerGeminiImageModel });
+    return createGeneralImageMixedBackend({ planner: modelBackend, imageService: fallback.service, providerRefusal: fallback.refusal, newerGeminiImageModel, picturesInUse });
   }
-  return createGeneralImageMixedBackend({ planner: modelBackend, imageService: createService(configuration.imageProvider), newerGeminiImageModel });
+  return createGeneralImageMixedBackend({ planner: modelBackend, imageService: createService(configuration.imageProvider), newerGeminiImageModel, picturesInUse });
 }

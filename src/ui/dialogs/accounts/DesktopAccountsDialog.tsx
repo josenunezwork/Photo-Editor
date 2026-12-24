@@ -33,7 +33,7 @@ import type {
 } from '@/lib/platform/host/desktopBridgeContract';
 import {
   ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, HELPER_STATE_COPY, KEY_NAMES, KEY_TEST_COPY, PICTURE_SOURCES, PROVIDER_NAMES, SOURCE_STATE_COPY,
-  THINKING_SOURCES, accountState, agyPicturesRefusal, canChoose, cantTellNextStep, engineInputs, keysStopped, picturesHeld, picturesHeldLine, picturesHeldText, picturesRequest, plannerReadiness, plannerReadinessLine, powerSuggestion,
+  THINKING_SOURCES, accountState, agyPicturesRefusal, canChoose, cantTellNextStep, engineInputs, keysStopped, picturesHeld, picturesFoundLine, picturesHeldLine, picturesReport, picturesHeldText, picturesRequest, plannerReadiness, plannerReadinessLine, powerSuggestion,
   thinkingRequest, type AccountFacts, type KeyTestResult, type PicturesHeld, type PlannerReadiness, type PowerSource, type PowerSuggestion, type SourceAccount, type SourceState,
 } from './accountsCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions, type RestartOutcome } from './desktopAccountsActions';
@@ -232,8 +232,9 @@ export function DesktopAccountsDialog({
     if (await apply.save(click, request)) closeList();
   };
   const held = setup === null || apply.applying?.jobs.includes('pictures') ? null : picturesHeld(setup, facts);
-  // What makes pictures now: while the running engine differs from the choice, what it still sends to.
-  const making: readonly DesktopEnginePictures[] = held !== null ? held.now.filter(id => id !== 'agy')
+  // What makes pictures now is the running engine's word alone; with no engine running, what the next one is set to use.
+  const running = setup?.picturesInUse ?? null;
+  const making: readonly DesktopEnginePictures[] = running !== null ? picturesReport(setup)?.uses ?? []
     : setup?.pictures?.chosen != null && agyPicturesRefusal(setup.pictures.chosen, facts) === null ? [setup.pictures.chosen] : [];
   const drives = (account: SourceAccount): readonly Job[] => setup === null || account === null ? [] : [
     ...(sameAccount(THINKING_SOURCES.find(source => source.id === setup.planner.chosen)?.account, account) ? ['thinking' as const] : []),
@@ -342,28 +343,37 @@ function picturesSource(pictures: Pictures): PowerSource<DesktopEnginePictures> 
 }
 function picturesLine(setup: DesktopEngineSetup, facts: AccountFacts, paidImagesOff: boolean, rest: ReturnType<typeof usePictureRest.getState>['rest'], held: PicturesHeld | null): { readonly line: string; readonly warn: boolean } {
   const pictures = setup.pictures;
-  const source = pictures === undefined ? null : picturesSource(pictures);
-  if (pictures === undefined || source === null) return { line: '', warn: false };
-  // A key the running engine goes on using can still be charged: that comes before why the choice itself does not work.
-  if (held !== null && held.now.some(id => id !== 'agy')) return { line: picturesHeldLine(held), warn: true };
+  if (pictures === undefined) return { line: '', warn: false };
+  // First what the running engine says of itself. Nothing below may say otherwise.
+  if (setup.picturesInUse === 'checking') return { line: COPY.picturesChecking, warn: false };
+  const now = picturesReport(setup);
+  // Whatever still gets photos, and can be charged, comes before why the choice itself does not work.
+  if (held !== null && (held.now === null || held.now.uses.length > 0)) return { line: picturesHeldLine(held), warn: true };
+  const source = picturesSource(pictures);
+  if (now !== null && now.uses.length > 0 && pictures.chosen === null) return { line: picturesFoundLine(now.uses), warn: true };
+  if (source === null) return { line: held === null ? '' : picturesHeldLine(held), warn: held !== null };
   const state = accountState(source.account, facts);
+  const inUse = now !== null && pictures.chosen !== null && pictures.chosen !== 'none' && now.uses.includes(pictures.chosen);
   const missing = state === 'not-installed' || state === 'refused';
   if (missing && pictures.chosen === null) return { line: COPY.picturesNoTool(source.name), warn: true };
-  if (missing || state === 'not-signed-in' || state === 'key-refused' || state === 'unreadable') return { line: SOURCE_STATE_COPY[state], warn: true };
+  // Not whether the app can find it, which the engine has settled, but whether its account works.
+  if (state === 'not-signed-in' || state === 'key-refused' || !inUse && (missing || state === 'unreadable')) return { line: SOURCE_STATE_COPY[state], warn: true };
   if (pictures.chosen === null && source.account !== null && 'cli' in source.account) {
     // Gone when the setup was read. The tool list may not know yet, not answer, or have found it since.
     return { line: state === 'checking' ? COPY.checking : facts.clis === null ? COPY.clisUnreadable : COPY.picturesNoTool(source.name), warn: true };
   }
   if (pictures.chosen === null) return { line: state === 'no-key' ? COPY.picturesNoKey : COPY.picturesNotAllowed, warn: true };
   // The engine refuses such a version too; here the person hears it before a picture is asked for.
-  const refusal = agyPicturesRefusal(pictures.chosen, facts);
+  const refusal = inUse ? null : agyPicturesRefusal(pictures.chosen, facts);
   if (refusal !== null) return { line: `${refusal} ${COPY.picturesOffRefused}`, warn: true };
   if (held !== null) return { line: picturesHeldLine(held), warn: true };
+  if (now !== null && !inUse && now.uses.length > 0) return { line: picturesFoundLine(now.uses), warn: true };
+  if (now !== null && !inUse && pictures.chosen !== 'none') return state === 'checking' ? { line: COPY.checking, warn: false } : { line: COPY.picturesNotUsed, warn: true };
   if (paidImagesOff && source.account !== null) return { line: COPY.paidImagesOff, warn: true };
   if (rest !== null && rest.provider === pictures.chosen) return { line: rest.text, warn: true };
   if (state === 'unconfirmed') return { line: COPY.cantTell, warn: true };
   // From before there was a choice: with both keys allowed the engine tries Gemini, then OpenAI. Both can spend, so both are named.
-  const backup = pictures.saved === null && pictures.chosen === 'gemini' && setup.keyUse.openai && facts.savedKeys?.has('openai');
+  const backup = pictures.chosen === 'gemini' && (now !== null ? now.uses.includes('openai') : pictures.saved === null && setup.keyUse.openai && facts.savedKeys?.has('openai'));
   return { line: backup ? `${source.cost} · ${COPY.backup(KEY_NAMES.openai)}` : source.cost, warn: false };
 }
 
@@ -379,7 +389,7 @@ function HeldNotice({ held, restarting, onRestart, onReleased }: Readonly<{
     else if (outcome === 'next-start') setRefusal(COPY.restartLater);
     else if (outcome !== REFUSED) onReleased();
   };
-  return <div role="group" aria-label={picturesHeldLine(held)} data-pictures-held={held.now.join(' ') || 'none'} className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-floating bg-warn-surface px-4 py-3 text-primary">
+  return <div role="group" aria-label={picturesHeldLine(held)} data-pictures-held={held.now?.uses.join(' ') || 'none'} className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-floating bg-warn-surface px-4 py-3 text-primary">
     <p role="status" className="min-w-0 flex-1">{picturesHeldText(held)}</p>
     <button type="button" className={BUTTON_SECONDARY} {...busyRefusal(restarting, (click: Click) => void restart(click))}>{COPY.restartEngine}</button>
     <p role="status" className="w-full empty:hidden">{refusal}</p>
@@ -410,10 +420,10 @@ function PowerCard({ job, source, line, warn, phase, open, onToggle, cardRef }: 
       <span className="grid min-w-0 gap-0.5">
         <span className={clsx('text-primary', chosen ? 'text-[20px] font-semibold leading-6' : 'text-[15px] font-medium leading-5')}>{source?.name ?? COPY.nothingChosen}</span>
         {phase !== null ? <span className="flex items-center gap-1.5 text-[12px] text-secondary" data-power-phase={phase}><BusyMark size={12} />{phase === 'saving' ? COPY.savingChoice : COPY.restarting}</span>
-          : chosen ? <span className={clsx('text-[12px]', warn ? `${WARN_LINE} text-primary` : 'text-secondary')} data-power-line={warn ? 'warn' : 'plain'}>
-            {warn ? <Glyph icon={CircleAlert} name="card-warn" className="mt-0.5 text-warn" /> : null}<span>{line}</span></span>
-            // Drawn as the primary button; the whole card is the control, so there is one thing to press, not two.
-            : <span className={clsx(BUTTON_PRIMARY, 'mt-1.5 w-fit')}>{COPY.choose}</span>}
+          : line !== '' ? <span className={clsx('text-[12px]', warn ? `${WARN_LINE} text-primary` : 'text-secondary')} data-power-line={warn ? 'warn' : 'plain'}>
+            {warn ? <Glyph icon={CircleAlert} name="card-warn" className="mt-0.5 text-warn" /> : null}<span>{line}</span></span> : null}
+        {/* Drawn as the primary button; the whole card is the control, so there is one thing to press, not two. */}
+        {!chosen && phase === null ? <span className={clsx(BUTTON_PRIMARY, 'mt-1.5 w-fit')}>{COPY.choose}</span> : null}
       </span>
     </span>
   </button>;

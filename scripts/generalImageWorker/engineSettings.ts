@@ -14,6 +14,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { DESKTOP_AGY_VERSION_WAIT_MS } from '@/lib/platform/host/desktopBridgeContract';
 import { agyImageVersionRefusal } from '@/lib/shell/agyPlan';
 import type { GeneralImageProvider } from '@/lib/automation/generalImage/imageProviderRefusal';
 import { isGeneralImageEngineCarry, type GeneralImageEnginePinSide, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
@@ -205,7 +206,7 @@ export async function installedPlannerProfile(provider: string, executable: stri
   const unchanged = async () => { if (executableIdentity(await stat(target)) !== executableIdentity(measured)) throw new PlannerExecutableChangedError(); };
   await unchanged();
   if (provider !== 'codex-cli' && provider !== 'agy-cli') return `${String(size)}:${digest}`;
-  const { stdout } = await run(target, ['--version'], { timeout: 15_000, env: provider === 'codex-cli' ? codexCliEnvironment(env, executable) : agyCliEnvironment(env) });
+  const { stdout } = await run(target, ['--version'], { timeout: DESKTOP_AGY_VERSION_WAIT_MS, env: provider === 'codex-cli' ? codexCliEnvironment(env, executable) : agyCliEnvironment(env) });
   await unchanged();
   return `${String(size)}:${digest}:${stdout.trim().split('\n')[0] ?? ''}`;
 }

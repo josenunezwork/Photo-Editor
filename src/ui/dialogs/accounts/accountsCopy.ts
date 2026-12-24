@@ -3,7 +3,7 @@
 
 import { AGY_PLAN_USE, agyImageVersionRefusal } from '@/lib/shell/agyPlan';
 import type {
-  DesktopAccountCliId, DesktopEngineConfigure, DesktopEnginePictures, DesktopEnginePlanner, DesktopEngineSetup, DesktopKeyProvider, DesktopPictureService, DESKTOP_KEY_TEST_RESULTS,
+  DesktopAccountCliId, DesktopEngineConfigure, DesktopEnginePictures, DesktopEnginePlanner, DesktopEngineSetup, DesktopKeyProvider, DesktopPicturesReport, DesktopPictureService, DESKTOP_KEY_TEST_RESULTS,
 } from '@/lib/platform/host/desktopBridgeContract';
 
 export type KeyTestResult = (typeof DESKTOP_KEY_TEST_RESULTS)[number];
@@ -49,6 +49,11 @@ export const ACCOUNTS_COPY = Object.freeze({
   picturesNotAllowed: 'Not allowed to spend yet, so pictures are off',
   picturesNoTool: (name: string) => `${name} isn’t ready on this Mac, so pictures are off`,
   /** Added to why the installed version of a tool is refused for pictures: on the card when it is chosen, in the list when it is not. */
+  /** The engine is starting, or has not decided whether it can use the choice. */
+  picturesChecking: 'Checking what makes pictures…',
+  picturesUnknown: 'The engine didn’t say what makes pictures',
+  /** The engine has the choice and does not use it, and a restart would not change that. */
+  picturesNotUsed: 'The engine isn’t making pictures with this. Choose a source again.',
   picturesOffRefused: 'Pictures are off until you choose another source or install a checked version.',
   agyNextStep: 'Install a checked version, or wait for an app update.',
   /** The Preferences switch “Allow paid images” is off, which applies on top of the choice here. */
@@ -285,42 +290,59 @@ export function agyPicturesRefusal(id: DesktopEnginePictures | null, facts: Acco
   return agy === undefined ? null : agyImageVersionRefusal(agy.version);
 }
 
-/** The running engine makes pictures with `now`, the saved choice with `next`; both in the order they are tried, empty for none. */
-export interface PicturesHeld { readonly now: readonly DesktopPictureService[]; readonly next: readonly DesktopPictureService[] }
+/**
+ * How the running engine differs from the saved choice. `now` is the engine's own report (`null` when it gave none), and
+ * `next` what a restart would bring, which the app can only work out; it is never said to be happening now.
+ */
+export interface PicturesHeld { readonly now: DesktopPicturesReport | null; readonly next: readonly DesktopPictureService[] }
 
-/** What an engine started now would make pictures with. */
-function picturesNext(setup: DesktopEngineSetup, facts: AccountFacts): readonly DesktopPictureService[] {
-  const { chosen, saved } = setup.pictures ?? { chosen: null, saved: null };
-  if (chosen === null || chosen === 'none' || agyPicturesRefusal(chosen, facts) !== null) return [];
-  // From before there was a choice: with both keys allowed the engine tries Gemini, then OpenAI.
-  return saved === null && chosen === 'gemini' && setup.keyUse.openai && (facts.savedKeys?.has('openai') ?? true) ? ['gemini', 'openai'] : [chosen];
+/** The running engine's own report, or null while it has none to give. The only source of what makes pictures now. */
+export function picturesReport(setup: DesktopEngineSetup | null): DesktopPicturesReport | null {
+  const report = setup?.picturesInUse;
+  return report == null || typeof report === 'string' ? null : report;
 }
 
-/**
- * The one comparison of the saved choice with what the running engine was started with. Null while they agree, no engine
- * runs, or a fact that could make them agree is still being read.
- */
+/** What a restarted engine would make pictures with. */
+function picturesNext(setup: DesktopEngineSetup, facts: AccountFacts, now: DesktopPicturesReport): readonly DesktopPictureService[] {
+  const { chosen, saved } = setup.pictures ?? { chosen: null, saved: null };
+  if (chosen === 'agy') return now.uses.includes('agy') || agyPicturesRefusal(chosen, facts) === null ? ['agy'] : [];
+  if (saved !== null) return chosen === null || chosen === 'none' ? [] : [chosen];
+  // From before there was a choice: the engine tries Gemini, then OpenAI, with the keys that are allowed. It also looks for
+  // keys itself, so one it has without this app, or does not use though this app gave it, stays so after a restart.
+  return (['gemini', 'openai'] as const).filter(key => {
+    const given = setup.keysInUse?.includes(key) ?? false, used = now.uses.includes(key);
+    return given === used ? chosen !== null && setup.keyUse[key] && (facts.savedKeys?.has(key) ?? true) : used;
+  });
+}
+
+/** Null while the saved choice and the engine agree, no engine runs, or a fact that could make them agree is still being read. */
 export function picturesHeld(setup: DesktopEngineSetup, facts: AccountFacts): PicturesHeld | null {
-  const now = setup.picturesInUse, next = picturesNext(setup, facts);
-  if (now == null || now.join() === next.join()) return null;
-  const reading = setup.pictures?.chosen === 'agy' ? facts.clis === undefined && now.length === 0
-    : setup.pictures?.saved === null && facts.savedKeys === undefined && now[0] === next[0];
+  if (setup.picturesInUse === 'unknown') return { now: null, next: [] };
+  const now = picturesReport(setup);
+  if (now === null) return null;
+  const next = picturesNext(setup, facts, now);
+  if (now.uses.join() === next.join() && !(now.holds.includes('agy') && !now.uses.includes('agy') && !next.includes('agy'))) return null;
+  const reading = setup.pictures?.chosen === 'agy' ? facts.clis === undefined && now.uses.length === 0
+    : setup.pictures?.saved === null && facts.savedKeys === undefined && now.uses[0] === next[0];
   return reading ? null : { now, next };
 }
 
 const pictureNames = (services: readonly DesktopPictureService[]) => services.map(id => id === 'agy' ? CLI_NAMES.agy : `the ${KEY_NAMES[id]}`).join(' and ');
-/**
- * What the running engine does, for the card. It rereads the saved choice and the program before every Antigravity
- * picture, so when anything else is chosen, or agy may not run, no new one starts. A key it was given it goes on using.
- */
-export function picturesHeldLine({ now }: PicturesHeld): string {
-  return now.length === 0 ? 'Pictures stay off until the engine restarts' : now.includes('agy') ? 'No new pictures go to Antigravity'
-    : `Still using ${pictureNames(now)} until the engine restarts`;
+const agyStopped = ({ now, next }: PicturesHeld) => now !== null && now.uses.length === 0 && now.holds.includes('agy') && !next.includes('agy');
+/** What the running engine does, for the card. */
+export function picturesHeldLine(held: PicturesHeld): string {
+  if (held.now === null) return ACCOUNTS_COPY.picturesUnknown;
+  if (held.now.uses.length > 0) return `Still using ${pictureNames(held.now.uses)} until the engine restarts`;
+  return agyStopped(held) ? 'No new pictures go to Antigravity' : 'Pictures stay off until the engine restarts';
 }
 /** The same beside Restart Engine, with what the restart is for. */
 export function picturesHeldText(held: PicturesHeld): string {
-  return `${picturesHeldLine(held)}.${held.now.includes('agy') ? ` One already started may finish. Restart the engine to ${held.next.length === 0 ? 'finish switching' : `make pictures with ${pictureNames(held.next)}`}.` : ''}`;
+  const more = held.now === null ? ' Restart it to use the choice here.'
+    : agyStopped(held) ? ` One already started may finish. Restart the engine to ${held.next.length === 0 ? 'finish switching' : `make pictures with ${pictureNames(held.next)}`}.` : '';
+  return `${picturesHeldLine(held)}.${more}`;
 }
+/** Keys the engine found by itself (its own key session), while nobody has chosen what makes pictures here. */
+export const picturesFoundLine = (uses: readonly DesktopPictureService[]) => `Using ${pictureNames(uses)}, found outside this app`;
 
 /**
  * The one save for choosing `id` to do the thinking. A key for thinking turns on a switch that pictures share, so while

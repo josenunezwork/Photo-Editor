@@ -7,6 +7,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync, readFileSync } from 'node:fs';
 import jpeg from 'jpeg-js';
 import { isRecord } from '@/lib/guards';
+import { DESKTOP_AGY_VERSION_WAIT_MS } from '@/lib/platform/host/desktopBridgeContract';
 import { AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_PLAN_RESULT, agyImageVersionRefusal } from '@/lib/shell/agyPlan';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { GENERAL_IMAGE_SERVICE_FAILURE_COPY, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
@@ -158,7 +159,12 @@ function areaTooLarge({ source: photo, mask, prompt, patchKind }: GeneralImageSe
   }).envelope?.focus;
 }
 
-export function createAgyImageService(options: AgyImageServiceOptions = {}): GeneralImageImageService {
+export type AgyImageService = GeneralImageImageService & {
+  /** Whether a picture asked for now would be sent to agy, its sign-in aside. Every edit asks the same question again. */
+  usable(): Promise<boolean>;
+};
+
+export function createAgyImageService(options: AgyImageServiceOptions = {}): AgyImageService {
   const path = options.executablePath ?? AGY_CLI_DEFAULT_EXECUTABLE;
   void sweepAgyImageFolders();
   const descriptor: GeneralImageImageServiceDescriptor = Object.freeze({
@@ -172,10 +178,10 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
 
   /**
    * An agy the person still wants for pictures: a compiled program of a version this app was tried with, unchanged since it
-   * was measured, and signed in. Sends nothing. Whichever setting named the build, its own `--version` line decides.
+   * was measured. Sends nothing. Whichever setting named the build, its own `--version` line decides.
    */
-  async function ready(signal: AbortSignal, askAgain: boolean): Promise<VerifiedClaudeExecutable> {
-    const deadline = performance.now() + 15_000;
+  async function allowed(signal: AbortSignal): Promise<VerifiedClaudeExecutable> {
+    const deadline = performance.now() + DESKTOP_AGY_VERSION_WAIT_MS;
     if (!stillChosen(options.choiceFile)) return unavailable(TURNED_OFF, 'model-unavailable');
     const open = openToOthers(path);
     if (open !== null) return unavailable(open, 'model-unavailable');
@@ -199,6 +205,12 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
     const refusal = agyImageVersionRefusal(profile.versionLine);
     if (refusal !== null) return unavailable(refusal, 'model-unavailable');
     verified = executable;
+    return executable;
+  }
+
+  /** That agy, signed in. */
+  async function ready(signal: AbortSignal, askAgain: boolean): Promise<VerifiedClaudeExecutable> {
+    const executable = await allowed(signal);
     if (askAgain || performance.now() - signedInAt > SIGN_IN_TRUST_MS) {
       signedInAt = -Infinity;
       if (!await agySignedIn(executable, signal)) {
@@ -273,6 +285,7 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
   }
   return Object.freeze({
     async status(signal: AbortSignal) { await ready(signal, false); return descriptor; },
+    usable: () => allowed(new AbortController().signal).then(() => true, () => false),
     imageEdit: (request: GeneralImageServiceRequest, signal: AbortSignal) => imageEdit(request, signal),
   });
 }

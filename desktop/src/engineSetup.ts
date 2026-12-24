@@ -28,6 +28,7 @@ import * as nodePath from 'node:path';
 import {
   DESKTOP_ENGINE_PICTURES,
   DESKTOP_AGY_IMAGE_VERSIONS,
+  DESKTOP_AGY_VERSION_WAIT_MS,
   DESKTOP_ENGINE_PLANNERS,
   DESKTOP_KEY_PROVIDERS,
   type DesktopAccountList,
@@ -36,7 +37,6 @@ import {
   type DesktopEnginePlanner,
   type DesktopEngineSetup,
   type DesktopKeyProvider,
-  type DesktopPictureService,
 } from '../../src/lib/platform/host/desktopBridgeContract';
 import { candidatePaths, isNativeProgram, isSafeExecutable, newestExecutable, scrubbedEnvironment, statCli } from './aiCliCatalog';
 import { resolveEngineLaunch } from './engineSupervisor';
@@ -362,7 +362,7 @@ function keyForStart(provider: DesktopKeyProvider, detail: SetupDetail): boolean
  * Before each bundled start: writes `<userData>/engine-settings.json` and returns the key variables for the fork's
  * environment (`keyForStart`, and only a stored key). Null when there is no planner: no fork.
  */
-export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ readonly env: Readonly<Record<string, string>>; readonly keys: readonly DesktopKeyProvider[]; readonly pictures: readonly DesktopPictureService[] } | null> {
+export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ readonly env: Readonly<Record<string, string>>; readonly keys: readonly DesktopKeyProvider[] } | null> {
   const detail = await engineSetup(deps);
   const settings = engineSettingsFor(detail, deps.userDataPath);
   if (settings === null) return null;
@@ -377,12 +377,7 @@ export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ read
   const pictures = settings['image-provider'];
   if (isKeyProvider(pictures) && env[ENGINE_KEY_ENV[pictures]] === undefined) settings['image-provider'] = 'none';
   await deps.writeAtomic(nodePath.join(deps.userDataPath, ENGINE_SETTINGS_FILE), `${JSON.stringify(settings, null, 2)}\n`);
-  const using = settings['image-provider'];
-  // As the engine will read it: with nothing named it takes Gemini, then OpenAI, from the keys it is given; and an agy it
-  // refuses at the start stays refused until the next one.
-  const services: readonly DesktopPictureService[] = using === undefined ? (['gemini', 'openai'] as const).filter(provider => env[ENGINE_KEY_ENV[provider]] !== undefined)
-    : isKeyProvider(using) ? [using] : using === 'agy' && await agyMakesPictures(deps) ? ['agy'] : [];
-  return { env, keys: DESKTOP_KEY_PROVIDERS.filter(provider => env[ENGINE_KEY_ENV[provider]] !== undefined), pictures: services };
+  return { env, keys: DESKTOP_KEY_PROVIDERS.filter(provider => env[ENGINE_KEY_ENV[provider]] !== undefined) };
 }
 
 /**
@@ -412,7 +407,7 @@ async function agyMakesPictures(deps: EngineSetupDeps): Promise<boolean> {
   const path = (await installedClis(deps)).find(entry => entry.planner === 'agy-cli')?.path;
   if (path === undefined || !await deps.isNative?.(path)) return false;
   try {
-    const answer = await deps.exec(path, ['--version'], { timeoutMs: SANDBOX_PROBE_TIMEOUT_MS, env: scrubbedEnvironment(deps.baseEnv ?? process.env, path) });
+    const answer = await deps.exec(path, ['--version'], { timeoutMs: DESKTOP_AGY_VERSION_WAIT_MS, env: scrubbedEnvironment(deps.baseEnv ?? process.env, path) });
     return DESKTOP_AGY_IMAGE_VERSIONS.includes(answer.trim());
   } catch { return false; }
 }
