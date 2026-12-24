@@ -1,8 +1,8 @@
-import { ChevronDown, Plus } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 
 import { opDisplayLabel } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
-import { Contrast } from '@/ui/icons/moreIcons';
+import { NewAdjustment, NewLayer } from '@/ui/icons/glyphs/layer';
 import { Dropdown, IconButton } from '@/ui/primitives';
 
 /** The everyday ones; Layer ▸ New Adjustment Layer lists them all. */
@@ -11,9 +11,12 @@ const LAYER_ADJUSTMENT_TYPES: readonly AdjustmentOpType[] = [
 ];
 const LAYER_ADJUSTMENT_COPY = {
   label: 'New adjustment layer',
-  invite: 'Work above your photo and leave it untouched.',
+  invite: 'Work above your photo, never on it.',
 } as const;
-const INVITE_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+const INVITE_BUTTON_CLASS = 'btn focus-ring mo-press inline-flex min-h-7 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ';
+/** One box, on the usual next step; the other choice is ink alone. */
+const INVITE_MAIN_CLASS = INVITE_BUTTON_CLASS + 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover';
+const INVITE_QUIET_CLASS = INVITE_BUTTON_CLASS + 'btn-ghost text-secondary hover:bg-button-fill hover:text-primary';
 
 const adjustmentItems = (onAdd: (type: AdjustmentOpType) => void) => LAYER_ADJUSTMENT_TYPES.map((type) => ({
   label: opDisplayLabel(type),
@@ -30,7 +33,7 @@ export function NewAdjustmentLayerButton({ disabled, onAdd }: { disabled: boolea
       side="top"
       trigger={(
         <IconButton disabled={disabled} label={LAYER_ADJUSTMENT_COPY.label} size="sm">
-          <Contrast aria-hidden="true" className="h-4 w-4" />
+          <NewAdjustment aria-hidden="true" className="h-4 w-4" />
         </IconButton>
       )}
       triggerDisabled={disabled}
@@ -43,19 +46,19 @@ export function NewAdjustmentLayerButton({ disabled, onAdd }: { disabled: boolea
 /** Under a photo's only layer. The slot attribute lets the list leave room for it above the footer. */
 export function FirstLayerInvite({ onAddAdjustment, onAddLayer }: { onAddAdjustment: (type: AdjustmentOpType) => void; onAddLayer: () => void }) {
   return (
-    <div className="mo-reveal mt-1 shrink-0 rounded bg-panel-raised px-3 py-2.5" data-layer-mask-slot="">
+    <div className="mo-reveal shrink-0 px-2 pb-2 pt-1.5" data-layer-mask-slot="">
       <p className="text-[12px] leading-4 text-secondary">{LAYER_ADJUSTMENT_COPY.invite}</p>
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        <button className={INVITE_BUTTON_CLASS} onClick={onAddLayer} type="button">
-          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+      <div className="mt-2 flex flex-wrap gap-1">
+        <button className={INVITE_MAIN_CLASS} onClick={onAddLayer} type="button">
+          <NewLayer aria-hidden="true" className="h-4 w-4" />
           New layer
         </button>
         <Dropdown
           align="start"
           items={adjustmentItems(onAddAdjustment)}
           trigger={(
-            <button className={INVITE_BUTTON_CLASS} type="button">
-              <Contrast aria-hidden="true" className="h-3.5 w-3.5" />
+            <button className={INVITE_QUIET_CLASS} type="button">
+              <NewAdjustment aria-hidden="true" className="h-4 w-4" />
               Adjustment
               <ChevronDown aria-hidden="true" className="h-3 w-3 text-secondary" />
             </button>
