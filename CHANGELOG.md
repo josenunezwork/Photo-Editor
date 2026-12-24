@@ -22,6 +22,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **New Canvas** draws each size as a page in its own proportions, with the sizes you used last first.
 - Opening a project photo that is already open shows its tab, with your unsaved edits, instead of opening it twice.
 - **Save Project As…** says **Saving…** while the file is written.
+- A picture you paste as a new document, and text you are still typing, are asked about before they are closed or lost.
+- A canvas or project photo you have not changed closes without a question.
+- Hold **Option** while dropping a photo to open it in its own tab.
 
 #### The photo and the tools
 - In Pro, the tools stand in one column. Related tools share a place: hold it to see the others.
@@ -39,6 +42,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - A guide you drag says how far it is from its neighbors and catches at the thirds.
 - After a click on the photo, letters pick tools even with **Ask** open. Press **/** or click the box to type to Ask.
 - Holding **Space** and dragging pans the photo right after it opens.
+- **Clone**, **Healing Brush** and **Remove Red-eye** work on a layer that is turned, resized or flipped.
+- A press while the photo is still gliding stops it and paints, selects or types right there.
 
 #### Selecting and moving
 - While you drag a selection, the pointer shows whether it adds, subtracts or intersects.
@@ -46,11 +51,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Rest on a next step such as **Crop to Selection** to see it on the photo first.
 - A handle grows and takes color under the pointer, and a snap line lights up as it catches.
 - The rulers mark the reach of a layer while you drag it.
+- With an area selected, the **Move** tool and the arrow keys move its pixels. Hold **Option** while dragging to copy them.
 
 #### Layers
 - Deleting a layer in the **Layers** panel no longer asks first. The notice offers **Undo**.
 - Hiding a layer puts an **Undo** on its row that shows again exactly what you hid.
 - Drag down the locks to lock several layers.
+- Rest on a layer's row to see its outline on the photo.
+- **Delete** on the photo removes the chosen layer, with **Undo**, or says why it cannot.
 - Thumbnails show the whole layer, and small layers are shown close up.
 - Each blend mode in the list shows this photo wearing it.
 - In Pro, the **Layers** panel keeps rows in sight whatever else is open.
@@ -58,6 +66,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 #### Adjust and Looks
 - Each look is a small picture of the open photo, and so is each choice in **Add adjustment**.
+- Choosing another look replaces the one before it, from the grid, Search Commands or the strip, and a reopened project still shows which look is on.
+- Rest on a choice in **Add adjustment** to try it on the photo.
 - Style presets show on the photo while you rest on them, and picking a second one replaces the first.
 - Reset or delete any adjustment from its own row.
 - **Curves** and **Levels** show the tone under the pointer.
@@ -69,11 +79,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 #### Text and shapes
 - A shape or text keeps its handles after you make it. Arrow keys move it and **Delete** removes it.
 - The options row changes the framed shape or text live, with one **Undo** step for each drag.
+- Fill, outline and width can be changed on 12 and 24 MP photos too.
 - Text keeps one frame while you type and after, its corners scale it, and **Esc** keeps the words.
 
 #### Color
 - The picker has a larger square, colors from the photo, and an eyedropper that reads the photo.
 - Rest on a swatch to try the color and read its name.
+- White and black swatches keep a visible edge.
 
 #### Filters
 - Filters show on the photo itself while you set them, with presets as pictures of this photo.
@@ -96,12 +108,15 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 #### Preferences and layout
 - Dialogs can be dragged by the header, reopen where you left them, and no longer blur the photo.
 - Type in an open menu to filter it, and read under an unavailable row why it is off.
-- Notices that only ask you to do something first leave by themselves. Real failures stay until you dismiss them.
+- Notices that only ask you to do something first leave by themselves. Real failures stay until you dismiss them or the attempt works.
 - **Keyboard Shortcuts** jumps to a group, and the status bar's **?** lists what the tool in hand can do.
-- In the light theme, unavailable words, scroll bars and the keyboard ring are easier to see.
+- Scroll bars are easier to see in both themes, and so are unavailable words and the keyboard ring in the light theme.
+- At most three notices show at once; the rest fold into one line.
 
 #### The Mac app
 - The window buttons sit in the app's top row, which drags the window, and the window reopens where it was.
+- The menu bar has the editor's commands, and the window is named after the photo.
+- **Command+M** opens **Curves**, and **Control+Command+M** minimizes the window.
 - One **Power** screen says what does the thinking, what makes pictures and which accounts are ready.
 - AI tools installed with a version manager are found, and a tool that is refused says why.
 
