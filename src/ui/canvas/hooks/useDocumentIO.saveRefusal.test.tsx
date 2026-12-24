@@ -247,7 +247,7 @@ describe('saveProject refusals', () => {
 
       await expect(result.current.saveProject(saveAs, undefined, (reason) => reported.push(reason))).resolves.toBe(false);
 
-      expect(ports.showToast).toHaveBeenCalledWith(tooLarge, 'error');
+      expect(ports.showToast).toHaveBeenCalledWith(tooLarge, 'error', undefined, undefined, expect.objectContaining({ operation: expect.any(String) }));
       expect(reported).toEqual([tooLarge]);
       expect(ports.documentFileHandlesRef.current.get('source')).toBe(handle);
     }

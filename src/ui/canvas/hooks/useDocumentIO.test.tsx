@@ -157,6 +157,9 @@ function resetTabAndEditorStores(): void {
   useEditorStore.setState({ history: createHistoryState(), dirty: false, savedProjectName: null });
 }
 
+/** A save's failure as shown: its words, and a name the same save takes away once it works. */
+const failureNotice = (message: unknown) => [message, 'error', undefined, undefined, expect.objectContaining({ operation: expect.stringContaining('file/') })] as const;
+
 describe('useDocumentIO', () => {
   it.each(['changed before switching', 'changed during the switch', 'unchanged'] as const)(
     'commits Smart Object contents only to the source it opened (%s)', async (source) => {
@@ -2466,7 +2469,7 @@ describe('useDocumentLifecycle save identity', () => {
     await expect(result.current.saveProject()).resolves.toBe(false);
     expect(ports.saveInFlightRef.current).toHaveLength(0);
     expect(ports.tabOperationBusyRef.current).toBe(false);
-    expect(ports.showToast).toHaveBeenCalledWith(IO_COPY.prepareSave, 'error');
+    expect(ports.showToast).toHaveBeenCalledWith(...failureNotice(IO_COPY.prepareSave));
     expect(ports.showToast).not.toHaveBeenCalledWith(expect.stringContaining('permission'), 'error');
     publish.mockRestore();
     useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
@@ -3405,7 +3408,7 @@ describe('saving while a photo is still upgrading to full resolution', () => {
     try {
       await expect(result.current.saveProject('failed.gimpshop')).resolves.toBe(false);
       expect(createGimpshopArchive).not.toHaveBeenCalled();
-      expect(showToast).toHaveBeenCalledWith(FULL_RESOLUTION_COPY.failed, 'error');
+      expect(showToast).toHaveBeenCalledWith(...failureNotice(FULL_RESOLUTION_COPY.failed));
       expect(ports.tabOperationBusyRef.current).toBe(false);
       expect(ports.saveInFlightRef.current.size).toBe(0);
     } finally { forgetFullResolutionUpgrade(photo.id); }
@@ -3593,7 +3596,7 @@ describe('saving to a file chosen in the browser Save dialog', () => {
     expect(file.close).not.toHaveBeenCalled();
     expect(useEditorStore.getState().dirty).toBe(true);
     expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
-    expect(ports.showToast).toHaveBeenCalledWith('Could not write “chosen.gimpshop”. The file you chose may now be empty. Your work is still open and unsaved. Check available disk space, then save again or choose another place.', 'error');
+    expect(ports.showToast).toHaveBeenCalledWith(...failureNotice('Could not write “chosen.gimpshop”. The file you chose may now be empty. Your work is still open and unsaved. Check available disk space, then save again or choose another place.'));
   });
 
   it('keeps the finished file for a fresh click when the first one expired', async () => {
@@ -3800,7 +3803,7 @@ describe('saving to a file chosen in the browser Save dialog', () => {
       expect(disk.bytes).toEqual([]);
       expectAReleased(ports);
       expect(recoveryCopyIsHeld('source')).toBe(true);
-      expect(ports.showToast).toHaveBeenCalledWith(expect.stringContaining(message), 'error');
+      expect(ports.showToast).toHaveBeenCalledWith(...failureNotice(expect.stringContaining(message)));
       const asked = vi.fn();
       ports.setCloseDocumentRequest = (request) => { if (request) { asked(); request.resolve('cancel'); } };
       const { result: closing } = renderHook(() => useDocumentLifecycle(ports));
@@ -3924,6 +3927,6 @@ describe('saving to a file chosen in the browser Save dialog', () => {
     expect(downloadBlob).not.toHaveBeenCalled();
     expect(useEditorStore.getState().dirty).toBe(true);
     expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
-    expect(ports.showToast).toHaveBeenCalledWith('“photo.psd” does not end in .gimpshop, so the project was not saved there. The file you chose may now be empty. Your work is still open and unsaved. Save again with a name that ends in .gimpshop.', 'error');
+    expect(ports.showToast).toHaveBeenCalledWith(...failureNotice('“photo.psd” does not end in .gimpshop, so the project was not saved there. The file you chose may now be empty. Your work is still open and unsaved. Save again with a name that ends in .gimpshop.'));
   });
 });
