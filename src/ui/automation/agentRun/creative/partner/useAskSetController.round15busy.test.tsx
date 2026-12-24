@@ -65,7 +65,9 @@ const SET_CHANGING = {
   startEngine: c => c.startEngine('consent'),
   authorizeEngineWholePhoto: c => c.authorizeEngineWholePhoto('photo-2', { taskId: 'task', intentRevision: 0 }),
   answerEngineQuestion: c => c.answerEngineQuestion('photo-2', { text: 'Which?', intentRevision: 0 }, 'Blue'),
-  correctEnginePhoto: c => c.correctEnginePhoto('photo-2', 'the left edge is rough'),
+  correctEnginePhoto: c => c.correctEnginePhoto('photo-2', 'make them warmer\nthe left edge is rough'),
+  // It may draw Before again.
+  enginePhotoAsShown: c => c.enginePhotoAsShown('photo-2'),
   requeueEngineTile: c => c.requeueEngineTile('photo-2', 'make every photo brighter'),
   handleFollowUp: c => c.handleFollowUp('make them all warmer'),
   keepTile: c => c.keepTile('photo-2'),

@@ -20,7 +20,7 @@ it('Stop answers at once after Try It, and a late Stop does not send the other p
   const spy = spies();
   const card = (shown: GroupEngineCardView) => <GroupEngineCard view={shown} {...spy} />;
   const rendered = render(card(view({ notSent: 3, first: null })));
-  fireEvent.click(screen.getByRole('button', { name: 'Try It on 3' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Try It on the First Photo' }));
   expect(spy.onApprove).toHaveBeenCalledTimes(1);
 
   rendered.rerender(card(view({ phase: 'first-sending', first: null })));

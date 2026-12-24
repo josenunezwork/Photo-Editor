@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 // The driver against Ask's real set controller, not a made port: the controller decides what startEngine sends, when
 // a draft lands and when its picture arrives. A made worker answers; nothing leaves the test and nothing is spent.
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
+import { act, cleanup, fireEvent, render, renderHook, within } from '@testing-library/react';
+import { passSwapHold } from '@/test/passSwapHold';
 import { waitForHook as waitFor } from '@/test/waitForHook';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
@@ -25,6 +27,7 @@ import { askProjectRepeatFix } from '@/ui/automation/agentRun/creative/partner/a
 import { askSetEngineConsentKey } from '@/ui/automation/agentRun/creative/partner/askSetEngineConsent';
 import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import { useAskSetController } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
+import { AskSetTileCorrection, AskSetTileCorrections } from './GroupEngineCard';
 import { useGroupEngineRun } from './useGroupEngineRun';
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
@@ -32,9 +35,12 @@ vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
   computeSubjectCutout: async () => null,
 }));
 
+/** The pixels of one saved version of a photo: each version another grey, so the picture on screen says which one it is. */
+const saved = vi.hoisted(() => (tileDocumentId: string) =>
+  ({ width: 20, height: 20, data: new Uint8Array(1600).fill(100 + 20 * Number(tileDocumentId.replace('tile-', ''))) }));
 vi.mock('@/lib/library/projectDocumentAccess', () => ({
   loadProjectDocuments: async () => ({
-    loadProjectDocumentComposite: async () => ({ width: 20, height: 20, data: new Uint8Array(1600).fill(160) }),
+    loadProjectDocumentComposite: async (tileDocumentId: string) => saved(tileDocumentId),
     projectSnapshotStorageHeadroom: async () => Infinity,
     projectDocumentToFile: vi.fn(),
   }),
@@ -95,13 +101,18 @@ interface Seen {
   broken: boolean;
   /** The next plan requests are lost on the way back. */
   lost: boolean;
+  /** What the worker's record says is left of the spending limit; null while it has no record. */
+  left: number | null;
 }
+const nothingSeen = (): Seen => ({ photos: [], assignments: [], plans: [], hold: false, broken: false, lost: false, left: null });
 
 function madeWorker(seen: Seen): GeneralImageWorkerPort {
   return {
     status: vi.fn(async () => workerStatus),
     deliveryGateStatus: vi.fn(async () => null),
-    spendLedger: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, ledgerState: 'ready' as const, assignment: null, unconfirmed: [] })),
+    spendLedger: vi.fn(async (assignmentId: string | null) => ({ version: GENERAL_IMAGE_PROTOCOL, ledgerState: 'ready' as const, unconfirmed: [],
+      assignment: seen.left === null || assignmentId === null ? null : { assignmentId, allowanceMicros: 1_000_000, settledMicros: 1_000_000 - seen.left, heldMicros: 0,
+        unconfirmedMicros: 0, remainingMicros: seen.left, remainingModelMicros: seen.left, remainingImageMicros: 0, calls: [] } })),
     propose: vi.fn(async (request, signal) => {
       if (request.layerProgram?.mode === 'review') return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Ready.' });
       seen.assignments.push(request.assignmentId ?? null);
@@ -163,15 +174,15 @@ const plan = askProjectRepeatFix({
   kept: { words: 'remove the price sticker', madeBy: 'engine' }, perPhotoCostMicros: 40_000,
 })!;
 
-async function mountBoth() {
-  const seen: Seen = { photos: [], assignments: [], plans: [], hold: false, broken: false, lost: false };
+async function mountBoth(engineCost = COST) {
+  const seen = nothingSeen();
   transport.worker = madeWorker(seen);
   const actions = madeActions(seen);
   const sent: string[] = [];
   const yeses: string[] = [];
   const hook = renderHook(() => {
     const controller = useAskSetController({ actions });
-    const group = useGroupEngineRun({ plan, set: controller, engineCost: COST, headKeyOf: refId => `head-${refId}`,
+    const group = useGroupEngineRun({ plan, set: controller, engineCost, headKeyOf: refId => `head-${refId}`,
       sink: { sent: input => { sent.push(input.refId); yeses.push(input.approvalDigest); }, spent: () => undefined } });
     return { controller, group };
   });
@@ -192,6 +203,8 @@ async function firstOnScreen({ hook }: Both, after: string | null = null) {
 }
 
 const titleOf = (refId: string) => project.documents.find(ref => ref.id === refId)!.title;
+/** All the words one plan request gave the engine for its photo: the request and every correction after it. */
+const told = (plan: Seen['plans'][number]) => [plan.goal, ...plan.directions].join('\n');
 
 beforeEach(async () => {
   useAgentWorkspaceStore.setState({ projectScopeId: null });
@@ -306,6 +319,30 @@ it('the first photo\'s picture arriving late: back, but nothing more goes until 
   act(() => { hook.result.current.group.firstShown(hook.result.current.group.card!.first!.resultUrl!); });
   act(() => { hook.result.current.group.release(); });
   await waitFor(() => expect(new Set(seen.photos).size).toBeGreaterThan(1), { timeout: 10_000 });
+});
+
+it.each(['the limit does not cover the first photo', 'the money is spent between the yes for the rest and their send'] as const)('%s: nothing goes, no photo is marked failed, and the run says why', { timeout: 30_000 }, async how => {
+  const small = { ...setup, maxModelCostMicros: 10_000 };
+  const first = how === 'the limit does not cover the first photo';
+  if (first) generalImageSessionSetup.set(small);
+  const both = await mountBoth(first ? { ...COST, spendingLimitMicros: 10_000, consentKey: askSetEngineConsentKey(small, workerStatus) } : COST);
+  const { hook, seen } = both;
+  const group = () => hook.result.current.group;
+  const waiting = () => hook.result.current.controller.view.tiles.filter(tile => !tile.engineDraft).map(tile => [tile.status, tile.engineRetry ?? null]);
+  seen.left = 900_000;
+  act(() => { group().approve(); });
+  if (!first) {
+    await firstOnScreen(both);
+    await waitFor(() => expect(hook.result.current.controller.view.engineSpend).toMatchObject({ remainingMicros: 900_000, heldMicros: 0 }));
+    // Less than one photo's hold, and the set has not read its record again since.
+    seen.left = 10_000;
+    act(() => { group().release(); });
+  }
+  const before = seen.plans.length;
+  await waitFor(() => expect(group().card?.phase).toBe('stopped'), { timeout: 10_000 });
+  expect(seen.plans).toHaveLength(before);
+  expect(waiting()).toEqual(Array.from({ length: first ? 3 : 2 }, () => ['needs-engine', null]));
+  expect(group().card).toMatchObject({ stop: { cause: 'no-money' }, nothingLeft: 'short', failed: 0, notSent: first ? 3 : 2 });
 });
 
 describe('a correction of the first', () => {
@@ -469,5 +506,200 @@ describe('a correction of the first', () => {
     await waitFor(() => expect(hook.result.current.group.card?.correction?.last).toBe('unchanged'), { timeout: 10_000 });
     // The typed words are kept, so they can be changed and sent again.
     expect(hook.result.current.group.card).toMatchObject({ phase: 'first-shown', words: REQUEST, wrong: WRONG, first: { resultUrl: first.resultUrl } });
+  });
+
+  // The engine's task keeps every correction it was given: one the person took back would still shape the first result,
+  // and the rest would go with other words than the ones it was made with.
+  it.each(['replaced', 'deleted', 'added to'] as const)('an earlier correction %s since: the photo goes with exactly the words shown, and so do the rest', { timeout: 30_000 }, async since => {
+    const RED = 'make the wall red';
+    const both = await mountBoth();
+    const { hook, seen } = both;
+    const group = () => hook.result.current.group;
+    act(() => { group().approve(); });
+    await firstOnScreen(both);
+    // One that gave no new result is still in the field to be written again; one that gave a new result is in the words.
+    seen.broken = since === 'replaced';
+    act(() => { group().sayWrong(RED); });
+    act(() => { group().correct('open'); });
+    await waitFor(() => expect(group().card?.correction?.last).toBe(since === 'replaced' ? 'unchanged' : 'corrected'), { timeout: 10_000 });
+    seen.broken = false;
+    await firstOnScreen(both);
+    const words = since === 'added to' ? `${REQUEST}\n${RED}\nkeep the shadow` : REQUEST;
+    if (since !== 'replaced') act(() => { group().editWords(words); });
+    act(() => { group().sayWrong(WRONG); });
+    const before = seen.plans.length;
+    if (since !== 'added to') {
+      // Whoever asks, the set gives its open task nothing that would leave it with words the person no longer sees.
+      const tile = hook.result.current.controller.view.tiles.find(item => item.projectRefId === group().card!.first!.refId)!;
+      let answer = '';
+      await act(async () => { answer = await hook.result.current.controller.correctEnginePhoto(tile.id, `${words}\n${WRONG}`); });
+      expect([answer, seen.plans.length]).toEqual(['not-sent', before]);
+    }
+    act(() => { group().correct(group().card!.correction!.send); });
+    await waitFor(() => expect(group().card).toMatchObject({ phase: 'first-shown', words: `${words}\n${WRONG}`, correction: { last: 'corrected' } }), { timeout: 10_000 });
+    expect(seen.plans.slice(before).map(told)).toEqual([`${words}\n${WRONG}`]);
+    await firstOnScreen(both);
+    act(() => { group().release(); });
+    await waitFor(() => expect(group().card?.phase).toBe('done'), { timeout: 15_000 });
+    expect(seen.plans.slice(before).map(told)).toEqual(GROUP.map(() => `${words}\n${WRONG}`));
+  });
+
+  /** The project saves that photo again, as another edit of it would: the same place in the project, other pixels. */
+  const savedAgain = (refId: string) => {
+    useLibraryStore.setState({ projects: [{ ...project, updatedAt: 2, documents: project.documents.map(ref => ref.id === refId
+      ? { ...ref, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-1' } } : ref) }] });
+  };
+  /** Before, as it looks when it shows that saved version. */
+  const pictureOf = async (tileDocumentId: string) => {
+    const { width, height, data } = saved(tileDocumentId);
+    return (await pixels.createGeneralImagePreview({ width, height, rgbaBase64: pixels.bytesToBase64(data) }, tileDocumentId, 'source')).dataUrl;
+  };
+
+  it.each(['open', 'closed'] as const)('the photo was saved again since its result (its task %s): the press sends nothing and Before shows that version, which only another press sends', { timeout: 30_000 }, async task => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const both = await mountBoth();
+    const { hook, seen } = both;
+    const group = () => hook.result.current.group;
+    act(() => { group().approve(); });
+    const first = await firstOnScreen(both);
+    act(() => { group().sayWrong(WRONG); });
+    if (task === 'closed') {
+      vi.setSystemTime(Date.now() + 18 * 60_000);
+      act(() => { group().correct('open'); });
+      await waitFor(() => expect(group().card?.correction?.send).toBe('closed'));
+      await firstOnScreen(both);
+    }
+    act(() => { savedAgain(first.refId); });
+    const before = seen.plans.length;
+    act(() => { group().correct(task); });
+    await settled();
+    expect(seen.plans).toHaveLength(before);
+    expect(group().card).toMatchObject({ phase: 'first-shown', words: REQUEST, wrong: WRONG, correction: { send: 'closed', last: 'changed' },
+      first: { resultUrl: first.resultUrl, thumbUrl: await pictureOf('tile-1') } });
+    await firstOnScreen(both);
+    act(() => { group().correct('closed'); });
+    await waitFor(() => expect(group().card?.correction?.last).toBe('corrected'), { timeout: 10_000 });
+    expect(seen.plans.slice(before).map(plan => [plan.photo, told(plan)])).toEqual([['Photo 1', `${REQUEST}\n${WRONG}`]]);
+  });
+
+  it('the photo cannot be read at the press: nothing goes, and its result and the words stay', { timeout: 30_000 }, async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const both = await mountBoth();
+    const { hook, seen } = both;
+    const group = () => hook.result.current.group;
+    act(() => { group().approve(); });
+    const first = await firstOnScreen(both);
+    act(() => { group().sayWrong(WRONG); });
+    vi.setSystemTime(Date.now() + 18 * 60_000);
+    act(() => { group().correct('open'); });
+    await waitFor(() => expect(group().card?.correction?.send).toBe('closed'));
+    const before = seen.plans.length;
+    useLibraryStore.setState({ projects: [{ ...project, updatedAt: 2, documents: project.documents.map(ref => ref.id === first.refId
+      ? { ...ref, source: { kind: 'placeholder' as const, reason: 'remote-pending' as const } } : ref) }] });
+    await firstOnScreen(both);
+    act(() => { group().correct('closed'); });
+    await waitFor(() => expect(group().card?.correction?.last).toBe('not-sent'));
+    expect(seen.plans).toHaveLength(before);
+    expect(group().card).toMatchObject({ phase: 'first-shown', wrong: WRONG, first: { resultUrl: first.resultUrl, thumbUrl: first.thumbUrl } });
+  });
+
+  it('the photo is saved again between that press and its send: nothing goes, and the next offer shows the version that would', { timeout: 30_000 }, async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const both = await mountBoth();
+    const { hook, seen } = both;
+    const group = () => hook.result.current.group;
+    act(() => { group().approve(); });
+    const first = await firstOnScreen(both);
+    act(() => { group().sayWrong(WRONG); });
+    vi.setSystemTime(Date.now() + 18 * 60_000);
+    act(() => { group().correct('open'); });
+    await waitFor(() => expect(group().card?.correction?.send).toBe('closed'));
+    await firstOnScreen(both);
+    const before = seen.plans.length;
+    // The set asks the worker for its status after the press and before it reads the photo.
+    vi.mocked((transport.worker as GeneralImageWorkerPort).status).mockImplementationOnce(async () => { savedAgain(first.refId); return workerStatus; });
+    act(() => { group().correct('closed'); });
+    await settled();
+    expect(seen.plans).toHaveLength(before);
+    expect(group().card).toMatchObject({ phase: 'stopped', stop: { cause: 'approval-void', why: 'members-changed' }, failed: 0, notSent: 3 });
+    act(() => { group().offerAgain!(); });
+    expect(group().card).toMatchObject({ phase: 'offered', words: `${REQUEST}\n${WRONG}` });
+    expect(group().card?.members.find(member => member.refId === first.refId)?.thumbUrl).toBe(await pictureOf('tile-1'));
+  });
+});
+
+describe('corrections in the grid', () => {
+  type Controller = ReturnType<typeof useAskSetController>;
+  function Grid({ actions, held }: { readonly actions: CanvasActions; readonly held: { current: Controller | null } }) {
+    const controller = useAskSetController({ actions });
+    useLayoutEffect(() => { held.current = controller; });
+    return <AskSetTileCorrections set={controller} engineCost={COST} group={null}>
+      {controller.view.tiles.map(tile => <article key={tile.id} data-photo={tile.id}><AskSetTileCorrection tile={tile} /></article>)}
+    </AskSetTileCorrections>;
+  }
+
+  /** A set in the grid whose first photo is back, with what is wrong with it written in its form. */
+  async function writtenOn(seen: Seen) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    seen.left = 900_000;
+    transport.worker = madeWorker(seen);
+    const held = { current: null as Controller | null };
+    render(<Grid actions={madeActions(seen)} held={held} />);
+    const set = () => held.current!;
+    await act(async () => { await set().repeatKeptFix(plan); });
+    const [mine, other] = set().view.tiles.map(tile => tile.id);
+    const start = (tileId: string) => act(() => set().startEngine(COST.consentKey!, new Set([tileId])));
+    const photo = () => within(document.querySelector<HTMLElement>(`[data-photo="${mine!}"]`)!);
+    const press = async (name: RegExp) => { await waitFor(() => { photo().getByRole('button', { name }); }); await passSwapHold(); fireEvent.click(photo().getByRole('button', { name })); };
+    await start(mine!);
+    await press(/^Say what’s wrong/);
+    fireEvent.change(photo().getByRole('textbox'), { target: { value: 'the left edge is rough' } });
+    return { set, mine, other, start, photo, press };
+  }
+  /** Its task's time runs out. */
+  const late = () => act(async () => { await vi.advanceTimersByTimeAsync(18 * 60_000); });
+
+  it('a photo sent again that what is left does not cover waits with its words, and goes with them once a higher limit is confirmed', { timeout: 30_000 }, async () => {
+    const seen = nothingSeen();
+    const { set, photo, press } = await writtenOn(seen);
+    await late();
+    // The record on screen still says enough is left.
+    seen.left = 10_000;
+    await press(/^Send It Again from the Start$/);
+    const mine = () => set().view.tiles[0]!;
+    await waitFor(() => { photo().getByText('What is left of your spending limit cannot cover another photo.'); });
+    // The set's own prompt is open for it, and pressing that on the same limit does not end the photo either.
+    expect([mine().status, set().view.engineStarted]).toEqual(['needs-engine', false]);
+    await act(() => set().startEngine(COST.consentKey!));
+    expect(mine().status).toBe('needs-engine');
+    expect(seen.plans).toHaveLength(1);
+    const higher = { ...setup, maxModelCostMicros: 2_000_000 };
+    seen.left = null;
+    generalImageSessionSetup.set(higher);
+    await act(() => set().startEngine(askSetEngineConsentKey(higher, workerStatus)));
+    expect(seen.plans.filter(sent => sent.photo === mine().name).map(told)).toEqual(['remove the price sticker', 'remove the price sticker\nthe left edge is rough']);
+  });
+
+  // A project photo is the same tile in every set it is in, and the grid stays mounted from one request to the next.
+  it.each(['corrected', 'sent again from the start'] as const)('a photo %s in the last set starts the next one with no words, no report and nothing to send', { timeout: 30_000 }, async how => {
+    const seen = nothingSeen();
+    const { set, mine, other, start, photo, press } = await writtenOn(seen);
+    if (how === 'sent again from the start') await late();
+    await press(how === 'corrected' ? /^Send Correction$/ : /^Send It Again from the Start$/);
+    await waitFor(() => expect(seen.plans.map(told)).toEqual(['remove the price sticker', 'remove the price sticker\nthe left edge is rough']));
+    await waitFor(() => { photo().getByRole('button', { name: /^Say what’s wrong/ }); });
+
+    await act(async () => { await set().repeatKeptFix({ ...plan, words: 'add a soft shadow' }); });
+    await start(other!);
+    await waitFor(() => expect(set().view.tiles[1]?.engineResult?.draft).toBe(1));
+    // It waits for the engine: nothing of the last set is offered for it.
+    expect(photo().queryByRole('button')).toBeNull();
+    await start(mine!);
+    await waitFor(() => expect(set().view.tiles[0]).toMatchObject({ engineResult: { draft: 1 }, afterUrl: expect.any(String) }));
+    expect(photo().queryByText(/That correction gave no new result|Corrected/)).toBeNull();
+    expect(photo().queryByRole('textbox')).toBeNull();
+    fireEvent.click(photo().getByRole('button', { name: /^Say what’s wrong/ }));
+    expect(photo().getByRole<HTMLTextAreaElement>('textbox').value).toBe('');
+    expect(seen.plans.slice(2).map(told)).toEqual(['add a soft shadow', 'add a soft shadow']);
   });
 });

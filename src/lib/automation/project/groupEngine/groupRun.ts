@@ -10,8 +10,11 @@ export const GROUP_BATCH_SIZE = 2;
 export const GROUP_FAILURES_IN_A_ROW_TO_STOP = 2;
 
 export type GroupRunPhase = 'offered' | 'first-sending' | 'first-shown' | 'rest-sending' | 'done' | 'stopped';
-/** 'refused': the set's `startEngine` did not dispatch a member it was asked to send; nothing of that batch left. */
-export type GroupStopCause = 'person' | 'not-right' | 'two-failures' | 'first-failed' | 'approval-void' | 'refused';
+/**
+ * 'refused': the set's `startEngine` did not dispatch a member it was asked to send, so that member never left.
+ * 'no-money': the same, because what is left of the spending limit does not cover one more photo.
+ */
+export type GroupStopCause = 'person' | 'not-right' | 'two-failures' | 'first-failed' | 'approval-void' | 'refused' | 'no-money';
 
 export interface GroupRunState {
   readonly phase: GroupRunPhase;

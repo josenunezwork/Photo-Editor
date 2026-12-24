@@ -397,6 +397,16 @@ export function askSetCorrectedWords(words: string, correction: string): string 
 }
 
 /**
+ * What a task that was given `told` still has to be given to hold exactly `words`; '' when it holds them already. Null
+ * when it cannot: a task forgets nothing, so words the person took back are gone only once the photo is sent again.
+ */
+export function askSetWordsAfter(told: string, words: string): string | null {
+  const [had, now] = [told.trim(), words.trim()];
+  if (now === had) return '';
+  return had !== '' && now.startsWith(`${had}\n`) ? now.slice(had.length + 1).trim() : null;
+}
+
+/**
  * A photo pointing cannot fix (no product isolated on a busy background) that the person may send to the engine.
  * A photo flagged as showing a person is never offered: the set left it out for that reason.
  */

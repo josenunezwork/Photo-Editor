@@ -61,8 +61,12 @@ export type AskSetSubjectReview = 'choose-product' | 'check-edges' | 'scene-phot
 export interface AskSetEngineResult {
   /** Which finished draft of its task this is, from 1. A round that ended on the same picture leaves the number as it was. */
   readonly draft: number;
-  /** The words this draft was made with: the ones the photo was sent with, then each correction that gave a new draft. */
+  /** The words this draft was made with: the ones the photo was sent with, then every correction its task held by then. */
   readonly words: string;
+  /** Every word of the person's its task holds now: more than `words` after a round that gave nothing new. */
+  readonly told: string;
+  /** Its task also holds the person's answer to a question it asked. */
+  readonly answered?: boolean;
   /** Null when the engine passed it as ready. Otherwise the engine's own note on what to check, '' when it left none a person can use. */
   readonly toCheck: string | null;
   /** Until when (epoch ms) its open task takes a correction; null once that task is over and only sending the photo again changes it. */
@@ -72,8 +76,11 @@ export interface AskSetEngineResult {
   readonly rounds: number;
 }
 
-/** 'closed': the photo's task takes no more corrections, so nothing left. 'not-sent': nothing left, and it can be tried again. */
-export type AskSetCorrectionOutcome = 'sent' | 'closed' | 'not-sent';
+/**
+ * 'closed': the photo's task takes no more corrections, so nothing left. 'changed': the photo is not the version Before
+ * showed, so nothing left and Before shows it now. 'not-sent': nothing left, and it can be tried again.
+ */
+export type AskSetCorrectionOutcome = 'sent' | 'closed' | 'changed' | 'not-sent';
 
 export interface AskSetTileView {
   readonly id: string;
@@ -127,6 +134,8 @@ export interface AskSetTileView {
   readonly engineResult?: AskSetEngineResult;
   /** The person's correction is out on this draft's task; the draft shown is still the one from before it. */
   readonly engineCorrecting?: boolean;
+  /** Before was drawn again because the photo may have changed since it was last sent: a draft beside it was made from that version. */
+  readonly enginePhotoChanged?: boolean;
 }
 
 export interface AskSetInspectionView {
@@ -153,6 +162,8 @@ export interface AskSetInspectionView {
 }
 
 export interface AskSetSessionView {
+  /** Another number for every set. A project photo is the same tile in each set it is in, so what is held for a photo is held for one of these. */
+  readonly setKey?: number;
   /** A set is live. Routing reads this: while it is true, Ask's words are the set's follow-ups, never a new set. */
   readonly open: boolean;
   /**
@@ -257,8 +268,12 @@ export interface InternalTileData {
   engineOutcomeUnknown?: boolean;
   /** The words this photo is sent with when they are not the set's: a group's edited words, or its own corrected ones. */
   engineWords?: string;
-  /** The correction its open task took last. It joins the draft's words once it has given a new draft. */
-  engineCorrection?: string;
+  /** Every word of the person's its open task holds: the ones it was sent with, then each correction it took. */
+  engineTold?: string;
+  /** That task also holds the person's answer to its question. */
+  engineAnswered?: boolean;
+  /** The version of the photo Before shows (`AskSetTileSource.stamp`); undefined until Before is a picture of what was sent. */
+  engineBeforeStamp?: string;
   refreshEngineTile?: () => void;
   engineDispatchCurrent?: () => Promise<boolean>;
   enginePresentedCandidateId?: string;

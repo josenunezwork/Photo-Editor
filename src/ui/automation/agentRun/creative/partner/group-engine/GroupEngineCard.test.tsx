@@ -64,15 +64,15 @@ describe('GroupEngineCard: the stand-in engine', () => {
 });
 
 describe('GroupEngineCard: the offer', () => {
-  it('names the photos, who receives them, what is sent, the most it can cost and the first-before-the-rest promise', () => {
-    const { handlers } = mount(makeView());
+  it('says what its press does now: one photo at that photo’s price; the others only as what a later yes can cost', () => {
+    const { handlers } = mount(makeView({ aboutMicros: 40_000 }));
     const card = screen.getByRole('group', { name: 'Try the same on these 12 photos?' });
     expect(within(card).getByRole('heading', { name: 'Try the same on these 12 photos?' })).toBeTruthy();
     expect(within(card).getByText('“remove the price sticker”')).toBeTruthy();
     expect(within(card).getByText('Goes to: openai.')).toBeTruthy();
-    expect(within(card).getByText('Up to $1.40 for all 12.')).toBeTruthy();
-    expect(within(card).getByText('You see the first one before the rest.')).toBeTruthy();
-    const approve = within(card).getByRole('button', { name: 'Try It on 12' });
+    expect(within(card).getByText('Only the first photo is sent now. About $0.04, never more than $1.40, your spending limit.')).toBeTruthy();
+    expect(within(card).getByText('The other 11 go only if you say yes after you see it, up to $1.40 for all 12.')).toBeTruthy();
+    const approve = within(card).getByRole('button', { name: 'Try It on the First Photo' });
     expect(primaries()).toEqual([approve]);
     fireEvent.click(approve);
     expect(handlers.onApprove.mock.calls).toEqual([[members(12).map(member => member.refId)]]);
@@ -83,6 +83,16 @@ describe('GroupEngineCard: the offer', () => {
       expect(button.getAttribute('type')).toBe('button');
       expect(button.hasAttribute('disabled')).toBe(false);
     }
+  });
+
+  it.each<[string, Partial<GroupEngineCardView>, string, string]>([
+    ['no estimate', { aboutMicros: null }, 'Try It on the First Photo', 'Only the first photo is sent now. Never more than $1.40, your spending limit.'],
+    ['an estimate above what is left', { aboutMicros: 1_500_000, mostMicros: 960_000 }, 'Try It on the First Photo', 'Only the first photo is sent now. Never more than $0.96, what is left of your spending limit.'],
+    ['one photo', { aboutMicros: 40_000, members: members(1) }, 'Try It', 'Only this photo is sent. About $0.04, never more than $1.40, your spending limit.'],
+  ])('names that photo’s price with %s, and never a number of photos the press does not send', (_, overrides, button, price) => {
+    mount(makeView(overrides));
+    expect(screen.getByText(price)).toBeTruthy();
+    expect(primaries().map(item => item.textContent)).toEqual([button]);
   });
 
   it.each([
@@ -127,7 +137,6 @@ describe('GroupEngineCard: the offer', () => {
     ['no recipients', { recipients: null }],
     ['blank recipients', { recipients: '  ' }],
     ['no limit', { mostMicros: null }],
-    ['nothing left of the limit', { mostMicros: 0 }],
     ['refusal no-recipient', { refusal: 'no-recipient' }],
     ['refusal no-limit', { refusal: 'no-limit' }],
     ['refusal no-consent-key', { refusal: 'no-consent-key' }],
@@ -137,7 +146,7 @@ describe('GroupEngineCard: the offer', () => {
     expect(primaries()).toEqual([]);
     expect(screen.queryByRole('button', { name: /^Try It/ })).toBeNull();
     expect(screen.queryByText(/^Goes to:/)).toBeNull();
-    expect(screen.queryByText(/^Up to/)).toBeNull();
+    expect(screen.queryByText(/never more than/i)).toBeNull();
     expect(screen.queryByText(ASK_SET_REVIEW_COPY.enginePreviewSharing)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));
     expect(handlers.onOpenEngine).toHaveBeenCalledTimes(1);
@@ -494,12 +503,64 @@ describe('GroupEngineCard: judging and correcting the first one', () => {
     expect(again.handlers.onCorrect.mock.calls).toEqual([['closed']]);
   });
 
+  it('a press that found the photo changed shows the new Before, and the second press of a double click does not send that one unseen', () => {
+    vi.useFakeTimers();
+    const closed = { ...CORRECTION, send: 'closed' as const };
+    const { handlers, rerender } = mount(back({ wrong: 'the left edge is rough', correction: closed }));
+    const send = () => { fireEvent.click(screen.getByRole('button', { name: 'Send It Again from the Start' })); };
+    send();
+    expect(handlers.onCorrect).toHaveBeenCalledTimes(1);
+    rerender(<GroupEngineCard view={back({ wrong: 'the left edge is rough', correction: { ...closed, closedBy: 'photo', last: 'changed' },
+      first: { ...members(12)[0]!, thumbUrl: 'blob:as-it-is-now', resultUrl: 'blob:first-result', shown: true, photoChanged: true } })} {...handlers} />);
+    expect(screen.getByRole('img', { name: 'Before: Dark mug' }).getAttribute('src')).toBe('blob:as-it-is-now');
+    send();
+    expect(handlers.onCorrect).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(700); });
+    send();
+    expect(handlers.onCorrect).toHaveBeenCalledTimes(2);
+  });
+
+  it('what the press sends, and that it replaces the result, belongs to the field and its button, and is announced when it changes under the person', () => {
+    const { handlers, rerender } = mount(back({ wrong: 'the left edge is rough' }));
+    const said = (control: HTMLElement) => (control.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent ?? '').join(' ');
+    // A screen reader says only what changes in a live region it already knows, so the region is there while corrections are open.
+    const region = document.querySelector<HTMLElement>('[data-group-engine-correction] [aria-live="polite"]');
+    expect(region).not.toBeNull();
+    expect(region!.textContent).toContain('“remove the price sticker”');
+    expect(region!.textContent).not.toContain('replaced');
+    rerender(<GroupEngineCard view={back({ wrong: 'the left edge is rough', correction: { ...CORRECTION, send: 'closed' } })} {...handlers} />);
+    expect(region!.isConnected).toBe(true);
+    expect(region!.textContent).toContain('and this result is replaced.');
+    for (const control of [field(), screen.getByRole('button', { name: 'Send It Again from the Start' })]) {
+      expect(said(control)).toContain('and this result is replaced.');
+      expect(said(control)).toContain('never more than $0.96');
+    }
+  });
+
   it('with no money left it offers neither a correction nor the rest', () => {
     mount(back({ mostMicros: 0, wrong: 'the left edge is rough', correction: { ...CORRECTION, mostMicros: null } }));
     expect(screen.getByText('What is left of your spending limit cannot cover another photo.')).toBeTruthy();
     expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Open at Full Size', 'Before', 'Cancel', 'Stop the Rest']);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(release()).toBeNull();
+  });
+
+  it.each<[string, Partial<GroupEngineCardView>]>([
+    ['the offer', { phase: 'offered', notSent: 12, nothingLeft: 'short' }],
+    ['the offer, with nothing at all left', { phase: 'offered', notSent: 12, mostMicros: 0 }],
+    // The first result's own price already says it: one more send of that photo is not covered.
+    ['the first result', { correction: { ...CORRECTION, mostMicros: null } }],
+    ['the first result, once kept', { correction: null, nothingLeft: 'short' }],
+    ['a stopped run', { phase: 'stopped', stop: { cause: 'not-right' }, nothingLeft: 'short' }],
+  ])('what is left does not cover one more photo: %s says so and opens the engine, and nothing on it sends', (_, overrides) => {
+    const onOfferAgain = vi.fn();
+    const { handlers } = mount(back({ mostMicros: 20_000, ...overrides }), { onOfferAgain });
+    expect(screen.getByText('What is left of your spending limit cannot cover another photo.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^(Try It|Send the Other)/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));
+    expect(handlers.onOpenEngine).toHaveBeenCalledTimes(1);
+    for (const button of screen.getAllByRole('button')) { fireEvent.click(button); }
+    for (const sends of [handlers.onApprove, handlers.onRelease, handlers.onCorrect, onOfferAgain]) expect(sends).not.toHaveBeenCalled();
   });
 
   it('a first one the person already kept takes no correction', () => {
@@ -518,7 +579,7 @@ describe('GroupEngineCard: judging and correcting the first one', () => {
     fireEvent.keyDown(screen.getByRole('option', { name: '#11 Dark mug' }), { key: 'Enter' });
     expect(handlers.onChooseFirst.mock.calls).toEqual([['ref-10']]);
     expect(handlers.onApprove).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Try It on 12' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try It on the First Photo' }));
     expect(handlers.onApprove.mock.calls).toEqual([[list.map(member => member.refId)]]);
   });
 
@@ -527,7 +588,7 @@ describe('GroupEngineCard: judging and correcting the first one', () => {
     const words = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Words sent with these photos' });
     expect(words.value).toBe('remove the price sticker\nthe left edge is rough');
     rerender(<GroupEngineCard view={makeView({ words: ' ', wordsEditable: true })} {...handlers} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Try It on 12' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try It on the First Photo' }));
     expect(handlers.onApprove).not.toHaveBeenCalled();
   });
 
@@ -783,7 +844,7 @@ describe('GroupEngineCard: the keyboard keeps its place', () => {
   it('hands focus from the pressed button to the stop that took its place, through every phase', () => {
     const { handlers, rerender } = mount(makeView());
     const show = (view: GroupEngineCardView) => { rerender(<GroupEngineCard view={view} {...handlers} />); };
-    screen.getByRole('button', { name: 'Try It on 12' }).focus();
+    screen.getByRole('button', { name: 'Try It on the First Photo' }).focus();
     show(sending);
     expect(focused()).toBe('Stop');
     show(back(false));

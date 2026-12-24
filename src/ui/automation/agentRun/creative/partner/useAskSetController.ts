@@ -273,6 +273,7 @@ export function useAskSetController(options: {
     enginePollFenceRef,
   });
 
+  const [setKey, setSetKey] = useState(0);
   /**
    * The one place a new set tears the old one down: called only at the commit point, when the new set's tiles
    * replace the old ones. Until then the old set keeps its engine runs, its one spend assignment and spend line,
@@ -280,6 +281,7 @@ export function useAskSetController(options: {
    * the old set exactly as it was.
    */
   const tearDownReplacedSet = useCallback((preserveKept: boolean) => {
+    setSetKey(key => key + 1);
     engineValidityEpochRef.current += 1;
     abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.dispose();
@@ -429,6 +431,8 @@ export function useAskSetController(options: {
 
   const {
     startEngine,
+    enginePhotoAsShown,
+    readPhotoAsShown,
   } = useAskSetEngine({
     transientLeaseDepthRef,
     tilesRef,
@@ -448,6 +452,7 @@ export function useAskSetController(options: {
     actionsRef,
     withEngineSourceGate,
     resolveLiveTileSource,
+    readWorkingPixelsForTarget,
     refuseWhileBusy,
     intent,
     ensureEngineSpendPoll,
@@ -829,6 +834,7 @@ export function useAskSetController(options: {
     engineValidityEpochRef,
     newSetPendingRef,
     refuseWhileBusy,
+    readPhotoAsShown,
   });
 
   const close = useCallback(() => {
@@ -966,6 +972,7 @@ export function useAskSetController(options: {
   } : undefined;
 
   const view: AskSetSessionView = {
+    setKey,
     open,
     onGrid,
     outOfScope,
@@ -1014,6 +1021,7 @@ export function useAskSetController(options: {
     authorizeEngineWholePhoto,
     answerEngineQuestion,
     correctEnginePhoto,
+    enginePhotoAsShown,
     requeueEngineTile,
     handleFollowUp,
     takesWords,

@@ -116,7 +116,9 @@ it('refuses to mark an engine draft keepable on a mismatched preview URL and sto
   const asked = vi.mocked(worker.propose).mock.calls.length;
   const answers: unknown[] = [];
   await act(async () => {
-    answers.push(await result.current.correctEnginePhoto(tile.id, 'the left edge is rough'), result.current.requeueEngineTile(tile.id, 'another beach'));
+    // Words its open task would take, were the photo not kept.
+    const more = `${tile.engineResult!.words}\nthe left edge is rough`;
+    answers.push(await result.current.correctEnginePhoto(tile.id, more), result.current.requeueEngineTile(tile.id, 'another beach'));
   });
   expect(answers).toEqual(['not-sent', false]);
   expect(worker.propose).toHaveBeenCalledTimes(asked);

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
-import type { GroupEngineCardView, GroupEngineCorrectionView, GroupEngineFirstView, GroupEngineMemberView, GroupEngineQuestionMemberView } from '@/lib/automation/project/groupEngine';
+import type { GroupEngineCardView, GroupEngineCorrectionView, GroupEngineFirstView, GroupEngineMemberView, GroupEngineNothingLeft, GroupEngineQuestionMemberView } from '@/lib/automation/project/groupEngine';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -15,7 +15,7 @@ import { Select } from '@/ui/primitives/Select';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { GROUP_ENGINE_COPY as COPY, type GroupEngineCeilingKind } from './groupEngineCopy';
-import { correctionOffer, leftForOnePhoto } from './groupEngineFacts';
+import { correctionOffer, leftForOnePhoto, nothingLeftFor } from './groupEngineFacts';
 import type { GroupEngineSetPort } from './groupEngineSetPort';
 
 /*
@@ -128,7 +128,7 @@ function useHeldFocus() {
  * the person agrees to on screen: who receives the photos and the most it can cost. Adding a refusal to the union
  * fails this switch until it is given a block, so a new reason can never fall through to `approve`.
  */
-type OfferBlock = 'approve' | 'connect' | 'too-many' | 'cannot';
+type OfferBlock = 'approve' | 'connect' | 'no-money' | 'too-many' | 'cannot';
 
 function offerBlock(view: GroupEngineCardView): OfferBlock | null {
   if (view.members.length === 0) return null;
@@ -140,8 +140,21 @@ function offerBlock(view: GroupEngineCardView): OfferBlock | null {
     case 'no-recipient':
     case 'no-limit':
     case 'no-consent-key': return 'connect';
-    case null: return view.recipients?.trim() && view.mostMicros !== null && view.mostMicros > 0 ? 'approve' : 'connect';
+    case null: return !view.recipients?.trim() || view.mostMicros === null ? 'connect' : nothingLeftOf(view) ? 'no-money' : 'approve';
   }
+}
+
+/**
+ * Why nothing on the card may send for money, or null. Every sending button asks this first: a press past it would send
+ * nothing. The first result's own price says it too, since correcting it takes as much as one more photo.
+ */
+function nothingLeftOf(view: GroupEngineCardView): GroupEngineNothingLeft | null {
+  return view.nothingLeft ?? (view.correction?.mostMicros === null || (view.mostMicros !== null && view.mostMicros <= 0) ? 'short' : null);
+}
+
+/** Stands where the photos' price and sending button were; `COPY.openEngine` is the button it names. */
+function NothingLeft({ why }: { readonly why: GroupEngineNothingLeft }): ReactElement {
+  return <><p>{COPY.nothingLeft(why)}</p><p>{COPY.raiseLimit}</p></>;
 }
 
 function ceilingKind(view: GroupEngineCardView): GroupEngineCeilingKind | undefined {
@@ -221,16 +234,20 @@ function FirstPictures({ first, url, attempt, before, onLoad, onError }: {
   </div>;
 }
 
-/** What one more send of one photo can cost, said before the press. */
-function correctionPrice(aboutMicros: number | null, mostMicros: number, standIn: boolean): string {
-  return standIn ? COPY.standIn
-    : COPY.correctionPrice(aboutMicros === null ? null : generalImageMoney(aboutMicros), generalImageMoney(mostMicros, 'left'));
+/** What sending one photo costs, said before the press. An estimate the limit would cut short is left out. */
+function onePhotoPrice(first: boolean, aboutMicros: number | null, mostMicros: number, ceiling: GroupEngineCeilingKind | undefined): string {
+  return COPY.onePhotoPrice(first, aboutMicros === null || aboutMicros > mostMicros ? null : generalImageMoney(aboutMicros), generalImageMoney(mostMicros, 'left'), ceiling);
 }
+
+const correctionPrice = (aboutMicros: number | null, mostMicros: number, standIn: boolean): string =>
+  standIn ? COPY.standIn : onePhotoPrice(false, aboutMicros, mostMicros, 'remaining');
 
 interface CorrectionFormProps {
   readonly offer: Omit<GroupEngineCorrectionView, 'last'>;
+  /** Why there is no money for it, while `offer` has no `mostMicros`. */
+  readonly nothingLeft: GroupEngineNothingLeft | null;
   readonly last: GroupEngineCorrectionView['last'];
-  /** The words this photo would go with again, before the person's own, once its task is over. */
+  /** Every word this photo goes with, before the person's own. */
   readonly words: string;
   readonly text: string;
   readonly standIn: boolean;
@@ -251,14 +268,16 @@ interface CorrectionFormProps {
 /**
  * What is wrong with one result, in the person's words, and the one button that sends them. Enter writes a new line:
  * only that button spends. It says whether the photo stays with its task or goes again from the start, because the
- * second one replaces the result on screen.
+ * second one replaces the result on screen. One can become the other while the person types, so the sentence that says
+ * what is sent stays mounted: a live region is read out when it changes, not when it arrives.
  */
-function CorrectionForm({ offer, last, words, text, standIn, busy = null, held, fieldLabel, onText, onSend, onCancel, children }: CorrectionFormProps): ReactElement {
+function CorrectionForm({ offer, nothingLeft, last, words, text, standIn, busy = null, held, fieldLabel, onText, onSend, onCancel, children }: CorrectionFormProps): ReactElement {
   const id = useId();
   const blank = text.trim() === '';
-  const tooLong = (offer.send === 'open' ? text.trim() : askSetCorrectedWords(words, text)).length > ASK_SET_ENGINE_WORDS_LIMIT;
+  const tooLong = askSetCorrectedWords(words, text).length > ASK_SET_ENGINE_WORDS_LIMIT;
   const reason = busy ?? (tooLong ? COPY.wordsTooLong : null);
   const refused = reason !== null || blank || held;
+  const said = `${id}-sends ${id}-price`;
   // Escape leaves this form, not the review around it.
   const leave = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
@@ -269,16 +288,16 @@ function CorrectionForm({ offer, last, words, text, standIn, busy = null, held, 
   return <div data-group-engine-correction={offer.send} className="grid min-w-0 max-w-[640px] gap-1.5" onKeyDown={leave}>
     {last && last !== 'corrected' ? <p role="status">{COPY.correctionEnded(last)}</p> : null}
     {/* With no money left for it there is nothing to write: the field and its button are not drawn. */}
-    {offer.mostMicros === null ? <p>{COPY.noMoney}</p> : <>
+    {offer.mostMicros === null ? <p>{COPY.nothingLeft(nothingLeft ?? 'short')}</p> : <>
       <label htmlFor={`${id}-field`} className="font-medium">{COPY.sayWrong}</label>
-      <textarea id={`${id}-field`} rows={2} value={text} placeholder={COPY.wrongPlaceholder} aria-label={fieldLabel} aria-describedby={`${id}-price`}
+      <textarea id={`${id}-field`} rows={2} value={text} placeholder={COPY.wrongPlaceholder} aria-label={fieldLabel} aria-describedby={said}
         aria-invalid={tooLong || undefined} className={`${TEXT_AREA_CLASS.panel} min-h-12 resize-y`} onChange={event => { onText(event.target.value); }} />
-      {offer.send === 'closed' ? <p className="break-words">{COPY.correctionClosed(words)}</p> : null}
+      <p id={`${id}-sends`} aria-live="polite" className="break-words">{COPY.correctionSends(words, offer)}</p>
       <p id={`${id}-price`} className="numeric">{correctionPrice(offer.aboutMicros, offer.mostMicros, standIn)}</p>
       {reason ? <p>{reason}</p> : null}
     </>}
     <div className={ROW}>
-      {offer.mostMicros === null ? null : <button type="button" className={primaryClass(refused)}
+      {offer.mostMicros === null ? null : <button type="button" className={primaryClass(refused)} aria-describedby={said}
         {...busyRefusal(refused, () => { onSend(offer.send); }, blank ? COPY.sayWrongFirst : undefined)}>{offer.send === 'open' ? COPY.sendCorrection : COPY.sendAfresh}</button>}
       <button type="button" className={ASK_CONTROL_CLASS} onClick={onCancel}>{COPY.closeCorrection}</button>
       {children}
@@ -294,15 +313,15 @@ function CorrectionForm({ offer, last, words, text, standIn, busy = null, held, 
  * One decision at a time: while the person says what is wrong, that form stands where the rest's words, price and
  * button were, so nothing on the card can send the rest past words they typed.
  */
-function FirstResult({ view, standIn, seatHeld, nameId, onRelease, onFirstShown, onStop, onOpenFirst, onWords, onWrong, onCorrect, onButtonLeft }: {
+function FirstResult({ view, standIn, seatHeld, nameId, onRelease, onFirstShown, onStop, onOpenFirst, onOpenEngine, onWords, onWrong, onCorrect, onButtonLeft }: {
   readonly view: GroupEngineCardView;
   readonly standIn: boolean;
   /** The card has just put another control where the last phase's was. */
   readonly seatHeld: 'held' | false;
   readonly nameId: string;
-  /** Try Showing It Again leaves once pressed; the card then keeps the keyboard's place. */
+  /** A pressed button left with nothing in its place; the card then keeps the keyboard's place. */
   readonly onButtonLeft: () => void;
-} & Pick<GroupEngineCardProps, 'onRelease' | 'onFirstShown' | 'onStop' | 'onOpenFirst' | 'onWords' | 'onWrong' | 'onCorrect'>): ReactElement {
+} & Pick<GroupEngineCardProps, 'onRelease' | 'onFirstShown' | 'onStop' | 'onOpenFirst' | 'onOpenEngine' | 'onWords' | 'onWrong' | 'onCorrect'>): ReactElement {
   const first = view.first;
   const url = first?.resultUrl ?? null;
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -332,12 +351,15 @@ function FirstResult({ view, standIn, seatHeld, nameId, onRelease, onFirstShown,
   useEffect(() => {
     if (!pressed.current) return;
     pressed.current = false;
-    (correcting ? form.current?.querySelector<HTMLElement>('textarea, button') : sayWrong.current)?.focus();
-  }, [correcting]);
-  const nothingLeft = view.mostMicros !== null && view.mostMicros <= 0;
-  const canRelease = shown && view.notSent > 0 && !nothingLeft;
-  // Each of these stands where another one was: a press aimed at Stop, Cancel or Try Showing It Again must not send.
-  const held = useHeldAfterSwap(correcting ? correction.send : canRelease ? 'release' : failed ? 'show-again' : 'stop') || seatHeld;
+    const next = correcting ? form.current?.querySelector<HTMLElement>('textarea, button') : sayWrong.current;
+    if (next) next.focus(); else onButtonLeft();
+  }, [correcting, onButtonLeft]);
+  const nothingLeft = nothingLeftOf(view);
+  const canRelease = shown && view.notSent > 0 && nothingLeft === null;
+  // Each of these stands where another one was: a press aimed at Stop, Cancel or Try Showing It Again must not send. A
+  // photo drawn again is another photo to send, so a second press of a double click must not send that one unseen.
+  const held = useHeldAfterSwap(correcting ? (first?.photoChanged ? first.thumbUrl : null) ?? correction.send
+    : canRelease ? 'release' : failed ? 'show-again' : 'stop') || seatHeld;
   const refusal = wordsRefusal(view.words);
   const sentence = url === null ? COPY.firstNotReady(name) : failed ? COPY.firstNotShown(name) : shown ? COPY.firstShown(name) : COPY.firstLoading(name);
   // Only on `failed`: when Send the Other N leaves because the picture changed, focus is not moved to a stop.
@@ -353,24 +375,26 @@ function FirstResult({ view, standIn, seatHeld, nameId, onRelease, onFirstShown,
     </div>
     {first && url !== null && !failed ? <FirstPictures first={first} url={url} attempt={attempt} before={before}
       onLoad={() => { onFirstShown(url); }} onError={() => { setFailedUrl(url); }} /> : null}
+    {shown && first?.photoChanged ? <p>{COPY.photoChanged}</p> : null}
     {correction?.last === 'corrected' ? <p role="status">{COPY.correctionEnded('corrected')}</p> : null}
     {shown && typeof first?.toCheck === 'string' ? <p className="break-words">{COPY.toCheck(first.toCheck)}</p> : null}
-    {correcting ? <div ref={form}><CorrectionForm offer={correction} last={correction.last} words={view.words} text={wrong} standIn={standIn} held={held}
+    {correcting ? <div ref={form}><CorrectionForm offer={correction} nothingLeft={nothingLeft} last={correction.last} words={view.words} text={wrong} standIn={standIn} held={held}
       onText={onWrong} onSend={onCorrect} onCancel={() => { ask(false); }}>{stop}</CorrectionForm></div> : <>
       {view.notSent > 0 ? <>
         <p>{COPY.othersNotSent(view.notSent)}</p>
-        {shown ? <div className={PAIR}>
+        {!shown ? null : nothingLeft ? <NothingLeft why={nothingLeft} /> : <div className={PAIR}>
           <WordsField label={COPY.wordsForRest(view.notSent)} words={view.words} onWords={onWords} />
           <div className="grid min-w-0 content-start gap-1.5">
             <p>{COPY.goesTo(view.recipients ?? '')}</p>
             {COPY.sharing(view.sharePreviews, view.wholePhotos).map(line => <p key={line}>{line}</p>)}
-            <p className="numeric">{nothingLeft ? COPY.noMoney : COPY.upToRest(generalImageMoney(view.mostMicros ?? 0), view.notSent, ceilingKind(view))}</p>
+            <p className="numeric">{COPY.upToRest(generalImageMoney(view.mostMicros ?? 0, 'left'), view.notSent, ceilingKind(view))}</p>
           </div>
-        </div> : null}
+        </div>}
       </> : null}
       <div className={ROW}>
         {canRelease ? <button type="button" className={primaryClass(refusal !== null || held)} {...busyRefusal(refusal !== null || held, onRelease)}>{COPY.release(view.notSent)}</button> : null}
-        {correction ? <button ref={sayWrong} type="button" className={ASK_CONTROL_CLASS} onClick={() => { ask(true); }}>{COPY.sayWrongButton}</button> : null}
+        {shown && nothingLeft && view.notSent > 0 ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenEngine}>{COPY.openEngine}</button> : null}
+        {correction && nothingLeft === null ? <button ref={sayWrong} type="button" className={ASK_CONTROL_CLASS} onClick={() => { ask(true); }}>{COPY.sayWrongButton}</button> : null}
         {failed ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { setFailedUrl(null); setAttempt(value => value + 1); }}>{COPY.showAgain}</button> : null}
         {stop}
       </div>
@@ -444,9 +468,9 @@ export function GroupEngineCard({ view, onApprove, onChooseFirst, onWords, onWro
   const leftToKeep = view.leftToKeep ?? Math.max(0, view.cameBack - kept);
   const notKept = view.notKept ?? Math.max(0, (view.phase === 'done' ? view.cameBack + view.failed : view.cameBack) - kept - leftToKeep);
   const toCheck = view.toCheck ?? 0;
-  const openFirst = view.cameBack > 0
-    ? <div className={ROW}><button type="button" {...HOLD} className={ASK_PRIMARY_CLASS} onClick={onOpenFirst}>{COPY.openFirst}</button></div>
-    : null;
+  const openFirst = view.cameBack > 0 ? <button type="button" {...HOLD} className={ASK_PRIMARY_CLASS} onClick={onOpenFirst}>{COPY.openFirst}</button> : null;
+  const openEngine = <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenEngine}>{COPY.openEngine}</button>;
+  const nothingLeft = nothingLeftOf(view);
   const openNext = leftToKeep > 0
     ? <div className={ROW}><button type="button" {...HOLD} className={ASK_PRIMARY_CLASS} onClick={onOpenFirst}>{COPY.openNext}</button></div>
     : null;
@@ -465,15 +489,16 @@ export function GroupEngineCard({ view, onApprove, onChooseFirst, onWords, onWro
         {block === 'approve' ? <>
           <p>{COPY.goesTo(view.recipients ?? '')}</p>
           {COPY.sharing(view.sharePreviews, view.wholePhotos).map(sentence => <p key={sentence}>{sentence}</p>)}
-          <p className="numeric">{COPY.upTo(generalImageMoney(view.mostMicros ?? 0), count, ceilingKind(view))}</p>
-          {count > 1 ? <div className={ROW}>
-            <p>{COPY.firstBeforeRest}</p>
-            {view.goesFirst ? <FirstChoice members={view.members} goesFirst={view.goesFirst} onChooseFirst={onChooseFirst} /> : null}
-          </div> : null}
-        </> : <p>{block === 'connect' ? COPY.connectFirst : block === 'too-many' ? COPY.tooMany : COPY.cannotSend}</p>}
+          <div className={ROW}>
+            <p className="numeric">{onePhotoPrice(count > 1, view.aboutMicros ?? null, view.mostMicros ?? 0, ceilingKind(view))}</p>
+            {count > 1 && view.goesFirst ? <FirstChoice members={view.members} goesFirst={view.goesFirst} onChooseFirst={onChooseFirst} /> : null}
+          </div>
+          {count > 1 ? <p className="numeric">{COPY.othersLater(generalImageMoney(view.mostMicros ?? 0, 'left'), count)}</p> : null}
+        </> : block === 'no-money' ? <NothingLeft why={nothingLeft ?? 'short'} />
+          : <p>{block === 'connect' ? COPY.connectFirst : block === 'too-many' ? COPY.tooMany : COPY.cannotSend}</p>}
         <div className={ROW}>
           {block === 'approve' ? <button type="button" className={primaryClass(refused)} {...busyRefusal(refused, () => onApprove(view.members.map(member => member.refId)))}>{COPY.approve(count)}</button> : null}
-          {block === 'connect' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenEngine}>{COPY.openEngine}</button> : null}
+          {block === 'connect' || block === 'no-money' ? openEngine : null}
           <button type="button" className={ASK_CONTROL_CLASS} onClick={onNotNow}>{COPY.notNow}</button>
         </div>
       </>);
@@ -499,7 +524,7 @@ export function GroupEngineCard({ view, onApprove, onChooseFirst, onWords, onWro
     }
     case 'first-shown':
       return card(<FirstResult view={view} standIn={standIn} seatHeld={seatHeld} nameId={nameId} onRelease={onRelease} onFirstShown={onFirstShown} onStop={onStop}
-        onOpenFirst={onOpenFirst} onWords={onWords} onWrong={onWrong} onCorrect={onCorrect} onButtonLeft={handFocus} />);
+        onOpenFirst={onOpenFirst} onOpenEngine={onOpenEngine} onWords={onWords} onWrong={onWrong} onCorrect={onCorrect} onButtonLeft={handFocus} />);
     case 'rest-sending': {
       const inFlight = Math.max(0, count - view.cameBack - view.failed - view.notSent);
       const stillWorking = needsAnswer.length === 0 || inFlight > needsAnswer.length;
@@ -543,12 +568,13 @@ export function GroupEngineCard({ view, onApprove, onChooseFirst, onWords, onWro
           {spent === null ? null : <p>{COPY.spent(spent)}</p>}
         </div>
         {onOfferAgain && view.notSent > 0
-          // The one filled button: it only opens a new offer, whose own Try It asks again with the cost and recipients.
-          ? <div className={ROW}>
-            <button type="button" className={ASK_PRIMARY_CLASS} onClick={onOfferAgain}>{COPY.release(view.notSent)}</button>
-            {view.cameBack > 0 ? <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={onOpenFirst}>{COPY.openFirst}</button> : null}
-          </div>
-          : openFirst}
+          ? nothingLeft ? <><NothingLeft why={nothingLeft} /><div className={ROW}>{openFirst}{openEngine}</div></>
+            // The one filled button: it only opens a new offer, whose own Try It asks again with the cost and recipients.
+            : <div className={ROW}>
+              <button type="button" className={ASK_PRIMARY_CLASS} onClick={onOfferAgain}>{COPY.release(view.notSent)}</button>
+              {view.cameBack > 0 ? <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={onOpenFirst}>{COPY.openFirst}</button> : null}
+            </div>
+          : openFirst && <div className={ROW}>{openFirst}</div>}
       </>);
   }
 }
@@ -567,7 +593,7 @@ interface TileCorrection {
 const NONE: TileCorrection = { text: '', open: false, about: 0, ended: null, again: null };
 
 interface CorrectionHost {
-  readonly set: Pick<GroupEngineSetPort, 'correctEnginePhoto' | 'requeueEngineTile' | 'startEngine' | 'view'>;
+  readonly set: Pick<GroupEngineSetPort, 'correctEnginePhoto' | 'enginePhotoAsShown' | 'requeueEngineTile' | 'startEngine' | 'view'>;
   readonly engineCost: AskSetEngineCostSummary | null | undefined;
   /**
    * What a group run allows here. 'first': nothing, because its card corrects the first photo and asks about the rest.
@@ -587,29 +613,43 @@ interface CorrectionContextValue extends CorrectionHost {
 
 const CorrectionContext = createContext<CorrectionContextValue | null>(null);
 
-/** Lets every engine result in the set's grid be corrected on its own (`AskSetTileCorrection`). */
+/** What the grid's corrections hold, for the one set (`AskSetSessionView.setKey`) they were typed and sent in. */
+interface SetCorrections { readonly setKey: number; readonly states: ReadonlyMap<string, TileCorrection>; readonly out: string | null }
+
+const noCorrections = (setKey: number): SetCorrections => ({ setKey, states: new Map(), out: null });
+
+/**
+ * Lets every engine result in the set's grid be corrected on its own (`AskSetTileCorrection`). This stays mounted from
+ * one set to the next and a project photo is the same tile in both, so another set starts from nothing here: words
+ * typed on a photo in the last one are never offered or sent in it, and a press still out there changes nothing in it.
+ */
 export function AskSetTileCorrections({ children, ...host }: CorrectionHost & { readonly children: ReactNode }): ReactElement {
-  const [states, setStates] = useState<ReadonlyMap<string, TileCorrection>>(new Map());
-  const [out, setOut] = useState(null as string | null);
-  const running = useRef(false);
+  const setKey = host.set.view.setKey ?? 0;
+  const [stored, setStored] = useState(() => noCorrections(setKey));
+  if (stored.setKey !== setKey) setStored(noCorrections(setKey));
+  const { states, out } = stored.setKey === setKey ? stored : noCorrections(setKey);
+  const running = useRef(null as number | null);
   const change = useCallback((tileId: string, patch: Partial<TileCorrection>) => {
-    setStates(current => new Map(current).set(tileId, { ...(current.get(tileId) ?? NONE), ...patch }));
-  }, []);
+    setStored(current => current.setKey !== setKey ? current
+      : { ...current, states: new Map(current.states).set(tileId, { ...(current.states.get(tileId) ?? NONE), ...patch }) });
+  }, [setKey]);
   const run = useCallback((tileId: string, send: () => Promise<void>) => {
-    if (running.current) return;
-    running.current = true;
-    setOut(tileId);
+    if (running.current === setKey) return;
+    running.current = setKey;
+    const hold = (held: string | null) => { setStored(current => current.setKey === setKey ? { ...current, out: held } : current); };
+    hold(tileId);
     void send().finally(() => {
-      running.current = false;
-      setOut(null);
+      if (running.current === setKey) running.current = null;
+      hold(null);
     });
-  }, []);
+  }, [setKey]);
   return <CorrectionContext.Provider value={{ ...host, of: tileId => states.get(tileId) ?? NONE, change, out, run }}>{children}</CorrectionContext.Provider>;
 }
 
 /**
  * "Say What's Wrong" on one result in the grid. One press sends that one photo, under the connection and the limit the
- * person confirmed for this set; with either changed, nothing is offered here and the set's own prompt asks again.
+ * person confirmed for this set; with either changed, nothing is offered here and the set's own prompt asks again. A
+ * photo waiting to go with words of its own shows them meanwhile, because that prompt sends them too.
  */
 export function AskSetTileCorrection({ tile }: { readonly tile: AskSetTileView }): ReactElement | null {
   const host = useContext(CorrectionContext);
@@ -620,16 +660,18 @@ export function AskSetTileCorrection({ tile }: { readonly tile: AskSetTileView }
   const confirmed = host && consentKey && view?.engineSpend?.consentKey === consentKey ? consentKey : null;
   const result = tile.engineResult;
   const state = host?.of(tile.id) ?? NONE;
-  const free = confirmed !== null && host?.group !== 'first' && !tile.skipped && tile.busyAction === null && !tile.engineQuestion && !tile.engineWholePhotoQuestion;
-  const offer = free && tile.engineDraft && tile.afterUrl && (tile.status === 'ready' || tile.status === 'needs-engine')
-    ? correctionOffer(result, view?.engineSpend, host?.engineCost) : null;
+  const free = host?.group !== 'first' && !tile.skipped && tile.busyAction === null && !tile.engineQuestion && !tile.engineWholePhotoQuestion;
+  const offer = free && confirmed !== null && tile.engineDraft && tile.afterUrl && (tile.status === 'ready' || tile.status === 'needs-engine')
+    ? correctionOffer(result, view?.engineSpend, host?.engineCost, result?.words, tile.enginePhotoChanged === true) : null;
   const last: GroupEngineCorrectionView['last'] = state.ended !== 'sent' ? state.ended : (result?.draft ?? 0) > state.about ? 'corrected' : 'unchanged';
   const queued = tile.status === 'needs-engine' && !tile.engineDraft && !tile.engineTaskOpen;
   const mode = tile.engineCorrecting ? 'sending'
     : offer ? state.open && last !== 'corrected' ? 'form' : 'button'
       : free && queued && state.again !== null && view?.engineRunning !== true && host?.group === null && host.out === null ? 'again' : null;
-  // Send Correction, Send It Again from the Start and Say What's Wrong each stand where another one did.
-  const held = useHeldAfterSwap(mode === 'form' ? offer!.send : mode);
+  // Send Correction, Send It Again from the Start and Say What's Wrong each stand where another one did, and a photo
+  // drawn again is another photo to send.
+  const swapHeld = useHeldAfterSwap((tile.enginePhotoChanged && (mode === 'form' || mode === 'again') ? tile.beforeUrl : null) ?? (mode === 'form' ? offer!.send : mode));
+  const held = host?.out === tile.id ? 'held' : swapHeld;
   // The pressed button leaves with its block and the browser reports no blur, so the keyboard's place goes to what stands there now.
   useEffect(() => {
     if (!inside.current || mode === null || root.current?.contains(document.activeElement)) return;
@@ -638,43 +680,47 @@ export function AskSetTileCorrection({ tile }: { readonly tile: AskSetTileView }
   if (!host || mode === null) return null;
 
   const { set, engineCost, change } = host;
-  const start = (words: string) => {
-    // Only this photo, only under the connection confirmed for this set, and only with the words shown.
-    host.run(tile.id, () => set.startEngine(confirmed!, new Set([tile.id]), undefined, words).catch(() => undefined));
+  /** The photo from the start: only this one, only as Before shows it, only under the connection confirmed for this set, and only with the words shown. */
+  const start = (words: string, queue: () => boolean) => {
+    host.run(tile.id, async () => {
+      const photo = await set.enginePhotoAsShown(tile.id).catch(() => 'not-sent' as const);
+      if (photo !== 'as-shown') { change(tile.id, { ended: photo }); return; }
+      if (!queue()) { change(tile.id, { ended: 'not-sent' }); return; }
+      change(tile.id, { ...NONE, again: words });
+      await set.startEngine(confirmed!, new Set([tile.id]), undefined, words).catch(() => undefined);
+    });
   };
   // Only the form's button calls this, and the form refuses it while `waits` or with too little money left.
   const send = (kind: GroupEngineCorrectionView['send']) => {
-    const { draft, words: sentWords } = result!;
-    if (kind === 'open') {
-      change(tile.id, { about: draft, ended: null });
-      // A call that broke off may have been charged, so it counts as sent.
-      host.run(tile.id, () => set.correctEnginePhoto(tile.id, state.text).catch(() => 'sent' as const).then(ended => { change(tile.id, { ended }); }));
-      return;
-    }
-    const words = askSetCorrectedWords(sentWords, state.text);
-    if (!set.requeueEngineTile(tile.id, words)) { change(tile.id, { about: draft, ended: 'not-sent' }); return; }
-    change(tile.id, { ...NONE, again: words });
-    start(words);
+    // Every word the form shows, for either send: the open task is then given only what it does not hold yet.
+    const words = askSetCorrectedWords(result!.words, state.text);
+    change(tile.id, { about: result!.draft, ended: null });
+    if (kind === 'closed') start(words, () => set.requeueEngineTile(tile.id, words));
+    // A call that broke off may have been charged, so it counts as sent.
+    else host.run(tile.id, () => set.correctEnginePhoto(tile.id, words).catch(() => 'sent' as const).then(ended => { change(tile.id, { ended }); }));
   };
-  const waits = host.out !== null || (offer?.send === 'closed' && (view?.engineRunning === true || host.group !== null));
+  const waits = (host.out !== null && host.out !== tile.id) || (offer?.send === 'closed' && (view?.engineRunning === true || host.group !== null));
   const left = leftForOnePhoto(view?.engineSpend, engineCost);
+  const nothingLeft = nothingLeftFor(view?.engineSpend, engineCost);
   return <div ref={root} className={mode === 'button' ? 'contents' : 'grid min-w-0 basis-full gap-1.5'} data-ask-set-correction={tile.ordinal}
     onFocus={() => { inside.current = true; }}
     onBlur={(event: FocusEvent<HTMLDivElement>) => { if (!event.currentTarget.contains(event.relatedTarget)) inside.current = false; }}>
     {mode === 'sending' ? <p role="status" tabIndex={-1} className="focus-ring rounded">{COPY.correctingPhoto}</p> : null}
+    {tile.enginePhotoChanged && (mode === 'button' || mode === 'form') ? <p className="basis-full">{COPY.photoChanged}</p> : null}
     {mode === 'button' ? <>
       <button type="button" className={ASK_CONTROL_CLASS} aria-label={COPY.sayWrongLabel(tile.ordinal, tile.name)}
         onClick={() => { inside.current = true; change(tile.id, last === 'corrected' ? { open: true, text: '', ended: null } : { open: true }); }}>{COPY.sayWrongButton}</button>
       {last === 'corrected' ? <p role="status" className="basis-full">{COPY.correctionEnded('corrected')}</p> : null}
     </> : null}
-    {mode === 'form' ? <CorrectionForm offer={offer!} last={last} words={result!.words} text={state.text} standIn={engineCost?.connectionState === 'replay'}
+    {mode === 'form' ? <CorrectionForm offer={offer!} nothingLeft={nothingLeft} last={last} words={result!.words} text={state.text} standIn={engineCost?.connectionState === 'replay'}
       busy={waits ? COPY.engineBusy : null} held={held} fieldLabel={COPY.sayWrongLabel(tile.ordinal, tile.name)}
       onText={text => { change(tile.id, { text }); }} onSend={send} onCancel={() => { change(tile.id, { open: false, ended: null }); }} /> : null}
     {mode === 'again' ? <>
+      {confirmed && (tile.enginePhotoChanged || state.ended === 'not-sent') ? <p role="status">{COPY.correctionEnded(tile.enginePhotoChanged ? 'changed' : 'not-sent')}</p> : null}
       <p className="break-words">{COPY.words(state.again!)}</p>
-      <p className="numeric">{left === null ? COPY.noMoney : correctionPrice(engineCost?.perPhotoCostMicros ?? null, left, engineCost?.connectionState === 'replay')}</p>
-      {left === null ? null : <div className={ROW}><button type="button" className={primaryClass(held)}
-        {...busyRefusal(held, () => { inside.current = true; start(state.again!); })}>{COPY.sendAfresh}</button></div>}
+      {confirmed ? <p className="numeric">{left === null ? COPY.nothingLeft(nothingLeft ?? 'short') : correctionPrice(engineCost?.perPhotoCostMicros ?? null, left, engineCost?.connectionState === 'replay')}</p> : null}
+      {confirmed && left !== null ? <div className={ROW}><button type="button" className={primaryClass(held)}
+        {...busyRefusal(held, () => { inside.current = true; start(state.again!, () => true); })}>{COPY.sendAfresh}</button></div> : null}
     </> : null}
   </div>;
 }

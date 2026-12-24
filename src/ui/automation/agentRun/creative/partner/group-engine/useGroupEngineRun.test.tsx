@@ -3,10 +3,10 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { waitForHook as waitFor } from '@/test/waitForHook';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import { pickFirstMember } from '@/lib/automation/project/groupEngine';
 import { lastGroupSend } from '@/lib/automation/project/groupEngine/groupSendRecord';
 import type { AskProjectRepeatPlan } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
+import type { AskSetEngineSpend } from '@/ui/automation/agentRun/creative/partner/askSetEngineAllowance';
 import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import type { AskSetCorrectionOutcome } from '@/ui/automation/agentRun/creative/partner/askSetTypes';
 import type { AskSetTileView } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
@@ -37,12 +37,14 @@ type Corrected = 'new' | 'same' | 'question' | 'failed' | 'closed' | 'not-sent';
 class MadeSet {
   tiles: AskSetTileView[];
   engineRunning = false;
-  engineSpend: GeneralImageSpendLedgerSnapshot | null = null;
+  engineSpend: AskSetEngineSpend | null = null;
   readonly log: string[] = [];
   /** Per startEngine call: the refIds it found queued and un-skipped (what it sent), and the words they went with. */
   readonly starts: { readonly key: string; readonly sent: readonly string[]; readonly words: string | undefined }[] = [];
-  /** Per correctEnginePhoto call: the photo and the words handed to its task. */
+  /** Per correctEnginePhoto call: the photo and every word its task is to hold. */
   readonly corrections: { readonly refId: string; readonly words: string }[] = [];
+  /** What each photo was last sent with. */
+  private readonly told = new Map<string, string>();
   /** Photos put back in the queue to be made again, with the words they were given. */
   readonly requeued: { readonly refId: string; readonly words: string }[] = [];
   private endCorrection: ((outcome: AskSetCorrectionOutcome) => void) | null = null;
@@ -53,7 +55,7 @@ class MadeSet {
   stops = 0;
   heads = new Map<string, string>();
   auto: (refId: string) => Settle = () => 'hold';
-  /** How the next startEngine refuses, as the controller can: silently, or with its allowance-spent error tiles. */
+  /** How the next startEngine refuses, as the controller can: silently, or because what is left does not cover the photo. */
   refuse: 'silent' | 'allowance' | null = null;
   private open = new Set<string>();
   private finish: (() => void) | null = null;
@@ -111,12 +113,14 @@ class MadeSet {
     const refuse = this.refuse;
     this.refuse = null;
     if (refuse === 'allowance') {
-      for (const target of targets) this.patch(target.projectRefId!, { status: 'error', engineRetry: false, note: 'Spent' });
+      this.engineSpend = SHORT;
+      for (const target of targets) this.patch(target.projectRefId!, { note: 'Spent' });
       this.emit();
     }
     if (refuse) return Promise.resolve();
     for (const target of targets) {
       this.open.add(target.projectRefId!);
+      this.told.set(target.projectRefId!, approvedWords ?? '');
       this.patch(target.projectRefId!, { engineTaskOpen: true });
     }
     this.engineRunning = true;
@@ -141,7 +145,8 @@ class MadeSet {
   }
 
   private result(refId: string, draft: number): NonNullable<AskSetTileView['engineResult']> {
-    return { draft, words: '', toCheck: null, correctUntil: 9_000_000_000_000, taskIds: [`task-${refId}`], rounds: draft };
+    const words = this.told.get(refId)!;
+    return { draft, words, told: words, toCheck: null, correctUntil: 9_000_000_000_000, taskIds: [`task-${refId}`], rounds: draft };
   }
 
   /** A reply on a photo outside this group, during which the set takes no other. */
@@ -161,12 +166,21 @@ class MadeSet {
     return new Promise(resolve => { this.endCorrection = resolve; });
   };
 
-  /** The correction out now ends as `how` says; a stop ends it with the draft it had. */
+  /** The person answered the question a correction was met with, and the round gave another picture. */
+  answered(refId: string): void {
+    const draft = this.tiles.find(item => item.projectRefId === refId)!.engineResult!.draft + 1;
+    this.patch(refId, { engineQuestion: undefined, afterUrl: `blob:result-${refId}-${draft.toString()}`, engineResult: this.result(refId, draft) });
+    this.emit();
+  }
+
+  /** The correction out now ends as `how` says; a stop ends it with the draft it had. Its task keeps every word it took. */
   settleCorrection(how: Corrected): void {
-    const refId = this.corrections.at(-1)!.refId;
+    const { refId, words } = this.corrections.at(-1)!;
     const now = this.tiles.find(item => item.projectRefId === refId)!;
     const draft = now.engineResult!.draft;
+    if (how !== 'closed' && how !== 'not-sent') this.told.set(refId, words);
     if (how === 'new') this.patch(refId, { afterUrl: `blob:result-${refId}-${(draft + 1).toString()}`, engineResult: this.result(refId, draft + 1) });
+    if (how === 'same') this.patch(refId, { engineResult: { ...now.engineResult!, told: words } });
     if (how === 'question') this.patch(refId, { engineQuestion: { text: 'Which edge?', intentRevision: 2 } });
     if (how === 'failed') this.patch(refId, { status: 'error', engineDraft: false, engineResult: undefined, engineTaskOpen: false, engineRetry: true });
     if (how === 'closed') this.patch(refId, { engineResult: { ...now.engineResult!, correctUntil: null } });
@@ -177,6 +191,9 @@ class MadeSet {
     end?.(how === 'closed' || how === 'not-sent' ? how : 'sent');
     this.emit();
   }
+
+  /** Whether the photo still is the one Before shows, as the set answers when asked. */
+  enginePhotoAsShown = async () => 'as-shown' as const;
 
   /** What the set answers when asked to queue a photo again. */
   takesAgain = true;
@@ -214,6 +231,11 @@ class MadeSet {
   }
 }
 
+/** A record whose 20,000 left do not cover the 21,000 one more photo holds. */
+const SHORT: AskSetEngineSpend = { assignmentId: 'a', allowanceMicros: 1_400_000, settledMicros: 1_380_000, heldMicros: 0, unconfirmedMicros: 0,
+  unmatchedMicros: 0, remainingMicros: 20_000, remainingModelMicros: 20_000, remainingImageMicros: 0, calls: [],
+  consentKey: KEY, photoHold: { modelMicros: 21_000, imageMicros: 0, totalMicros: 21_000 } };
+
 const refs = (count: number) => Array.from({ length: count }, (_, index) => `photo-${String(index + 1).padStart(2, '0')}`);
 
 function consentPlan(refIds: readonly string[]): AskProjectRepeatPlan {
@@ -235,7 +257,8 @@ function mount(made: MadeSet, plan: AskProjectRepeatPlan | null, sink?: GroupEng
   return renderHook((props: Props) => {
     const view = useSyncExternalStore(made.subscribe, made.getView);
     const set: GroupEngineSetPort = { view, toggleSkipTile: made.toggleSkipTile, startEngine: made.startEngine,
-      stop: made.stop, inspectTile100: made.inspectTile100, correctEnginePhoto: made.correctEnginePhoto, requeueEngineTile: made.requeueEngineTile };
+      stop: made.stop, inspectTile100: made.inspectTile100, correctEnginePhoto: made.correctEnginePhoto,
+      enginePhotoAsShown: made.enginePhotoAsShown, requeueEngineTile: made.requeueEngineTile };
     const run = useGroupEngineRun({ plan: props.plan, set, engineCost: props.engineCost,
       headKeyOf: refId => made.heads.get(refId) ?? null, ...(sink ? { sink } : {}), now: () => 1 });
     useEffect(() => { made.afterEffects?.(); });
@@ -602,7 +625,7 @@ describe('useGroupEngineRun', () => {
     expect(hook.result.current.card?.mostMicros).toBe(1_348_000);
   });
 
-  it.each(['silent', 'allowance'] as const)('a first send the set refuses (%s) writes no sent row and says it was not taken', async refuse => {
+  it.each([['silent', 'refused'], ['allowance', 'no-money']] as const)('a first send the set refuses (%s) writes no sent row and says why', async (refuse, cause) => {
     const made = new MadeSet(refs(12));
     made.refuse = refuse;
     const sent: string[] = [];
@@ -612,7 +635,32 @@ describe('useGroupEngineRun', () => {
     await quiet();
     expect(made.startCount()).toBe(1);
     expect(sent).toEqual([]);
-    expect(hook.result.current.card).toMatchObject({ stop: { cause: 'refused' }, notSent: 12, cameBack: 0, failed: 0 });
+    expect(hook.result.current.card).toMatchObject({ stop: { cause }, notSent: 12, cameBack: 0, failed: 0 });
+  });
+
+  it('what is left does not cover one more photo: no yes sends anything, and only a limit the person raises since opens the way again', async () => {
+    const made = new MadeSet(refs(4));
+    const plan = consentPlan(refs(4));
+    const hook = mount(made, plan);
+    await approveAndShowFirst(made, hook);
+    act(() => { made.engineSpend = SHORT; made.emit(); });
+    act(() => { hook.result.current.release(); });
+    await quiet();
+    expect(made.startCount()).toBe(1);
+    expect(hook.result.current.card).toMatchObject({ phase: 'first-shown', nothingLeft: 'short' });
+    act(() => { hook.result.current.stopHere('not-right'); });
+    await waitFor(() => expect(hook.result.current.offerAgain).toBeDefined());
+    act(() => { hook.result.current.offerAgain!(); });
+    expect(hook.result.current.card).toMatchObject({ phase: 'offered', nothingLeft: 'short' });
+    act(() => { hook.result.current.approve(); });
+    await quiet();
+    expect(made.startCount()).toBe(1);
+    // Nothing more may be sent on this allowance at all, however much of it is left.
+    act(() => { made.engineSpend = { ...SHORT, remainingMicros: 900_000, remainingModelMicros: 900_000, blocked: true }; made.emit(); });
+    expect(hook.result.current.card).toMatchObject({ nothingLeft: 'blocked' });
+    // Other limits are another allowance: what is left of the last one is not what the next yes can cost.
+    hook.rerender({ plan, engineCost: { ...COST, spendingLimitMicros: 2_000_000, consentKey: 'consent-key-2' } });
+    expect(hook.result.current.card).toMatchObject({ phase: 'offered', nothingLeft: null, mostMicros: 2_000_000 });
   });
 
   it('a rest batch the set refuses stops the run; only what really went has a sent row', async () => {
@@ -1012,8 +1060,8 @@ describe('the first photo, and the words for the rest', () => {
     await waitFor(() => expect(made.corrections).toHaveLength(1));
     act(() => { hook.result.current.correct('open'); hook.result.current.release(); });
     await quiet();
-    // One press, one photo, the person's words; no other photo was started.
-    expect(made.corrections).toEqual([{ refId: first, words: 'the left edge is rough' }]);
+    // One press, one photo, the words the card shows; no other photo was started.
+    expect(made.corrections).toEqual([{ refId: first, words: `${REQUEST}\nthe left edge is rough` }]);
     expect(made.startCount()).toBe(1);
     await act(async () => { made.settleCorrection('new'); });
     await waitFor(() => expect(hook.result.current.card?.phase).toBe('first-shown'));
@@ -1030,7 +1078,8 @@ describe('the first photo, and the words for the rest', () => {
   });
 
   it.each([
-    ['same', { last: 'unchanged', send: 'open' }],
+    // Its task has the words now and keeps them, so other words need the photo sent again.
+    ['same', { last: 'unchanged', send: 'closed', closedBy: 'unchanged' }],
     ['closed', { last: 'closed', send: 'closed' }],
     ['not-sent', { last: 'not-sent', send: 'open' }],
   ] as const)('a correction that ends %s leaves the earlier result, the typed words and the words for the rest', async (how, correction) => {
@@ -1089,10 +1138,10 @@ describe('the first photo, and the words for the rest', () => {
     await correct(made, hook, 'the left edge is rough', 'question');
     await quiet();
     expect(hook.result.current.card).toMatchObject({ phase: 'first-sending', needsAnswer: [{ refId: first }] });
-    act(() => { made.patch(first, { engineQuestion: undefined }); made.emit(); });
-    await waitFor(() => expect(hook.result.current.card?.phase).toBe('first-shown'));
+    act(() => { made.answered(first); });
+    await waitFor(() => expect(hook.result.current.card).toMatchObject({ phase: 'first-shown', words: `${REQUEST}\nthe left edge is rough` }));
     showFirst(hook);
-    await correct(made, hook, 'the left edge is rough', 'failed');
+    await correct(made, hook, 'the right one too', 'failed');
     await waitFor(() => expect(hook.result.current.card).toMatchObject({ phase: 'stopped', stop: { cause: 'first-failed' }, notSent: 3 }));
     expect(made.startCount()).toBe(1);
   });
@@ -1165,7 +1214,7 @@ describe('the first photo, and the words for the rest', () => {
     const first = await approveAndShowFirst(made, hook);
     act(() => { hook.result.current.release(); });
     await waitFor(() => expect(made.startCount()).toBe(2));
-    act(() => { void made.correctEnginePhoto(`tile-${first}`, 'the left edge is rough'); });
+    act(() => { void made.correctEnginePhoto(`tile-${first}`, `${REQUEST}\nthe left edge is rough`); });
     await act(async () => { for (const refId of made.starts[1]!.sent) made.settle(refId, 'ok'); });
     await quiet();
     expect(made.startCount()).toBe(2);

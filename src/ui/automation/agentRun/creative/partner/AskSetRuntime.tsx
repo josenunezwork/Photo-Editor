@@ -109,6 +109,15 @@ export function AskSetRuntime(props: {
   const { onRanOnDeviceChange } = props;
   const ranOnDevice = effectiveOpen ? askSetRanOnDevice(view) : null;
   useEffect(() => { onRanOnDeviceChange?.(ranOnDevice); }, [ranOnDevice, onRanOnDeviceChange]);
+  // The engine's own card works on one open photo. A project page with none chosen names the photo this group sends next.
+  const openEngineForGroup = () => {
+    const { card, waitingTileIds, notSentTileIds } = group;
+    if (!card) return;
+    const next = card.members.find(member => waitingTileIds.has(member.tileId) || notSentTileIds.has(member.tileId))
+      ?? card.members.find(member => member.refId === card.goesFirst) ?? card.members[0];
+    if (next && props.engineCost?.needsPhotoChoice?.()) props.engineCost.onOpenEngine(card.words, next.refId);
+    else props.engineCost?.onOpenEngine(card.words);
+  };
   // Hiding the review must not lose the words typed on a photo, so what holds them stays.
   return <AskSetTileCorrections set={controller} engineCost={props.engineCost}
     group={!group.locked ? null : group.card?.phase === 'rest-sending' ? 'rest' : 'first'}>{!props.visible || !inScope ? null : <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
@@ -133,6 +142,6 @@ export function AskSetRuntime(props: {
       onChooseFirst={group.chooseFirst} onWords={group.editWords} onWrong={group.sayWrong} onCorrect={group.correct}
       onFirstShown={group.firstShown} onStop={group.stopHere} onNotNow={group.notNow} onOpenFirst={group.openFirst}
       onOfferAgain={group.offerAgain}
-      onOpenEngine={() => { if (group.card) props.engineCost?.onOpenEngine(group.card.words); }}
+      onOpenEngine={openEngineForGroup}
       hideSpent={Boolean(view.engineSpend)} standIn={props.engineCost?.connectionState === 'replay'} /> : <></>) : undefined} />}</AskSetTileCorrections>;
 }

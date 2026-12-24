@@ -314,12 +314,13 @@ export function useAskSetTiles(needs: AskSetTilesNeeds) {
     internal.engineOutcomeUnknown = undefined;
     internal.errorNote = undefined;
     internal.queuedNote = undefined;
-    internal.engineCorrection = undefined;
+    internal.engineTold = undefined;
+    internal.engineAnswered = undefined;
     internal.revision += 1;
     commitTiles(current => current.map(item => item.id === tileId ? {
       ...item, status: 'needs-engine', checked: false, afterUrl: null, engineDraft: false,
       engineRetry: false, engineTaskOpen: false, engineQuestion: undefined, engineWholePhotoQuestion: undefined, enginePreviewCandidateId: undefined,
-      engineResult: undefined, engineCorrecting: undefined,
+      engineResult: undefined, engineCorrecting: undefined, enginePhotoChanged: undefined,
       subjectReview: null, matteConfidence: 'none', note: internal.engineWords === undefined ? COPY.noteWaitingForEngine : COPY.noteWaitingWithOwnWords,
     } : item));
     // The engine bar offers Run again; spending is confirmed again for this run. What the set already spent

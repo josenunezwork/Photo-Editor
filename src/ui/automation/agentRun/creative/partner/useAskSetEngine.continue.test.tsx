@@ -127,7 +127,7 @@ async function engineSet({ photos = 1, holds = 10 }: { photos?: number; holds?: 
     toggleSkip: (index: number) => act(async () => { result.current.toggleSkipTile(tile(index).id); }),
     correct: async (index: number, words: string) => {
       const ended: string[] = [];
-      await act(async () => { ended.push(await result.current.correctEnginePhoto(tile(index).id, words)); });
+      await act(async () => { ended.push(await result.current.correctEnginePhoto(tile(index).id, `${tile(index).engineResult!.words}\n${words}`)); });
       return ended[0];
     },
     /** Sends (or goes on), waits until this many calls went out in all, and presses Stop while the last ones are out. */

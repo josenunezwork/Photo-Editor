@@ -32,7 +32,7 @@ import { ASK_SET_ENGINE_WORDS_LIMIT, askSetCorrectedWords } from '@/ui/automatio
 import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import type { AskSetCorrectionOutcome } from '@/ui/automation/agentRun/creative/partner/askSetTypes';
 import type { AskSetTileView } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
-import { correctionOffer, groupEngineFacts, groupEngineFactsAsShown, missingGroupEngineFact, mostMicros } from './groupEngineFacts';
+import { correctionOffer, groupEngineFacts, groupEngineFactsAsShown, leftForOnePhoto, missingGroupEngineFact, mostMicros, nothingLeftFor, spendInForce } from './groupEngineFacts';
 import { NO_GROUP_ENGINE_SEND_SINK, type GroupEngineSendSink, type GroupEngineSetPort } from './groupEngineSetPort';
 
 export interface GroupEngineRun {
@@ -60,8 +60,9 @@ export interface GroupEngineRun {
   /** What the person types is wrong with the first result. It sends nothing. */
   readonly sayWrong: (wrong: string) => void;
   /**
-   * Sends the first photo, and only it, with what `sayWrong` holds. Call only from the card's button handler, with the
-   * send that button named: 'open' is one more round of its own task, 'closed' the photo again from the start.
+   * Sends the first photo, and only it, with the words the card shows and what `sayWrong` holds. Call only from the
+   * card's button handler, with the send that button named: 'open' is one more round of its own task, 'closed' the
+   * photo again from the start. A press is ignored when the other one would be needed by now.
    */
   readonly correct: (send: GroupEngineCorrectionView['send']) => void;
   /**
@@ -194,7 +195,7 @@ function boxReducer(box: Box, event: BoxEvent): Box {
       const back = first !== null && (event.last === 'corrected' || event.last === 'unchanged');
       const run = groupRunReducer(box.run, back ? { type: 'came-back', refId: first } : { type: 'correction-not-sent' });
       return { ...box, run, corrected: event.last,
-        ...(event.last === 'corrected' && approval ? { words: askSetCorrectedWords(box.words, approval.facts.words), wrong: '' } : {}) };
+        ...(event.last === 'corrected' && approval ? { words: approval.facts.words, wrong: '' } : {}) };
     }
     case 'shown':
       return box.run.phase === 'first-shown' && box.shownUrl !== event.url ? { ...box, shownUrl: event.url } : box;
@@ -270,8 +271,8 @@ function outcomeOf(tile: AskSetTileView | undefined, runEnded: boolean): 'came-b
 
 /**
  * Whether the set really dispatched this tile to the image engine: it opened a task for it, or the task has already
- * produced a draft or an engine failure. `startEngine` refuses silently (busy, key, provider, allowance), and a
- * refused tile shows none of these; an allowance refusal is an error with `engineRetry: false`.
+ * produced a draft or an engine failure. `startEngine` refuses silently (busy, key, provider, allowance, a photo that
+ * changed), and a refused tile shows none of these.
  */
 function dispatchedTile(tile: AskSetTileView | undefined): boolean {
   if (!tile) return false;
@@ -355,6 +356,10 @@ function memberView(tiles: readonly AskSetTileView[], projectId: string, refId: 
 const takesCorrection = (tile: AskSetTileView | null | undefined): tile is AskSetTileView =>
   tile?.engineDraft === true && tile.status !== 'kept' && !tile.skipped;
 
+/** What a correction of this result would send and cost, beside the words the card shows for the next yes. */
+const offerFor = (tile: AskSetTileView, words: string, { set, engineCost }: Pick<GroupEngineRunInput, 'set' | 'engineCost'>) =>
+  correctionOffer(tile.engineResult, set.view.engineSpend, engineCost, words, tile.enginePhotoChanged === true);
+
 /** The first result's tile, once the card reported the picture it holds now. */
 function seenFirst(input: GroupEngineRunInput, { run, group, shownUrl }: Box): AskSetTileView | null {
   if (run.phase !== 'first-shown' || !group || !run.first) return null;
@@ -406,6 +411,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
       dispatch({ type: 'refused', refusal: missingGroupEngineFact(now.engineCost) ?? 'no-members' });
       return;
     }
+    if (leftForOnePhoto(now.set.view.engineSpend, now.engineCost) === null) return;
     busy.current = true;
     void (async () => {
       try {
@@ -436,21 +442,25 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   /**
    * A yes given while the first result is on screen: the group's own terms must still be the ones shown, then a new
    * approval is made of `words` and `members`, and `then` hands it to the run. Changed terms stop the run instead.
+   * `resending` is the tile whose photo goes again from the start: it must still be the version Before shows.
    */
   const approveNext = useCallback((pressed: Box, members: 'group' | { readonly refId: string; readonly headKey: string }, words: string,
-    then: (approval: GroupEngineApproval) => void) => {
-    const { input: now } = latest.current;
+    then: (approval: GroupEngineApproval) => void, resending?: string) => {
+    const asked = latest.current.input.plan;
     const { group: was, run: current } = pressed;
     if (!was || busy.current) return;
     busy.current = true;
     void (async () => {
       try {
+        const photo = resending === undefined ? 'as-shown' : await latest.current.input.set.enginePhotoAsShown(resending);
+        const { input: now } = latest.current;
         const facts = factsNow(was, current, now.set.view.tiles, now.engineCost, now.headKeyOf);
         // A correction sends the first photo alone, so a change to the others is left for their own yes to find.
         const holds = await approvalStillHolds(was, members === 'group' ? facts : { ...facts, members: was.facts.members }, sentSoFar(current));
         const next = await approveGroup({ ...was.facts, words, members: members === 'group' ? was.facts.members : [members] }, (now.now ?? Date.now)());
-        if (!stands(now.plan, pressed)) return;
+        if (!stands(asked, pressed)) return;
         if (!holds.ok) dispatch({ type: 'run', event: { type: 'stop', cause: 'approval-void', why: holds.why } });
+        else if (photo !== 'as-shown') dispatch({ type: 'correction-ended', last: photo });
         else if (next.ok) then(next.approval);
       } finally {
         busy.current = false;
@@ -463,6 +473,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     const seen = seenFirst(now, pressed);
     // The rest go only after the person saw the first, and never past a correction they typed and can still send.
     if (!seen || (pressed.wrong.trim() !== '' && takesCorrection(seen)) || !sendable(pressed.words)) return;
+    if (leftForOnePhoto(now.set.view.engineSpend, now.engineCost) === null) return;
     approveNext(pressed, 'group', pressed.words.trim(), approval => dispatch({ type: 'run', event: { type: 'release', approval } }));
   }, [approveNext]);
 
@@ -470,20 +481,21 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     const { input: now, box: pressed } = latest.current;
     const tile = seenFirst(now, pressed);
     const refId = pressed.run.first;
-    const offer = takesCorrection(tile) ? correctionOffer(tile.engineResult, now.set.view.engineSpend, now.engineCost) : null;
+    const offer = takesCorrection(tile) ? offerFor(tile, pressed.words, now) : null;
     // Anything else still running is the set's to refuse: it answers 'not-sent', and the card says so.
     if (!tile || !refId || !offer || offer.mostMicros === null) return;
-    // The button said it stays with its task: if that has ended meanwhile, the set says so and nothing is sent.
-    if (send === 'closed' && offer.send !== 'closed') return;
+    // The button said which send it is: once the other one is needed, the card draws that one for a press of its own.
+    if (offer.send !== send) return;
     const headKey = now.headKeyOf(refId);
-    const words = send === 'open' ? pressed.wrong.trim() : askSetCorrectedWords(pressed.words, pressed.wrong);
+    // Every word the card shows, for either send: the open task is then given only what it does not hold yet.
+    const words = askSetCorrectedWords(pressed.words, pressed.wrong);
     if (headKey === null || pressed.wrong.trim() === '' || !sendable(words)) return;
     approveNext(pressed, { refId, headKey }, words, approval => {
       // The send itself is the effect below, in both cases.
       if (send === 'open') dispatch({ type: 'run', event: { type: 'correct', approval } });
       else if (latest.current.input.set.requeueEngineTile(tile.id, words)) dispatch({ type: 'run', event: { type: 'resend', approval } });
       else dispatch({ type: 'correction-ended', last: 'not-sent' });
-    });
+    }, send === 'closed' ? tile.id : undefined);
   }, [approveNext]);
 
   const stopHere = useCallback((cause: 'person' | 'not-right') => {
@@ -575,15 +587,18 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
       return;
     }
     const wasDispatched = (refId: string) => dispatched.has(refId) || dispatchedTile(tileOf(tiles, projectId, refId));
-    // The set's run ended without dispatching a member: `startEngine` refused. Nothing of it left the device.
-    if (runEnded && run.inFlight.some(refId => !wasDispatched(refId))) {
+    // The set's run ended without dispatching a member: `startEngine` refused. Nothing of that member left the device.
+    const refused = runEnded ? run.inFlight.filter(refId => !wasDispatched(refId)) : [];
+    if (refused.length > 0) {
       step.current = IDLE;
-      dispatch({ type: 'run', event: { type: 'stop', cause: 'refused' } });
+      dispatch({ type: 'run', event: refused.some(refId => tileOf(tiles, projectId, refId)?.enginePhotoChanged)
+        ? { type: 'stop', cause: 'approval-void', why: 'members-changed' }
+        : { type: 'stop', cause: nothingLeftFor(now.set.view.engineSpend, now.engineCost) ? 'no-money' : 'refused' } });
       return;
     }
     let reported = false;
     for (const refId of run.inFlight) {
-      // A member the set has not dispatched has no outcome yet, whatever its tile says (an allowance refusal is an error).
+      // A member the set has not dispatched has no outcome yet, whatever its tile says.
       if (!wasDispatched(refId)) continue;
       const outcome = outcomeOf(tileOf(tiles, projectId, refId), runEnded);
       if (outcome) {
@@ -769,8 +784,9 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
         }).sort((a, b) => a.ordinal - b.ordinal)
       : [];
   const spend = set.view.engineSpend;
+  // An offer names the limit its yes would be given for; a run already approved names the one it was approved with.
   const limit = group ? group.facts.limitMicros : engineCost?.spendingLimitMicros ?? null;
-  const offer = run.phase === 'first-shown' && takesCorrection(firstTile) ? correctionOffer(firstTile.engineResult, spend, engineCost) : null;
+  const offer = run.phase === 'first-shown' && takesCorrection(firstTile) ? offerFor(firstTile, box.words, input) : null;
   const card: GroupEngineCardView | null = !governing || !plan || box.closed ? null : {
     phase: run.phase,
     words: box.words,
@@ -780,11 +796,15 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     recipients: group ? group.facts.recipients : engineCost?.recipients?.trim() ? engineCost.recipients : null,
     sharePreviews: group ? group.facts.sharePreviews : engineCost?.sharePreviews === true,
     wholePhotos: group ? group.facts.wholePhotos : engineCost?.imageServiceEnabled === true,
-    mostMicros: mostMicros(limit, spend),
+    aboutMicros: engineCost?.perPhotoCostMicros ?? null,
+    mostMicros: mostMicros(limit, group ? spend : spendInForce(spend, engineCost)),
+    nothingLeft: nothingLeftFor(spend, engineCost),
     limitMicros: limit,
     refusal: approval ? null : box.refusal ?? (members.length === 0 ? 'no-members' : missingGroupEngineFact(engineCost)),
     first: run.first ? { ...memberView(tiles, cardProject, run.first), resultUrl: firstTile?.afterUrl ?? null,
-      shown: Boolean(firstTile?.afterUrl) && box.shownUrl === firstTile?.afterUrl, toCheck: firstTile?.engineResult?.toCheck ?? null } : null,
+      shown: Boolean(firstTile?.afterUrl) && box.shownUrl === firstTile?.afterUrl, toCheck: firstTile?.engineResult?.toCheck ?? null,
+      // Once kept, the photo is this result, and Before is what it was.
+      photoChanged: firstTile?.enginePhotoChanged === true && firstTile.status !== 'kept' } : null,
     correction: offer && { ...offer, last: box.corrected },
     wrong: box.wrong,
     correcting: run.correcting,

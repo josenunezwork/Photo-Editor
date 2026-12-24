@@ -1,4 +1,4 @@
-import { MAX_GROUP_MEMBERS, type GroupApprovalVoid, type GroupEngineCorrectionView, type GroupStopCause } from '@/lib/automation/project/groupEngine';
+import { MAX_GROUP_MEMBERS, type GroupApprovalVoid, type GroupEngineCorrectionView, type GroupEngineNothingLeft, type GroupStopCause } from '@/lib/automation/project/groupEngine';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 
@@ -37,8 +37,25 @@ const CORRECTION_ENDED: Readonly<Record<NonNullable<GroupEngineCorrectionView['l
   corrected: 'Corrected. This is the new result.',
   unchanged: 'That correction gave no new result, so this is still the one from before. It may have been charged.',
   closed: 'Nothing was sent.',
-  'not-sent': 'Nothing was sent. Something else was still running, or the connection changed. Try again.',
+  changed: 'Nothing was sent, because this photo may have changed. Look at Before, then press again to send it as it is now.',
+  'not-sent': 'Nothing was sent. Something else was still running, the connection changed, or this photo could not be read. Try again.',
 };
+
+/** Why a correction starts the photo over. A changed photo has its own line by the pictures (`photoChanged`). */
+const STARTS_OVER: Readonly<Record<NonNullable<GroupEngineCorrectionView['closedBy']>, string>> = {
+  time: 'It is too late to correct this result where it is. ',
+  unchanged: 'The image engine still holds the correction that gave nothing new. ',
+  words: 'You changed the words this result was made with. ',
+  photo: '',
+};
+
+const NOTHING_LEFT: Readonly<Record<GroupEngineNothingLeft, string>> = {
+  short: 'What is left of your spending limit cannot cover another photo.',
+  blocked: 'Nothing more is sent on this spending limit.',
+};
+
+/** `words` quoted whole, unless there are none. */
+const quoted = (words: string): readonly string[] => words.trim() === '' ? [] : [`“${words.trim()}”`];
 
 export const GROUP_ENGINE_COPY = Object.freeze({
   heading: (count: number) => count === 1 ? 'Try the same on this photo?' : `Try the same on these ${countNoun(count, 'photo')}?`,
@@ -54,17 +71,17 @@ export const GROUP_ENGINE_COPY = Object.freeze({
   ],
   /** Said on the card while the engine is the replay stand-in, so a run against it is never read as real work or real spend. */
   standIn: 'Stand-in engine: nothing is made or charged.',
-  upTo: (money: string, count: number, ceiling?: GroupEngineCeilingKind) => count === 1
-    ? ceiling === 'limit'
-      ? `Up to ${money} for the whole run (your spending limit).`
-      : ceiling === 'remaining'
-        ? `Up to ${money} for the whole run (what is left of the limit).`
-        : `Up to ${money} for the whole run.`
-    : `Up to ${money} for all ${count.toString()}.`,
-  firstBeforeRest: 'You see the first one before the rest.',
+  /** What the press beside it sends and costs: one photo, whatever number the card is about. */
+  onePhotoPrice: (first: boolean, about: string | null, most: string, ceiling?: GroupEngineCeilingKind) =>
+    `${first ? 'Only the first photo is sent now.' : 'Only this photo is sent.'} ${about === null ? 'Never' : `About ${about}, never`} more than ${most}${
+      ceiling === 'limit' ? ', your spending limit' : ceiling === 'remaining' ? ', what is left of your spending limit' : ''}.`,
+  othersLater: (money: string, count: number) => count === 2
+    ? `The other one goes only if you say yes after you see it, up to ${money} for both.`
+    : `The other ${(count - 1).toString()} go only if you say yes after you see it, up to ${money} for all ${count.toString()}.`,
   goesFirst: 'Photo to send first',
   goesFirstMark: 'First:',
-  approve: (count: number) => count === 1 ? 'Try It' : `Try It on ${count.toString()}`,
+  /** Names what this press sends. The others have a button of their own, once the first one is back. */
+  approve: (count: number) => count === 1 ? 'Try It' : 'Try It on the First Photo',
   notNow: 'Not Now',
   connectFirst: 'Open the image engine to see who receives these and the most it can cost.',
   openEngine: ASK_SET_REVIEW_COPY.openEngineButton,
@@ -99,10 +116,15 @@ export const GROUP_ENGINE_COPY = Object.freeze({
   sayWrongLabel: (ordinal: number, name: string) => `Say what’s wrong with #${ordinal.toString()} ${name}`,
   wrongPlaceholder: 'For example: the left edge is rough',
   correctionEnded: (last: NonNullable<GroupEngineCorrectionView['last']>) => CORRECTION_ENDED[last],
-  /** `words` are quoted whole: together with the person's own they are everything that is sent. */
-  correctionClosed: (words: string) => `It is too late to correct this result where it is. This photo is sent again from the start with “${words}” and what you write here, and this result is replaced.`,
-  correctionPrice: (about: string | null, most: string) => `Only this photo is sent. ${about === null ? 'Never' : `About ${about}, never`} more than ${most}, what is left of your spending limit.`,
-  noMoney: 'What is left of your spending limit cannot cover another photo.',
+  /** Everything the image engine is told, for either send: `words` whole, its own question's answer, and what the person writes. */
+  correctionSends: (words: string, { send, closedBy, answered }: Pick<GroupEngineCorrectionView, 'send' | 'closedBy' | 'answered'>) => {
+    const own = 'what you write here';
+    if (send === 'closed') return `${STARTS_OVER[closedBy ?? 'time']}This photo is sent again from the start with ${[...quoted(words), own].join(' and ')}, and this result is replaced.`;
+    return `The image engine gets ${[[...quoted(words), ...(answered ? ['your answer to its question'] : [])].join(', '), own].filter(Boolean).join(' and ')}.`;
+  },
+  photoChanged: 'Before shows this photo as it is now. This result may have been made from an earlier version.',
+  nothingLeft: (why: GroupEngineNothingLeft) => NOTHING_LEFT[why],
+  raiseLimit: `To send more, choose ${ASK_SET_REVIEW_COPY.openEngineButton}, then raise the limit under Limits.`,
   sendCorrection: 'Send Correction',
   sendAfresh: 'Send It Again from the Start',
   closeCorrection: 'Cancel',
@@ -147,6 +169,7 @@ export const GROUP_ENGINE_COPY = Object.freeze({
     switch (cause) {
       case 'two-failures': return `Stopped: two in a row did not come back.${stoppedWithEngineSentence(stoppedWithEngine)}${notSentSentence(notSent)}`;
       case 'first-failed': return 'The first one did not come back. Nothing else was sent.';
+      case 'no-money': return `Stopped at your spending limit.${stoppedWithEngineSentence(stoppedWithEngine)}${notSentSentence(notSent)}`;
       case 'refused': return `The image engine did not take ${stoppedWithEngine > 0 ? 'some of ' : ''}the photos.${stoppedWithEngineSentence(stoppedWithEngine)}${notSentSentence(notSent)}`;
       case 'approval-void': return `Stopped: ${why ? VOID_WHAT[why] : 'something'} changed after you said yes.${stoppedWithEngineSentence(stoppedWithEngine)}${stoppedWithEngine > 0 ? notSentSentence(notSent) : ' Nothing more was sent.'}`;
       case 'person':
