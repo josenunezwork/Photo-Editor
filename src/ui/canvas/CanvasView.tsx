@@ -325,6 +325,7 @@ import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/
 import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
 import { extractedSwatchesToast } from './paletteExtractCopy';
 import { PICKER_LOUPE_CANVAS_SIZE } from './hooks/pickerLoupe';
+import { usePhotoColorSource } from './hooks/usePhotoColorSource';
 import { pickerSampleLayer, useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
 import { cropFrameAtRest, useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
@@ -10238,6 +10239,7 @@ export function CanvasView() {
     pressBlockReadoutRef,
     updateCropPreviewRect,
   } = canvasInteractionHandlers;
+  usePhotoColorSource(compositorRef, pickerLoupeRef);
   const canvasPointerBoundary = useCanvasPointerBoundary();
   const { cursor: madeFrameCursor, clear: clearMadeFrame, take: takeMadeFrame, track: trackMadeFrame } = useMadeFrame({
     activeTool, blocked: annotationPlacementActive || pixelProvenancePlacementActive, document, interactionRef, offered: madeFrameOffered,

@@ -1,12 +1,17 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/clipboardText';
+import { SaveColor } from '@/ui/icons/glyphs/correct';
+import { Copy } from '@/ui/icons/glyphs/file';
+import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 import { PALETTE_REVIEW_COPY as COPY } from './paletteReviewCopy';
 
-export function SampleColorActions({ hex, name, context, onReview }: {
+export function SampleColorActions({ hex, name, context, onReview, source }: {
   hex: string;
   name: string;
   context: string;
   onReview: (hex: string, context: string) => void;
+  /** Where the color was read, on the same line as the actions. */
+  source: string;
 }) {
   const lifetime = useRef(0);
   const [status, setStatus] = useState<string | null>(null);
@@ -23,12 +28,15 @@ export function SampleColorActions({ hex, name, context, onReview }: {
     catch (error) { if (lifetime.current === operation) setStatus(clipboardErrorMessage(error, COPY.sampleCopyFailed)); return; }
     if (lifetime.current === operation) setStatus(COPY.copied(copied));
   };
-  const buttonClass = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
-  return <div className="mt-2 space-y-1">
-    <div className="flex flex-wrap gap-2">
-      <button aria-label={COPY.sampleCopyLabel(name, hex)} className={buttonClass} onClick={() => void copy()} type="button">{COPY.copyHex}</button>
-      <button aria-label={COPY.sampleReviewLabel(name, hex)} className={buttonClass}
-        onClick={() => onReview(hex, `“${name}” · ${context}`)} type="button">{COPY.reviewSample}</button>
+  return <div className="mt-1">
+    <div className="flex items-center gap-1">
+      <p className="min-w-0 flex-1 break-words text-[11px] leading-4 text-muted">{source}</p>
+      <TooltipIconButton label={COPY.sampleCopyLabel(name, hex)} onClick={() => void copy()} side="bottom" size="sm" tooltip={COPY.copyHex}>
+        <Copy aria-hidden="true" className="h-4 w-4" />
+      </TooltipIconButton>
+      <TooltipIconButton label={COPY.sampleReviewLabel(name, hex)} onClick={() => onReview(hex, `“${name}” · ${context}`)} side="bottom" size="sm" tooltip={COPY.reviewSample}>
+        <SaveColor aria-hidden="true" className="h-4 w-4" />
+      </TooltipIconButton>
     </div>
     <p aria-live="polite" aria-atomic="true" className="text-[11px] leading-4 text-secondary">{status}</p>
   </div>;

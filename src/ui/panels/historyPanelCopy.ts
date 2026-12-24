@@ -80,7 +80,7 @@ export function historyTimelineRowTooltip(entryIndex: number, label: string, act
 export const HISTORY_SNAPSHOT_EXPLAINER =
   'A bookmark marks a step in Undo history for this session. It is not a copy of the image.';
 
-/** The one-line empty state beside the History Bookmarks heading's **New** button. */
+/** The one-line empty state under the Bookmarks heading. */
 export const HISTORY_SNAPSHOT_EMPTY_BODY = 'No bookmarks yet.';
 
 /** Shown when browser storage would not keep the bookmark names past this visit. */
@@ -118,6 +118,8 @@ export function historySnapshotStateChoice(entryIndex: number, label: string, cu
 
 /** The create button's name, and the tooltip above it, while another snapshot may still be made. */
 export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Add bookmark';
+export const HISTORY_BOOKMARK_CREATE_DETAIL = 'Name this step so you can come back to it';
+export const HISTORY_BOOKMARK_EDIT_FIRST_HINT = 'Make an edit before adding a bookmark';
 
 /**
  * The boundary card inside the create/rename dialog: when a bookmark disappears. What a bookmark is
@@ -231,9 +233,19 @@ export function historyFilteredTimelineScope(shown: number, total: number): stri
 export const HISTORY_SEARCH_CLEAR_LABEL = 'Clear history search';
 export const HISTORY_KIND_FILTERS_LABEL = 'History kind filters';
 export const HISTORY_CLEAR_FILTERS_LABEL = 'Clear history filters';
-export const HISTORY_CLEAR_FILTERS_BUTTON = 'Clear';
-/** Above the first undone step: what the dimmed rows are, and when they go away. */
-export const HISTORY_UNDONE_DIVIDER = 'Undone · your next edit removes these';
+export const HISTORY_NOW_LABEL = 'Now';
+export const HISTORY_NO_EDITS_TITLE = 'No edits yet';
+export const HISTORY_NO_EDITS_BODY = 'Each change you make appears here. Click a step to go back to it, or drag along the list.';
+export const HISTORY_RUN_KEYS_HINT = 'Right Arrow shows each step';
+
+/** Under the list while it holds undone steps: what the dimmed rows are, and when they go away. */
+export function historyUndoneNote(count: number): string {
+  return count === 1 ? 'Your next edit removes the undone step.' : `Your next edit removes the ${countNoun(count, 'undone step')}.`;
+}
+
+export function historyRunToggleLabel(folded: boolean, count: number): string {
+  return folded ? `Show all ${countNoun(count, 'step')}` : `Fold ${countNoun(count, 'step')} into one row`;
+}
 export const HISTORY_TIMELINE_LABEL = 'History timeline';
 
 export function historyKindFilterTooltip(active: boolean, kindLabel: string, count: number): string {
@@ -245,7 +257,6 @@ export const HISTORY_THUMBNAIL_PLACEHOLDER_LABEL = 'History thumbnail placeholde
 
 // ── Bookmark rows, dialog and toasts ────────────────────────────────────────
 
-export const HISTORY_BOOKMARK_NEW_BUTTON = 'Add';
 /** The bookmark count stays out of sight until it is worth watching: from this many used. */
 export const HISTORY_BOOKMARK_COUNT_SHOWN_FROM = 20;
 export const HISTORY_BOOKMARK_CURRENT_BADGE = 'Current';
