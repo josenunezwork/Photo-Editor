@@ -419,3 +419,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2094 | [Draft ADR: dialogs move, and never blur the photo](2094-draft-adr-dialogs-move-and-never-blur-the-photo.md) |
 | 2095 | [Menus arrive from their edge, filter as you type, and say why a row is off](2095-menus-arrive-from-their-edge-filter-as-you-type-and-say-why.md) |
 | 2096 | [Draft ADR — The first result can be judged and corrected before a second yes sends the rest](2096-draft-adr-the-first-result-can-be-judged-and-corrected.md) |
+| 2097 | [Draft ADR: When agy is full, used up, or too small for an edit](2097-draft-adr-when-agy-is-full-used-up-or-too-small-for-an-edit.md) |
