@@ -10,11 +10,16 @@ import { PLAIN_MENU_LABEL_WORDS } from '@/lib/shell/plainMenuLabels';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { isTextEntryTarget } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
-import type { EditorCommandRegistryValue } from '@/ui/automation/shared/EditorCommandRegistry';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { SYSTEM_MENU_LAYOUT, SYSTEM_MENU_OMITS } from './systemMenuLayout';
 
 type Row = DesktopMenuCommand | null;
+
+/** The part of the editor's command registry the menus read. */
+export interface CommandList {
+  getCommands(): readonly EditorCommandSource[];
+  subscribe(listener: () => void): () => void;
+}
 
 /** A menu command as MenuBar registers it: `menuPath` ("Layer › Merge") is set only for a command a menu shows. */
 type MenuCommand = EditorCommandSource & { readonly menuPath?: string };
@@ -134,7 +139,7 @@ function waitsForFullPhoto(command: MenuCommand): boolean {
  */
 export function startSystemMenu(
   systemMenu: NonNullable<PlatformWindowSection['systemMenu']>,
-  registry: EditorCommandRegistryValue,
+  registry: CommandList,
   readActions: () => CanvasActions | null,
 ): () => void {
   const sent = new Map<DesktopMenu, string>();

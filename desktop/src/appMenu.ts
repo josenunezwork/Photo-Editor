@@ -150,13 +150,10 @@ export function createAppMenu(actions: AppMenuActions, electronMenu: Pick<typeof
   const menus = new Map<DesktopMenu, Rows>();
   let shown = null as Menu | null;
   let shownLayout = '';
-  let openMenus = 0;
   let timer = undefined as ReturnType<typeof setTimeout> | undefined;
 
   const draw = () => {
     timer = undefined;
-    // A menu that is open stays as it is until it closes.
-    if (openMenus > 0) return;
     const rows = [...menus.values()].flat().filter(row => row !== null);
     const layout = JSON.stringify([...menus].map(([menu, list]) => [menu, list.map(row => (row === null ? null : [row.id, row.label, row.folder, shownKey(row)]))]));
     if (shown !== null && layout === shownLayout) {
@@ -167,13 +164,9 @@ export function createAppMenu(actions: AppMenuActions, electronMenu: Pick<typeof
       return;
     }
     const menu = electronMenu.buildFromTemplate(appMenuTemplate(menus, actions));
-    for (const { submenu } of menu.items) {
-      submenu?.on('menu-will-show', () => { openMenus += 1; });
-      submenu?.on('menu-will-close', () => { openMenus = Math.max(0, openMenus - 1); drawSoon(); });
-    }
-    openMenus = 0;
     shown = menu;
     shownLayout = layout;
+    // While a menu is open Electron waits for it to close before it swaps the bar.
     electronMenu.setApplicationMenu(menu);
   };
   const drawSoon = () => { timer ??= setTimeout(draw, REBUILD_AFTER_MS); };

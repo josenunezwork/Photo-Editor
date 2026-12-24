@@ -1,12 +1,11 @@
 import { useEffect, useRef } from 'react';
 
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
-import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { CommandList } from './systemMenu';
 
-/** Fills the system's own menu bar where there is one (the Mac app). Everywhere else it loads nothing. */
-export function SystemMenuSeat() {
-  const registry = useEditorCommandRegistry();
+/** Fills the system's own menu bar. Mounted only where there is one (the Mac app). */
+export function SystemMenuSeat({ registry }: { registry: CommandList }) {
   const actions = useCanvasActions();
   const latestActions = useRef(actions);
   latestActions.current = actions;

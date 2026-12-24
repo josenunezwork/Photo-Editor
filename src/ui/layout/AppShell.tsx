@@ -5,6 +5,7 @@ import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { useAfterFirstScreen } from './useAfterFirstScreen';
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { SystemMenuSeat } from './SystemMenuSeat';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useAskStageFit } from './useAskStageFit';
 import { useLostFocusReturn } from './useLostFocusReturn';
 import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
@@ -33,7 +34,7 @@ import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/NextStepsStrip';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
+import { EditorCommandRegistryProvider, useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import type {
   AgentWorkspaceSheetMode,
   AgentWorkspaceSheetModeRequest,
@@ -1305,7 +1306,7 @@ export function AppShell() {
             </Suspense>
           ) : null}
           <ScheduledRunsSeat />
-          <SystemMenuSeat />
+          {getPlatformHost().window.systemMenu ? <EditorSystemMenu /> : null}
           <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
               aria-hidden={creativeStudioOpen || undefined}
@@ -1889,6 +1890,10 @@ const NO_MENU_BAR_DIALOGS: Parameters<typeof useGlobalKeymap>[1] = {
   openMergeDown: noDialog,
   copyEditorHandoffPack: noDialog,
 };
+
+function EditorSystemMenu() {
+  return <SystemMenuSeat registry={useEditorCommandRegistry()} />;
+}
 
 /**
  * The Menu Bar mounts the editor's only keymap, so a broken one would take Save and Undo with it while the
