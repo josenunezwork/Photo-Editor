@@ -2,6 +2,7 @@ import {
   admittedMatteConfidence,
   assessSubjectMatte,
   consolidateSubjectMatte,
+  countSubjectMattePieces,
   localMethodWorkingSource,
   resampleAlphaArea,
   SUBJECT_MATTE_ADMISSION,
@@ -302,160 +303,229 @@ function resampleAlpha(src: Uint8Array, sw: number, sh: number, dw: number, dh: 
   return dw <= sw && dh <= sh ? resampleAlphaArea(src, sw, sh, dw, dh) : upsampleAlpha8Bilinear(src, sw, sh, dw, dh);
 }
 
+/** Used in full up to the first value; not at all from the second on, or when there was nothing to measure (NaN). */
+type Limits = readonly [number, number];
+const share = (value: number, [full, none]: Limits) => (value < none ? Math.min(1, (none - value) / (none - full)) : 0);
+
 /** Set on drawn products with known edges (`paidOutlineMatte.edge.heavy.test.ts`); distances are in outline pixels. */
 const PHOTO_EDGE = Object.freeze({
-  /** Photo pixels per outline pixel below which the enlarged outline is already as sharp as the photo. */
-  minimumEnlargement: 1.25,
-  /** Only this far either side of the outline's own edge may change. */
-  band: 2,
+  /** Photo pixels per outline pixel up to which the enlarged outline stays as it is: about as sharp as the photo. */
+  enlargement: 1.25,
   /** Each stretch of edge is judged on the square this far around it. */
   reach: 3,
+  /** The share of the plain edge's misfit to the photo that the new edge may leave. */
+  misfit: [0.3, 0.6] as Limits,
+  /** The share of the plain edge's half-covered pixels that it may keep: more is an unsharp photo's edge, or no edge. */
+  smear: [0.6, 0.8] as Limits,
   /**
-   * How much of the plain edge's misfit to the photo the new edge may leave: up to the first share it is used in full,
-   * from the second on not at all.
+   * How far the new edge may lie inside the outline's own. Further in, the photo cannot tell an outline drawn too large
+   * from a product whose rim has the backdrop's colour.
    */
-  misfit: [0.3, 0.6] as readonly [number, number],
-  /**
-   * How many half-covered pixels the new edge may keep, as a share of the plain edge's. The limit is `smearOverTypical`
-   * times the photo's own typical stretch (an unsharp photo is wide everywhere), held within `smear`; past it the new
-   * edge fades out over `smearFade`.
-   */
-  smearOverTypical: 1.2, smear: [0.6, 1] as readonly [number, number], smearFade: 0.2,
+  inward: [0.25, 0.35] as Limits,
+  /** The same outside it: an outline can lie half a pixel off, and past that something else may touch the product. */
+  outward: [0.6, 0.7] as Limits,
 });
 
-/** Square roots of linear light: averages and differences weigh dark and light tones alike. */
-const TONE = Float64Array.from(SRGB8_TO_LINEAR, Math.sqrt);
+/** Alpha that marks a photo pixel without a fit; the smallest above 0 that `refineSilhouette` gives is 4. */
+const NO_FIT = 1;
+/** What the edge step knows of a photo pixel; 0 is one it may not change. */
+const FITTED = 1, UNFITTED = 2;
+
+/** The outline's pixels ("cells") laid over the photo's. */
+function cellGrid(cw: number, ch: number, width: number, height: number) {
+  const columns = cellStarts(cw, width), rows = cellStarts(ch, height);
+  return {
+    /** Visits the cells at most `radius` away, `cell` itself included. */
+    around(cell: number, radius: number, visit: (other: number) => void) {
+      const x = cell % cw, y = (cell - x) / cw, left = Math.max(0, x - radius), right = Math.min(cw - 1, x + radius);
+      for (let j = Math.max(0, y - radius); j <= Math.min(ch - 1, y + radius); j++) for (let i = left; i <= right; i++) visit(j * cw + i);
+    },
+    /** Visits the photo pixels under a cell. */
+    pixels(cell: number, visit: (i: number) => void) {
+      const x = cell % cw, y = (cell - x) / cw, left = columns[x]!, right = columns[x + 1]!;
+      for (let row = rows[y]! * width; row < rows[y + 1]! * width; row += width) for (let i = row + left; i < row + right; i++) visit(i);
+    },
+    /** The rectangle of cells at most `margin` away from any of `cells`. */
+    bounds(cells: readonly number[], margin: number) {
+      let left = cw, right = 0, top = ch, bottom = 0;
+      for (const cell of cells) {
+        const x = cell % cw, y = (cell - x) / cw;
+        left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+      }
+      const x = Math.max(0, left - margin), y = Math.max(0, top - margin);
+      return { x, y, width: Math.min(cw, right + margin + 1) - x, height: Math.min(ch, bottom + margin + 1) - y };
+    },
+    /** The photo pixels under a rectangle of cells. */
+    photoBox({ x, y, width: w, height: h }: OutlineMapping['content']) {
+      return { x: columns[x]!, y: rows[y]!, width: columns[x + w]! - columns[x]!, height: rows[y + h]! - rows[y]! };
+    },
+  };
+}
 
 /**
  * `plain`, the outline enlarged to the photo, with its edge taken from the photo; `plain` itself where the photo is no
  * larger than the canvas or shows nothing better. Enlarged, the outline's edge is a ramp several photo pixels wide and up
  * to half an outline pixel off. `refineSilhouette` finds the real edge, on the copy that was sent and then on the photo,
- * but it also takes a contact shadow for product and scatters where the two sides hardly differ. So each stretch is used
- * only as far as the photo bears it out: it explains the pixels much better than the plain edge does, and it is a step,
- * not a smear. `working` is the size of the Method's working grid.
+ * but it leaves some pixels without a fit, takes a contact shadow for product, scatters where the two sides hardly differ
+ * and follows the backdrop's colour into the product. So the rest is settled by depth, and each stretch is used only as
+ * far as the photo bears it out: it explains the pixels much better than the plain edge does, it is a step and not a
+ * smear, and it lies where the outline can have meant it.
  */
 export function edgeFromPhoto(
   source: PaidOutlineRaster, carrier: PaidOutlineRaster, content: OutlineMapping['content'], outline: Uint8Array, plain: Uint8Array,
-  working: { readonly width: number; readonly height: number },
+  working: ReturnType<typeof localMethodWorkingSource>,
 ): Uint8Array {
-  const { width, height, rgba } = source, { width: cw, height: ch } = content;
-  const { band, reach, misfit, smear, smearFade, smearOverTypical, minimumEnlargement } = PHOTO_EDGE;
-  if (Math.max(width / cw, height / ch) < minimumEnlargement) return plain;
+  const { width, height, rgba } = source, { width: cw, height: ch } = content, { solidAlpha, opaqueAlpha } = PAID_OUTLINE_ADMISSION;
+  const { enlargement, reach, misfit, smear, inward, outward } = PHOTO_EDGE;
+  if (Math.max(width / cw, height / ch) <= enlargement) return plain;
+  const { around, pixels, bounds, photoBox } = cellGrid(cw, ch, width, height);
 
-  const { solidAlpha } = PAID_OUTLINE_ADMISSION;
-  const around = (cell: number, radius: number, visit: (other: number) => void) => {
-    const x = cell % cw, y = (cell - x) / cw;
-    for (let j = Math.max(0, y - radius); j <= Math.min(ch - 1, y + radius); j++) {
-      for (let i = Math.max(0, x - radius); i <= Math.min(cw - 1, x + radius); i++) visit(j * cw + i);
-    }
-  };
-  // The cells (outline pixels) that may change.
-  const inBand = new Uint8Array(cw * ch), cells: number[] = [];
-  const mark = (cell: number) => around(cell, band - 1, other => { inBand[other] = 1; });
+  // `edge`: the outline's outermost solid cells. `band`: two cells either side of its edge, whose pixels may change.
+  // `deeper`: one cell further into the product, where pixels stay as drawn or become solid.
+  const edge: number[] = [], band: number[] = [], deeper: number[] = [], zone = new Uint8Array(cw * ch), solid = new Uint8Array(cw * ch);
+  for (let c = 0; c < solid.length; c++) if (outline[c]! >= solidAlpha) solid[c] = 1;
   for (let y = 0, c = 0; y < ch; y++) for (let x = 0; x < cw; x++, c++) {
-    const solid = outline[c]! >= solidAlpha;
-    if (x + 1 < cw && outline[c + 1]! >= solidAlpha !== solid) { mark(c); mark(c + 1); }
-    if (y + 1 < ch && outline[c + cw]! >= solidAlpha !== solid) { mark(c); mark(c + cw); }
+    if (solid[c] && ((x > 0 && !solid[c - 1]) || (x + 1 < cw && !solid[c + 1]) || (y > 0 && !solid[c - cw]) || (y + 1 < ch && !solid[c + cw]))) edge.push(c);
   }
-  for (let c = 0; c < inBand.length; c++) if (inBand[c]) cells.push(c);
-  if (!cells.length) return plain;
+  if (!edge.length) return plain;
+  for (const cell of edge) around(cell, 1, c => { if (!zone[c]) { zone[c] = 1; band.push(c); } });
+  for (const cell of edge) around(cell, 2, c => { if (!zone[c]) { zone[c] = 1; (solid[c] ? deeper : band).push(c); } });
 
-  const slot = new Int32Array(cw * ch).fill(-1), near: number[] = [];
-  for (const c of cells) around(c, reach, other => { if (slot[other]! < 0) { slot[other] = near.length; near.push(other); } });
-  const columns = cellStarts(cw, width), rows = cellStarts(ch, height);
-  const eachPixel = (cell: number, visit: (i: number) => void) => {
-    const x = cell % cw, y = (cell - x) / cw;
-    for (let py = rows[y]!; py < rows[y + 1]!; py++) for (let i = py * width + columns[x]!; i < py * width + columns[x + 1]!; i++) visit(i);
-  };
-
-  const sent = carrier.rgba.slice(), cut = rgba.slice(), allowed = new Uint8Array(carrier.width * carrier.height);
-  for (let y = 0, c = 0; y < ch; y++) for (let x = 0; x < cw; x++, c++) {
-    const i = (content.y + y) * carrier.width + content.x + x;
+  // The fit on the copy that was sent, then on the photo for the cells that got one there; the refiner looks seven cells
+  // away for the colour of each side. The colours it writes are not used.
+  const part = bounds(band, 8), sent = carrier.rgba.slice(), cut = rgba.slice(), allowed = new Uint8Array(carrier.width * carrier.height), clear = new Uint8Array(part.width * part.height);
+  for (let y = 0, k = 0; y < part.height; y++) for (let x = 0, c = (part.y + y) * cw + part.x, i = (content.y + part.y + y) * carrier.width + content.x + part.x; x < part.width; x++, c++, i++, k++) {
     sent[i * 4 + 3] = outline[c]!;
-    if (inBand[c]) allowed[i] = 255;
+    clear[k] = 255 - outline[c]!;
   }
-  for (const cell of near) eachPixel(cell, i => { cut[i * 4 + 3] = plain[i]!; });
-  const coverage = refineSilhouette({ width: carrier.width, height: carrier.height, data: carrier.rgba }, content, inverted(outline),
+  for (const cell of band) {
+    const x = cell % cw;
+    allowed[(content.y + (cell - x) / cw) * carrier.width + content.x + x] = 255;
+    pixels(cell, i => { cut[i * 4 + 3] = NO_FIT; });
+  }
+  const coverage = refineSilhouette({ width: carrier.width, height: carrier.height, data: carrier.rgba }, { ...part, x: content.x + part.x, y: content.y + part.y }, clear,
     { width: carrier.width, height: carrier.height, data: sent }, null, 1, null, undefined, allowed)!;
-  // On the photo only the cells fitted on the copy are fitted again. The colours it writes are not used, only the alpha.
-  refineSilhouette({ width, height, data: rgba }, { x: 0, y: 0, width, height }, inverted(plain), { width, height, data: cut }, null, 1, null,
-    { coverage, roi: { x: 0, y: 0, width: cw, height: ch }, size: { width: cw, height: ch } });
+  // Bit 256 lets the pixels of a cell through to the fit on the photo. The refiner never sets it for a cell drawn opaque,
+  // but enlarged, the rim of such a cell is only about 80% opaque and would stay as a light line beside the new edge.
+  for (let k = 0; k < clear.length; k++) if (clear[k]! <= 255 - opaqueAlpha) coverage[k]! |= 256;
+  const box = photoBox(part), uncovered = new Uint8Array(box.width * box.height);
+  for (let y = 0, i = 0; y < box.height; y++) for (let from = (box.y + y) * width + box.x, x = 0; x < box.width; x++, i++) uncovered[i] = 255 - plain[from + x]!;
+  refineSilhouette({ width, height, data: rgba }, box, uncovered, { width, height, data: cut }, null, 1, null,
+    { coverage, roi: part, size: { width: cw, height: ch } });
 
-  // Per cell near the band: count and tone of the sure product, the same of the sure backdrop, half-covered before, after.
-  const sums = new Float64Array(near.length * 10), misses = new Float64Array(near.length * 2);
-  near.forEach((cell, k) => eachPixel(cell, i => {
-    const fine = cut[i * 4 + 3]!, q = k * 10, side = fine >= 250 ? q : fine <= 5 ? q + 4 : -1;
-    if (side >= 0) {
-      sums[side]!++;
-      for (let c = 0; c < 3; c++) sums[side + 1 + c]! += TONE[rgba[i * 4 + c]!]!;
+  // Coverage only grows with depth, and the plain edge gives the depth: what lies beside a solid pixel and no less deep is
+  // solid, what lies beside an empty one and no deeper is empty. `wanted` says which pixels are settled that way.
+  const fine = plain.slice(), state = new Uint8Array(width * height), open: number[] = [];
+  const settle = (value: 0 | 255, wanted: (i: number) => boolean) => {
+    const queue = open.filter(i => (value ? fine[i]! >= 250 : !fine[i]));
+    for (let k = 0; k < queue.length; k++) {
+      const i = queue[k]!, x = i % width, y = (i - x) / width, left = Math.max(0, x - 1), right = Math.min(width - 1, x + 1);
+      for (let j = Math.max(0, y - 1); j <= Math.min(height - 1, y + 1); j++) for (let next = j * width + left; next <= j * width + right; next++) {
+        if (!state[next] || !wanted(next) || (value ? plain[next]! < plain[i]! : plain[next]! > plain[i]!)) continue;
+        fine[next] = value;
+        state[next] = FITTED;
+        queue.push(next);
+      }
     }
-    sums[q + 8]! += Math.min(plain[i]!, 255 - plain[i]!);
-    sums[q + 9]! += Math.min(fine, 255 - fine);
-  }));
-  const windowSums = (cell: number, table: Float64Array, stride: number) => {
-    const total = new Float64Array(stride);
-    around(cell, reach, other => { for (let v = 0, at = slot[other]! * stride; v < stride; v++) total[v]! += table[at + v]!; });
-    return total;
   };
-  const smears = cells.map(cell => {
-    const t = windowSums(cell, sums, 10), at = slot[cell]! * 2;
-    if (!t[0] || !t[4] || !t[8]) return Infinity;
-    const front = [1, 2, 3].map(v => (t[v]! / t[0]!) ** 2), back = [5, 6, 7].map(v => (t[v]! / t[4]!) ** 2);
-    eachPixel(cell, i => {
-      const before = plain[i]! / 255, after = cut[i * 4 + 3]! / 255;
-      for (let c = 0; c < 3; c++) {
-        const seen = TONE[rgba[i * 4 + c]!]!;
-        misses[at]! += (seen - Math.sqrt(before * front[c]! + (1 - before) * back[c]!)) ** 2;
-        misses[at + 1]! += (seen - Math.sqrt(after * front[c]! + (1 - after) * back[c]!)) ** 2;
+  for (const cell of band) pixels(cell, i => {
+    const a = cut[i * 4 + 3]!;
+    open.push(i);
+    state[i] = a === NO_FIT ? UNFITTED : FITTED;
+    if (a !== NO_FIT) fine[i] = a;
+  });
+  for (const cell of deeper) pixels(cell, i => { open.push(i); state[i] = FITTED; });
+  settle(255, i => state[i] === UNFITTED);
+  settle(0, i => state[i] === UNFITTED);
+
+  // Per cell near the edge, the edge's own first: count and tone of the sure product, the same of the sure backdrop,
+  // half-covered before and after, area gained, length of the outline's edge.
+  const slot = new Int32Array(cw * ch).fill(-1), near = edge.slice(), columns = 12;
+  edge.forEach((cell, k) => { slot[cell] = k; });
+  for (const cell of edge) around(cell, reach, c => { if (slot[c]! < 0) { slot[c] = near.length; near.push(c); } });
+  const onEdge = (cell: number) => slot[cell]! >= 0 && slot[cell]! < edge.length;
+  const sums = new Float64Array(near.length * columns), misses = new Float64Array(near.length * 2);
+  near.forEach((cell, k) => {
+    const at = k * columns, x = cell % cw;
+    let count = 0, gained = 0;
+    pixels(cell, i => {
+      const before = plain[i]!, after = fine[i]!, side = after >= 250 ? at : after <= 5 ? at + 4 : -1;
+      if (side >= 0) { sums[side]!++; for (let c = 0; c < 3; c++) sums[side + 1 + c]! += SRGB8_TO_LINEAR[rgba[i * 4 + c]!]!; }
+      sums[at + 8]! += Math.min(before, 255 - before);
+      sums[at + 9]! += Math.min(after, 255 - after);
+      gained += after - before;
+      count++;
+    });
+    sums[at + 10] = count && gained / count;
+    const across = x + 1 < cw ? outline[cell + 1]! - outline[cell]! : 0, down = cell + cw < outline.length ? outline[cell + cw]! - outline[cell]! : 0;
+    sums[at + 11] = Math.sqrt(across * across + down * down);
+  });
+  const windows = (table: Float64Array, stride: number) => {
+    const out = new Float64Array(edge.length * stride);
+    edge.forEach((cell, k) => {
+      const x = cell % cw, y = (cell - x) / cw, left = Math.max(0, x - reach), right = Math.min(cw - 1, x + reach), to = k * stride;
+      for (let j = Math.max(0, y - reach); j <= Math.min(ch - 1, y + reach); j++) for (let c = j * cw + left; c <= j * cw + right; c++) {
+        const from = slot[c]! * stride;
+        for (let v = 0; v < stride; v++) out[to + v]! += table[from + v]!;
       }
     });
-    return t[9]! / t[8];
+    return out;
+  };
+  // Then how far each edge is from explaining the photo's pixels as a mix of the product's and the backdrop's colour here.
+  const seen = windows(sums, columns);
+  for (const cell of band) {
+    let at = -1;
+    for (let radius = 1; at < 0; radius++) around(cell, radius, c => { if (at < 0 && onEdge(c)) at = slot[c]! * columns; });
+    if (!seen[at] || !seen[at + 4]) continue;
+    const front = [1, 2, 3].map(v => seen[at + v]! / seen[at]!), back = [5, 6, 7].map(v => seen[at + v]! / seen[at + 4]!), to = slot[cell]! * 2;
+    pixels(cell, i => {
+      const before = plain[i]! / 255, after = fine[i]! / 255;
+      for (let c = 0; c < 3; c++) {
+        const light = SRGB8_TO_LINEAR[rgba[i * 4 + c]!]!;
+        misses[to]! += (light - before * front[c]! - (1 - before) * back[c]!) ** 2;
+        misses[to + 1]! += (light - after * front[c]! - (1 - after) * back[c]!) ** 2;
+      }
+    });
+  }
+  const missed = windows(misses, 2), used = edge.map((_, k) => {
+    const at = k * columns, moved = seen[at + 10]! / seen[at + 11]!;
+    return share(missed[k * 2 + 1]! / missed[k * 2]!, misfit) * share(seen[at + 9]! / seen[at + 8]!, smear) * share(-moved, inward) * share(moved, outward);
   });
-  const misfits = cells.map(cell => {
-    const t = windowSums(cell, misses, 2);
-    return t[0] ? t[1]! / t[0] : Infinity;
-  });
-  const usual = smears.filter((_, k) => misfits[k]! < misfit[1]).sort((a, b) => a - b);
-  if (!usual.length) return plain;
-  const full = Math.max(smear[0], Math.min(smear[1], smearOverTypical * usual[usual.length >> 1]!));
-  const share = (value: number, from: number, to: number) => Math.max(0, Math.min(1, (to - value) / (to - from)));
   const trust = new Float64Array(cw * ch);
-  cells.forEach((cell, k) => { trust[cell] = share(misfits[k]!, misfit[0], misfit[1]) * share(smears[k]!, full, full + smearFade); });
+  for (const cells of [band, deeper]) for (const cell of cells) {
+    let sum = 0, count = 0;
+    around(cell, 2, c => { if (onEdge(c)) { sum += used[slot[c]!]!; count++; } });
+    trust[cell] = sum / count;
+  }
 
+  // Noise in the fits is settled by depth too, now that they have been judged as they came.
+  settle(255, i => fine[i]! >= 128 && fine[i]! < 250);
+  settle(0, i => fine[i]! > 0 && fine[i]! < 64);
   // Blended between cell centres, so a stretch that is used runs into one that is not without a step.
   const out = plain.slice();
-  for (const cell of cells) eachPixel(cell, i => {
-    const change = cut[i * 4 + 3]! - plain[i]!;
-    if (!change) return;
-    const sx = Math.max(0, Math.min(cw - 1, (i % width + 0.5) * cw / width - 0.5));
-    const sy = Math.max(0, Math.min(ch - 1, (Math.floor(i / width) + 0.5) * ch / height - 0.5));
+  for (const i of open) {
+    const change = fine[i]! - plain[i]!;
+    if (!change) continue;
+    const px = i % width, sx = Math.max(0, Math.min(cw - 1, (px + 0.5) * cw / width - 0.5)), sy = Math.max(0, Math.min(ch - 1, ((i - px) / width + 0.5) * ch / height - 0.5));
     const x0 = Math.floor(sx), y0 = Math.floor(sy);
-    let used = 0, total = 0;
+    let weighed = 0, total = 0;
     for (let y = y0; y <= Math.min(ch - 1, y0 + 1); y++) for (let x = x0; x <= Math.min(cw - 1, x0 + 1); x++) {
-      const weight = inBand[y * cw + x]! * (1 - Math.abs(sx - x)) * (1 - Math.abs(sy - y));
-      used += weight * trust[y * cw + x]!;
+      if (!zone[y * cw + x]) continue;
+      const weight = (1 - Math.abs(sx - x)) * (1 - Math.abs(sy - y));
+      weighed += weight * trust[y * cw + x]!;
       total += weight;
     }
-    if (total) out[i] = Math.round(plain[i]! + change * used / total);
-  });
-  // Method counts the pieces of the matte it is handed on its working grid, and holds the photo when a hair-thin strap no
-  // longer joins two parts there: the plain edge is worth more than that.
+    out[i] = Math.round(plain[i]! + change * weighed / total);
+  }
+  // Method runs these checks on the matte it is handed and holds the photo when one fails: a product of just the smallest
+  // size it takes, or parts that a hair-thin strap joins. The plain edge is worth more than that.
   const small = resampleAlpha(out, width, height, working.width, working.height);
-  return consolidateSubjectMatte(small, working.width, working.height).pieces === 1 ? out : plain;
+  const { reason } = assessSubjectMatte(working, small, { pieces: countSubjectMattePieces(small, working.width, working.height) });
+  return reason === null ? out : plain;
 }
 
-function inverted(alpha: Uint8Array): Uint8Array {
-  const out = new Uint8Array(alpha.length);
-  for (let i = 0; i < out.length; i++) out[i] = 255 - alpha[i]!;
-  return out;
-}
-
-/** First photo pixel of each of `cells` equal parts of `size` pixels, and the end. */
-function cellStarts(cells: number, size: number): Int32Array {
-  const starts = new Int32Array(cells + 1).fill(size);
-  for (let p = size - 1; p >= 0; p--) starts[Math.min(cells - 1, Math.floor((p + 0.5) * cells / size))] = p;
-  return starts;
-}
+/** First photo pixel of each of `cells` equal parts of `size` pixels, and the end; the next part's where one has no pixel. */
+const cellStarts = (cells: number, size: number) => Int32Array.from({ length: cells + 1 }, (_, c) => Math.ceil(c * size / cells - 0.5));
 
 /**
  * Admits a provider cutout as the subject matte of `source`, or names why not. Checks run in this order:

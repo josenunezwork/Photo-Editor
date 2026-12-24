@@ -3,18 +3,36 @@ import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import { localMethodWorkingSource } from './methodLocalSubject';
 import { edgeFromPhoto } from './paidOutlineMatte';
 import {
-  admitEdge, admittedAlpha, EASILY_WORSE, edgeCases, edgeCoverage, edgeOutline, edgePhoto, EDGE_SCENES, EDGE_SHAPES, median, plainEdge, sentCopy,
+  admitEdge, admittedAlpha, EASILY_WORSE, edgeCases, edgeCoverage, edgeOutline, edgePhoto, EDGE_SCENES, EDGE_SHAPES, lightLines, median, plainEdge, sentCopy, softened,
 } from './paidOutlineEdge.testFixture';
 
 describe('the edge of an admitted outline, at full size', () => {
-  it('nearly halves the edge error of a 2048 px photo outlined at 512 px, and worsens none of the 20 cases', () => {
+  it('leaves under a quarter of the edge error of a 2048 px photo outlined at 512 px, and worsens none of the 20 cases', () => {
     const cases = edgeCases(2048, 512), before = median(cases.map(c => c.before)), after = median(cases.map(c => c.after));
     console.info('median edge error', { before: before.toFixed(2), after: after.toFixed(2) },
       Object.fromEntries(cases.filter(c => EASILY_WORSE.includes(c.name)).map(c => [c.name, `${c.before.toFixed(2)} to ${c.after.toFixed(2)}`])));
     expect(cases.length).toBe(20);
     expect(cases.filter(c => EASILY_WORSE.includes(c.name)).length).toBe(3);
     for (const c of cases) expect(c.after, c.name).toBeLessThanOrEqual(c.before);
-    expect(after).toBeLessThan(0.6 * before);
+    expect(after).toBeLessThan(0.25 * before);
+  }, 180_000);
+
+  it('adds no light line or speck inside the product on white, for exact and softer outlines at three canvas sizes', () => {
+    const size = 1024, coverage = edgeCoverage(EDGE_SHAPES.box!, size), added: string[] = [];
+    let cases = 0;
+    for (const name of ['dark product, light grey sweep', 'dark product, contact shadow', 'blue product, beige sweep']) {
+      const photo = edgePhoto(coverage, size, EDGE_SCENES[name]!);
+      for (const cells of [256, 341, 512]) {
+        let outline = edgeOutline(coverage, size, cells, cells);
+        for (let blurs = 0; blurs < 3; blurs++, outline = softened(outline, cells)) {
+          const before = lightLines(photo, coverage, plainEdge(outline, cells, size, size)), after = lightLines(photo, coverage, admittedAlpha(admitEdge(photo, outline, cells)));
+          cases++;
+          if (after > before) added.push(`${name}, ${cells}, softened ${blurs} times: ${before} to ${after}`);
+        }
+      }
+    }
+    expect(cases).toBe(27);
+    expect(added).toEqual([]);
   }, 180_000);
 
   it('takes under 0.3 s on a 4 megapixel photo with a long edge', () => {

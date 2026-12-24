@@ -43,13 +43,14 @@ export const EDGE_SHAPES: Readonly<Record<string, EdgeShape>> = {
   }),
 };
 
-/** Share of each pixel covered by the product. */
+/** Share of each pixel covered by the product, from 16 samples where its corner samples differ. */
 export function edgeCoverage(shape: EdgeShape, width: number, height = width): Float32Array {
   const out = new Float32Array(width * height), size = Math.max(width, height);
   const at = (x: number, y: number) => Number(shape(x - width / 2, y - height / 2, size));
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    let hits = 0;
-    for (let k = 0; k < 16; k++) hits += at(x + (k % 4 + 0.5) / 4, y + ((k >> 2) + 0.5) / 4);
+    const sample = (k: number) => at(x + (k % 4 + 0.5) / 4, y + ((k >> 2) + 0.5) / 4), corners = sample(0) + sample(3) + sample(12) + sample(15);
+    let hits = 4 * corners;
+    if (corners % 4) for (let k = hits = 0; k < 16; k++) hits += sample(k);
     out[y * width + x] = hits / 16;
   }
   return out;
@@ -75,6 +76,24 @@ export function edgePhoto(coverage: Float32Array, width: number, scene: EdgeScen
   return { width, height, rgba };
 }
 
+/** The photo out of focus: its light averaged twice each way over `2 * radius + 1` pixels. */
+export function outOfFocus({ width, height, rgba }: PaidOutlineRaster, radius: number): PaidOutlineRaster {
+  const out = new Uint8Array(rgba.length).fill(255), last = width * height - 1;
+  for (let c = 0; c < 3; c++) {
+    let light = Float32Array.from({ length: width * height }, (_, i) => SRGB8_TO_LINEAR[rgba[i * 4 + c]!]!);
+    for (const step of [1, width, 1, width]) {
+      const from = light;
+      light = from.map((_, i) => {
+        let sum = 0;
+        for (let k = -radius; k <= radius; k++) sum += from[Math.max(0, Math.min(last, i + k * step))]!;
+        return sum / (2 * radius + 1);
+      });
+    }
+    light.forEach((value, i) => { out[i * 4 + c] = Math.round(encodeLinear(value)); });
+  }
+  return { width, height, rgba: out };
+}
+
 /** Area average onto a smaller grid, the nearest pixel on a larger one; `shift` reads that many photo pixels to the left. */
 function shrink(values: ArrayLike<number>, channels: number, width: number, height: number, cw: number, ch: number, shift = 0): Float64Array {
   const out = new Float64Array(cw * ch * channels);
@@ -94,6 +113,16 @@ function shrink(values: ArrayLike<number>, channels: number, width: number, heig
 /** The product's coverage on a `cw` x `ch` canvas, `shift` photo pixels to the right of where it is. */
 export const edgeOutline = (coverage: Float32Array, width: number, cw: number, ch: number, shift = 0): Uint8Array =>
   Uint8Array.from(shrink(coverage, 1, width, coverage.length / width, cw, ch, shift), v => Math.round(255 * v));
+
+/** The outline with a provider's softer rim: one 3x3 binomial blur on its own grid. */
+export const softened = (outline: Uint8Array, cw: number): Uint8Array => outline.map((_, i) => {
+  const ch = outline.length / cw, x = i % cw, y = (i - x) / cw;
+  let sum = 0;
+  for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+    sum += (2 - Math.abs(j)) * (2 - Math.abs(k)) * outline[Math.max(0, Math.min(ch - 1, y + j)) * cw + Math.max(0, Math.min(cw - 1, x + k))]!;
+  }
+  return Math.round(sum / 16);
+});
 
 /** The copy of the photo that was sent: `cw` x `ch`, with `pad` canvas pixels of its own border repeated either side. */
 export function sentCopy(photo: PaidOutlineRaster, cw: number, ch: number, pad = 0): PaidOutlineRaster {
@@ -144,6 +173,23 @@ export function edgeError(photo: PaidOutlineRaster, coverage: Float32Array, scen
     }
   }
   return sum / count;
+}
+
+/**
+ * Light specks and lines inside the product put on white with `alpha`: product pixels at least 20 levels lighter than product
+ * within 4 px on both sides of them in their row. A soft edge is a ramp and has none.
+ */
+export function lightLines(photo: PaidOutlineRaster, coverage: Float32Array, alpha: Uint8Array): number {
+  const { width, height, rgba } = photo;
+  const out = replaceSubjectBackground({ width, height, rgba, subjectAlpha: alpha, background: [255, 255, 255], shadow: 'none' }).rgba;
+  let count = 0;
+  for (let y = 0; y < height; y++) for (let x = 4; x < width - 4; x++) {
+    const i = y * width + x;
+    if (coverage[i]! < 1) continue;
+    const darker = (step: number) => [1, 2, 3, 4].some(k => coverage[i + step * k] === 1 && out[i * 4 + 1]! - out[(i + step * k) * 4 + 1]! >= 20);
+    if (darker(-1) && darker(1)) count++;
+  }
+  return count;
 }
 
 const edgePixelsOf = new WeakMap<Float32Array, number[]>();
