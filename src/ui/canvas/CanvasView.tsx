@@ -4,7 +4,6 @@ import { HUB_KEEP_WAIT, hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/a
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { CullWait } from '@/ui/projects/CullWait';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
-import { layerTransformSize } from '@/lib/layer/layerQuad';
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
@@ -71,7 +70,7 @@ import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePa
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
-import { Component, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react';
 
 import { Eye, GripVertical } from 'lucide-react';
 import { Sparkles } from '@/ui/icons/startupIcons';
@@ -79,7 +78,7 @@ import { Sparkles } from '@/ui/icons/startupIcons';
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { canvasCursor } from './cursors/canvasCursors';
 import { preciseCursorOn, usePreciseCursor } from './cursors/preciseCursor';
-import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand, type BrushRingState } from './overlay/brushRing';
+import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand } from './overlay/brushRing';
 import { paintBrushRing } from './overlay/brushRingPainter';
 import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
 import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';
@@ -217,9 +216,6 @@ import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
 import { useLaunchedFiles } from './hooks/useLaunchedFiles';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
-import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
-import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
-import { isRasterImageFileName } from '@/lib/image/openableImageFile';
 import {
   getHandleFromDataTransferItem,
 } from '@/lib/platform/fsAccess';
@@ -287,8 +283,7 @@ import {
   type NotificationLifetime,
 } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
-import { brushRingMetrics, brushInHand, brushRingMark, type BrushRingMark } from '@/lib/shell/brushRingMetrics';
-import { toolHasFamily } from '@/model/toolRegistry';
+import { brushRingMetrics, brushInHand, brushRingMark } from '@/lib/shell/brushRingMetrics';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText, numberText } from '@/lib/shell/copyFormat';
@@ -301,7 +296,6 @@ import {
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
 import { encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { checkedRgba8BufferByteLength, MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
-import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CarveImage } from '@/lib/seamCarving';
 import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
@@ -327,7 +321,6 @@ import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
 import { CanvasGuideStrips } from '@/ui/canvas/overlay/CanvasGuideStrips';
-import { PhotoPlate } from '@/ui/canvas/overlay/PhotoPlate';
 import { drawPixelGridLines } from '@/ui/canvas/overlay/pixelGridPainter';
 import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
@@ -398,8 +391,6 @@ import {
   usesUnsettledHoverViewportPreview,
 } from '@/lib/effect/interactiveEffectViewportPreview';
 import {
-  isGimpshopProjectFile,
-  isOpenRasterFile,
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
@@ -417,7 +408,7 @@ import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
-import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastTone } from './CanvasActionsContext';
+import { useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastTone } from './CanvasActionsContext';
 import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
 import { matchColorReferences, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
 import type { LutAsset } from '@/model/LutAsset';
@@ -505,15 +496,25 @@ import {
 } from './overlay/overlayPainters';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { CircleItReviewMount, LocalSegmentationFirstUse, SamSelectionFirstUse, type CircleItRegionSourceV1 } from './LocalSelectionFirstUse';
+import { canvasActionApplied, canvasActionAppliedAtRevision, canvasActionNoOp } from './canvasActionOutcomes';
+import { attachSourceRawDigest, compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
+export { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
+import { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
+export { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
+import { isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, normalizeProjectFileName } from './canvasFileRouting';
+import { createCanvasIdleRenderController, installObservedDirtyRef, installObservedPresenceRef } from './canvasIdleRenderController';
+import { ANTS_COMMITTED_STEP_MS, ANTS_PREVIEW_STEP_MS, antsDashStep, overlayRepaintIsRedundant, overlayUsesLiveCursor, type OverlayLiveSignature } from './overlay/overlayLiveSignature';
+import { CanvasZoomReadout } from './overlay/CanvasZoomReadout';
+import { rectMeasurementPlacement, transformMeasurement, type RectMeasurementBox } from './overlay/rectMeasurementPlacement';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
-//   1. First-use surface boundaries             — Local selection loading and retry guards defer optional model work until requested.
-//   2. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
-//   3. Action and reviewed-output contracts     — Bounded results preserve revision identity, source digests, and byte limits.
-//   4. File routing and project utilities       — Classification, remapping, clipboard reads, and cleanup route inputs without leaking ownership.
-//   5. Active targets and chrome helpers        — Layer lookup and shell-state helpers keep target and document-tab presentation aligned.
-//   6. Mutation fences                          — Cancellation checks fail closed before raster work begins.
-//   7. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX (export and merge families: hooks/useCompositeExport.ts, hooks/useLayerMergeActions.ts).
+//   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
+//   2. Discard and project-load records         — The shapes the discard prompt and a loaded project's layers share.
+//   3. Clipboard and project utilities          — Clipboard reads and cleanup route inputs without leaking ownership.
+//   4. Active targets and chrome helpers        — Layer lookup and shell-state helpers keep target and document-tab presentation aligned.
+//   5. Mutation fences                          — Cancellation checks fail closed before raster work begins.
+//   6. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX (export and merge families: hooks/useCompositeExport.ts, hooks/useLayerMergeActions.ts).
 // Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, recoverySessionDismissal.test.ts, pixelOps/spatialContentAwareFill.test.ts.
 // 2026-09-15 (ADR 0068 §2 addendum): the bottom-right view bar is overlay/CanvasViewBar.tsx and
 // the corner's four seat insets are overlay/canvasCornerSeats.ts, which also declares
@@ -523,138 +524,13 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 // hooks/useCompositeExport.ts and the five layer-merge actions are
 // hooks/useLayerMergeActions.ts; both take ports and neither may import this file back. A
 // second chmod-000 probe failed 53 suites — 47 read it as text, 6 import it.
+// 2026-12-24 (ADR 2105, split into named parts): moved out unchanged, imported back here —
+// LocalSelectionFirstUse.tsx, canvasActionOutcomes.ts, compositeSnapshotIdentity.ts,
+// placeDocumentCompositeCopy.ts, canvasFileRouting.ts, canvasIdleRenderController.ts,
+// overlay/overlayLiveSignature.ts, overlay/CanvasZoomReadout.tsx, overlay/rectMeasurementPlacement.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// ── 1. First-use surface boundaries ──────────────────────────────────────────
-
-// The bundled segmentation runtime is large and strictly local. This first-use
-// host owns candidate preparation/review; Canvas only supplies a narrow
-// composite capture and publishes the accepted ordinary selection.
-interface LocalSegmentationFirstUseBoundaryProps {
-  readonly children: ReactNode;
-  readonly resetKey: number;
-  readonly onDismiss: () => void;
-  readonly onRetry: () => void;
-}
-
-class LocalSegmentationFirstUseBoundary extends Component<LocalSegmentationFirstUseBoundaryProps, { readonly failed: boolean }> {
-  state = { failed: false };
-
-  static getDerivedStateFromError(): { readonly failed: true } { return { failed: true }; }
-
-  componentDidUpdate(previous: LocalSegmentationFirstUseBoundaryProps): void {
-    if (previous.resetKey !== this.props.resetKey && this.state.failed) this.setState({ failed: false });
-  }
-
-  render(): ReactNode {
-    if (!this.state.failed) return this.props.children;
-    return (
-      <Dialog
-        description="The on-device selection tool could not load."
-        onOpenChange={(open) => { if (!open) this.props.onDismiss(); }}
-        open
-        title="Load Local Selection"
-      >
-        <p className="text-[12px] leading-5 text-secondary">This feature needs to load once while you’re online. Your photo is unchanged. Try again when this device has a connection; after the first use it works offline.</p>
-        <div className={DIALOG_FOOTER_CLASS}>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={this.props.onDismiss} type="button">Use Manual Selection</button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={this.props.onRetry} type="button">Try Again</button>
-        </div>
-      </Dialog>
-    );
-  }
-}
-
-interface LocalSegmentationFirstUseProps {
-  readonly initialKind: 'subject' | 'background' | 'sky-estimate';
-  readonly captureSource: () => import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSourceCapture | null;
-  readonly onClose: () => void;
-  readonly onPreparationFailure: () => void;
-  readonly publishAcceptedSelection: import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSelectionHostProps['publishAcceptedSelection'];
-}
-
-interface SamSelectionFirstUseProps {
-  readonly sourceVersion: string;
-  readonly captureSource: () => import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSourceCapture | null;
-  readonly onClose: () => void;
-  readonly onPreparationFailure: () => void;
-  readonly publishAcceptedSelection: import('./segmentation-lazy/SamSelectionHost').SamSelectionHostProps['publishAcceptedSelection'];
-}
-
-function SamSelectionFirstUse(props: SamSelectionFirstUseProps): ReactNode {
-  const Host = useMemo(() => retryableSurface<SamSelectionFirstUseProps>(() => __AGENTIC_PROVIDERS__ ? import('./segmentation-lazy/SamSelectionHost').then((module) => ({ default: module.SamSelectionHost })) : Promise.resolve({ default: () => null }), 'Local Selection', 'inline'), []);
-  return <Suspense fallback={<DialogWait name="object selection" shape={{ title: null }} onClose={props.onClose} />}><Host {...props} onLoadClose={props.onClose} /></Suspense>;
-}
-
-function LocalSegmentationFirstUse(props: LocalSegmentationFirstUseProps): ReactNode {
-  const [attempt, setAttempt] = useState(0);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `attempt` must create a fresh lazy payload so Try Again can retry a rejected dynamic import.
-  const Host = useMemo(() => retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).LocalSegmentationSelectionHost }), 'Local Selection', 'inline'), [attempt]);
-  return (
-    <LocalSegmentationFirstUseBoundary onDismiss={props.onClose} onRetry={() => setAttempt((value) => value + 1)} resetKey={attempt}>
-      <Suspense fallback={<DialogWait name="local selection" shape={{ widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 6, title: null }} onClose={props.onClose} />}><Host {...props} onLoadClose={props.onClose} /></Suspense>
-    </LocalSegmentationFirstUseBoundary>
-  );
-}
-
-/*
- * CR7 Cut 2 — Circle It's ring review.
- *
- * It rides the ALREADY REGISTERED `segmentation-lazy` root through its own
- * dynamic import, exactly as the first-use dialog above does. Nothing about the
- * ring, the candidate model, or the copy may be reachable from this file
- * statically: `scripts/check-segmentation-lazy-boundary.ts` fails the build if
- * any of it appears in an eager sourcemap.
- */
-type CircleItRegionSourceV1 = Readonly<{
-  document: EditorDocument;
-  candidate: 'subject' | 'background' | 'skin' | 'sky-estimate';
-  correlationId: string;
-  /** Exactly one of these is set; `points` is a drawn ring, `coverage` a selection. */
-  points: readonly PointShape[] | null;
-  coverage: Float32Array | null;
-  width: number;
-  height: number;
-  ringKey: string;
-}>;
-
-interface CircleItReviewMountProps {
-  readonly region: CircleItRegionSourceV1;
-  readonly captureSource: () => import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSourceCapture | null;
-  readonly onAccept: (selection: Selection, label: string) => boolean;
-  readonly onCancel: () => void;
-  readonly onDrawAgain?: () => void;
-  readonly announce?: (sentence: string) => void;
-  readonly featherRadius: number;
-}
-
-const CircleItCandidateHostLazy = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).CircleItCandidateHost }), 'Local Selection', 'corner');
-
-function CircleItReviewMount(props: CircleItReviewMountProps): ReactNode {
-  const { region } = props;
-  return (
-    <Suspense fallback={null}>
-      <CircleItCandidateHostLazy
-        onLoadClose={props.onCancel}
-        announce={props.announce}
-        captureSource={props.captureSource}
-        featherRadius={props.featherRadius}
-        fromRing={region.points !== null}
-        height={region.height}
-        onAccept={props.onAccept}
-        onCancel={props.onCancel}
-        onDrawAgain={props.onDrawAgain}
-        ringCoverage={region.coverage}
-        ringKey={region.ringKey}
-        ringPoints={region.points}
-        skyRequested={region.candidate === 'sky-estimate'}
-        width={region.width}
-      />
-    </Suspense>
-  );
-}
-
-// ── 2. Lazy surfaces and inline projection ───────────────────────────────────
+// ── 1. Lazy surfaces and inline projection ───────────────────────────────────
 
 type PixelProvenanceInspectorComponent = ComponentType<{
   readonly onOpenChange: (open: boolean) => void;
@@ -792,7 +668,7 @@ export function documentForInlineTextEdit(
   return projection;
 }
 
-// ── 3. Action and reviewed-output contracts ──────────────────────────────────
+// ── 2. Discard and project-load records ──────────────────────────────────────
 
 interface ConfirmDiscardState {
   resolve: (confirmed: boolean) => void;
@@ -810,170 +686,7 @@ interface LoadedProjectLayer {
   mask: LoadedProjectMask | null;
 }
 
-function canvasActionNoOp(reason: string, revision: number | null, sideEffect: CanvasActionOutcome['sideEffect'] = 'document'): CanvasActionOutcome {
-  return createCanvasActionOutcome({
-    documentRevisionAfter: revision,
-    documentRevisionBefore: revision,
-    reason,
-    sideEffect,
-    status: 'no-op',
-  });
-}
-
-function canvasActionAppliedAtRevision(
-  historyLabel: string,
-  revisionBefore: number | null,
-  revisionAfter: number,
-  sideEffect: CanvasActionOutcome['sideEffect'] = 'document',
-): CanvasActionOutcome {
-  return createCanvasActionOutcome({
-    documentRevisionAfter: revisionAfter,
-    documentRevisionBefore: revisionBefore,
-    historyLabel,
-    sideEffect,
-    status: 'applied',
-  });
-}
-
-function canvasActionApplied(
-  historyLabel: string,
-  revisionBefore: number | null,
-  sideEffect: CanvasActionOutcome['sideEffect'] = 'document',
-): CanvasActionOutcome {
-  return createCanvasActionOutcome({
-    documentRevisionAfter: useEditorStore.getState().document?.revision ?? null,
-    documentRevisionBefore: revisionBefore,
-    historyLabel,
-    sideEffect,
-    status: 'applied',
-  });
-}
-
-/** A reviewed export is valid only while the exact document object and revision survive encoding. */
-export function compositeSnapshotIdentityMatches(
-  current: EditorDocument | null,
-  expectedDocument: EditorDocument,
-  expectedDocumentId: string | undefined,
-  expectedRevision: number | undefined,
-): boolean {
-  return current === expectedDocument
-    && current.id === expectedDocument.id
-    && (expectedDocumentId === undefined || current.id === expectedDocumentId)
-    && (expectedRevision === undefined || current.revision === expectedRevision);
-}
-
-export function librarySnapshotIdentityMatches(
-  current: EditorDocument | null,
-  expectedDocument: EditorDocument,
-  request: LibrarySnapshotCaptureRequest,
-): boolean {
-  return compositeSnapshotIdentityMatches(
-    current,
-    expectedDocument,
-    request.documentId,
-    request.expectedRevision,
-  );
-}
-
-/** Pure pre-readback guard for reviewed exports; encoded scaling is irrelevant. */
-export function reviewedExportSourceFitsBound(width: number, height: number, maxPixels: number): boolean {
-  return Number.isSafeInteger(width) && Number.isSafeInteger(height) && Number.isSafeInteger(maxPixels)
-    && width > 0 && height > 0 && maxPixels > 0 && width * height <= maxPixels;
-}
-
-/** Cross-document copies intentionally have a stricter fixed readback ceiling. */
-export function placeDocumentCompositeCopyFitsReadbackBound(width: number, height: number): boolean {
-  return reviewedExportSourceFitsBound(width, height, 16_000_000) && width * height * 4 <= 64 * 1024 * 1024;
-}
-
-/** A caller's final-copy fence can only revoke. A broken predicate is revoked. */
-export function placeDocumentCompositeCopyIsCurrent(assertCurrent: (() => boolean) | undefined): boolean {
-  if (!assertCurrent) return true;
-  try { return assertCurrent() === true; } catch { return false; }
-}
-
-/** A provisional layer must never outlive a revoked final-copy review. */
-export function retainPlacedDocumentCompositeResource(
-  assertCurrent: (() => boolean) | undefined,
-  dispose: () => void,
-): boolean {
-  if (placeDocumentCompositeCopyIsCurrent(assertCurrent)) return true;
-  try { dispose(); } catch { /* best-effort cleanup cannot authorize publication */ }
-  return false;
-}
-
-function attachSourceRawDigest(snapshot: CompositeSnapshot, sourceRawDigest: string | undefined): CompositeSnapshot {
-  if (!sourceRawDigest) return snapshot;
-  const result = Object.create(null) as CompositeSnapshot;
-  Object.assign(result, snapshot, { sourceRawDigest });
-  return Object.freeze(result);
-}
-
-/** The review witness and commit path share this exact raw-pixel digest domain. */
-export function digestPlacedDocumentCompositePixels(pixels: Uint8Array): Promise<string> {
-  return sha256Bytes(pixels, { domain: 'gimpshop-place-document-composite-v1' });
-}
-
-// ── 4. File routing and project utilities ────────────────────────────────────
-
-/** True for any file this editor can open into a document tab (image or project). */
-function isOpenableFile(file: File): boolean {
-  return (
-    isProjectArchiveFileCandidate(file)
-    || isGimpshopProjectFile(file)
-    || isOpenRasterFile(file)
-    || isPhotoshopFileCandidate(file)
-    || isSupportedImageFile(file)
-  );
-}
-
-/** Name-only variant for directory enumeration, where only the entry name is known. */
-function isOpenableFileName(name: string): boolean {
-  const lower = name.toLowerCase();
-  return (
-    // `.gimpshoproj` routes to a Library import, not a tab — but it is still an
-    // "openable" name so folder scans and drops hand it to `openFileByMode`.
-    lower.endsWith(PROJECT_ARCHIVE_EXTENSION)
-    || lower.endsWith('.gimpshop')
-    || lower.endsWith('.ora')
-    || lower.endsWith('.psd')
-    || lower.endsWith('.psb')
-    // Single images: the shared list (openableImageFile.ts), also used by project import and the CLI.
-    || isRasterImageFileName(lower)
-    || hasForeignImageExtension(lower)
-  );
-}
-
-/**
- * `.gimpshoproj` portable-project extension + MIME. Mirrored locally (the
- * canonical `isProjectArchiveFile` lives in `project/projectArchive.ts`) so the
- * dispatch decision costs no static import of the heavy archive codec —
- * projectArchive is a dynamic-import-only chunk (design brief: entry ≤420 kB gzip).
- * ORDERING TRAP: `'x.gimpshoproj'.endsWith('.gimpshop')` is FALSE, so this never
- * collides with `isGimpshopProjectFile`; the archive branch is nonetheless
- * dispatched FIRST (see `openFileByMode`) so no lax sniff could ever shadow it.
- */
-const PROJECT_ARCHIVE_EXTENSION = '.gimpshoproj';
-const PROJECT_ARCHIVE_MIME_TYPE = 'application/x-gimpshop-project';
-
-function isProjectArchiveFileCandidate(file: Pick<File, 'name' | 'type'>): boolean {
-  return (
-    file.name.toLowerCase().endsWith(PROJECT_ARCHIVE_EXTENSION)
-    || file.type === PROJECT_ARCHIVE_MIME_TYPE
-  );
-}
-
-const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
-
-function isPhotoshopFileCandidate(file: Pick<File, 'name' | 'type'>): boolean {
-  const name = file.name.toLowerCase();
-  return name.endsWith('.psd') || name.endsWith('.psb') || file.type.toLowerCase() === PHOTOSHOP_MIME_TYPE;
-}
-
-function normalizeProjectFileName(name: string): string {
-  const withoutExtension = name.trim().replace(/(?:\.gimpshop)+$/i, '');
-  return sanitizeFileName(withoutExtension) + '.gimpshop';
-}
+// ── 3. Clipboard and project utilities ───────────────────────────────────────
 
 async function readImageFileFromClipboard(): Promise<File | null> {
   const copying = imageCopyInProgress();
@@ -1004,7 +717,7 @@ function closeLoadedProjectLayers(layers: LoadedProjectLayer[]): void {
   }
 }
 
-// ── 5. Active targets and chrome helpers ─────────────────────────────────────
+// ── 4. Active targets and chrome helpers ─────────────────────────────────────
 
 function activeRasterLayer(document: EditorDocument | null): Layer | null {
   return activeUnlockedRasterLayer(document);
@@ -1075,7 +788,7 @@ function isLocalBlobDownloadActivation(event: Event): boolean {
     && event.target.href.startsWith('blob:');
 }
 
-// ── 6. Mutation fences ───────────────────────────────────
+// ── 5. Mutation fences ───────────────────────────────────
 
 /**
  * Canvas photo operations can yield before their GPU readback. Keep the
@@ -1089,89 +802,7 @@ function assertCanvasMutationActive(options?: CanvasMutationOptions): void {
   if (options?.signal?.aborted) throw new Error('Canvas mutation was canceled before it began.');
 }
 
-// ── 7. Canvas coordinator ────────────────────────────────────────────────────
-
-/**
- * The live (ref-read) inputs of one overlay frame — everything the overlay's rAF
- * loop can observe *without* its effect tearing down and rebuilding.
- *
- * Every reference member is deliberately `unknown`: the fence compares them by
- * IDENTITY and must never look inside one. `brushCursorRef` is handed a fresh
- * `{x, y}` per pointer move, so identity can over-paint by a frame but can never
- * under-paint — whereas a value comparison would silently under-paint the day a
- * writer starts mutating a point in place.
- */
-export interface OverlayLiveSignature {
-  /** `prefersReducedMotionRef.current` — pins the ants' dash phase to 0 when set. */
-  readonly reducedMotion: boolean;
-  /** `overlay.width` — assigning it is what CLEARS the canvas, so it belongs here. */
-  readonly surfaceWidth: number;
-  /** `overlay.height` — likewise. */
-  readonly surfaceHeight: number;
-  /** `viewportRef.current.panX` — pan/zoom reads from ref so the rAF loop stays mounted. */
-  readonly viewportPanX: number;
-  /** `viewportRef.current.panY`. */
-  readonly viewportPanY: number;
-  /** `viewportRef.current.zoom`. */
-  readonly viewportZoom: number;
-  /** `brushCursorRef.current`. */
-  readonly cursor: unknown;
-  /** Sampling point in document coordinates. */
-  readonly cloneSource: unknown;
-  /** `cloneAlignedOffsetRef.current`. */
-  readonly cloneAlignedOffset: unknown;
-  /** `cloneRef.current.sampleOffset`, else a Healing stroke's `sourceOffset`: a stroke in progress moves the source marker with it. */
-  readonly cloneStrokeOffset: unknown;
-  /** `quickMaskStrokeRef.current` — the session object is mutated IN PLACE. */
-  readonly quickMaskSession: unknown;
-  /** `quickMaskStrokeRef.current.revision`, or -1 with no session: the in-place mutation's witness. */
-  readonly quickMaskRevision: number;
-  /** `selectionMoveRef.current.delta` — replaced (never mutated) per move while a selection is carried. */
-  readonly selectionCarry: unknown;
-  /** `guideSnapMarksRef.current` while a layer or guide drag is live; replaced (never mutated) per move. */
-  readonly snapMarks: unknown;
-  /** Fade step of the newest snap mark, or -1 with none; stops moving once the mark has gone. */
-  readonly snapFadeStep: number;
-  /** `overlayMotionStep()` — moves every frame while a pulse fades on the photo; 0 with none, so rest stays skipped. */
-  readonly motionStep: number;
-  /** `hoveredHandleKey` of the handle under the pointer, which is drawn a size up. */
-  readonly hoveredHandle: string;
-  /** `moveRef.current.marks` — replaced (never mutated) per move while a layer is dragged. */
-  readonly moveMarks: unknown;
-  /** `moveHoverRef.current` with the Move tool, else null: the layer a press would pick up. */
-  readonly moveHover: string | null;
-  /** The store's `selectedLayerIds` with Move or Transform, else null: whose outlines or shared frame are drawn. */
-  readonly moveSelection: unknown;
-  /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
-  readonly pressBlocked: boolean;
-  /** `brushRingHiddenRef.current` — no ring while panning or picking a color. */
-  readonly brushRingHidden: boolean;
-  /** `brushRingStateRef.current` — replaced (never mutated) by a resize drag or a smoothed stroke. */
-  readonly brushRingState: BrushRingState | null;
-  /** Which way the brush in hand works, as marks on its ring: the mode, reversed by Alt or by a stroke that began with it. */
-  readonly ringMark: BrushRingMark;
-  /** The ring is answering a new size or hardness. With motion on `motionStep` moves too; under reduce motion only this does. */
-  readonly brushAnswering: boolean;
-  /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
-  readonly antsCommittedStep: number;
-  /** Whole-pixel dash step of the wand/overlay preview ants; 0 with no preview ants or under reduced motion. */
-  readonly antsPreviewStep: number;
-}
-
-/** Milliseconds per one-pixel dash step: committed ants march at 12.5 px/s, previews at ~8.3 px/s. */
-export const ANTS_COMMITTED_STEP_MS = 80;
-export const ANTS_PREVIEW_STEP_MS = 120;
-
-/**
- * The ants' dash offset, in whole pixels. Stepping instead of a continuous
- * `now / period` keeps every dash edge on the pixel grid (crisp at any zoom)
- * and is what lets the idle fence skip the frames between steps: the ants then
- * repaint 12.5 times a second instead of at the display rate. Pinned to 0
- * under reduced motion. A hidden tab runs no rAF at all, so it paints nothing.
- */
-export function antsDashStep(nowMs: number, stepMs: number, reducedMotion: boolean): number {
-  return reducedMotion ? 0 : Math.floor(nowMs / stepMs);
-}
+// ── 6. Canvas coordinator ────────────────────────────────────────────────────
 
 /** True while the WebGL display is lost, being restored, or has failed: canvas presses are ignored. */
 export function canvasPressIsBlockedByDisplay(engineErrorShown: boolean, contextRestorePending: boolean): boolean {
@@ -1190,374 +821,6 @@ export function refuseLayerEditDuringQuickMask(
   if (!quickMaskActive) return false;
   showToast(QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
   return true;
-}
-
-/**
- * PERF/F10 — the overlay's idle repaint fence.
- *
- * The overlay rAF loop clears and repaints the whole DPR-scaled 2D canvas on
- * every frame — a measured ~0.30 ms of GPU fill each time, ~18 ms per second at
- * 60 Hz, on an editor nobody is touching. It is also the ONLY surface that keeps an
- * idle page compositing at all: the sibling WebGL loop already gates on
- * `dirtyRef`, and an idle editor runs no CSS animations.
- *
- * Everything the overlay draws is either an effect dependency — a change there
- * tears the loop down and rebuilds it, and a rebuilt loop always paints its
- * first frame — or one of the live values in `OverlayLiveSignature`, read from
- * refs on purpose so a pointer move never restarts the load-order-sensitive
- * loop. A frame whose live values equal the last PAINTED frame's would put the
- * same pixels back, so it is skipped and the previous frame is left on screen.
- *
- * Marching ants are the one genuinely time-driven consumer. Their dash offset
- * moves in whole-pixel steps (`antsDashStep`), and the step numbers are in the
- * signature, so a frame between two steps is skipped like any idle frame: the
- * ants repaint at their own calm step rate, not the display's. Under
- * `prefers-reduced-motion` both steps pin to 0 and the dashes are static; as
- * `reducedMotion` is in the signature too, flipping it repaints once either way.
- */
-export function overlayRepaintIsRedundant(
-  painted: OverlayLiveSignature | null,
-  live: OverlayLiveSignature,
-): boolean {
-  // Nothing painted yet by THIS effect instance. The canvas still holds the
-  // previous instance's pixels, so the first frame must always repaint —
-  // otherwise a restart whose new inputs draw nothing leaves stale affordances.
-  if (painted === null) return false;
-  return painted.reducedMotion === live.reducedMotion
-    && painted.antsCommittedStep === live.antsCommittedStep
-    && painted.antsPreviewStep === live.antsPreviewStep
-    && painted.surfaceWidth === live.surfaceWidth
-    && painted.surfaceHeight === live.surfaceHeight
-    && painted.viewportPanX === live.viewportPanX
-    && painted.viewportPanY === live.viewportPanY
-    && painted.viewportZoom === live.viewportZoom
-    && painted.cursor === live.cursor
-    && painted.cloneSource === live.cloneSource
-    && painted.cloneAlignedOffset === live.cloneAlignedOffset
-    && painted.cloneStrokeOffset === live.cloneStrokeOffset
-    && painted.quickMaskSession === live.quickMaskSession
-    && painted.quickMaskRevision === live.quickMaskRevision
-    && painted.selectionCarry === live.selectionCarry
-    && painted.ringMark === live.ringMark
-    && painted.brushAnswering === live.brushAnswering
-    && painted.snapMarks === live.snapMarks
-    && painted.snapFadeStep === live.snapFadeStep
-    && painted.motionStep === live.motionStep
-    && painted.hoveredHandle === live.hoveredHandle
-    && painted.moveMarks === live.moveMarks
-    && painted.moveHover === live.moveHover
-    && painted.moveSelection === live.moveSelection
-    && painted.pressBlocked === live.pressBlocked
-    && painted.brushRingHidden === live.brushRingHidden
-    && painted.brushRingState === live.brushRingState;
-}
-
-/**
- * True when this overlay instance draws something at the live pointer: the brush
- * ring (and the clone source preview, whose tools are brush-cursor tools), the
- * Eyedropper's sample footprint, or a marquee/lasso drag's cursor readout. Every
- * other tool leaves the cursor out of the fence, so moving the mouse repaints
- * nothing. Both inputs are effect dependencies, so a tool switch or a drag start
- * rebuilds the loop and its first frame paints the current pointer.
- */
-export function overlayUsesLiveCursor(
-  activeTool: Parameters<typeof toolHasFamily>[0],
-  interactionType: string | null,
-): boolean {
-  return activeTool === 'picker'
-    || toolHasFamily(activeTool, 'brush-cursor')
-    || interactionType === 'marquee'
-    || interactionType === 'lasso'
-    || interactionType === 'magneticLasso';
-}
-
-const DEFAULT_IDLE_RETIREMENT_MS = 15_000;
-
-/**
- * Wraps a boolean dirty ref's `.current` property so every `dirtyRef.current = true`
- * (in `CanvasView` or any hook handed the ref) wakes the on-demand render scheduler
- * without requiring a perpetual idle animation-frame loop.
- */
-export function installObservedDirtyRef(
-  ref: { current: boolean },
-  onDirty: () => void,
-): void {
-  let value = ref.current;
-  Object.defineProperty(ref, 'current', {
-    configurable: true,
-    enumerable: true,
-    get() {
-      return value;
-    },
-    set(next: boolean) {
-      value = next;
-      if (next) onDirty();
-    },
-  });
-}
-
-/**
- * Wraps a nullable ref's `.current` property so null <-> non-null transitions
- * (such as starting or ending a Quick Mask paint stroke) wake the on-demand render loop.
- */
-export function installObservedPresenceRef<T>(
-  ref: { current: T | null },
-  onToggle: () => void,
-): void {
-  let value = ref.current;
-  Object.defineProperty(ref, 'current', {
-    configurable: true,
-    enumerable: true,
-    get() {
-      return value;
-    },
-    set(next: T | null) {
-      const toggled = (value === null) !== (next === null);
-      value = next;
-      if (toggled) onToggle();
-    },
-  });
-}
-
-export interface IdleRetirablePool {
-  readonly idleRetirementMs?: number;
-  retireIdle(nowMs: number): void;
-  nextIdleRetirementDelayMs?(nowMs: number): number | null;
-}
-
-export interface CanvasIdleRenderControllerOptions {
-  readonly onFrame: (nowMs: number) => void;
-  readonly canWake: () => boolean;
-  readonly needsAnotherFrame: () => boolean;
-  readonly requestFrame?: (callback: FrameRequestCallback) => number;
-  readonly cancelFrame?: (id: number) => void;
-  readonly setTimer?: (callback: () => void, delayMs: number) => number;
-  readonly clearTimer?: (id: number) => void;
-  readonly now?: () => number;
-}
-
-export interface CanvasIdleRenderController {
-  schedule(): void;
-  beginPass(): boolean;
-  endPass(): void;
-  armIdleRetirement(
-    pool: IdleRetirablePool,
-    isLive: () => boolean,
-    runRetire: (nowMs: number) => boolean,
-  ): void;
-  cancelIdleRetirement(): void;
-  dispose(): void;
-}
-
-/**
- * Coordinates on-demand `requestAnimationFrame` scheduling and cancellable
- * idle FBO retirement so `CanvasView` stops waking the main thread while idle.
- */
-export function createCanvasIdleRenderController(
-  options: CanvasIdleRenderControllerOptions,
-): CanvasIdleRenderController {
-  const requestFrame = options.requestFrame ?? ((cb) => window.requestAnimationFrame(cb));
-  const cancelFrame = options.cancelFrame ?? ((id) => window.cancelAnimationFrame(id));
-  const setTimer = options.setTimer ?? ((cb, delayMs) => window.setTimeout(cb, delayMs));
-  const clearTimer = options.clearTimer ?? ((id) => window.clearTimeout(id));
-  const now = options.now ?? (() => performance.now());
-
-  let frame = 0;
-  let renderDepth = 0;
-  let disposed = false;
-  let idleRetirementTimer: number | null = null;
-
-  const cancelIdleRetirement = () => {
-    if (idleRetirementTimer !== null) {
-      clearTimer(idleRetirementTimer);
-      idleRetirementTimer = null;
-    }
-  };
-
-  const schedule = () => {
-    if (disposed || renderDepth > 0 || frame !== 0 || !options.canWake()) return;
-    frame = requestFrame((nowMs) => {
-      frame = 0;
-      if (disposed) return;
-      options.onFrame(nowMs);
-    });
-  };
-
-  const beginPass = () => {
-    if (disposed) return false;
-    renderDepth += 1;
-    return true;
-  };
-
-  const endPass = () => {
-    renderDepth -= 1;
-    if (disposed || renderDepth > 0) return;
-    if (options.needsAnotherFrame()) {
-      schedule();
-    } else if (frame !== 0) {
-      cancelFrame(frame);
-      frame = 0;
-    }
-  };
-
-  const scheduleRetirementTick = (
-    pool: IdleRetirablePool,
-    isLive: () => boolean,
-    runRetire: (nowMs: number) => boolean,
-    armedAt: number,
-    targetDurationMs: number,
-    delayMs: number,
-  ) => {
-    idleRetirementTimer = setTimer(() => {
-      idleRetirementTimer = null;
-      if (disposed || !isLive()) return;
-      const fireNow = now();
-      const remainingMs = targetDurationMs - (fireNow - armedAt);
-      if (remainingMs > 0) {
-        scheduleRetirementTick(pool, isLive, runRetire, armedAt, targetDurationMs, Math.ceil(remainingMs));
-        return;
-      }
-      if (!runRetire(fireNow)) return;
-      const followUpMs = pool.nextIdleRetirementDelayMs?.(fireNow) ?? null;
-      if (followUpMs !== null) {
-        const nextDelayMs = Math.max(1, Math.ceil(followUpMs));
-        scheduleRetirementTick(pool, isLive, runRetire, fireNow, nextDelayMs, nextDelayMs);
-      }
-    }, delayMs);
-  };
-
-  const armIdleRetirement = (
-    pool: IdleRetirablePool,
-    isLive: () => boolean,
-    runRetire: (nowMs: number) => boolean,
-  ) => {
-    cancelIdleRetirement();
-    if (disposed || !isLive()) return;
-    const retirementMs = pool.idleRetirementMs ?? DEFAULT_IDLE_RETIREMENT_MS;
-    const armedAt = now();
-    if (!runRetire(armedAt)) return;
-    scheduleRetirementTick(pool, isLive, runRetire, armedAt, retirementMs, retirementMs);
-  };
-
-  const dispose = () => {
-    disposed = true;
-    cancelIdleRetirement();
-    if (frame !== 0) {
-      cancelFrame(frame);
-      frame = 0;
-    }
-  };
-
-  return { schedule, beginPass, endPass, armIdleRetirement, cancelIdleRetirement, dispose };
-}
-
-const CanvasZoomReadout = memo(function CanvasZoomReadout({
-  controllerRef,
-}: {
-  controllerRef: { current: ((zoom: number) => void) | null };
-}) {
-  const [zoomReadout, setZoomReadout] = useState<number | null>(null);
-  const timeoutRef = useRef<number | null>(null);
-
-  useLayoutEffect(() => {
-    controllerRef.current = (zoom: number) => {
-      setZoomReadout(zoom);
-      if (timeoutRef.current !== null) {
-        window.clearTimeout(timeoutRef.current);
-      }
-      timeoutRef.current = window.setTimeout(() => setZoomReadout(null), 700);
-    };
-
-    return () => {
-      controllerRef.current = null;
-      if (timeoutRef.current !== null) {
-        window.clearTimeout(timeoutRef.current);
-        timeoutRef.current = null;
-      }
-    };
-  }, [controllerRef]);
-
-  if (zoomReadout === null) {
-    return null;
-  }
-
-  return (
-    <PhotoPlate className="absolute left-1/2 top-9 z-[12] -translate-x-1/2" text={Math.round(zoomReadout * 100).toString() + '%'} />
-  );
-});
-
-export interface RectMeasurementBox {
-  readonly height: number;
-  readonly width: number;
-}
-
-/**
- * Where the "1600 x 1000 px" chip goes, in canvas-surface pixels.
- *
- * It is painted 8 px past the rect's bottom-right and flips to the other side
- * of an edge only when it would otherwise leave the BITMAP. That is the whole
- * of what it knew: the bitmap. The floating chrome over the same corner is DOM,
- * painted on top of this canvas and invisible to it, so with Free Transform on
- * a fit-to-window raster the chip landed underneath the Jobs launcher — the
- * user's only live readout of the size they are dragging, hidden behind a
- * button.
- *
- * The reserve is deliberately narrow. It applies ONLY when the chip would land
- * in the bottom-right corner on BOTH axes, which is the only place the stack
- * lives; every other input returns the position it returned before. A reserve
- * on one axis alone would send the chip wandering away from the corner it is
- * measuring, which is worse than the collision.
- */
-export function rectMeasurementPlacement(
-  anchor: { readonly x: number; readonly y: number },
-  size: RectMeasurementBox,
-  box: RectMeasurementBox,
-  canvasSize: RectMeasurementBox,
-): { x: number; y: number } {
-  // The launcher's ~78px card plus its 0.75rem inset and air; its tier top at
-  // 148 plus air. Both are the fine-pointer seats, which are the wider ones on
-  // the horizontal and the shorter ones on the vertical, so a coarse pointer
-  // reserves at least as much as it needs on the axis that matters.
-  const RESERVED_RIGHT = 112;
-  const RESERVED_BOTTOM = 160;
-  const flippedX = anchor.x - box.width - 8;
-  const flippedY = anchor.y - box.height - 8;
-  let x = anchor.x + size.width + 8;
-  let y = anchor.y + size.height + 8;
-
-  if (x + box.width > canvasSize.width - 8 && flippedX >= 8) {
-    x = flippedX;
-  }
-
-  if (y + box.height > canvasSize.height - 8 && flippedY >= 8) {
-    y = flippedY;
-  }
-
-  if (
-    x + box.width > canvasSize.width - RESERVED_RIGHT
-    && y + box.height > canvasSize.height - RESERVED_BOTTOM
-  ) {
-    if (flippedX >= 8) {
-      x = flippedX;
-    }
-
-    if (flippedY >= 8) {
-      y = flippedY;
-    }
-  }
-
-  return {
-    x: Math.min(Math.max(8, canvasSize.width - box.width - 8), Math.max(8, x)),
-    y: Math.min(Math.max(8, canvasSize.height - box.height - 8), Math.max(8, y)),
-  };
-}
-
-/**
- * The size the Free Transform readout prints for a quad: the quad's own side
- * lengths (what the Transform fields show), not the layer's pre-transform box.
- */
-export function transformMeasurement(corners: TransformCorners): { w: number; h: number } {
-  return layerTransformSize({ size: { w: 0, h: 0 }, quad: { corners } });
 }
 
 /**
