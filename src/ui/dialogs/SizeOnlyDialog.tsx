@@ -160,6 +160,8 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
   const copy = SIZE_ONLY_COPY[kind];
   return (
     <Dialog
+      dismissable={false}
+      escapeDismissable
       footer={(
         <FrameDialogFooter
           actionLabel={sameSize ? (unchanged ? copy.action : SIZE_ONLY_COPY.resolution) : `${copy.action} to ${dimensionText(shown.size.width, shown.size.height, '')}`}
