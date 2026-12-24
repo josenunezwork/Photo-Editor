@@ -1,4 +1,4 @@
-# Draft ADR: deleting a layer asks nothing and offers Undo
+# ADR 2089 — Draft ADR: deleting a layer asks nothing and offers Undo
 
 Decided 2026-12-24 by the design advisor of the 2026-12-23 UI round, under the owner's delegation of design choices.
 
