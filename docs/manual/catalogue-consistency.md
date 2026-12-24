@@ -65,9 +65,10 @@ Fixed PNGs
 and the correction manifest are byte-identical for the same input bytes, grouping, report,
 policy and installed implementation. Runtime measurements live in a separate file and vary.
 Neither command changes an editor document, approves an output or publishes to a shop.
-Both commands accept `--concurrency` from 1 to 16. The default leaves one available CPU free
-where possible and uses at most four workers. Choose `--concurrency 1` to process one image
-at a time.
+Both commands accept `--concurrency` from 1 to 16. Without it the count follows the
+machine: the cores that are idle, less a quarter of all cores kept free, and only as many workers as free memory holds
+for the largest photo, with an eighth of the RAM kept back. A machine busy with other work gets four, or fewer where
+memory is short. The count never changes a picture. Choose `--concurrency 1` to process one image at a time.
 
 ## Never change light or color
 
