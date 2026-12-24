@@ -1,4 +1,4 @@
-import { MAX_GROUP_MEMBERS, type GroupApprovalVoid, type GroupStopCause } from '@/lib/automation/project/groupEngine';
+import { MAX_GROUP_MEMBERS, type GroupApprovalVoid, type GroupEngineCorrectionView, type GroupStopCause } from '@/lib/automation/project/groupEngine';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 
@@ -32,6 +32,14 @@ const openToKeep = (count: number): string => `${count === 1 ? 'Open it' : 'Open
 
 export type GroupEngineCeilingKind = 'limit' | 'remaining';
 
+/** What became of the last correction, said until the next one. The engine may have charged for one that changed nothing. */
+const CORRECTION_ENDED: Readonly<Record<NonNullable<GroupEngineCorrectionView['last']>, string>> = {
+  corrected: 'Corrected. This is the new result.',
+  unchanged: 'That correction gave no new result, so this is still the one from before. It may have been charged.',
+  closed: 'Nothing was sent.',
+  'not-sent': 'Nothing was sent. Something else was still running, or the connection changed. Try again.',
+};
+
 export const GROUP_ENGINE_COPY = Object.freeze({
   heading: (count: number) => count === 1 ? 'Try the same on this photo?' : `Try the same on these ${countNoun(count, 'photo')}?`,
   words: (words: string) => `“${words}”`,
@@ -54,6 +62,8 @@ export const GROUP_ENGINE_COPY = Object.freeze({
         : `Up to ${money} for the whole run.`
     : `Up to ${money} for all ${count.toString()}.`,
   firstBeforeRest: 'You see the first one before the rest.',
+  goesFirst: 'Photo to send first',
+  goesFirstMark: 'First:',
   approve: (count: number) => count === 1 ? 'Try It' : `Try It on ${count.toString()}`,
   notNow: 'Not Now',
   connectFirst: 'Open the image engine to see who receives these and the most it can cost.',
@@ -61,6 +71,7 @@ export const GROUP_ENGINE_COPY = Object.freeze({
   tooMany: `More than ${countNoun(MAX_GROUP_MEMBERS, 'photo')}. Leave some out first.`,
   cannotSend: 'These photos can’t be sent together as they are. Nothing was sent.',
   workingOnFirst: (name: string | null) => name ? `Working on the first one: ${name}.` : 'Working on the first one.',
+  correctingFirst: (name: string | null) => name ? `Correcting the first one: ${name}.` : 'Correcting the first one.',
   waitingOnAnswer: (count: number) => `${count.toString()} waiting on your answer.`,
   waitingOnFirstAnswer: (ordinal: number, name: string | null) => name
     ? `1 waiting on your answer: #${ordinal.toString()} ${name}.`
@@ -75,6 +86,36 @@ export const GROUP_ENGINE_COPY = Object.freeze({
     : 'The first one is back. Its picture could not be shown.',
   showAgain: 'Try Showing It Again',
   openFullSize: 'Open at Full Size',
+  before: 'Before',
+  after: 'After',
+  beforeOf: (name: string) => name ? `Before: ${name}` : 'Before',
+  /**
+   * A result the engine did not pass as ready. That covers a finished one it has a doubt about as well as an unfinished
+   * one, so nothing here says which; its own sentence does, quoted, so nobody reads it as the app's.
+   */
+  toCheck: (note: string) => note ? `The image engine says to check this one: “${note}”` : 'The image engine says to check this one.',
+  sayWrong: 'Say what’s wrong',
+  sayWrongButton: 'Say What’s Wrong',
+  sayWrongLabel: (ordinal: number, name: string) => `Say what’s wrong with #${ordinal.toString()} ${name}`,
+  wrongPlaceholder: 'For example: the left edge is rough',
+  correctionEnded: (last: NonNullable<GroupEngineCorrectionView['last']>) => CORRECTION_ENDED[last],
+  /** `words` are quoted whole: together with the person's own they are everything that is sent. */
+  correctionClosed: (words: string) => `It is too late to correct this result where it is. This photo is sent again from the start with “${words}” and what you write here, and this result is replaced.`,
+  correctionPrice: (about: string | null, most: string) => `Only this photo is sent. ${about === null ? 'Never' : `About ${about}, never`} more than ${most}, what is left of your spending limit.`,
+  noMoney: 'What is left of your spending limit cannot cover another photo.',
+  sendCorrection: 'Send Correction',
+  sendAfresh: 'Send It Again from the Start',
+  closeCorrection: 'Cancel',
+  correctingPhoto: 'Correcting this photo…',
+  /** Why a send is refused. */
+  sayWrongFirst: 'Say what is wrong first.',
+  wordsMissing: 'Write what to do first.',
+  wordsTooLong: 'These words are longer than the image engine takes. Shorten them.',
+  engineBusy: 'Wait until the image engine has finished.',
+  wordsForRest: (others: number) => others === 1 ? 'Words sent with the other one' : `Words sent with the other ${others.toString()}`,
+  wordsForOffer: (count: number) => count === 1 ? 'Words sent with this photo' : 'Words sent with these photos',
+  upToRest: (money: string, others: number, ceiling?: GroupEngineCeilingKind) => `Up to ${money} for the other ${others === 1 ? 'one' : others.toString()}${
+    ceiling === 'limit' ? ' (your spending limit)' : ceiling === 'remaining' ? ' (what is left of the limit)' : ''}.`,
   othersNotSent: (others: number) => others === 1 ? 'The other one has not been sent.' : `The other ${others.toString()} have not been sent.`,
   release: (others: number) => others === 1 ? 'Send the Other One' : `Send the Other ${others.toString()}`,
   stopHere: 'Stop the Rest',
@@ -97,6 +138,8 @@ export const GROUP_ENGINE_COPY = Object.freeze({
       : `Made by the image engine · ${kept.toString()} kept.`;
   },
   didNotComeBack: (count: number) => `${count.toString()} did not come back.`,
+  /** Said beside the count of results, which counts these too. */
+  countToCheck: (count: number) => `The image engine says to check ${count.toString()} of them.`,
   spent: (money: string) => `${money} spent.`,
   openFirst: 'Open the First',
   openNext: 'Open the Next',

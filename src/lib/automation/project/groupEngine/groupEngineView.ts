@@ -3,6 +3,8 @@ import type { GroupApprovalRefusal } from './groupApproval';
 import type { GroupRunPhase, GroupRunState } from './groupRun';
 
 export interface GroupEngineMemberView {
+  /** Its number in the review, where the person can tell two photos with one name apart. */
+  readonly ordinal?: number;
   readonly refId: string;
   readonly tileId: string;
   readonly name: string;
@@ -17,10 +19,37 @@ export interface GroupEngineQuestionMemberView {
   readonly name: string;
 }
 
+/** The first result as the card shows it, beside the photo it was made from (`thumbUrl`). */
+export interface GroupEngineFirstView extends GroupEngineMemberView {
+  /** The result's picture once it exists. */
+  readonly resultUrl: string | null;
+  /** True only after the card reported that this exact picture loaded. "Send the Other N" waits for this, never for the result alone. */
+  readonly shown: boolean;
+  /** The engine did not pass this one as ready: its own note on what to check, '' when it left none a person can use. */
+  readonly toCheck?: string | null;
+}
+
+/** What a correction of one draft would send and cost, and what became of the last one. */
+export interface GroupEngineCorrectionView {
+  /** 'open': one more round of the photo's own task. 'closed': that task is over, so the photo would go again from the start. */
+  readonly send: 'open' | 'closed';
+  /** What one round of this photo has cost; null when that is not known. */
+  readonly aboutMicros: number | null;
+  /** What is left of the spending limit; null when it cannot cover another call, so no correction is offered. */
+  readonly mostMicros: number | null;
+  /** The last press, until the next one: a new result, the same result as before, or nothing sent. */
+  readonly last: 'corrected' | 'unchanged' | 'closed' | 'not-sent' | null;
+}
+
 export interface GroupEngineCardView {
   readonly phase: GroupRunPhase;
+  /** The words the next yes would send, exactly: the request, with the person's edits and every correction that gave a new result. */
   readonly words: string;
+  /** The person may change `words` here: for the rest after a first result, and in the offer made again after a stop. */
+  readonly wordsEditable?: boolean;
   readonly members: readonly GroupEngineMemberView[];
+  /** The member that would be sent first; null until the fixed pick is known. */
+  readonly goesFirst?: string | null;
   readonly recipients: string | null;
   readonly sharePreviews: boolean;
   readonly wholePhotos: boolean;
@@ -30,11 +59,15 @@ export interface GroupEngineCardView {
   readonly limitMicros?: number | null;
   /** Why Approve is not offered. */
   readonly refusal: GroupApprovalRefusal | null;
-  /**
-   * `resultUrl` is the first result's picture once it exists; `shown` is true only after the card reported that this
-   * exact picture loaded on screen. "Send the Other N" waits for `shown`, never for the result alone.
-   */
-  readonly first: (GroupEngineMemberView & { readonly resultUrl: string | null; readonly shown: boolean }) | null;
+  readonly first: GroupEngineFirstView | null;
+  /** Results still to keep that the engine did not pass as ready. */
+  readonly toCheck?: number;
+  /** In `first-shown`; null when the first photo takes no correction (the person already kept it). */
+  readonly correction?: GroupEngineCorrectionView | null;
+  /** What the person has typed is wrong with the first result. While it is not sent, the rest cannot go. */
+  readonly wrong?: string;
+  /** In `first-sending`: the first photo is out again with a correction. */
+  readonly correcting?: boolean;
   readonly cameBack: number;
   /** Results from this run currently kept by the person. */
   readonly kept?: number;

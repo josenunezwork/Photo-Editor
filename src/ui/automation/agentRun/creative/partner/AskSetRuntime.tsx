@@ -13,7 +13,7 @@ import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetRanOnDevice } from './askSetProgress';
 import type { AskSetSampleView } from './askSetTypes';
 import { ASK_SET_HEADER_COPY } from './askSetCopy';
-import { GroupEngineCard } from './group-engine/GroupEngineCard';
+import { AskSetTileCorrections, GroupEngineCard } from './group-engine/GroupEngineCard';
 import { useGroupEngineRun } from './group-engine/useGroupEngineRun';
 
 type Controller = ReturnType<typeof useAskSetController>;
@@ -109,8 +109,9 @@ export function AskSetRuntime(props: {
   const { onRanOnDeviceChange } = props;
   const ranOnDevice = effectiveOpen ? askSetRanOnDevice(view) : null;
   useEffect(() => { onRanOnDeviceChange?.(ranOnDevice); }, [ranOnDevice, onRanOnDeviceChange]);
-  if (!props.visible || !inScope) return null;
-  return <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
+  // Hiding the review must not lose the words typed on a photo, so what holds them stays.
+  return <AskSetTileCorrections set={controller} engineCost={props.engineCost}
+    group={!group.locked ? null : group.card?.phase === 'rest-sending' ? 'rest' : 'first'}>{!props.visible || !inScope ? null : <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
     onKeepAll={() => { void controller.keepAll(); }} onToggleSkipTile={group.locked ? () => undefined : controller.toggleSkipTile}
     onRetryTile={controller.retryTile} onSendTileToEngine={controller.sendTileToEngine}
@@ -129,8 +130,9 @@ export function AskSetRuntime(props: {
     groupLocked={group.locked}
     onOpenProjectLooks={controller.openProjectLooks}
     groupCard={group.governing ? (group.card ? <GroupEngineCard view={group.card} onApprove={group.approve} onRelease={group.release}
+      onChooseFirst={group.chooseFirst} onWords={group.editWords} onWrong={group.sayWrong} onCorrect={group.correct}
       onFirstShown={group.firstShown} onStop={group.stopHere} onNotNow={group.notNow} onOpenFirst={group.openFirst}
       onOfferAgain={group.offerAgain}
       onOpenEngine={() => { if (group.card) props.engineCost?.onOpenEngine(group.card.words); }}
-      hideSpent={Boolean(view.engineSpend)} standIn={props.engineCost?.connectionState === 'replay'} /> : <></>) : undefined} />;
+      hideSpent={Boolean(view.engineSpend)} standIn={props.engineCost?.connectionState === 'replay'} /> : <></>) : undefined} />}</AskSetTileCorrections>;
 }

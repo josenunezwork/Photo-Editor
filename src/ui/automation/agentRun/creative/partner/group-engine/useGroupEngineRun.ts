@@ -1,12 +1,13 @@
 /**
  * Drives one group through Ask's set to the image engine (ADR 0305): the first photo alone, then,
- * only after the person releases them, the rest two at a time. It adds no sender: it calls the set's own
- * `startEngine` with the approved consent key and `onlyTileIds` for the current batch (leaving other queued photos
- * un-skipped instead of marked Skipped), so the set's one assignment, spending limit and per-call holds cover the
- * whole group.
+ * only after the person says yes again, the rest two at a time. It adds no sender: it calls the set's own
+ * `startEngine` with the approved consent key and words and `onlyTileIds` for the current batch (leaving other queued
+ * photos un-skipped instead of marked Skipped), so the set's one assignment, spending limit and per-call holds cover
+ * the whole group.
  *
- * `approve` and `release` are the only ways in; effects only carry on a run the person approved. The approval and
- * the run live in this hook's state: unmounting or a new plan object drops them, and nothing is stored.
+ * `approve`, `correct` and `release` are the only ways in, and each makes a yes of its own out of what the card shows;
+ * effects only carry on a run the person approved, and send the words of the yes that run holds. The approvals and the
+ * run live in this hook's state: unmounting or a new plan object drops them, and nothing is stored.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
@@ -20,15 +21,18 @@ import {
   type GroupEngineApproval,
   type GroupEngineBoardView,
   type GroupEngineCardView,
+  type GroupEngineCorrectionView,
   type GroupEngineMemberView,
   type GroupEngineQuestionMemberView,
   type GroupRunEvent,
   type GroupRunState,
 } from '@/lib/automation/project/groupEngine';
 import type { AskProjectRepeatPlan } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
+import { ASK_SET_ENGINE_WORDS_LIMIT, askSetCorrectedWords } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
+import type { AskSetCorrectionOutcome } from '@/ui/automation/agentRun/creative/partner/askSetTypes';
 import type { AskSetTileView } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
-import { groupEngineFacts, groupEngineFactsAsShown, missingGroupEngineFact, mostMicros } from './groupEngineFacts';
+import { correctionOffer, groupEngineFacts, groupEngineFactsAsShown, missingGroupEngineFact, mostMicros } from './groupEngineFacts';
 import { NO_GROUP_ENGINE_SEND_SINK, type GroupEngineSendSink, type GroupEngineSetPort } from './groupEngineSetPort';
 
 export interface GroupEngineRun {
@@ -49,7 +53,21 @@ export interface GroupEngineRun {
    * would differ from those (the card then draws the new ones for the next press).
    */
   readonly approve: (drawn?: readonly string[]) => void;
-  /** "Send the Other N". Call only from the card's button handler; refused until `firstShown` reported the picture. */
+  /** Which photo goes first; only while the offer is open. */
+  readonly chooseFirst: (refId: string) => void;
+  /** The person's edit of the words the next yes sends. It approves nothing. */
+  readonly editWords: (words: string) => void;
+  /** What the person types is wrong with the first result. It sends nothing. */
+  readonly sayWrong: (wrong: string) => void;
+  /**
+   * Sends the first photo, and only it, with what `sayWrong` holds. Call only from the card's button handler, with the
+   * send that button named: 'open' is one more round of its own task, 'closed' the photo again from the start.
+   */
+  readonly correct: (send: GroupEngineCorrectionView['send']) => void;
+  /**
+   * "Send the Other N", with the words the card shows. Call only from the card's button handler; refused until
+   * `firstShown` reported the picture, and while a typed correction is not sent.
+   */
   readonly release: () => void;
   /** The card's picture of the first result loaded on screen. Call only from that image's load handler. */
   readonly firstShown: (url: string) => void;
@@ -85,10 +103,29 @@ interface Box {
   readonly run: GroupRunState;
   readonly refusal: GroupApprovalRefusal | null;
   readonly closed: boolean;
-  /** The first result's picture the card reported loaded, for this run. */
+  /** The words the next yes sends: the plan's, then the person's edits and each correction that gave a new result. */
+  readonly words: string;
+  /** What the person typed is wrong with the first result and has not sent. */
+  readonly wrong: string;
+  readonly corrected: GroupEngineCorrectionView['last'];
+  /** The photo the person chose to go first; null leaves the fixed pick. */
+  readonly chosen: string | null;
+  /**
+   * The last yes that named the whole group. The run may hold a correction's, which names the first photo alone, so
+   * the photos, receiver, limit and connection every later yes must still match are read from this one.
+   */
+  readonly group: GroupEngineApproval | null;
+  /** The first result's picture the card reported loaded, for this run. The set drops a draft's picture as soon as the draft changes, so an old one never stands for a new draft. */
   readonly shownUrl: string | null;
-  /** Members the set actually dispatched to the image engine; only these get a `sent` row. */
+  /**
+   * Members the set actually dispatched to the image engine; only these get a `sent` row. The first photo leaves it
+   * when it is sent again from the start, so that send is told apart from one the set refused.
+   */
   readonly dispatched: ReadonlySet<string>;
+  /** Members that left this device at least once in this run. */
+  readonly left: ReadonlySet<string>;
+  /** The yes the newest `sent` row names. */
+  readonly sentUnder: GroupEngineApproval | null;
   /** The set's assignment spend when the person approved, so the group's own cost is told apart from earlier runs'. */
   readonly spendBase: SpendSnapshot | null;
   /** Set by `offerAgain`: the offer names only these photos (the ones a stopped run never sent); null is the whole plan. */
@@ -100,13 +137,36 @@ type BoxEvent =
   | { readonly type: 'offer-again'; readonly only: ReadonlySet<string> }
   | { readonly type: 'run'; readonly event: GroupRunEvent }
   | { readonly type: 'refused'; readonly refusal: GroupApprovalRefusal }
+  | { readonly type: 'words'; readonly words: string }
+  | { readonly type: 'wrong'; readonly wrong: string }
+  | { readonly type: 'choose'; readonly refId: string }
+  | { readonly type: 'correction-ended'; readonly last: NonNullable<GroupEngineCorrectionView['last']> }
   | { readonly type: 'shown'; readonly url: string }
-  | { readonly type: 'dispatched'; readonly refIds: readonly string[] }
+  | { readonly type: 'dispatched'; readonly refIds: readonly string[]; readonly under: GroupEngineApproval }
   | { readonly type: 'spend-base'; readonly spend: SpendSnapshot | null }
   | { readonly type: 'close' };
 
-function startBox(plan: AskProjectRepeatPlan | null, only: ReadonlySet<string> | null = null): Box {
-  return { plan, run: GROUP_RUN_START, refusal: null, closed: false, shownUrl: null, dispatched: new Set(), spendBase: null, only };
+function startBox(plan: AskProjectRepeatPlan | null, only: ReadonlySet<string> | null = null, words = plan?.words ?? ''): Box {
+  return { plan, run: GROUP_RUN_START, refusal: null, closed: false, words, wrong: '', corrected: null, chosen: null, group: null,
+    shownUrl: null, dispatched: new Set(), left: new Set(), sentUnder: null, spendBase: null, only };
+}
+
+/** The person may change the words where the next yes sends them: after a first result, and in an offer made again. */
+const wordsEditable = (box: Box): boolean => box.run.phase === 'first-shown' || (box.run.phase === 'offered' && box.only !== null);
+
+const sendable = (words: string): boolean => words.trim() !== '' && words.trim().length <= ASK_SET_ENGINE_WORDS_LIMIT;
+
+/** What a change of the run means for what the card holds beside it. */
+function afterRunEvent(box: Box, event: GroupRunEvent): Partial<Box> {
+  switch (event.type) {
+    case 'approved': return { refusal: null, group: event.approval };
+    case 'release': return { group: event.approval };
+    case 'correct': return { corrected: null };
+    // These words go out whole, so they are the ones the rest are offered with once this result is back.
+    case 'resend': return { corrected: 'corrected', words: event.approval.facts.words, wrong: '',
+      dispatched: new Set([...box.dispatched].filter(refId => refId !== box.run.first)) };
+    default: return {};
+  }
 }
 
 function boxReducer(box: Box, event: BoxEvent): Box {
@@ -114,18 +174,32 @@ function boxReducer(box: Box, event: BoxEvent): Box {
     case 'reset':
       return startBox(event.plan);
     case 'offer-again':
-      // A fresh offer: the stopped run's approval is dropped with it, so nothing can be sent under it again.
-      return box.run.phase === 'stopped' ? startBox(box.plan, event.only) : box;
+      // A fresh offer: the stopped run's approval is dropped with it, so nothing can be sent under it again. The words
+      // the person corrected stay, to be read and changed before the next yes.
+      return box.run.phase === 'stopped' ? startBox(box.plan, event.only, box.words) : box;
     case 'run': {
       const run = groupRunReducer(box.run, event.event);
-      return run === box.run ? box : { ...box, run, refusal: event.event.type === 'approved' ? null : box.refusal };
+      return run === box.run ? box : { ...box, run, ...afterRunEvent(box, event.event) };
     }
     case 'refused':
       return box.run.phase === 'offered' ? { ...box, refusal: event.refusal } : box;
+    case 'words':
+      return wordsEditable(box) ? { ...box, words: event.words, refusal: null } : box;
+    case 'wrong':
+      return box.run.phase === 'first-shown' ? { ...box, wrong: event.wrong } : box;
+    case 'choose':
+      return box.run.phase === 'offered' ? { ...box, chosen: event.refId } : box;
+    case 'correction-ended': {
+      const { first, approval } = box.run;
+      const back = first !== null && (event.last === 'corrected' || event.last === 'unchanged');
+      const run = groupRunReducer(box.run, back ? { type: 'came-back', refId: first } : { type: 'correction-not-sent' });
+      return { ...box, run, corrected: event.last,
+        ...(event.last === 'corrected' && approval ? { words: askSetCorrectedWords(box.words, approval.facts.words), wrong: '' } : {}) };
+    }
     case 'shown':
-      return box.run.phase === 'first-shown' ? { ...box, shownUrl: event.url } : box;
+      return box.run.phase === 'first-shown' && box.shownUrl !== event.url ? { ...box, shownUrl: event.url } : box;
     case 'dispatched':
-      return { ...box, dispatched: new Set([...box.dispatched, ...event.refIds]) };
+      return { ...box, dispatched: new Set([...box.dispatched, ...event.refIds]), left: new Set([...box.left, ...event.refIds]), sentUnder: event.under };
     case 'spend-base':
       return box.run.phase === 'offered' ? { ...box, spendBase: event.spend } : box;
     case 'close':
@@ -136,11 +210,13 @@ function boxReducer(box: Box, event: BoxEvent): Box {
 /**
  * Where a batch is. `arming`: the batch is waiting one render to verify every member is still queued and un-skipped.
  * `sending`: `startEngine` was called once for the batch; the next batch waits until that call returned, the set is
- * idle and every member of the batch has an outcome.
+ * idle and every member of the batch has an outcome. `correcting`: `correctEnginePhoto` was called once for the
+ * correction the run holds; `before` is the draft it corrects, `outcome` what that call said when it ended.
  */
 type Step =
   | { readonly kind: 'idle' }
   | { readonly kind: 'checking' }
+  | { readonly kind: 'correcting'; readonly before: number; outcome: AskSetCorrectionOutcome | null }
   | { readonly kind: 'arming'; readonly batch: readonly string[]; readonly tick: number }
   | { readonly kind: 'sending'; readonly batch: readonly string[]; ended: boolean };
 
@@ -272,7 +348,18 @@ function firstUnkeptResult(tiles: readonly AskSetTileView[], projectId: string, 
 
 function memberView(tiles: readonly AskSetTileView[], projectId: string, refId: string): GroupEngineMemberView {
   const tile = tileOf(tiles, projectId, refId);
-  return { refId, tileId: tile?.id ?? '', name: tile?.name ?? refId, thumbUrl: tile?.beforeUrl ?? null };
+  return { refId, tileId: tile?.id ?? '', ...(tile ? { ordinal: tile.ordinal } : {}), name: tile?.name ?? refId, thumbUrl: tile?.beforeUrl ?? null };
+}
+
+/** A result the person can still say what is wrong with: they have neither kept nor skipped it. */
+const takesCorrection = (tile: AskSetTileView | null | undefined): tile is AskSetTileView =>
+  tile?.engineDraft === true && tile.status !== 'kept' && !tile.skipped;
+
+/** The first result's tile, once the card reported the picture it holds now. */
+function seenFirst(input: GroupEngineRunInput, { run, group, shownUrl }: Box): AskSetTileView | null {
+  if (run.phase !== 'first-shown' || !group || !run.first) return null;
+  const tile = tileOf(input.set.view.tiles, group.facts.projectId, run.first);
+  return tile?.afterUrl && tile.afterUrl === shownUrl ? tile : null;
 }
 
 export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
@@ -281,18 +368,21 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   // A new plan object is a new press of the offer: it starts again from nothing.
   if (stored.plan !== plan) dispatch({ type: 'reset', plan });
   const box = stored.plan === plan ? stored : startBox(plan);
-  const { run } = box;
+  const { run, group } = box;
   const governing = plan?.needsConsent === true;
   const [tick, setTick] = useState(0);
 
-  const latest = useRef({ input, run, tick, shownUrl: box.shownUrl, only: box.only, dispatched: box.dispatched });
-  useLayoutEffect(() => { latest.current = { input, run, tick, shownUrl: box.shownUrl, only: box.only, dispatched: box.dispatched }; });
+  const latest = useRef({ input, box, tick });
+  useLayoutEffect(() => { latest.current = { input, box, tick }; });
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
   const step = useRef<Step>(IDLE);
+  // The yes a correction's call was made for. One yes makes one call: `step` goes idle before the run's own state says
+  // the correction ended, and another change can be drawn in between.
+  const correctionSent = useRef<GroupEngineApproval | null>(null);
   const busy = useRef(false);
   // The approval a run's end was already reported for, so `set.stop` happens once per run.
   const ended = useRef<GroupEngineApproval | null>(null);
@@ -300,16 +390,18 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const spentWritten = useRef<{ readonly approval: GroupEngineApproval; readonly micros: number } | null>(null);
   useEffect(() => { step.current = IDLE; }, [plan]);
 
-  const stillOffered = useCallback((asked: AskProjectRepeatPlan) =>
-    mounted.current && latest.current.input.plan === asked && latest.current.run.phase === 'offered', []);
+  /** The press still stands: nothing the person saw or typed has changed since. */
+  const stands = useCallback((asked: AskProjectRepeatPlan | null, pressed: Box) =>
+    mounted.current && latest.current.input.plan === asked && latest.current.box === pressed, []);
 
   const approve = useCallback((drawn?: readonly string[]) => {
-    const { input: now, run: current, only } = latest.current;
+    const { input: now, box: pressed } = latest.current;
     const asked = now.plan;
-    if (asked?.needsConsent !== true || current.phase !== 'offered' || busy.current) return;
-    const members = offeredMembers(asked, now.set.view.tiles, now.headKeyOf, only);
+    const words = pressed.words.trim();
+    if (asked?.needsConsent !== true || pressed.run.phase !== 'offered' || busy.current || (wordsEditable(pressed) && !sendable(words))) return;
+    const members = offeredMembers(asked, now.set.view.tiles, now.headKeyOf, pressed.only);
     if (drawn && (drawn.length !== members.length || members.some((member, index) => member.refId !== drawn[index]))) return;
-    const facts = groupEngineFacts({ plan: asked, members, engineCost: now.engineCost });
+    const facts = groupEngineFacts({ plan: { projectId: asked.projectId, jobId: asked.jobId, words }, members, engineCost: now.engineCost });
     if (!facts) {
       dispatch({ type: 'refused', refusal: missingGroupEngineFact(now.engineCost) ?? 'no-members' });
       return;
@@ -318,10 +410,10 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     void (async () => {
       try {
         const approved = await approveGroup(facts, (now.now ?? Date.now)());
-        if (!stillOffered(asked)) return;
+        if (!stands(asked, pressed)) return;
         if (!approved.ok) { dispatch({ type: 'refused', refusal: approved.refusal }); return; }
-        const first = await pickFirstMember(facts.jobId, facts.members.map(member => member.refId));
-        if (first === null || !stillOffered(asked)) return;
+        const first = await pickFirstMember(facts.jobId, facts.members.map(member => member.refId), pressed.chosen);
+        if (first === null || !stands(asked, pressed)) return;
         // The send itself is the effect below: it checks the batch and calls startEngine with `onlyTileIds`.
         dispatch({ type: 'spend-base', spend: latest.current.input.set.view.engineSpend ?? null });
         dispatch({ type: 'run', event: { type: 'approved', approval: approved.approval, first } });
@@ -329,41 +421,77 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
         busy.current = false;
       }
     })();
-  }, [stillOffered]);
+  }, [stands]);
+
+  const chooseFirst = useCallback((refId: string) => { dispatch({ type: 'choose', refId }); }, []);
+  const editWords = useCallback((words: string) => { dispatch({ type: 'words', words }); }, []);
+  const sayWrong = useCallback((wrong: string) => { dispatch({ type: 'wrong', wrong }); }, []);
 
   const firstShown = useCallback((url: string) => {
-    const { input: now, run: current } = latest.current;
+    const { input: now, box: { run: current } } = latest.current;
     if (current.phase !== 'first-shown' || !current.first || !current.approval || !url) return;
     if (tileOf(now.set.view.tiles, current.approval.facts.projectId, current.first)?.afterUrl === url) dispatch({ type: 'shown', url });
   }, []);
 
-  const release = useCallback(() => {
-    const { input: now, run: current, shownUrl } = latest.current;
-    const approval = current.approval;
-    if (current.phase !== 'first-shown' || !approval || !current.first || busy.current) return;
-    // The rest go only after the person saw the first: its picture as it is now, reported loaded by the card.
-    const firstUrl = tileOf(now.set.view.tiles, approval.facts.projectId, current.first)?.afterUrl ?? null;
-    if (firstUrl === null || shownUrl !== firstUrl) return;
+  /**
+   * A yes given while the first result is on screen: the group's own terms must still be the ones shown, then a new
+   * approval is made of `words` and `members`, and `then` hands it to the run. Changed terms stop the run instead.
+   */
+  const approveNext = useCallback((pressed: Box, members: 'group' | { readonly refId: string; readonly headKey: string }, words: string,
+    then: (approval: GroupEngineApproval) => void) => {
+    const { input: now } = latest.current;
+    const { group: was, run: current } = pressed;
+    if (!was || busy.current) return;
     busy.current = true;
     void (async () => {
       try {
-        const holds = await approvalStillHolds(approval, factsNow(approval, current, now.set.view.tiles, now.engineCost, now.headKeyOf),
-          sentSoFar(current));
-        if (!mounted.current || latest.current.run.approval !== approval || latest.current.run.phase !== 'first-shown'
-          || latest.current.shownUrl !== firstUrl) return;
-        dispatch({ type: 'run', event: holds.ok ? { type: 'release' } : { type: 'stop', cause: 'approval-void', why: holds.why } });
+        const facts = factsNow(was, current, now.set.view.tiles, now.engineCost, now.headKeyOf);
+        // A correction sends the first photo alone, so a change to the others is left for their own yes to find.
+        const holds = await approvalStillHolds(was, members === 'group' ? facts : { ...facts, members: was.facts.members }, sentSoFar(current));
+        const next = await approveGroup({ ...was.facts, words, members: members === 'group' ? was.facts.members : [members] }, (now.now ?? Date.now)());
+        if (!stands(now.plan, pressed)) return;
+        if (!holds.ok) dispatch({ type: 'run', event: { type: 'stop', cause: 'approval-void', why: holds.why } });
+        else if (next.ok) then(next.approval);
       } finally {
         busy.current = false;
       }
     })();
-  }, []);
+  }, [stands]);
+
+  const release = useCallback(() => {
+    const { input: now, box: pressed } = latest.current;
+    const seen = seenFirst(now, pressed);
+    // The rest go only after the person saw the first, and never past a correction they typed and can still send.
+    if (!seen || (pressed.wrong.trim() !== '' && takesCorrection(seen)) || !sendable(pressed.words)) return;
+    approveNext(pressed, 'group', pressed.words.trim(), approval => dispatch({ type: 'run', event: { type: 'release', approval } }));
+  }, [approveNext]);
+
+  const correct = useCallback((send: GroupEngineCorrectionView['send']) => {
+    const { input: now, box: pressed } = latest.current;
+    const tile = seenFirst(now, pressed);
+    const refId = pressed.run.first;
+    const offer = takesCorrection(tile) ? correctionOffer(tile.engineResult, now.set.view.engineSpend, now.engineCost) : null;
+    // Anything else still running is the set's to refuse: it answers 'not-sent', and the card says so.
+    if (!tile || !refId || !offer || offer.mostMicros === null) return;
+    // The button said it stays with its task: if that has ended meanwhile, the set says so and nothing is sent.
+    if (send === 'closed' && offer.send !== 'closed') return;
+    const headKey = now.headKeyOf(refId);
+    const words = send === 'open' ? pressed.wrong.trim() : askSetCorrectedWords(pressed.words, pressed.wrong);
+    if (headKey === null || pressed.wrong.trim() === '' || !sendable(words)) return;
+    approveNext(pressed, { refId, headKey }, words, approval => {
+      // The send itself is the effect below, in both cases.
+      if (send === 'open') dispatch({ type: 'run', event: { type: 'correct', approval } });
+      else if (latest.current.input.set.requeueEngineTile(tile.id, words)) dispatch({ type: 'run', event: { type: 'resend', approval } });
+      else dispatch({ type: 'correction-ended', last: 'not-sent' });
+    });
+  }, [approveNext]);
 
   const stopHere = useCallback((cause: 'person' | 'not-right') => {
     dispatch({ type: 'run', event: { type: 'stop', cause } });
   }, []);
 
   const offerAgain = useCallback(() => {
-    const { input: now, run: current, dispatched: sent } = latest.current;
+    const { input: now, box: { run: current, dispatched: sent } } = latest.current;
     const approval = current.approval;
     const asked = now.plan;
     if (asked?.needsConsent !== true || current.phase !== 'stopped' || !approval || busy.current) return;
@@ -377,12 +505,12 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   }, []);
 
   const notNow = useCallback(() => {
-    const phase = latest.current.run.phase;
+    const { phase } = latest.current.box.run;
     if (phase === 'offered' || phase === 'done' || phase === 'stopped') dispatch({ type: 'close' });
   }, []);
 
   const openFirst = useCallback(() => {
-    const { input: now, run: current } = latest.current;
+    const { input: now, box: { run: current } } = latest.current;
     if (!current.first || !current.approval) return;
     const tile = firstUnkeptResult(now.set.view.tiles, current.approval.facts.projectId, current.first, current.order)
       ?? tileOf(now.set.view.tiles, current.approval.facts.projectId, current.first);
@@ -394,7 +522,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
 
   // The record's `sent` rows: written when the set is seen to have dispatched a member, also after a stop, and never
   // for a member `startEngine` refused.
-  const { dispatched, spendBase } = box;
+  const { dispatched, left, sentUnder, spendBase } = box;
   useEffect(() => {
     const approval = run.approval;
     if (!approval || !mounted.current) return;
@@ -402,7 +530,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     const fresh = run.order.filter(refId => (run.inFlight.includes(refId) || run.outcomes.has(refId))
       && !dispatched.has(refId) && dispatchedTile(tileOf(tiles, projectId, refId)));
     if (fresh.length === 0) return;
-    dispatch({ type: 'dispatched', refIds: fresh });
+    dispatch({ type: 'dispatched', refIds: fresh, under: approval });
     const sink = latest.current.input.sink ?? NO_GROUP_ENGINE_SEND_SINK;
     for (const refId of fresh) {
       try {
@@ -421,6 +549,31 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     const current = step.current;
     const runEnded = current.kind === 'sending' && current.ended && !engineRunning;
     if (run.phase === 'done' || run.phase === 'stopped') return;
+    if (run.correcting && run.first !== null) {
+      const tile = tileOf(tiles, projectId, run.first);
+      if (current.kind !== 'correcting') {
+        if (correctionSent.current === approval) return;
+        correctionSent.current = approval;
+        const sending: Step = { kind: 'correcting', before: tile?.engineResult?.draft ?? 0, outcome: null };
+        step.current = sending;
+        const finish = (outcome: AskSetCorrectionOutcome) => {
+          sending.outcome = outcome;
+          if (mounted.current) setTick(value => value + 1);
+        };
+        // The approved words, once, to that one photo's open task. A call that broke off may have been charged, so it counts as sent.
+        (tile ? now.set.correctEnginePhoto(tile.id, approval.facts.words) : Promise.resolve('not-sent' as const)).then(finish, () => { finish('sent'); });
+        return;
+      }
+      if (current.outcome === null || engineRunning) return;
+      const kept = tile?.status === 'kept';
+      // The engine asked the person something about the correction: only their answer moves it on.
+      if (current.outcome === 'sent' && !kept && (tile?.engineQuestion || tile?.engineWholePhotoQuestion)) return;
+      step.current = IDLE;
+      if (current.outcome !== 'sent') dispatch({ type: 'correction-ended', last: current.outcome });
+      else if (!kept && !tile?.engineDraft) dispatch({ type: 'run', event: { type: 'failed', refId: run.first } });
+      else dispatch({ type: 'correction-ended', last: !kept && (tile?.engineResult?.draft ?? 0) > current.before ? 'corrected' : 'unchanged' });
+      return;
+    }
     const wasDispatched = (refId: string) => dispatched.has(refId) || dispatchedTile(tileOf(tiles, projectId, refId));
     // The set's run ended without dispatching a member: `startEngine` refused. Nothing of it left the device.
     if (runEnded && run.inFlight.some(refId => !wasDispatched(refId))) {
@@ -463,7 +616,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
       step.current = { kind: 'checking' };
       const facts = factsNow(approval, run, tiles, now.engineCost, now.headKeyOf);
       void approvalStillHolds(approval, facts, sentSoFar(run)).then(holds => {
-        if (!mounted.current || step.current.kind !== 'checking' || latest.current.run !== run) {
+        if (!mounted.current || step.current.kind !== 'checking' || latest.current.box.run !== run) {
           if (step.current.kind === 'checking') { step.current = IDLE; setTick(value => value + 1); }
           return;
         }
@@ -494,8 +647,9 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
       sending.ended = true;
       if (mounted.current) setTick(value => value + 1);
     };
-    // Only the checked batch's tiles go, even if another tile joined the queue since this render.
-    now.set.startEngine(approval.facts.consentKey, new Set(waiting.map(tile => tile.id))).then(finish, finish);
+    // Only the checked batch's tiles go, even if another tile joined the queue since this render, and only with the
+    // words the person said yes to: the set's own may hold more than the engine's part of the request, or an older one.
+    now.set.startEngine(approval.facts.consentKey, new Set(waiting.map(tile => tile.id)), undefined, approval.facts.words).then(finish, finish);
   }, [run, tiles, engineRunning, tick, dispatched]);
 
   // The end of a run: the set stops what is still out (unless it finished).
@@ -509,10 +663,10 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
 
   // The `spent` row: written once the set has nothing live and nothing held, so calls still out after a Stop are in
   // it, and written again whenever a late settlement raises the amount; the board reads the newest row, so it is
-  // never lower than what the group cost.
+  // never lower than what the group cost. It names the yes of the newest `sent` row, which is how the reader pairs them.
   const engineSpend = set.view.engineSpend;
   useEffect(() => {
-    const approval = run.approval;
+    const approval = sentUnder ?? run.approval;
     if (!approval || (run.phase !== 'done' && run.phase !== 'stopped') || engineRunning || !engineSpend || engineSpend.heldMicros > 0) return;
     const micros = groupSpend(engineSpend, spendBase);
     const written = spentWritten.current?.approval === approval ? spentWritten.current.micros : null;
@@ -522,16 +676,28 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
       (latest.current.input.sink ?? NO_GROUP_ENGINE_SEND_SINK).spent({
         projectId: approval.facts.projectId, jobId: approval.facts.jobId, approvalDigest: approval.digest,
         settledMicros: micros, limitMicros: approval.facts.limitMicros,
-        photos: dispatched.size, ended: run.phase === 'done' ? 'done' : 'stopped',
+        photos: left.size, ended: run.phase === 'done' ? 'done' : 'stopped',
       });
     } catch { /* the record never blocks the run */ }
-  }, [run, engineRunning, engineSpend, dispatched, spendBase]);
+  }, [run, engineRunning, engineSpend, left, sentUnder, spendBase]);
 
   const approval = run.approval;
-  const cardProject = approval?.facts.projectId ?? plan?.projectId ?? '';
+  const cardProject = group?.facts.projectId ?? plan?.projectId ?? '';
   const members: readonly GroupEngineMemberView[] = !governing || !plan ? []
-    : approval ? approval.facts.members.map(member => memberView(tiles, cardProject, member.refId))
+    : group ? group.facts.members.map(member => memberView(tiles, cardProject, member.refId))
       : offeredMembers(plan, tiles, headKeyOf, box.only).map(member => memberView(tiles, cardProject, member.refId));
+  // Who goes first is shown before the yes, so the fixed pick is worked out while the offer is open.
+  const offeredKey = governing && run.phase === 'offered' ? members.map(member => member.refId).join('\n') : '';
+  const jobId = plan?.jobId ?? '';
+  const [fixedFirst, setFixedFirst] = useState({ key: '', refId: null as string | null });
+  useEffect(() => {
+    if (offeredKey === '') return;
+    let live = true;
+    void pickFirstMember(jobId, offeredKey.split('\n')).then(refId => { if (live) setFixedFirst({ key: offeredKey, refId }); });
+    return () => { live = false; };
+  }, [jobId, offeredKey]);
+  const goesFirst = box.chosen !== null && members.some(member => member.refId === box.chosen) ? box.chosen
+    : fixedFirst.key === offeredKey ? fixedFirst.refId : null;
   const outcomes = [...run.outcomes.values()];
   const isDispatched = (refId: string) => dispatched.has(refId)
     || ((run.inFlight.includes(refId) || run.outcomes.has(refId)) && dispatchedTile(tileOf(tiles, cardProject, refId)));
@@ -576,11 +742,15 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const stoppedWithEngine = stoppedPartition.stoppedWithEngine;
   let kept = 0;
   let leftToKeep = 0;
+  let toCheck = 0;
   if (approval) {
     for (const refId of run.order) {
       const tile = tileOf(tiles, cardProject, refId);
       if (tile?.status === 'kept') kept += 1;
-      else if (waitingToKeepTile(tile)) leftToKeep += 1;
+      else if (waitingToKeepTile(tile)) {
+        leftToKeep += 1;
+        if ((tile.engineResult?.toCheck ?? null) !== null) toCheck += 1;
+      }
     }
   }
   const notKept = approval
@@ -599,19 +769,26 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
         }).sort((a, b) => a.ordinal - b.ordinal)
       : [];
   const spend = set.view.engineSpend;
-  const limit = approval ? approval.facts.limitMicros : engineCost?.spendingLimitMicros ?? null;
+  const limit = group ? group.facts.limitMicros : engineCost?.spendingLimitMicros ?? null;
+  const offer = run.phase === 'first-shown' && takesCorrection(firstTile) ? correctionOffer(firstTile.engineResult, spend, engineCost) : null;
   const card: GroupEngineCardView | null = !governing || !plan || box.closed ? null : {
     phase: run.phase,
-    words: plan.words,
+    words: box.words,
+    wordsEditable: wordsEditable(box),
     members,
-    recipients: approval ? approval.facts.recipients : engineCost?.recipients?.trim() ? engineCost.recipients : null,
-    sharePreviews: approval ? approval.facts.sharePreviews : engineCost?.sharePreviews === true,
-    wholePhotos: approval ? approval.facts.wholePhotos : engineCost?.imageServiceEnabled === true,
+    goesFirst,
+    recipients: group ? group.facts.recipients : engineCost?.recipients?.trim() ? engineCost.recipients : null,
+    sharePreviews: group ? group.facts.sharePreviews : engineCost?.sharePreviews === true,
+    wholePhotos: group ? group.facts.wholePhotos : engineCost?.imageServiceEnabled === true,
     mostMicros: mostMicros(limit, spend),
     limitMicros: limit,
     refusal: approval ? null : box.refusal ?? (members.length === 0 ? 'no-members' : missingGroupEngineFact(engineCost)),
     first: run.first ? { ...memberView(tiles, cardProject, run.first), resultUrl: firstTile?.afterUrl ?? null,
-      shown: Boolean(firstTile?.afterUrl) && box.shownUrl === firstTile?.afterUrl } : null,
+      shown: Boolean(firstTile?.afterUrl) && box.shownUrl === firstTile?.afterUrl, toCheck: firstTile?.engineResult?.toCheck ?? null } : null,
+    correction: offer && { ...offer, last: box.corrected },
+    wrong: box.wrong,
+    correcting: run.correcting,
+    toCheck,
     cameBack,
     kept,
     leftToKeep,
@@ -628,7 +805,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const boardProject = governing && plan ? plan.projectId : null;
   const boardJob = governing && plan ? plan.jobId : null;
   const count = members.length;
-  const sent = dispatched.size;
+  const sent = left.size;
   // Close Review discards the set's tiles (unkept results with them) but not this run: with none of its photos left
   // in the set, the project page's line would point at results that are gone, so it is not published.
   const inSet = !approval || run.order.some(refId => tileOf(tiles, cardProject, refId) !== undefined);
@@ -657,6 +834,10 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     card,
     board,
     approve,
+    chooseFirst,
+    editWords,
+    sayWrong,
+    correct,
     release,
     firstShown,
     stopHere,

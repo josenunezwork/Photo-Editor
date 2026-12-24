@@ -57,6 +57,24 @@ export interface AskSetUndoReceipt {
 
 export type AskSetSubjectReview = 'choose-product' | 'check-edges' | 'scene-photo';
 
+/** An engine draft whose task has finished a round: what the person judges it by, and what a correction of it builds on. */
+export interface AskSetEngineResult {
+  /** Which finished draft of its task this is, from 1. A round that ended on the same picture leaves the number as it was. */
+  readonly draft: number;
+  /** The words this draft was made with: the ones the photo was sent with, then each correction that gave a new draft. */
+  readonly words: string;
+  /** Null when the engine passed it as ready. Otherwise the engine's own note on what to check, '' when it left none a person can use. */
+  readonly toCheck: string | null;
+  /** Until when (epoch ms) its open task takes a correction; null once that task is over and only sending the photo again changes it. */
+  readonly correctUntil: number | null;
+  /** The tasks this photo's cost is recorded under, and the rounds they made. */
+  readonly taskIds: readonly string[];
+  readonly rounds: number;
+}
+
+/** 'closed': the photo's task takes no more corrections, so nothing left. 'not-sent': nothing left, and it can be tried again. */
+export type AskSetCorrectionOutcome = 'sent' | 'closed' | 'not-sent';
+
 export interface AskSetTileView {
   readonly id: string;
   readonly ordinal: number;
@@ -105,6 +123,10 @@ export interface AskSetTileView {
   readonly prepRetry?: boolean;
   /** An engine task is open on this photo (drafting or asking); a new run leaves it alone. */
   readonly engineTaskOpen?: boolean;
+  /** Absent without an engine draft, and until the task that makes it finishes its first round. */
+  readonly engineResult?: AskSetEngineResult;
+  /** The person's correction is out on this draft's task; the draft shown is still the one from before it. */
+  readonly engineCorrecting?: boolean;
 }
 
 export interface AskSetInspectionView {
@@ -233,6 +255,10 @@ export interface InternalTileData {
   engineSent?: { readonly assignmentId: string; readonly taskIds: Set<string> };
   /** One of those calls may be charged and got no clear answer (askSetEngineOutcomes.ts). */
   engineOutcomeUnknown?: boolean;
+  /** The words this photo is sent with when they are not the set's: a group's edited words, or its own corrected ones. */
+  engineWords?: string;
+  /** The correction its open task took last. It joins the draft's words once it has given a new draft. */
+  engineCorrection?: string;
   refreshEngineTile?: () => void;
   engineDispatchCurrent?: () => Promise<boolean>;
   enginePresentedCandidateId?: string;

@@ -572,6 +572,7 @@ export function useAskSetController(options: {
     toggleSkipTile,
     retryTile,
     sendTileToEngine,
+    requeueEngineTile,
   } = useAskSetTiles({
     tilesRef,
     setEngineStarted,
@@ -813,7 +814,11 @@ export function useAskSetController(options: {
   const {
     authorizeEngineWholePhoto,
     answerEngineQuestion,
+    correctEnginePhoto,
   } = useAskSetEngineReplies({
+    tiles,
+    tilesRef,
+    engineAssignmentRef,
     setEngineRepliesRunning,
     engineRepliesRunningRef,
     engineRepliesInFlightRef,
@@ -1008,6 +1013,8 @@ export function useAskSetController(options: {
     },
     authorizeEngineWholePhoto,
     answerEngineQuestion,
+    correctEnginePhoto,
+    requeueEngineTile,
     handleFollowUp,
     takesWords,
     /** The unkept drafts a new set would discard, and the kept photos it would leave. */

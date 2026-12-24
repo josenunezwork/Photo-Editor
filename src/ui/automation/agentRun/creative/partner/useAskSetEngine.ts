@@ -1,23 +1,24 @@
 import { acquireHubAskTransientLease } from '@/lib/shell/agentWorkspaceLayout';
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { askSetLinkedReadUnchanged } from './askSetSourceRevision';
-import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords } from './askSetReviewCopy';
+import { ASK_SET_ENGINE_WORDS_LIMIT, ASK_SET_REVIEW_COPY as COPY, askSetCorrectedWords, askSetEngineWords } from './askSetReviewCopy';
 import { askCaptureProviderTarget } from '@/lib/automation/generalImage/wholePhotoScale';
 import type {
   GeneralImageCanvasPort,
   GeneralImagePublication,
   GeneralImageSourceBinding,
   GeneralImageTaskController,
+  GeneralImageTaskView,
 } from '@/lib/automation/generalImage/types';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
-import type { AskSetTileSource, AskSetTileView, InternalTileData } from './askSetTypes';
+import type { AskSetCorrectionOutcome, AskSetEngineResult, AskSetTileSource, AskSetTileView, InternalTileData } from './askSetTypes';
 import { engineTaskIdleOnQuestion, engineTaskWorking, abortEngineRuns } from './askSetTilePure';
 import type { Document } from '@/model/Document';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
@@ -27,6 +28,43 @@ import { askSetContinuedAssignment, askSetEnginePhotoHold, askSetEngineSpend, as
 import type { AskSetEngineAssignment, AskSetEngineContinue, AskSetEngineSpend, AskSetEngineSpendSource } from './askSetEngineAllowance';
 import { askSetSentAllowances, readAskSetAllowances, setAsideUnknownOutcomes } from './askSetEngineOutcomes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+
+/**
+ * A correction is one more round of the photo's own task, and that task ends at a fixed time after it started. One
+ * pressed closer to the end than this could be cut off after its calls were paid for, so the task takes none by then.
+ */
+const CORRECTION_ROOM_MS = 3 * 60_000;
+
+/** A round has ended and the task takes another one; or the task itself is over and only its draft is left. */
+const ENGINE_ROUND_ENDED: ReadonlySet<GeneralImageTaskView['phase']> = new Set(['ready', 'partial', 'unsupported']);
+const ENGINE_TASK_OVER: ReadonlySet<GeneralImageTaskView['phase']> = new Set(['stopped', 'expired', 'failed']);
+
+/** What a draft's task leaves on it when a round ends. `newDraft`: the round gave another picture than the one before it. */
+function engineResultAfter(task: GeneralImageTaskView, before: AskSetEngineResult | undefined, round: {
+  readonly newDraft: boolean; readonly sentWords: string; readonly correction: string; readonly note: string | null; readonly taskIds: ReadonlySet<string>;
+}): AskSetEngineResult {
+  const same = round.newDraft ? undefined : before;
+  // Once closed a draft stays closed: a task's own clock cannot reopen one the set has moved on from (a continued allowance).
+  const closed = ENGINE_TASK_OVER.has(task.phase) || task.deadlineAt === null || same?.correctUntil === null;
+  return {
+    draft: same?.draft ?? (before?.draft ?? 0) + 1,
+    words: same?.words ?? (before ? askSetCorrectedWords(before.words, round.correction) : round.sentWords),
+    // A round that changed nothing says nothing about the draft that stayed.
+    toCheck: task.phase === 'ready' ? null : same ? same.toCheck : round.note ?? '',
+    correctUntil: closed ? null : task.deadlineAt! - CORRECTION_ROOM_MS,
+    taskIds: [...round.taskIds],
+    rounds: task.intentRevision + 1,
+  };
+}
+
+/** The drafts stay; their tasks take no more corrections. */
+function withCorrectionsClosed(tiles: readonly AskSetTileView[], closed: (tile: AskSetTileView, until: number) => boolean): readonly AskSetTileView[] {
+  return tiles.map(tile => {
+    const { engineResult } = tile;
+    return engineResult && engineResult.correctUntil !== null && closed(tile, engineResult.correctUntil)
+      ? { ...tile, engineResult: { ...engineResult, correctUntil: null } } : tile;
+  });
+}
 
 interface AskSetEngineRunsNeeds {
   readonly tilesRef: MutableRefObject<readonly AskSetTileView[]>;
@@ -182,7 +220,8 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
   const { transientLeaseDepthRef, tilesRef, setEngineStarted, setEngineSpendUnavailable, setEngineSpend, setEngineRunning, internalMapRef, engineValidityEpochRef, engineSpendSourceRef, engineRunOwnedRef, engineRunActiveRef, enginePollFenceRef, engineControllersRef, engineAssignmentRef, engineAbortsRef, actionsRef, withEngineSourceGate, resolveLiveTileSource, refuseWhileBusy, intent, ensureEngineSpendPoll, endEngineTasks, commitTiles } = needs;
   // `onlyTileIds`: the group driver's batch; a tile queued after its check (a Retry click) is not sent under its approval.
   // `press`: the person's Continue on a blocked allowance; only it opens a new one, and only for what is left of the old one.
-  const startEngine = useCallback(async (consentKey: string, onlyTileIds?: ReadonlySet<string>, press?: AskSetEngineContinue) => {
+  // `approvedWords`: the exact words a group's approval shows. Without them a photo goes with its own corrected words, or the set's.
+  const startEngine = useCallback(async (consentKey: string, onlyTileIds?: ReadonlySet<string>, press?: AskSetEngineContinue, approvedWords?: string) => {
     const actions = actionsRef.current;
     const setup = generalImageSessionSetup.get();
     const confirmedStatus = generalImageConnection.get().worker;
@@ -225,6 +264,7 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
       const { sha256Bytes } = await import('@/lib/automation/core/digest');
       const { createGeneralImagePreview } = await import('@/lib/automation/generalImage/pixels');
       const { canKeepGeneralImageSelection } = await import('@/ui/automation/agentRun/generalImage/generalImageKeepable');
+      const { generalImagePlainNote } = await import('@/ui/automation/agentRun/generalImage/generalImagePlainNotes');
       if (!current() || !actionsRef.current?.generalImage) return;
       const worker = createGeneralImageWorkerClient(setup.pairingAddress);
       // Later runs of the same prepared set (Retry, Send to Engine) reuse the set's assignment, so the worker
@@ -485,8 +525,12 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
             void createGeneralImagePreview(capture.asset, capture.asset.id, 'source').then(preview => {
               if (taskCurrent()) commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, beforeUrl: preview.dataUrl } : item));
             }).catch(() => undefined);
+            if (approvedWords !== undefined) internal.engineWords = approvedWords;
+            const goal = internal.engineWords ?? words;
             let lastCandidate = '';
             let lastCandidatePixels = '';
+            // The draft the last ended round left: the same one again means a round changed nothing.
+            let settledDraft = { id: '', pixels: '' };
             const update = () => {
               if (!witnessCurrent() || internalMapRef.current.get(tile.id) !== internal || internal.engineController !== controller) return;
               const task = controller.getSnapshot();
@@ -512,13 +556,24 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
                 internal.engineFailed = true;
                 internal.errorNote = internal.engineOutcomeUnknown ? COPY.noteEngineOutcomeUnknown : task.error ?? COPY.noteEngineStartFailed;
               }
+              const settled = candidate !== undefined && !engineTaskWorking(controller)
+                && (ENGINE_ROUND_ENDED.has(task.phase) || ENGINE_TASK_OVER.has(task.phase));
+              const newDraft = settled && (settledDraft.id !== candidateId || settledDraft.pixels !== candidatePixels);
+              const correction = internal.engineCorrection ?? '';
+              if (newDraft) {
+                settledDraft = { id: candidateId, pixels: candidatePixels };
+                internal.engineCorrection = undefined;
+              }
+              const note = newDraft ? generalImagePlainNote(task.error ?? task.summary) : null;
               const questionOptions = task.question?.options.filter(option => option.trim().length > 0) ?? [];
               const questionDetail = task.question?.detail?.trim();
               commitTiles(existing => existing.map(item => item.id === tile.id && item.status !== 'kept' && item.busyAction === null ? failed ? {
                 ...item, status: 'error', checked: false, engineRetry: true, engineWholePhotoQuestion: undefined, engineQuestion: undefined,
-                note: internal.errorNote ?? COPY.noteEngineStartFailed,
+                engineResult: undefined, note: internal.errorNote ?? COPY.noteEngineStartFailed,
               } : {
                 ...item, status: ready ? 'ready' : 'needs-engine', engineDraft: Boolean(candidate),
+                engineResult: !candidate ? undefined : !settled ? item.engineResult
+                  : engineResultAfter(task, item.engineResult, { newDraft, sentWords: goal, correction, note, taskIds: engineSent.taskIds }),
                 ...(firstReady ? { checked: true } : {}),
                 engineWholePhotoQuestion: task.phase === 'needs-input' && task.taskId && task.question?.canAuthorizeWholePhoto
                   ? { taskId: task.taskId, intentRevision: task.intentRevision } : undefined,
@@ -559,10 +614,12 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
               commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, engineTaskOpen: false } : item));
               continue;
             }
+            // The first photo on a continued allowance ends the old one's open tasks (askSetEngineWorker), so their drafts say so.
+            if (continuedFrom) commitTiles(existing => withCorrectionsClosed(existing, item => internalMapRef.current.get(item.id)?.engineSent?.assignmentId !== assignmentId));
             continuedFrom = null;
             await controller.start({ assignmentId, assignmentAllowanceMicros: allowance.imageMicros,
               assignmentModelAllowanceMicros: allowance.modelMicros, assignmentTotalAllowanceMicros: allowance.totalMicros,
-              candidateCount: 1, goal: words, assets: capture.selectionMask ? [capture.asset, capture.selectionMask] : [capture.asset],
+              candidateCount: 1, goal, assets: capture.selectionMask ? [capture.asset, capture.selectionMask] : [capture.asset],
               binding: capture.binding, sourceKey: capture.sourceKey,
               ...(capture.canonicalRegionKey ? { canonicalRegionKey: capture.canonicalRegionKey, canonicalRegion: capture.canonicalRegion,
                 areaEdit: true, areaOrigin: capture.areaOrigin } : {}),
@@ -612,6 +669,9 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
 }
 
 interface AskSetEngineRepliesNeeds {
+  readonly tiles: readonly AskSetTileView[];
+  readonly tilesRef: MutableRefObject<readonly AskSetTileView[]>;
+  readonly engineAssignmentRef: MutableRefObject<AskSetEngineAssignment | null>;
   readonly setEngineRepliesRunning: Dispatch<SetStateAction<number>>;
   readonly engineRepliesRunningRef: MutableRefObject<number>;
   readonly engineRepliesInFlightRef: MutableRefObject<Set<string>>;
@@ -625,7 +685,56 @@ interface AskSetEngineRepliesNeeds {
 }
 
 export function useAskSetEngineReplies(needs: AskSetEngineRepliesNeeds) {
-  const { setEngineRepliesRunning, engineRepliesRunningRef, engineRepliesInFlightRef, engineRepliesWaitingRef, commitTiles, internalMapRef, ensureEngineSpendPoll, engineValidityEpochRef, newSetPendingRef, refuseWhileBusy } = needs;
+  const { tiles, tilesRef, engineAssignmentRef, setEngineRepliesRunning, engineRepliesRunningRef, engineRepliesInFlightRef, engineRepliesWaitingRef, commitTiles, internalMapRef, ensureEngineSpendPoll, engineValidityEpochRef, newSetPendingRef, refuseWhileBusy } = needs;
+  /**
+   * Hands one reply to one photo's open task, in a slot of its own. 'cancelled': Stop, a new set or a lost connection
+   * came first. 'refused': the task can no longer take it. In both nothing was sent; nothing here sends anything twice.
+   */
+  const replyToTask = async (
+    tileId: string, internal: InternalTileData, controller: GeneralImageTaskController, signal: AbortSignal,
+    takes: (task: GeneralImageTaskView) => boolean, send: () => Promise<void> | undefined,
+  ): Promise<'handed' | 'cancelled' | 'refused'> => {
+    const engineEpoch = engineValidityEpochRef.current;
+    setEngineRepliesRunning(count => count + 1);
+    engineRepliesRunningRef.current += 1;
+    // Until the reply is sent it only waits: Stop or a new set's lifecycle moment cancels it (endEngineTasks) and
+    // keeps a task idle on its question. It is in flight only from the moment it is handed to the task.
+    const waiting = new AbortController();
+    const forwardAbort = () => waiting.abort();
+    signal.addEventListener('abort', forwardAbort, { once: true });
+    engineRepliesWaitingRef.current.set(tileId, waiting);
+    let sending = false;
+    let release: (() => void) | null = null;
+    try {
+      const { acquireGeneralImageActiveItemSlot } = await import('@/automationRuntime/generalImage/generalImageActiveItemSlots');
+      release = await acquireGeneralImageActiveItemSlot(waiting.signal);
+      if (!release || waiting.signal.aborted) return 'cancelled';
+      const current = await internal.engineDispatchCurrent?.();
+      if (waiting.signal.aborted || newSetPendingRef.current || engineValidityEpochRef.current !== engineEpoch
+        || internalMapRef.current.get(tileId) !== internal || internal.engineController !== controller) return 'cancelled';
+      if (!current || !takes(controller.getSnapshot())) return 'refused';
+      // The reply is a paid call on the set's assignment: the spend line follows it until the task settles.
+      engineRepliesWaitingRef.current.delete(tileId);
+      engineRepliesInFlightRef.current.add(tileId);
+      sending = true;
+      ensureEngineSpendPoll();
+      await send();
+      return 'handed';
+    } catch {
+      if (!signal.aborted && (sending || !waiting.signal.aborted) && internalMapRef.current.get(tileId) === internal) {
+        commitTiles(tiles => tiles.map(tile => tile.id === tileId ? { ...tile, note: COPY.engineBatchUnavailable } : tile));
+      }
+      return sending ? 'handed' : 'cancelled';
+    } finally {
+      release?.();
+      signal.removeEventListener('abort', forwardAbort);
+      if (engineRepliesWaitingRef.current.get(tileId) === waiting) engineRepliesWaitingRef.current.delete(tileId);
+      if (sending) engineRepliesInFlightRef.current.delete(tileId);
+      engineRepliesRunningRef.current -= 1;
+      setEngineRepliesRunning(count => count - 1);
+    }
+  };
+
   const resumeEnginePhoto = async (
     tileId: string,
     reply: { readonly kind: 'answer'; readonly question: NonNullable<AskSetTileView['engineQuestion']>; readonly answer: string }
@@ -640,7 +749,6 @@ export function useAskSetEngineReplies(needs: AskSetEngineRepliesNeeds) {
     const controller = internal?.engineController;
     // The question belongs to the run that opened this task, not to whichever run started last.
     const signal = internal?.engineAbort?.signal;
-    const engineEpoch = engineValidityEpochRef.current;
     if (!internal || !controller || !signal || signal.aborted) return;
     const requested = controller.getSnapshot();
     const question = requested.question;
@@ -648,48 +756,61 @@ export function useAskSetEngineReplies(needs: AskSetEngineRepliesNeeds) {
     const answer = reply.kind === 'answer' ? reply.answer.trim() : null;
     if (reply.kind === 'answer' ? question.canAuthorizeWholePhoto || question.text !== reply.question.text || !answer
       : !question.canAuthorizeWholePhoto || requested.taskId !== reply.question.taskId) return;
-    setEngineRepliesRunning(count => count + 1);
-    engineRepliesRunningRef.current += 1;
-    // Until the answer is sent it only waits: Stop or a new set's lifecycle moment cancels it (endEngineTasks) and
-    // keeps the task idle on its question. It is in flight only from the moment it is handed to the task.
-    const waiting = new AbortController();
-    const forwardAbort = () => waiting.abort();
-    signal.addEventListener('abort', forwardAbort, { once: true });
-    engineRepliesWaitingRef.current.set(tileId, waiting);
-    let sending = false;
-    let release: (() => void) | null = null;
-    try {
-      const { acquireGeneralImageActiveItemSlot } = await import('@/automationRuntime/generalImage/generalImageActiveItemSlots');
-      release = await acquireGeneralImageActiveItemSlot(waiting.signal);
-      if (!release || waiting.signal.aborted || !await internal.engineDispatchCurrent?.() || waiting.signal.aborted || newSetPendingRef.current
-        || engineValidityEpochRef.current !== engineEpoch
-        || internalMapRef.current.get(tileId) !== internal || internal.engineController !== controller) return;
-      const latest = controller.getSnapshot();
-      if (latest.phase !== 'needs-input' || latest.taskId !== requested.taskId || latest.intentRevision !== requested.intentRevision
-        || latest.question?.text !== question.text || Boolean(latest.question.canAuthorizeWholePhoto) !== Boolean(question.canAuthorizeWholePhoto)) return;
-      // The answer is a paid call on the set's assignment: the spend line follows it until the task settles.
-      engineRepliesWaitingRef.current.delete(tileId);
-      engineRepliesInFlightRef.current.add(tileId);
-      sending = true;
-      ensureEngineSpendPoll();
-      if (answer !== null) await controller.answer(answer);
-      else await controller.authorizeWholePhoto?.();
-    } catch {
-      if (!signal.aborted && (sending || !waiting.signal.aborted) && internalMapRef.current.get(tileId) === internal) {
-        commitTiles(tiles => tiles.map(tile => tile.id === tileId ? { ...tile, note: COPY.engineBatchUnavailable } : tile));
-      }
-    } finally {
-      release?.();
-      signal.removeEventListener('abort', forwardAbort);
-      if (engineRepliesWaitingRef.current.get(tileId) === waiting) engineRepliesWaitingRef.current.delete(tileId);
-      if (sending) engineRepliesInFlightRef.current.delete(tileId);
-      engineRepliesRunningRef.current -= 1;
-      setEngineRepliesRunning(count => count - 1);
-    }
+    await replyToTask(tileId, internal, controller, signal,
+      latest => latest.phase === 'needs-input' && latest.taskId === requested.taskId && latest.intentRevision === requested.intentRevision
+        && latest.question?.text === question.text && Boolean(latest.question.canAuthorizeWholePhoto) === Boolean(question.canAuthorizeWholePhoto),
+      () => answer !== null ? controller.answer(answer) : controller.authorizeWholePhoto?.());
   };
+
+  /**
+   * The person's press on one draft: its own open task makes one more round with their words, on the set's allowance.
+   * One photo and one round for each press. It resolves when that round has ended, or a question of its own is open.
+   */
+  const correctEnginePhoto = async (tileId: string, correction: string): Promise<AskSetCorrectionOutcome> => {
+    if (refuseWhileBusy(true)) return 'not-sent';
+    const words = correction.trim();
+    const tile = tilesRef.current.find(item => item.id === tileId);
+    const internal = internalMapRef.current.get(tileId);
+    if (!words || words.length > ASK_SET_ENGINE_WORDS_LIMIT || !internal || !tile?.engineDraft || tile.status === 'kept' || tile.skipped) return 'not-sent';
+    const controller = internal.engineController;
+    const signal = internal.engineAbort?.signal;
+    if (controller && (engineTaskWorking(controller) || engineTaskIdleOnQuestion(controller))) return 'not-sent';
+    const closed = (): AskSetCorrectionOutcome => {
+      commitTiles(current => withCorrectionsClosed(current, item => item.id === tileId));
+      return 'closed';
+    };
+    const until = tile.engineResult?.correctUntil ?? null;
+    // Read here and again once a slot is free: a timer that has not fired yet (a sleeping Mac) never lets a late one through.
+    const inTime = () => until !== null && Date.now() < until && internal.engineSent?.assignmentId === engineAssignmentRef.current?.id;
+    if (!controller || !signal || signal.aborted || !inTime()) return closed();
+    const asked = controller.getSnapshot();
+    const mark = (engineCorrecting: boolean) => commitTiles(current => current.map(item => item.id === tileId ? { ...item, engineCorrecting } : item));
+    internal.engineCorrection = words;
+    mark(true);
+    const reply = await replyToTask(tileId, internal, controller, signal,
+      latest => inTime() && ENGINE_ROUND_ENDED.has(latest.phase) && latest.taskId === asked.taskId && latest.intentRevision === asked.intentRevision,
+      () => controller.correct(words));
+    if (internal.engineController === controller) internal.refreshEngineTile?.();
+    // A question keeps the correction: it joins the draft's words when the answered round gives a new draft.
+    if (!engineTaskIdleOnQuestion(controller)) internal.engineCorrection = undefined;
+    mark(false);
+    // The task counts every round it takes, so a correction it turned down (its time or its calls are used up) is told apart.
+    if (controller.getSnapshot().intentRevision !== asked.intentRevision) return 'sent';
+    return reply === 'cancelled' ? 'not-sent' : closed();
+  };
+
+  // The offer on screen changes when the first of these tasks stops taking corrections, not at the next press.
+  const closesAt = Math.min(...tiles.map(tile => tile.engineResult?.correctUntil ?? Infinity));
+  useEffect(() => {
+    if (closesAt === Infinity) return;
+    const timer = setTimeout(() => { commitTiles(current => withCorrectionsClosed(current, (_, until) => Date.now() >= until)); },
+      Math.max(0, closesAt - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [closesAt, commitTiles]);
+
   const authorizeEngineWholePhoto = (tileId: string, question: NonNullable<AskSetTileView['engineWholePhotoQuestion']>) =>
     resumeEnginePhoto(tileId, { kind: 'whole-photo', question });
   const answerEngineQuestion = (tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) =>
     resumeEnginePhoto(tileId, { kind: 'answer', question, answer });
-  return { authorizeEngineWholePhoto, answerEngineQuestion };
+  return { authorizeEngineWholePhoto, answerEngineQuestion, correctEnginePhoto };
 }

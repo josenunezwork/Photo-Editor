@@ -1,7 +1,10 @@
 /** The facts one group approval is tied to, read from what the set's own engine prompt would show. */
+import { effectiveSpendCallChargedMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type { GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
-import type { GroupApprovalRefusal, GroupEngineFactsV1 } from '@/lib/automation/project/groupEngine';
+import type { GroupApprovalRefusal, GroupEngineCorrectionView, GroupEngineFactsV1 } from '@/lib/automation/project/groupEngine';
+import type { AskSetEngineSpend } from '@/ui/automation/agentRun/creative/partner/askSetEngineAllowance';
 import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
+import type { AskSetEngineResult } from '@/ui/automation/agentRun/creative/partner/askSetTypes';
 
 export interface GroupEngineFactsInput {
   readonly plan: { readonly projectId: string; readonly jobId: string; readonly words: string };
@@ -49,4 +52,30 @@ export function mostMicros(limitMicros: number | null, spend: GeneralImageSpendL
   if (limitMicros === null) return null;
   if (!spend) return limitMicros;
   return Math.max(0, Math.min(limitMicros, spend.remainingMicros));
+}
+
+/** What is left of the limit for one more photo; null once the holds its calls take first are not covered by it. */
+export function leftForOnePhoto(spend: AskSetEngineSpend | null | undefined, engineCost: AskSetEngineCostSummary | null | undefined): number | null {
+  const hold = spend?.photoHold;
+  const covered = !spend || (!spend.blocked && (!hold || (spend.remainingMicros >= hold.totalMicros
+    && (spend.remainingModelMicros ?? 0) >= hold.modelMicros && (spend.remainingImageMicros ?? 0) >= hold.imageMicros)));
+  const most = mostMicros(engineCost?.spendingLimitMicros ?? null, spend);
+  return covered && most !== null && most > 0 ? most : null;
+}
+
+/**
+ * What correcting one draft would send and cost, or null while its task has not finished a round. `aboutMicros`: what
+ * each round of this photo has cost on the set's own record, or the estimate for one photo while that record does not
+ * hold all of its calls.
+ */
+export function correctionOffer(result: AskSetEngineResult | undefined, spend: AskSetEngineSpend | null | undefined,
+  engineCost: AskSetEngineCostSummary | null | undefined): Omit<GroupEngineCorrectionView, 'last'> | null {
+  if (!result) return null;
+  const charged = (spend?.calls ?? []).reduce((sum, call) =>
+    call.status === 'settled' && result.taskIds.includes(call.taskId) ? sum + effectiveSpendCallChargedMicros(call) : sum, 0);
+  return {
+    send: result.correctUntil === null ? 'closed' : 'open',
+    aboutMicros: charged > 0 && !spend?.olderCount ? Math.round(charged / result.rounds) : engineCost?.perPhotoCostMicros ?? null,
+    mostMicros: leftForOnePhoto(spend, engineCost),
+  };
 }

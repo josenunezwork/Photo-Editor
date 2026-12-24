@@ -14,7 +14,7 @@ const view = (overrides: Partial<GroupEngineCardView>): GroupEngineCardView => (
   mostMicros: 1_400_000, limitMicros: 1_400_000, refusal: null, first: { ...members[0]!, resultUrl: 'blob:first', shown: true },
   cameBack: 0, failed: 0, stoppedWithEngine: 0, notSent: 2, spentMicros: null, stop: null, ...overrides,
 });
-const spies = () => ({ onApprove: vi.fn(), onRelease: vi.fn(), onFirstShown: vi.fn(), onStop: vi.fn(), onNotNow: vi.fn(), onOpenFirst: vi.fn(), onOpenEngine: vi.fn() });
+const spies = () => ({ onApprove: vi.fn(), onChooseFirst: vi.fn(), onWords: vi.fn(), onWrong: vi.fn(), onCorrect: vi.fn(), onRelease: vi.fn(), onFirstShown: vi.fn(), onStop: vi.fn(), onNotNow: vi.fn(), onOpenFirst: vi.fn(), onOpenEngine: vi.fn() });
 
 it('Stop answers at once after Try It, and a late Stop does not send the other photos', () => {
   const spy = spies();

@@ -56,7 +56,7 @@ async function engineSet({ photos = 1, holds = 10 }: { photos?: number; holds?: 
   const ledger = new Map<string, { limit: number; calls: { taskId: string; status: Status }[] }>();
   const sent: { assignmentId: string; limits: readonly number[] }[] = [];
   const captured: string[] = [];
-  const engine = { reply: 'question' as 'lost' | 'hang' | 'question', ledgerReads: 'ready' as 'ready' | 'unreadable' | 'fails', captures: true };
+  const engine = { reply: 'question' as 'lost' | 'hang' | 'question' | 'draft', ledgerReads: 'ready' as 'ready' | 'unreadable' | 'fails', captures: true };
   const snapshot = (id: string): GeneralImageSpendLedgerSnapshot | null => {
     const entry = ledger.get(id);
     if (!entry) return null;
@@ -77,6 +77,9 @@ async function engineSet({ photos = 1, holds = 10 }: { photos?: number; holds?: 
     if (engine.reply === 'lost') { call.status = 'unconfirmed'; throw new TypeError('network'); }
     if (engine.reply === 'hang') return new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('Stopped.', 'AbortError')), { once: true }));
     call.status = 'settled';
+    if (request.layerProgram?.mode === 'review') return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Ready.' });
+    if (engine.reply === 'draft') return generalImageTestTurn(request, { kind: 'layer-program-plan', intent: [{ id: 'int-1', say: 'Adjust.', layerId: 'l-1' }], queries: [],
+      pre: [{ id: 'l-1', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 0.4 }, opacity: 1 } }], reframe: null, post: [], summary: 'Adjust.' });
     return generalImageTestTurn(request, { kind: 'question', question: 'Which beach?', options: [] });
   });
   const worker: GeneralImageWorkerPort = {
@@ -122,6 +125,11 @@ async function engineSet({ photos = 1, holds = 10 }: { photos?: number; holds?: 
     goOn: (assignmentId = spend()!.assignmentId, leftMicros = Number.MAX_SAFE_INTEGER, consent = key) => act(() => result.current.startEngine(consent, undefined, { assignmentId, leftMicros })),
     tryAgain: (index = 0) => act(async () => { result.current.retryTile(tile(index).id); }),
     toggleSkip: (index: number) => act(async () => { result.current.toggleSkipTile(tile(index).id); }),
+    correct: async (index: number, words: string) => {
+      const ended: string[] = [];
+      await act(async () => { ended.push(await result.current.correctEnginePhoto(tile(index).id, words)); });
+      return ended[0];
+    },
     /** Sends (or goes on), waits until this many calls went out in all, and presses Stop while the last ones are out. */
     sendAndStop: async (calls: number, press?: 'continue') => {
       engine.reply = 'hang';
@@ -291,4 +299,27 @@ it('says so when the record cannot be read at the press, and puts the old limit 
   await set.tryAgain();
   await set.goOn(first);
   await waitFor(() => expect(set.sent[1]?.limits).toEqual([9 * HOLD, 9 * HOLD, 0]));
+});
+
+it('a draft made on an allowance the set has gone on from stays, and takes no more corrections', async () => {
+  const set = await engineSet({ photos: 2 });
+  set.engine.reply = 'draft';
+  await set.toggleSkip(1);
+  await set.send();
+  await waitFor(() => expect(set.tile().engineResult?.correctUntil).toEqual(expect.any(Number)));
+  set.engine.reply = 'lost';
+  await set.toggleSkip(1);
+  await set.send();
+  await waitFor(() => expect(set.tile(1).engineRetry).toBe(true));
+  expect(set.tile().engineResult?.correctUntil).not.toBeNull();
+  const calls = set.sent.length + 1;
+  set.engine.reply = 'question';
+  await set.tryAgain(1);
+  await set.goOn();
+  await waitFor(() => expect(set.sent).toHaveLength(calls));
+  expect(set.sent[calls - 1]!.assignmentId).not.toBe(set.sent[0]!.assignmentId);
+  expect(set.tile()).toMatchObject({ engineDraft: true, engineResult: { draft: 1, correctUntil: null } });
+  // Its task belongs to the old allowance: a correction there would be charged outside what is left now.
+  expect(await set.correct(0, 'the left edge is rough')).toBe('closed');
+  expect(set.sent).toHaveLength(calls);
 });
