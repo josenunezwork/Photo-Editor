@@ -51,7 +51,7 @@ export interface BrushRingFrame {
 
 /** Room a value plate needs beyond its anchor. */
 const PLATE_WIDTH = 90;
-const PLATE_HEIGHT = 34;
+const PLATE_HEIGHT = 36;
 const EDGE_GAP = 16;
 
 /** The middle of the part of the photo on screen; of the canvas when it is scrolled right out of view. */
@@ -115,7 +115,7 @@ export function paintBrushRing(context: CanvasRenderingContext2D, frame: BrushRi
     const plate = brushRingCorner(cursor, metrics.outerRadius, 0, { right: limit.right - PLATE_WIDTH, bottom: limit.bottom - PLATE_HEIGHT });
     // The refusal's line has the place below the pointer, so the value goes above it.
     const above = pointer !== null && frame.pressBlocked && !dragging;
-    frame.drawPlate(adjusting.label, above ? { x: plate.x, y: 2 * cursor.y - plate.y - 48 } : plate);
+    frame.drawPlate(adjusting.label, above ? { x: plate.x, y: 2 * cursor.y - plate.y - 50 } : plate);
   }
   context.globalAlpha = 1;
 }
