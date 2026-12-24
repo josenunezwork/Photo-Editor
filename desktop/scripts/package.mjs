@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import * as nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { EXPECTED_FUSES, asarPaths, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
+import { EXPECTED_FUSES, asarPaths, failedChecks, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
 
 const desktopDir = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '..');
 const root = nodePath.dirname(desktopDir);
@@ -92,10 +92,10 @@ async function launchServicesSmoke(step) {
     for (const file of [out, err]) spawnSync('touch', [file]);
     const result = spawnSync('open', openArgs(step.app, out, err), { env, stdio: 'inherit', timeout: 210_000 });
     if (result.error) fail(step.id, result.error.message);
-    if (result.status !== 0) fail(step.id, `open exit code ${String(result.status ?? result.signal)}`, result.status ?? 1);
     const { line, parsed } = lastJsonLine(readFileSync(out, 'utf8'));
     process.stdout.write(`smoke-launchservices: ${line}\n`);
-    if (parsed === null || parsed.ok !== true) fail(step.id, 'the LaunchServices smoke line is not {"ok":true}');
+    if (result.status !== 0) fail(step.id, `open exit code ${String(result.status ?? result.signal)}; ${failedChecks(parsed)}`, result.status ?? 1);
+    if (parsed === null || parsed.ok !== true) fail(step.id, `the LaunchServices smoke line is not {"ok":true}; ${failedChecks(parsed)}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -168,13 +168,15 @@ for (const step of packagePlan({ root, desktopDir })) {
       encoding: 'utf8',
     });
     if (result.error) fail(step.id, result.error.message);
-    if (result.status !== 0) fail(step.id, `exit code ${String(result.status ?? result.signal)}`, result.status ?? 1);
+    const { line, parsed } = step.expectJson ? lastJsonLine(String(result.stdout)) : { line: '', parsed: null };
+    // Printed before the exit code is judged: a smoke that exits 1 has already said which check failed.
+    if (step.expectJson) process.stdout.write(`smoke: ${line}\n`);
+    if (result.status !== 0) {
+      const why = step.expectJson ? `; ${failedChecks(parsed)}` : '';
+      fail(step.id, `exit code ${String(result.status ?? result.signal)}${why}`, result.status ?? 1);
+    }
     if (step.expectJson) {
-      const line = String(result.stdout).trim().split('\n').at(-1) ?? '';
-      process.stdout.write(`smoke: ${line}\n`);
-      let parsed = null;
-      try { parsed = JSON.parse(line); } catch { /* reported below */ }
-      if (parsed === null || parsed.ok !== true) fail(step.id, 'the smoke line is not {"ok":true}');
+      if (parsed === null || parsed.ok !== true) fail(step.id, `the smoke line is not {"ok":true}; ${failedChecks(parsed)}`);
       const missing = missingChecks(parsed, step.requireChecks);
       if (missing.length > 0) fail(step.id, `required smoke checks are not true: ${missing.join(', ')}`);
     }

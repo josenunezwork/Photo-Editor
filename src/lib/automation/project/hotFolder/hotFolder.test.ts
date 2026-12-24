@@ -1189,6 +1189,21 @@ describe('hotFolder.races', () => {
       expect(added).toEqual(['late.jpg']);
     });
 
+    it('adds a photo the living watcher never reported, at the next check', async () => {
+      // macOS can start a watch seconds after it was asked to and never report what arrived before that.
+      const fake = new FakeWatchFolder();
+      const { hf, checks, added, passNow } = quiet(fake);
+      await hf.start();
+      await passNow();
+      fake.addFile('early.jpg', new Uint8Array([1]), 1_000);
+      expect(fake.watching).toBe(true);
+      checks.shift()!();
+      await vi.waitFor(() => expect(checks).toHaveLength(1));
+      await hf.idle();
+      await passNow();
+      expect(added).toEqual(['early.jpg']);
+    });
+
     it('stops saying it watches once the folder is gone, and checks no more', async () => {
       const fake = new FakeWatchFolder();
       const section = fake.asSection();
