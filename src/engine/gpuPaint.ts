@@ -189,7 +189,11 @@ const gpuPaintCoverageFragmentShader = [
   'uniform int uTransferRange;',
   'uniform int uSpongeMode;',
   'uniform float uSpongeRate;',
-  'uniform float uConvolveCenterWeight;',
+  'uniform sampler2D uConvolveAcross;',
+  'uniform vec2 uConvolveOrigin;',
+  'uniform int uConvolveRadius;',
+  'uniform float uConvolveSigma;',
+  'uniform float uConvolveGain;',
   'uniform vec4 uChannelWrite;',
   'out vec4 outColor;',
   colorManagementGLSL,
@@ -282,23 +286,21 @@ const gpuPaintCoverageFragmentShader = [
   '      outColor = vec4(mix(dst.rgb, srgb_to_linear(clamp(hsl2rgb(hsl), 0.0, 1.0)), cov), dst.a);',
   '    }',
   '  } else if (uMode == 5) {',
-  '    if (dst.a <= 0.0) {',
+  '    if (dst.a <= 0.0 || uConvolveRadius == 0) {',
   '      outColor = dst;',
   '    } else {',
   '      vec3 selfSrgb = linear_to_srgb(clamp(dst.rgb, 0.0, 1.0));',
-  '      vec3 sum = selfSrgb * uConvolveCenterWeight;',
-  '      ivec2 p = ivec2(gl_FragCoord.xy);',
-  '      ivec2 maxP = textureSize(uSource, 0) - ivec2(1);',
-  '      for (int oy = -1; oy <= 1; oy++) {',
-  '        for (int ox = -1; ox <= 1; ox++) {',
-  '          if (ox == 0 && oy == 0) continue;',
-  '          vec4 nb = texelFetch(uSource, clamp(p + ivec2(ox, oy), ivec2(0), maxP), 0);',
-  '          float nbA = clamp(nb.a, 0.0, 1.0);',
-  '          vec3 nbSrgb = nbA > 0.0 ? linear_to_srgb(clamp(nb.rgb, 0.0, 1.0)) : selfSrgb;',
-  '          sum += mix(selfSrgb, nbSrgb, nbA);',
-  '        }',
+  // Down the columns of what `convolveAcrossFragmentShader` drew; what clear taps give up goes to the pixel's own colour.
+  '      ivec2 p = ivec2(gl_FragCoord.xy) - ivec2(uConvolveOrigin);',
+  '      vec4 sum = vec4(0.0);',
+  '      float total = 0.0;',
+  '      for (int offset = -uConvolveRadius; offset <= uConvolveRadius; offset++) {',
+  '        float weight = exp(-float(offset * offset) / (2.0 * uConvolveSigma * uConvolveSigma));',
+  '        sum += texelFetch(uConvolveAcross, p + ivec2(0, offset), 0) * weight;',
+  '        total += weight;',
   '      }',
-  '      vec3 convolved = clamp(sum / (uConvolveCenterWeight + 8.0), 0.0, 1.0);',
+  '      sum /= total;',
+  '      vec3 convolved = clamp(selfSrgb + uConvolveGain * (sum.rgb - selfSrgb * sum.a), 0.0, 1.0);',
   '      outColor = vec4(srgb_to_linear(mix(selfSrgb, convolved, cov)), dst.a);',
   '    }',
   '  } else {',
@@ -310,6 +312,37 @@ const gpuPaintCoverageFragmentShader = [
   '    uChannelWrite.b > 0.5 ? outColor.b : dst.b,',
   '    uChannelWrite.a > 0.5 ? outColor.a : dst.a',
   '  );',
+  '}',
+].join('\n');
+
+/**
+ * Blur/Sharpen's first pass: alpha-weighted sRGB colour and alpha blurred along the rows of the write rect and of the
+ * rows its second pass (`uMode == 5`) reads above and below it. Two passes keep a wide kernel's cost at its width, not
+ * its area. `convolveRegion` in convolve.ts is the same arithmetic on the CPU.
+ */
+const convolveAcrossFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'uniform sampler2D uSource;',
+  'uniform vec2 uConvolveOrigin;',
+  'uniform int uConvolveRadius;',
+  'uniform float uConvolveSigma;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  'void main() {',
+  '  ivec2 p = ivec2(gl_FragCoord.xy) + ivec2(uConvolveOrigin);',
+  '  ivec2 maxP = textureSize(uSource, 0) - ivec2(1);',
+  '  vec4 sum = vec4(0.0);',
+  '  float total = 0.0;',
+  '  for (int offset = -uConvolveRadius; offset <= uConvolveRadius; offset++) {',
+  '    float weight = exp(-float(offset * offset) / (2.0 * uConvolveSigma * uConvolveSigma));',
+  '    vec4 tap = texelFetch(uSource, clamp(p + ivec2(offset, 0), ivec2(0), maxP), 0);',
+  '    float tapA = clamp(tap.a, 0.0, 1.0);',
+  '    if (tapA > 0.0) sum += vec4(linear_to_srgb(clamp(tap.rgb, 0.0, 1.0)) * tapA, tapA) * weight;',
+  '    total += weight;',
+  '  }',
+  '  outColor = sum / total;',
   '}',
 ].join('\n');
 
@@ -431,6 +464,8 @@ export class GpuPaintEvaluator {
   private readonly gpuDabParamsScratch = new Float32Array(GPU_DAB_CHUNK_SIZE * 4);
   private gpuCoverageTexture: Texture | null = null;
   private gpuCoverageScratchTexture: Texture | null = null;
+  private convolveAcrossTexture: Texture | null = null;
+  private convolveAcrossProgram: Program | null = null;
   private gpuCoverageLayerId: string | null = null;
   private cloneMergedSourceTexture: Texture | null = null;
   private cloneMergedDocumentId: string | null = null;
@@ -471,6 +506,8 @@ export class GpuPaintEvaluator {
     this.gpuCoverageTexture = null;
     this.gpuCoverageScratchTexture?.destroy();
     this.gpuCoverageScratchTexture = null;
+    this.convolveAcrossTexture?.destroy();
+    this.convolveAcrossTexture = null;
     this.gpuCoverageLayerId = null;
     this.gpuCoverageState = null;
   }
@@ -495,10 +532,12 @@ export class GpuPaintEvaluator {
     const gpuCov = this.gpuCoverageTexture;
     const gpuScratch = this.gpuCoverageScratchTexture;
     const cloneMerged = this.cloneMergedSourceTexture;
+    const across = this.convolveAcrossTexture;
     const backupPixelBytes = this.formats?.type === this.gl.UNSIGNED_BYTE ? 4 : 8;
     const gpuCovBytes = this.caps?.colorBufferFloat ? 2 : 4;
     return (gpuCov ? gpuCov.width * gpuCov.height * gpuCovBytes : 0)
       + (gpuScratch ? gpuScratch.width * gpuScratch.height * gpuCovBytes : 0)
+      + (across ? across.width * across.height * backupPixelBytes : 0)
       + (cloneMerged ? cloneMerged.width * cloneMerged.height * backupPixelBytes : 0);
   }
 
@@ -509,6 +548,7 @@ export class GpuPaintEvaluator {
     this.gpuClippedDabSeqProgram?.destroy();
     this.gpuPaintCoverageProgram?.destroy();
     this.paintCloneCoverageProgram?.destroy();
+    this.convolveAcrossProgram?.destroy();
   }
 
   ensurePrograms(): {
@@ -982,15 +1022,16 @@ export class GpuPaintEvaluator {
       return false;
     }
     if (effect?.type === 'convolve') {
-      // Blur/Sharpen's 3x3 kernel samples 1 px past the write rect; pad the lazy-backup
-      // read rect so boundary neighbours are materialized before the shader fetches them.
-      const readX = Math.max(0, rx - 1);
-      const readY = Math.max(0, ry - 1);
+      // Blur/Sharpen's kernel reads past the write rect; pad the lazy-backup read rect so
+      // boundary neighbours are materialized before the shader fetches them.
+      const reach = effect.radius;
+      const readX = Math.max(0, rx - reach);
+      const readY = Math.max(0, ry - reach);
       const extraReadRect = {
         x: readX,
         y: readY,
-        w: Math.min(width, rx + rw + 1) - readX,
-        h: Math.min(height, ry + rh + 1) - readY,
+        w: Math.min(width, rx + rw + reach) - readX,
+        h: Math.min(height, ry + rh + reach) - readY,
       };
       this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, { x: rx, y: ry, w: rw, h: rh }, extraReadRect);
     } else {
@@ -1018,6 +1059,8 @@ export class GpuPaintEvaluator {
     const validMaxY = Math.min(stamped.fullCoarseH - 0.5, stamped.originY + stamped.usedH - 0.5);
 
     this.host.withGlState(() => {
+      const across = effect?.type === 'convolve' && effect.radius > 0
+        ? this.drawConvolveAcross(backup, { x: rx, y: scissorY, w: rw, h: rh }, effect.sigma, effect.radius) : null;
       const target = new Framebuffer(this.gl, destination, false);
       try {
         target.bind();
@@ -1037,12 +1080,16 @@ export class GpuPaintEvaluator {
         programs.paint.setUniform('uColor', color);
         programs.paint.setUniform('uOpacity', opacity);
         this.host.setPaintCoverageUniforms(kind, erase, effect, programs.paint);
+        // Always named: an unset sampler reads unit 0.
+        (across ?? stamped.coverageTexture).bind(2);
+        programs.paint.setUniform('uConvolveAcross', { kind: 'sampler2D', value: 2 });
         if (effect?.type === 'convolve') {
           programs.paint.setUniform('uMode', { kind: 'int', value: 5 });
-          programs.paint.setUniform('uConvolveCenterWeight', effect.centerWeight);
-        } else {
-          programs.paint.setUniform('uConvolveCenterWeight', 0);
+          programs.paint.setUniform('uConvolveSigma', effect.sigma);
+          programs.paint.setUniform('uConvolveGain', effect.gain);
+          programs.paint.setUniform('uConvolveOrigin', [rx, scissorY - effect.radius]);
         }
+        programs.paint.setUniform('uConvolveRadius', { kind: 'int', value: effect?.type === 'convolve' ? effect.radius : 0 });
         programs.paint.setUniform('uBlendMode', { kind: 'int', value: paintBlendModeIndex(blendMode) });
         this.quad.drawFullscreen(programs.paint);
       } finally {
@@ -1051,6 +1098,37 @@ export class GpuPaintEvaluator {
     });
     this.host.bumpLayerSourceRevisionRegion(layerId, kind, { x: rx, y: ry, w: rw, h: rh });
     return true;
+  }
+
+  /** Draws Blur/Sharpen's first pass for `rect` (in GL rows) and `radius` rows either side, from texel (0, 0) of the answer. */
+  private drawConvolveAcross(source: Texture, rect: RegionRect, sigma: number, radius: number): Texture {
+    const height = rect.h + 2 * radius;
+    let texture = this.convolveAcrossTexture;
+    if (!texture || texture.width < rect.w || texture.height < height) {
+      const width = Math.max(rect.w, texture?.width ?? 0);
+      const rows = Math.max(height, texture?.height ?? 0);
+      texture?.destroy();
+      this.convolveAcrossTexture = null;
+      texture = new Texture(this.gl, { width, height: rows, ...this.formats, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE });
+      this.convolveAcrossTexture = texture;
+    }
+    const program = this.convolveAcrossProgram ??= new Program(this.gl, fullscreenVertexShader, convolveAcrossFragmentShader);
+    const target = new Framebuffer(this.gl, texture, false);
+    try {
+      target.bind();
+      this.gl.enable(this.gl.SCISSOR_TEST);
+      this.gl.scissor(0, 0, rect.w, height);
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uConvolveOrigin', [rect.x, rect.y - radius]);
+      program.setUniform('uConvolveRadius', { kind: 'int', value: radius });
+      program.setUniform('uConvolveSigma', sigma);
+      this.quad.drawFullscreen(program);
+    } finally {
+      target.destroy();
+    }
+    return texture;
   }
 
   /**

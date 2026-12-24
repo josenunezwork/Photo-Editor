@@ -21,7 +21,7 @@ import { activeLayerOf, createRasterLayer } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { strokeCoverageSource, strokeDirtyRect, type BrushStroke } from '@/tools/paint/brush';
-import { convolveCenterWeight, convolveStroke, type ConvolveMode } from '@/tools/paint/convolve';
+import { convolveKernel, convolveStroke, type ConvolveMode } from '@/tools/paint/convolve';
 import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 import {
   useCanvasInteraction,
@@ -286,7 +286,7 @@ describe('Blur/Sharpen frames on a large photo', () => {
     expect(largest).toBeLessThanOrEqual(frameAreaLimit());
 
     // The frames assemble exactly what one whole-stroke convolve of the pristine photo gives.
-    const expected = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(stroke), dirty, mode, 50);
+    const expected = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(stroke), dirty, convolveKernel(mode, 50, WIDTH, HEIGHT));
     const actual = backend.drawables.get(LAYER_ID)!;
     expect(actual.length).toBe(expected.length);
     expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
@@ -306,7 +306,7 @@ describe('Blur/Sharpen frames on a large photo', () => {
     expect(backend.readLayerPixelsSrgb).toHaveBeenCalledOnce();
     const largest = Math.max(...backend.uploads.map((rect) => rect.w * rect.h));
     expect(largest).toBeLessThanOrEqual(frameAreaLimit());
-    const expected = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(stroke), strokeDirtyRect(stroke), 'blur', 50);
+    const expected = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(stroke), strokeDirtyRect(stroke), convolveKernel('blur', 50, WIDTH, HEIGHT));
     expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(expected))).toBe(true);
   });
 
@@ -332,7 +332,7 @@ describe('Blur/Sharpen frames on a large photo', () => {
     expect(Math.max(...uploadsPerFrame)).toBe(1);
     expect(backend.uploads.length).toBeLessThanOrEqual(1 + MOVES / 2);
     expect(queued).not.toBeNull();
-    const expected = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(stroke), strokeDirtyRect(stroke), 'blur', 50);
+    const expected = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(stroke), strokeDirtyRect(stroke), convolveKernel('blur', 50, WIDTH, HEIGHT));
     expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(expected))).toBe(true);
     expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Blur stroke');
   });
@@ -346,7 +346,7 @@ describe('Blur/Sharpen frames on a large photo', () => {
 
     expect(backend.uploads).toEqual([]);
     expect(backend.bridge.applyImage).toHaveBeenCalled();
-    const expected = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(stroke), strokeDirtyRect(stroke), 'sharpen', 50);
+    const expected = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(stroke), strokeDirtyRect(stroke), convolveKernel('sharpen', 50, WIDTH, HEIGHT));
     expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(expected))).toBe(true);
     act(() => useEditorStore.getState().undo());
     expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
@@ -420,7 +420,7 @@ describe('Blur/Sharpen frames on a large photo', () => {
     expect(backend.uploads).toEqual([]);
     expect(applyGpuBrushDabs.mock.calls.length).toBeGreaterThan(MOVES / 2);
 
-    const expectedEffect = { type: 'convolve', mode, centerWeight: convolveCenterWeight(mode, 50) };
+    const expectedEffect = { type: 'convolve', mode, ...convolveKernel(mode, 50, WIDTH, HEIGHT) };
     expect(applyGpuBrushDabs.mock.calls[0]?.[8]).toBe(true); // restyle on opening frame
     expect(applyGpuBrushDabs.mock.calls[1]?.[8]).toBe(false); // incremental on subsequent frames
     for (const call of applyGpuBrushDabs.mock.calls) {
@@ -494,7 +494,7 @@ describe('Blur/Sharpen frames on a large photo', () => {
     openPhoto({ ...frame1Backend, bridge: { ...frame1Backend.bridge, applyGpuBrushDabs: frame1Dabs } }, 'blur');
     const frame1Stroke = drawStroke(frame1Backend.compositor);
     expect(frame1Dabs).toHaveBeenCalledOnce();
-    const expected1 = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(frame1Stroke), strokeDirtyRect(frame1Stroke), 'blur', 50);
+    const expected1 = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(frame1Stroke), strokeDirtyRect(frame1Stroke), convolveKernel('blur', 50, WIDTH, HEIGHT));
     expect(Buffer.from(frame1Backend.drawables.get(LAYER_ID)!).equals(Buffer.from(expected1))).toBe(true);
     act(() => useEditorStore.getState().undo());
     expect(Buffer.from(frame1Backend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
@@ -515,7 +515,7 @@ describe('Blur/Sharpen frames on a large photo', () => {
     openPhoto({ ...midBackend, bridge: { ...midBackend.bridge, applyGpuBrushDabs: midDabs } }, 'sharpen');
     const midStroke = drawStroke(midBackend.compositor);
     expect(midDabs).toHaveBeenCalledTimes(2);
-    const expected2 = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(midStroke), strokeDirtyRect(midStroke), 'sharpen', 50);
+    const expected2 = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(midStroke), strokeDirtyRect(midStroke), convolveKernel('sharpen', 50, WIDTH, HEIGHT));
     expect(Buffer.from(midBackend.drawables.get(LAYER_ID)!).equals(Buffer.from(expected2))).toBe(true);
     act(() => useEditorStore.getState().undo());
     expect(Buffer.from(midBackend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
@@ -528,8 +528,8 @@ describe('Blur/Sharpen frames on a large photo', () => {
     useEditorStore.setState({ toolOptions: { ...useEditorStore.getState().toolOptions, brushOpacity: 40 } });
 
     const halfStroke = drawStroke(cpuBackend.compositor);
-    const expected40 = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(halfStroke), strokeDirtyRect(halfStroke), 'blur', 50, 0.4);
-    const expected100 = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(halfStroke), strokeDirtyRect(halfStroke), 'blur', 50, 1);
+    const expected40 = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(halfStroke), strokeDirtyRect(halfStroke), convolveKernel('blur', 50, WIDTH, HEIGHT), 0.4);
+    const expected100 = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(halfStroke), strokeDirtyRect(halfStroke), convolveKernel('blur', 50, WIDTH, HEIGHT), 1);
     const actual40 = cpuBackend.drawables.get(LAYER_ID)!;
     expect(Buffer.from(actual40).equals(Buffer.from(expected40))).toBe(true);
     expect(Buffer.from(actual40).equals(Buffer.from(expected100))).toBe(false);
