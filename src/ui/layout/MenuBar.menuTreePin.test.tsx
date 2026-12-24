@@ -109,7 +109,7 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
 }));
 vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({ NEXT_STEPS_STRIP_PORTAL_ID: 'test-contextual-actions', NextStepsStrip: () => null }));
+vi.mock('@/ui/layout/lazyEditorChrome', () => ({ NextStepsStripMount: () => null }));
 vi.mock('@/ui/dialogs/DocumentSizeDialog', () => ({ DocumentSizeDialog: () => null }));
 vi.mock('@/ui/dialogs/ExportDialog', () => ({ ExportDialog: () => null }));
 vi.mock('@/ui/dialogs/NewLayerDialog', () => ({ NewLayerDialog: () => null }));

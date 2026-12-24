@@ -4,7 +4,7 @@
  *
  * A project photo goes back to the version its project holds. Any other document goes back to the file it was opened
  * from, or last saved to. Only a `File` reference is kept, in memory, never pixels. This is not the reopen source in
- * `contextRestoreSource.ts`: that one leaves as soon as a GPU checkpoint covers the document, and never follows a save.
+ * `contextReopenSources.ts`: that one leaves as soon as a GPU checkpoint covers the document, and never follows a save.
  */
 import type { LibraryProject } from '@/lib/library/types';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
@@ -14,7 +14,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { documentShowsUnsaved, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentsAtOpen, useProjectDocumentLinkStore, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
-import type { ContextReopenSource } from './contextRestoreSource';
+import type { ContextReopenSource } from './contextReopenSources';
 
 export type SavedRevertFile = Extract<ContextReopenSource, { readonly file: File }>;
 

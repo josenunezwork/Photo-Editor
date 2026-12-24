@@ -7,7 +7,7 @@ import { recoveryCopyIsHeld } from '@/lib/platform/recoveryHold';
 import {
   clearRecoverySession, confirmUnchangedRecoveryCheckpoint, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions,
   type TiledRecoverySaveStatus,
-} from '@/lib/platform/sessionRecovery';
+} from '@/lib/platform/lazySessionRecovery';
 import { storedAdjustmentAreas } from '@/model/AdjustmentArea';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';

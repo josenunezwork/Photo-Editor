@@ -74,9 +74,17 @@ export function createLayerPropertyDraftSlice({ get, modelDraft, settleReleasedS
       });
     },
     commitLayerPropertyDraft: (token) => {
-      const label = targets.get(token)?.label;
-      return label === undefined ? { status: 'refused' }
-        : modelDraft.commit(token, (before, after) => (after === before ? null : { label }));
+      const { label, target } = targets.get(token) ?? {};
+      if (label === undefined || !target) return { status: 'refused' };
+      return modelDraft.commit(token, (before, after, layerId) => {
+        const layerIds = target.kind === 'style' ? [layerId]
+          : operationLayerIdsForRequestedLayer(after, get().selectedLayerIds, layerId, 'property');
+        const written = (document: Document) => JSON.stringify(layerIds.map((id) => {
+          const layer = findLayerById(document.layers, id);
+          return target.kind === 'style' ? layer?.styles : layer?.blendIf;
+        }));
+        return after === before || written(after) === written(before) ? null : { label };
+      });
     },
     cancelLayerPropertyDraft: (token) => (targets.has(token) ? modelDraft.cancel(token) : { status: 'refused' }),
   };

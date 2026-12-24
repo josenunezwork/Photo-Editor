@@ -1,6 +1,8 @@
 import { clsx } from 'clsx';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 
+import { endStepKeyRun, pressStepKey, releaseStepKey } from '@/lib/history/stepKeyRun';
+
 import { DIAL_SHIFT_DEGREES, dialReading, isFullCircle, shortTurn } from './dialMath';
 
 /** One drag, one held key or one reset: it previews as it goes and is settled once. */
@@ -194,10 +196,10 @@ export function Dial({ createGesture, label, value, min, max, step = 1, defaultV
         disabled ? 'cursor-not-allowed opacity-dim' : held === 'pointer' ? 'cursor-grabbing' : 'cursor-grab')}
       data-dial={size}
       data-held={held ?? undefined}
-      onBlur={() => { if (gesture.current.keys.size > 0) settle(); }}
+      onBlur={(event) => { if (gesture.current.keys.size > 0) settle(); endStepKeyRun(event.target); }}
       onDoubleClick={reset}
-      onKeyDown={onKeyDown}
-      onKeyUp={onKeyUp}
+      onKeyDown={(event) => { pressStepKey(event.target, event.key); onKeyDown(event); }}
+      onKeyUp={(event) => { onKeyUp(event); releaseStepKey(event.target, event.key); }}
       onLostPointerCapture={onPointerEnd(false)}
       onPointerCancel={onPointerEnd(true)}
       onPointerDown={onPointerDown}

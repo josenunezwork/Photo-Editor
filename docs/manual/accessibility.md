@@ -259,7 +259,7 @@ on its × as it opens, the × tooltip stays hidden until your first key press or
 the dialog, so it never covers the title; hovering the × or tabbing back to it shows the tooltip as
 usual. A dialog opens with its
 first meaningful field focused and its existing value selected, so the first thing you type replaces
-it rather than being appended. Confirmations are the deliberate exception: Close Document and the
+it rather than being appended. Confirmations are the deliberate exception: Close Photo and the
 other destructive confirmations open on **Cancel**.
 
 Clear History identifies the reviewed document and timeline and opens on Cancel. A changed timeline

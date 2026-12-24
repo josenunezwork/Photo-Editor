@@ -3,6 +3,7 @@ import { ChevronDown, X } from 'lucide-react';
 import { CopyMask, InvertMask, Mask, MaskLinked, MaskOff, MaskUnlinked, ViewMaskOverlay, ViewPhoto } from '@/ui/icons/glyphs/mask';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Layer } from '@/model/Layer';
+import { STEP_KEY_RUN_HANDLERS } from '@/lib/history/stepKeyRun';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import type { MaskProperties as LayerMaskProperties } from '@/lib/layer/maskProperties';
 import { useEditorStore } from '@/state/editorStore';
@@ -288,7 +289,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
       </button>
     </Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content ref={contentRef} tabIndex={-1} aria-label={COPY.properties} side="left" align="start" sideOffset={8} collisionPadding={12}
+      <Popover.Content {...STEP_KEY_RUN_HANDLERS} ref={contentRef} tabIndex={-1} aria-label={COPY.properties} side="left" align="start" sideOffset={8} collisionPadding={12}
         className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] w-[312px] flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]">
         <div className={DIALOG_HEADER_RICH_CLASS}>
           <div className="flex min-w-0 items-center gap-3">

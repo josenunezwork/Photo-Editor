@@ -15,6 +15,11 @@
  * canvas) and owns the WebGL2 compositor lifecycle, so its mount timing is
  * load-bearing. See `.codex/imp13-b-editor-behind-hub.md`.
  */
+export { SelectionBar } from '@/ui/canvas/SelectionBar';
+export { CanvasGuideStrips } from '@/ui/canvas/overlay/CanvasGuideStrips';
+export { CanvasViewBar } from '@/ui/canvas/overlay/CanvasViewBar';
+export { NextStepsStripMount } from '@/ui/canvas/overlay/NextStepsStripMount';
+export { CloseDocumentDialog } from '@/ui/dialogs/CloseDocumentDialog';
 export { DocumentTabStrip } from '@/ui/layout/DocumentTabStrip';
 export { PanelDock } from '@/ui/layout/PanelDock';
 export { StatusBar } from '@/ui/layout/StatusBar';

@@ -6,7 +6,6 @@ import { LayerSetTransformFields } from '@/ui/layout/LayerSetTransformFields';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
-
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
 import {
@@ -164,6 +163,7 @@ import { effectRowDropPosition, useEffectStackDragWorkflow } from './adjust/useE
 import { useLookOnLayer, wearLook } from './adjust/useLookOnLayer';
 import { useSaveLookWorkflow } from './adjust/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './adjust/SaveLookWorkspace';
+import { STEP_KEY_RUN_HANDLERS } from '@/lib/history/stepKeyRun';
 import { LookStrengthRow } from './adjust/LookStrengthRow';
 import { LOOK_GRID_CLASS, LOOK_PRESET_AUDITION_HELP_ID, LOOK_TILE, LookCell, LookFavoriteButton, LookPresetButton } from './adjust/LookCell';
 import { useSmallPhotoPictures } from './adjust/useSmallPhotoPictures';
@@ -1309,7 +1309,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
 
   return (
     // `relative` holds the screen-reader-only lines inside the scroller; without it a tall panel scrolls the whole app.
-    <div className="relative flex min-h-0 flex-col pb-3" data-inspector-flat="true">
+    <div className="relative flex min-h-0 flex-col pb-3" data-inspector-flat="true" {...STEP_KEY_RUN_HANDLERS}>
       {notes.length > 0 ? (
         <div className="border-b border-border px-3 py-1.5 text-[11px] leading-4 text-secondary" data-inspector-layer-notes="true">
           {notes.map((note) => <p key={note}>{note}</p>)}

@@ -10,10 +10,12 @@ export interface WidenedMaskForMove {
   keep(): void;
   /** After each new size: the mask on `rect`, counted in the pixels the layer had before the move. */
   layOn(rect: RectShape): void;
-  /** The mask as it was. */
-  putBack(): void;
-  /** Hands the mask before and the mask now to a History step; null when the layer has none. */
-  handOver(): { readonly beforeId: string; readonly afterId: string } | null;
+  /** The copy of the mask as it was: null while the layer's own mask is still that one, or when it has none. */
+  keptId(): string | null;
+  /** Copies of the mask before and now, for a History step; null when the layer has none. Still let go by `dispose`. */
+  copiesForHistory(): { readonly beforeId: string; readonly afterId: string } | null;
+  /** Once a History step holds the copies. */
+  release(): void;
   dispose(): void;
 }
 
@@ -22,32 +24,33 @@ export function widenedMaskForMove(gl: WebGL2RenderingContext, compositor: Compo
   // Past the edge of a mask that was moved on its own the layer is already hidden, and a new row of clear pixels says so.
   const continues = !offset || (offset.x === 0 && offset.y === 0);
   let beforeId: string | null = null;
-  const putBack = () => { if (beforeId) bridge.replaceMask(beforeId, layer.id); };
+  let afterId: string | null = null;
+  // Named only once it is made: a refused copy leaves nothing under its id.
+  const copy = (name: string) => {
+    const id = createId(name);
+    bridge.copyMask(layer.id, id);
+    return id;
+  };
+  const release = () => { beforeId = afterId = null; };
   return {
     keep: () => {
       if (beforeId || !layer.hasMask || !compositor.resources.getMask(layer.id)) return;
-      beforeId = createId('move-mask-before');
-      bridge.copyMask(layer.id, beforeId);
+      beforeId = copy('move-mask-before');
     },
     layOn: (rect) => {
-      putBack();
-      const narrow = beforeId && compositor.resources.getTexture(beforeId);
+      if (!beforeId) return;
+      bridge.replaceMask(beforeId, layer.id);
+      const narrow = compositor.resources.getTexture(beforeId);
       if (!narrow || (rect.w === narrow.width && rect.h === narrow.height)) return;
       bridge.resampleDrawable(layer.id, 'mask', rect, rect.w, rect.h);
       if (continues) continueMaskPastEdges(gl, narrow, compositor.resources.getMask(layer.id)!, -rect.x, -rect.y);
     },
-    putBack,
-    handOver: () => {
-      if (!beforeId) return null;
-      const afterId = createId('move-mask-after');
-      bridge.copyMask(layer.id, afterId);
-      const ids = { beforeId, afterId };
-      beforeId = null;
-      return ids;
-    },
+    keptId: () => beforeId,
+    copiesForHistory: () => (beforeId ? { beforeId, afterId: afterId = copy('move-mask-after') } : null),
+    release,
     dispose: () => {
-      if (beforeId) bridge.disposeBackup(beforeId);
-      beforeId = null;
+      for (const id of [beforeId, afterId]) if (id) bridge.disposeBackup(id);
+      release();
     },
   };
 }

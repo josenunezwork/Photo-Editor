@@ -20,7 +20,7 @@ import type { PointShape, RectShape, Selection, SelectionBounds } from '@/model/
 import type { VectorContent } from '@/model/VectorContent';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
 import type { BrushSample, BrushStroke, StrokeCoverageStore } from '@/tools/paint/brush';
-import type { ConvolveMode } from '@/tools/paint/convolve';
+import type { ConvolveKernel, ConvolveMode } from '@/tools/paint/convolve';
 import type { StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import type { RadialSymmetryOptions, SymmetryMode } from '@/tools/paint/symmetry';
 import type { LiquifyField } from '@/tools/paint/liquify';
@@ -202,10 +202,10 @@ export interface ConvolveSession {
   stroke: BrushStroke;
   /**
    * Fixed at press: frames convolve only the pixels whose coverage changed, so a
-   * mode or rate read per frame would leave one stroke in two styles.
+   * mode or kernel read per frame would leave one stroke in two styles.
    */
   mode: ConvolveMode;
-  rate: number;
+  kernel: ConvolveKernel;
   /**
    * Stroke-start pixels read from the backup on demand, so a press never reads
    * the whole photo back. Absent when the compositor cannot provide one; then

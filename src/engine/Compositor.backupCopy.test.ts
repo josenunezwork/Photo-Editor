@@ -478,7 +478,8 @@ describe('coalesced multi-tile history readback', () => {
       recycledBackupTexture: Texture | null;
       lazyLayerBackups: Map<string, unknown>;
     };
-    compositor.gl = { blitFramebuffer: vi.fn() };
+    compositor.gl = { blitFramebuffer: vi.fn(), NO_ERROR: 0, getError: () => 0 };
+    compositor.takeTextureMemory = vi.fn();
     compositor.lazyLayerBackups = new Map();
     compositor.recycledBackupTexture = null;
     compositor.copyTexture = copyTexture;
@@ -547,7 +548,8 @@ describe('coalesced multi-tile history readback', () => {
       recycledMaskBackupTexture: (Texture & { destroy: ReturnType<typeof vi.fn> }) | null;
       lazyLayerBackups: Map<string, unknown>;
     };
-    compositor.gl = { blitFramebuffer: vi.fn() };
+    compositor.gl = { blitFramebuffer: vi.fn(), NO_ERROR: 0, getError: () => 0 };
+    compositor.takeTextureMemory = vi.fn();
     compositor.lazyLayerBackups = new Map();
     compositor.recycledBackupTexture = null;
     compositor.recycledBackupSourceId = null;
@@ -695,7 +697,8 @@ describe('Compositor demand-paged backups and whole-drawable writers', () => {
     const write = (id: string) => { tileStore.set(id, [70, 80]); };
     const compositor = Object.create(Compositor.prototype) as Compositor;
     Object.assign(compositor, {
-      gl: { blitFramebuffer: vi.fn(), isContextLost: () => false, flush: vi.fn() },
+      gl: { blitFramebuffer: vi.fn(), isContextLost: () => false, flush: vi.fn(), NO_ERROR: 0, getError: () => 0 },
+      takeTextureMemory: vi.fn(),
       disposed: false,
       lazyLayerBackups: new Map(),
       maskBackupOrigins: new Map(),
@@ -1048,7 +1051,8 @@ describe('a layer whose mask is gone', () => {
   it('tells a mask that was moved from one that was only painted, through Undo', () => {
     const compositor = Object.assign(engine({ mask: {} }) as object, {
       materializeLazyBackupsForSource: vi.fn(), materializeLazyBackup: vi.fn(), invalidate: vi.fn(), bumpLayerSourceRevision: vi.fn(), copyTexture: vi.fn(),
-      resources: { getMask: () => ({ width: 2, height: 1 }), getTexture: () => ({ width: 2, height: 1 }), createMaskBackupTexture: vi.fn(), createMaskTexture: vi.fn() },
+      gl: { NO_ERROR: 0, getError: () => 0 }, wholeCopy: vi.fn(),
+      resources: { getMask: () => ({ width: 2, height: 1 }), getTexture: () => ({ width: 2, height: 1 }), createMaskBackupTexture: vi.fn(), setMask: vi.fn() },
     }) as unknown as Compositor;
     const before = compositor.maskGeometryToken('photo');
     compositor.copyMaskTexture('photo', 'backup');
@@ -1084,8 +1088,9 @@ describe('replacing a layer texture', () => {
       materializeLazyBackup: vi.fn(), materializeLazyBackupsForSource: vi.fn(), bumpLayerSourceRevision: vi.fn(), copyTexture: copy, copyTextureChecked: copy,
       resources: {
         getTexture: (id: string) => textures.get(id) ?? null,
-        createLayerTexture: (id: string, w: number, height: number) => { const made = { width: w, height, pixels: '' }; textures.set(id, made); return made; },
+        adoptLayerTexture: (id: string, made: { width: number; height: number; pixels: string }) => { textures.set(id, made); return made; },
       },
+      wholeCopy: (source: { width: number; height: number; pixels: string }) => ({ ...source }),
     }) as unknown as Compositor;
     compositor.replaceLayerTexture('backup', 'photo');
     expect(textures.get('photo')).toMatchObject({ width, pixels: 'before' });
