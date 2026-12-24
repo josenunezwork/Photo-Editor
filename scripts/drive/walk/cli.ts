@@ -133,7 +133,11 @@ class WalkRun {
     const last = walker.played.at(-1)!;
     state.steps += 1;
     state.kinds[last.step.do] = (state.kinds[last.step.do] ?? 0) + 1;
-    if (last.skipped !== null) state.skipped += 1;
+    if (last.skipped !== null) {
+      state.skipped += 1;
+      const why = `${last.step.do}: ${last.skipped}`;
+      state.skips[why] = (state.skips[why] ?? 0) + 1;
+    }
     if (last.step.do === 'checkUndo') state.checks.undo += 1;
     else if (last.step.do === 'checkSaved') state.checks.saved += 1;
     else if (last.stoodStillMs > 300) {

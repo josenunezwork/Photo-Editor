@@ -44,12 +44,14 @@ export interface WalkState {
   faults: FaultRecord[];
   slowest: SlowStep[];
   notes: Record<string, number>;
+  /** Why steps did nothing. */
+  skips: Record<string, number>;
   kinds: Record<string, number>;
   nextSeed: number;
 }
 
 export const emptyWalkState = (seed: number): WalkState => ({
-  schema: 'walk-state-v1', walks: 0, steps: 0, skipped: 0, walkedMs: 0, shortenedMs: 0, waitedMs: 0, checks: { undo: 0, saved: 0 }, faults: [], slowest: [], notes: {}, kinds: {}, nextSeed: seed,
+  schema: 'walk-state-v1', walks: 0, steps: 0, skipped: 0, walkedMs: 0, shortenedMs: 0, waitedMs: 0, checks: { undo: 0, saved: 0 }, faults: [], slowest: [], notes: {}, skips: {}, kinds: {}, nextSeed: seed,
 });
 
 export const settingWords = (setting: Omit<WalkSetting, 'url'>): string => `${setting.width.toString()}x${setting.height.toString()} ${setting.scheme}${setting.big ? ', 24 MP photos' : ''}`;
@@ -80,6 +82,8 @@ export function reportText(state: WalkState, dir: string): string {
   if (state.slowest.length > 0) lines.push('## The slowest steps', '', 'How long the page stood still; a busy Mac makes these longer.', '', ...state.slowest.map((slow) => `- ${(slow.ms / 1000).toFixed(2)} s: ${slow.words} (${slow.setting})`), '');
   const notes = Object.entries(state.notes).sort(([, a], [, b]) => b - a);
   if (notes.length > 0) lines.push('## Checks that could not be made', '', ...notes.map(([words, times]) => `- ${words} (${times.toString()})`), '');
+  const skips = Object.entries(state.skips).sort(([, a], [, b]) => b - a).slice(0, 12);
+  if (skips.length > 0) lines.push('## Steps that did nothing', '', ...skips.map(([why, times]) => `- ${why} (${times.toString()})`), '');
   lines.push('## What it did', '', Object.entries(state.kinds).sort(([, a], [, b]) => b - a).map(([kind, times]) => `${kind} ${times.toString()}`).join(', '), '');
   return `${lines.join('\n')}\n`;
 }
