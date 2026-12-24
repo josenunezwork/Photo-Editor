@@ -11,8 +11,6 @@ import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
-import { InlineTextInput } from './overlay/InlineTextInput';
-import { InlineTextStrip } from './overlay/InlineTextStrip';
 import { beginOverlayFrame, overlayMotionStep } from './overlay/overlayMotion';
 import { documentToFrame, idsToFrame } from './overlay/triedLayerFrame';
 import { useMaskTintStore } from '@/lib/layer/maskTint';
@@ -108,7 +106,7 @@ import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSessi
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { draftTextShown, inlineTextDraftBounds, textSourceInkBounds } from './inlineTextDraftBounds';
-import { lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textPlacementCopy, textStyleRefusalMessage } from './textEditCopy';
+import { lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textStyleRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import { geometryEditCanvasLimitMessage, geometryEditDocumentChangedMessage, geometryEditNotReadyMessage, geometryEditResourceLimitMessage, geometryEditUnrepresentableMessage } from './geometryEditCopy';
 import {
@@ -507,6 +505,7 @@ import { ANTS_COMMITTED_STEP_MS, ANTS_PREVIEW_STEP_MS, antsDashStep, overlayRepa
 import { CanvasZoomReadout } from './overlay/CanvasZoomReadout';
 import { transformMeasurement } from './overlay/rectMeasurementPlacement';
 import { CropActionStripSeat } from './overlay/CropActionStripSeat';
+import { InlineTextSeat } from './overlay/InlineTextSeat';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
@@ -531,7 +530,8 @@ import { CropActionStripSeat } from './overlay/CropActionStripSeat';
 // loop's painters, which take its overlay/overlayPaintFrame.ts: overlay/guidePainters.ts,
 // overlay/pickerSamplePainters.ts, overlay/transformFramePainter.ts, overlay/rectMeasurementPainters.ts and, for the
 // crop shade, overlay/cropFramePainters.ts.
-// Then regions of the JSX, whose state and refs stay here: overlay/CropActionStripSeat.tsx.
+// Then regions of the JSX, whose state and refs stay here: overlay/CropActionStripSeat.tsx,
+// overlay/InlineTextSeat.tsx.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -541,10 +541,6 @@ type PixelProvenanceInspectorComponent = ComponentType<{
   readonly result: PixelProvenanceResult;
 }>;
 type OptionalCanvasSurface = ComponentType<Record<string, never>>;
-// Inline source-to-viewport projection and its editor surface are deferred
-// together until a person opens a text layer, while remaining precached for
-// cold offline document editing.
-const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (await import('./overlay/InlineTextEditorPlane')).InlineTextEditorPlane }), 'Text Editor', 'inline');
 const LayerPickerMenu = retryableSurface(async () => ({ default: (await import('./PhotoMenu')).PhotoMenu }), 'Photo Menu', 'corner');
 const GradientLineOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/GradientLineOverlay')).GradientLineOverlay }), 'Gradient', 'inline');
 const ProjectRestoreResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectRestoreDialog')).ProjectRestoreResultDialog }), 'Project Archive', 'inline');
@@ -9448,50 +9444,24 @@ export function CanvasView() {
           onLoadClose={() => useEditorStore.getState().toggleAnnotations()}
         /></Suspense>
       ) : null}
-      {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin ? (
-        <div
-          className="absolute z-[26]"
-          data-inline-text-editor="true"
-          onPointerDown={(event) => event.stopPropagation()}
-          style={{
-            left: 0,
-            top: 0,
-          }}
-        >
-          <InlineTextInput
-            ariaLabel={inlineTextEdit.newLayer ? textPlacementCopy.placeOnCanvas : textPlacementCopy.editLayerOnCanvas(inlineTextLayer.name)}
-            initialSelection={inlineTextEdit.initialSelection}
-            inputRef={inlineTextAreaRef}
-            key={inlineTextEdit.layerId + ':' + inlineTextEditVersion}
-            onEscape={() => { if (!inlineTextBox.dropDrag()) commitInlineTextEdit(); }}
-            onCommit={commitInlineTextEdit}
-            onCompositionLifecycle={handleInlineTextComposition}
-            onHistoryIntent={inlineTextBox.stepHistory}
-            onInputMutation={applyInlineTextMutation}
-            onInputRejected={rejectInlineTextInput}
-            onToggleStyle={inlineTextBox.toggleStyle}
-            origin={inlineTextScreenOrigin}
-            restoreSelection={inlineTextEdit.restoreSelection}
-            value={inlineTextEdit.draft}
-          >
-            <Suspense fallback={null}>
-              <InlineTextEditorPlaneLazy
-                onLoadClose={cancelInlineTextEdit}
-                containerRef={containerRef}
-                controlsHost={inlineTextBoxControlsRef}
-                layer={inlineTextLayer}
-                onLayoutChange={inlineTextBox.changeLayout}
-                onScale={inlineTextBox.resizeText}
-                openedAt={inlineTextEdit.openedAt}
-                text={inlineTextEdit.currentText}
-                value={inlineTextEdit.draft}
-                viewport={viewport}
-              />
-            </Suspense>
-          </InlineTextInput>
-          <InlineTextStrip bounds={inlineTextScreenBounds} boxControlsRef={inlineTextBoxControlsRef} canvas={canvasSize} onApply={commitInlineTextEdit} onCancel={cancelInlineTextEdit} />
-        </div>
-      ) : null}
+      <InlineTextSeat
+        applyInlineTextMutation={applyInlineTextMutation}
+        cancelInlineTextEdit={cancelInlineTextEdit}
+        canvasSize={canvasSize}
+        commitInlineTextEdit={commitInlineTextEdit}
+        containerRef={containerRef}
+        handleInlineTextComposition={handleInlineTextComposition}
+        inlineTextAreaRef={inlineTextAreaRef}
+        inlineTextBox={inlineTextBox}
+        inlineTextBoxControlsRef={inlineTextBoxControlsRef}
+        inlineTextEdit={inlineTextEdit}
+        inlineTextEditVersion={inlineTextEditVersion}
+        inlineTextLayer={inlineTextLayer}
+        inlineTextScreenBounds={inlineTextScreenBounds}
+        inlineTextScreenOrigin={inlineTextScreenOrigin}
+        rejectInlineTextInput={rejectInlineTextInput}
+        viewport={viewport}
+      />
       {/* Not behind `layerPicker`: closing hands focus back to the canvas on the render where `picker` becomes null. */}
       {document ? <Suspense fallback={null}><LayerPickerMenu
         getCommands={commandRegistry.getCommands}

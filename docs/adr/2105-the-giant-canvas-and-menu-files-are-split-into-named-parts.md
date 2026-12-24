@@ -77,6 +77,7 @@ schedule a repaint when they are set. A region renders in the place it stood, al
 | Part | Holds |
 |---|---|
 | `overlay/CropActionStripSeat.tsx` | The crop strip in its row above the canvas, and what its controls do to the crop box |
+| `overlay/InlineTextSeat.tsx` | Text being typed on the photo: its input, its frame and the strip that ends the edit |
 
 ## `src/ui/layout/MenuBar.tsx`, first landing
 
