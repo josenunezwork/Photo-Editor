@@ -4016,6 +4016,7 @@ export function CanvasView() {
               alignedOffset: cloneAlignedOffsetRef.current,
               sampleMerged: toolOptions.cloneSampleMerged,
               targetOffset: layer.offset,
+              targetQuad: layer.quad,
               targetRotation: layer.rotation,
               targetSize: layer.size,
               targetSourceSize: layer.sourceSize,
