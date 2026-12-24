@@ -2175,7 +2175,7 @@ describe('whole-document flip and rotate without a geometry host', () => {
 
     // The sentence comes from the constant the other five geometry commands
     // already refuse with, so the two paths cannot drift.
-    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 4 }, () => [geometryEditNotReadyMessage, 'error']));
+    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 4 }, () => [geometryEditNotReadyMessage, 'info']));
     expect(flipDocument).not.toHaveBeenCalled();
     expect(rotateDocument).not.toHaveBeenCalled();
   });

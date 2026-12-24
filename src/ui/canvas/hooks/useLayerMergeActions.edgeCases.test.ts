@@ -324,7 +324,7 @@ describe('Merge Layers and Merge Visible', () => {
 
   it('refuses a single layer and changes nothing', () => {
     const { showToast } = run('selected', ['c']);
-    expect(showToast).toHaveBeenCalledWith('Select two or more layers, or a group, first.', 'error');
+    expect(showToast).toHaveBeenCalledWith('Select two or more layers, or a group, first.', 'info');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 });
