@@ -29,6 +29,7 @@ const CANVAS_KEY_LISTENERS: Record<string, string> = {
   'hooks/useCanvasKeyboardInteraction.ts#onKeyDown': FENCED,
   'hooks/useInlineTextBox.ts#onKeyDown': FENCED,
   'useAdjustmentBeforePeek.ts#down': FENCED,
+  'overlay/useZoomScrub.ts#onKeyDown': FENCED,
   'hooks/useCanvasDragUndo.ts#onOther': 'renames the Undo row during a drag; changes nothing',
   'canvasContextMenu.ts#stop': 'stops waiting to mark an area for Ask; changes nothing',
   'SelectionRefinementMount.tsx#switchView': 'acts only on targets inside #canvas-workspace, which is inert behind the Hub',
