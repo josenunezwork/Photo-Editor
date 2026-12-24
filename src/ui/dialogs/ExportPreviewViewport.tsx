@@ -180,7 +180,9 @@ export function ExportPreviewViewport({ view, src, alt, label, size, backdrop, f
         {picture ? <div aria-hidden="true" className="absolute" style={{ ...pictureStyle, inset: 0.75 / layout.zoom }} /> : null}
         {picture ? <img alt={alt} className={imageClass} data-export-preview-updating={updating || undefined}
           decoding="sync" draggable={false} onError={onError} src={picture.src} /> : null}
-        {picture && original ? <img alt="" className={imageClass} decoding="sync" draggable={false} src={original} style={pictureStyle} /> : null}
+        {/* The held original gets the same inset backing: a backing on the image itself paled its partly covered edge rows. */}
+        {picture && original ? <div aria-hidden="true" className="absolute" style={{ ...pictureStyle, inset: 0.75 / layout.zoom }} /> : null}
+        {picture && original ? <img alt="" className={imageClass} decoding="sync" draggable={false} src={original} /> : null}
       </div>
       {children}
     </div>
