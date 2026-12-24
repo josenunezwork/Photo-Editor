@@ -1558,7 +1558,7 @@ function RecentColorGrid({
         </div>
       </div>
       {colors.length > 0 ? (
-        <div className="grid grid-cols-12 gap-1 [&>button]:h-[18px] [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2 [@media(pointer:coarse)]:[&>button]:h-11">
+        <div className="grid grid-cols-12 gap-1 [&>button]:h-[18px] [&>button]:rounded-sm [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2 [@media(pointer:coarse)]:[&>button]:h-11">
           {colors.map((color, index) => {
             const swatchMeta = recentColorSwatchMeta(color, index, target);
 

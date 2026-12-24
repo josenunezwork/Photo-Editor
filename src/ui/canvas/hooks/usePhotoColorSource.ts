@@ -7,10 +7,14 @@ import { useEditorStore } from '@/state/editorStore';
 
 import { documentPhotoThumbnail, documentUsedColors, photoMainColors } from './documentColors';
 
+const loadPick = () => import('./photoColorPick');
+
 /** Lets any color picker sample the photo and offer the document's own colors. */
 export function usePhotoColorSource(compositorRef: RefObject<Compositor | null>, loupeRef: RefObject<HTMLElement | null>): void {
   useEffect(() => registerPhotoColorSource({
     readColors: async () => {
+      // A picker just opened: have its eyedropper ready for the first press.
+      void loadPick();
       const { document, layerThumbnails } = useEditorStore.getState();
       const used = documentUsedColors(document);
       const thumbnail = documentPhotoThumbnail(document, layerThumbnails);
@@ -22,7 +26,7 @@ export function usePhotoColorSource(compositorRef: RefObject<Compositor | null>,
         && !window.document.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR));
     },
     pick: async (before, signal) => {
-      const { pickPhotoColor } = await import('./photoColorPick');
+      const { pickPhotoColor } = await loadPick();
       const compositor = compositorRef.current, loupe = loupeRef.current;
       return compositor && loupe && !signal.aborted ? pickPhotoColor(compositor, loupe, before, signal) : null;
     },

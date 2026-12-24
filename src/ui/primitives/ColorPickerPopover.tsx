@@ -263,7 +263,10 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
     commit({ ...hsva, a: next / 100 });
   };
 
-  /** Applies a hex or CSS colour from outside the sliders (typed, pasted or picked). A typed grey keeps the hue, so the square does not jump to red. A colour without alpha keeps the current opacity. */
+  /**
+   * Applies a hex or CSS colour from outside the sliders (typed, pasted or picked). A grey keeps the hue, so the square
+   * does not jump to red; a colour without alpha keeps the current opacity.
+   */
   const applyHex = (text: string): boolean => {
     const norm = parseColorText(text, { alpha }) ?? parseColorText(text);
     if (!norm) return false;
@@ -478,7 +481,8 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
 function PickButton({ active = false, from, onPick }: { active?: boolean; from: ColorPickSource; onPick: (from: ColorPickSource) => void }) {
   const label = colorPickerCopy.eyedropper[from];
   return (
-    <Tooltip content={label} side="top">
+    // The faded picker ignores the pointer, so its tooltip would not hear it leave.
+    <Tooltip content={label} open={active ? false : undefined} side="top">
       <button
         {...{ [PHOTO_PICK_CONTROL]: '' }}
         aria-label={label}
