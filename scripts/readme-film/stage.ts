@@ -7,7 +7,6 @@ import type { Locator, Page } from '@playwright/test';
 import type { ColorLabelId } from '@/driver/driverApi';
 import { driverAnchorSelector, type DriverAnchorId } from '@/driver/driverAnchors';
 import { emptyRunEvents, launchDriveBrowser, Pointer, readSample, type Box, type DriveBrowser, type RunEvents } from '../drive/lib';
-import { installFilmCursor } from './cursor';
 import { seedLocalModels } from './models';
 
 export interface StageOptions {
@@ -38,8 +37,7 @@ export class Stage {
 
   static async open(options: StageOptions): Promise<Stage> {
     const events = emptyRunEvents();
-    const browser = await launchDriveBrowser({ width: options.width, height: options.height, scale: 2, scheme: options.scheme, profile: null, cursor: false, headed: false, browser: 'chromium' }, events, new URL(options.url).origin, () => undefined);
-    await browser.context.addInitScript(installFilmCursor);
+    const browser = await launchDriveBrowser({ width: options.width, height: options.height, scale: 2, scheme: options.scheme, profile: null, cursor: true, headed: false, browser: 'chromium' }, events, new URL(options.url).origin, () => undefined);
     const stage = new Stage(browser, events, options);
     if (options.models) await seedLocalModels(stage.page, new URL(options.url).origin);
     await stage.page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -131,7 +129,7 @@ export class Stage {
   /** One finished 2x picture without the pointer. */
   async still(path: string): Promise<void> {
     await this.pointer.to(this.options.width - 1, this.options.height - 1, 0);
-    await this.page.evaluate(() => { document.getElementById('__film-cursor')?.remove(); });
+    await this.page.evaluate(() => { document.getElementById('__drive-cursor')?.remove(); });
     await sleep(800);
     await this.browser.drivePage.screenshot(path, null);
   }
