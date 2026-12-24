@@ -18,7 +18,7 @@ import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
 import { leaveGhost, MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
-import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS } from './canvasCornerSeats';
+import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, PHOTO_BAR_SURFACE_CLASS } from './canvasCornerSeats';
 import { GLYPH_STEP_CLASS, STEP_GLYPH_SIZE, StepButton, StepDivider } from './StepButton';
 import { stepGlyph } from './stepGlyphs';
 import { useStepPreview } from './useStepPreview';
@@ -222,7 +222,7 @@ export function ContextualActionBar({
           <button
             aria-expanded={false}
             aria-label={disclosureMeta.ariaLabel}
-            className={ARRIVE_CLASS + ' btn focus-ring mo-press floating-material pointer-events-auto inline-grid h-9 w-9 place-items-center rounded-floating text-secondary shadow-xl shadow-black/25 ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11'}
+            className={ARRIVE_CLASS + ' ' + PHOTO_BAR_SURFACE_CLASS + ' btn focus-ring mo-press pointer-events-auto inline-grid h-9 w-9 place-items-center text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11'}
             data-contextual-action-bar-collapsed="true"
             onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
             ref={collapsedDisclosureRef}
@@ -258,7 +258,7 @@ export function ContextualActionBar({
     <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef} {...seatPressGuard}>
       <section
         aria-label="Suggested canvas actions"
-        className={ARRIVE_CLASS + ' floating-material pointer-events-auto flex min-w-0 max-w-full items-center gap-0.5 rounded-floating p-1 shadow-xl shadow-black/25 ring-1 ring-inset ring-border'}
+        className={ARRIVE_CLASS + ' ' + PHOTO_BAR_SURFACE_CLASS + ' pointer-events-auto flex min-w-0 max-w-full items-center gap-0.5 p-1'}
         data-contextual-action-bar="true"
         ref={sectionRef}
       >

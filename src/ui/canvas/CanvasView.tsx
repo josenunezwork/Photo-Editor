@@ -457,7 +457,7 @@ import { SelectionBar } from './SelectionBar';
 import { useMadeFrame } from './useMadeFrame';
 import { hitMadeFrame, madeFrame, TRANSFORM_MARKS, type FrameMarks } from './madeFrame';
 import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
-import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
+import { PHOTO_BAR_SURFACE_CLASS, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
@@ -10308,7 +10308,7 @@ export function CanvasView() {
   const askHidesStrip = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && state.open && state.surface === 'ask' && !state.editorPanelsVisible);
   const stripHoldsSelection = experienceMode === 'essentials' && !zenMode && !askHidesStrip;
   const shownCursorClass = (madeFrameOffered && !interaction ? madeFrameCursor : null) ?? cursorClass;
-  const selectionHudClass = `absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 rounded-floating border border-border floating-material p-1 shadow-xl shadow-black/20
+  const selectionHudClass = `absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 p-1 ${PHOTO_BAR_SURFACE_CLASS}
     ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_HUD_JOBS_CLEARANCE_CLASS}
     ${experienceMode === 'essentials'
       ? `[:not(:has(>[data-ask-draft-bar]))>&]:top-14 [:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto ${showRulers ? '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-52px)]' : '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]'}`

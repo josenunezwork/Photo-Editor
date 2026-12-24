@@ -28,6 +28,9 @@
  * utilities it must emit, and an interpolated class name is invisible to it.
  */
 
+/** One surface for every bar standing on the photo, as the view bar and the text box's bar have it. */
+export const PHOTO_BAR_SURFACE_CLASS = 'floating-material rounded-floating shadow-xl shadow-black/25 ring-1 ring-inset ring-border';
+
 /**
  * CR1 — the phone peek strip publishes its measured border-box height into
  * `--agent-canvas-reply-peek-inset`. Outside peek the variable is `0px`, so
