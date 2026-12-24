@@ -1,5 +1,5 @@
 import type { BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
-import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import { methodSampleWitness } from '@/lib/automation/core/methodSampleWitness';
 import { readPreparedProjectClassical } from '@/lib/library/projectPhotoPrepClassical';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { LibraryProject } from '@/lib/library/types';
