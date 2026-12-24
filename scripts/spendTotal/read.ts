@@ -85,6 +85,14 @@ function parseEntry(line: string): SpendLogEntry | null {
   } catch { return null; }
 }
 
+/** The calls of a log that began and have no end in it. */
+export async function openSharedCalls(logPath: string): Promise<ReadonlySet<string>> {
+  const calls = new Map<string, FoldedCall>();
+  const entries = (await Promise.all([logPath, failedSpendLog(logPath)].map(readLog))).flatMap(log => log.entries);
+  for (const entry of entries.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) fold(calls, entry);
+  return new Set([...calls.values()].filter(call => !call.finished).map(call => call.call));
+}
+
 interface FoldedCall extends SpendCall { readonly call: string; readonly finished: boolean }
 
 async function readLog(path: string): Promise<{ entries: SpendLogEntry[]; damaged: number }> {

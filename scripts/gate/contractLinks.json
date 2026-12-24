@@ -311,8 +311,24 @@
   ],
   "nonScanners": [
     {
+      "test": "scripts/catalogue/releaseQuality.test.ts",
+      "reason": "Lists the temporary folders its own cases write."
+    },
+    {
+      "test": "scripts/quality/projectChoice.test.ts",
+      "reason": "Lists the temporary folder its own cases write."
+    },
+    {
+      "test": "scripts/quality/quality.test.ts",
+      "reason": "Lists the temporary folders its own cases write."
+    },
+    {
       "test": "scripts/catalogue/secondOutline.test.ts",
       "reason": "Lists the temporary output folders its own cases write."
+    },
+    {
+      "test": "scripts/quality/openFiles.test.ts",
+      "reason": "Lists only this process’s open file descriptors and its own temporary folder."
     },
     {
       "test": "scripts/run/runContract.test.ts",
