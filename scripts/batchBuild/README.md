@@ -17,10 +17,17 @@ command changes: every command that starts these workers uses them.
 ## Old code never runs
 
 A build is used only when all of this is the same, byte for byte, as when it was made: every source file in it, the
-names of the code files beside them, the lockfiles, `tsconfig.json`, `.env` files, Node, `NODE_ENV` and `VITE_*`, the checkout's own
-path, and the built files. The check reads about a thousand files in about 0.1 s, at the start of each stage of a run.
-When something differs, a new build is made (2 to 4 s) and the run says so. When that fails, the run says why and
-starts its workers from source, as before.
+names of the code files in every folder above them, `vite.config.ts` and what it imports, the environment variables
+those read, the lockfiles, `tsconfig.json`, `.env` files, Node, `NODE_ENV` and `VITE_*`, the checkout's own path, and the
+built files. The check reads about a thousand files in about 0.1 s, at the start of each stage of a run.
+When something differs, a new build is made (3 to 6 s) and the run says so. When that fails, the run deletes it, says
+why and in which file, and starts its workers from source, as before. It tries again after ten minutes at the earliest.
+
+**Limit:** the built workers take the aliases and defines of `vite.config.ts`, not its plugins. A plugin that changes
+code a worker runs needs its counterpart in `build.mjs`. `__BUILD_SHA__` is `batch` in a build, not the commit.
+
+A run marks a build as its own before it checks or makes it, and until it ends, so runs that start together never delete
+each other's. The two newest builds are kept.
 
 `GIMPSHOP_BATCH_BUILD=off` starts them from source, to compare the two. Tests always do.
 

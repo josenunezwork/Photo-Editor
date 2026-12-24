@@ -13,7 +13,8 @@ source again, and Prepare's page loaded its modules one by one from a developmen
 - The workers and Prepare's page run from files built from the source on disk. The first worker of a run makes the build
   if there is none; nobody runs a build step, and no command or `package.json` script changes.
 - A build is used only after comparing the content of everything it was made from. Times and versions are not trusted.
-  A difference makes a new build; a build that fails falls back to the source. Both are said on stderr.
+  A difference makes a new build; a build that fails is deleted and falls back to the source. Both are said on stderr.
+- The workers get the aliases and defines of `vite.config.ts`, which is compared like the source. Its plugins are not run.
 - Packages are not bundled into the workers. They load from `node_modules` as before.
 - The built code keeps the development flags vite-node sets, so it does what the source does.
 - The check is repeated when a later stage starts its workers, so an edit during a run has the effect it had before.
