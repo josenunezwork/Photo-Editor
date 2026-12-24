@@ -1,4 +1,4 @@
-# Draft ADR — The canvas is resized on the photo
+# ADR 2106 — Draft ADR — The canvas is resized on the photo
 
 Decided 2026-12-24 in the fourth interface round, under the owner's delegation of design choices. Amends ADR 2088 for
 Canvas Size only.
