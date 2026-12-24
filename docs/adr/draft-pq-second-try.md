@@ -9,7 +9,8 @@ service is told, the app then stopped the second try as a repeat, so on the defa
   object is still there, other details changed, something new was drawn, the picture moved, or a shadow was left
   (`paidPatchPrompt.ts`). The check result picks the sentence. No model text and none of the person's words reach it.
 - The sentence is read back when the plug-in and the worker rebuild the request, as the frame-edge sentence is. The
-  request stays within 480 characters: neighbours' names go first, then the end of a long object name.
+  request stays within 480 characters: neighbours' names go first, then the described surface, then the end of a long
+  object name.
 - A result that names no single cause adds nothing, and the second try behaves as before, repeat check included. One
   such result is `protected-product-check-failed` from OpenAI, which can mean an invented detail or a changed surround.
 - A named reason makes the request new, so it is sent even when the zone cannot grow. Nothing else changes: one second
