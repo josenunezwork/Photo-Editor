@@ -291,9 +291,9 @@ to commit as one History step (`Feather selection`, `Grow selection`, `Shrink se
 **Repeat** previews the same one again. **Done** closes the panel and keeps the edits; use Undo to reverse them. **Save Selection…** opens the existing naming
 review for the current result. An empty selection cannot be saved.
 
-If another edit, preview, document change or History operation interrupts the review, its settings
-stay visible but applying is unavailable. Finish the other work and choose **Review Current Selection**
-before continuing. An unconfirmed adjustment is never repeated automatically. If the optional panel
+Saving the selection, painting, renaming a layer or opening Ask leaves the panel as it is. If the
+selection itself changes, by Undo or by another selection command, the panel says so and keeps its
+settings; choose **Review Current Selection** to go on with the new one. An unconfirmed adjustment is never repeated automatically. If the optional panel
 cannot load, **Use Compact Adjustment** opens the installed fallback with the same review controls.
 
 All four are disabled unless a selection exists; from Search Commands the disabled reason reads
