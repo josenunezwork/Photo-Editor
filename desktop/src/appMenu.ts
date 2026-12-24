@@ -161,7 +161,10 @@ export interface AppMenu {
   clear(): void;
 }
 
-/** A page that floods the menu costs main at most a tenth of its time: each redraw waits ten times what the last one took. */
+/**
+ * A page that floods the menu costs main at most a fifth of its time: each redraw waits ten times what the last one took. A field
+ * that takes the keyboard needs its keys at once, so it goes ahead of that wait, but only as often as its own equal wait allows.
+ */
 const REDRAW_APART_MS = 50;
 const REDRAW_SHARE = 10;
 
@@ -175,6 +178,7 @@ export function createAppMenu(
   let shown = null as Menu | null;
   let shownLayout = '';
   let nextDrawAt = 0;
+  let nextFieldDrawAt = 0;
   let timer = undefined as ReturnType<typeof setTimeout> | undefined;
 
   const build = () => {
@@ -217,7 +221,14 @@ export function createAppMenu(
       drawSoon();
       return true;
     },
-    setEditing: (next) => { editing = next; drawSoon(); },
+    setEditing: (next) => {
+      const fieldTakesKeyboard = next.typing && !editing.typing;
+      editing = next;
+      if (fieldTakesKeyboard && now() >= nextFieldDrawAt) {
+        draw();
+        nextFieldDrawAt = nextDrawAt;
+      } else drawSoon();
+    },
     offers: id => editing.on.some(on => on === id) || [...menus.values()].some(rows => rows.some(row => row?.id === id && row.enabled)),
     clear: () => {
       if (menus.size === 0 && editing === TEXT_ONLY) return;

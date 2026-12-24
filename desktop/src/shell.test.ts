@@ -805,6 +805,14 @@ describe('the system menu', () => {
       vi.runAllTimers();
       expect(built.length - drawn).toBe(2);
       expect(system()).toEqual(before);
+      menu.setEditing({ typing: false, marked: false, on: [] });
+      vi.runAllTimers();
+      const paste = () => built.at(-1)!.find(item => item.id === 'text.paste')!.enabled;
+      expect(paste()).toBe(false);
+      const quiet = built.length;
+      for (let at = 0; at < 1000; at += 1) menu.setEditing({ typing: at % 2 === 0, marked: false, on: [] });
+      expect(paste()).toBe(true);
+      expect(built.length - quiet).toBe(1);
       const rows = (name: string) => Array.from({ length: 250 }, (_, at) => ({ id: `editor.${name}.a${at}`, label: 'x', enabled: true }));
       expect([menu.show({ menu: 'File', rows: rows('file') }), menu.show({ menu: 'Layer', rows: rows('layer') }), menu.show({ menu: 'Image', rows: rows('image') })]).toEqual([true, true, false]);
     } finally { vi.useRealTimers(); }
