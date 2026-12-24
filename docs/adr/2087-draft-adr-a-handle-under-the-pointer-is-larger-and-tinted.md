@@ -1,4 +1,4 @@
-# Draft ADR: a handle under the pointer is larger and tinted
+# ADR 2087 — Draft ADR: a handle under the pointer is larger and tinted
 
 Date: 2026-12-24. Decided in the editor UI round on the owner's direction ("every editor tool should look better, feel more alive").
 
