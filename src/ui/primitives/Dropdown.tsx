@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MutableRefObject, type ReactNode, type RefObject } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronRight } from 'lucide-react';
@@ -9,17 +9,25 @@ import { MENU_PREVIEW_COPY } from '@/lib/shell/menuEffectPreviewCopy';
 
 import { Tooltip } from './Tooltip';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
-import { MenuCheck, MenuKeys, MenuReasonTip } from './menuParts';
+import { escapeClearsFilter, MENU_FILTER_ROWS, MenuFilterEmpty, MenuFilterLine, menuFilterFind, menuFilterWords, useMenuFilter, type MenuFilter } from './menuFilter';
+import { MENU_REASON_LENGTH, MenuCheck, MenuIcon, MenuKeys, MenuPicture, MenuReason, MenuReasonTip } from './menuParts';
 import {
-  ignoreInClosingMenu, MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
-  REFUSED_ROW_PROPS, SUBMENU_PLACEMENT,
+  MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
+  REFUSED_ROW_PROPS, SUBMENU_PLACEMENT, takeOverFromMenu,
 } from './menuStyles';
-import { useSubmenu } from './useSubmenu';
+import { SUBMENU_AIM_ROW_PROPS, useSubmenu } from './useSubmenu';
 
 export interface DropdownItem {
   label: string;
-  /** Drawn in a 16 px slot before the label, in place of the tick column; the tick then follows the label. Give one to every row of a menu or to none. */
+  /** Drawn in the 16 px gutter before the label. One row with an icon gives every row of its menu the gutter. */
   icon?: ReactNode;
+  /**
+   * A small picture of what the row gives (a thumbnail, a swatch, a stroke), in the 36 x 24 box of `MenuPicture`. Like
+   * the icon, one row with a picture gives its menu the column. Not `preview`, which shows the command on the document.
+   */
+  picture?: ReactNode;
+  /** Which end of the row `picture` sits at; the start unless told otherwise. */
+  pictureSide?: 'leading' | 'trailing';
   children?: DropdownItem[];
   shortcut?: string;
   checked?: boolean;
@@ -116,7 +124,7 @@ function dropdownItemRole(item: DropdownItem): 'menuitem' | 'menuitemcheckbox' |
 
 /**
  * A row that has a reason stays in the arrow keys and type-ahead, so the reason (its tooltip and its name) can be
- * reached without a pointer. A row with nothing to say is skipped, as Radix does.
+ * reached without a pointer; the reason is also written under the label (once for a run of rows that share it). A row with nothing to say is skipped, as Radix does.
  */
 function dropdownItemRefusal(item: DropdownItem) {
   const meta = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason);
@@ -128,24 +136,48 @@ function dropdownItemRefusal(item: DropdownItem) {
   };
 }
 
-function DropdownItemContent({ item, previewing = false, ticks }: { item: DropdownItem; previewing?: boolean; ticks: boolean }) {
+/** The columns a menu keeps because at least one of its rows needs them, so that every label starts at one x. */
+interface MenuColumns {
+  /** The one leading gutter: an icon where the row has one, else its tick. A row with both ticks after its label. */
+  lead: 'none' | 'tick' | 'icon';
+  pictures: boolean;
+}
+
+interface DropdownItemContentProps {
+  columns: MenuColumns;
+  item: DropdownItem;
+  previewing?: boolean;
+  /** Written under the label. */
+  reason?: string | null;
+  /** The submenu a filtered row comes from. */
+  trail?: string;
+}
+
+function DropdownItemContent({ columns, item, previewing = false, reason, trail }: DropdownItemContentProps) {
+  const trailing = item.pictureSide === 'trailing';
+  // Only the label and the chord dim, so the reason stays readable.
   return (
     <>
-      {/*
-        One row per item. A disabled command's reason used to be a chip on a second
-        line, which made the Image menu 410 px wide for 20-character labels; it now
-        lives in the tooltip `MenuReasonTip` puts around the row, and in the
-        item's aria-label, so the row is the same height whether or not it is
-        available. Only the label and the chord dim, so the menu stays readable.
-      */}
-      <span className="flex min-w-0 flex-1 items-center gap-2 group-data-[disabled]:opacity-dim">
-        {ticks && !item.icon ? <MenuCheck on={item.checked === true} /> : null}
-        {item.icon ? <span aria-hidden="true" className="grid h-4 w-4 shrink-0 place-items-center">{item.icon}</span> : null}
-        <span className="min-w-0 truncate">{item.label}</span>
-        {item.icon && item.checked ? <MenuCheck on /> : null}
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        {columns.lead !== 'none' || columns.pictures ? (
+          <span className={'flex shrink-0 items-center gap-2 ' + MENU_ROW_DIM_CLASS + (reason ? ' self-start' : '')}>
+            {columns.lead === 'icon' ? <MenuIcon>{item.icon ?? <MenuCheck on={item.checked === true} />}</MenuIcon> : null}
+            {columns.lead === 'tick' ? <MenuCheck on={item.checked === true} /> : null}
+            {columns.pictures ? <MenuPicture>{trailing ? null : item.picture}</MenuPicture> : null}
+          </span>
+        ) : null}
+        <span className="min-w-0 flex-1">
+          <span className={'flex min-w-0 items-baseline gap-2 ' + MENU_ROW_DIM_CLASS}>
+            <span className="min-w-0 truncate">{item.label}</span>
+            {trail ? <span className="min-w-0 shrink-[2] truncate text-[11px] text-muted">{trail}</span> : null}
+            {item.icon && item.checked ? <span className="self-center"><MenuCheck on /></span> : null}
+          </span>
+          {reason ? <MenuReason>{reason}</MenuReason> : null}
+        </span>
       </span>
-      <span className="flex shrink-0 items-center gap-2">
+      <span className={'flex shrink-0 items-center gap-2' + (reason ? ' self-start' : '')}>
         {previewing ? <span aria-hidden="true" className="text-[11px] text-secondary">{MENU_PREVIEW_COPY.hint}</span> : null}
+        {trailing && item.picture ? <MenuPicture>{item.picture}</MenuPicture> : null}
         {item.shortcut ? <MenuKeys keys={item.shortcut} /> : null}
         {item.children?.length ? <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : null}
       </span>
@@ -162,13 +194,49 @@ interface DropdownItemsProps {
 
 interface DropdownRowProps extends Omit<DropdownItemsProps, 'items'> {
   item: DropdownItem;
-  /** Whether this menu keeps a tick column. */
-  ticks: boolean;
+  columns: MenuColumns;
+  /** The row above is unavailable for the same reason and already says it. */
+  reasonAbove?: boolean;
+  trail?: string;
+}
+
+function menuColumns(items: readonly DropdownItem[]): MenuColumns {
+  return {
+    lead: items.some((item) => Boolean(item.icon)) ? 'icon' : items.some((item) => typeof item.checked === 'boolean') ? 'tick' : 'none',
+    pictures: items.some((item) => Boolean(item.picture) && item.pictureSide !== 'trailing'),
+  };
+}
+
+function writtenReason(item: DropdownItem | undefined): string | null {
+  return item ? dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason).reasonLabel : null;
+}
+
+/** "Make a selection first (M)" beside "Make a selection first" is one reason to a reader. */
+function sameReason(a: string | null, b: string | null): boolean {
+  const plain = (reason: string | null) => reason?.replace(/\s*\([^)]*\)\.?$/, '');
+  return a !== null && plain(a) === plain(b);
+}
+
+interface FoundRow { item: DropdownItem; trail: string }
+
+/** Every command under these rows, with the submenu it lives in. */
+function dropdownLeaves(items: readonly DropdownItem[], trail = ''): FoundRow[] {
+  return items.flatMap((item) => {
+    if (item.label === '-') return [];
+    return item.children?.length ? dropdownLeaves(item.children, trail ? trail + ' › ' + item.label : item.label) : [{ item, trail }];
+  });
+}
+
+/** Rows that can run come first, and among them those that start with what was typed. */
+function filterDropdownItems(items: readonly DropdownItem[], words: readonly string[]): FoundRow[] {
+  const rank = ({ item }: FoundRow) => (item.disabled ? 2 : 0) + (item.label.toLocaleLowerCase('en-US').startsWith(words[0] ?? '') ? 0 : 1);
+  return menuFilterFind(dropdownLeaves(items), words, ({ item, trail }) => ({
+    group: trail, own: [item.label, item.commandTitle, item.commandAliasTitle].join(' '),
+  })).sort((a, b) => rank(a) - rank(b));
 }
 
 function DropdownItems({ items, beforeSelect, onManagedFocusSelect }: DropdownItemsProps) {
-  // One checkable row gives every row of its menu the tick column, so the labels line up.
-  const ticks = items.some((item) => typeof item.checked === 'boolean');
+  const columns = menuColumns(items);
   return items.map((item, index) => {
     if (item.label === '-') {
       return (
@@ -183,24 +251,24 @@ function DropdownItems({ items, beforeSelect, onManagedFocusSelect }: DropdownIt
       );
     }
 
-    if (item.children?.length) {
-      return <DropdownSubmenu beforeSelect={beforeSelect} item={item} key={`${item.label}-${index}`} onManagedFocusSelect={onManagedFocusSelect} ticks={ticks} />;
-    }
-
-    return <PreviewableDropdownItem beforeSelect={beforeSelect} item={item} key={`${item.label}-${index}`} onManagedFocusSelect={onManagedFocusSelect} ticks={ticks} />;
+    const reason = writtenReason(item);
+    const row = { beforeSelect, columns, item, onManagedFocusSelect, reasonAbove: sameReason(reason, writtenReason(items[index - 1])) };
+    return item.children?.length
+      ? <DropdownSubmenu {...row} key={`${item.label}-${index}`} />
+      : <PreviewableDropdownItem {...row} key={`${item.label}-${index}`} />;
   });
 }
 
-function DropdownSubmenu({ item, beforeSelect, onManagedFocusSelect, ticks }: DropdownRowProps) {
+function DropdownSubmenu({ item, beforeSelect, columns, onManagedFocusSelect, reasonAbove }: DropdownRowProps) {
   const submenu = useSubmenu();
   const { reason, refused, rowProps } = dropdownItemRefusal(item);
 
   if (refused) {
     // An Item, not a SubTrigger: a SubTrigger that is not `disabled` would open on hover.
     return (
-      <MenuReasonTip reason={reason}>
-        <DropdownMenu.Item {...rowProps} aria-haspopup="menu" className={dropdownItemClass(item)} data-tone={item.tone} onSelect={(event) => event.preventDefault()}>
-          <DropdownItemContent item={item} ticks={ticks} />
+      <MenuReasonTip reason={reasonAbove || (reason?.length ?? 0) > MENU_REASON_LENGTH ? reason : null}>
+        <DropdownMenu.Item {...rowProps} aria-haspopup="menu" className={dropdownItemClass(item)} data-tone={item.tone} onSelect={(event) => event.preventDefault()} textValue={item.label}>
+          <DropdownItemContent columns={columns} item={item} reason={reasonAbove ? null : reason} />
         </DropdownMenu.Item>
       </MenuReasonTip>
     );
@@ -208,8 +276,8 @@ function DropdownSubmenu({ item, beforeSelect, onManagedFocusSelect, ticks }: Dr
 
   return (
     <DropdownMenu.Sub {...submenu.rootProps}>
-      <DropdownMenu.SubTrigger {...rowProps} className={dropdownItemClass(item)} data-tone={item.tone}>
-        <DropdownItemContent item={item} ticks={ticks} />
+      <DropdownMenu.SubTrigger {...rowProps} {...SUBMENU_AIM_ROW_PROPS} className={dropdownItemClass(item)} data-tone={item.tone} textValue={item.label}>
+        <DropdownItemContent columns={columns} item={item} />
       </DropdownMenu.SubTrigger>
       <DropdownMenu.Portal>
         <DropdownMenu.SubContent
@@ -225,7 +293,7 @@ function DropdownSubmenu({ item, beforeSelect, onManagedFocusSelect, ticks }: Dr
   );
 }
 
-function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect, ticks }: DropdownRowProps) {
+function PreviewableDropdownItem({ item, beforeSelect, columns, onManagedFocusSelect, reasonAbove, trail }: DropdownRowProps) {
   const [previewing, setPreviewing] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const idle = useRef<number>();
@@ -273,7 +341,7 @@ function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect, tic
   }, [end]);
   const { reason, refused, rowProps } = dropdownItemRefusal(item);
   return (
-    <MenuReasonTip reason={reason}>
+    <MenuReasonTip reason={reasonAbove || (reason?.length ?? 0) > MENU_REASON_LENGTH ? reason : null}>
     <DropdownMenu.Item
       {...rowProps}
       aria-checked={typeof item.checked === 'boolean' ? item.checked : undefined}
@@ -282,8 +350,8 @@ function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect, tic
       onBlur={end}
       onFocus={schedule}
       onPointerEnter={(event) => { if (event.pointerType !== 'touch') schedule(); }}
-      onPointerLeave={(event) => { end(); ignoreInClosingMenu(event); }}
-      onPointerMove={ignoreInClosingMenu}
+      onPointerLeave={(event) => { end(); SUBMENU_AIM_ROW_PROPS.onPointerLeave(event); }}
+      onPointerMove={SUBMENU_AIM_ROW_PROPS.onPointerMove}
       onSelect={(event) => {
         if (refused) { event.preventDefault(); return; }
         end();
@@ -292,8 +360,9 @@ function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect, tic
         return item.onSelect?.();
       }}
       role={dropdownItemRole(item)}
+      textValue={item.label}
     >
-      <DropdownItemContent item={item} previewing={previewing} ticks={ticks} />
+      <DropdownItemContent columns={columns} item={item} previewing={previewing} reason={reasonAbove ? null : reason} trail={trail} />
     </DropdownMenu.Item>
     </MenuReasonTip>
   );
@@ -381,7 +450,12 @@ const DropdownShell = memo(function DropdownShell({
   // already prevents its own close-auto-focus, so only this root content has to
   // be taught the exception.
   const suppressCloseAutoFocusRef = useRef(false);
-  const contentRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const filterRef = useRef<MenuFilter | null>(null);
+  const attachContent = useCallback((node: HTMLDivElement | null) => {
+    contentRef.current = node;
+    if (node) takeOverFromMenu(node);
+  }, []);
   const triggerNode = (
     <DropdownMenu.Trigger asChild disabled={triggerDisabled} role={triggerRole}>
       {trigger}
@@ -423,6 +497,8 @@ const DropdownShell = memo(function DropdownShell({
           className={MENU_CONTENT_CLASS}
           {...MENU_PLACEMENT}
           data-gimpshop-focus-layer="true"
+          data-menu-root="true"
+          onEscapeKeyDown={(event) => { escapeClearsFilter(filterRef, event); }}
           onCloseAutoFocus={(event) => {
             const switchingMenus = Boolean(onHorizontalExit)
               && document.querySelector('[data-gimpshop-focus-layer="true"][data-state="open"]') !== null;
@@ -462,11 +538,13 @@ const DropdownShell = memo(function DropdownShell({
             suppressCloseAutoFocusRef.current = true;
             onHorizontalExit(-1);
           }}
-          ref={contentRef}
+          ref={attachContent}
           side={side}
           sideOffset={4}
         >
           <DropdownStoreItems
+            contentRef={contentRef}
+            filterRef={filterRef}
             onManagedFocusSelect={() => {
               suppressCloseAutoFocusRef.current = true;
             }}
@@ -478,7 +556,47 @@ const DropdownShell = memo(function DropdownShell({
   );
 });
 
-function DropdownStoreItems({ onManagedFocusSelect, store }: { onManagedFocusSelect: () => void; store: DropdownItemsStore }) {
+/** The rows that can run; failing those the unavailable ones, which can still say why. */
+const readyRows = (surface: HTMLElement) => {
+  const rows = [...surface.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+  const ready = rows.filter((row) => !row.hasAttribute('data-disabled'));
+  return ready.length > 0 ? ready : rows;
+};
+
+function DropdownStoreItems({ contentRef, filterRef, onManagedFocusSelect, store }: {
+  contentRef: RefObject<HTMLDivElement | null>;
+  filterRef: MutableRefObject<MenuFilter | null>;
+  onManagedFocusSelect: () => void;
+  store: DropdownItemsStore;
+}) {
   const { beforeSelect, items } = useSyncExternalStore(store.subscribe, store.get);
-  return <DropdownItems beforeSelect={beforeSelect} items={items} onManagedFocusSelect={onManagedFocusSelect} />;
+  const long = items.filter((item) => item.label !== '-').length > MENU_FILTER_ROWS;
+  const filter = useMenuFilter({ active: long, rows: readyRows, surface: () => contentRef.current });
+  useLayoutEffect(() => {
+    filterRef.current = filter;
+    return () => { filterRef.current = null; };
+  });
+  if (!long) return <DropdownItems beforeSelect={beforeSelect} items={items} onManagedFocusSelect={onManagedFocusSelect} />;
+
+  const words = menuFilterWords(filter.query);
+  const found = words.length > 0 ? filterDropdownItems(items, words) : [];
+  const columns = menuColumns(found.map(({ item }) => item));
+  return (
+    <>
+      <MenuFilterLine count={found.length} filter={filter} />
+      {words.length === 0 ? <DropdownItems beforeSelect={beforeSelect} items={items} onManagedFocusSelect={onManagedFocusSelect} />
+        : found.length === 0 ? <MenuFilterEmpty />
+          : found.map(({ item, trail }, index) => (
+            <PreviewableDropdownItem
+              beforeSelect={beforeSelect}
+              columns={columns}
+              item={item}
+              reasonAbove={sameReason(writtenReason(item), writtenReason(found[index - 1]?.item))}
+              key={`${trail}-${item.label}-${index}`}
+              onManagedFocusSelect={onManagedFocusSelect}
+              trail={trail}
+            />
+          ))}
+    </>
+  );
 }

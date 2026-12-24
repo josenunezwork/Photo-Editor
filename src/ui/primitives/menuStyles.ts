@@ -3,15 +3,23 @@
  * submenus. A menu adds only its own width; a second recipe beside this one is how the family came apart before.
  */
 
+/**
+ * A menu slides out of the edge it hangs from and fades on leaving. From the keyboard it is there at once
+ * (`data-mo-keys`, index.css); `data-menu-still` is a menu that takes over from the one beside it
+ * (`takeOverFromMenu`). Its duration is cut rather than its animation: Radix unmounts a closing menu on the end event.
+ */
+export const MENU_MOTION_CLASS = 'data-[side=bottom]:[--mo-from:0_calc(var(--motion-distance)*-1)] data-[side=top]:[--mo-from:0_var(--motion-distance)] data-[side=right]:[--mo-from:calc(var(--motion-distance)*-1)_0] data-[side=left]:[--mo-from:var(--motion-distance)_0] data-[state=open]:animate-[mo-menu_var(--mo-enter)_var(--ease-out)] data-[state=closed]:animate-[fade-out_var(--mo-exit)_var(--ease-in)] data-[menu-still]:![animation-duration:0.01ms]';
+
 // Opaque: glass over a photo put a coloured cast behind the words.
 // The height cap reads Radix's popper variable, which the dropdown and the context menu both set, so one class serves
 // both. It is the space that really exists beside the anchor: a 100vh cap lets the last rows fall below the window.
-export const MENU_SURFACE_CLASS = 'z-dialog max-h-[var(--radix-popper-available-height,calc(100vh-24px))] max-w-[min(320px,calc(100vw-24px))] origin-[var(--radix-popper-transform-origin)] overflow-y-auto rounded-floating border border-hairline bg-panel-raised p-1 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
+export const MENU_SURFACE_CLASS = 'z-dialog max-h-[var(--radix-popper-available-height,calc(100vh-24px))] max-w-[min(320px,calc(100vw-24px))] overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-panel-raised p-1 text-[12px] text-primary shadow-floating ' + MENU_MOTION_CLASS;
 
 // `group` lets a row dim its label and chord while a reason written in the row keeps full contrast: dimming the whole
 // row left the explanation the least legible thing in the menu (2.74:1).
+// It changes at once: a wash that eased left a trail of half-lit rows behind a pointer sweeping down the menu.
 // The highlight is translucent: in Dark `bg-hover` is the menu's own colour, so a highlighted row showed no fill at all.
-export const MENU_ROW_CLASS = 'focus-ring group flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded-inner px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[highlighted]:bg-control-fill-hover data-[highlighted]:text-primary data-[state=open]:bg-control-fill-hover data-[state=open]:text-primary [@media(pointer:coarse)]:min-h-11';
+export const MENU_ROW_CLASS = 'focus-ring group flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded-inner px-2 py-1 text-secondary outline-none !transition-none aria-checked:text-primary data-[disabled]:cursor-not-allowed data-[highlighted]:bg-control-fill-hover data-[highlighted]:text-primary data-[state=open]:bg-control-fill-hover data-[state=open]:text-primary [@media(pointer:coarse)]:min-h-11';
 
 // The same row with the danger hue. The label uses `--ai-error-raised`, the text-grade danger (4.71:1
 // on the dark raised menu, 6.2:1 on light; plain `--danger` is 3.4:1 on dark), over a
@@ -37,8 +45,20 @@ export const MENU_SEPARATOR_CLASS = 'mx-2 my-1 h-px bg-hairline';
 
 export const MENU_GROUP_LABEL_CLASS = 'px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted';
 
-/** A key hint: right-aligned, in the chord glyphs of the Keyboard Shortcuts sheet. */
-export const MENU_KEYS_CLASS = 'numeric ml-auto shrink-0 text-right text-[11px] text-secondary ' + MENU_ROW_DIM_CLASS;
+/** A key cap: right-aligned, in the chord glyphs of the Keyboard Shortcuts sheet. */
+export const MENU_KEYS_CLASS = 'numeric ml-auto inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-sm bg-control-fill px-1 text-[11px] text-secondary ' + MENU_ROW_DIM_CLASS;
+
+/**
+ * For a root menu's `ref`: opened while another root menu is up (the pointer crossing the menu bar), it takes that
+ * one's place with no motion, and the old one goes in the same frame instead of fading beside it.
+ */
+export function takeOverFromMenu(node: HTMLElement): void {
+  for (const other of node.ownerDocument.querySelectorAll<HTMLElement>('[data-menu-root]')) {
+    if (other === node) continue;
+    other.dataset.menuStill = '';
+    node.dataset.menuStill = '';
+  }
+}
 
 export const MENU_PLACEMENT = { collisionPadding: 8 } as const;
 
