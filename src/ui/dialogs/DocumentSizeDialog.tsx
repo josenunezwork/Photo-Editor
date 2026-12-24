@@ -73,7 +73,7 @@ function dpiPhysicalHint(width: number, height: number, dpi: number): string {
   return `Prints at ${wIn} × ${hIn} in`;
 }
 
-interface DocumentSizeDialogProps {
+export interface DocumentSizeDialogProps {
   actionLabel: string;
   fill: NewDocumentFill;
   height: number;
