@@ -211,6 +211,7 @@ import {
   historyStaleSnapshotNotice,
   historyTimelineRowTooltip,
 } from './historyPanelCopy';
+import { HistoryHoverCard, type HistoryHoverStep } from './HistoryHoverCard';
 import { historySnapshotDiscovery } from './historySnapshotDiscovery';
 import { useRovingRows, type RovingStopProps } from './useRovingRows';
 import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
@@ -757,6 +758,19 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     if (nextEntry && nextEntry.index !== entryIndex) focusHistoryRow(nextEntry.index);
   }, [filteredEntries, focusHistoryRow]);
 
+  // Filled by the row loop below, so the hover card shows the row's own picture without a second cache read.
+  const rowPictures = new Map<number, string | null>();
+  const hoverStepAt = (index: number): HistoryHoverStep | null => {
+    const entry = index === currentIndex ? undefined : filteredEntries.find((candidate) => candidate.index === index);
+    if (!entry) return null;
+    return {
+      name: (entry.command && historyCommandTitle(entry.command)) ?? entry.label,
+      detail: historyEntryActionLabel(index, currentIndex),
+      time: historyStepTimeLabel(entry.command) ?? null,
+      picture: rowPictures.get(index) ?? null,
+    };
+  };
+
   const requestThumbnail = useCallback((entryIndex: number, key: string) => {
     if (!hasDocument || !actions) return;
     thumbnailCache.schedule(key, (signal) => actions.captureHistoryThumbnail({ entryIndex, signal }));
@@ -767,12 +781,6 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     hasDocument,
     thumbnailCache,
   ]);
-
-  const previewHistoryRow = useCallback((entryIndex: number, key: string, label: string) => {
-    if (!hasDocument || !actions) return;
-    const thumbnail = thumbnailCache.thumbnail(key);
-    if (thumbnail) actions.previewHistorySnapshot({ dataUrl: thumbnail.dataUrl, label });
-  }, [actions, hasDocument, thumbnailCache]);
 
   const clearHistoryPreview = useCallback(() => {
     actions?.previewHistorySnapshot(null);
@@ -1556,6 +1564,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 'keeps the thumbnail lookup on the render path so cache recency stays timeline order'. */}
             {filteredEntries.map((entry) => {
               const thumbnailKey = documentId !== null ? historyThumbnailKey(documentId, entry.command, entry.index) : '';
+              const thumbnail = documentId !== null ? thumbnailCache.thumbnail(thumbnailKey) : null;
+              rowPictures.set(entry.index, thumbnail?.dataUrl ?? null);
               return <Fragment key={thumbnailKey}>{entry.index === firstUndoneIndex ? <HistoryUndoneDivider /> : null}<HistoryRow
                 annotation={withRecordingMerge(historyRowAnnotation(entry.command), recordingFolds?.merged.get(entry.index))}
                 command={entry.command}
@@ -1565,11 +1575,9 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 label={entry.label}
                 onFocus={handleHistoryRowFocus}
                 onKeyDown={handleHistoryRowKeyDown}
-                onPreview={previewHistoryRow}
-                onPreviewClear={clearHistoryPreview}
                 onRequestThumbnail={requestThumbnail}
                 onJump={jumpToRow}
-                thumbnail={documentId !== null ? thumbnailCache.thumbnail(thumbnailKey) : null}
+                thumbnail={thumbnail}
                 thumbnailKey={thumbnailKey}
                 thumbnailStatus={documentId !== null ? thumbnailCache.status(thumbnailKey) : 'placeholder'}
                 timeLabel={historyStepTimeLabel(entry.command)}
@@ -1578,6 +1586,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
           </>
         )}
       </div>
+      {hasDocument ? <HistoryHoverCard active={active} currentIndex={currentIndex} stepAt={hoverStepAt} timelineRef={historyTimelineRef} /> : null}
       {hasDocument && !filtering && entries.length === 1 ? <div className="py-2 text-[11px] leading-4 text-secondary" data-history-first-edit="true">
               <p>{FIRST_RUN_EMPTY_COPY.historyFirstEdit}</p>
               {__AGENT_RUNS__ ? <button type="button" className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
@@ -2268,8 +2277,6 @@ interface HistoryRowProps {
   onJump: (index: number) => void;
   onFocus: (index: number, key: string) => void;
   onKeyDown: (index: number, event: KeyboardEvent<HTMLButtonElement>) => void;
-  onPreview: (index: number, key: string, label: string) => void;
-  onPreviewClear: () => void;
   onRequestThumbnail: (index: number, key: string) => void;
   thumbnail: { dataUrl: string } | null;
   thumbnailKey: string;
@@ -2288,8 +2295,6 @@ function HistoryRowBase({
   onJump,
   onFocus,
   onKeyDown,
-  onPreview,
-  onPreviewClear,
   onRequestThumbnail,
   thumbnail,
   thumbnailKey,
@@ -2301,25 +2306,12 @@ function HistoryRowBase({
   const phase = historyEntryPhase(index, currentIndex);
   const actionLabel = historyEntryActionLabel(index, currentIndex);
   const current = phase === 'current';
-  const hoveredRef = useRef(false);
-  const keyboardPreviewRef = useRef(false);
-  const previewActiveRef = useRef(false);
-  const activate = () => {
-    previewActiveRef.current = true;
-    onRequestThumbnail(index, thumbnailKey);
-    onPreview(index, thumbnailKey, label);
-  };
-  const deactivate = () => {
-    if (!hoveredRef.current && !keyboardPreviewRef.current && previewActiveRef.current) {
-      previewActiveRef.current = false;
-      onPreviewClear();
-    }
-  };
 
   return (
     <Tooltip
-      content={historyTimelineRowTooltip(index, (command && historyCommandTitle(command)) ?? label, actionLabel)
-        + (timeLabel ? ' · ' + timeLabel : '')}
+      // Every other row says this on its card (HistoryHoverCard), beside its picture.
+      content={current ? historyTimelineRowTooltip(index, (command && historyCommandTitle(command)) ?? label, actionLabel)
+        + (timeLabel ? ' · ' + timeLabel : '') : null}
       side="left"
     >
       <button
@@ -2336,37 +2328,22 @@ function HistoryRowBase({
         data-history-index={index}
         data-history-phase={phase}
         data-history-key={thumbnailKey}
-        onBlur={() => {
-          keyboardPreviewRef.current = false;
-          deactivate();
-        }}
         onClick={() => onJump(index)}
         onFocus={() => onFocus(index, thumbnailKey)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
-            keyboardPreviewRef.current = true;
-            activate();
+            onRequestThumbnail(index, thumbnailKey);
             onJump(index);
             return;
           }
           onKeyDown(index, event);
         }}
         onKeyUp={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            keyboardPreviewRef.current = false;
-            deactivate();
-          }
+          // The key already jumped on its way down; a button's own click on the way up would jump again.
+          if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
         }}
-        onMouseEnter={() => {
-          hoveredRef.current = true;
-          activate();
-        }}
-        onMouseLeave={() => {
-          hoveredRef.current = false;
-          deactivate();
-        }}
+        onMouseEnter={() => onRequestThumbnail(index, thumbnailKey)}
         role="option"
         tabIndex={focusable ? 0 : -1}
         type="button"
@@ -2421,8 +2398,6 @@ export function historyRowPropsAreEqual(previous: HistoryRowProps, next: History
     && previous.onJump === next.onJump
     && previous.onFocus === next.onFocus
     && previous.onKeyDown === next.onKeyDown
-    && previous.onPreview === next.onPreview
-    && previous.onPreviewClear === next.onPreviewClear
     && previous.onRequestThumbnail === next.onRequestThumbnail;
 }
 
