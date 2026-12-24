@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 
 import type { FrameSize } from '@/lib/document/canvasFrame';
 import type { TrimRect } from '@/lib/document/trimScan';
+import { percentText } from '@/lib/shell/copyFormat';
 import type { ScopeSourceData } from '@/state/layerResourceBridge';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -34,8 +35,8 @@ function OnPhoto({ children }: { children: (place: Place) => ReactNode }) {
 function Surround({ className, inner, outer, place, style }: {
   className?: string; inner: TrimRect; outer: TrimRect; place: Place; style?: CSSProperties;
 }) {
-  const across = (x: number) => `${String(((x - outer.x) / outer.width) * 100)}%`;
-  const down = (y: number) => `${String(((y - outer.y) / outer.height) * 100)}%`;
+  const across = (x: number) => percentText((x - outer.x) / outer.width, 4);
+  const down = (y: number) => percentText((y - outer.y) / outer.height, 4);
   const [left, right] = [across(Math.max(outer.x, inner.x)), across(Math.min(outer.x + outer.width, inner.x + inner.width))];
   const [top, bottom] = [down(Math.max(outer.y, inner.y)), down(Math.min(outer.y + outer.height, inner.y + inner.height))];
   const hole = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${left} ${top}, ${right} ${top}, ${right} ${bottom}, ${left} ${bottom}, ${left} ${top})`;
