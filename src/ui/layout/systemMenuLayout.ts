@@ -1,0 +1,73 @@
+import type { DesktopMenu } from '@/lib/platform/host/desktopBridgeContract';
+
+/**
+ * The order of the system menus and where their dividing lines fall, one group a line, as in the editor's own menus. The
+ * command list carries neither. A name is a submenu's title or the last part of a command id. A command or submenu
+ * missing here still shows, after the rest.
+ */
+export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly string[])[]>> = {
+  File: [
+    ['new-project', 'import-folder'],
+    ['new', 'open', 'open-recent', 'open-folder', 'Samples'],
+    ['place-as-layer', 'replace-contents'],
+    ['save-project', 'save-project-file', 'save-project-as', 'revert-to-saved'],
+    ['export-as', 'quick-export', 'quick-export-png', 'Export Layered File'],
+    ['prepare-image-sizes', 'make-marketplace-ready-images', 'brand-kits'],
+    ['document-info', 'duplicate-document', 'review-recovery-checkpoints', 'close-document'],
+  ],
+  Edit: [
+    ['Cut Pixels at Scale', 'Copy Composite at Scale'],
+    ['free-transform', 'Fill & Retouch'],
+    ['Color Palette', 'Share Details'],
+    ['clear-history'],
+    ['command-palette'],
+  ],
+  Image: [
+    ['Auto Corrections', 'auto-levels', 'auto-color', 'auto-contrast', 'auto-white-balance'],
+    ['Tone', 'Color', 'Repair & Detail', 'Artistic'],
+    ['image-size', 'canvas-size', 'content-aware-scale', 'Rotate & Flip'],
+    ['crop-to-selection', 'trim', 'reveal-all'],
+    ['flatten-image'],
+  ],
+  Layer: [
+    ['new-layer', 'New Adjustment Layer', 'add-text-layer'],
+    ['rename-layer', 'Duplicate', 'delete-layer'],
+    ['Masks', 'create-clipping-mask', 'add-contact-shadow'],
+    ['Transform', 'Align & Snap', 'Arrange'],
+    ['Groups', 'Selected Layers', 'Merge', 'Visibility, Lock & Label'],
+    ['Selection', 'Specialist Tools'],
+  ],
+  Select: [
+    ['all', 'none', 'invert', 'reselect'],
+    ['subject', 'background', 'sky', 'sam2'],
+    ['color-range', 'luminosity', 'alpha-to-selection'],
+    ['Refine Selection', 'Saved Selections', 'toggle-quick-mask'],
+    ['replace-background'],
+  ],
+  Filter: [
+    ['repeat-last-filter'],
+    ['Blur', 'Sharpen', 'Noise', 'pixelize', 'Stylize', 'Distort'],
+  ],
+  View: [
+    ['zoom-in', 'zoom-out', 'fit-on-screen', 'actual-size', 'fit-selection', 'fit-active-layer'],
+    ['toggle-before-after-compare', 'toggle-two-up', 'toggle-zen-mode'],
+    ['toggle-rulers', 'toggle-pixel-grid', 'Guides', 'toggle-annotations', 'add-annotation'],
+    ['Appearance', 'Diagnostics'],
+  ],
+  Window: [
+    ['agent-run', 'project-hub', 'open-documents', 'creative-studio'],
+    ['Panels', 'Go to Panel'],
+    ['collapse-all-panels', 'expand-all-panels', 'copy-workspace-summary'],
+    ['reset-workspace'],
+  ],
+  Help: [['keyboard-shortcuts']],
+};
+
+/** Rows macOS keeps in the app's own menu, as Settings… and About GIMPshop. */
+export const SYSTEM_MENU_OMITS: ReadonlySet<string> = new Set(['editor.edit.preferences', 'editor.help.about-gimpshop-web']);
+
+/** Commands only a person has carry no word of whether they ask something first; these do, so their row ends in "…". */
+export const SYSTEM_MENU_ASKS: ReadonlySet<string> = new Set([
+  'editor.person.file.new-project', 'editor.person.file.import-folder', 'editor.file.brand-kits', 'editor.file.document-info',
+  'editor.file.review-recovery-checkpoints', 'editor.image.rotate-by-angle',
+]);
