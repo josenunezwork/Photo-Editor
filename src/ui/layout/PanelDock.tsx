@@ -166,7 +166,9 @@ function revealEffectEditor(viewport: HTMLElement, editor: HTMLElement): void {
     const name = toolbar.getBoundingClientRect();
     const controls = primary.getBoundingClientRect();
     // Controls taller than the panel cannot show whole, so the name leads and they start right under it.
-    const taller = controls.height > viewport.clientHeight;
+    // A main control (a curve, a hue ring) may push the name out to show whole; plain rows may not.
+    const room = primary === editor ? viewport.clientHeight - (controls.top - name.top) : viewport.clientHeight;
+    const taller = controls.height > room;
     if (taller || controls.bottom - name.top <= viewport.clientHeight) {
       if (taller || name.top < view.top) viewport.scrollTop += name.top - view.top;
       else if (controls.bottom > view.bottom) viewport.scrollTop += controls.bottom - view.bottom;
