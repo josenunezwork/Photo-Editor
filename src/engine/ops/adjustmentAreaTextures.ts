@@ -7,7 +7,7 @@ import type { Homography } from '@/lib/homography';
 /** A picture that is read, saved or baked could not be drawn with every adjustment. */
 export class AdjustmentAreaRefusedError extends Error {
   constructor() {
-    super('This device is out of graphics memory, so the picture could not be drawn with all its adjustments. Close other documents, then try again.');
+    super('This device is out of graphics memory, so the picture could not be drawn with all its adjustments. Close other photos, then try again.');
     this.name = 'AdjustmentAreaRefusedError';
   }
 }

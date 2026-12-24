@@ -6,7 +6,7 @@ import { TextureRefusedError } from './textureRefusedError';
 
 /** Carries the sentence a person reads when it reaches one. */
 export function outOfGraphicsMemory(): TextureRefusedError {
-  return new TextureRefusedError('This device is out of graphics memory, so the change was not made. Close other documents, then try again.');
+  return new TextureRefusedError('This device is out of graphics memory, so the change was not made. Close other photos, then try again.');
 }
 
 /**

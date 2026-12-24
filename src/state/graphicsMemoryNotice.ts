@@ -1,9 +1,9 @@
 import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 
 const REFUSED = {
-  edit: 'This device is out of graphics memory, so the change was not made. Close other documents, then try again.',
-  undo: 'This device is out of graphics memory, so the step could not be undone yet. It is still in History. Close other documents, then try again.',
-  redo: 'This device is out of graphics memory, so the step could not be redone yet. It is still in History. Close other documents, then try again.',
+  edit: 'This device is out of graphics memory, so the change was not made. Close other photos, then try again.',
+  undo: 'This device is out of graphics memory, so the step could not be undone yet. It is still in History. Close other photos, then try again.',
+  redo: 'This device is out of graphics memory, so the step could not be redone yet. It is still in History. Close other photos, then try again.',
 } as const;
 
 let lastId = 0;
