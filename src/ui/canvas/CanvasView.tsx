@@ -14,6 +14,7 @@ import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { InlineTextStrip } from './overlay/InlineTextStrip';
 import { beginOverlayFrame, overlayMotionStep } from './overlay/overlayMotion';
+import { documentToFrame, idsToFrame } from './overlay/triedLayerFrame';
 import { useMaskTintStore } from '@/lib/layer/maskTint';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import type { GeometryProgressWork } from './GeometryProgressDialog';
@@ -3629,7 +3630,7 @@ export function CanvasView() {
       drawSizeChip(context, size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
     };
 
-    const madeInHand = (shown = document) => (madeFrameOffered ? madeFrame(shown, activeTool, useEditorStore.getState().selectedLayerIds, viewport.zoom) : null);
+    const madeInHand = (shown = document) => (madeFrameOffered ? madeFrame(shown, activeTool, idsToFrame(document, shown, useEditorStore.getState().selectedLayerIds), viewport.zoom) : null);
 
     const drawPixelGrid = () => {
       if (document && showPixelGrid) drawPixelGridLines(context, document, viewport, canvasSize);
@@ -3690,9 +3691,7 @@ export function CanvasView() {
         });
       }
       const brushAnswerLevel = brushRingAnswerLevel(brushAnswerRef.current, frameNow, prefersReducedMotionRef.current);
-      // A frame around a layer whose new style is only tried follows the tried size. A draft with a canvas of its own size is framed elsewhere.
-      const tried = transientDocumentPreviewRef.current?.previewDocument;
-      const framed = document && tried && tried.width === document.width && tried.height === document.height ? tried : document;
+      const framed = documentToFrame(document, transientDocumentPreviewRef.current?.previewDocument);
       const liveSignature: OverlayLiveSignature = {
         framedDocument: framed,
         hoveredHandle: hoveredHandleKey(hovered),
@@ -3939,7 +3938,7 @@ export function CanvasView() {
         // One readout, by the pointer: beside a large box it would be far from where the eyes are.
         if (marks) drawPointReadout(marks.text, pointer, [...zones, ...floatingSeats]);
       } else if (activeTool === 'transform' && framed) {
-        const set = layerSetTarget(framed, framed.activeLayerId, useEditorStore.getState().selectedLayerIds);
+        const set = layerSetTarget(framed, framed.activeLayerId, idsToFrame(document, framed, useEditorStore.getState().selectedLayerIds));
         const setFrame = set && layerSetFrame(set);
         const layer = set ? null : activeRasterLayer(framed);
 
@@ -4008,7 +4007,7 @@ export function CanvasView() {
           drawSnapGaps(context, toScreen, marks.gaps, canvasInk);
           drawPointReadout(marks.text, toScreen(marks.pointer));
         } else {
-          const { selectedLayerIds } = useEditorStore.getState();
+          const selectedLayerIds = idsToFrame(document, framed, useEditorStore.getState().selectedLayerIds);
           const hovered = liveSignature.moveHover;
           drawMoveOutlines(context, toScreen, moveOutlines(framed, selectedLayerIds), canvasInk);
           if (hovered && !selectedLayerIds.includes(hovered)) drawMoveOutlines(context, toScreen, moveOutlines(framed, [hovered]), canvasInk, { hover: true });
