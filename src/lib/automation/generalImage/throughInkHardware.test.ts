@@ -599,7 +599,7 @@ describe('hardware is never invented or deleted: bounded audit, lattice, opaque 
   });
 });
 
-describe('a round part the mark only partly covered', () => {
+describe('a knob uncovered from under an opaque mark', () => {
   const w = 300, h = 220;
   type Part = Readonly<{ x: number; y: number; r: number; length?: number; tone?: readonly [number, number, number]; rimless?: boolean; from?: number; cut?: number }>;
   const knob: Part = { x: 120, y: 110, r: 26 };
@@ -621,26 +621,22 @@ describe('a round part the mark only partly covered', () => {
     return m;
   };
   /** Pastes `reply` over a photo of `parts` with an opaque sticker from `left` rightward, 6 px beyond the sticker. */
-  const audit = (parts: readonly Part[], reply: Raster, left: number, markKnown = true, acceptVisibleCompletions = true) => {
+  const audit = (parts: readonly Part[], reply: Raster, left: number, markKnown = true) => {
     const mark = plane(left, 60, 240, 160), auth = plane(left - 6, 54, 246, 166);
     const source = compositeTranslucentInk(scene(parts), mark, [206, 40, 44], 1.0);
     const draft: Raster = { width: w, height: h, data: source.data.slice() };
     for (let p = 0; p < w * h; p++) if (auth[p]) draft.data.set(reply.data.subarray(p * 4, p * 4 + 4), p * 4);
     return auditHardwareInventory({
       source, draft, authorizedWriteMask: auth, overlayMask: auth, markCore: markKnown ? mark : new Uint8Array(w * h),
-      ...(acceptVisibleCompletions ? { acceptVisibleCompletions } : {}),
     });
   };
   const LEFT = 138;
 
-  it.each([[true, LEFT], [false, LEFT + 6]] as const)('admits the true knob when well over half its rim shows (mark known: %s)', (known, left) => {
-    const today = audit([knob], scene([knob]), left, known, false);
-    expect(today.stats.opaqueInvented).toBeGreaterThanOrEqual(1);
-    expect(today.admitted).toBe(false);
+  // A known limit (ADR): the reply is right and is still refused. Every rule tried that admits it admits wrong ones or saves almost none.
+  it.each([[true, LEFT], [false, LEFT + 6]] as const)('counts even the true knob as invented (mark known: %s)', (known, left) => {
     const result = audit([knob], scene([knob]), left, known);
-    expect(result.stats.opaqueCompleted).toBeGreaterThanOrEqual(1);
-    expect(result.stats.opaqueInvented).toBe(0);
-    expect(result.admitted).toBe(true);
+    expect(result.stats.opaqueInvented).toBeGreaterThanOrEqual(1);
+    expect(result.admitted).toBe(false);
   });
 
   it.each<[string, readonly Part[]]>([
@@ -654,24 +650,23 @@ describe('a round part the mark only partly covered', () => {
     ['finished in copper at the same brightness', [knob, { ...knob, tone: [138, 66, 44], from: LEFT }]],
     ['given a slightly lighter button', [knob, { x: 139, y: 110, r: 4, tone: [104, 106, 110], rimless: true }]],
     ['given a dark hole', [knob, { x: 138, y: 110, r: 3, tone: [12, 12, 12], rimless: true }]],
-  ])('still refuses the knob when it is %s', (_name, reply) => {
-    expect(audit([knob], scene(reply), LEFT, true, false).admitted).toBe(false);
-    const result = audit([knob], scene(reply), LEFT);
-    expect(result.stats.opaqueCompleted).toBe(0);
-    expect(result.admitted).toBe(false);
+  ])('refuses the knob when it is %s', (_name, reply) => {
+    expect(audit([knob], scene(reply), LEFT).admitted).toBe(false);
   });
 
-  it('refuses where the shown rim could also be another shape', () => {
-    // Half the rim is what a bar pull's round end and a half-moon plate show too: the same photo either way.
+  it('sees one photo, and so gives one verdict, whether the mark hides a knob or nothing', () => {
+    const hiding = (parts: readonly Part[]) => compositeTranslucentInk(scene(parts), plane(90, 60, 240, 160), [206, 40, 44], 1.0);
+    const neighbour: Part = { x: 40, y: 110, r: 26 }; // a matching knob beside the mark is in both photos too
+    expect(hiding([knob]).data).toEqual(hiding([]).data);
+    expect(hiding([neighbour, knob]).data).toEqual(hiding([neighbour]).data);
+    expect(audit([], scene([knob]), 90).admitted).toBe(false);
+    expect(audit([knob], scene([knob]), 90).admitted).toBe(false);
+  });
+
+  it('refuses a knob where half a rim is also what a bar pull or a half-moon plate shows', () => {
+    const photo = (part: Part) => compositeTranslucentInk(scene([part]), plane(knob.x, 60, 240, 160), [206, 40, 44], 1.0);
+    expect(photo({ ...knob, length: 70 }).data).toEqual(photo(knob).data);
+    expect(photo({ ...knob, cut: knob.x }).data).toEqual(photo(knob).data);
     expect(audit([knob], scene([knob]), knob.x).admitted).toBe(false);
-    expect(audit([{ ...knob, length: 70 }], scene([knob]), knob.x).admitted).toBe(false);
-    expect(audit([{ ...knob, cut: knob.x }], scene([knob]), knob.x).admitted).toBe(false);
-    // Where the bar's straight sides show, they rule the circle out.
-    expect(audit([{ ...knob, length: 70 }], scene([knob]), LEFT).stats.opaqueCompleted).toBe(0);
-  });
-
-  it('still refuses a knob where the photo shows none of it', () => {
-    expect(audit([], scene([knob]), 90).admitted).toBe(false); // nothing under the mark
-    expect(audit([knob], scene([knob]), 90).admitted).toBe(false); // a knob wholly under it: the same photo
   });
 });

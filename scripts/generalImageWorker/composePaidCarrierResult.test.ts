@@ -386,12 +386,6 @@ describe('a paid removal over a knob that shows beside the mark', () => {
   };
   const box = (x1: number, half: number, tone: number): Extra => (x, y) => (x > 92 && x < x1 && Math.abs(y - 128) < half ? tone : null);
 
-  it('keeps the reply that uncovers the rest of it, and the record says so', () => {
-    expect(answer(26, 110, scene(26), true).measurements.hardwareCompleted).toBeGreaterThanOrEqual(1);
-    const crowded = { ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`filler${i}`, i])), hardwareCompleted: 1 };
-    expect(capPaidCarrierMeasurements(crowded).hardwareCompleted).toBe(1);
-  });
-
   it.each<[string, Extra]>([
     ['a lever', box(132, 6, 120)], ['a longer lever', box(145, 6, 120)], ['a dark plate', box(122, 25, 125)], ['a pale plate', box(122, 23, 235)],
   ])('refuses the true knob with %s added beside it', (_name, extra) => {

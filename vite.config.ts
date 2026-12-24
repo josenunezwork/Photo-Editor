@@ -723,7 +723,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/surgicalRepair.ts',
     'src/lib/automation/generalImage/targetColorResolver.ts',
     'src/lib/automation/generalImage/throughInkHardware.ts',
-    'src/lib/automation/generalImage/throughInkRoundPart.ts',
     // Ask's sets rebind a Keep through the two receipts here; on the generalImage/ prefix it would tie them to agent-image-task.
     'src/lib/automation/generalImage/keepAgain.ts',
     // The on-device upscaler tiles through these with Ask closed; beside Ask or the image task its first use would download both.

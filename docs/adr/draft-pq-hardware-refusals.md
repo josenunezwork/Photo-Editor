@@ -1,40 +1,32 @@
-# Draft ADR: a paid removal may uncover the rest of a round part that shows beside the mark
+# Draft ADR: a knob uncovered from under an opaque mark stays refused
 
-Status: draft. The integrator numbers it.
+Status: draft. The integrator numbers it. No behaviour changes.
 
 ## Context
 
 A regional paid removal is refused, after it is charged, when it adds compact hardware over an opaque mark that no
 repeating row predicts (`[check hardware-inventory: invented=1]`). A correct reply that uncovers a real knob looks the
-same to that check, so it was thrown away too.
-
-Measured on drawn scenes with perfect replies:
-
-- A knob the mark hides whole cannot be told from an invented one: the photo with a hidden knob and the photo of a blank
-  door under the same mark are the same pixels. A matching knob on the next door does not help, because the door under the
-  mark may be the blank one.
-- A knob the mark covers only in part leaves evidence: its own rim.
+same to that check, so correct replies are thrown away too. On drawn scenes the check alone refused, of 120 correct
+replies each: 58 with a quarter of the part hidden, 76 with half, 80 with three quarters and 88 with all of it.
 
 ## Decision
 
-- New compact detail over an opaque mark is still counted as invented, with one exception.
-- **The exception is a round part the photo itself shows more than half of beside the mark.** The circle is fitted in the
-  photo only. Up to half round, a bar pull's end or a half-moon plate shows the same rim, so those photos stay refused.
-- The reply must carry that rim, at that place and radius (within a pixel) and with the same contrast direction, all the
-  way round.
-- The uncovered face must match, in every colour channel, what the visible face predicts. Another finish or a faint added
-  button is refused.
-- Outside the circle the reply may have drawn nothing: a lever, a plate or a second part is refused, and so is ground too
-  textured to tell. Any other new part is judged as before.
-- Without a known mark, the whole area the reply may write counts as hidden.
-- Only the paid removal check asks for this (`acceptVisibleCompletions`). The engine's repair audits are unchanged.
-- An accepted case is recorded as `hardwareCompleted` in the call's measurements.
+Keep the rule. Two kinds of evidence were examined:
+
+- **Nothing of the knob shows.** The photo of a hidden knob and of a bare door under the same mark are the same pixels. A
+  matching knob on the next door is in both photos, so it does not tell them apart either.
+- **Part of the rim shows.** A rule that admitted the reply when it closed the visible circle was built and measured.
+  - Asking for a third of the rim admitted wrong replies: an added lever, plate or second knob, another finish, a faint
+    button, a bar pull or half-moon plate returned as a knob.
+  - Asking for more than half the rim, matching colour and untouched ground around it admitted no wrong reply on the drawn
+    scenes, but saved almost no correct one: 0 of 214, 12 of 1,634 and 37 of 1,060 refused on three drawn sets.
+
+That gain does not pay for the code or for the risk of an invented part on a product photo.
 
 ## Consequences
 
-- The exception fails toward refusal, so it saves few good replies. Ovals (a knob seen at an angle), keyholes near the
-  mark, strong highlights, small knobs and half-hidden knobs stay refused.
-- Handles and other parts that are not round stay refused when they are uncovered: a visible end does not fix a length.
-- A part whose hidden side is cut off past its middle still looks round in the photo; a reply that completes it can pass.
-- A wholly hidden knob stays refused, also by the separate check for unsupported detail.
-- No request, price, hold or second-try rule changes.
+- Correct replies that uncover a knob are still refused after being paid for.
+- The edge-island check refuses a wholly hidden knob before this one does, so relaxing this check alone would not save it.
+- Better evidence has to come from outside the pixels, for example the person confirming the result, or another photo of
+  the same product.
+- All figures are from drawn scenes. How often real replies hit this is not measured.

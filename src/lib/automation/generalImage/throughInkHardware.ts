@@ -1,4 +1,3 @@
-import { completesVisibleRound } from './throughInkRoundPart';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { PixelRect, Raster } from './layerProgramTypes';
 
@@ -84,8 +83,6 @@ export interface HardwareInventoryAuditStats {
   readonly latticeAdded: number;
   /** New compact hardware the draft drew over an opaque occluder with no lattice support (included in hallucinatedCount). */
   readonly opaqueInvented: number;
-  /** New parts left out of opaqueInvented by `acceptVisibleCompletions`. */
-  readonly opaqueCompleted: number;
 }
 
 export interface HardwareInventoryAudit {
@@ -128,8 +125,6 @@ export interface ThroughInkHardwareInput {
    * masks come back empty). Default true keeps full-raster outputs, which caps a tiled audit at MAX_RETAINED_AUDIT_PIXELS.
    */
   readonly retainRasters?: boolean;
-  /** True: the rest of a round part the source shows beside an opaque mark is not invented (`completesVisibleRound`). */
-  readonly acceptVisibleCompletions?: boolean;
 }
 
 export interface ThroughInkRecoveryCandidate {
@@ -1623,14 +1618,9 @@ export function fftMaskedZnccBestMatch(
 export function detectCleanHardwareCentroids(
   image: Raster,
   excludedMask?: Uint8Array,
+  minArea = 16,
+  maxArea = 2400,
 ): readonly (readonly [number, number])[] {
-  return detectCleanHardwareParts(image, excludedMask).map(part => part.centroid);
-}
-
-/** The same detections with the pixels of each part. */
-function detectCleanHardwareParts(
-  image: Raster, excludedMask?: Uint8Array, minArea = 16, maxArea = 2400,
-): { centroid: [number, number]; pixels: number[] }[] {
   const { width, height } = image;
   const size = width * height;
   const allowed = new Uint8Array(size);
@@ -1659,27 +1649,25 @@ function detectCleanHardwareParts(
   const closed = binaryCloseSquare(peaks, width, height, 1);
   for (let p = 0; p < size; p++) if (!allowed[p]) closed[p] = 0;
   const { labels, count, boxes, sizes } = labelComponents4(closed, width, height);
-  const parts: ReturnType<typeof detectCleanHardwareParts> = [];
+  const centroids: [number, number][] = [];
   for (let id = 1; id <= count; id++) {
     const area = sizes[id - 1]!;
     if (area < minArea || area > maxArea) continue;
     const box = boxes[id - 1]!;
     if (Math.max(box.width, box.height) > 85 || Math.max(box.width / Math.max(box.height, 1), box.height / Math.max(box.width, 1)) > 5) continue;
-    const pixels: number[] = [];
     let sumX = 0, sumY = 0;
     for (let y = box.y; y < box.y + box.height; y++) {
       for (let x = box.x; x < box.x + box.width; x++) {
         if (labels[y * width + x] === id) {
-          pixels.push(y * width + x);
           sumX += x;
           sumY += y;
         }
       }
     }
-    parts.push({ centroid: [sumX / area, sumY / area], pixels });
+    centroids.push([sumX / area, sumY / area]);
   }
-  parts.sort(({ centroid: a }, { centroid: b }) => Math.round(a[1] * 10) - Math.round(b[1] * 10) || Math.round(a[0] * 10) - Math.round(b[0] * 10));
-  return parts;
+  centroids.sort((a, b) => Math.round(a[1] * 10) - Math.round(b[1] * 10) || Math.round(a[0] * 10) - Math.round(b[0] * 10));
+  return centroids;
 }
 
 function fundamentalPitch(diffs: number[], minPitch = 20, tol = 4): number {
@@ -1867,7 +1855,7 @@ interface HardwareInventoryMeasure {
   /** srcVisible centroids the draft no longer shows. */
   readonly vanished: readonly (readonly [number, number])[];
   /** Compact draft hardware inside the write area with no source counterpart. */
-  readonly appeared: readonly Readonly<{ pt: readonly [number, number]; underMark: boolean; throughInk: boolean; completed: boolean }>[];
+  readonly appeared: readonly Readonly<{ pt: readonly [number, number]; underMark: boolean; throughInk: boolean }>[];
   /** Every compact draft hardware centroid inside the write area (a lattice site it fills is not missing). */
   readonly drawn: readonly (readonly [number, number])[];
   /** Bounding box of the write area, or null when nothing is writable. */
@@ -1925,7 +1913,7 @@ function unauditedHardwareInventory(input: ThroughInkHardwareInput, tiles: numbe
     hallucinatedCount: 0,
     stats: {
       reached: 0, triggered: 1, latticeFitted: 0, latticeMissing: 0, erasedCount: 0, duplicatedCount: 0, hallucinatedCount: 0,
-      minEdgeRetention: 1, adversarialRejected: 1, unaudited: 1, tiles, maxTilePixels: 0, latticeRemoved: 0, latticeAdded: 0, opaqueInvented: 0, opaqueCompleted: 0,
+      minEdgeRetention: 1, adversarialRejected: 1, unaudited: 1, tiles, maxTilePixels: 0, latticeRemoved: 0, latticeAdded: 0, opaqueInvented: 0,
     },
   };
 }
@@ -2422,7 +2410,7 @@ function measureHardwareInventory(input: ThroughInkHardwareInput): HardwareInven
   // draw new compact hardware where the source had none. The lattice decides which of these are repeated hardware.
   const notWritable = Uint8Array.from(writable, value => (value ? 0 : 1));
   const srcPts = detectCleanHardwareCentroids(source, notWritable);
-  const drfParts = detectCleanHardwareParts(draft, notWritable), drfPts = drfParts.map(part => part.centroid);
+  const drfPts = detectCleanHardwareCentroids(draft, notWritable);
   const core = input.markCore ?? overlayMask;
   const at = ([x, y]: readonly [number, number]) => clamp(Math.round(y), 0, height - 1) * width + clamp(Math.round(x), 0, width - 1);
   const near = (pts: readonly (readonly [number, number])[], [x, y]: readonly [number, number]) =>
@@ -2442,14 +2430,8 @@ function measureHardwareInventory(input: ThroughInkHardwareInput): HardwareInven
   };
   const srcVisible = srcPts.filter(pt => !core[at(pt)]);
   const vanished = srcVisible.filter(pt => !near(drfPts, pt) && changedNear(pt));
-  const appearedPts = drfPts.filter(pt => !near(srcPts, pt) && changedNear(pt));
-  // Without a known mark, everything writable may be under it: only the photo outside the write area is evidence.
-  const hidden = appearedPts.length && input.acceptVisibleCompletions && !opacityFit.valid
-    ? binaryDilateCross(input.markCore?.some(Boolean) ? input.markCore : writable, width, height, 2) : null;
-  const appeared = appearedPts.map(pt => ({
-    pt, underMark: Boolean(core[at(pt)]), throughInk: opacityFit.valid,
-    completed: hidden !== null && completesVisibleRound(source, draft, hidden, pt, drfParts.find(part => part.centroid === pt)!.pixels),
-  }));
+  const appeared = drfPts.filter(pt => !near(srcPts, pt) && changedNear(pt))
+    .map(pt => ({ pt, underMark: Boolean(core[at(pt)]), throughInk: opacityFit.valid }));
 
   let bx0 = width, by0 = height, bx1 = -1, by1 = -1;
   for (let p = 0; p < size; p++) {
@@ -2481,7 +2463,7 @@ function finishHardwareInventory(
       hallucinatedCount: 0,
       stats: {
         reached: 0, triggered: 0, latticeFitted: 0, latticeMissing: 0, erasedCount: 0, duplicatedCount: 0, hallucinatedCount: 0,
-        minEdgeRetention: 1, adversarialRejected: 0, ...base, latticeRemoved: 0, latticeAdded: 0, opaqueInvented: 0, opaqueCompleted: 0,
+        minEdgeRetention: 1, adversarialRejected: 0, ...base, latticeRemoved: 0, latticeAdded: 0, opaqueInvented: 0,
       },
     };
   }
@@ -2524,8 +2506,7 @@ function finishHardwareInventory(
   const box = measured.writeBox;
   const ringClutter = box ? cleanPts.filter(([x, y]) => x >= box.x - 48 && x < box.x + box.width + 48
     && y >= box.y - 48 && y < box.y + box.height + 48 && !onSite([x, y])).length : 0;
-  const opaqueNew = ringClutter >= 3 ? [] : measured.appeared.filter(item => !item.throughInk && !onSite(item.pt));
-  const opaqueCompleted = opaqueNew.filter(item => item.completed).length, opaqueInvented = opaqueNew.length - opaqueCompleted;
+  const opaqueInvented = ringClutter >= 3 ? 0 : measured.appeared.filter(item => !item.throughInk && !onSite(item.pt)).length;
   hallucinatedCount += opaqueInvented;
   let minEdgeRetention = 1;
   for (const island of islands) {
@@ -2559,7 +2540,6 @@ function finishHardwareInventory(
       latticeRemoved,
       latticeAdded,
       opaqueInvented,
-      opaqueCompleted,
     },
   };
 }
@@ -2698,7 +2678,7 @@ function auditHardwareInventoryFocused(input: ThroughInkHardwareInput): Hardware
   const unsupported: [number, number][] = [];
   const srcVisible: [number, number][] = [];
   const vanished: [number, number][] = [];
-  const appeared: { pt: readonly [number, number]; underMark: boolean; throughInk: boolean; completed: boolean }[] = [];
+  const appeared: { pt: readonly [number, number]; underMark: boolean; throughInk: boolean }[] = [];
   const drawn: [number, number][] = [];
   let writableCount = 0, maxTilePixels = 0;
   const toFrame = (crop: PixelRect, mask: Uint8Array): Uint8Array => {

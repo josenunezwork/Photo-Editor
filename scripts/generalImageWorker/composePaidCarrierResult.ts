@@ -51,7 +51,7 @@ const MAX_MEASUREMENTS = 32;
  * collateral_* metric. The smear lens's collateral_s_smear and collateral_g_edge_shift are reserved too, so a new key is
  * never silently cut.
  */
-const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['hardwareCompleted', 'hardMaskTight', 'taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'pasteZoneTooComplex', 'followedShadowPixels', 'followedShadowStop', 'followedShadowDropped', 'followedShadowOff', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents', 'seamBlendDrivenSamples', 'seamBlendContourApplied', 'grainAppliedSigma']);
+const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['hardMaskTight', 'taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'pasteZoneTooComplex', 'followedShadowPixels', 'followedShadowStop', 'followedShadowDropped', 'followedShadowOff', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents', 'seamBlendDrivenSamples', 'seamBlendContourApplied', 'grainAppliedSigma']);
 
 /** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
 export function capPaidCarrierMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
@@ -277,8 +277,7 @@ function misaligned(check: string, values: Readonly<Record<string, number>>, mes
  * inside the write scope (auditHardwareInventory, summary mode: bounded at any size, fails closed when it cannot run)
  * and refuses with the named check `hardware-inventory`. The whole write scope is treated as occluded for the
  * through-ink and clone checks (the mark's extent is not known here), and as visible for repeated hardware unless a
- * soft-zone core names the mark. A lattice site under a cover the source never showed may still be left plain. A round
- * part whose rim the source shows beside the mark may be uncovered whole (`acceptVisibleCompletions`).
+ * soft-zone core names the mark. A lattice site under a cover the source never showed may still be left plain.
  */
 export function refuseChangedHardware(
   targetSource: Uint8Array,
@@ -298,7 +297,6 @@ export function refuseChangedHardware(
     overlayMask: scope,
     markCore: context.core ?? new Uint8Array(pixels),
     retainRasters: false,
-    acceptVisibleCompletions: true,
     ...(context.focus ? { fullFrameContext: { raster: { width: context.frameWidth, height: context.frameHeight, data: context.frame }, x: context.focus.x, y: context.focus.y } } : {}),
   });
   const { stats } = audit;
@@ -310,7 +308,7 @@ export function refuseChangedHardware(
     const measured = Object.entries(values).filter(([, value]) => value > 0).map(([key, value]) => `${key}=${value}`).join(', ');
     throw new ImageServiceFailure('invalid', 'sent', `The result changed the product's hardware in the marked area. [check hardware-inventory: ${measured}]`, undefined, 'overlay-structure-changed');
   }
-  return { hardwareInventoryChecked: 1, hardwareInventoryTiles: stats.tiles, ...(stats.latticeFitted ? { hardwareLatticeFitted: 1 } : {}), ...(stats.opaqueCompleted ? { hardwareCompleted: stats.opaqueCompleted } : {}) };
+  return { hardwareInventoryChecked: 1, hardwareInventoryTiles: stats.tiles, ...(stats.latticeFitted ? { hardwareLatticeFitted: 1 } : {}) };
 }
 
 function rgbStepAt(data: Uint8Array, first: number, second: number): number {
