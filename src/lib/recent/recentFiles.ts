@@ -195,7 +195,7 @@ export function recentFilesClearSummary(entries: RecentFileEntry[]): RecentFiles
       'Clear ' +
       countNoun(entries.length, 'recent file') +
       kindSentence +
-      '? Your files stay where they are. Photos saved in projects and unsaved work stay in the list.',
+      '? Your files and open photos stay as they are. Photos saved in projects and recovery copies stay in the list.',
     confirmLabel: 'Clear Recent',
     exportCount,
     imageCount,
