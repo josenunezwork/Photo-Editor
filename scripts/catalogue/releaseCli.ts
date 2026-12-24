@@ -1,9 +1,8 @@
 import { exitIfStillHeld, exitLoudlyIfUnsettled, trackStderrStage } from './cliExit';
 import { RELEASE_USAGE } from './releaseUsage';
-import { REVIEW_PACK_USAGE, reviewStep } from './reviewPack/command';
 
-const review = reviewStep(process.argv.slice(2).filter(arg => arg !== '--')), args = review.rest;
-if (args.includes('--help') || args.includes('-h')) console.log(RELEASE_USAGE + '\n' + REVIEW_PACK_USAGE);
+const args = process.argv.slice(2).filter(arg => arg !== '--');
+if (args.includes('--help') || args.includes('-h')) console.log(RELEASE_USAGE);
 else {
   // The release's own progress lines name its stage; anything printed before the first named stage is Prepare's.
   const lastStage = trackStderrStage(line => /^Method\b/u.test(line) ? 'Method'
@@ -25,12 +24,12 @@ else {
         console.error(`Dry run: ${plan.count} photos${folders}, frame ${plan.frame.width}x${plan.frame.height}, background ${plan.look.background}, margin ${plan.look.margin}, shadow ${plan.look.shadow}${baseline}${plan.look.allowSmaller ? '' : ', smaller frames off'}${skipped}.`);
       } else {
         if (options.recursive) {
-          const result = await review.release(options.out, await runCatalogueRelease({ ...options, recursive: true }), RELEASE_TREE_REPORT);
+          const result = await runCatalogueRelease({ ...options, recursive: true });
           console.log(JSON.stringify(result));
           console.error(releaseTreeSummaryText(result, join(options.out, RELEASE_TREE_REPORT)));
           process.exitCode = result.exitCode;
         } else {
-          const result = await review.release(options.out, await runCatalogueRelease({ ...options, recursive: false }), 'report.json');
+          const result = await runCatalogueRelease({ ...options, recursive: false });
           console.log(JSON.stringify(result));
           console.error(releaseSummaryText(result, join(options.out, 'report.json')));
           process.exitCode = result.exitCode;
@@ -42,7 +41,7 @@ else {
     }
   };
   // A promise inside the run that never settles lets the loop drain and Node exit 0 with no report; say so, exit 1.
-  await exitLoudlyIfUnsettled('Catalogue release', review.run(main).catch((error: Error) => { console.error('Catalogue release refused: ' + error.message); process.exitCode = 1; }), lastStage);
+  await exitLoudlyIfUnsettled('Catalogue release', main(), lastStage);
   // On Linux CI a resumed release wrote its report and then never exited; end it there and say what held it.
   exitIfStillHeld('Catalogue release');
 }

@@ -8,7 +8,6 @@ import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { batchJson } from './batchJournal';
 import { packageCatalogueRelease } from './cataloguePackage';
 import { answerRelease, releaseReviewRows, writeReleaseReview } from './catalogueReleaseReview';
 import { main as reviewCliMain, parseReleaseReviewArgs } from './catalogueReleaseReviewCli';
@@ -16,8 +15,6 @@ import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import { combineReleaseReport, planCatalogueRelease, runCatalogueRelease } from './release';
 import { isReleaseEntry, RELEASE_ENTRIES } from './releaseState';
-import { ACCEPTED_BY, roundsRecord } from './reviewPack/accepted';
-import { saveTruth } from './reviewPack/truth';
 import { readReleaseDecisions, recordReleaseDecisions, RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA, releaseReviewMarks, REVIEW_PAGE, standingDecision, type ReleaseDecision } from './releaseDecisions';
 
 /** Every write of a run, counted. The run dies after the one numbered `at`, or `inside` it, and writes nothing more. */
@@ -432,9 +429,6 @@ describe('a release whose photos change', () => {
       const at = recursive ? 'A/' : '', world = await changing(['p1.png', at + 'p2.png', at + 'hold.png'], recursive);
       await world.run();
       await writeReleaseReview(world.out);
-      // What a review pack leaves there. These drawn photos cannot be packed: their stand-in stages write more than a picture.
-      await saveTruth(world.out, { number: 1, pack: '', seed: '', dirs: [], items: [] });
-      await batchJson(world.out, ACCEPTED_BY, roundsRecord([]));
       await answerRelease(world.out, { reject: ['p1.png'], accept: [at + 'hold.png'] });
       await look(world.out, ['A']);
       // A replaced held photo gets a Method run of its own.
@@ -827,7 +821,7 @@ describe("a person's answers about a release", () => {
     const { decisions } = JSON.parse(await readFile(argv.at(-1)!, 'utf8')) as { decisions: ReleaseDecision[] };
     expect(decisions.map(item => item.source)).toEqual(['plain.png']);
     await expect(pack()).rejects.toThrow('rejected by you: plain.png');
-    expect(await reviewCliMain(argv, {})).toBe(0);
+    expect(await reviewCliMain(argv)).toBe(0);
     expect((await pack()).names).toEqual(['plain.png']);
   });
 
@@ -837,7 +831,7 @@ describe("a person's answers about a release", () => {
     await answerRelease(out, { reject: ['plain.png'] }, new Date('2020-01-01T00:00:00.000Z'));
     const outcome = await answerRelease(out, { file: argv.at(-1)! });
     expect(outcome).toMatchObject({ recorded: ['drawn.png', 'held.png', 'soft.png'], refused: [{ source: 'plain.png', why: expect.stringContaining('--accept') }] });
-    expect(await reviewCliMain(argv, {})).toBe(2);
+    expect(await reviewCliMain(argv)).toBe(2);
     expect((await pack()).names).toEqual(['drawn.png', 'held.png', 'soft.png']);
   });
 
@@ -976,9 +970,9 @@ describe("a person's answers about a release", () => {
     // Read the exact command printed by each folder's review.html and run catalogueReleaseReviewCli.main with it.
     for (const sheet of written) {
       const argv = await acceptOnReviewPage(sheet.html, home);
-      expect(await reviewCliMain(argv, {})).toBe(0);
+      expect(await reviewCliMain(argv)).toBe(0);
       // Replaying the same command changes nothing and exits 0.
-      expect(await reviewCliMain(argv, {})).toBe(0);
+      expect(await reviewCliMain(argv)).toBe(0);
     }
 
     const packaged = await packageCatalogueRelease({ release: out, dir: join(root, 'pkg') });

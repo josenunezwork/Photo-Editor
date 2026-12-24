@@ -9,11 +9,9 @@ import type { LocalMethodParameters } from '@/lib/automation/generalImage/method
 import { isSmallPhotosAnswer, SMALL_PHOTOS_ANSWERS, SMALL_PHOTOS_WORDS } from '@/lib/automation/generalImage/methodRunAnswers';
 import { readRegularMethodFile } from './catalogue/methodFileIO';
 import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
-import { REVIEW_PACK_USAGE, reviewStep } from './catalogue/reviewPack/command';
 import { EXIT_CODES_HELP, exitCodes } from './run/exitCodes';
 
-const review = reviewStep(process.argv.slice(2), process.argv.slice(2).find(arg => arg !== '--') === 'run');
-const exit = exitCodes(review.rest);
+const exit = exitCodes(process.argv.slice(2));
 
 const usage = [
   'npm --silent run method -- create --file FILE.look.json --name NAME --size WIDTHxHEIGHT [options]',
@@ -81,7 +79,6 @@ const usage = [
   '  --escalate --image-cost-micros N [--yes]',
   '                         Plan engine requests for eligible text overlays at the given per-photo cap in micro-dollars.',
   '                         --yes writes engine-queue.json. These options send nothing.',
-  ...REVIEW_PACK_USAGE.split('\n').map(line => '  ' + line),
   '  -h, --help             Show this help.',
   '',
   'Dry run requires a fresh output path and cannot be combined with resume, fresh, proof-sheet output or escalation.',
@@ -454,8 +451,6 @@ async function main() {
   if (json) console.error(`Kept at own size: ${receipt.keptOwnSize}`);
   else console.log(JSON.stringify(totals));
 
-  const reviewed = await review.after(out);
-  if (!json && Object.keys(reviewed).length) console.log(JSON.stringify({ type: 'review', ...reviewed }));
   let proofSheet;
   if (flags.has('--proof-sheet')) {
     proofSheet = { type: 'proof-sheet', ...await writeMethodProofSheet({
@@ -477,14 +472,14 @@ async function main() {
   }
   if (json) {
     console.log(JSON.stringify({ type: 'summary', ...totals, resumed, photos: receipt.rows.map(photoSummary),
-      ...(proofSheet ? { proofSheet } : {}), ...(escalationPlan ? { escalationPlan } : {}), ...reviewed }));
+      ...(proofSheet ? { proofSheet } : {}), ...(escalationPlan ? { escalationPlan } : {}) }));
   }
   // Last, so it is the line a person is left with.
   if (note) console.error(note);
   process.exitCode = receipt.needsCheck ? 2 : 0;
 }
 
-review.run(main).catch(error => {
+main().catch(error => {
   exit.threw(error);
   console.error(error instanceof Error ? error.message : 'Method run failed.');
   process.exitCode = 1;

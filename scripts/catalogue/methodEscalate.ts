@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
 import { analyzePhotoForBrandMarks, createBrandMarkLearner, downscaleForBrandMarkLearning } from '@/lib/automation/generalImage/methodBrandMarks';
 import { planMethodEscalation, type MethodEngineQueueRequest, type MethodEscalationPlan } from '@/lib/automation/generalImage/methodEscalation';
 import { isRecord } from '@/lib/guards';
@@ -11,7 +11,6 @@ import { refuseHeldOutPath } from './batchJournal';
 import { writeVerified, type MethodRunRow } from './methodRun';
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import { methodExceptionReport, type MethodExceptionGroup } from './report';
-import { namedAccepts } from './reviewPack/report';
 
 export interface MethodEscalationOptions {
   readonly input: string;
@@ -77,9 +76,7 @@ async function letteringBoxes(input: string, rows: readonly MethodRunRow[], phot
  */
 export async function escalateMethodRun(options: MethodEscalationOptions): Promise<MethodEscalationOutcome> {
   const { exceptions, groups } = methodExceptionReport(options.receipt.methodDigest, options.receipt.rows, options.target);
-  // Nobody pays for a photo that has an accepted picture.
-  const accepted = await namedAccepts(options.out);
-  const plan = planMethodEscalation(exceptions.filter(exception => exception.recommendedNextStep === 'engine-overlay-text' && !accepted.has(exception.photo.split(sep).join('/'))),
+  const plan = planMethodEscalation(exceptions.filter(exception => exception.recommendedNextStep === 'engine-overlay-text'),
     options.perPhotoCapMicros);
   if (!plan) return { plan, groups, queue: null };
   const followUpHint = 'Nothing was sent: the queue is a list on this computer. Clean each photo yourself or with the image engine first. When running a cleaned photo with --sources, pass --witness-sources with the full set so shared corner marks and captions are still learned, or save marks once with --save-brand-marks and reuse them with --brand-marks FILE.';
