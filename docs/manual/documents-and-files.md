@@ -54,10 +54,8 @@ The preset buttons set width, height and DPI — fill stays as you left it.
 | Letter | 2550 × 3300 (US Letter) | 300 |
 | Square | 2048 × 2048 | 72 |
 
-The same three presets appear in the Project Hub's Start section, after a **Quick Canvas** card. The **Letter** card is
-**8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. In both workspaces these cards sit under **Without a project**, behind the **More ways to start**
-disclosure. Each tile's tooltip spells out the full setup, for example
-`Create HD canvas - 1920 × 1080 px · 72 DPI · Transparent background`.
+The same three presets appear in the Project Hub's Start section, after **Quick Canvas**. **Letter** is
+**8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. In both workspaces they are in **More ways to start ▸ Blank Canvas**.
 
 ### Quick Canvas and the new-tab button
 

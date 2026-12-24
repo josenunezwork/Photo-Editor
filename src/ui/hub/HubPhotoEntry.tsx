@@ -53,7 +53,6 @@ const SEPARATOR: DropdownItem = { label: '-' };
 export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumentSetup, onNewProject, onImportFolderAsProject, onSampleProject, onCreateSample, recent, moreItems, prominent = true }: HubPhotoEntryProps) {
   const paste = emptyCanvasActionMeta('paste');
   const blank = emptyCanvasActionMeta('new');
-  const sampleDocument = emptyCanvasActionMeta('sample');
   const actions = useOptionalCanvasActions();
   const firstVisit = useLibraryStore(state => state.projects.length === 0) && !recent;
   const column = recent ? 'max-w-none' : 'max-w-[600px]';

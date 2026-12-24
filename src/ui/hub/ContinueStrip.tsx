@@ -123,7 +123,7 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
                   onPointerEnter={warmEditorEntry}
                   type="button"
                 >
-                  {card.preview ? <img alt="" className="h-7 w-9 shrink-0 rounded-inner object-cover" decoding="async" draggable={false} src={card.preview} /> : null}
+                  {card.preview ? <img alt="" className="h-7 w-9 shrink-0 rounded-inner bg-control-fill object-cover" decoding="async" draggable={false} src={card.preview} /> : null}
                   {/* Dirty dot matches DocumentTabStrip: h-1.5 w-1.5, accent when unsaved. */}
                   {cardDirty ? (
                     <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" data-hub-tab-dirty="true" />
