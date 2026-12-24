@@ -72,6 +72,7 @@ function renderInspectorWithShapeLayer(): void {
     stroke: createVectorStroke({ color: '#00ff00', width: 2, enabled: true }),
   });
 
+  localStorage.setItem('gimpshop:adjustmentDisclosure:vector-points', 'true');
   render(
     <CanvasActionsProvider>
       <TooltipProvider>
