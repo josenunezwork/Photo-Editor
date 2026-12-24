@@ -75,6 +75,7 @@ import {
   DisplayPyramid,
 } from './gl/displayPyramid';
 import { discardStaleGlErrors, glBatchClean, glCallClean } from './gl/glErrorPolicy';
+import { AdjustmentAreaRefusedError } from './ops/adjustmentAreaTextures';
 import { GRADIENT_FILL_MAX_STOPS, GradientFillPrograms, type GradientFillSpec } from './gl/gradientFill';
 import { beginDeferredProgramLinks, deferProgramLinks, Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
@@ -128,7 +129,7 @@ import {
   type BackdropReplacementPreviewSpec,
 } from './backdropReplacementPreview';
 import type { GpuPaintEvaluator } from './gpuPaint';
-import { OpExecutor, type SelectionClip } from './ops/executor';
+import { OpExecutor } from './ops/executor';
 import { effectsHash } from './ops/registry';
 import {
   convertFragmentShader,
@@ -397,8 +398,6 @@ export class Compositor {
   private cachedLayers: Document['layers'] | null = null;
   /** Selection is a rendered input independent of the immutable layer graph. */
   private cachedSelection: Document['selection'] = null;
-  /** `selectionCacheKey` of the whole-frame cache entry: selection id only while the document samples it. */
-  private cachedSelectionKey: string | null = null;
   private cachedRevision = -1;
   private cachedVariant: CompositeVariant = 'full';
   private cachedExactSpatialOps = false;
@@ -452,7 +451,6 @@ export class Compositor {
   /** Reused column-major upload buffer for the optional per-layer quad homography. */
   private readonly homographyScratch = new Float32Array(9);
   private syncedSelectionId: string | null = null;
-  private pendingSelectionSync: { width: number; height: number; selection: Document['selection'] } | null = null;
   private readonly compositeReadbackWitnesses = new WeakMap<object, Readonly<{
     documentId: string;
     width: number;
@@ -460,8 +458,6 @@ export class Compositor {
     layers: Document['layers'];
     lutAssets: Document['lutAssets'];
     contentGeneration: number;
-    readsSelectionTexture: boolean;
-    selection: Document['selection'];
     layerResources: readonly Readonly<{
       id: string;
       texture: Texture | null;
@@ -1177,9 +1173,10 @@ export class Compositor {
       ? documentForMaskOverlay(document, this.maskView?.layerId ?? null) : document;
     const direct = this.directSingleLayerSampleTexture(compositeDocument);
     if (direct) {
+      this.syncAdjustmentAreas(compositeDocument);
       this.presentTexture(direct, viewport, canvasSize, document);
     } else {
-      const accumulator = this.composite(compositeDocument);
+      const accumulator = this.compositeVariant(compositeDocument, 'full');
       this.present(accumulator, viewport, canvasSize, document);
     }
     // CPU-submit time per frame. Cheap to record every frame; the perf HUD reads
@@ -1831,7 +1828,6 @@ export class Compositor {
     const child = this.askDraftRenderer;
     if (child) {
       child.releaseBorrowedDocument();
-      child.pendingSelectionSync = null;
     }
     this.askDraftLayerCache?.clear();
     if (this.askDraftSelectionCache) {
@@ -2549,22 +2545,43 @@ export class Compositor {
     return this.ops.withExactSpatialOps(fn);
   }
 
+  /** The whole picture, for pixels that are read, copied or baked: it throws rather than leave an adjustment out. */
   composite(document: Document): Framebuffer {
-    return this.compositeVariant(document, 'full');
+    return this.withEveryArea(() => this.compositeVariant(document, 'full'));
+  }
+
+  /**
+   * Draws again when the graphics card refused an adjustment's area, and throws when it does so twice. Only the frame on
+   * the screen may lack an adjustment; `render` and `renderComparison` therefore call `compositeVariant` themselves.
+   */
+  private withEveryArea<T>(draw: () => T): T {
+    for (let again = false; ; again = true) {
+      this.forgetRefusedAreas();
+      const drawn = draw();
+      if (!this.ops.drewWithoutAnArea) return drawn;
+      if (again) throw new AdjustmentAreaRefusedError();
+    }
+  }
+
+  /** A composite read that waits: null, as for any other failed read, when an adjustment could not be drawn. */
+  private trackCompositeRead<T>(run: () => Promise<T>): Promise<T | null> {
+    return this.trackTransientGpuOp(run).catch((error: unknown) => {
+      if (error instanceof AdjustmentAreaRefusedError) return null;
+      throw error;
+    });
   }
 
   private compositeVariant(document: Document, variant: CompositeVariant): Framebuffer {
     this.ops.setDocumentLutAssets(document.lutAssets);
+    this.syncAdjustmentAreas(document);
     this.syncSelection(document);
     this.ensureCompositeTargets(document.width, document.height);
     const exactSpatialOps = this.ops.isExactSpatialOps?.() ?? false;
-    const selectionKey = this.selectionCacheKey(document, document.layers);
 
     if (
       this.cachedComposite &&
       this.cachedDocumentId === document.id &&
       this.cachedLayers === document.layers &&
-      this.cachedSelectionKey === selectionKey &&
       this.cachedRevision === document.revision &&
       this.cachedVariant === variant &&
       (this.cachedExactSpatialOps ?? false) === exactSpatialOps &&
@@ -2572,7 +2589,7 @@ export class Compositor {
       this.cachedHeight === document.height
     ) {
       const pending = this.pendingDirty;
-      // Nothing samples a changed selection here, so the cached frame is current for it too.
+      // No adjustment follows the live selection, so the cached frame is current for a changed one too.
       this.cachedSelection = document.selection;
 
       if (pending === null) {
@@ -2626,7 +2643,6 @@ export class Compositor {
       this.cachedDocumentId = document.id;
       this.cachedLayers = document.layers;
       this.cachedSelection = document.selection;
-      this.cachedSelectionKey = selectionKey;
       this.cachedRevision = document.revision;
       this.cachedVariant = variant;
       this.cachedExactSpatialOps = exactSpatialOps;
@@ -2643,7 +2659,7 @@ export class Compositor {
     const lutDigestKey = document.lutAssets
       ? Object.entries(document.lutAssets).map(([id, asset]) => `${id}:${asset.digest}`).sort().join(',')
       : '';
-    const rootScopeKey = `doc:${document.id}:${document.width}x${document.height}:${variant}:${exactSpatialOps ? 'exact' : 'fast'}:resizing:${this.resizingLayerIds.join(',')}:${selectionKey}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}:luts:${lutDigestKey}`;
+    const rootScopeKey = `doc:${document.id}:${document.width}x${document.height}:${variant}:${exactSpatialOps ? 'exact' : 'fast'}:resizing:${this.resizingLayerIds.join(',')}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}:luts:${lutDigestKey}`;
     const visibleEntries = buildLayerSequence(roots).filter((entry) => {
       const layer = entry.kind === 'layer' ? entry.layer : entry.base;
       return layer.visible && layer.opacity > 0;
@@ -2800,7 +2816,6 @@ export class Compositor {
     this.cachedDocumentId = document.id;
     this.cachedLayers = document.layers;
     this.cachedSelection = document.selection;
-    this.cachedSelectionKey = selectionKey;
     this.cachedRevision = document.revision;
     this.cachedVariant = variant;
     this.cachedExactSpatialOps = exactSpatialOps;
@@ -3511,7 +3526,6 @@ export class Compositor {
    */
   captureResourceSnapshot(maxBytes: number): ResourceManagerSnapshot {
     this.materializeAllLazyBackups();
-    this.flushPendingSelectionSync();
     return this.resources.captureSnapshot(maxBytes);
   }
 
@@ -3561,7 +3575,6 @@ export class Compositor {
     }
 
     this.syncedSelectionId = null;
-    this.pendingSelectionSync = null;
     this.releaseComparisonSnapshot();
     this.invalidate();
   }
@@ -4075,7 +4088,6 @@ export class Compositor {
     this.cachedDocumentId = document.id;
     this.cachedLayers = document.layers;
     this.cachedSelection = document.selection;
-    this.cachedSelectionKey = this.selectionCacheKey(document, document.layers);
     this.cachedRevision = revision;
     this.cachedVariant = 'full';
     this.cachedExactSpatialOps = this.ops.isExactSpatialOps();
@@ -4230,7 +4242,7 @@ export class Compositor {
     if (signal?.aborted || this.disposed || this.isContextLost() || document.width < 1 || document.height < 1) {
       return null;
     }
-    return this.trackTransientGpuOp(async () => {
+    return this.trackCompositeRead(async () => {
       const { createSubjectCutoutGpuRefiner } = await import('./gl/subjectCutoutGpuRefine');
       if (signal?.aborted || this.disposed || this.isContextLost()) return null;
       this.subjectCutoutGpuRefiner ??= createSubjectCutoutGpuRefiner(this.gl);
@@ -6331,7 +6343,7 @@ export class Compositor {
       return null;
     }
 
-    return this.trackTransientGpuOp(async () => {
+    return this.trackCompositeRead(async () => {
       const direct = this.directSingleLayerSampleTexture(document);
       const useDirect = direct !== null && direct.width === document.width && direct.height === document.height;
       const texture = useDirect
@@ -6386,8 +6398,6 @@ export class Compositor {
       layers: document.layers,
       lutAssets: document.lutAssets,
       contentGeneration: this.contentGeneration,
-      readsSelectionTexture: this.documentReadsSelectionTexture(document),
-      selection: document.selection,
       layerResources: Object.freeze(layerResources),
     }));
     return witness;
@@ -6405,13 +6415,6 @@ export class Compositor {
       || document.layers !== record.layers
       || document.lutAssets !== record.lutAssets
       || this.contentGeneration !== record.contentGeneration
-    ) {
-      return false;
-    }
-
-    if (
-      (record.readsSelectionTexture || this.documentReadsSelectionTexture(document))
-      && document.selection !== record.selection
     ) {
       return false;
     }
@@ -6458,7 +6461,7 @@ export class Compositor {
     regions?: readonly { x: number; y: number; w: number; h: number }[],
   ): Promise<ReadbackPixels | null> {
     if (signal?.aborted || this.disposed || this.isContextLost()) return null;
-    return this.trackTransientGpuOp(async () => {
+    return this.trackCompositeRead(async () => {
       const direct = this.directSingleLayerSampleTexture(document);
       const texture = direct?.width === document.width && direct.height === document.height
         ? direct : this.composite(document).texture;
@@ -6539,7 +6542,7 @@ export class Compositor {
     const scale = longestEdge > 0 ? Math.min(1, maxEdge / longestEdge) : 1;
     const width = Math.max(1, Math.round(document.width * scale));
     const height = Math.max(1, Math.round(document.height * scale));
-    return this.trackTransientGpuOp(() => this.readback.readSampleTextureSrgbAsync(
+    return this.trackCompositeRead(() => this.readback.readSampleTextureSrgbAsync(
       () => this.withGlState(() => {
         if (signal?.aborted || this.disposed || this.isContextLost()) return null;
         if (beforeResolve && !beforeResolve()) return null;
@@ -6587,7 +6590,6 @@ export class Compositor {
       && this.pendingDirty === null
       && this.cachedDocumentId === document.id
       && this.cachedLayers === document.layers
-      && this.cachedSelectionKey === this.selectionCacheKey(document, document.layers)
       && this.cachedRevision === document.revision
       && this.cachedVariant === 'full'
       && this.cachedWidth === document.width
@@ -6903,22 +6905,19 @@ export class Compositor {
     return data;
   }
 
-  private captureLayerEffectSample(layer: Layer, maxSampleEdge: number): ReadbackPixels | null {
-    if (layer.type !== 'raster') {
-      return null;
-    }
-
-    const source = this.resources.getTexture(layer.id);
-
-    if (!source) {
-      return null;
-    }
-
-    const revision = this.sourceRevisions.get(layer.id) ?? 0;
+  /** The grid a layer is sampled on: at most `maxSampleEdge` pixels long. */
+  private layerSampleSize(source: Texture, maxSampleEdge: number): { width: number; height: number; scale: number } {
     const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
-    const width = Math.max(1, Math.round(source.width * scale));
-    const height = Math.max(1, Math.round(source.height * scale));
-    const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
+    return { scale, width: Math.max(1, Math.round(source.width * scale)), height: Math.max(1, Math.round(source.height * scale)) };
+  }
+
+  /**
+   * Draws a layer after its own effects at its sample size, and lets `read` take the pixels while that target is bound.
+   * Null when an adjustment's area was refused.
+   */
+  private withLayerEffectSample<T>(layer: Layer, source: Texture, maxSampleEdge: number, read: () => T): T | null {
+    const { width, height, scale } = this.layerSampleSize(source, maxSampleEdge);
+    const revision = this.sourceRevisions.get(layer.id) ?? 0;
     const target = Framebuffer.create(this.gl, {
       width,
       height,
@@ -6928,42 +6927,51 @@ export class Compositor {
       filter: this.gl.LINEAR,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    const pixels = new Uint8Array(width * height * 4);
     let smallSource: Framebuffer | null = null;
     let smallResult: { texture: Texture; framebuffer: Framebuffer | null } | null = null;
 
     try {
-      let sampleTexture: Texture;
-      if (cached !== null) {
-        sampleTexture = cached;
-      } else if (scale >= 0.999) {
-        sampleTexture = this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
-      } else {
+      const sampleTexture = this.withEveryArea(() => {
+        const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
+        if (cached !== null) return cached;
+        if (scale >= 0.999) return this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
         // Evaluate uncached histograms at the sample grid (<= 192 px) rather than
         // blocking the commit frame on a full-resolution 24 MP effect pass + readback.
-        smallSource = this.pool.acquire(width, height);
-        this.withScissorDisabled(() => {
-          this.copyDraftTexture(source, smallSource!.texture);
-          const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, null);
-          smallResult = this.ops.applyEffects(smallSource!.texture, scaledEffects, width, height);
+        const small = smallSource ??= this.pool.acquire(width, height);
+        if (smallResult) this.ops.release(smallResult);
+        smallResult = null;
+        return this.withScissorDisabled(() => {
+          this.copyDraftTexture(source, small.texture);
+          smallResult = this.ops.applyEffects(small.texture, scaleAdjustmentEffectsForPreview(layer.effects, scale, null), width, height);
+          return smallResult.texture;
         });
-        sampleTexture = smallResult!.texture;
-      }
+      });
 
       target.bind();
       this.histogramProgram.use();
       sampleTexture.bind(0);
       this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       this.quad.drawFullscreen(this.histogramProgram);
-
-      this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+      return read();
+    } catch (error) {
+      if (error instanceof AdjustmentAreaRefusedError) return null;
+      throw error;
     } finally {
       if (smallResult) this.ops.release(smallResult);
       if (smallSource) this.pool.release(smallSource);
       target.destroy();
     }
+  }
 
-    return { width, height, data: this.flipRgbaRows(pixels, width, height) };
+  private captureLayerEffectSample(layer: Layer, maxSampleEdge: number): ReadbackPixels | null {
+    const source = layer.type === 'raster' ? this.resources.getTexture(layer.id) : null;
+    if (!source) return null;
+    const { width, height } = this.layerSampleSize(source, maxSampleEdge);
+    const pixels = new Uint8Array(width * height * 4);
+    return this.withLayerEffectSample(layer, source, maxSampleEdge, () => {
+      this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+      return { width, height, data: this.flipRgbaRows(pixels, width, height) };
+    });
   }
 
   private async captureLayerEffectSampleAsync(
@@ -6981,52 +6989,9 @@ export class Compositor {
         return null;
       }
 
-      const revision = this.sourceRevisions.get(layer.id) ?? 0;
-      const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
-      const width = Math.max(1, Math.round(source.width * scale));
-      const height = Math.max(1, Math.round(source.height * scale));
-      const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
-      const pending = this.withGlState(() => {
-        const target = Framebuffer.create(this.gl, {
-          width,
-          height,
-          internalFormat: this.gl.RGBA8,
-          format: this.gl.RGBA,
-          type: this.gl.UNSIGNED_BYTE,
-          filter: this.gl.LINEAR,
-          wrap: this.gl.CLAMP_TO_EDGE,
-        });
-        let smallSource: Framebuffer | null = null;
-        let smallResult: { texture: Texture; framebuffer: Framebuffer | null } | null = null;
-        try {
-          let sampleTexture: Texture;
-          if (cached !== null) {
-            sampleTexture = cached;
-          } else if (scale >= 0.999) {
-            sampleTexture = this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
-          } else {
-            smallSource = this.pool.acquire(width, height);
-            this.withScissorDisabled(() => {
-              this.copyDraftTexture(source, smallSource!.texture);
-              const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, null);
-              smallResult = this.ops.applyEffects(smallSource!.texture, scaledEffects, width, height);
-            });
-            sampleTexture = smallResult!.texture;
-          }
-
-          target.bind();
-          this.histogramProgram.use();
-          sampleTexture.bind(0);
-          this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-          this.quad.drawFullscreen(this.histogramProgram);
-
-          return this.readback.submitBoundFramebufferPboRead(width, height);
-        } finally {
-          if (smallResult) this.ops.release(smallResult);
-          if (smallSource) this.pool.release(smallSource);
-          target.destroy();
-        }
-      });
+      const { width, height } = this.layerSampleSize(source, maxSampleEdge);
+      const pending = this.withGlState(() => this.withLayerEffectSample(layer, source, maxSampleEdge,
+        () => this.readback.submitBoundFramebufferPboRead(width, height)));
 
       if (!pending) {
         return this.captureLayerEffectSample(layer, maxSampleEdge);
@@ -7057,52 +7022,9 @@ export class Compositor {
         return null;
       }
 
-      const revision = this.sourceRevisions.get(layer.id) ?? 0;
-      const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
-      const width = Math.max(1, Math.round(source.width * scale));
-      const height = Math.max(1, Math.round(source.height * scale));
-      const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
-      const target = Framebuffer.create(this.gl, {
-        width,
-        height,
-        internalFormat: this.gl.RGBA8,
-        format: this.gl.RGBA,
-        type: this.gl.UNSIGNED_BYTE,
-        filter: this.gl.LINEAR,
-        wrap: this.gl.CLAMP_TO_EDGE,
-      });
-      let smallSource: Framebuffer | null = null;
-      let smallResult: { texture: Texture; framebuffer: Framebuffer | null } | null = null;
-      let pending: ReturnType<CompositorReadback['submitBoundFramebufferPboRead']> = null;
-
-      try {
-        let sampleTexture: Texture;
-        if (cached !== null) {
-          sampleTexture = cached;
-        } else if (scale >= 0.999) {
-          sampleTexture = this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
-        } else {
-          smallSource = this.pool.acquire(width, height);
-          this.withScissorDisabled(() => {
-            this.copyDraftTexture(source, smallSource!.texture);
-            const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, null);
-            smallResult = this.ops.applyEffects(smallSource!.texture, scaledEffects, width, height);
-          });
-          sampleTexture = smallResult!.texture;
-        }
-
-        target.bind();
-        this.histogramProgram.use();
-        sampleTexture.bind(0);
-        this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-        this.quad.drawFullscreen(this.histogramProgram);
-
-        pending = this.readback.submitBoundFramebufferPboRead(width, height);
-      } finally {
-        if (smallResult) this.ops.release(smallResult);
-        if (smallSource) this.pool.release(smallSource);
-        target.destroy();
-      }
+      const { width, height } = this.layerSampleSize(source, maxSampleEdge);
+      const pending = this.withLayerEffectSample(layer, source, maxSampleEdge,
+        () => this.readback.submitBoundFramebufferPboRead(width, height));
 
       if (!pending) {
         return this.captureLayerHistogram(layer, bins, maxSampleEdge, selection);
@@ -7308,7 +7230,7 @@ export class Compositor {
       let write = runB;
       const parentById = !this.regionReplayActive ? (existingParentById ?? this.buildParentById(document)) : undefined;
       let runBackdropKey: string | null = !this.regionReplayActive
-        ? `clip:${baseLayer.id}:${document.id}:${document.width}x${document.height}:${variant}:${this.selectionCacheKey(document, this.subtreeLayers(document, [baseLayer, ...clippedLayers], parentById))}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
+        ? `clip:${baseLayer.id}:${document.id}:${document.width}x${document.height}:${variant}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
         : null;
 
       const baseStep = this.drawLayerEntry(read, write, isolatedBase, document, variant, null, runBackdropKey, parentById);
@@ -7400,7 +7322,7 @@ export class Compositor {
       this.gl.clearColor(0, 0, 0, 0);
       this.gl.clear(this.gl.COLOR_BUFFER_BIT);
       const isoKey = !this.regionReplayActive
-        ? `group:${group.id}:${document.id}:${document.width}x${document.height}:${variant}:${this.selectionCacheKey(document, this.subtreeLayers(document, [group], parentById))}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
+        ? `group:${group.id}:${document.id}:${document.width}x${document.height}:${variant}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
         : null;
       const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant, isoKey, parentById);
       const effectedTexture = variant === 'full'
@@ -7409,7 +7331,6 @@ export class Compositor {
             result.texture,
             group.effects,
             this.groupEffectSourceKey(document, group),
-            this.selectionClip(document, group, true),
           ))
         : result.texture;
       const didDraw = this.drawTextureLayer(base, target, effectedTexture, group, document, true, clipBase);
@@ -7514,13 +7435,12 @@ export class Compositor {
       return false;
     }
 
-    const selection = layer.adjustmentSelection === 'ignore' ? null : this.selectionClip(document, layer, true);
     const mask = layer.hasMask && layer.maskEnabled ? this.effectiveMask(layer) : null;
     // Document-aligned coverage uses nearest sampling. Finish filter changes before sampler
     // bindings: Texture.setFilter may bind unit 0 when a previous draw changed the filter.
     mask?.setFilter(this.gl.NEAREST);
     const uncachedResult = this.regionReplayActive || backdropKey === null
-      ? this.ops.applyEffects(base.texture, enabledEffects, document.width, document.height, selection, mask)
+      ? this.ops.applyEffects(base.texture, enabledEffects, document.width, document.height, mask)
       : null;
     const adjustedTexture = uncachedResult
       ? uncachedResult.texture
@@ -7529,7 +7449,6 @@ export class Compositor {
           base.texture,
           enabledEffects,
           `${backdropKey}:selfMask:${this.sourceRevisions.get(layer.id) ?? 0}:${JSON.stringify(layer.maskProperties ?? null)}`,
-          selection,
           mask,
         ));
     try {
@@ -7602,9 +7521,6 @@ export class Compositor {
     }
 
     const sourceRevision = this.sourceRevisions.get(layer.id) ?? 0;
-    const effectSelection = variant === 'full' && layer.effects.some(effect => effect.enabled && effect.selection !== 'ignore')
-      ? this.selectionClip(document, layer, false)
-      : null;
     // Non-covering layers inside a cropped preview window keep their own local texture space;
     // clear the document window origin while running their effects so UV-based ops stay layer-local.
     const activeFrame = this.activeDocumentCoordFrame ?? null;
@@ -7625,9 +7541,6 @@ export class Compositor {
               layerTexture,
               layer.effects,
               sourceRevision,
-              // Effects kept for the whole layer (AdjustmentNode.selection) ignore the selection, so a marquee drag
-              // need not sync the selection or change the effect cache key when no enabled effect reads it.
-              effectSelection,
             );
           } finally {
             if (localLayerEffects) this.ops.setDocumentCoordFrame(activeFrame);
@@ -7642,7 +7555,6 @@ export class Compositor {
       ? ''
       : JSON.stringify([
           enabledEffects,
-          effectSelection?.cacheKey ?? '',
           document.lutAssets
             ? Object.entries(document.lutAssets).map(([id, asset]) => `${id}:${asset.digest}`).sort().join(',')
             : '',
@@ -8058,159 +7970,33 @@ export class Compositor {
     return this.readback.readTextureSrgb(texture, width, height, maskOnly);
   }
 
-  private selectionClip(document: Document, layer: Layer, layerIsDocument: boolean): SelectionClip | null {
-    const selection = document.selection;
-    if (this.pendingSelectionSync) {
-      this.flushPendingSelectionSync();
-    }
-    const texture = this.resources.getSelectionTexture();
-
-    if (!selection || !texture) {
-      return null;
-    }
-
-    const rotation = layerIsDocument ? 0 : layer.rotation;
-    const offset: readonly [number, number] = layerIsDocument ? [0, 0] : [layer.offset.x, layer.offset.y];
-    const size: readonly [number, number] = layerIsDocument ? [document.width, document.height] : [layer.size.w, layer.size.h];
-    // The clip shader samples in the effect source's own texture grid, so the quad's
-    // forward map is normalized by the source-pixel rect rather than the display rect.
-    const corners = layerIsDocument ? null : quadCorners(layer);
-    const sourceSize = corners ? layerSourceSize(layer) : null;
-    const layerHomography = corners && sourceSize
-      ? homographyFromRect(sourceSize.w, sourceSize.h, corners)
-      : null;
-
-    return {
-      texture,
-      documentSize: [document.width, document.height],
-      layerOffset: offset,
-      layerSize: size,
-      layerRotation: rotation,
-      layerIsDocument,
-      layerHomography,
-      cacheKey: [
-        selection.id,
-        layerIsDocument ? 'document' : 'layer',
-        offset[0].toFixed(3),
-        offset[1].toFixed(3),
-        size[0].toFixed(3),
-        size[1].toFixed(3),
-        rotation.toFixed(6),
-        layerHomography ? layerHomography.map((value) => value.toFixed(9)).join(',') : 'affine',
-      ].join(':'),
-    };
-  }
-
-  private documentReadsSelectionTexture(document: Document): boolean {
-    return this.layersReadSelectionTexture(document.layers);
-  }
-
   /**
-   * True when any of `layers` can sample the selection texture while compositing. Every
-   * `selectionClip` read reaches `applyEffects`, which clips only enabled nodes whose
-   * `selection` is not 'ignore'; group effects always get the clip and adjustment layers
-   * get it unless `adjustmentSelection` is 'ignore'. Hidden or transparent layers never draw.
-   */
-  private layersReadSelectionTexture(layers: readonly Layer[]): boolean {
-    return layers.some(
-      (layer) =>
-        layer.visible
-        && layer.opacity > 0
-        && layer.effects.some((effect) => effect.enabled && effect.selection !== 'ignore')
-        && (layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore'),
-    );
-  }
-
-  /**
-   * The selection part of a composite cache key: the selection id when `layers` read the
-   * selection texture, otherwise a constant, so marquee/lasso/Cmd+A/Cmd+D edits keep cache
-   * hits on documents that never sample the selection.
-   */
-  private selectionCacheKey(document: Document, layers: readonly Layer[]): string {
-    return this.layersReadSelectionTexture(layers) ? `sel:${document.selection?.id ?? 'none'}` : 'sel-unread';
-  }
-
-  /** `roots` plus every layer nested under them. */
-  private subtreeLayers(
-    document: Document,
-    roots: readonly Layer[],
-    parentById: ReadonlyMap<string, string | null> | undefined,
-  ): Layer[] {
-    const parents = parentById ?? this.buildParentById(document);
-    const rootIds = roots.map((root) => root.id);
-    return [
-      ...roots,
-      ...document.layers.filter((layer) => (
-        !rootIds.includes(layer.id) && rootIds.some((rootId) => this.isGroupDescendant(layer, rootId, parents))
-      )),
-    ];
-  }
-
-  private flushPendingSelectionSync(): void {
-    const pending = this.pendingSelectionSync;
-    if (!pending) {
-      return;
-    }
-    this.pendingSelectionSync = null;
-    const selection = pending.selection;
-    if (!selection) {
-      if (this.syncedSelectionId !== null) {
-        this.resources.updateSelectionTexture(pending.width, pending.height, null);
-        this.syncedSelectionId = null;
-      }
-      return;
-    }
-    if (selection.id !== this.syncedSelectionId) {
-      this.resources.updateSelectionTexture(selection.width, selection.height, selection.data, selection.bounds);
-      this.syncedSelectionId = selection.id;
-    }
-  }
-
-  /**
-   * The selection texture, made current for `selection`. `syncSelection` defers the
-   * upload while no effect reads the texture; a GPU paint stroke reads it at once.
+   * The selection texture, made current for `selection`. Only paint and Quick Mask read it, and each asks here; an
+   * adjustment keeps the area it was made in (AdjustmentArea.ts) and never follows the live selection.
    */
   private selectionTextureFor(selection: NonNullable<Document['selection']>): Texture | null {
     if (selection.id !== this.syncedSelectionId) {
       this.resources.updateSelectionTexture(selection.width, selection.height, selection.data, selection.bounds);
       this.syncedSelectionId = selection.id;
     }
-    if (this.pendingSelectionSync?.selection?.id === selection.id) {
-      this.pendingSelectionSync = null;
-    }
     return this.resources.getSelectionTexture();
   }
 
+  /** Frees unused area textures. A frame drawn while one was refused is not reused, so this one tries again. */
+  private syncAdjustmentAreas(document: Document): void {
+    this.ops.keepAdjustmentAreas?.(document);
+    this.forgetRefusedAreas();
+  }
+
+  private forgetRefusedAreas(): void {
+    if (this.ops.forgetRefusedAreas?.()) this.invalidate();
+  }
+
+  /** Frees the selection texture once nothing is selected. */
   private syncSelection(document: Document): void {
-    const selection = document.selection;
-
-    if (!selection) {
-      this.pendingSelectionSync = null;
-      if (this.syncedSelectionId !== null) {
-        this.resources.updateSelectionTexture(document.width, document.height, null);
-        this.syncedSelectionId = null;
-      }
-
-      return;
-    }
-
-    if (selection.id === this.syncedSelectionId) {
-      this.pendingSelectionSync = null;
-      return;
-    }
-
-    if (!this.documentReadsSelectionTexture(document)) {
-      this.pendingSelectionSync = {
-        width: selection.width,
-        height: selection.height,
-        selection,
-      };
-      return;
-    }
-
-    this.pendingSelectionSync = null;
-    this.resources.updateSelectionTexture(selection.width, selection.height, selection.data, selection.bounds);
-    this.syncedSelectionId = selection.id;
+    if (document.selection || this.syncedSelectionId === null) return;
+    this.resources.updateSelectionTexture(document.width, document.height, null);
+    this.syncedSelectionId = null;
   }
 
   private ensureComparisonSnapshot(width: number, height: number): Texture {

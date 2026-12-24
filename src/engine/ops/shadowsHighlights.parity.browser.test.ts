@@ -12,11 +12,14 @@ it.each([false, true])('matches GEGL correction, preserves alpha and isolates to
   try {
     await page.goto(host.url);
     const result = await page.evaluate(async fallback => {
-      const [{ OpExecutor }, { FboPool }, { FullscreenQuad }, { Texture }] = await Promise.all([
+      const [{ OpExecutor }, { FboPool }, { FullscreenQuad }, { Texture }, areas, layers, selections] = await Promise.all([
         (0, eval)('import("/src/engine/ops/executor.ts")') as Promise<typeof import('./executor')>,
         (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
         (0, eval)('import("/src/engine/gl/quad.ts")') as Promise<typeof import('@/engine/gl/quad')>,
         (0, eval)('import("/src/engine/gl/texture.ts")') as Promise<typeof import('@/engine/gl/texture')>,
+        (0, eval)('import("/src/model/AdjustmentArea.ts")') as Promise<typeof import('@/model/AdjustmentArea')>,
+        (0, eval)('import("/src/model/Layer.ts")') as Promise<typeof import('@/model/Layer')>,
+        (0, eval)('import("/src/model/Selection.ts")') as Promise<typeof import('@/model/Selection')>,
       ]);
       const width = 48, height = 16;
       const gl = document.createElement('canvas').getContext('webgl2', { premultipliedAlpha: false, antialias: false });
@@ -35,14 +38,13 @@ it.each([false, true])('matches GEGL correction, preserves alpha and isolates to
         }
         source.uploadPixels(fallback ? Uint8Array.from(pixels, value => Math.round(value*255)) : pixels, gl.RGBA, fallback ? gl.UNSIGNED_BYTE : gl.FLOAT);
       };
-      const mask = new Texture(gl, { width, height, ...formats });
-      const maskPixels = Uint8Array.from({ length: width*height*4 }, (_, i) => (Math.floor(i/4)%width)<12 ? 0 : 255);
-      mask.uploadPixels(fallback ? maskPixels : Float32Array.from(maskPixels, v => v/255), gl.RGBA, fallback ? gl.UNSIGNED_BYTE : gl.FLOAT);
+      const layer = layers.createRasterLayer({ name: 'Photo', width, height });
+      const selection = selections.createSelectionFromMask(width, height, Float32Array.from({ length: width*height }, (_, i) => i%width<12 ? 0 : 1));
       const read = (shadows: number, highlights: number, radius = 0.8, clipped = false) => {
-        const output = executor.applyEffects(source, [{ id: 'proof', type: 'shadows-highlights', enabled: true, params: { shadows, highlights, radius } }], width, height, clipped ? {
-          texture: mask, documentSize: [width,height], layerOffset: [0,0], layerSize: [width,height],
-          layerRotation: 0, layerIsDocument: true, layerHomography: null, cacheKey: 'mask-proof',
-        } : null);
+        const stamped = areas.stampAdjustmentArea({ layers: [layer], width, height, selection: clipped ? selection : null }, layer,
+          { id: 'proof', type: 'shadows-highlights', enabled: true, params: { shadows, highlights, radius } });
+        if (!stamped.ok) throw new Error(stamped.message);
+        const output = executor.applyEffects(source, [stamped.node], width, height);
         try {
           assert(output.texture.internalFormat === formats.internalFormat, 'Wrong native destination');
           output.framebuffer!.bind();
@@ -153,7 +155,7 @@ it.each([false, true])('matches GEGL correction, preserves alpha and isolates to
         const afterHidden = read(.5,-.5,3);
         for (let at=width*4; at<afterHidden.length; at++) assert(beforeHidden[at]===afterHidden[at], 'Transparent neighbor leaked color');
         return { alphaChecks, referenceChecks, maxReferenceError };
-      } finally { executor.dispose(); pool.dispose(); quad.destroy(); source.destroy(); mask.destroy(); }
+      } finally { executor.dispose(); pool.dispose(); quad.destroy(); source.destroy(); }
     }, fallback);
     expect(result.alphaChecks).toBe(5376);
     expect(result.referenceChecks).toBe(42);

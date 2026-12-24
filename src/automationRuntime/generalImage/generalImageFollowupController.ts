@@ -20,6 +20,7 @@ import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy'
 import { requestsRemovalRepair } from './generalImageProgramDrafts';
 import { carryPhotoShare } from '@/lib/automation/generalImage/capturedPhotoShare';
 import { carriedMark, startedForMarkedArea } from './wholePhotoStop';
+import { createLastTyped } from './newestRequest';
 
 /** Closed cause of the latest failed follow-up pass (host state only, never model text). */
 export type GeneralImageFollowupFailureCause = import('@/lib/automation/generalImage/types').GeneralImageImageRouteBlocker
@@ -158,6 +159,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
   let sharedAssignmentId: string | null = null;
   let sharedLedgerBacked = false;
   let request = '';
+  const lastTyped = createLastTyped(() => active.getSnapshot().pendingDirection?.text);
   let retrySource: GeneralImageAsset | null = null;
   let generation = 0;
   let publishAbort: AbortController | null = null;
@@ -338,8 +340,9 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
   }
   async function send(text: string, oneCall = false) {
     const words = text.trim();
-    if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || !original || !words || words.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
     const action = classifyGeneralImageFollowup(words);
+    if (action.kind === 'refine') lastTyped.type(words);
+    if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || !original || !words || words.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
     const continuingAfterKeep = kept;
     const publishedFrame = keptFrameStep();
     if (frameRequiresFreshArea(publishedFrame)) { notice = COPY.frameAreaMoved; emit(); return; }
@@ -472,6 +475,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         candidateCount: 1,
         ...(sharedAssignmentId ? { assignmentId: sharedAssignmentId, assignmentAllowanceMicros: effectiveAssignmentAllowance } : {}),
         goal: nextRequest,
+        lastTyped: lastTyped.read,
         assets,
         ...(keepPassArea ? { areaEdit: true, canonicalRegionKey: rawRegionKey, ...(rawRegion ? { canonicalRegion: rawRegion } : {}), areaOrigin: inheritedAreaOrigin } : {}),
         maxImageCostMicros: imageRemainder,
@@ -554,10 +558,11 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
   const controller: GeneralImageTaskController = {
     getSnapshot: snapshot, subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     async start(input) {
+      lastTyped.type(input.goal);
       if (disposed || uncertain || invalidReceipt || pending || publishing) return;
       clear(); active = create(); active.setPace(currentPace); owners.add(active); unsubscribe = active.subscribe(record);
       original = input; publicationBase = input.assets.find(asset => asset.role === 'source') ?? null; request = input.goal; spentImage = 0; spentModel = 0; passes = 1;
-      await active.start(input);
+      await active.start({ ...input, lastTyped: lastTyped.read });
     },
     async keep(review): Promise<GeneralImagePublication> {
       const selectedStep = chosen();
@@ -698,7 +703,9 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         } else if (references?.length) original = { ...original, assets: [...original.assets, ...references] };
       }
       return completion;
-    }, correct: text => active.correct(text), steer: text => active.steer(text), withdrawDirection: () => active.withdrawDirection(),
+    }, correct: text => { lastTyped.type(text); return active.correct(text); },
+    steer: text => { lastTyped.steer(text); return active.steer(text); },
+    withdrawDirection: () => { lastTyped.withdraw(); active.withdrawDirection(); },
     hold: () => active.hold(), resume: () => active.resume(), setPace: pace => { currentPace = pace; active.setPace(pace); }, selectCandidate: id => active.selectCandidate(id),
     openLocalAlternatives: async id => {
       if (!disposed && !pending && !publishing && chosen()?.owner === active && snapshot().selectedCandidateId === id) {
@@ -707,6 +714,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
     },
     proceed: () => active.proceed(),
     async continueAssignment(text) {
+      if (text) lastTyped.type(text);
       if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing) return;
       const view = active.getSnapshot();
       if (view.canContinue && ['published', 'stopped', 'expired'].includes(view.phase)) {

@@ -10,6 +10,8 @@ import {
 import { creativeAssignmentDraftCropFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { cloneLayerForest } from '@/state/layerStateHelpers';
+import { documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import { createDocument, remapImportedDocumentIds, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
 import { createGimpshopArchive, parseGimpshopProject } from '@/lib/project/gimpshop';
@@ -1718,6 +1720,24 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       await ask.say('make it warmer');
       expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
       expect(nodes()).toHaveLength(left.length + onTop);
+    });
+    it('takes off a look kept inside a selection with its area, and leaves the same look over the whole photo', async () => {
+      const first = await conversing(horizon()), mask = new Float32Array(400 * 300), same = ({ id: _id, ...effect }: AdjustmentNode) => effect;
+      for (let y = 100; y < 200; y++) mask.fill(1, y * 400 + 100, y * 400 + 250);
+      const select = (selection: Document['selection']) => { useEditorStore.getState().setDocument({ ...useEditorStore.getState().document!, selection }); };
+      await visit(first, 'whole', 'make it warmer');
+      const marked = await reopened(first.h, () => { select(createSelectionFromMask(400, 300, mask, 0)); });
+      await visit(marked, 'marked', 'make the whole photo warmer');
+      const [whole, within] = nodes().map(same);
+      expect(within).toMatchObject({ params: whole!.params, asLeft: whole!.asLeft, area: { id: expect.any(String) } });
+      for (const step of ['undo', 'redo'] as const) { useEditorStore.getState()[step](); expect(nodes().map(effect => !!effect.area)).toEqual(step === 'undo' ? [false] : [false, true]); }
+      const again = await reopened(marked.h), document = useEditorStore.getState().document!;
+      expect(documentAdjustmentAreaRecords(document)[0]!.bounds).toEqual({ x: 100, y: 100, w: 150, h: 100 });
+      for (const layer of [document.layers[0]!, cloneLayerForest(document, [document.layers[0]!.id]).clones[0]!]) expect(layer.effects.map(same)).toEqual([whole, within]);
+      expect(undo()).toBe(true);
+      expect(nodes().map(same)).toEqual([{ ...whole, asLeft: expect.any(String) }]);
+      await visit(await reopened(again.h, () => { select(null); }), 'last', 'make it warmer');
+      expect(nodes()).toHaveLength(1); // What was left is Ask's again, so it changed in place.
     });
   });
 

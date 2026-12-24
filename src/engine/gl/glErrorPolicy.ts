@@ -1,3 +1,5 @@
+import { TextureRefusedError } from './textureRefusedError';
+
 /**
  * When the engine asks WebGL for errors. `gl.getError()` waits for the GPU
  * process to finish every queued command, so asking after each call turned a
@@ -47,9 +49,13 @@ export function throwOnGlCallError(gl: WebGL2RenderingContext, stage: string): v
   if (error !== gl.NO_ERROR) throw new Error(stage + ' failed with WebGL error 0x' + error.toString(16) + '.');
 }
 
+/** Errors {@link glWorkAccepted} found waiting; the next drain reports them. */
+const heldErrors = new WeakMap<WebGL2RenderingContext, number>();
+
 /** Drains every pending error flag and returns the first, or `NO_ERROR`. */
 function drainGlErrors(gl: WebGL2RenderingContext): number {
-  let first: number = gl.NO_ERROR;
+  let first: number = heldErrors.get(gl) ?? gl.NO_ERROR;
+  heldErrors.delete(gl);
   for (let index = 0; index < MAX_DRAINED_ERRORS; index += 1) {
     const error = gl.getError();
     if (error === gl.NO_ERROR) break;
@@ -69,6 +75,27 @@ export function glBatchClean(gl: WebGL2RenderingContext): boolean {
 export function throwOnGlBatchError(gl: WebGL2RenderingContext, stage: string): void {
   const error = drainGlErrors(gl);
   if (error !== gl.NO_ERROR) throw new Error(stage + ' failed with WebGL error 0x' + error.toString(16) + '.');
+}
+
+/**
+ * Runs `work` and tells whether the graphics card took it: false when it left an error or gave no texture. For work
+ * inside somebody else's batch: an error already waiting is not blamed on `work`, and still reaches that batch's own
+ * check. Anything else `work` throws is a fault in the program, not a refusal, and is thrown on.
+ */
+export function glWorkAccepted(gl: WebGL2RenderingContext, work: () => void): boolean {
+  const earlier = drainGlErrors(gl);
+  let finished = false;
+  let accepted = false;
+  try {
+    work();
+    finished = true;
+  } catch (error) {
+    if (!(error instanceof TextureRefusedError)) throw error;
+  } finally {
+    accepted = glBatchClean(gl) && finished;
+    if (earlier !== gl.NO_ERROR) heldErrors.set(gl, earlier);
+  }
+  return accepted;
 }
 
 /** Batch start: drops errors left by earlier callers so they are not blamed on this operation. */

@@ -2,6 +2,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 import { layerSourceSize } from '@/model/Layer';
+import { remapAdjustmentAreas, unitRectMap } from '@/model/AdjustmentArea';
 import type { Selection } from '@/model/Selection';
 
 import { effectStackSpatialPadPx } from './ops/opSpatialClass';
@@ -436,6 +437,10 @@ export function windowAskDraftDocument(
   const scaledSelection = document.selection ? buildWindowedSelection(document.selection, window, selectionCache) : null;
   const croppedFullSize = cropped ? { width: fullWidth, height: fullHeight } : null;
   const coversDocument = (layer: Document['layers'][number]) => wholePixelLayers && draftLayerCoversDocument(layer, document);
+  // Effects that run on the window see only its part of the picture, so their areas are read from that part.
+  const windowedAreas = (layer: Document['layers'][number], layerCropped: boolean) => cropped && (layerCropped || layer.type !== 'raster')
+    ? remapAdjustmentAreas(layer.effects, unitRectMap(window.x / fullWidth, window.y / fullHeight, width / fullWidth, height / fullHeight))
+    : layer.effects;
 
   return {
     ...document,
@@ -471,7 +476,7 @@ export function windowAskDraftDocument(
         sourceSize,
         size,
         ...(layer.quad ? { quad: { corners: layer.quad.corners.map(point => ({ x: point.x * scale, y: point.y * scale })) as unknown as typeof layer.quad.corners } } : {}),
-        effects: scaleAdjustmentEffectsForPreview(layer.effects, effectScale, layerCropped || layer.type !== 'raster' ? croppedFullSize : null),
+        effects: scaleAdjustmentEffectsForPreview(windowedAreas(layer, layerCropped), effectScale, layerCropped || layer.type !== 'raster' ? croppedFullSize : null),
         styles: layer.styles.map(style => {
           const params = { ...style.params };
           for (const key of ['size', 'distance', 'width']) if (typeof params[key] === 'number') params[key] *= scale;

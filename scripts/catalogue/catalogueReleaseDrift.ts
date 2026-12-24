@@ -180,7 +180,7 @@ export function routeSplits(routes: readonly RouteMedians[]): ReleaseDriftSplit[
 }
 
 /**
- * Measures every image a catalogue release delivered (Prepare, Method and paid-outline Method outputs) as one set:
+ * Measures every image a catalogue release delivered (Prepare, Method and, in older reports, paid-outline outputs) as one set:
  * the per-row set test, a route-split check between the routes' medians, and the set backdrop against the Look.
  * Read-only unless `out` is given.
  */

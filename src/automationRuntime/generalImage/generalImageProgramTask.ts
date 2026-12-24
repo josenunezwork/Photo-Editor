@@ -186,6 +186,7 @@ import { createGeneralImageProgramWorkerSources, resolveProgramUpscaler } from '
 import type { createGeneralImageClickScope } from './generalImageClickScope';
 import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
 import { plannerGoalPersonWords } from './plannerGenerativeAdmission';
+import { readNewestRequest } from './newestRequest';
 import { carryNotAddressed, checkGoalCoverage, goalPartsForReview, planDoesPart } from '@/lib/automation/generalImage/goalCoverage';
 import { createPaidPatchCache, type PaidPatchCache } from './paidPatchCache';
 import {
@@ -848,11 +849,6 @@ function generativeLayerIds(program: LayerProgram): Set<string> {
     .map(layer => layer.id));
 }
 
-/** A post-Keep follow-up goal (generalImageFollowupGoal) carries the person's latest words on its `Follow-up:` line. */
-function personInstruction(goal: string): string {
-  return /^Previous request: [^\n]*\nFollow-up: ([^\n]*)\n/u.exec(goal)?.[1] ?? goal;
-}
-
 /**
  * The whole-photo stop's choices and what its second one does. The second choice never sends: it keeps the draft the
  * task still holds, by that draft's id, or leaves the photo when there is none or the draft cannot be delivered.
@@ -1242,31 +1238,31 @@ export function createGeneralImageProgramTask<RequestToken>(
         const baseAtlas = sceneModel?.toPartAtlas(undefined, areaWriteScope?.size) ?? null;
         const hasNumberedParts = numberedParts.length > 0;
         const fullMask = (size: Readonly<{ width: number; height: number }>) => new Uint8Array(size.width * size.height).fill(255);
+        // Spread, so that a method the scene's atlas gains reaches the flow; only what a photo with no scene model lacks is written out.
         atlas = {
-          workingSize: baseAtlas?.workingSize ?? { width: source.width, height: source.height },
-          nativeSize: baseAtlas?.nativeSize ?? nativeSize,
+          workingSize: { width: source.width, height: source.height }, nativeSize,
+          getNativeSilhouette: () => null,
+          getMarkCore: () => null,
+          getPartMeta: () => null,
+          listPartMeta: () => [],
+          measureGroundingColour: () => 'unknown',
+          listGrids: () => [],
+          getGridCell: () => null,
+          listEdgeProtectedParts: () => [],
+          ...baseAtlas,
+          getGroundedMarkTargets: undefined, // Never on in the app: its check of grouped mark removals has not been measured here.
           getMask: (ref, grid, roi) => {
             const size = roi ?? (grid === 'working' ? source : nativeSize);
             if ('part' in ref && ref.part === 'whole-photo') return fullMask(size);
             if (!hasNumberedParts && 'pick' in ref && ref.pick === 1) return fullMask(size);
             return baseAtlas ? baseAtlas.getMask(ref, grid, roi) : fullMask(size);
           },
-          ...(baseAtlas?.nativeSilhouetteSize ? { nativeSilhouetteSize: baseAtlas.nativeSilhouetteSize } : {}),
-          getNativeSilhouette: (ref, roi) => baseAtlas?.getNativeSilhouette?.(ref, roi) ?? null,
-          getWriteScope: ref => baseAtlas?.getWriteScope?.(ref),
-          getMarkCore: (ref, grid, roi) => baseAtlas?.getMarkCore?.(ref, grid, roi) ?? null,
           isReliable: ref => {
             if ('part' in ref && ref.part === 'whole-photo') return true;
             if (!hasNumberedParts && 'pick' in ref && ref.pick === 1) return true;
             return baseAtlas ? baseAtlas.isReliable(ref) : true;
           },
           listPicks: () => (hasNumberedParts && baseAtlas ? baseAtlas.listPicks() : [1]),
-          getPartMeta: ref => baseAtlas?.getPartMeta?.(ref) ?? null,
-          listPartMeta: () => baseAtlas?.listPartMeta?.() ?? [],
-          measureGroundingColour: (id, colour, brightness) => baseAtlas?.measureGroundingColour?.(id, colour, brightness) ?? 'unknown',
-          listGrids: () => baseAtlas?.listGrids?.() ?? [],
-          getGridCell: (row, col, id) => baseAtlas?.getGridCell?.(row, col, id) ?? null,
-          listEdgeProtectedParts: () => baseAtlas?.listEdgeProtectedParts?.() ?? [],
           listParts: () => {
             const listed = baseAtlas ? baseAtlas.listParts() : [];
             return listed.includes('whole-photo') ? listed : [...listed, 'whole-photo'];
@@ -1446,6 +1442,8 @@ export function createGeneralImageProgramTask<RequestToken>(
     let paidRescueTrace: readonly PaidRescueTraceEvent[] | undefined;
     let regionalRepairTrace: readonly RegionalRepairTraceEvent[] | undefined;
     activeSession.pendingGrounding = undefined;
+    // Only these words may ask for a paid picture; null sends none.
+    const newestWords = readNewestRequest(ports.view().goal, activeSession.pendingSteerDirection, ports.userDirections(), captured.lastTyped?.());
     const steerDirection = activeSession.pendingSteerDirection;
     activeSession.pendingSteerDirection = null;
     const forcedRepairDoubt = activeSession.pendingForcedRepairDoubt ?? null;
@@ -1476,7 +1474,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     const canDispatchInitialGenerative = canUseConfiguredImageService && (
       ports.clickScope.currentWholePhotoScope() !== null
       || ports.approvedReferences().length > 0 && imageServiceSupportsApprovedReferences(status.imageService)
-      || explicitlyRequestsImageSynthesis(steerDirection ?? personInstruction(ports.view().goal))
+      || (newestWords !== null && explicitlyRequestsImageSynthesis(newestWords))
     );
     const generativeRegionRequiresGrant = (alpha: Uint8Array): boolean => {
       if (isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(alpha, source.width * source.height))) return true;
@@ -1519,13 +1517,13 @@ export function createGeneralImageProgramTask<RequestToken>(
       const ledger = readsLedger ? await ledgerBeforeSecondTry(ports.spend.syncFromWorkerLedger(), signal) : null;
       if (!ports.live(runEpoch) || signal.aborted) throw new Error('Generative source stopped before dispatch.');
       const isRemovalRepairKind = patchKind === 'remove' || patchKind === 'clean-plate' || patchKind === 'surgical-repair';
-      const activeGoal = steerDirection ?? personInstruction(ports.view().goal);
+      if (newestWords === null) throw new SourceUnavailableError('source:generative', 'The newest request could not be read, so no paid image was sent.');
       // An explicit request to use the image model is the person's authority for a whole-frame call; host-typed
       // removal repairs (remove, clean-plate, surgical-repair) stay crop-only regardless.
       const explicitImageModel = /^(?:(?:can|could|would) you\s+)?(?:please\s+)?use\s+(?:the\s+)?(?:image (?:service|model)|generative (?:AI|fill))\b/iu
-        .test(activeGoal.trim());
+        .test(newestWords.trim());
       const isUntypedRemoval = patchKind === undefined && !explicitImageModel
-        && (isRemovalRequest(prompt) || isRemovalRequest(activeGoal));
+        && (isRemovalRequest(prompt) || isRemovalRequest(newestWords));
       if (!cropOnly && (isRemovalRepairKind || isUntypedRemoval)) {
         throw new SourceUnavailableError(
           'source:generative',
@@ -2874,6 +2872,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         allowPaidRemoval: target => {
           if (!current()) return false;
           const { roi, alpha, core } = target;
+          // The override buys a patch, so without words that may ask for one there is no paid button and no hold.
+          const canOverride = target.canOverride && newestWords !== null;
           const result = classifyPatchFeasibility({
             sourceLongest: Math.max(nativeSize.width, nativeSize.height),
             patch: { source: workingRaster, roi, matte: alpha, core, sceneModel: activeSession.sceneModel },
@@ -2883,7 +2883,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           ports.journal('experiment', `Patch feasibility: reached=${counts.reached} classP=${counts.classP} classE=${counts.classE} classH=${counts.classH}`);
           if (!current()) return false;
           if (result.feasibilityClass !== 'needs-clean-source') return true;
-          if (target.canOverride && feasibilityOverrideCeiling === null && feasibilityOverride?.layerId === target.layerId
+          if (canOverride && feasibilityOverrideCeiling === null && feasibilityOverride?.layerId === target.layerId
             && feasibilityOverride.recipient === paidPatchRecipient
             && feasibilityOverride.roi.x === roi.x && feasibilityOverride.roi.y === roi.y
             && feasibilityOverride.roi.width === roi.width && feasibilityOverride.roi.height === roi.height
@@ -2891,8 +2891,8 @@ export function createGeneralImageProgramTask<RequestToken>(
             feasibilityOverrideCeiling = feasibilityOverride.imageBoundMicros;
             return true;
           }
-          if (!activeSession.feasibilityHold && (target.canOverride || ports.view().notice?.kind !== 'needs-clean-source')) {
-            const imageBoundMicros = target.canOverride ? regionalCeiling() : 0;
+          if (!activeSession.feasibilityHold && (canOverride || ports.view().notice?.kind !== 'needs-clean-source')) {
+            const imageBoundMicros = canOverride ? regionalCeiling() : 0;
             if (imageBoundMicros > 0) activeSession.feasibilityHold = { ...target, imageBoundMicros, recipient: paidPatchRecipient };
             ports.set({ notice: { kind: 'needs-clean-source', text: GENERAL_IMAGE_FEASIBILITY_COPY.cleanSource,
               imageBoundMicros } });
@@ -2975,7 +2975,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             programMemory.recordFailure(entryId, reason, ports.now());
           }
         },
-        steerDirection,
+        steerDirection, newestWords,
         forcedRepairDoubt,
         steerEpoch: flowEpoch,
         isSteerEpochCurrent: ep => current() && activeSession.steerEpoch === ep,

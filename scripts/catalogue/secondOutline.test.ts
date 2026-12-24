@@ -167,9 +167,17 @@ describe('a second outline in a release', () => {
     expect(report.rows[1]).not.toHaveProperty('secondOutline');
     expect(report.secondOutline?.photos.map(item => item.source)).toEqual(['c.png']);
     await rm(out, { recursive: true });
+    // One that passed Method's checks is a held draft too: it stays, and the row names only the paid outline.
+    const passed = await runCatalogueRelease({ input, out, paidOutlineCapMicros: 1 }, { ...paid,
+      method: async options => (await paid.method(options)).map(item => item.failures[0] === 'halo' && item.outputs.length ? { ...item, status: 'written', failures: [] } : item) });
+    expect(passed.rows[1]).toMatchObject({ status: 'held', paidOutline: true, draft: { stage: 'outline' } });
+    expect(passed.rows[1]).not.toHaveProperty('secondOutline');
+    expect(passed.secondOutline?.photos.map(item => item.source)).toEqual(['c.png']);
+    await rm(out, { recursive: true });
     const { draft, ...shown } = (await runCatalogueRelease({ input, out }, { prepare, method, secondOutlines: async () => [model] })).rows[1]!;
     await recordReleaseDecisions(out, [accept({ ...shown, draft: draft! })]);
-    expect((await runCatalogueRelease({ input, out, paidOutlineCapMicros: 1 }, paid)).rows[1]!.draft).toEqual(draft);
+    const kept = (await runCatalogueRelease({ input, out, paidOutlineCapMicros: 1 }, paid)).rows[1]!;
+    expect(kept).toMatchObject({ draft, secondOutline: shown.secondOutline }); expect(kept).not.toHaveProperty('paidOutline');
   });
 
   it('drops an accepted second outline whose picture was damaged', async () => {

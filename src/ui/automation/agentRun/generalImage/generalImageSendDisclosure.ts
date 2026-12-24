@@ -46,7 +46,7 @@ const TASK_INPUT_DATA = {
   areaEdit: 'said', areaOrigin: 'said', removalSeed: 'said',
   maxImageCostMicros: 'device', maxModelCostMicros: 'device', assignmentId: 'device', assignmentAllowanceMicros: 'device',
   assignmentModelAllowanceMicros: 'device', assignmentTotalAllowanceMicros: 'device', candidateCount: 'device', binding: 'device',
-  sourceKey: 'device', earlierRequest: 'device', skipProgramMemory: 'device', startedFromMarkedArea: 'device', requireInitialPlan: 'device',
+  sourceKey: 'device', earlierRequest: 'device', skipProgramMemory: 'device', startedFromMarkedArea: 'device', lastTyped: 'device', requireInitialPlan: 'device',
   selectedMethodLearning: 'with looks', selectedMethodEvidence: 'with looks',
   programMemoryProjectId: earlierEdits, selectedMethods: looks, approvedImageReferences: references,
 } satisfies Record<keyof GeneralImageTaskInput, Entry>;

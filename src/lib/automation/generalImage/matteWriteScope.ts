@@ -1,6 +1,7 @@
 import type { Size } from '@/lib/marketplace/types';
-import type { Layer, LayerProgram, MatteExpr, MatteWriteScope, PartAtlas, PartRef, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
+import type { Layer, LayerProgram, MatteExpr, MatteGrid, MatteWriteScope, PartAtlas, PartRef, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
 import { backdropBridgeWriteScope, evaluateExpr, isProtectedCornerMarkRef, protectedPartMask, collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
+import { isStructuralRemovalFill } from './structuralRemovalFill';
 
 export interface BevelRimExclusion {
   readonly personMask: Uint8Array | null;
@@ -155,6 +156,8 @@ const HOST_SURFACE_MIN_OVERLAP_RATIO = 0.25;
 export interface ProtectedMarkWriteScopeOptions {
   /** Admits a product surface substantially overlapped by a straddling mark for grounded mark removal. */
   readonly admitHostSurface?: boolean;
+  /** Objects this removal takes out (`removedObjectRefs`): a found product never keeps the finder's own pixels of them. */
+  readonly removedObjects?: readonly PartRef[];
   /** Defers reliable detail exclusion to the partial-footprint classifier, never to a renderer. */
   readonly excludeReliableEdgeProtected?: boolean;
 }
@@ -173,6 +176,53 @@ function isRemoveMarkLayer(layer: Layer): boolean {
 function targetsOverlayStrokes(program: LayerProgram, target: MatteExpr): boolean {
   return collectMatteRefs(target).some(ref => 'part' in ref
     && program.queries.some(entry => entry.id === ref.part && entry.query.kind === 'overlay-strokes'));
+}
+
+/** Least share of a removed object on a found product for that product to be the object, or what the object stands on. */
+const REMOVED_OBJECT_ON_PRODUCT = 0.5;
+/** Share of a product inside the answer to a part's name at which the answer is the product, not the part. */
+const PART_ANSWER_IS_PRODUCT = 0.5;
+/**
+ * Names of parts of a thing, of what is on it, and of what carries it. A finder often answers them with the whole
+ * thing, so an answer that takes in most of a found product is not trusted to be the part.
+ */
+const PART_OR_CARRIER_NOUN = /(?:^|[\s-])(?:back|bar ?codes?|bases?|bolts?|borders?|bottoms?|brackets?|buttons?|caps?|cases?|casings?|casters?|codes?|corners?|designs?|dirt|doors?|drawers?|edges?|f(?:oo|ee)t|frames?|framing|fronts?|glare|graphics?|grilles?|handles?|hangers?|hinges?|holders?|holes?|hooks?|keyholes?|knobs?|latch(?:es)?|legs?|lids?|lines?|locks?|markings?|mounts?|nameplates?|pallets?|panels?|panes?|patterns?|pedestals?|pictures?|platforms?|plinths?|prices?|pricing|prints?|printing|racks?|reflections?|rims?|risers?|rust|screens?|screws?|shadows?|shel(?:f|ves)|sides?|slots?|spouts?|stands?|straps?|stripes?|surfaces?|surrounds?|tables?|tops?|trays?|vents?|wheels?|windows?|writing)$/i;
+
+function namesPartOrCarrier(noun: string): boolean {
+  const [head, ...rest] = noun.trim().split(/\s+(?=(?:on|of|from|in|over|under|near|at|with)\s)/i);
+  return rest.some(phrase => /^of\s/i.test(phrase)) || PART_OR_CARRIER_NOUN.test(head!);
+}
+
+/**
+ * The objects a removal target names (`objectFind`), without what it subtracts. The scene often holds the same object a
+ * second time as its `product`, and protecting that copy left the object in the picture.
+ */
+export function removedObjectRefs(where: MatteExpr, atlas: PartAtlas): readonly PartRef[] {
+  if ('union' in where) return where.union.flatMap(child => removedObjectRefs(child, atlas));
+  if ('minus' in where) return removedObjectRefs(where.minus[0], atlas);
+  return ('part' in where || 'pick' in where) && atlas.getPartMeta?.(where)?.objectFind ? [where] : [];
+}
+
+/** Whether a layer fills in what it removes on the device, so that its own target is what goes. */
+function isLocalFillLayer(layer: Layer): boolean {
+  return isRemoveMarkLayer(layer) || layer.kind === 'patch' && ('inpaint' in layer.source || 'fill' in layer.source);
+}
+
+/**
+ * What a found product gives up to the removal of an object the finder outlined on it: the finder's own pixels, with
+ * their outline settled on the object's (`settleFoundOutline`). Null when the product gives up nothing.
+ */
+function removedObjectOnProduct(found: Uint8Array, noun: string, product: Uint8Array): Uint8Array | null {
+  let objectPixels = 0, productPixels = 0, both = 0;
+  const object = found.map(value => value >= 128 ? 1 : 0);
+  for (let i = 0; i < object.length; i++) {
+    if (object[i]) objectPixels++;
+    if (product[i]) productPixels++;
+    if (object[i] && product[i]) both++;
+  }
+  if (!both || both < objectPixels * REMOVED_OBJECT_ON_PRODUCT) return null;
+  if (both >= productPixels * PART_ANSWER_IS_PRODUCT && namesPartOrCarrier(noun)) return null;
+  return object.map(value => value ? 255 : 0);
 }
 
 /** A product can be the mark's surface. An adjacent product or overlapping detail cannot. */
@@ -196,6 +246,10 @@ export function protectedMarkWriteScope(
       if (target.alpha[i]) targetPixels++;
     }
   }
+  const removed = (options?.removedObjects ?? []).flatMap(ref => {
+    const found = atlas.isReliable(ref) ? atlas.getFoundMask?.(ref) : null;
+    return found?.length === size.width * size.height ? [{ found, noun: atlas.getPartMeta?.(ref)?.label ?? '' }] : [];
+  });
   const scopes: MatteWriteScope[] = [];
   for (const id of new Set([...protectedIds, ...products])) {
     if (targetIds.has(id)) continue;
@@ -223,7 +277,12 @@ export function protectedMarkWriteScope(
         const allowed = part.map(value => value ? 0 : 255);
         scopes.push((grid, roi, output) => projectWriteScope(allowed, size,
           output ?? (grid === 'working' ? size : atlas.nativeSize), roi));
-      } else scopes.push(exactMatteScope(ref, atlas, true));
+        continue;
+      }
+      const outside = exactMatteScope(ref, atlas, true);
+      const own = protectedIds.has(id) ? [] : removed.flatMap(({ found, noun }) => removedObjectOnProduct(found, noun, part) ?? []);
+      scopes.push(own.length ? combineScopes([outside, ...own.map((mask): MatteWriteScope => (grid, roi, output) =>
+        projectWriteScope(mask, size, output ?? (grid === 'working' ? size : atlas.nativeSize), roi))], true) : outside);
     }
   }
   return scopes.length ? combineScopes(scopes) : undefined;
@@ -256,7 +315,7 @@ export function layerWriteScope(
   atlas: PartAtlas,
   permission?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
   markTarget?: MatteExpr,
-  options?: Readonly<{ includeMark?: boolean }>,
+  options?: Readonly<{ includeMark?: boolean; keepProducts?: boolean }>,
 ): MatteWriteScope | undefined {
   const scopes = matte.writeScope ? [matte.writeScope] : [];
   const bridge = backdropBridgeWriteScope(program, layer, atlas);
@@ -268,7 +327,7 @@ export function layerWriteScope(
   if (markTarget) {
     const target = groundedMarkWriteScope(markTarget, layer.protect, atlas, options?.includeMark ?? true);
     const protectedParts = protectedMarkWriteScope(
-      markTarget, atlas, false, admitHostSurface ? { admitHostSurface: true } : undefined,
+      markTarget, atlas, false, { admitHostSurface, removedObjects: options?.keepProducts ? [] : removedObjectRefs(markTarget, atlas) },
     );
     if (target) scopes.push(target);
     if (protectedParts) scopes.push(protectedParts);
@@ -285,7 +344,8 @@ export function layerWriteScope(
     if (bounds) scopes.push(bounds);
     if (markTarget && (ancestor.kind !== 'patch' || !ancestor.over)) {
       const protectedParts = protectedMarkWriteScope(
-        ancestor.where, atlas, false, admitHostSurface && isRemoveMarkLayer(ancestor) ? { admitHostSurface: true } : undefined,
+        ancestor.where, atlas, false, { admitHostSurface: admitHostSurface && isRemoveMarkLayer(ancestor),
+          removedObjects: isLocalFillLayer(ancestor) && !options?.keepProducts ? removedObjectRefs(ancestor.where, atlas) : [] },
       );
       if (protectedParts) scopes.push(protectedParts);
     }
@@ -301,6 +361,36 @@ export function layerWriteScope(
     }
     return allowed ?? new Uint8Array(roi.width * roi.height);
   };
+}
+
+/**
+ * Share of a removal's target up to which what it may write is only the edge of an object that lies on a product. In
+ * drawn scenes the shares fall apart: an edge under 30%, an object the product leaves alone over 85%, hardly any between.
+ */
+const EDGE_ONLY_WRITABLE = 0.5;
+
+/**
+ * What a local removal may write. A found product gives up the object it takes out, except where it leaves only
+ * an edge to write and a plain fill may replace the layer. A fill that continues its surroundings (an inpaint, a
+ * structural fill) would carry the product into the gap there, so it may write nothing and is refused; the plain fill
+ * that takes over does not. With an edge to write, the plain fill must also spare the product beside the object, so it
+ * is told the target; with nothing to write, the inpaint could not run anyway. `limitWrites` is the runner's own cut of
+ * a scope. Asked where drafts compete: the runner replays with the product given up, so a fill must be refused here, not
+ * only narrowed.
+ */
+export function localRemovalWriteScope(
+  program: LayerProgram, layer: Layer, matte: Pick<ResolvedMatte, 'writeScope'>, permitted: ResolvedMatte, atlas: PartAtlas,
+  grid: MatteGrid, permission: Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined, markTarget: MatteExpr,
+  limitWrites: (scoped: Uint8Array | undefined) => Uint8Array | undefined, plainFillMayReplace: (edgeOf?: MatteExpr) => boolean,
+): MatteWriteScope | undefined {
+  const continues = layer.kind === 'patch' && ('inpaint' in layer.source || 'fill' in layer.source && isStructuralRemovalFill(layer.source.fill));
+  if (continues && removedObjectRefs(markTarget, atlas).length) {
+    const kept = layerWriteScope(program, layer, matte, atlas, permission, markTarget, { keepProducts: true });
+    const limit = limitWrites(kept?.(grid, permitted.roi));
+    const area = permitted.alpha.filter(Boolean).length, writable = limit && limitWriteAlpha(permitted.alpha, limit).filter(Boolean).length;
+    if (writable !== undefined && writable <= area * EDGE_ONLY_WRITABLE && plainFillMayReplace(writable ? markTarget : undefined)) return (_grid, roi) => new Uint8Array(roi.width * roi.height);
+  }
+  return layerWriteScope(program, layer, matte, atlas, permission, markTarget);
 }
 
 /** The measured paid matte can extend the positive mark, while every independent exclusion still applies. */

@@ -565,8 +565,10 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 
 - **Painting.** Brush, pencil, eraser, and the retouch tools multiply their per-pixel coverage by
   the selection value at that document pixel, so a feathered selection produces a feathered stroke
-  boundary. Paint, fill, and adjustment or filter clipping respect the active selection where the
-  operation supports it.
+  boundary. Paint and fill respect the active selection where the operation supports it.
+- **Adjustments and filters.** One added while something is selected changes only that area and keeps
+  it after the selection changes. See
+  [An adjustment keeps the area it was made in](adjustments.md#an-adjustment-keeps-the-area-it-was-made-in).
 - **Cut.** **Cmd/Ctrl+X** cuts the selected pixels of the active unlocked raster layer to the
   clipboard. With no selected pixels on that layer it reports "No selected pixels on the active
   layer."; with no suitable layer, "Select an unlocked raster layer to cut pixels."

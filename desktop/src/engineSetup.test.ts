@@ -174,6 +174,23 @@ describe('planner', () => {
     expect(detail.plannerExecutable).toBe('/opt/homebrew/bin/claude');
   });
 
+  it('uses the newest installed claude, and the first one when none answers its version', async () => {
+    const homebrew = '/opt/homebrew/bin/claude';
+    const own = nodePath.join(HOME, '.local', 'bin', 'claude');
+    world.executables = new Set([homebrew, own]);
+    world.signedIn.add('claude');
+    const versions = new Map([[homebrew, '2.1.37 (Claude Code)\n'], [own, '2.1.346 (Claude Code)\n']]);
+    const base = deps();
+    const answering: EngineSetupDeps = { ...base, exec: async (file, args, options) => versions.get(file) ?? base.exec(file, args, options) };
+    expect((await engineSetup(answering)).plannerExecutable).toBe(own);
+    await prepareBundledStart(answering);
+    expect(JSON.parse(world.writes.get(nodePath.join(userData, ENGINE_SETTINGS_FILE)) ?? '')).toMatchObject({ 'planner-executable': own });
+    versions.set(homebrew, '2.2.0 (Claude Code)\n');
+    expect((await engineSetup(answering)).plannerExecutable).toBe(homebrew);
+    versions.clear();
+    expect((await engineSetup(answering)).plannerExecutable).toBe(homebrew);
+  });
+
   it('never chooses a key provider by default, even with keys stored and switched on', async () => {
     world.stored.set('openai', FAKE_OPENAI);
     world.stored.set('gemini', FAKE_GEMINI);

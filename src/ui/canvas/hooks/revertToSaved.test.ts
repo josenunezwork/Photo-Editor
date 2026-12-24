@@ -162,6 +162,15 @@ describe('reverting', () => {
     expect(documentShowsUnsaved(store().dirty, store().document, true, [project])).toBe(false);
   });
 
+  it('says so when the saved version holds an adjustment that lost its area', async () => {
+    openProjectPhoto();
+    const header = io.header as { document: { layers: Layer[] } };
+    header.document.layers[0]!.effects = [{ id: 'node', type: 'exposure', params: {}, enabled: false, disabledReason: 'missing-area', area: { id: '', map: [0, 0, 0, 0, 0, 0, 0, 0, 0] } }];
+    edit();
+    await run();
+    expect(showToast.mock.calls.filter(([, tone]) => tone === 'error')).toHaveLength(1);
+  });
+
   it('goes back to the version just saved to the project from the state the photo was opened in', () => {
     const { document, project } = openProjectPhoto();
     edit(); store().undo();

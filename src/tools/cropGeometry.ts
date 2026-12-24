@@ -4,6 +4,7 @@ import { constrainedRectFromPoints, resizeRectFromHandle, type RectResizeHandle 
 import { constrainRotatedCrop, cropOutputRect } from './cropOutput';
 import { rotatePointAround, layerRotationCenter } from '@/lib/layer/layerTransform';
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
+import { layerWithMappedAreas, rotationMap } from '@/lib/layer/layerSetTransform';
 import { mapLayerMaskOffset } from '@/lib/document/documentReorientation';
 
 export { constrainRotatedCrop, cropOutputRect };
@@ -162,7 +163,8 @@ export function documentForCropRotation(document: Document, angle: number): Docu
   const center = { x: document.width / 2, y: document.height / 2 };
   const preview = {
     ...document,
-    layers: document.layers.map(layer => {
+    layers: document.layers.map(source => {
+      const layer = layerWithMappedAreas(source, rotationMap(center, angle), document);
       // A look has no place of its own in the photo, but its mask turns with it.
       if (layer.type !== 'raster' && !layer.hasMask) return layer;
       const masked = mapLayerMaskOffset(layer, offset => rotatePointAround(offset, { x: 0, y: 0 }, angle));

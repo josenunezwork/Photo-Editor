@@ -25,6 +25,27 @@ describe('browser text raster layout parity', () => {
     }
   }
 
+  it('tells an invented font from an installed, generic or page-loaded one, where the browser check says all are there', async () => {
+    await withPage(async (page) => {
+      const result = await page.evaluate(async () => {
+        const module = await (0, eval)('import("/src/lib/text/fontPresence.ts")') as typeof import('./fontPresence');
+        const ready = (families: string) => module.pageFontIsReady(`16px ${families}`, families, 'Sale');
+        const invented = '"Zzz Not A Font", sans-serif';
+        const before = ready('"Page Font", sans-serif');
+        const face = await new FontFace('Page Font', 'local("Arial"), local("Liberation Sans")').load();
+        document.fonts.add(face);
+        const loaded = ready('"Page Font", sans-serif');
+        document.fonts.delete(face);
+        return {
+          check: document.fonts.check(`16px ${invented}`, 'Sale'), invented: ready(invented),
+          installed: ready('Arial, sans-serif'), generic: ready('monospace'), standard: ready('Inter, system-ui, sans-serif'),
+          before, loaded, removed: ready('"Page Font", sans-serif'),
+        };
+      });
+      expect(result).toEqual({ check: true, invented: false, installed: true, generic: true, standard: true, before: false, loaded: true, removed: false });
+    });
+  });
+
   it('clips auto-fit raster alpha inside the bounded box with center/right anchors and tracking', async () => {
     await withPage(async (page) => {
       const result = await page.evaluate(async () => {

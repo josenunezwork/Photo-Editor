@@ -22,6 +22,7 @@ import type { PixelBuffer } from '@/lib/export/encode';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import {
   createGimpshopArchive,
+  documentWithProjectSelection,
   parseGimpshopProject,
   type ParsedGimpshopProject,
 } from '@/lib/project/gimpshop';
@@ -188,7 +189,7 @@ export async function syncArchiveToSnapshot(
   const selection = await decodeSelection(parsed, decode, composite);
 
   return {
-    document: { ...parsed.document, selection },
+    document: documentWithProjectSelection(parsed.document, parsed.manifest, selection),
     composite,
     layerPixels,
     maskPixels,

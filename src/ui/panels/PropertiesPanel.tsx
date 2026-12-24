@@ -54,11 +54,7 @@ import {
 import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
 
 import { getOpDefinition, hasOp, opDefinitionsByCategory, type OpDefinition, opDisplayLabel } from '@/engine/ops/registry';
-import type {
-  AdjustmentNode,
-  AdjustmentOpType,
-  AdjustmentParamValue,
-} from '@/model/AdjustmentNode';
+import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { LAYER_STYLE_PRESETS, layerStylePresetButtonMeta } from '@/engine/layerStylePresets';
 import {
   OP_PRESETS,
@@ -197,8 +193,9 @@ import { useLayerStyleCards } from './properties/useLayerStyleCards';
 import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookAppliedText, lookUndoLabel, savedLookText } from './properties/saveLookCopy';
 import { EffectStackSearch } from './properties/EffectStackSearch';
 import { SelectedEffectToolbar } from './properties/SelectedEffectToolbar';
+import { EffectAreaRows } from './properties/EffectAreaRows';
 import { SelectedEffectStateControls } from './properties/SelectedEffectStateControls';
-import { EFFECT_WORKSPACE_COPY, effectSectionCountLabel, effectSectionSummary, effectStackPositionText, effectWorkspaceActionLabel, effectWorkspaceEditorLabel, effectWorkspaceToggleLabel } from './properties/effectWorkspaceCopy';
+import { EFFECT_WORKSPACE_COPY, effectSectionCountLabel, effectSectionSummary, effectStackPositionText, effectWorkspaceActionLabel, effectWorkspaceEditorLabel, effectWorkspaceToggleLabel, unavailableAdjustmentHelp, unavailableAdjustmentTooltip } from './properties/effectWorkspaceCopy';
 import {
   ADJUSTMENT_PICKER_ACTIVE_OPTION_ID,
   LAYER_STYLE_PICKER_ACTIVE_OPTION_ID,
@@ -988,7 +985,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const supportedLookEffectCount = activeLayer.effects.filter(isSupportedOpPresetNode).length;
   const enabledEffectCount = activeLayer.effects.filter((effect) => effect.enabled).length;
   const unavailableEffectCount = activeLayer.effects.reduce((count, effect) => (
-    count + (effect.disabledReason === 'missing-lut-asset' && !effect.enabled ? 1 : 0)
+    count + (adjustmentUnavailable(effect) ? 1 : 0)
   ), 0);
   const allEffectsUnavailable = effectCount > 0 && unavailableEffectCount === effectCount;
   const effectStackToggle = effectStackToggleMeta(
@@ -1479,6 +1476,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             onToggle={() => effectBrowser.mutate(selectedNode.id, 'selected-toggle')}
           /> : null}
           management={selectedNode ? <>
+            <EffectAreaRows admit={effectBrowser.admit} layerId={activeLayer.id} node={selectedNode} />
             {hasOp(selectedNode.type) && supportsSettingsReuse(selectedNode.type) ? <EffectSettingsReuseLauncher
               active={active}
               documentId={document?.id ?? null}
@@ -1546,9 +1544,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               role="region"
               tabIndex={-1}
             >
-              {selectedNode.disabledReason === 'missing-lut-asset' ? (
+              {selectedNode.disabledReason ? (
                 <div className="rounded bg-warn-surface px-3 py-3 text-[12px] text-primary">
-                  {EFFECT_WORKSPACE_COPY.missingLutHelp}
+                  {unavailableAdjustmentHelp(selectedNode)}
                 </div>
               ) : <EffectColorReviewLauncher
                 active={active} admit={effectBrowser.admit} dispatch={effectBrowser.applyReviewedColor}
@@ -4129,7 +4127,7 @@ interface EffectRowProps {
 
 function EffectRow({ active, browsing, dragging, dropIndicator, index, known, label, layerId, meta, node, onDragEnd, onDragLeave, onDragOver, onDragStart, onDrop, onSelect, onToggle, reorderDisabled, soloing, total }: EffectRowProps) {
   const selectLabel = effectWorkspaceActionLabel('select', label);
-  const unavailable = node.disabledReason === 'missing-lut-asset' && !node.enabled;
+  const unavailable = adjustmentUnavailable(node);
   const toggleLabel = effectWorkspaceToggleLabel(label, node.enabled, unavailable);
   const VisibilityIcon = node.enabled ? Eye : EyeOff;
   const positionId = 'inspector-effect-position-' + node.id;
@@ -4165,7 +4163,7 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, known, la
         }}
         side="left"
         size="sm"
-        tooltip={unavailable ? EFFECT_WORKSPACE_COPY.lutUnavailableTooltip : toggleLabel}
+        tooltip={unavailable ? unavailableAdjustmentTooltip(node) : toggleLabel}
       >
         <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
@@ -4173,7 +4171,7 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, known, la
         <button aria-describedby={positionId} aria-current={active ? 'true' : undefined} aria-label={selectLabel} className={clsx('focus-ring min-w-0 rounded px-1 text-left [@media(pointer:coarse)]:min-h-11', !node.enabled && 'opacity-50')} data-effect-select-id={node.id} type="button">
           <span className="sr-only" id={positionId}>{effectStackPositionText(index + 1, total)}</span>
           <span className="block truncate text-[12px] font-medium text-primary">{label}</span>
-          <span className="block truncate text-[11px] text-secondary"><LiveEffectRowMeta known={known} layerId={layerId} meta={meta} node={node} />{soloing ? ' · ' + EFFECT_WORKSPACE_COPY.solo : ''}</span>
+          <span className="block truncate text-[11px] text-secondary"><LiveEffectRowMeta known={known} layerId={layerId} meta={meta} node={node} />{node.area ? ' · ' + EFFECT_WORKSPACE_COPY.selectedArea : ''}{soloing ? ' · ' + EFFECT_WORKSPACE_COPY.solo : ''}</span>
         </button>
       </Tooltip>
       <Tooltip content={effectStackPositionText(index + 1, total)} side="left">

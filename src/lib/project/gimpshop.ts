@@ -21,12 +21,14 @@ import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
+import { adoptLegacySelectionAreas, adoptStoredAdjustmentAreas, documentHasAdjustmentAreas, hasWholeLayerNodesUnderSelection, parseAdjustmentArea, readStoredAdjustmentArea, switchOffLegacySelectionNodes } from '@/model/AdjustmentArea';
+import { documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, isLutAssetId, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
 import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeSmartObject, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, sanitizeCssColor, sanitizeCssFontFamily, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
-import type { SelectionBounds } from '@/model/Selection';
+import type { Selection, SelectionBounds } from '@/model/Selection';
 import {
   isSavedSelectionEncoding,
   validateSavedSelection,
@@ -55,7 +57,7 @@ export { DEEP_RASTER_ASSET_VERSION, decodeDeepRasterAsset, encodeDeepRasterAsset
 import { DocumentFileRefusal } from './documentFileRefusal';
 import { documentFileRefusalCopy } from './documentFileRefusalCopy';
 import { booleanValue, expectRecord, nullableString, numberValue, positiveInteger, positiveNumber, projectDimension, requiredString, stringValue } from './manifestValues';
-import { ARCHIVE_LABEL, LUT_ASSET_PREFIX, MANIFEST_PATH, MAX_LUT_ARCHIVE_ENTRY_BYTES, MAX_PROJECT_MANIFEST_BYTES, projectEntryLimit, SAVED_SELECTION_ASSET_PREFIX, UNEXPECTED_EMBEDDED_SOURCE_MESSAGE } from './projectArchiveLayout';
+import { ADJUSTMENT_AREA_ASSET_PREFIX, ARCHIVE_LABEL, LUT_ASSET_PREFIX, MANIFEST_PATH, MAX_LUT_ARCHIVE_ENTRY_BYTES, MAX_PROJECT_MANIFEST_BYTES, projectEntryLimit, SAVED_SELECTION_ASSET_PREFIX, UNEXPECTED_EMBEDDED_SOURCE_MESSAGE } from './projectArchiveLayout';
 import { reissueRepeatedEntryIds } from './projectEntryIds';
 const PROJECT_FORMAT = 'gimpshop-web';
 
@@ -119,9 +121,16 @@ const BLEND_IF_PROJECT_VERSION = 5;
 const ADJUSTMENT_SELECTION_PROJECT_VERSION = 6;
 const EMBEDDED_SOURCE_PROJECT_VERSION = 7;
 const DEEP_RASTER_PROJECT_VERSION = 8;
+/**
+ * V9 says each adjustment covers its own area, or its whole layer when it names none. An older reader would clip it by
+ * the file's selection instead, and an older file means exactly that ({@link documentWithProjectSelection}). So it is
+ * claimed by a file with an area, and by one saved with a selection beside a whole-layer adjustment.
+ */
+export const ADJUSTMENT_AREA_PROJECT_VERSION = 9;
 const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
   LEGACY_PROJECT_VERSION, PROJECT_VERSION, RICH_TEXT_PROJECT_VERSION, PARAGRAPH_TEXT_PROJECT_VERSION,
   BLEND_IF_PROJECT_VERSION, ADJUSTMENT_SELECTION_PROJECT_VERSION, EMBEDDED_SOURCE_PROJECT_VERSION, DEEP_RASTER_PROJECT_VERSION,
+  ADJUSTMENT_AREA_PROJECT_VERSION,
 ]);
 /** Save-time refusal for a document whose non-pixel description cannot fit a readable project file. */
 export const PROJECT_MANIFEST_TOO_LARGE_MESSAGE = 'This document has too much text, path and note data to save as a project it could open again. Shorten or remove some notes, text or paths, then save again.';
@@ -172,7 +181,7 @@ export interface GimpshopLutAssetManifest {
 
 export interface GimpshopManifest {
   format: typeof PROJECT_FORMAT;
-  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION | typeof PARAGRAPH_TEXT_PROJECT_VERSION | typeof BLEND_IF_PROJECT_VERSION | typeof ADJUSTMENT_SELECTION_PROJECT_VERSION | typeof EMBEDDED_SOURCE_PROJECT_VERSION | typeof DEEP_RASTER_PROJECT_VERSION;
+  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION | typeof PARAGRAPH_TEXT_PROJECT_VERSION | typeof BLEND_IF_PROJECT_VERSION | typeof ADJUSTMENT_SELECTION_PROJECT_VERSION | typeof EMBEDDED_SOURCE_PROJECT_VERSION | typeof DEEP_RASTER_PROJECT_VERSION | typeof ADJUSTMENT_AREA_PROJECT_VERSION;
   savedAt: string;
   document: {
     id: string;
@@ -198,6 +207,8 @@ export interface GimpshopManifest {
      * selections existed load byte-identically with no version bump.
      */
     savedSelections: GimpshopSavedSelectionManifest[];
+    /** Coverage of the areas adjustments name, in the stored-selection row format. Omitted when none does. */
+    adjustmentAreas?: GimpshopSavedSelectionManifest[];
     lutAssets?: GimpshopLutAssetManifest[];
     originalEmbeddedSources?: EmbeddedSourceManifest[];
     colorSettings: DocumentColorSettings;
@@ -321,12 +332,10 @@ export async function createGimpshopArchive({
     });
   }
 
-  const savedSelectionManifests: GimpshopSavedSelectionManifest[] = [];
-
-  for (const record of savedSelections.slice(0, MAX_SAVED_SELECTIONS_PER_DOCUMENT)) {
-    const asset = SAVED_SELECTION_ASSET_PREFIX + record.id + '.bin';
+  const storeCoverage = (prefix: string) => (record: SavedSelection): GimpshopSavedSelectionManifest => {
+    const asset = prefix + record.id + '.bin';
     files[asset] = record.data.slice();
-    savedSelectionManifests.push({
+    return {
       id: record.id,
       name: record.name,
       width: record.width,
@@ -335,8 +344,10 @@ export async function createGimpshopArchive({
       bounds: record.bounds,
       encoding: record.encoding,
       asset,
-    });
-  }
+    };
+  };
+  const savedSelectionManifests = savedSelections.slice(0, MAX_SAVED_SELECTIONS_PER_DOCUMENT).map(storeCoverage(SAVED_SELECTION_ASSET_PREFIX));
+  const adjustmentAreas = documentAdjustmentAreaRecords(document).map(storeCoverage(ADJUSTMENT_AREA_ASSET_PREFIX));
 
   const lutAssets: GimpshopLutAssetManifest[] = [];
   const lutDigests = new Set<string>();
@@ -417,13 +428,16 @@ export async function createGimpshopArchive({
   // A node kept for the whole layer is the same compositing claim as a selection-independent adjustment.
   const carriesAdjustmentSelection = document.layers.some(layer => layer.adjustmentSelection === 'ignore'
     || layer.effects.some(effect => effect.selection === 'ignore'));
+  const carriesAreas = documentHasAdjustmentAreas(document) || hasWholeLayerNodesUnderSelection(document);
   const carriesBlendIf = document.layers.some((layer) => !isDefaultBlendIf(layer.blendIf));
   // Built on demand: the deep-asset step below re-encodes the final manifest each time it shrinks the save.
   const encodeManifest = (): Uint8Array => {
     const carriesDeepRaster = layerManifests.some((layer) => layer.deepRasterAsset !== undefined);
     const manifest: GimpshopManifest = {
       format: PROJECT_FORMAT,
-      version: carriesDeepRaster
+      version: carriesAreas
+        ? ADJUSTMENT_AREA_PROJECT_VERSION
+        : carriesDeepRaster
         ? DEEP_RASTER_PROJECT_VERSION
         : encodedSources.manifests.length > 0
         ? EMBEDDED_SOURCE_PROJECT_VERSION
@@ -448,6 +462,7 @@ export async function createGimpshopArchive({
         revision: document.revision,
         selection,
         savedSelections: savedSelectionManifests,
+        ...(adjustmentAreas.length > 0 ? { adjustmentAreas } : {}),
         ...(lutAssets.length > 0 ? { lutAssets } : {}),
         ...(encodedSources.manifests.length > 0 ? { originalEmbeddedSources: encodedSources.manifests } : {}),
         colorSettings,
@@ -589,6 +604,8 @@ export async function assembleGimpshopProject(
       ? { ...effect, enabled: false, disabledReason: 'missing-lut-asset' as const }
       : effect),
   }));
+  layers = adoptStoredAdjustmentAreas({ layers }, (manifest.document.adjustmentAreas ?? [])
+    .map((entry) => readStoredAdjustmentArea({ ...entry, data: files[entry.asset] }))).layers;
   const document = createDocument({
     id: manifest.document.id,
     name: manifest.document.name,
@@ -618,6 +635,18 @@ export async function assembleGimpshopProject(
     compositeAsset: manifest.document.compositeAsset,
     savedSelections: decodeSavedSelections(manifest.document.savedSelections, files),
   };
+}
+
+/** Puts the file's own selection back, once its picture is decoded, reading an older file's clip as areas. */
+export function documentWithProjectSelection(
+  document: Document,
+  manifest: { readonly version: number },
+  selection: Selection | null,
+  selectionLost = false,
+): Document {
+  const selected = { ...document, selection };
+  if (manifest.version >= ADJUSTMENT_AREA_PROJECT_VERSION) return selected;
+  return selectionLost ? switchOffLegacySelectionNodes(selected) : adoptLegacySelectionAreas(selected);
 }
 
 /** Invalid binary entries are intentionally dropped. Referencing nodes become
@@ -707,7 +736,7 @@ function parseManifest(value: unknown): GimpshopManifest {
     // reload sends them to fix the wrong thing.
     const forward = manifest.format === PROJECT_FORMAT
       && typeof manifest.version === 'number'
-      && manifest.version > DEEP_RASTER_PROJECT_VERSION;
+      && manifest.version > ADJUSTMENT_AREA_PROJECT_VERSION;
 
     throw new Error(forward
       ? 'Unsupported .gimpshop project version. This project was written by a newer build of GIMPshop Web — reload the page to update, then open it again.'
@@ -742,7 +771,9 @@ function parseManifest(value: unknown): GimpshopManifest {
     // Report the version actually read, not a constant: a V3 archive must not
     // claim to be V2. V1 normalizes up to V2 because the V1→V2 difference is a
     // parse-time default the reader has already applied.
-    version: manifest.version === DEEP_RASTER_PROJECT_VERSION
+    version: manifest.version === ADJUSTMENT_AREA_PROJECT_VERSION
+      ? ADJUSTMENT_AREA_PROJECT_VERSION
+      : manifest.version === DEEP_RASTER_PROJECT_VERSION
       ? DEEP_RASTER_PROJECT_VERSION
       : manifest.version === EMBEDDED_SOURCE_PROJECT_VERSION
       ? EMBEDDED_SOURCE_PROJECT_VERSION
@@ -766,7 +797,9 @@ function parseManifest(value: unknown): GimpshopManifest {
       activeLayerId: nullableString(documentRecord.activeLayerId),
       revision: positiveInteger(documentRecord.revision, 'document.revision'),
       selection: parseSelectionManifest(documentRecord.selection),
-      savedSelections: parseSavedSelectionManifests(documentRecord.savedSelections),
+      savedSelections: parseSavedSelectionManifests(documentRecord.savedSelections, SAVED_SELECTION_ASSET_PREFIX),
+      ...(documentRecord.adjustmentAreas === undefined ? {}
+        : { adjustmentAreas: parseSavedSelectionManifests(documentRecord.adjustmentAreas, ADJUSTMENT_AREA_ASSET_PREFIX) }),
       lutAssets: parseLutAssetManifests(documentRecord.lutAssets),
       ...(documentRecord.originalEmbeddedSources !== undefined || manifest.version === EMBEDDED_SOURCE_PROJECT_VERSION
         ? { originalEmbeddedSources: parseEmbeddedSourceManifests(documentRecord.originalEmbeddedSources) } : {}),
@@ -1047,7 +1080,7 @@ function parseSelectionManifest(value: unknown): GimpshopSelectionManifest | nul
  * validated later against these rows by `validateSavedSelection`, so anything
  * that survives here still has to agree with its asset.
  */
-function parseSavedSelectionManifests(value: unknown): GimpshopSavedSelectionManifest[] {
+function parseSavedSelectionManifests(value: unknown, assetPrefix: string): GimpshopSavedSelectionManifest[] {
   if (!Array.isArray(value)) {
     return [];
   }
@@ -1064,7 +1097,7 @@ function parseSavedSelectionManifests(value: unknown): GimpshopSavedSelectionMan
 
     if (
       typeof asset !== 'string'
-      || !asset.startsWith(SAVED_SELECTION_ASSET_PREFIX)
+      || !asset.startsWith(assetPrefix)
       || typeof entry.name !== 'string'
       || typeof entry.width !== 'number'
       || typeof entry.height !== 'number'
@@ -1402,7 +1435,7 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
     }
     const legacyMix = entry.type === 'gradient-map' && typeof rawParams.mix === 'number' && Number.isFinite(rawParams.mix)
       ? Math.min(1, Math.max(0, rawParams.mix)) : 1;
-
+    const area = parseAdjustmentArea(entry.area);
     effects.push({
       id: entry.id,
       type: entry.type,
@@ -1410,6 +1443,7 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
       enabled: booleanValue(entry.enabled, true),
       opacity: Math.min(1, Math.max(0, numberValue(entry.opacity, 1))) * legacyMix,
       ...(entry.selection === 'ignore' ? { selection: 'ignore' as const } : {}),
+      ...(area ? { area } : {}),
       // Additive with no version bump: a reader that drops it draws the same photo, and Ask takes the look for the person's.
       ...(typeof entry.asLeft === 'string' && /^[0-9a-f]{16}$/u.test(entry.asLeft) ? { asLeft: entry.asLeft } : {}),
     });

@@ -524,8 +524,21 @@ describe('accounts list', () => {
     expect(f.sandboxedCalls.some(([, args]) => args.join(' ') === 'auth status')).toBe(false);
   });
 
-  it('prefers a later claude that has the auth commands over an earlier one that has not', async () => {
+  it('reports the newest claude, the copy the engine runs, and signs in with it', async () => {
     const f = everyCli();
+    install(f, `${HOME}/.local/bin/claude`, '2.1.346 (Claude Code)');
+    f.sandboxAnswers.set(`${HOME}/.local/bin/claude auth --help`, { code: 0, stdout: CLAUDE_AUTH_HELP });
+    f.sandboxAnswers.set('/opt/homebrew/bin/claude auth status', { code: 1, stdout: '{"loggedIn":false}' });
+    f.sandboxAnswers.set(`${HOME}/.local/bin/claude auth status`, { code: 0, stdout: '{"loggedIn":true}' });
+    const accounts = createCliAccounts(f.deps);
+    expect((await accounts.list()).clis[0]).toEqual({ id: 'claude', installed: true, version: '2.1.346', signedIn: 'yes' });
+    await accounts.signIn('claude');
+    expect([...f.files.values()][0]!.text).toContain(`exec '${HOME}/.local/bin/claude' auth login`);
+  });
+
+  it('prefers a later claude that has the auth commands over an older one that has not', async () => {
+    const f = everyCli();
+    f.versions.set('/opt/homebrew/bin/claude', '2.1.37 (Claude Code)');
     f.sandboxAnswers.set('/opt/homebrew/bin/claude auth --help', { code: 0, stdout: CLAUDE_OLD_HELP });
     install(f, `${HOME}/.local/bin/claude`, '2.1.340 (Claude Code)');
     f.sandboxAnswers.set(`${HOME}/.local/bin/claude auth --help`, { code: 0, stdout: CLAUDE_AUTH_HELP });
