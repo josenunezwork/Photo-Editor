@@ -32,7 +32,7 @@ Fix: bounded local corrections, new PNG files, exact manifest, before/after shee
 Fix compares every corrected photo with its source and ends each as pass, look or held with a reason (verdict, reason and
 damage in manifest.json). Held: a part is gone, old backdrop is left, a pale part turned white, or lettering got ragged; its
 file is kept for inspection only. Held counts as review for the exit code.
---concurrency N uses 1–16 local workers for report and fix (default: one fewer than available CPUs, bounded to 1–4).
+--concurrency N uses 1–16 local workers for report and fix (default: sized from the idle cores and free memory).
 Shared overlay removal takes PNG/JPEG files directly in DIR. It uses repeated bottom-right artwork,
 writes native-size PNGs for removals and copies abstentions byte-for-byte into images/.
 For cohort-mask removal, --ghost-suppression requires --rail-extrusion and six distinct aligned scenes.
