@@ -100,35 +100,51 @@ const inHomebrew = (entry: string): boolean => HOMEBREW_PREFIXES.some(prefix => 
  * Homebrew prefix that only the admin group can also write. Nobody else can then redirect `path`, so it may be run by its own name. `codexCliProcess.ts` has its own copy; `__fixtures__/ownPathCases.ts` tests both.
  */
 export function resolveOwnPath(path: string, files: CliFiles = NODE_FILES, allowHomebrew = false): string | null {
-  if (!nodePath.isAbsolute(path)) return null;
-  const left = path.split('/');
+  const walk = walkOwnPath(path, files, allowHomebrew);
+  return walk.real === null || files.othersMayWrite(walk.passed) ? null : walk.real;
+}
+
+interface OwnPathWalk {
+  /** Where the path leads by owners and modes alone; null when refused, broken or not absolute. Access lists are not read yet. */
+  readonly real: string | null;
+  readonly passed: readonly string[];
+  /** The entry whose owner or mode ended the walk; null when it ended for another reason or not at all. */
+  readonly open: string | null;
+}
+
+function walkOwnPath(path: string, files: CliFiles, allowHomebrew: boolean): OwnPathWalk {
   const passed = new Set<string>();
+  let open = null as string | null;
+  const end = (real: string | null): OwnPathWalk => ({ real, passed: [...passed], open });
+  if (!nodePath.isAbsolute(path)) return end(null);
+  const left = path.split('/');
   let at = '/';
   let links = 0;
   const closed = (entry: string): 'file' | 'folder' | 'link' | 'other' | null => {
     const info = files.lstat(entry);
-    if (info === null || (info.uid !== files.uid && info.uid !== 0)) return null;
+    if (info === null) return null;
+    if (info.uid !== files.uid && info.uid !== 0) { open = entry; return null; }
     const adminOnly = allowHomebrew && inHomebrew(entry) && info.gid === ADMIN_GROUP && (info.mode & 0o002) === 0;
-    if (info.kind !== 'link' && (info.mode & 0o022) !== 0 && !adminOnly && (info.kind !== 'folder' || (info.mode & 0o1000) === 0)) return null;
+    if (info.kind !== 'link' && (info.mode & 0o022) !== 0 && !adminOnly && (info.kind !== 'folder' || (info.mode & 0o1000) === 0)) { open = entry; return null; }
     passed.add(entry);
     return info.kind;
   };
-  if (closed(at) === null) return null;
+  if (closed(at) === null) return end(null);
   while (left.length > 0) {
     const name = left.shift()!;
     if (name === '' || name === '.') continue;
     if (name === '..') { at = nodePath.dirname(at); continue; }
     const next = nodePath.join(at, name);
     const kind = closed(next);
-    if (kind === null) return null;
+    if (kind === null) return end(null);
     if (kind !== 'link') { at = next; continue; }
     const target = files.readlink(next);
     links += 1;
-    if (target === null || target === '' || links > MAX_LINKS) return null;
+    if (target === null || target === '' || links > MAX_LINKS) return end(null);
     left.unshift(...target.split('/'));
     if (nodePath.isAbsolute(target)) at = '/';
   }
-  return files.othersMayWrite([...passed]) ? null : at;
+  return end(at);
 }
 
 const OLLAMA_APP = '/Applications/Ollama.app/Contents/Resources/ollama';
@@ -147,6 +163,22 @@ export function canRunCli(path: string, files: CliFiles = NODE_FILES): boolean {
   const info = real === null ? null : files.lstat(real);
   // Who may write the file was settled above.
   return info !== null && info.kind === 'file' && (info.mode & 0o111) !== 0;
+}
+
+/**
+ * The folder, link or file that makes `canRunCli` refuse the CLI at `path`: another account can change it. Null when the
+ * CLI is absent, broken, no program or allowed, and when the access lists could not be read, since then nothing is known
+ * to be open.
+ */
+export function refusedAt(path: string, files: CliFiles = NODE_FILES): string | null {
+  if (path === OLLAMA_APP || files.lstat(path) === null) return null;
+  const walk = walkOwnPath(path, files, true);
+  if (walk.real === null) return walk.open;
+  const info = files.lstat(walk.real);
+  if (info === null || info.kind !== 'file' || (info.mode & 0o111) === 0 || !files.othersMayWrite(walk.passed)) return null;
+  // `/` comes first, so an unreadable list answers with it.
+  const entry = walk.passed.find(passed => files.othersMayWrite([passed])) ?? null;
+  return entry === '/' ? null : entry;
 }
 
 /** Kind and mode of the CLI at `path`, links followed; null when absent or `canRunCli` refuses it. */
@@ -173,10 +205,12 @@ const CODEX_NATIVE = process.arch === 'arm64'
  * - fnm: `<base>/node-versions/<version>/installation/bin`, its three default bases;
  * - Bun: `~/.bun/bin`; pnpm on macOS: `~/Library/pnpm/bin`, and `~/Library/pnpm` itself before pnpm 11;
  * - claude's older local npm install: `~/.claude/local`.
- * npm's `codex` is a script that needs `node`, so the program inside its package comes first.
+ * npm's `codex` is a script that needs `node`, so the program inside its package comes first. `usable` is replaced only
+ * to ask why a copy is refused (`refusedAt`), never to run one.
  */
-export function versionManagerPaths(home: string, name: string, files: CliFiles = NODE_FILES): readonly string[] {
-  const usable = (path: string): boolean => canRunCli(path, files);
+export function versionManagerPaths(
+  home: string, name: string, files: CliFiles = NODE_FILES, usable: (path: string) => boolean = path => canRunCli(path, files),
+): readonly string[] {
   // The limit counts Node versions that hold the CLI, so newer ones without it do not hide an older one with it.
   const inVersions = (folder: string, prefix: string): string[] => {
     const found: string[][] = [];

@@ -7,6 +7,8 @@ import { isAbsolute, join } from 'node:path';
 import { generalImageEngineProblemResetAt, type GeneralImageEngineProblem, type GeneralImageEngineProblemTool } from '@/lib/automation/generalImage/engineProblem';
 import { currentGeneralImageProviderState, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { isRecord } from '@/lib/guards';
+// These two modules import each other: use nothing from this one while either is still loading.
+import { codexCliEnvironment } from './codexCliProcess';
 import { CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS, diagnoseClaudeFailureStream, type ClaudeCliFailureDiagnostic } from './claudeCliProtocol';
 
 export interface ClaudeCliExecutableProfile { readonly version: string; readonly bytes: number; readonly sha256: string }
@@ -102,10 +104,13 @@ function killGroup(pid: number, signal: NodeJS.Signals): void { try { process.ki
  * MAX_STRUCTURED_OUTPUT_RETRIES is the CLI's cap on failed StructuredOutput calls, so it equals the attempt cap: the pinned
  * 2.1.314 ends error_max_structured_output_retries once failures reach it (at '1', after the first malformed answer). Wave 36
  * lost 9 of 14 expert reviews to that first failure; with three attempts every replay was admitted in two or three.
+ * `executable` is the path the CLI was asked for by, whose folder goes first on PATH under codex's rule.
  */
-function environment(maxOutputTokens: number): NodeJS.ProcessEnv {
+function environment(maxOutputTokens: number, executable: string): NodeJS.ProcessEnv {
   const value: NodeJS.ProcessEnv = {};
   for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']) if (process.env[key] !== undefined) value[key] = process.env[key];
+  const { PATH } = codexCliEnvironment(process.env, executable);
+  if (PATH !== undefined) value.PATH = PATH;
   return { ...value, CLAUDE_CODE_MAX_RETRIES: '0', MAX_STRUCTURED_OUTPUT_RETRIES: String(CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens), CLAUDE_CODE_DISABLE_FAST_MODE: '1', DISABLE_AUTOUPDATER: '1' };
 }
 export interface ClaudeProcessReceipt {
@@ -180,7 +185,7 @@ export async function runClaudeCliProcess(input: ClaudeProcessInput, signal: Abo
     await recheckClaudeExecutable(input.executable, signal, workEnd);
     input.beforeDispatch?.();
     active(signal, workEnd);
-    child = spawn(input.executable.path, args, { cwd: workspace, env: environment(input.maxOutputTokens), detached: true, stdio: 'pipe' });
+    child = spawn(input.executable.path, args, { cwd: workspace, env: environment(input.maxOutputTokens, input.executable.requestedPath), detached: true, stdio: 'pipe' });
     pid = child.pid ?? null; absent = false;
     if (pid !== null) try { void Promise.resolve(input.onStart?.(pid)).catch(() => undefined); } catch { /* Observers do not control the child. */ }
     child.once('close', code => { exitCode = code; closed = true; });

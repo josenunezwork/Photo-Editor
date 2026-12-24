@@ -11,6 +11,7 @@ import {
   renameSync,
   symlinkSync,
 } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
@@ -21,6 +22,7 @@ import {
   candidatePaths,
   canRunCli,
   cliSearchPath,
+  refusedAt,
   resolveOwnPath,
   CODEX_CONFIG_OVERRIDES,
   CODEX_TOOLS_OFF,
@@ -42,6 +44,7 @@ import {
 } from './aiCliCatalog';
 import {
   accountCandidates,
+  accountRefusal,
   createCliAccounts,
   nodeCliAccountsDeps,
   OPEN,
@@ -464,6 +467,45 @@ describe('CLIs installed with a version manager', () => {
     expect(signInScript(path, 'claude')).toContain(`\nexec '${path}' auth login\n`);
   });
 
+  it('names the folder a tool was refused for, and says nothing of one that is absent or cannot run', async () => {
+    const list = async () => (await createCliAccounts({ ...nodeCliAccountsDeps(nodePath.join(person, 'data')), home: person, refusedAt: id => accountRefusal(id, person),
+      stat: path => (path.startsWith(person) ? nodeCliAccountsDeps(nodePath.join(person, 'data')).stat(path) : Promise.resolve(null)) }).list()).clis;
+    const agy = put('.local/bin/agy', says('1.5.29'));
+    expect((await list()).find(cli => cli.id === 'agy')).toEqual({ id: 'agy', installed: true, version: '1.5.29', signedIn: 'unknown' });
+    chmodSync(nodePath.dirname(agy), 0o775);
+    const refused = (await list()).find(cli => cli.id === 'agy');
+    expect(refused).toEqual({ id: 'agy', installed: false, signedIn: 'unknown', refusedAt: '~/.local/bin' });
+    expect(parseResponse('accounts.list', { ok: true, value: { clis: [refused] } }).ok).toBe(true);
+    chmodSync(nodePath.dirname(agy), 0o755);
+    // Through a link, the folder that is open, not the one the link is in; and by the name the home has or the one it leads to.
+    symlinkSync(put('shared/deep/cli', says('0.65.0')), nodePath.join(person, '.local/bin/gemini'));
+    chmodSync(nodePath.join(person, 'shared'), 0o777);
+    expect(accountRefusal('gemini', person)).toBe('~/shared');
+    const named = `${person}-link`;
+    symlinkSync(person, named);
+    try { expect(accountRefusal('gemini', named)).toBe('~/shared'); } finally { rmSync(named); }
+    // A version manager's copy, a file that is itself open, and one that could not run anyway.
+    chmodSync(put(`${NVM}/v22.4.1/bin/claude`, says('2.1.346')), 0o757);
+    expect(accountRefusal('claude', person)).toBe(`~/${NVM}/v22.4.1/bin/claude`);
+    chmodSync(agy, 0o644);
+    expect(accountRefusal('agy', person)).toBeNull();
+    rmSync(agy);
+    expect((await list()).find(cli => cli.id === 'agy')).toEqual({ id: 'agy', installed: false, signedIn: 'unknown' });
+  });
+
+  it.runIf(process.platform === 'darwin')('names the entry whose access list lets others in, and nothing when the lists cannot be read', () => {
+    const folder = nodePath.join(person, '.local/bin');
+    const cli = put('.local/bin/agy', says('1.5.29'));
+    execFileSync('/bin/chmod', ['+a', 'everyone allow add_file', folder]);
+    expect(accountRefusal('agy', person)).toBe('~/.local/bin');
+    execFileSync('/bin/chmod', ['-N', folder]);
+    const kinds = (at: string) => (at === cli ? 'file' as const : 'folder' as const);
+    const files = (othersMayWrite: CliFiles['othersMayWrite']): CliFiles => ({ uid: 501, list: () => [], readlink: () => null, othersMayWrite,
+      lstat: at => ({ kind: kinds(at), mode: 0o755, uid: 501, gid: 20 }) });
+    expect(refusedAt(cli, files(() => true))).toBeNull();
+    expect(canRunCli(cli, files(() => true))).toBe(false);
+  });
+
   it('checks again just before a run: a folder opened up after detection runs nothing', async () => {
     const real = put('safe/cli', says('2.1.346'));
     const cli = nodePath.join(person, '.local/bin/claude');
@@ -635,6 +677,7 @@ function fake(): Fake {
   let folderCount = 0;
   f.deps = {
     home: HOME,
+    refusedAt: () => null,
     stat: path => Promise.resolve(f.installed.get(path) ?? null),
     version: path => (f.versions.has(path) ? Promise.resolve(f.versions.get(path)!) : Promise.reject(new Error('no'))),
     sandboxed: (path, args) => {

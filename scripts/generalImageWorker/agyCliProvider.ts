@@ -580,8 +580,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
               reported = AGY_CLI_USAGE_LIMIT;
               options.onUnavailable?.(AGY_CLI_USAGE_LIMIT);
             }
-            // A deadline or inactivity stop is named as such: its diagnostics include the warm server's shared stderr
-            // tail, which may hold an earlier or sibling turn's limit line.
+            // A deadline or inactivity stop is named as such: its diagnostics include what the shared
+            // server wrote during the turn, which may be a sibling turn's limit line.
             const timedOut = processReceipt.failure === 'deadline' || processReceipt.failure === 'inactivity';
             const refusalCause = processReceipt.failure === 'deadline' ? 'turn-deadline' : timedOut ? null : agyRefusalCause(result);
             const stateKind = generalImageProviderStateKindForCause(refusalCause);
@@ -592,8 +592,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             const ownCause = result.ownPromptRefused === true && result.ownPromptError !== undefined
               ? agyRefusalCause(classifyAgyFailureText(result.ownPromptError))
               : null;
-            // Only the error that refused this turn may say when the quota comes back. The shared output keeps the line of
-            // an earlier refusal, whose wait would start over on every later failure and hold Send Again past the reset.
+            // Only the error that refused this turn may say when the quota comes back. The server's output during the
+            // turn may hold a sibling's line, whose wait is not this turn's.
             const usedUp = stateKind === 'quota' ? quotaUsedUp(ownCause === 'provider-quota' ? agyResetWaitMs(result.ownPromptError ?? '') : null) : null;
             if (stateKind) providerState = usedUp?.state ?? { kind: stateKind, since: Date.now() };
             const baseDetail = `agy-cli:process:${processReceipt.failure ?? 'exit'}`;

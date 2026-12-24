@@ -521,6 +521,59 @@ describe('Power screen choices', () => {
     expect(row('[data-key-held="openai"]').textContent).toContain(COPY.oldKeyHeld);
   });
 
+  it('a choice whose restart took the new key clears the old-key line', async () => {
+    const held = { ...PAID, planner: { chosen: 'openai', choices: ['claude-cli', 'openai'], saved: 'openai' }, keysInUse: ['openai'] } as DesktopEngineSetup;
+    const f = await start(held, { ...held, planner: { ...held.planner, chosen: 'claude-cli', saved: 'claude-cli' } });
+    await refuseAndReplace(f);
+    expect(row('[data-key-held="openai"]').textContent).toContain(COPY.oldKeyHeld);
+    fireEvent.click(card('thinking'));
+    // Too busy to restart: the engine still holds the old key.
+    f.actions.restartEngine.mockResolvedValueOnce('busy');
+    await act(async () => { fireEvent.click(choice('claude-cli')); });
+    await flush();
+    expect(row('[data-key-held="openai"]')).not.toBeNull();
+    f.actions.configureEngine.mockResolvedValue(held);
+    f.actions.restartEngine.mockResolvedValue('restarted');
+    fireEvent.click(card('thinking'));
+    fireEvent.click(choice('openai'));
+    await act(async () => { fireEvent.click(within(row('[data-power-spend]')).getByRole('button', { name: COPY.useKey })); });
+    await flush();
+    expect(f.actions.restartEngine).toHaveBeenCalledTimes(2);
+    expect(row('[data-key-held="openai"]')).toBeNull();
+  });
+
+  it('a key replaced while the engine restarts is still said to be waiting', async () => {
+    const f = await start({ ...PAID, keysInUse: ['openai'] }, { ...FREE, keysInUse: ['openai'] });
+    let finish = (_: RestartOutcome) => undefined as void;
+    f.actions.restartEngine.mockImplementationOnce(() => new Promise<RestartOutcome>(resolve => { finish = resolve; }));
+    fireEvent.click(card('pictures'));
+    await act(async () => { fireEvent.click(choice('none')); });
+    await flush();
+    await refuseAndReplace(f);
+    await act(async () => { finish('restarted'); });
+    await flush();
+    expect(row('[data-key-held="openai"]').textContent).toContain(COPY.oldKeyHeld);
+  });
+
+  it('a tool the app refuses to run says where, and an absent one says it is not installed', async () => {
+    const f = fakeHost();
+    const clis = LIST.clis.map(cli => (cli.id === 'codex' ? { id: cli.id, installed: false, signedIn: 'unknown' as const, refusedAt: '~/shared' } : cli));
+    f.accounts.list.mockResolvedValue({ ok: true as const, value: { clis } });
+    await mount(f);
+    expect(row('[data-cli-row="codex"]').textContent).toContain('~/shared');
+    expect(row('[data-cli-row="codex"] [data-source-state]').dataset.sourceState).toBe('refused');
+    expect(row('[data-cli-row="agy"] [data-source-state]').dataset.sourceState).toBe('not-installed');
+  });
+
+  it('asks for the refusals, and asks again plainly when an older shell refuses the question', async () => {
+    const f = fakeHost();
+    f.accounts.list.mockImplementation((async (request: { refusals?: true }) => (
+      request.refusals ? { ok: false, code: 'bad-request' } : { ok: true, value: LIST })) as never);
+    await mount(f);
+    expect(f.accounts.list.mock.calls).toEqual([[{ refusals: true }], [{}]]);
+    expect(row('[data-cli-row="claude"]').dataset.cliState).toBe('yes');
+  });
+
   it('[R2-2] focus stays on the source after its key is replaced', async () => {
     const f = await start(FREE);
     await refuseAndReplace(f);

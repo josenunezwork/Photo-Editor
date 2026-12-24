@@ -711,6 +711,8 @@ interface WarmTurnState {
   promptErrored: boolean;
   /** This turn's own session/prompt error (JSON, at most 512 chars). */
   promptErrorText: string;
+  /** What agy wrote to stderr since this turn's prompt, or since the turn took the server while no prompt is written. */
+  errorOutput: string;
   onActivity?: () => void;
   failTurn?: (reason: NonNullable<AgyProcessReceipt['failure']>) => void;
 }
@@ -747,6 +749,8 @@ interface WarmAcpServer {
   readonly sessions: Map<string, WarmTurnState>;
   readonly warmSessions: Map<string, WarmAcpSession>;
   readonly turns: Set<WarmTurnState>;
+  /** Turns still collecting `errorOutput`. A turn stays here until its result is built, after `turns` has let it go: a dying agy's last line comes late. */
+  readonly listening: Set<WarmTurnState>;
   /** Settles once, when the lifecycle owner has collected this server. */
   readonly collected: Promise<ServerCollection>;
   readonly resolveCollected: (value: ServerCollection) => void;
@@ -955,6 +959,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       sessions: new Map(),
       warmSessions: new Map(),
       turns: new Set(),
+      listening: new Set(),
       collected,
       resolveCollected,
     };
@@ -1067,8 +1072,9 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     });
     child.stderr!.on('data', (chunk: Buffer) => {
       server.stderrBytes += chunk.length;
-      const appended = server.stderrTail + chunk.toString('utf8');
-      server.stderrTail = appended.length > MAX_STDERR_TAIL_CHARS ? appended.slice(-MAX_STDERR_TAIL_CHARS) : appended;
+      const text = chunk.toString('utf8');
+      server.stderrTail = (server.stderrTail + text).slice(-MAX_STDERR_TAIL_CHARS);
+      for (const turn of server.listening) turn.errorOutput = (turn.errorOutput + text).slice(-MAX_STDERR_TAIL_CHARS);
     });
 
     try {
@@ -1223,6 +1229,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         replyStarted: false,
         promptErrored: false,
         promptErrorText: '',
+        errorOutput: '',
       };
 
       const clearInactivity = () => {
@@ -1261,7 +1268,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         armInactivity();
 
         try {
-          server = await acquireServer(input.executable, args, input.deadline, turnAbort.signal, acquired => { acquired.turns.add(turn); });
+          server = await acquireServer(input.executable, args, input.deadline, turnAbort.signal, acquired => { acquired.turns.add(turn); acquired.listening.add(turn); });
         } catch (bootErr) {
           const msg = bootErr instanceof Error ? bootErr.message : '';
           if (bootErr instanceof PlannerExecutableChangedError) {
@@ -1447,6 +1454,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
 
         // 4. session/prompt. Marked before the write: a write that fails half way may still have reached agy.
         promptWritten = true;
+        turn.errorOutput = '';
         const promptRpc = sendRpc(
           server,
           'session/prompt',
@@ -1548,8 +1556,9 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       }
 
       const succeeded = turn.failure === null && turn.promptDone;
-      const stderrSnapshot = server?.stderrTail ?? '';
-      const combinedDiag = !succeeded ? `${turn.errorText} ${stderrSnapshot}` : '';
+      server?.listening.delete(turn);
+      // Never the server's whole tail: a limit line from an earlier turn would name this turn's unrelated failure.
+      const combinedDiag = !succeeded ? `${turn.errorText} ${turn.errorOutput}` : '';
       const errorDetail = !succeeded ? sanitizeErrorDetail(combinedDiag) : undefined;
       const receipt: AgyProcessReceipt = Object.freeze({
         pid,
