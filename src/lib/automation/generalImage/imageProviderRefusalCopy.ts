@@ -1,10 +1,10 @@
-import { AGY_REFUSAL_COPY, type GeneralImageProviderRefusal } from './imageProviderRefusal';
+import { AGY_NO_ROOM_COPY, AGY_USED_UP_COPY, type GeneralImageProviderRefusal } from './imageProviderRefusal';
 
 const names = { gemini: 'Gemini', openai: 'OpenAI', agy: 'Google (through your Antigravity sign-in)' } as const;
 export const GENERAL_IMAGE_PROVIDER_REFUSAL_COPY = Object.freeze({
   declined: ({ provider, reason }: GeneralImageProviderRefusal) => reason === 'no-room'
-    ? provider === 'agy' ? AGY_REFUSAL_COPY['agy-no-room'] : `${names[provider]} has no room for images right now.`
-    : reason === 'quota' && provider === 'agy' ? AGY_REFUSAL_COPY['agy-used-up']
+    ? provider === 'agy' ? AGY_NO_ROOM_COPY : `${names[provider]} has no room for images right now.`
+    : reason === 'quota' && provider === 'agy' ? AGY_USED_UP_COPY
     : reason === 'not-billed'
     ? `${names[provider]} declined the image request and did not charge for it.`
     : reason === 'billing'

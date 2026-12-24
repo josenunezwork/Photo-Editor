@@ -1,6 +1,6 @@
 import { proposalDiagnosticFromDetail, type GeneralImageProposalDiagnostic } from './proposalDiagnostic';
 import type { GeneralImageEngineProblem } from './engineProblem';
-import { AGY_REFUSAL_COPY, parseGeneralImageProviderRefusal, type GeneralImageProviderRefusal } from './imageProviderRefusal';
+import { AGY_NO_ROOM_COPY, AGY_USED_UP_COPY, parseGeneralImageProviderRefusal, type GeneralImageProviderRefusal } from './imageProviderRefusal';
 import { parseGeneralImageImageReceipt } from './imageReceipt';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from './deliveryGateCopy';
@@ -196,12 +196,13 @@ export function parseGeneralImageImageResponseDiagnostic(value: unknown): Genera
   return Object.freeze({ revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason: 'image-geometry', expectedWidth: geometry.expectedWidth as number, expectedHeight: geometry.expectedHeight as number, observedWidth: geometry.observedWidth as number, observedHeight: geometry.observedHeight as number });
 }
 
-/** Closed provider failure information never contains raw provider messages. */
+/** Closed provider failure information never contains raw provider messages. No spread here: it would put the whole table into every bundle that imports this file. */
 export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'invalid-request': GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE,
   'invalid-input': 'The image service could not read this photo or mask. Choose New Request and try another photo or selection.',
   'names-local-file': 'This request names a file on this Mac, so it was not sent through Antigravity.',
-  ...AGY_REFUSAL_COPY,
+  'agy-used-up': AGY_USED_UP_COPY,
+  'agy-no-room': AGY_NO_ROOM_COPY,
   'agy-no-picture': 'Google sent back no picture after several tries. Try again in a few minutes.',
   'agy-too-soft': 'This edit is too large for Antigravity: the new part would come back softer than your photo, so nothing was sent. Choose a smaller area or another image service.',
   'unchecked-send': 'A picture may have been sent without the usual check, so the result was thrown away.',

@@ -7,10 +7,8 @@ export type GeneralImageProviderRefusal = Readonly<{
 }>;
 
 /** The two refusals of the person's own agy, as they are told; `errors.ts` has them as failure reasons. */
-export const AGY_REFUSAL_COPY = Object.freeze({
-  'agy-used-up': 'Your Antigravity plan has no images left for now.',
-  'agy-no-room': 'Google has no room for images right now.',
-});
+export const AGY_USED_UP_COPY = 'Your Antigravity plan has no images left for now.';
+export const AGY_NO_ROOM_COPY = 'Google has no room for images right now.';
 /** The refusal a failure reason stands for: one that came before anything was sent travels only as its reason. */
 export function imageProviderRefusalOfReason(reason: string | undefined): GeneralImageProviderRefusal | undefined {
   return reason === 'agy-used-up' ? { provider: 'agy', reason: 'quota' } : reason === 'agy-no-room' ? { provider: 'agy', reason: 'no-room' } : undefined;
