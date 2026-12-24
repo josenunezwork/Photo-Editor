@@ -62,9 +62,7 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
 }));
 vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({
-  NextStepsStrip: () => null,
-}));
+vi.mock('@/ui/layout/lazyEditorSurfaces', () => ({ NextStepsStripMount: () => null }));
 
 import { MenuBar } from './MenuBar';
 

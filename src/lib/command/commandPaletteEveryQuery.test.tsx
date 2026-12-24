@@ -24,7 +24,7 @@ vi.mock('@/ui/layout/CommandPalette', () => ({
   CommandPalette: ({ commands }: { commands: readonly PaletteCommand[] }) => { palette.latest = commands; return null; },
 }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({ NextStepsStrip: () => null }));
+vi.mock('@/ui/layout/lazyEditorSurfaces', () => ({ NextStepsStripMount: () => null }));
 
 const original = useEditorStore.getState();
 type EditorPatch = Partial<ReturnType<typeof useEditorStore.getState>>;

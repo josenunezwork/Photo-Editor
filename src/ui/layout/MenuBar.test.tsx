@@ -301,6 +301,10 @@ vi.mock('@/ui/layout/CommandPalette', () => ({
   },
 }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
+// The file the strip's mount loads from also holds every panel; only the mount matters here.
+vi.mock('@/ui/layout/lazyEditorSurfaces', async () => ({
+  NextStepsStripMount: (await import('@/ui/canvas/overlay/NextStepsStripMount')).NextStepsStripMount,
+}));
 vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({
   // The strip itself belongs to another surface; what MenuBar owns is the
   // collapsed state it hands over and the write-through when that changes.
