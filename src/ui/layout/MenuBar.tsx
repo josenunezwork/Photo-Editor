@@ -17,7 +17,6 @@ import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWo
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
-import { NO_MENU_ICON } from '@/ui/layout/menuBar/useMenuIcons';
 import { foldRefusedSubmenu, menuFamily, refusedWhole } from '@/ui/layout/menuBar/menuFamilies';
 import { filterTitle, plainRowOriginalLabel, workspaceMenu, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 
@@ -118,7 +117,7 @@ import {
 import { hubMenuRows, hubPaletteCommandAvailability, menuItemRequiresInput } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openNewAdjustmentLayer, openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
-import { REPEAT_LAST_FILTER_COPY, recordAppliedPhotoAction, repeatLastFilter, repeatLastFilterLabel, useRecentFilters, type LastAppliedFilterV1 } from '@/lib/shell/repeatLastFilter';
+import { recordAppliedPhotoAction, useRecentFilters } from '@/lib/shell/repeatLastFilter';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
@@ -209,6 +208,7 @@ import { menuCommandTitle, menuLeafPaletteId } from './menuBar/menuCommandTitle'
 import { selectMenu } from './menuBar/selectMenu';
 import { viewMenu } from './menuBar/viewMenu';
 import { windowMenu } from './menuBar/windowMenu';
+import { filterMenu } from './menuBar/filterMenu';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Deferred UI boundaries         — The Ask button, the command synonyms and the recipe data load on first use; the dialogs are menuBar/lazyMenuBarDialogs.ts.
@@ -2470,14 +2470,6 @@ export function MenuBar() {
       },
     ];
 
-    const [lastFilter = null, ...olderFilters] = recentFilters;
-    const repeatFilterAvailability = (filter: LastAppliedFilterV1 | null): Partial<DropdownItem> => ({
-      disabled: !filter || (filter.kind === 'photo-action' ? bakedFilterAvailability.disabled : !canAddEffect),
-      disabledReason: !hasDocument ? noDocumentReason
-        : filter?.kind === 'photo-action' ? bakedFilterRefusal ?? REPEAT_LAST_FILTER_COPY.noPhotoLayer
-        : !canAddEffect ? REPEAT_LAST_FILTER_COPY.noLayer : REPEAT_LAST_FILTER_COPY.noFilter,
-    });
-
     // `paletteOnly` rows never render in the menu; they register in the palette
     // and automation catalog under their menu's group, keeping older command
     // ids (saved recipes, palette searches) working after a row leaves the menu.
@@ -3369,32 +3361,9 @@ export function MenuBar() {
         actions, activeLayer, canReselect, colorRangeCommand, document, hasDocument, hasSavedSelection, hasSelection,
         invertSelection, openSelectionAdjustDialog, quickMaskActive, selectAll, selectLuminosity, selectNone,
       }),
-      {
-        label: 'Filter',
-        // Denoise lives once, in Image ▸ Repair & Detail beside the other noise removers; the
-        // palette and search still find it from anywhere.
-        items: [
-          {
-            label: repeatLastFilterLabel(lastFilter),
-            commandId: 'editor.filter.repeat-last-filter',
-            shortcut: SHORTCUTS.repeatLastFilter,
-            ...repeatFilterAvailability(lastFilter),
-            onSelect: () => { repeatLastFilter(actions); },
-          },
-          ...(olderFilters.length ? [{ label: '-', groupLabel: REPEAT_LAST_FILTER_COPY.recent }] : []),
-          // Shortcuts to one command with other settings, so none registers: each reports itself as Repeat.
-          ...olderFilters.map((filter): DropdownItem => ({
-            commandId: 'editor.filter.repeat-last-filter',
-            menuOnly: true,
-            icon: NO_MENU_ICON,
-            label: filter.label,
-            ...repeatFilterAvailability(filter),
-            onSelect: () => { repeatLastFilter(actions, filter); },
-          })),
-          { label: '-' },
-          ...opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
-        ],
-      },
+      filterMenu({
+        actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters,
+      }),
       viewMenu({
         actions, allPanelsItem, appearance, canFitViewToActiveLayer, canFitViewToSelection, changeExperienceMode,
         clearGuides, compareEffectsEnabled, copyNavigatorViewSummary, effectComparisonMeta, experienceMode,
