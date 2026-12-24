@@ -99,14 +99,14 @@ import {
   loadInspectorDisclosurePrefs,
   persistInspectorDisclosurePrefs,
 } from '@/lib/shell/panelDockView';
-import type { PropertiesPanelEmptyAction } from '@/lib/shell/propertiesPanelState';
+import type { AdjustPanelEmptyAction } from '@/lib/shell/adjustPanelState';
 import {
   inspectorLayerNote,
   inspectorSelectionNote,
   layerPositionDisabledReason,
   pixelLayerFitDisabledReason,
-  propertiesPanelEmptyState,
-} from '@/lib/shell/propertiesPanelNotes';
+  adjustPanelEmptyState,
+} from '@/lib/shell/adjustPanelNotes';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
@@ -322,7 +322,7 @@ function LayerAnchorGlyph({ anchor }: { anchor: LayerAnchor }) {
   );
 }
 
-function PropertiesEmptyActionIcon({ kind }: { kind: PropertiesPanelEmptyAction['kind'] }) {
+function PropertiesEmptyActionIcon({ kind }: { kind: AdjustPanelEmptyAction['kind'] }) {
   if (kind === 'open-file') {
     return <FileImage aria-hidden="true" className="h-3.5 w-3.5" />;
   }
@@ -397,7 +397,7 @@ function AddPopover({
 
 // ── 2. Panel orchestration ───────────────────────────────────────────────────
 
-export function PropertiesPanel({ active = true }: { active?: boolean }) {
+export function AdjustPanel({ active = true }: { active?: boolean }) {
   const actions = useCanvasActions();
   // Held through an effect parameter or opacity drag; the node editor, the opacity control and
   // the effect row's percentage read the live node themselves.
@@ -611,7 +611,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const visibleLookPresetCount = filteredBuiltInLookPresets.length + filteredCustomLookPresets.length;
   const totalLookPresetCount = OP_PRESETS.length + customPresets.length;
   const lookPresetEmptyState = visibleLookPresetCount === 0 ? effectPresetSearchEmptyState(lookPresetSearch) : null;
-  const emptyState = !activeLayer ? propertiesPanelEmptyState(Boolean(document)) : null;
+  const emptyState = !activeLayer ? adjustPanelEmptyState(Boolean(document)) : null;
   const visibleLookPresetIds = useMemo(
     () => new Set([...filteredBuiltInLookPresets, ...filteredCustomLookPresets].map((preset) => preset.id)),
     [filteredBuiltInLookPresets, filteredCustomLookPresets],
@@ -934,7 +934,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     };
   }, [active, activeLayer, bridge, histogramDocumentRevision]);
 
-  const runEmptyStateAction = (kind: PropertiesPanelEmptyAction['kind']) => {
+  const runEmptyStateAction = (kind: AdjustPanelEmptyAction['kind']) => {
     if (kind === 'open-file') {
       void actions?.openFilePicker();
     } else if (kind === 'try-sample') {
@@ -947,7 +947,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   };
 
   if (!activeLayer) {
-    const state = emptyState ?? propertiesPanelEmptyState(Boolean(document));
+    const state = emptyState ?? adjustPanelEmptyState(Boolean(document));
     // Digital layout is guide metadata for a feature most sessions never open, so it leads the
     // Inspector only when this document actually has a frame; otherwise it sits under the panel's
     // own content. Exactly one position renders, so the section never mounts twice and the DOM

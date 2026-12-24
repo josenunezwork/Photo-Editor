@@ -10,7 +10,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PropertiesPanel } from './PropertiesPanel';
+import { AdjustPanel } from './AdjustPanel';
 import { VECTOR_STYLE_COPY } from './properties/vectorSectionCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { useEditorStore } from '@/state/editorStore';
@@ -76,7 +76,7 @@ function renderInspectorWithShapeLayer(): void {
   render(
     <CanvasActionsProvider>
       <TooltipProvider>
-        <PropertiesPanel />
+        <AdjustPanel />
       </TooltipProvider>
     </CanvasActionsProvider>,
   );

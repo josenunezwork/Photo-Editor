@@ -8,7 +8,7 @@
 
 import { FIRST_RUN_EMPTY_COPY as COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
-import type { LayerPositionTarget, PropertiesPanelEmptyState, VectorLayerGateTarget } from '@/lib/shell/propertiesPanelState';
+import type { LayerPositionTarget, AdjustPanelEmptyState, VectorLayerGateTarget } from '@/lib/shell/adjustPanelState';
 import type { Layer } from '@/model/Layer';
 
 export function layerStyleSliderRange(
@@ -34,7 +34,7 @@ export function vectorSectionDisabledReason(layer: VectorLayerGateTarget | null)
   return null;
 }
 
-export function propertiesPanelEmptyState(hasDocument: boolean): PropertiesPanelEmptyState {
+export function adjustPanelEmptyState(hasDocument: boolean): AdjustPanelEmptyState {
   if (!hasDocument) {
     return {
       actions: [],

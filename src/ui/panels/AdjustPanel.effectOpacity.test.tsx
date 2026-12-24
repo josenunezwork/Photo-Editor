@@ -19,7 +19,7 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ADJUSTMENT_DISCLOSURE_COPY } from './properties/AdjustmentDisclosure';
-import { PropertiesPanel } from './PropertiesPanel';
+import { AdjustPanel } from './AdjustPanel';
 
 const SLIDER_LABEL = 'Effect strength';
 const PERCENT_LABEL = 'Effect strength percent';
@@ -66,7 +66,7 @@ function renderOpacityEditor(startingOpacity = 0.5, effectType: AdjustmentOpType
   render(
     <CanvasActionsProvider>
       <TooltipProvider>
-        <PropertiesPanel />
+        <AdjustPanel />
       </TooltipProvider>
     </CanvasActionsProvider>,
   );
@@ -99,7 +99,7 @@ function stubPointerTrack(root: HTMLElement) {
   });
 }
 
-describe('PropertiesPanel effect opacity native history gestures', () => {
+describe('AdjustPanel effect opacity native history gestures', () => {
   it('records a keyboard nudge as one undoable command carrying the final value', async () => {
     const editor = renderOpacityEditor();
     const user = userEvent.setup();

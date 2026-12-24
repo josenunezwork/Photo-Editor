@@ -8,7 +8,7 @@ import { createLutAsset } from '@/model/LutAsset';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
-import { PropertiesPanel } from './PropertiesPanel';
+import { AdjustPanel } from './AdjustPanel';
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
@@ -31,7 +31,7 @@ function openFresh(type: AdjustmentOpType) {
   useEditorStore.getState().newDocument(40, 30, 'white');
   useEditorStore.getState().addEffectToActiveLayer('vibrance');
   useEditorStore.getState().clearHistory();
-  const { container } = render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+  const { container } = render(<CanvasActionsProvider><TooltipProvider><AdjustPanel /></TooltipProvider></CanvasActionsProvider>);
   act(() => useEditorStore.getState().addEffectToActiveLayer(type));
   const node = effects().at(-1)!;
   expect(node.type).toBe(type);
@@ -85,7 +85,7 @@ describe('Escape in a freshly added parameterised adjustment or filter panel', (
     useEditorStore.getState().newDocument(40, 30, 'white');
     useEditorStore.getState().addEffectToActiveLayer('vibrance');
     useEditorStore.getState().clearHistory();
-    const { container } = render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+    const { container } = render(<CanvasActionsProvider><TooltipProvider><AdjustPanel /></TooltipProvider></CanvasActionsProvider>);
     const doc = useEditorStore.getState().document!;
     const asset = await createLutAsset(createId('lut'), {
       title: 'Keep Me',

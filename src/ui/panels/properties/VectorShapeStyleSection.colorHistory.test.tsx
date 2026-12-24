@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
-import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
+import { AdjustPanel } from '@/ui/panels/AdjustPanel';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { undoColorPick } from './undoColorPick';
@@ -72,7 +72,7 @@ function renderShapeInspector(gradient = false): string {
   render(
     <CanvasActionsProvider>
       <TooltipProvider>
-        <PropertiesPanel />
+        <AdjustPanel />
       </TooltipProvider>
     </CanvasActionsProvider>,
   );

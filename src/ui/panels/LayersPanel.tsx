@@ -82,7 +82,7 @@ import {
 import {
   rasterizeVectorLayerDisabledReason,
   vectorPathToSelectionDisabledReason,
-} from '@/lib/shell/propertiesPanelState';
+} from '@/lib/shell/adjustPanelState';
 import type { Document, LayerColorFilter } from '@/model/Document';
 import { filterLayerTreeTopDown } from '@/lib/layer/layerSearch';
 import { findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel } from '@/model/Layer';

@@ -11,7 +11,7 @@ import type { CurveMap } from '@/model/AdjustmentNode';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge, type ScopeSourceData } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
-import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
+import { AdjustPanel } from '@/ui/panels/AdjustPanel';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { curveSampleTone } from './CurvePhotoPicker';
@@ -69,7 +69,7 @@ function filledBuffer(width: number, height: number, r: number, g: number, b: nu
   return { width, height, data };
 }
 
-describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and PropertiesPanel real defects', () => {
+describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and AdjustPanel real defects', () => {
   it('Defect: curveSampleTone on the Alpha channel samples pixel alpha instead of RGB luminance', () => {
     // src/ui/panels/properties/CurvePhotoPicker.tsx:22-36 handles red/green/blue and falls through
     // to RGB luminance (mapped through curves.red/green/blue) for 'alpha'. A 50%-opacity white
@@ -198,7 +198,7 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and PropertiesPanel rea
   });
 
   it('Defect: Escape on an untouched freshly-added Levels adjustment layer cancels it cleanly without a spurious undo/redo round-trip', () => {
-    // src/ui/panels/PropertiesPanel.tsx:1296-1305 calls `discardJustAddedEffect` on Escape for
+    // src/ui/panels/AdjustPanel.tsx:1296-1305 calls `discardJustAddedEffect` on Escape for
     // Levels/Curves/Hue-Saturation. On an adjustment layer, `discardJustAddedEffect`
     // (src/state/editorStore.ts:6492-6502) runs `undo()` (removing the layer), sees `undoneLayer`
     // is missing, and runs `redo()` — leaving the untouched adjustment layer behind after firing
@@ -210,7 +210,7 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and PropertiesPanel rea
     const { container } = render(
       <CanvasActionsProvider>
         <TooltipProvider>
-          <PropertiesPanel />
+          <AdjustPanel />
         </TooltipProvider>
       </CanvasActionsProvider>,
     );

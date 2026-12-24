@@ -9,7 +9,7 @@ import { sameDocumentWhileDrafting } from '@/state/effectPreviewDocument';
 const selectDocument = (state: EditorState) => state.document;
 
 /**
- * The document for the Properties panel shell. While an effect parameter, effect opacity or
+ * The document for the Adjust panel shell. While an effect parameter, effect opacity or
  * layer opacity drag is live it holds the document from before the drag, so the panel does not
  * re-render on every pointer event. The few places that print live values subscribe on
  * their own: the node editor (`useLiveEffectNode`), the opacity control and the effect

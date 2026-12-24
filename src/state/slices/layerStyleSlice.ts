@@ -75,7 +75,7 @@ export interface LayerStyleSlicePorts<State extends LayerStyleSliceState> {
   ) => void;
 }
 
-/** Param names whose panel label is not the capitalised name (mirrors the Properties panel's specs). */
+/** Param names whose panel label is not the capitalised name (mirrors the Adjust panel's specs). */
 const LAYER_STYLE_PARAM_LABELS: Readonly<Record<string, string>> = {
   highlightColor: 'Highlight',
   shadowColor: 'Shadow',

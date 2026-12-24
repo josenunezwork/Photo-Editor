@@ -5,13 +5,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { CUBE_LUT_MAX_BYTES } from '@/lib/pixelOps/lutCube';
 import { importLocalLutAsset, LocalLutImportError, mapLocalLutImportReason } from './lutImport';
 
-const PROPERTIES_PANEL = readFileSync(fileURLToPath(new URL('../PropertiesPanel.tsx', import.meta.url)), 'utf8');
+const ADJUST_PANEL = readFileSync(fileURLToPath(new URL('../AdjustPanel.tsx', import.meta.url)), 'utf8');
 const IMPORTER = readFileSync(fileURLToPath(new URL('./lutImport.ts', import.meta.url)), 'utf8');
 
 describe('local LUT import boundary', () => {
   it('keeps parsing behind the person-selected file handler', () => {
-    expect(PROPERTIES_PANEL).not.toContain("from '@/lib/pixelOps/lutCube'");
-    expect(PROPERTIES_PANEL).toContain("import('./properties/lutImport')");
+    expect(ADJUST_PANEL).not.toContain("from '@/lib/pixelOps/lutCube'");
+    expect(ADJUST_PANEL).toContain("import('./properties/lutImport')");
     expect(IMPORTER).toContain("from '@/lib/pixelOps/lutCube'");
     expect(IMPORTER).not.toContain('fetch(');
     expect(IMPORTER).not.toContain('provider');

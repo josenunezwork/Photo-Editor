@@ -1,17 +1,17 @@
 import { pathEnclosesArea } from '@/lib/vector/vector';
 import type { Layer } from '@/model/Layer';
 
-export type PropertiesPanelEmptyStateKind = 'open-document' | 'create-selection-target';
+export type AdjustPanelEmptyStateKind = 'open-document' | 'create-selection-target';
 export type LayerPositionTarget = 'canvas' | 'selection';
-export interface PropertiesPanelEmptyAction {
+export interface AdjustPanelEmptyAction {
   kind: 'open-file' | 'try-sample' | 'add-layer' | 'add-curves';
   label: string;
 }
 
-export interface PropertiesPanelEmptyState {
-  actions: PropertiesPanelEmptyAction[];
+export interface AdjustPanelEmptyState {
+  actions: AdjustPanelEmptyAction[];
   body: string;
-  kind: PropertiesPanelEmptyStateKind;
+  kind: AdjustPanelEmptyStateKind;
   title: string;
 }
 

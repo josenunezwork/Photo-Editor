@@ -20,7 +20,7 @@ import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControlList } from './properties/ParamControl';
 import { EffectDraftSlider } from './properties/ParameterSliderControls';
 import { useEffectDraftGesture } from './properties/useEffectDraftGesture';
-import { PropertiesPanel } from './PropertiesPanel';
+import { AdjustPanel } from './AdjustPanel';
 
 const SIZE = 200;
 
@@ -204,7 +204,7 @@ describe('Escape during a layer-style drag', () => {
   beforeEach(() => {
     useEditorStore.getState().newDocument(160, 90, 'transparent');
     useEditorStore.getState().addLayerStyle('drop-shadow');
-    render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+    render(<CanvasActionsProvider><TooltipProvider><AdjustPanel /></TooltipProvider></CanvasActionsProvider>);
     fireEvent.click(screen.getByRole('button', { name: 'Layer styles 1 style' }));
     seedRedoStep();
   });

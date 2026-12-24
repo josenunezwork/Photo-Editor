@@ -1094,7 +1094,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/shell/brushTipImages.ts',
     'src/lib/shell/navigatorPanelView.ts',
     'src/lib/shell/panelDockView.ts',
-    'src/lib/shell/propertiesPanelNotes.ts',
+    'src/lib/shell/adjustPanelNotes.ts',
     'src/lib/shell/savedPaletteCopy.ts',
     'src/lib/shell/toolHintText.ts',
     'src/lib/shell/toolbarColorLabels.ts',

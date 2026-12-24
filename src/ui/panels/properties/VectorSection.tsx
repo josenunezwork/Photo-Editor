@@ -4,8 +4,8 @@ import { clsx } from 'clsx';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Spline } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
-import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
-import { vectorSectionDisabledReason } from '@/lib/shell/propertiesPanelNotes';
+import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/adjustPanelState';
+import { vectorSectionDisabledReason } from '@/lib/shell/adjustPanelNotes';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { vectorContentSummary } from '@/lib/vector/vectorPanelOptions';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';

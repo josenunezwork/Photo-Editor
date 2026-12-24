@@ -7,7 +7,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
-import { PropertiesPanel } from './PropertiesPanel';
+import { AdjustPanel } from './AdjustPanel';
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
@@ -25,7 +25,7 @@ function renderStoredNode(value: unknown) {
     ...document, layers: document.layers.map((layer) => layer.id === document.activeLayerId
       ? { ...layer, effects: [node] } : layer),
   }, selectedEffectId: node.id });
-  render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+  render(<CanvasActionsProvider><TooltipProvider><AdjustPanel /></TooltipProvider></CanvasActionsProvider>);
 }
 
 it('keeps a selected unknown stored operation visible and removable without opening an editor', () => {

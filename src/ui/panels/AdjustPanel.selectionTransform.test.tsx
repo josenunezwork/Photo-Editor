@@ -9,7 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
-import { PropertiesPanel } from './PropertiesPanel';
+import { AdjustPanel } from './AdjustPanel';
 
 afterEach(cleanup);
 
@@ -24,7 +24,7 @@ it('flips every selected layer about their shared middle, in one Undo step', () 
   }));
   useEditorStore.getState().setLayerSelection(['a', 'b'], 'b');
   const before = useEditorStore.getState().document;
-  render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+  render(<CanvasActionsProvider><TooltipProvider><AdjustPanel /></TooltipProvider></CanvasActionsProvider>);
   fireEvent.click(screen.getByRole('button', { name: /^Position & transform/ }));
 
   fireEvent.click(screen.getByRole('button', { name: /flip.*horizontal/i }));

@@ -5,7 +5,7 @@ import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } f
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
-import { PropertiesPanel } from './PropertiesPanel';
+import { AdjustPanel } from './AdjustPanel';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, createTextContent, type TextContent } from '@/model/Layer';
 import type { LayerResourceBridge } from '@/state/editorStore';
@@ -41,7 +41,7 @@ function setup() {
   const layerId = doc.activeLayerId!;
   const [brightness, vibrance] = doc.layers.find(layer => layer.id === layerId)!.effects;
   useEditorStore.getState().clearHistory();
-  render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+  render(<CanvasActionsProvider><TooltipProvider><AdjustPanel /></TooltipProvider></CanvasActionsProvider>);
   const effect = (id: string) => useEditorStore.getState().document!.layers
     .find(layer => layer.id === layerId)!.effects.find(node => node.id === id)!;
   return { brightnessId: brightness!.id, vibranceId: vibrance!.id, effect };
@@ -49,7 +49,7 @@ function setup() {
 
 const history = () => useEditorStore.getState().history.undoStack;
 
-describe('PropertiesPanel effect edit safety', () => {
+describe('AdjustPanel effect edit safety', () => {
   it('commits one keyboard step as one history entry, and restores exact values on undo and redo', () => {
     const fixture = setup();
     const slider = screen.getByRole('slider', { name: 'Vibrance' });
@@ -148,7 +148,7 @@ describe('PropertiesPanel effect edit safety', () => {
       disposeBackup: (id: string) => { sources.delete(id); }, captureHistogram: () => null,
     } as unknown as LayerResourceBridge);
     useEditorStore.getState().clearHistory();
-    render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+    render(<CanvasActionsProvider><TooltipProvider><AdjustPanel /></TooltipProvider></CanvasActionsProvider>);
     const input = screen.getByRole('textbox', { name: 'Text layer content' }) as HTMLTextAreaElement;
     input.focus();
     input.setSelectionRange(0, 5);

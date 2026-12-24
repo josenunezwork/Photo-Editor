@@ -26,7 +26,7 @@ import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } f
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { TooltipProvider } from '@/ui/primitives';
 
-import { PropertiesPanel } from './PropertiesPanel';
+import { AdjustPanel } from './AdjustPanel';
 import { STYLE_PRESET_COPY } from './properties/stylePresetCopy';
 
 
@@ -108,7 +108,7 @@ function renderInspectorWithDropShadow(actions?: DraftActions): void {
     <CanvasActionsProvider>
       {actions && <DraftActionsFixture actions={actions} />}
       <TooltipProvider>
-        <PropertiesPanel />
+        <AdjustPanel />
       </TooltipProvider>
     </CanvasActionsProvider>,
   );

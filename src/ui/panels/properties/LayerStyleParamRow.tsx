@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 
-import { layerStyleSliderRange } from '@/lib/shell/propertiesPanelNotes';
+import { layerStyleSliderRange } from '@/lib/shell/adjustPanelNotes';
 import { useEditorStore } from '@/state/editorStore';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { Dial } from '@/ui/primitives/Dial';

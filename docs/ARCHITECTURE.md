@@ -1089,7 +1089,7 @@ empty core fails, and a core under half of the product warns that drift was not 
 
 The [deliberate-largeness review](./adr/0068-deliberate-largeness.md) records why large files
 such as `CanvasView.tsx`, `editorStore.ts`, `useCanvasInteraction.ts`, `MenuBar.tsx`, and
-`PropertiesPanel.tsx` keep their coordination in one place. Use §2 for the section maps and the
+`AdjustPanel.tsx` keep their coordination in one place. Use §2 for the section maps and the
 rules for extracting code from files that still ship.
 
 The React presentation layer lives under `src/ui/`: `src/ui/layout/` owns the application frame

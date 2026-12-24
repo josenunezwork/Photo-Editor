@@ -15,7 +15,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
-import { PropertiesPanel } from './PropertiesPanel';
+import { AdjustPanel } from './AdjustPanel';
 import { LOOK_EXCLUSION_COPY, SAVE_LOOK_COPY, lookChosenCount } from './properties/saveLookCopy';
 
 
@@ -98,7 +98,7 @@ function renderEffectStack(): EffectStackFixture {
   render(
     <CanvasActionsProvider>
       <TooltipProvider>
-        <PropertiesPanel />
+        <AdjustPanel />
       </TooltipProvider>
     </CanvasActionsProvider>,
   );
@@ -124,7 +124,7 @@ afterEach(() => {
   useEditorStore.getState().setDocument(null);
 });
 
-describe('PropertiesPanel effect stack', () => {
+describe('AdjustPanel effect stack', () => {
   it('counts only portable effects for Save Look and refuses a changed owner at submit', () => {
     renderEffectStack();
     act(() => useEditorStore.getState().addEffectToActiveLayer('3d-lut'));
@@ -274,7 +274,7 @@ describe('PropertiesPanel effect stack', () => {
   });
 });
 
-describe('PropertiesPanel effect row actions', () => {
+describe('AdjustPanel effect row actions', () => {
   /**
    * Duplicate and Delete shipped as bare 'Duplicate node' / 'Delete node', so a five-effect stack
    * offered five identically named Delete buttons for an action that removes a node immediately,
@@ -319,7 +319,7 @@ describe('PropertiesPanel effect row actions', () => {
   });
 });
 
-describe('PropertiesPanel effect solo target', () => {
+describe('AdjustPanel effect solo target', () => {
   /**
    * The panel renders two readings of "the selected effect". `selectedNode` falls back to
    * `effects[0]` so the stack always has a highlighted row and the node editor always has
@@ -349,7 +349,7 @@ describe('PropertiesPanel effect solo target', () => {
     render(
       <CanvasActionsProvider>
         <TooltipProvider>
-          <PropertiesPanel />
+          <AdjustPanel />
         </TooltipProvider>
       </CanvasActionsProvider>,
     );
@@ -373,7 +373,7 @@ describe('PropertiesPanel effect solo target', () => {
     render(
       <CanvasActionsProvider>
         <TooltipProvider>
-          <PropertiesPanel />
+          <AdjustPanel />
         </TooltipProvider>
       </CanvasActionsProvider>,
     );
@@ -382,14 +382,14 @@ describe('PropertiesPanel effect solo target', () => {
   });
 });
 
-describe('PropertiesPanel histogram availability', () => {
+describe('AdjustPanel histogram availability', () => {
   it('explains an adjustment layer histogram instead of leaving a blank surface', () => {
     useEditorStore.getState().newDocument(160, 90, 'transparent');
     useEditorStore.getState().addAdjustmentLayer('curves');
     render(
       <CanvasActionsProvider>
         <TooltipProvider>
-          <PropertiesPanel />
+          <AdjustPanel />
         </TooltipProvider>
       </CanvasActionsProvider>,
     );
@@ -430,7 +430,7 @@ it('surfaces Add Contact Shadow for an unlocked, unmasked raster layer without e
   render(
     <CanvasActionsProvider>
       <TooltipProvider>
-        <PropertiesPanel />
+        <AdjustPanel />
       </TooltipProvider>
     </CanvasActionsProvider>,
   );
@@ -448,7 +448,7 @@ it('seats Add Contact Shadow as a quiet text row directly above Layer styles, an
   render(
     <CanvasActionsProvider>
       <TooltipProvider>
-        <PropertiesPanel />
+        <AdjustPanel />
       </TooltipProvider>
     </CanvasActionsProvider>,
   );

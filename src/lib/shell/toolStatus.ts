@@ -7,7 +7,7 @@ import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textFontLabel } from '@/lib/text/textOptions';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
 import { altKeyLabel, cloneSourceRoutesBrief } from '@/lib/shell/cloneSourceRoutes';
-import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelState';
+import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/adjustPanelState';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { vectorSelectionSummary } from '@/lib/vector/vectorAnchorEdit';

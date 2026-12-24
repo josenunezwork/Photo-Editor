@@ -313,7 +313,7 @@ export function ProjectHub(props: ProjectHubProps) {
   }, [continueTabs, hubProjectId, inProjectDetail, liveDocumentId, projectLinkEpoch, props.activeTabId, tabSessions]);
 
   // Hub-wide search. `query` drives a pure re-scan of the in-memory project
-  // corpus on every keystroke (searchLibrary builds no index — the PropertiesPanel
+  // corpus on every keystroke (searchLibrary builds no index — the AdjustPanel
   // opSearch/filterOpCategories idiom). `activeIndex` is the roving
   // selection over the *display-ordered* flat result list (projects then
   // documents), surfaced via aria-activedescendant.

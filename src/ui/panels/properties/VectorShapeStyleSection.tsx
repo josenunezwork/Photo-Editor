@@ -4,7 +4,7 @@ import { clsx } from 'clsx';
 import { InspectorMetricCell } from './InspectorMetricCell';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
-import { vectorSectionDisabledReason } from '@/lib/shell/propertiesPanelNotes';
+import { vectorSectionDisabledReason } from '@/lib/shell/adjustPanelNotes';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
 import {
   vectorGradientKindOptions,

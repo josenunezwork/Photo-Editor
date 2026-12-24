@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * A run of clicks on the Properties panel's anchor nudge buttons is one History row, the same
+ * A run of clicks on the Adjust panel's anchor nudge buttons is one History row, the same
  * as a run of canvas arrow keys. The run continues only while History's top still carries its
  * key, the layer and anchor are the same, and the document is the one the run last wrote, so
  * a stale pre-run document never becomes an undo target.
@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
 import { registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
-import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
+import { AdjustPanel } from '@/ui/panels/AdjustPanel';
 import { TooltipProvider } from '@/ui/primitives';
 
 vi.stubGlobal('Path2D', class {
@@ -67,7 +67,7 @@ function renderShapeWithAnchor(anchorIndex = 0): string {
   render(
     <CanvasActionsProvider>
       <TooltipProvider>
-        <PropertiesPanel />
+        <AdjustPanel />
       </TooltipProvider>
     </CanvasActionsProvider>,
   );
