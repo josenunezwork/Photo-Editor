@@ -3,7 +3,6 @@ import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { appHeaderName, displayMenuItems, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { closeMaskCommand, useMaskCommandStore } from '@/ui/dialogs/maskCommandStore';
-import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { getHubFileMenuCommands, subscribeHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
 import { getProjectUndoMenu, subscribeProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
@@ -15,7 +14,7 @@ import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteS
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { foldRefusedSubmenu, menuFamily, refusedWhole } from '@/ui/layout/menuBar/menuFamilies';
-import { filterTitle, plainRowOriginalLabel, workspaceMenu, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
+import { filterTitle, workspaceMenu, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
@@ -42,13 +41,12 @@ import { nextMenuBarIndex } from '@/lib/shell/menuBarNav';
 import {
   SHORTCUTS,
   shortcutDisplayLabel,
-  TOOL_LABELS,
   TOOL_SHORTCUTS,
   useGlobalKeymap,
 } from '@/lib/shell/keymap';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { canvasDraftRedoLabel, canvasDraftUndoLabel, canvasPathIsOpen, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
-import { commandPaletteToolTitle, uniquePaletteActions, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { uniquePaletteActions, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
   nextStepsStripVisibilityMeta,
   runNextStepsStripSuggestion,
@@ -66,8 +64,6 @@ import {
 import { colorCssTokenText, type ToolbarColorTarget } from '@/lib/shell/toolbarColors';
 import { documentStatusCopyText } from '@/lib/document/documentStats';
 import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
-import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
-import { OP_PRESETS } from '@/engine/ops/presets';
 import { croppedLayerRefusal, layerAlignTargetBounds, layerSetMoveEndRefusal, type LayerCommandBlock } from '@/lib/layer/layerAlign';
 import { layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
@@ -107,17 +103,14 @@ import {
   PRO_PANEL_DOCK_SPLIT_EVENT,
   visiblePanelDockPanelIds,
 } from '@/lib/shell/panelDock';
-import { APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
 import {
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
-import { hubMenuRows, hubPaletteCommandAvailability, menuItemRequiresInput } from '@/lib/shell/menuCommands';
+import { hubMenuRows, hubPaletteCommandAvailability } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openNewAdjustmentLayer, openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
 import { recordAppliedPhotoAction, useRecentFilters } from '@/lib/shell/repeatLastFilter';
-import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
-import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recentFiles';
 import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import { RECENT_FILES_COPY } from '@/ui/layout/menuBar/recentFilesCopy';
@@ -131,7 +124,6 @@ import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import { multiLayerMergeActionMeta } from '@/lib/multiLayerMerge';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
-import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/shell/navigator';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
@@ -176,7 +168,7 @@ import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import type { DocumentTabSummary, SmartObjectContentsEdit } from '@/lib/document/documentTabs';
-import type { LayerFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
+import type { LayerFill, NewDocumentFill } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -202,6 +194,7 @@ import { filterMenu } from './menuBar/filterMenu';
 import { imageMenu } from './menuBar/imageMenu';
 import { fileMenu } from './menuBar/fileMenu';
 import { layerMaskRows } from './menuBar/layerMaskRows';
+import { paletteCommandList, type CommandAliasLookup } from './menuBar/paletteCommandList';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Deferred UI boundaries         — The Ask button, the command synonyms and the recipe data load on first use; the dialogs are menuBar/lazyMenuBarDialogs.ts.
@@ -227,7 +220,6 @@ const AskTopBarButton = __AGENT_RUNS__
 // boot no longer carries it. Until it resolves, every command is still
 // searchable by title, group and its own base keywords; `paletteCommands`
 // recomputes with the synonyms the moment the table lands.
-export type CommandAliasLookup = (title: string) => string | undefined;
 const importCommandAliases = () => import('@/lib/command/commandAliases');
 
 /** A logo lands as a mark on the photo, not over it: this share of its width or height, whichever fills first. */
@@ -273,19 +265,6 @@ const layerAnchorItems: Array<{ anchor: LayerAnchor; label: string }> = [
   { anchor: 'bottom-right', label: 'Bottom Right' },
 ];
 
-const visibleDialogCommandTitles = new Set([
-  'About GIMPshop Web',
-  'Apply Layer Mask',
-  'Clear History',
-  'Crop to Selection',
-  'Delete Layer',
-  'Delete Layer Mask',
-  'Flatten Image',
-  'Keyboard Shortcuts',
-  'Merge Down',
-  'Reset Workspace',
-]);
-
 function commandNeedsFullPhoto(group: string, id: string, sideEffect?: ReturnType<typeof editorCommandAutomationMeta>['sideEffect']): boolean {
   if (id.startsWith('preset:') || id.startsWith('tool-options:crop:')) return true;
 
@@ -320,17 +299,6 @@ function mapDropdownItems(
   });
 }
 
-function forEachDropdownLeaf(items: DropdownItem[], visit: (item: DropdownItem, path: string) => void, path = ''): void {
-  for (const item of items) {
-    if (item.children?.length) {
-      forEachDropdownLeaf(item.children, visit, path + ' › ' + item.label);
-      continue;
-    }
-
-    visit(item, path);
-  }
-}
-
 const layerColorOptions: Array<{ value: LayerColorLabel; label: string }> = [
   { value: 'none', label: 'None' },
   { value: 'red', label: 'Red' },
@@ -341,16 +309,6 @@ const layerColorOptions: Array<{ value: LayerColorLabel; label: string }> = [
   { value: 'purple', label: 'Purple' },
   { value: 'gray', label: 'Gray' },
 ];
-
-const pickerPaletteOptions = [
-  { id: 'target-foreground', title: 'Color Picker: Sample Foreground', options: { pickerTarget: 'foreground' } },
-  { id: 'target-background', title: 'Color Picker: Sample Background', options: { pickerTarget: 'background' } },
-  { id: 'source-merged', title: 'Color Picker: Source Merged', options: { pickerSampleMerged: true } },
-  { id: 'source-layer', title: 'Color Picker: Source Layer', options: { pickerSampleMerged: false } },
-  { id: 'sample-point', title: 'Color Picker: Point Sample', options: { pickerSampleSize: 1 } },
-  { id: 'sample-3x3', title: 'Color Picker: 3×3 Average', options: { pickerSampleSize: 3 } },
-  { id: 'sample-5x5', title: 'Color Picker: 5×5 Average', options: { pickerSampleSize: 5 } },
-] as const;
 
 function projectFileNameDraft(documentName: string): string {
   const trimmed = documentName.trim() || 'Untitled';
@@ -3207,152 +3165,11 @@ export function MenuBar() {
   // Keyed on the memoized menu tree plus the four preset lists and the
   // eligibility flags the non-menu commands read.
   const paletteCommands = useMemo(() => {
-    const paletteCommands: PaletteCommand[] = [];
-    const { runEdit } = inlineTextDraftAdmission(actions);
-
-    for (const menu of menusWithDisabledReasons) {
-      // A plain-label row is `menuOnly` and its command sits in `paletteOnly`, so the place comes from the row and is read by title.
-      const places = new Map<string, string>();
-      forEachDropdownLeaf(menu.items, (item, path) => {
-        if (item.label === '-') return;
-        const place = menu.label + path;
-        places.set(menuCommandTitle(item), place);
-        const original = item.menuOnly ? plainRowOriginalLabel(item.label) : undefined;
-        if (original) places.set(menuCommandTitle({ ...item, label: original }), place);
-      });
-      forEachDropdownLeaf([...menu.items, ...(menu.paletteOnly ?? [])], (item) => {
-        const onSelect = item.onSelect;
-
-        if (item.label === '-' || !onSelect || item.menuOnly) {
-          return;
-        }
-
-        const title = menuCommandTitle(item);
-
-        const automation = item.humanOnly ? undefined : editorCommandAutomationMeta(menu.label, title, {
-          id: item.commandId,
-          requiresInput: menuItemRequiresInput(item.opensDialog, title, visibleDialogCommandTitles),
-          // Declared at the definition site above when the command is destructive
-          // or externally visible; undeclared items fall back to title inference.
-          ...(item.sideEffect ? { sideEffect: item.sideEffect } : {}),
-        });
-
-        const menuPath = places.get(title);
-        const appearanceInUse = item.actionKey?.startsWith('appearance:') === true && item.checked === true;
-
-        paletteCommands.push({
-          ...(automation ? { automation } : {}),
-          ...(item.humanOnly ? { humanOnly: true } : {}),
-          ...(item.managesFocusOnClose ? { managesFocusOnClose: true } : {}),
-          id: menuLeafPaletteId(menu.label, item, automation?.id),
-          title,
-          ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : item.actionKey ? { actionKey: item.actionKey } : {}),
-          group: menu.label,
-          ...(menuPath ? { menuPath } : {}),
-          shortcut: item.shortcut,
-          keywords: joinCommandKeywords(
-            item.commandId === 'editor.window.agent-run' ? 'agent run local automation ai assistant prompt engine'
-              : item.commandId === 'editor.view.toggle-theme' ? 'dark mode light mode theme appearance'
-              : item.actionKey?.startsWith('appearance:') ? 'theme appearance mode color scheme'
-              : item.commandId === 'editor.file.review-recovery-checkpoints' ? 'recovery autosave crash restore checkpoints'
-              : item.commandAliasTitle ? commandAliasKeywords?.(item.commandAliasTitle) : undefined,
-            commandAliasKeywords?.(title),
-          ),
-          enabled: !item.disabled && !appearanceInUse,
-          ...(appearanceInUse ? { disabledReason: APPEARANCE_COPY.alreadyOn } : item.disabledReason ? { disabledReason: item.disabledReason } : {}),
-          ...(item.alreadySatisfied ? { alreadySatisfied: true } : {}),
-          run: onSelect,
-        });
-      });
-    }
-
-    paletteCommands.push({
-      id: 'human:inspector:histogram',
-      title: HISTOGRAM_COPY.title,
-      group: 'View',
-      keywords: 'tone readout',
-      humanOnly: true,
-      managesFocusOnClose: true,
-      enabled: hasActiveLayer,
-      ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? HISTOGRAM_COPY.needsLayer : menuCommandsCopy.openOrCreateDocument }),
-      run: openHistogram,
-    });
-
-    paletteCommands.push({
-      id: 'human:inspector:looks',
-      title: 'Browse Looks',
-      group: 'Looks',
-      keywords: 'looks effect presets styles filter gallery preview audition',
-      humanOnly: true,
-      managesFocusOnClose: true,
-      enabled: hasActiveLayer,
-      ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? 'Select a layer to browse looks' : menuCommandsCopy.openOrCreateDocument }),
-      run: openLooks,
-    });
-
-    for (const toolId of Object.keys(TOOL_LABELS) as ToolId[]) {
-      paletteCommands.push({
-        id: `tool:${toolId}`,
-        actionKey: `tool:${toolId}`,
-        title: commandPaletteToolTitle(toolId, TOOL_LABELS[toolId]),
-        group: 'Tools',
-        shortcut: TOOL_SHORTCUTS[toolId],
-        keywords: joinCommandKeywords('tool select', commandAliasKeywords?.(TOOL_LABELS[toolId])),
-        enabled: true,
-        run: () => setActiveTool(toolId),
-      });
-    }
-
-    paletteCommands.push(...cropPresetCommands(actions?.startCropPreview, hasDocument, commandAliasKeywords ?? undefined));
-
-    for (const option of pickerPaletteOptions) {
-      paletteCommands.push({
-        id: `tool-options:picker:${option.id}`,
-        title: option.title,
-        group: 'Tool Options',
-        keywords: commandAliasKeywords?.(option.title),
-        enabled: true,
-        run: () => {
-          setActiveTool('picker');
-          updateToolOptions(option.options);
-        },
-      });
-    }
-
-    for (const preset of [...OP_PRESETS, ...customPresets]) {
-      const meta = lookPresetPaletteCommandMeta(preset, canApplyLookPreset);
-
-      paletteCommands.push({
-        ...meta,
-        run: () => applyPreset(preset.id),
-      });
-    }
-
-    for (const preset of [...LAYER_STYLE_PRESETS, ...customLayerStylePresets]) {
-      const meta = layerStylePresetPaletteCommandMeta(preset, canApplyLayerStylePreset);
-
-      paletteCommands.push({
-        ...meta,
-        disabledReason: layerStylePresetRefusal ?? meta.disabledReason,
-        run: () => runEdit(() => applyLayerStylePreset(preset.id)),
-      });
-    }
-
-    for (const preset of [...TEXT_STYLE_PRESETS, ...customTextStylePresets]) {
-      const meta = textStylePresetPaletteCommandMeta(preset, canApplyTextStylePreset);
-
-      paletteCommands.push({
-        ...meta,
-        run: () => runEdit(() => applyTextStylePreset(preset.id)),
-      });
-    }
-
-    // Menu rows write their reason unconditionally beside `disabled`. A command that can run has none: every
-    // reader (palette, Ask's tool buttons, the automation descriptor) may then show a reason whenever it has one.
-    return paletteCommands.map((command): PaletteCommand => {
-      if (!command.enabled || command.disabledReason === undefined) return command;
-      const { disabledReason: _unused, ...runnable } = command;
-      return runnable;
+    return paletteCommandList({
+      actions, applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
+      canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
+      hasActiveLayer, hasDocument, layerStylePresetRefusal, menusWithDisabledReasons, openHistogram, openLooks,
+      setActiveTool, updateToolOptions,
     });
   }, [
     applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset, layerStylePresetRefusal,
