@@ -35,6 +35,7 @@ import {
   applyContentsGuards,
   applyDownloadPolicy,
   applyPermissionPolicy,
+  applyRestrictedPickPolicy,
   createAppProtocolHandler,
   createWebPreferences,
   isAppPageAlone,
@@ -47,6 +48,7 @@ import {
   type PageContents,
   type PermissionCheckDetails,
   type PermissionDetails,
+  type RestrictedPick,
   type ProtocolHandler,
 } from './windowPolicy';
 
@@ -127,6 +129,49 @@ describe('isAppUrl', () => {
 });
 
 // --- Permissions -----------------------------------------------------------------------------
+
+describe('a pick of a folder Chromium blocks', () => {
+  type Contents = { id: number };
+  const appContents: Contents = { id: 1 };
+  const DESKTOP = '/Users/dev/Desktop';
+  // As Electron 45.7.0 sends it for the app's own page, recorded 2026-12-23.
+  const pick: RestrictedPick<Contents> = { origin: 'gimpshop://app/', isDirectory: true, path: DESKTOP, frame: { url: APP, parent: null }, webContents: appContents };
+  const answered = (change: Partial<RestrictedPick<Contents>>, alone = true) => {
+    let listener!: (event: unknown, details: RestrictedPick<Contents>, answer: (action: 'allow' | 'deny') => void) => void;
+    const answers: string[] = [];
+    let told = 0;
+    applyRestrictedPickPolicy<Contents>({ on: (_event, added) => { listener = added; } }, {
+      isAppContents: contents => contents === appContents,
+      appPageIsAlone: () => alone,
+      photoFolders: () => [DESKTOP, '/Users/dev/Documents'],
+      tellRefused: () => { told += 1; },
+    });
+    listener({}, { ...pick, ...change }, (action) => { answers.push(action); });
+    return { answers, told };
+  };
+
+  it('gives the app page the folders people keep photos in', () => {
+    expect(answered({})).toEqual({ answers: ['allow'], told: 0 });
+    expect(answered({ path: '/Users/dev/Documents' })).toEqual({ answers: ['allow'], told: 0 });
+  });
+
+  it.each([['/Users/dev', true], ['/Users/dev/Library', true], ['/Users/dev/Desktop/../Library', true], ['/Users', true], [DESKTOP, false]])(
+    'refuses %s (folder %s) and says so', (path, isDirectory) => {
+      expect(answered({ path, isDirectory })).toEqual({ answers: ['deny'], told: 1 });
+    });
+
+  it('refuses the app page too while another page shares its session', () => {
+    expect(answered({}, false)).toEqual({ answers: ['deny'], told: 1 });
+  });
+
+  it.each<[string, Partial<RestrictedPick<Contents>>]>([
+    ['another window', { webContents: { id: 2 } }], ['no window', { webContents: null }], ['a frame inside the page', { frame: { url: APP, parent: {} } }],
+    ['a frame that is gone', { frame: null }], ['another address', { frame: { url: 'https://example.com/', parent: null } }],
+    ['another origin', { origin: 'https://example.com/' }],
+  ])('refuses %s, and always answers', (_who, change) => {
+    expect(answered(change)).toEqual({ answers: ['deny'], told: 0 });
+  });
+});
 
 describe('permission policy', () => {
   type Contents = { id: number };

@@ -67,6 +67,8 @@ export interface CatalogueLookProposalHost {
   readonly modelReady?: boolean;
   /** Called once the run is submitted, with the saved look's id, so a choice made before the look existed is recorded. */
   readonly onLookUsed?: (lookMethodId: string) => void;
+  /** The card is hidden behind the Looks dialog, which may ask and run for itself: an answered question starts nothing here. */
+  readonly suspended?: boolean;
 }
 
 /** How long the line that names a replaced sample stays. */
@@ -131,7 +133,7 @@ export function smallerSizeChoice(widening: MarginWidening, choices: readonly Lo
  * click, accepts the samples, saves the look and starts it on every photo through the dialog's own Apply.
  * Unmounting cancels whatever is still being tried; nothing is saved or run before the click.
  */
-export function useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed, modelReady = true }: CatalogueLookProposalHost) {
+export function useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed, modelReady = true, suspended = false }: CatalogueLookProposalHost) {
   const [availability, setAvailability] = useState<Availability>('checking');
   const [view, setView] = useState<ProposalView>('samples');
   const [message, setMessage] = useState<string | null>(null);
@@ -174,7 +176,10 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
 
   const { setRunTarget, applyLook, asksForModel, dismissModelAsk, applyWithoutModel, appliesWithoutModel } = useProjectLookApply({ project, live, setMessage });
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
+  /** The look the last run was started with, and the one the card showed then: what goes on once the model question is answered. */
+  const askedRun = useRef<{ readonly saved: ProjectLookSaved; readonly shown: unknown } | null>(null);
   const startRun = async (saved: ProjectLookSaved, projectPhotoIds: readonly string[]) => {
+    askedRun.current = { saved, shown: shownVersion.current };
     const target = savedLookRunTarget(saved);
     setRunTarget(target);
     // Read at the moment of the run, so a photo left alone while the look was being saved is still skipped.
@@ -207,6 +212,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   /** The look may be tried and used: the model is here or allowed, or no photo here can ask for it. */
   const mayRun = modelReady || plainPhotos === 'plain';
   const projectPhotoIdsRef = useRef<readonly string[]>([]);
+  const shownVersion = useRef<unknown>(null);
   const authoring = useProjectLookAuthoring({
     project, selectedIds: [], view: availability === 'available' && mayRun ? view : 'idle', setView, setMessage, fetchObjectModelEarly: modelReady,
     rereadSaved: async () => readSavedProjectMethods(project.id),
@@ -214,6 +220,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   });
   projectPhotoIdsRef.current = authoring.projectPhotoIds;
   const { version, trials, samples, previousTrials, trialProgress, failedSuggestedTrials, substituteId, checkedSubstitute, sizingFix } = authoring;
+  shownVersion.current = version;
 
   const passedCount = trials.filter(trial => samples.includes(trial.refId) && !previousTrials.includes(trial.refId)
     && trial.trial?.result.status === 'checks-passed').length;
@@ -361,6 +368,15 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     lookSaved.current = false;
     await authoring.acceptSamples(authoring.remaining);
   };
+  /** The model question was answered: the run the person already asked for goes on, unless they changed the look since or the card is hidden. */
+  const goOnAfterModelAsk = (withoutModel: boolean) => {
+    if (withoutModel) applyWithoutModel(); else dismissModelAsk();
+    const asked = askedRun.current;
+    if (suspended || !asked || !ready || asked.shown !== version) return;
+    setPressed({ run: runCount, total: authoring.projectPhotoIds.length });
+    setCommitting(true);
+    void startRun(asked.saved, projectPhotoIdsRef.current);
+  };
   // A refused accept (or a proof that cannot be made) says why and gives the button back.
   useEffect(() => {
     if (committing && !saveStarted.current && message === METHODS_COPY.saveRefused) setCommitting(false);
@@ -406,8 +422,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     /** The look cannot run here without the model, and it is not here: the page's question stands in the button's place. */
     waitsForModel: !modelReady && plainPhotos === 'needs',
     asksForModel,
-    dismissModelAsk,
-    applyWithoutModel,
+    goOnAfterModelAsk,
     appliesWithoutModel,
     ready,
     committing,
