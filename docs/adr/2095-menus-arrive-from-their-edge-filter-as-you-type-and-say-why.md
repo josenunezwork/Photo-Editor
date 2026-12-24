@@ -1,4 +1,4 @@
-# Menus arrive from their edge, filter as you type, and say why a row is off
+# ADR 2095 — Menus arrive from their edge, filter as you type, and say why a row is off
 
 Decided by the menus lane of UI round 2 under the owner's delegation. Amends the menu lines of `docs/DESIGN_SYSTEM.md`.
 

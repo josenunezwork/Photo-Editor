@@ -415,3 +415,8 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2090 | [The Mac app says why it will not run a tool, and runs the copy it checked](2090-the-mac-app-says-why-it-will-not-run-a-tool-and-runs-the.md) |
 | 2091 | [Draft ADR: a whole photo goes to Gemini at 2K in its own shape](2091-draft-adr-a-whole-photo-goes-to-gemini-at-2k-in-its-own.md) |
 | 2092 | [Drift correction stops at the darkest tone the surround shows](2092-drift-correction-stops-at-the-darkest-tone-the-surround.md) |
+| 2093 | [Draft ADR: Pictures for the paid image services are resized with a sharper filter](2093-draft-adr-pictures-for-the-paid-image-services-are-resized.md) |
+| 2094 | [Draft ADR: dialogs move, and never blur the photo](2094-draft-adr-dialogs-move-and-never-blur-the-photo.md) |
+| 2095 | [Menus arrive from their edge, filter as you type, and say why a row is off](2095-menus-arrive-from-their-edge-filter-as-you-type-and-say-why.md) |
+| 2096 | [Draft ADR — The first result can be judged and corrected before a second yes sends the rest](2096-draft-adr-the-first-result-can-be-judged-and-corrected.md) |
+| 2097 | [Draft ADR: When agy is full, used up, or too small for an edit](2097-draft-adr-when-agy-is-full-used-up-or-too-small-for-an-edit.md) |
