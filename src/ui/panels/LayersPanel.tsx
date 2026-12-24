@@ -116,6 +116,7 @@ import { FirstLayerInvite, NewAdjustmentLayerButton } from './LayerAdjustmentMen
 import { LayerRowActions, LayerRowMask, ROW_ACTION_PX, ROW_CHECKER_CLASS, ROW_PICTURE_CLASS, ROW_TILE_CLASS, ROW_TILE_TARGET_CLASS, type LayerRowHandlers } from './LayerRowParts';
 import { LayerInfoMark } from './LayerInfoMark';
 import { LAYER_TOOL_REFUSABLE_CLASS, LayerToolButton, LayerToolDivider, LayerToolsMenu } from './LayerToolButtons';
+import { layerFindHiddenHeight, layerToolsHeight } from './layerPanelHeights';
 import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
 import { layerDropLineRowId, layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
@@ -1246,12 +1247,9 @@ export function LayersPanel() {
       if (!row || viewport.clientHeight === 0) return;
       // The Pro panel body scrolls on its own, so the panel's bottom padding is part of the tail.
       const panelStyle = getComputedStyle(panel);
-      // The Layer tools row counts too, and once opened the one row of tools under it, or the sticky footer covers
-      // them. A tool's loading line does not: it is there for a moment and would pump the list.
+      // Layer tools count too, or the sticky footer covers them.
       const rowGap = parseFloat(panelStyle.rowGap) || 0;
-      const toolsTitle = panel.querySelector<HTMLElement>('[data-layer-tools] > summary')?.getBoundingClientRect();
-      const toolsRow = panel.querySelector<HTMLElement>('[data-layer-tools][open] [data-selected-layer-controls]')?.getBoundingClientRect();
-      const tools = toolsTitle ? (toolsRow ? toolsRow.bottom - toolsTitle.top + 6 : toolsTitle.height) : 0;
+      const tools = layerToolsHeight(panel);
       const maskSlot = panel.querySelector<HTMLElement>('[data-layer-mask-slot]')?.getBoundingClientRect().height ?? 0;
       const tail = viewport.hasAttribute('data-pro-dock-scroll')
         ? footer.getBoundingClientRect().height + rowGap + (maskSlot ? maskSlot + rowGap : 0) + (tools ? tools + 1 + 2 * rowGap : 0) + (parseFloat(panelStyle.paddingBottom) || 0)
@@ -1264,10 +1262,12 @@ export function LayersPanel() {
           }
           return following;
         })();
-      const available = viewport.clientHeight - (box.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop)
-        - tail - 2;
+      const available = viewport.clientHeight - (box.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop + panel.scrollTop)
+        - layerFindHiddenHeight(panel) - tail - 2;
       const rowHeight = row.getBoundingClientRect().height;
-      const snappedHeight = Math.max(rowHeight, wholeLayerListHeight(available, rowHeight));
+      // With Find or the tools open the panel can scroll, so the list keeps three rows and the rest moves instead.
+      const leastRows = findLayersRevealed || layerToolsOpen ? 3 : 1;
+      const snappedHeight = Math.max(leastRows * rowHeight, wholeLayerListHeight(available, rowHeight));
       box.style.maxHeight = `${2 + snappedHeight}px`;
       const listHeight = list.getBoundingClientRect().height;
       const drawn = box.getBoundingClientRect().height;
@@ -2750,7 +2750,7 @@ export function LayersPanel() {
       </div>
 
       {headerActions ? createPortal(headerButtons, headerActions) : null}
-      <div className={clsx('shrink-0 flex-col gap-1 rounded bg-panel-raised p-2', !findToolsShown ? 'hidden' : 'flex')}
+      <div className={clsx('min-h-16 flex-col gap-1 overflow-y-auto overscroll-contain rounded bg-panel-raised p-2 [&>*]:shrink-0', !findToolsShown ? 'hidden' : 'flex')}
         onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); hideFindLayers(); } }}
         data-layer-find-surface="true" hidden={!findToolsShown}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
@@ -2905,7 +2905,8 @@ export function LayersPanel() {
           key={document.id + ':' + layerSelectionWorkspaceContext.documentReplacementEpoch.toString()}
           matchingLayerIds={layerSearchResult.matchingLayerIds}
           setLayerSelection={setLayerSelection}
-          showMatches={findToolsShown}
+          // With no filter both buttons can only refuse, so their row waits for one.
+          showMatches={findToolsShown && layerFilterActive}
           onReviewControlRemoved={() => setRestoreFilterDisclosureFocus(true)}
         />
       ) : null}
@@ -3309,7 +3310,7 @@ export function LayersPanel() {
         scrolling viewport. PanelDock measures the footer with the chrome above
         the list so every promised row stays clear of its opaque background.
       */}
-      <div className={clsx('sticky bottom-0 z-10 mt-auto flex items-center justify-between border-t border-border pt-1', headerActions ? 'bg-panel' : 'bg-app')}>
+      <div className={clsx('sticky bottom-0 z-10 mt-auto flex items-center justify-between border-t border-border pt-1 after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-inherit', headerActions ? 'bg-panel' : 'bg-app')}>
         <div className="flex items-center gap-1">
           <PanelButton disabled={!document} icon={NewLayer} label={addLayerMeta.ariaLabel} onClick={addLayer} testId="drive-layers-add" shortcut={tooltipShortcut(SHORTCUTS.newLayer, Boolean(document))} tooltip={addLayerMeta.tooltip} />
           <span {...layerDropActionProps('group', () => groupActiveLayer())}>

@@ -21,9 +21,11 @@ interface PanelProps {
   headerButtonRef?: Ref<HTMLButtonElement>;
   children: ReactNode;
   workingHeight?: number;
+  /** The height a flexible panel never goes under, when its content asks for more than the class's own. */
+  leastHeight?: number;
 }
 
-export function Panel({ title, badge, collapsed, onToggle, onShowOnly, headerButtonRef, children, scrollGroup, workingHeight }: PanelProps) {
+export function Panel({ title, badge, collapsed, onToggle, onShowOnly, headerButtonRef, children, scrollGroup, workingHeight, leastHeight }: PanelProps) {
   const contentId = useId();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   // The Adjust panel (id `properties`) fills its group before the specialist panels that follow in the group scroll.
@@ -32,7 +34,7 @@ export function Panel({ title, badge, collapsed, onToggle, onShowOnly, headerBut
   const layoutClassName = scrollGroup ? ' flex flex-col ' + (collapsed ? 'shrink-0' : expandedClassName) : '';
 
   return (
-    <section className={'relative min-h-0 min-w-0 w-full overflow-clip transition-none graphite-panel rounded-panel border-b border-strong bg-panel' + layoutClassName} style={scrollGroup && !collapsed && workingHeight ? { height: workingHeight } : undefined}>
+    <section className={'relative min-h-0 min-w-0 w-full overflow-clip transition-none graphite-panel rounded-panel border-b border-strong bg-panel' + layoutClassName} style={scrollGroup && !collapsed && (workingHeight || leastHeight) ? { height: workingHeight, minHeight: leastHeight } : undefined}>
       <PanelHeader
         badge={badge}
         collapsed={collapsed}

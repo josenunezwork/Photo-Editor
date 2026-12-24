@@ -54,6 +54,7 @@ import {
   persistProPanelDockSplitPercent,
   PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
   PRO_PANEL_DOCK_USABLE_PX,
+  proPanelDockBelowHeight,
   proPanelDockColorHeight,
   proPanelDockHistoryHeight,
   proPanelDockRoom,
@@ -210,16 +211,13 @@ describe('adaptive panel dock geometry', () => {
         .toBe(proPanelDockStackHeight({ ...base, height: 452 }));
     });
 
-    it.each([612, 792])('reserves Color entries before layer rows in a %i px dock', height => {
-      const color = proPanelDockColorHeight(height);
-      const floor = 216 + 37 + color;
-      const stack = proPanelDockStackHeight({ ...base, height, floor, colorOpen: true })!;
-      expect(color).toBe(height === 612 ? 232 : 296);
-      expect(stack).toBeGreaterThanOrEqual(floor);
-      expect(stack / (height - 24) * 100).toBeLessThan(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT + 0.5);
-      expect(stack - color - 37).toBeGreaterThanOrEqual(216);
-      expect(stack).toBeGreaterThan(proPanelDockStackHeight({ ...base, height })! - 53);
-      expect(proPanelDockStackHeight({ ...base, height, floor, colorOpen: true, userSplit: true })).toBeNull();
+    it.each([[612, 330], [612, 380], [792, 440]])('keeps three layer rows in a %i px dock with %i px of chrome and Color open', (height, chrome) => {
+      const input = { ...base, row: 40, chrome, height, floor: 0, colorOpen: true };
+      const stack = proPanelDockStackHeight(input)!;
+      const color = proPanelDockBelowHeight(input);
+      expect(color).toBeLessThanOrEqual(proPanelDockColorHeight(height));
+      expect(stack - color - (chrome - 33)).toBeGreaterThanOrEqual(120);
+      expect(height - 24 - stack).toBeGreaterThanOrEqual(0);
     });
 
     // Measured at 1280x720 (612 px dock) and 1440x900 (792 px): 235 px of stack chrome with the

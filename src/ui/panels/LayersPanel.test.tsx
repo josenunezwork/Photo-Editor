@@ -1965,7 +1965,6 @@ describe('LayersPanel calm by default (UX10)', () => {
     const search = screen.getByRole('searchbox', { name: 'Search layers' });
     await waitFor(() => expect(document.activeElement).toBe(search));
     expect(screen.getByLabelText(/^Layer stack status:/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: SELECTION_COPY.select })).toBeTruthy();
     expect(screen.queryByRole('button', { name: FIND_COPY.reveal })).toBeNull();
 
     // Clearing the query closes Find and restores its header button.
