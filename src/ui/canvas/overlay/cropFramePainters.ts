@@ -1,12 +1,11 @@
 /**
- * Canvas-2D painters for the Crop frame and the shared dark casing under tool outlines.
+ * Canvas-2D painters for the Crop frame: its shade, grid, grips and the line drawn along a horizon to straighten the photo.
  * Everything takes screen-space geometry, so nothing here reads the viewport or the store.
  */
 
 import type { CropOverlay } from '@/tools/cropSession';
 import type { LocalPoint, RectDragKind } from '@/ui/canvas/geometry/rectTransform';
-import type { CanvasInk } from './canvasInk';
-import { crisp, drawHandle, strokeCased } from './markPainters';
+import { crisp } from './markPainters';
 
 export interface ScreenBox {
   x: number;
@@ -164,12 +163,4 @@ export function drawHorizonLine(context: CanvasRenderingContext2D, start: LocalP
     context.stroke();
   }
   context.restore();
-}
-
-/** The line a Gradient drag is drawing; the end being dragged is the filled one. The HTML handles take its place on release. */
-export function drawGradientLine(context: CanvasRenderingContext2D, start: LocalPoint, end: LocalPoint, canvasInk: CanvasInk): void {
-  tracePath(context, [start, end]);
-  strokeCased(context, canvasInk);
-  drawHandle(context, 'round', start, canvasInk);
-  drawHandle(context, 'round', end, canvasInk, 'active');
 }
