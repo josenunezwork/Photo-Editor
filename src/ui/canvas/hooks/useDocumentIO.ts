@@ -4435,8 +4435,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   const routeCanvasDrop = useCallback(async (
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+    openInTab = false,
   ): Promise<void> => {
-    const intent = imageImportIntent(useEditorStore.getState());
+    const intent = openInTab ? 'open' : imageImportIntent(useEditorStore.getState());
     // Read with the intent, before any await: the route belongs to where the
     // person dropped, not to where the hub is once the handles resolve.
     const hubOpenAtDrop = useEditorStore.getState().hubOpen;
@@ -4632,13 +4633,15 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   }, [isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, showToast]);
 
   // The photo goes up before the handles resolve: that await is the first delay a drop has.
+  // `openInTab` is the drop's modifier: one photo dropped on an open photo opens in its own tab instead of as a layer.
   const handleCanvasDrop = useCallback(async (
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+    openInTab = false,
   ): Promise<void> => {
     const openingPhoto = beginHubPhotoOpen(files);
     try {
-      await routeCanvasDrop(files, handlePromises);
+      await routeCanvasDrop(files, handlePromises, openInTab);
     } finally {
       settleHubPhotoOpen(openingPhoto);
     }
