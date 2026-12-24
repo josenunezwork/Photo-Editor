@@ -10,6 +10,8 @@ import { leaveGhost, MOTION_EASE, MOTION_MS, motionStill } from './motion';
 
 /** Longer lists settle at once: past this the rows that move are mostly off screen, and measuring them is not free. */
 const LIST_MOTION_LIMIT = 80;
+/** Of the rows leaving at once, the first this many leave a fading copy: a screenful. */
+const LEAVING_LIMIT = 20;
 
 const running = new WeakMap<Element, Animation>();
 
@@ -19,6 +21,29 @@ function play(el: Element, frames: Keyframe[], duration: number, easing: string)
 }
 
 const fadeIn = (row: Element): void => { play(row, [{ opacity: 0 }, { opacity: 1 }], MOTION_MS.swap, MOTION_EASE.out); };
+
+const TRANSPARENT = /^transparent$|[,/]\s*0(?:\.0+)?%?\)$/;
+const SEE_THROUGH = /^transparent$|^rgba\(|\//;
+
+/** What is painted behind `list`: the first solid background at or above it. */
+function solidBehind(list: HTMLElement): string | null {
+  for (let el: Element | null = list; el; el = el.parentElement) {
+    const color = getComputedStyle(el).backgroundColor;
+    if (color && !SEE_THROUGH.test(color)) return color;
+  }
+  return null;
+}
+
+/**
+ * Held for a whole slide, so a row crossing others hides them instead of printing its text over theirs. The row keeps
+ * its own see-through wash (hover, selection) on top of the backing.
+ */
+function coverFrame(row: Element, backing: string | null): Keyframe {
+  const own = getComputedStyle(row).backgroundColor;
+  if (!backing || !own || !SEE_THROUGH.test(own)) return { zIndex: 1 };
+  return TRANSPARENT.test(own) ? { zIndex: 1, backgroundColor: backing }
+    : { zIndex: 1, backgroundColor: backing, backgroundImage: `linear-gradient(${own}, ${own})` };
+}
 
 const canPlay = (el: Element | null): el is HTMLElement => el instanceof HTMLElement && typeof el.animate === 'function' && !motionStill();
 
@@ -56,44 +81,68 @@ interface ListMotionProps {
   readonly of: RefObject<HTMLElement | null>;
   /** The rows' keys, in order, one per child of `of`. Nothing is measured until they change. */
   readonly order: readonly string[];
-  /** For a notice stack, whose cards bring their own entrance: no fade in here, and a removed row leaves a fading copy. */
+  /** For a notice stack: its cards bring their own entrance, and it hangs from an edge, so places are read on screen. */
   readonly notices?: boolean;
 }
 
 const sameOrder = (a: readonly string[], b: readonly string[]): boolean => a === b || (a.length === b.length && a.every((key, index) => key === b[index]));
 
-type Places = ReadonlyMap<Element, DOMRect>;
+interface Place { readonly left: number; readonly top: number }
+type Places = ReadonlyMap<Element, Place>;
 
-const places = (list: HTMLElement): Places => new Map(Array.from(list.children, row => [row, row.getBoundingClientRect()]));
+/** The rows React drew; a row that left may still have its fading copy at the end. */
+const rowsOf = (list: HTMLElement): Element[] => Array.from(list.children).filter(row => !row.classList.contains('mo-ghost'));
 
-/** Slides rows to their new places and fades a new one in when `order` changes. */
+/** Inside the list, not on screen: a scroller that has not settled on the new length yet is not a row that moved. */
+function places(list: HTMLElement, onScreen: boolean): Places {
+  const origin = onScreen ? { left: 0, top: 0 } : list.getBoundingClientRect();
+  return new Map(rowsOf(list).map((row) => {
+    const box = row.getBoundingClientRect();
+    return [row, { left: box.left - origin.left, top: box.top - origin.top }];
+  }));
+}
+
+/** A copy is placed against the nearest positioned box, which may sit outside a scroller: put it back over its row. */
+function leaveCopy(row: HTMLElement): void {
+  const ghost = leaveGhost(row);
+  if (!ghost) return;
+  const from = row.getBoundingClientRect(), to = ghost.getBoundingClientRect();
+  if (Math.abs(from.left - to.left) >= 1) ghost.style.left = `${String(ghost.offsetLeft + from.left - to.left)}px`;
+  if (Math.abs(from.top - to.top) >= 1) ghost.style.top = `${String(ghost.offsetTop + from.top - to.top)}px`;
+}
+
+/** Slides rows to their new places, over the others on a solid backing; a new row fades in and a removed one fades out. */
 export class ListMotion extends Component<ListMotionProps> {
   override getSnapshotBeforeUpdate(previous: ListMotionProps): Places | null {
     const list = this.props.of.current;
     if (sameOrder(previous.order, this.props.order) || !canPlay(list) || list.children.length > LIST_MOTION_LIMIT) return null;
-    if (this.props.notices) {
-      const staying = new Set(this.props.order);
-      Array.from(list.children).forEach((row, index) => {
-        const key = previous.order[index];
-        // The stack goes with its last card, so the copy lives in the seat around it.
-        if (key !== undefined && !staying.has(key) && row instanceof HTMLElement) leaveGhost(row, { motion: 'dismiss', inBox: true });
-      });
-    }
-    return places(list);
+    const staying = new Set(this.props.order);
+    const { notices } = this.props;
+    const leaving = rowsOf(list).filter((row, index): row is HTMLElement => {
+      const key = previous.order[index];
+      return key !== undefined && !staying.has(key) && row instanceof HTMLElement;
+    });
+    const before = places(list, notices === true);
+    // The stack goes with its last card, so its copies live in the seat around it.
+    if (notices) for (const row of leaving) leaveGhost(row, { motion: 'dismiss', inBox: true });
+    // No key stayed: another document or project, not rows leaving this list.
+    else if (previous.order.some(key => staying.has(key))) leaving.slice(0, LEAVING_LIMIT).forEach(leaveCopy);
+    return before;
   }
 
   override componentDidUpdate(_props: ListMotionProps, _state: unknown, before: Places | null): void {
     const list = this.props.of.current;
     if (!before || !canPlay(list) || list.children.length > LIST_MOTION_LIMIT) return;
-    const rows = Array.from(list.children);
+    const rows = rowsOf(list);
     // No row survived: another document or project, not a change to this list.
     const stayed = rows.filter(row => before.has(row));
     if (stayed.length === 0) return;
-    // A row carried past more than one other would cross them with its text over theirs, so it fades in where it lands.
+    // A row carried past more than one other was brought there by hand or by a key, so it fades in where it lands.
     const rank = new Map([...before.keys()].filter(row => row.isConnected).map((row, index) => [row, index]));
     const carried = new Set(stayed.filter((row, index) => Math.abs(index - (rank.get(row) ?? index)) > 1));
     for (const row of rows) running.get(row)?.cancel();
-    for (const [row, now] of places(list)) {
+    const backing = solidBehind(list);
+    for (const [row, now] of places(list, this.props.notices === true)) {
       const was = before.get(row);
       if (!was) {
         if (!this.props.notices) fadeIn(row);
@@ -103,7 +152,8 @@ export class ListMotion extends Component<ListMotionProps> {
       const y = was.top - now.top;
       if (Math.abs(x) < 1 && Math.abs(y) < 1) continue;
       if (carried.has(row)) { fadeIn(row); continue; }
-      play(row, [{ transform: `translate(${String(x)}px, ${String(y)}px)` }, { transform: 'none' }], MOTION_MS.move, MOTION_EASE.out);
+      const cover = coverFrame(row, backing);
+      play(row, [{ ...cover, transform: `translate(${String(x)}px, ${String(y)}px)` }, { ...cover, transform: 'none' }], MOTION_MS.move, MOTION_EASE.out);
     }
   }
 

@@ -1617,7 +1617,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             </div>
           </div>
         ) : (
-          <div ref={effectListRef}>
+          <div className="relative isolate" ref={effectListRef}>
             <ListMotion of={effectListRef} order={effectBrowser.rows.map(({ node }) => node.id)} />
             {effectBrowser.rows.length === 0 ? <p className="px-3 py-4 text-[12px] text-secondary">{EFFECT_WORKSPACE_COPY.noMatches}</p> : null}
             {effectBrowser.rows.map(({ node, index, known, label, meta }) => (
