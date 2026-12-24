@@ -135,7 +135,8 @@ export function ConfirmDialog({
     <Dialog
       description={body}
       // With facts the checklist shows the consequences; the sentence still describes the alertdialog.
-      descriptionClassName={hasFacts ? 'sr-only' : 'text-[13px] leading-5 text-secondary'}
+      descriptionClassName={hasFacts ? 'sr-only' : 'mt-1 text-pretty text-[13px] leading-5 text-secondary'}
+      descriptionInHeader={!hasFacts}
       icon={icon}
       subtitle={subtitle}
       tone={tone}
@@ -151,8 +152,8 @@ export function ConfirmDialog({
       surfaceClassName={surfaceClassName}
       surfaceStyle={surfaceStyle}
       footer={
-        <div aria-busy={confirming} className="flex min-w-0 flex-1 items-center justify-end gap-2">
-          {error ? <p className="mr-auto rounded border border-danger bg-danger-surface px-2 py-1 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
+        <div aria-busy={confirming} className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
+          {error ? <p className="basis-full rounded bg-danger-surface px-3 py-2 text-[12px] leading-4 text-primary" role="alert">{error}</p> : null}
           <button
             className={CONFIRM_CANCEL_BUTTON_CLASS}
             aria-disabled={confirming}

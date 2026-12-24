@@ -3,7 +3,7 @@
 // key variables reach the bundled engine's environment. No Docker, colima, CLI or real key is touched.
 
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 
@@ -17,6 +17,7 @@ import {
   ENGINE_PREFERENCES_FILE,
   ENGINE_SETTINGS_FILE,
   engineSetup,
+  nodeSetupFs,
   prepareBundledStart,
   readPreferences,
   type EngineSetupDeps,
@@ -62,6 +63,7 @@ function deps(): EngineSetupDeps {
     exists: path => world.sockets.has(path) || world.files.has(path) || world.executables.has(path),
     isDirectory: async path => world.directories.has(path),
     isExecutable: async path => world.executables.has(path),
+    canRunCli: async path => world.executables.has(path),
     readText: path => world.writes.get(path) ?? world.files.get(path) ?? null,
     writeAtomic: async (path, text) => { world.writes.set(path, text); },
     exec: async (file, args) => {
@@ -189,6 +191,30 @@ describe('planner', () => {
     expect((await engineSetup(answering)).plannerExecutable).toBe(homebrew);
     versions.clear();
     expect((await engineSetup(answering)).plannerExecutable).toBe(homebrew);
+  });
+
+  it('an AI tool in a folder others can write is no planner, though docker there is still found; the checked copy sets the search path', async () => {
+    const person = realpathSync(mkdtempSync(nodePath.join(tmpdir(), 'engine-strict-')));
+    try {
+      const put = (relative: string) => {
+        const path = nodePath.join(person, relative);
+        mkdirSync(nodePath.dirname(path), { recursive: true, mode: 0o755 });
+        writeFileSync(path, '#!/bin/sh\n');
+        chmodSync(path, 0o755);
+        return path;
+      };
+      const [local, global, docker] = [put('.local/bin/claude'), put('.npm-global/bin/claude'), put('brew/bin/docker')];
+      const real = nodeSetupFs();
+      const paths = new Map<string, string | undefined>();
+      const own: EngineSetupDeps = { ...deps(), home: person, canRunCli: async path => path.startsWith(person) && real.canRunCli(path),
+        exec: async (file, _args, { env }) => { paths.set(file, env.PATH); return '2.1.346\n'; } };
+      expect((await engineSetup(own)).reply.planner.choices).toEqual(['claude-cli']);
+      for (const file of [local, global]) expect(paths.get(file)?.split(':')[0]).toBe(nodePath.dirname(file));
+      for (const file of [local, global, docker]) chmodSync(nodePath.dirname(file), 0o775);
+      expect((await engineSetup(own)).reply.planner.choices).toEqual([]);
+      expect(await real.isExecutable(local)).toBe(true);
+      expect(await real.isExecutable(docker)).toBe(true);
+    } finally { rmSync(person, { recursive: true, force: true }); }
   });
 
   it('never chooses a key provider by default, even with keys stored and switched on', async () => {
@@ -532,6 +558,7 @@ describe('engineSetup.plannerauto', () => {
       exists: path => files.has(path),
       isDirectory: async () => false,
       isExecutable: async path => executables.has(path),
+      canRunCli: async path => executables.has(path),
       readText: path => files.get(path) ?? null,
       writeAtomic: async (path, text) => { files.set(path, text); },
       exec: async () => { throw new Error('no tools'); },
@@ -639,6 +666,7 @@ function make(over: Partial<EngineSetupDeps> = {}) {
     exists: () => false,
     isDirectory: async () => false,
     isExecutable: async () => false,
+    canRunCli: async () => false,
     readText: path => files.get(path) ?? null,
     writeAtomic: async (path, text) => { files.set(path, text); },
     exec: async (file, args) => { calls.push([file, ...args].join(' ')); return ''; },
@@ -653,7 +681,7 @@ describe('engineSetup review round 1', () => {
   it('a key switch the person turned off stays off when a planner pick was still probing', async () => {
     let release = (): void => undefined;
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    const { deps, files } = make({ isExecutable: async (path) => { await gate; return path.endsWith('/claude'); } });
+    const { deps, files } = make({ canRunCli: async (path) => { await gate; return path.endsWith('/claude'); } });
     files.set(`${UD}/${ENGINE_PREFERENCES_FILE}`, JSON.stringify({ planner: null, keyUse: { openai: true, gemini: false } }));
     const pick = configureEngine(deps, { planner: 'claude-cli' }); // slow: probes first
     const off = await configureEngine(deps, { keyUse: { provider: 'openai', allowed: false } });
@@ -707,6 +735,7 @@ function make(over: Partial<EngineSetupDeps> = {}) {
     exists: () => false,
     isDirectory: async () => false,
     isExecutable: async () => false,
+    canRunCli: async () => false,
     readText: path => files.get(path) ?? null,
     writeAtomic: async (path, text) => { await new Promise(r => setTimeout(r, 3)); files.set(path, text); },
     exec: async (file, args) => { calls.push([file, ...args].join(' ')); return ''; },
@@ -719,7 +748,7 @@ function make(over: Partial<EngineSetupDeps> = {}) {
 
 describe('review 2', () => {
   it('many interleaved configures: every switch and the pick survive', async () => {
-    const { deps, files } = make({ isExecutable: async path => path.endsWith('/claude') });
+    const { deps, files } = make({ canRunCli: async path => path.endsWith('/claude') });
     files.set(PREFS, JSON.stringify({ planner: null, keyUse: { openai: true, gemini: false } }));
     const results = await Promise.all([
       configureEngine(deps, { planner: 'claude-cli' }),

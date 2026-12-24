@@ -32,7 +32,7 @@ import {
   type DesktopEngineSetup,
   type DesktopKeyProvider,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { candidatePaths, isSafeExecutable, newestExecutable, scrubbedEnvironment } from './aiCliCatalog';
+import { candidatePaths, isSafeExecutable, newestExecutable, scrubbedEnvironment, statCli } from './aiCliCatalog';
 import { resolveEngineLaunch } from './engineSupervisor';
 import { readModelsConfig } from './sections/models';
 
@@ -69,8 +69,10 @@ export interface EngineSetupDeps {
   /** Sync existence, for the engine-launch resolver. */
   readonly exists: (path: string) => boolean;
   readonly isDirectory: (path: string) => Promise<boolean>;
-  /** A regular file with an execute bit, not writable by group or others. */
+  /** docker and colima only: a regular file with an execute bit, not writable by group or others. Its folders are not checked. */
   readonly isExecutable: (path: string) => Promise<boolean>;
+  /** An AI tool: the rule Ask and Accounts use (`canRunCli`), so the engine is never given a copy they refuse. */
+  readonly canRunCli: (path: string) => Promise<boolean>;
   readonly readText: (path: string) => string | null;
   /** 0600, temp file then rename. */
   readonly writeAtomic: (path: string, text: string) => Promise<void>;
@@ -208,13 +210,13 @@ async function installedClis(deps: EngineSetupDeps): Promise<Array<{ planner: De
   for (const [kind, planner] of CLI_PLANNERS) {
     const installed: string[] = [];
     for (const path of paths[kind]) {
-      if (!await deps.isExecutable(path)) continue;
+      if (!await deps.canRunCli(path)) continue;
       installed.push(path);
       if (kind !== 'claude') break;
     }
     const newest = installed.length > 1 ? await newestExecutable({
-      isSafe: async () => true,
-      probe: (file, args, timeoutMs) => deps.exec(file, args, { timeoutMs, env: setupEnv(deps) }),
+      isSafe: deps.canRunCli,
+      probe: (file, args, timeoutMs) => deps.exec(file, args, { timeoutMs, env: scrubbedEnvironment(deps.baseEnv ?? process.env, file) }),
     }, installed) : null;
     const path = newest?.path ?? installed[0];
     if (path !== undefined) found.push({ planner, path });
@@ -477,7 +479,7 @@ export function createSandboxControl(deps: EngineSetupDeps): SandboxControl {
 }
 
 /** Real fs for the deps (exec and keys come from the section). */
-export function nodeSetupFs(): Pick<EngineSetupDeps, 'exists' | 'isDirectory' | 'isExecutable' | 'readText'> {
+export function nodeSetupFs(): Pick<EngineSetupDeps, 'exists' | 'isDirectory' | 'isExecutable' | 'canRunCli' | 'readText'> {
   return {
     exists: path => nodeFs.existsSync(path),
     isDirectory: async (path) => {
@@ -491,6 +493,7 @@ export function nodeSetupFs(): Pick<EngineSetupDeps, 'exists' | 'isDirectory' | 
         return false;
       }
     },
+    canRunCli: async path => isSafeExecutable(await statCli(path)),
     readText: (path) => {
       try { return nodeFs.readFileSync(path, 'utf8'); } catch { return null; }
     },

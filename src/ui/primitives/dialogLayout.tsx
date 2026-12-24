@@ -7,12 +7,16 @@ import { useId } from 'react';
 // focus without affecting `.focus-ring` outlines on controls inside.
 // The enter/exit classes ride on the base because their keyframes restate the -50%/-50% centring
 // transform: every surface built here is centred the same way, so every caller animates.
+// The entrance is the slow step with a smaller scale than a menu's: 4% of a 900 px dialog is a 36 px lurch.
 const DIALOG_SURFACE_BASE =
-  'fixed left-1/2 top-1/2 z-dialog flex max-h-[calc(100vh-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out';
+  'fixed left-1/2 top-1/2 z-dialog flex max-h-[calc(100vh-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out data-[state=open]:[animation-duration:var(--mo-enter)] motion-safe:[--motion-scale:0.985] data-[dialog-dragging]:cursor-grabbing';
 
-/** The one backdrop: dims and softly blurs the page with the same 120 ms fade in and out for every dialog. */
+/**
+ * The one backdrop: it dims the page and never blurs it, so the photo stays readable behind every dialog. A dialog that
+ * was dragged aside (`data-dialog-aside`, dialogPlace.ts) was moved to see the photo, so most of the dimming lifts.
+ */
 export const DIALOG_OVERLAY_CLASS =
-  'fixed inset-0 z-dialog bg-scrim backdrop-blur-[2px] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out';
+  'fixed inset-0 z-dialog bg-scrim transition-[background-color] duration-[var(--mo-swap)] ease-pro data-[dialog-aside]:bg-[color-mix(in_srgb,var(--scrim)_35%,transparent)] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out';
 
 export const DIALOG_SURFACE_WIDTH_CLASS = 'w-[min(420px,calc(100vw-24px))]';
 
@@ -45,23 +49,34 @@ export function dialogSurfaceClass({
     .join(' ');
 }
 
-/** The header sits on the surface like the body: no grey title bar, no divider. */
+/** The header sits on the surface like the body: no grey title bar. One height with or without a tile, so nothing moves when a dialog replaces its wait. */
 export const DIALOG_HEADER_CLASS =
-  'flex min-h-11 shrink-0 items-center justify-between pl-4 pr-3';
+  'flex min-h-14 shrink-0 items-center justify-between pl-4 pr-3';
 
 export const DIALOG_TITLE_CLASS =
   'min-w-0 flex-1 truncate text-[15px] font-semibold leading-5';
 
-/** Header with a tile and/or subtitle: a little more air, top-aligned close button. */
+/** Header with a tile and/or subtitle. */
 export const DIALOG_HEADER_RICH_CLASS =
-  'flex min-h-11 shrink-0 items-center justify-between gap-2 py-3 pl-4 pr-3';
+  'flex min-h-14 shrink-0 items-center justify-between gap-2 py-2.5 pl-4 pr-3';
+
+/** Header of a confirmation: title and consequence read as one block beside the tile. It scrolls when the window is too short for it. */
+export const DIALOG_HEADER_LEAD_CLASS =
+  'flex min-h-14 items-start gap-3 overflow-y-auto px-4 pb-5 pt-4';
+
+/**
+ * For the Dialog's own header, which drags the dialog. The hairline shows only while body content has gone under it;
+ * `relative` paints it over the body.
+ */
+export const DIALOG_HEADER_GRIP_CLASS =
+  'relative touch-none transition-shadow duration-[var(--mo-hover)] ease-pro data-[scrolled=true]:shadow-[0_1px_0_var(--hairline)]';
 
 /** The title next to a header tile: 15 px semibold, verb + object. */
 export const DIALOG_RICH_TITLE_CLASS = 'min-w-0 truncate text-[15px] font-semibold leading-5';
 
 export const DIALOG_SUBTITLE_CLASS = 'min-w-0 truncate text-[12px] leading-4 text-secondary';
 
-export const DIALOG_BODY_CLASS = 'min-h-0 overflow-y-auto p-4';
+export const DIALOG_BODY_CLASS = 'min-h-0 overflow-y-auto px-4 pb-4 pt-2';
 
 /** The one tinted band; opaque, so a body scrolling under the sticky footer never shows through. */
 const DIALOG_FOOTER_BAND = 'border-t border-hairline bg-dialog-footer px-4 py-3';
@@ -166,7 +181,7 @@ export const DIALOG_SUBMIT_BUTTON_CLASS =
  * (`aria-disabled`, not native `disabled`): `.btn` (src/index.css) draws its flat
  * inert state while this suppresses the hover ring and press dip.
  */
-const DIALOG_SUBMIT_REASON_CLASS =
+export const DIALOG_SUBMIT_REASON_CLASS =
   'aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 export function DialogButtons({

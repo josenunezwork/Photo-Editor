@@ -37,6 +37,7 @@ function setupDeps(): EngineSetupDeps {
     exists: path => dockerSockets(HOME).includes(path) && answering.has(path),
     isDirectory: async path => directories.has(path),
     isExecutable: async path => executables.has(path),
+    canRunCli: async path => executables.has(path),
     readText: () => null,
     writeAtomic: async () => undefined,
     exec: async (file, args) => {
