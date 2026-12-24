@@ -4,14 +4,16 @@ import { clsx } from 'clsx';
 
 import { isPartialColorText, parseColorText } from '@/lib/color/colorText';
 import type { ColorValueFormat } from '@/lib/color/hsl';
-import { eyeDropperSupported, pickScreenColor } from '@/lib/platform/eyeDropper';
+import { PHOTO_PICK_CONTROL } from '@/lib/color/photoColorSource';
 import { publishBridgedRecentColor, readBridgedPalette, readBridgedRecentColors } from '@/lib/recent/recentColors';
 
-import { ColorChannelInputs } from './ColorChannelInputs';
+import { ColorChannelInputs, ColorNumberField } from './ColorChannelInputs';
+import { COLOR_SQUARE_CLASS, COLOR_STRIP_CLASS, COLOR_THUMB_CLASS, colorSquareStyle, HUE_TRACK } from './colorField';
 import { ColorPickerSwatches, type PickerSwatchColor } from './ColorPickerSwatches';
 import { ToggleGroup } from './ToggleGroup';
 import { Tooltip } from './Tooltip';
-import { useBrandKitColors } from './useBrandKitColors';
+import { useBrandKitColors, useColorPick, type ColorPickSource } from './useBrandKitColors';
+import { useDocumentColors } from './useDocumentColors';
 
 /** HSV with hue in degrees [0, 360), saturation and value in [0, 1], alpha in [0, 1]. */
 export interface Hsva {
@@ -67,12 +69,12 @@ export function hsvaToHex({ a, h, s, v }: Hsva, alpha = false): string {
   return `#${byte(r + m)}${byte(g + m)}${byte(b + m)}${alpha ? byte(a) : ''}`;
 }
 
-/** One row of the panel's swatches. */
-const RECENT_LIMIT = 9;
+/** One row of the picker's swatches. */
+const ROW_LIMIT = 12;
 
 /** The newest shared recent colours (the Color panel's Recent list), as many as fit one row. */
 export function recentPickerColors(): readonly string[] {
-  return readBridgedRecentColors().slice(0, RECENT_LIMIT);
+  return readBridgedRecentColors().slice(0, ROW_LIMIT);
 }
 
 /** Adds a settled pick to the shared recent colours. The list holds opaque colours, so an opacity is dropped. */
@@ -97,6 +99,7 @@ export const colorPickerCopy = {
   hue: 'Hue',
   hueValue: (h: number) => `${Math.round(h)}°`,
   alpha: 'Opacity',
+  alphaField: 'Opacity percent',
   alphaValue: (a: number) => `${Math.round(a * 100)}%`,
   format: 'Color format',
   hex: 'Hex',
@@ -104,7 +107,8 @@ export const colorPickerCopy = {
   brandKits: 'Brand kits',
   palette: 'Palette',
   recent: 'Recent',
-  eyedropper: 'Pick color from screen',
+  document: 'In this photo',
+  eyedropper: { photo: 'Pick a color from the photo', screen: 'Pick from anywhere on the screen' },
   goBack: (hex: string) => `Go back to ${hex}`,
   goBackSame: 'The color you started with',
 } as const;
@@ -161,10 +165,6 @@ function usePointerFraction(onFraction: (x: number, y: number) => void) {
   };
 }
 
-// A round handle: a white ring for dark colours, with a thin dark ring outside and inside it for light ones.
-const THUMB_CLASS = 'pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white [box-shadow:0_0_0_1px_rgba(0,0,0,0.45),inset_0_0_0_1px_rgba(0,0,0,0.3),0_1px_3px_rgba(0,0,0,0.35)]';
-const STRIP_CLASS = 'focus-ring relative h-3 w-full cursor-ew-resize touch-none rounded-full';
-
 interface ColorPickerPanelProps {
   /** `#rrggbb`, or `#rrggbbaa` when `alpha`. */
   value: string;
@@ -198,10 +198,12 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
   // Read once: a list that reordered under the pointer while picking would move the swatches about.
   const [shared] = useState(() => ({ palette: readBridgedPalette().map((hex) => ({ hex })), recent: recentPickerColors().map((hex) => ({ hex })) }));
   const brandColors = useBrandKitColors();
+  const documentColors = useDocumentColors(ROW_LIMIT);
   const rows: ReadonlyArray<{ colors: readonly PickerSwatchColor[]; label: string; name: string }> = [
     { colors: shared.recent, label: colorPickerCopy.recent, name: 'recent' },
     { colors: shared.palette, label: colorPickerCopy.palette, name: 'palette' },
-    // Last, because it arrives a moment after the rest and must not push them down.
+    // These arrive a moment after the rest and must not push it down.
+    { colors: documentColors.map((hex) => ({ hex })), label: colorPickerCopy.document, name: 'document' },
     { colors: brandColors.map(({ hex, kit }) => ({ hex, source: kit })), label: colorPickerCopy.brandKits, name: 'brand-kits' },
   ];
   // The popover mounts the panel on each open, so this is the color the person started from.
@@ -260,7 +262,10 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
     commit({ ...hsva, a: next / 100 });
   };
 
-  /** Applies a hex or CSS colour from outside the sliders (paste, eyedropper). A colour without alpha keeps the current opacity. */
+  /**
+   * Applies a hex or CSS colour from outside the sliders (typed, pasted or picked). A grey keeps the hue, so the square
+   * does not jump to red; a colour without alpha keeps the current opacity.
+   */
   const applyHex = (text: string): boolean => {
     const norm = parseColorText(text, { alpha }) ?? parseColorText(text);
     if (!norm) return false;
@@ -274,24 +279,18 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
   const onPaste = (event: ClipboardEvent) => {
     if (applyHex(event.clipboardData.getData('text'))) event.preventDefault();
   };
-  const [eyedropperAvailable] = useState(() => eyeDropperSupported());
-  const [eyedropping, setEyedropping] = useState(false);
-  const onEyedroppingChangeRef = useRef(onEyedroppingChange);
-  onEyedroppingChangeRef.current = onEyedroppingChange;
-  useEffect(() => () => { onEyedroppingChangeRef.current?.(false); }, []);
-  const runEyedropper = async () => {
-    if (eyedropping) return;
-    setEyedropping(true);
-    onEyedroppingChangeRef.current?.(true);
-    try {
-      const picked = await pickScreenColor();
-      if (picked) applyHex(picked);
-    } catch {
-      // Esc or click-away is the user dismissing it; nothing to apply.
-    } finally {
-      setEyedropping(false);
-      onEyedroppingChangeRef.current?.(false);
-    }
+  const root = useRef<HTMLDivElement>(null);
+  const eyedropper = useColorPick((active) => {
+    onEyedroppingChange?.(active);
+    // The popover would cover the photo being picked from. Faded, not hidden, so focus stays inside it.
+    const popover = root.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!popover) return;
+    popover.style.transition = active ? 'opacity var(--mo-exit) var(--ease-in)' : 'opacity var(--mo-swap) var(--ease-out)';
+    popover.style.opacity = active ? '0' : '';
+    popover.style.pointerEvents = active ? 'none' : '';
+  });
+  const pickFrom = (source: ColorPickSource) => {
+    void eyedropper.run(source, opaqueHex).then((picked) => { if (picked) applyHex(picked); }, () => undefined);
   };
 
   const opaqueHex = hsvaToHex({ ...hsva, a: 1 });
@@ -310,42 +309,38 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
   /** Commits a valid draft; an invalid one is kept and flagged after Enter, and reverted on blur. */
   const commitHexDraft = (onInvalid: 'flag' | 'revert') => {
     if (hexDraft === null) return;
-    const norm = parseColorText(hexDraft, { alpha });
-    if (norm) {
-      const next = hexToHsva(norm);
-      // A typed grey keeps the hue the user had, so the square does not jump to red.
-      commit(next.s === 0 ? { ...next, h: hsva.h } : next);
-      revertHexDraft();
-    } else if (onInvalid === 'flag') setHexTried(true);
+    if (applyHex(hexDraft)) return;
+    if (onInvalid === 'flag') setHexTried(true);
     else revertHexDraft();
   };
 
   return (
-    <div className="flex w-[232px] flex-col gap-3" data-color-picker="" onPaste={onPaste}>
+    <div className="flex w-[272px] flex-col gap-3" data-color-picker="" onPaste={onPaste} ref={root}>
       <div
         aria-label={colorPickerCopy.square}
         aria-valuemax={100}
         aria-valuemin={0}
         aria-valuenow={Math.round(hsva.s * 100)}
         aria-valuetext={colorPickerCopy.squareValue(hsva.s, hsva.v)}
-        className="focus-ring relative h-[148px] w-full cursor-crosshair touch-none rounded-floating shadow-[inset_0_0_0_1px_var(--hairline)]"
+        className={clsx(COLOR_SQUARE_CLASS, 'h-[176px]')}
         data-color-picker-square=""
         onKeyDown={onSquareKey}
         role="slider"
-        style={{ backgroundColor: pureHue, backgroundImage: 'linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent)' }}
+        style={colorSquareStyle(pureHue)}
         tabIndex={0}
         {...squarePointer}
       >
-        <span className={THUMB_CLASS} data-color-picker-thumb="" style={{ left: `${hsva.s * 100}%`, top: `${(1 - hsva.v) * 100}%`, backgroundColor: opaqueHex }} />
+        <span className={COLOR_THUMB_CLASS} data-color-picker-thumb="" style={{ left: `${hsva.s * 100}%`, top: `${(1 - hsva.v) * 100}%`, backgroundColor: opaqueHex }} />
       </div>
       <div className="flex items-center gap-3">
-        {/* Before | now: the left half is where the person started, and puts it back. */}
-        <div className="checkerboard relative flex h-7 w-12 shrink-0 overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)]">
-          <Tooltip content={goBackLabel} side="top">
+        {/* Now over before, as in the loupe: the lower half is where the person started, and puts it back. */}
+        <div className="checkerboard relative flex h-10 w-10 shrink-0 flex-col overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)]">
+          <span aria-hidden="true" className="h-5 w-full" data-color-picker-now="" style={halfStyle(shownHex)} />
+          <Tooltip content={goBackLabel} side="left">
             <button
               aria-disabled={changed ? undefined : 'true'}
               aria-label={goBackLabel}
-              className="focus-ring-overlay relative h-full w-6 rounded-l outline-none aria-disabled:cursor-default"
+              className="focus-ring-overlay relative h-5 w-full rounded-b outline-none aria-disabled:cursor-default"
               data-color-picker-before=""
               onClick={() => {
                 if (!changed) return;
@@ -354,26 +349,11 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
               }}
               type="button"
             >
-              <span aria-hidden="true" className="block h-full w-full rounded-l" style={halfStyle(startedWith)} />
+              <span aria-hidden="true" className="block h-full w-full rounded-b" style={halfStyle(startedWith)} />
             </button>
           </Tooltip>
-          <span aria-hidden="true" className="h-full w-6" data-color-picker-now="" style={halfStyle(shownHex)} />
         </div>
-        {eyedropperAvailable ? (
-          <Tooltip content={colorPickerCopy.eyedropper} side="top">
-            <button
-              aria-label={colorPickerCopy.eyedropper}
-              className="btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
-              data-color-picker-eyedropper=""
-              aria-disabled={eyedropping ? 'true' : undefined}
-              onClick={() => void runEyedropper()}
-              type="button"
-            >
-              <svg aria-hidden="true" fill="none" height="14" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5 * 16 / 14} viewBox="0 0 16 16" width="14"><path d="M8.1 5.4L3 10.5V13H5.5L10.6 7.9M3 13L2.25 13.75M7.25 4.5L11.5 8.75" /><path d="M9.5 4.5L11.2 2.6a1.8 1.8 0 0 1 2.2 2.2L11.5 6.5Z" fill="currentColor" /></svg>
-            </button>
-          </Tooltip>
-        ) : null}
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
           <div
             aria-label={colorPickerCopy.hue}
             aria-orientation="horizontal"
@@ -381,15 +361,15 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
             aria-valuemin={0}
             aria-valuenow={Math.round(hsva.h)}
             aria-valuetext={colorPickerCopy.hueValue(hsva.h)}
-            className={STRIP_CLASS}
+            className={COLOR_STRIP_CLASS}
             data-color-picker-hue=""
             onKeyDown={onHueKey}
             role="slider"
-            style={{ background: 'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)' }}
+            style={{ background: HUE_TRACK }}
             tabIndex={0}
             {...huePointer}
           >
-            <span className={clsx(THUMB_CLASS, 'top-1/2')} style={{ left: `${(hsva.h / 360) * 100}%`, backgroundColor: pureHue }} />
+            <span className={clsx(COLOR_THUMB_CLASS, 'top-1/2')} style={{ left: `${(hsva.h / 360) * 100}%`, backgroundColor: pureHue }} />
           </div>
           {alpha ? (
             <div
@@ -399,7 +379,7 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
               aria-valuemin={0}
               aria-valuenow={Math.round(hsva.a * 100)}
               aria-valuetext={colorPickerCopy.alphaValue(hsva.a)}
-              className={clsx(STRIP_CLASS, 'checkerboard')}
+              className={clsx(COLOR_STRIP_CLASS, 'checkerboard')}
               data-color-picker-alpha=""
               onKeyDown={onAlphaKey}
               role="slider"
@@ -409,21 +389,28 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
               {...alphaPointer}
             >
               <span aria-hidden="true" className="absolute inset-0 rounded-full" style={{ background: `linear-gradient(to right, transparent, ${opaqueHex})` }} />
-              <span className={clsx(THUMB_CLASS, 'top-1/2')} style={{ left: `${hsva.a * 100}%`, backgroundColor: opaqueHex }} />
+              <span className={clsx(COLOR_THUMB_CLASS, 'top-1/2')} style={{ left: `${hsva.a * 100}%`, backgroundColor: opaqueHex }} />
             </div>
           ) : null}
         </div>
+        {eyedropper.source ? <PickButton active={eyedropper.active} from={eyedropper.source} onPick={pickFrom} /> : null}
       </div>
       <div className="grid gap-2">
-        <ToggleGroup
-          items={[...FORMAT_ITEMS]}
-          label={colorPickerCopy.format}
-          onValueChange={(next) => {
-            lastFormat = next as ColorValueFormat;
-            setFormat(lastFormat);
-          }}
-          value={format}
-        />
+        <div className="flex items-center gap-2">
+          <div className="grid min-w-0 flex-1">
+            <ToggleGroup
+              items={[...FORMAT_ITEMS]}
+              label={colorPickerCopy.format}
+              onValueChange={(next) => {
+                lastFormat = next as ColorValueFormat;
+                setFormat(lastFormat);
+              }}
+              value={format}
+            />
+          </div>
+          {eyedropper.screenToo ? <PickButton from="screen" onPick={pickFrom} /> : null}
+        </div>
+        <div className="flex items-center gap-2">
         {format !== 'hex' ? (
           <ColorChannelInputs color={hsva} format={format} key={format} onChange={(next) => commit({ ...next, a: hsva.a })} onDone={onDone} />
         ) : <input
@@ -466,8 +453,12 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
           }}
           spellCheck={false}
           type="text"
-          value={hexDraft ?? shownHex}
+          value={hexDraft ?? opaqueHex}
         />}
+        {alpha ? (
+          <ColorNumberField className="w-[72px] shrink-0" letter="A" max={100} min={0} name={colorPickerCopy.alphaField} onChange={(percent) => commit({ ...hsvaRef.current, a: percent / 100 })} onDone={onDone} value={hsva.a * 100} />
+        ) : null}
+        </div>
         {draftValid ? null : <p className="text-[11px] text-ai-error-raised" role="alert">{colorPickerCopy.hexInvalid}</p>}
       </div>
       {rows.map((row) => (
@@ -483,4 +474,35 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
       ))}
     </div>
   );
+}
+
+/** The pipette, and the smaller screen reader beside it. Pressing it again puts a running pick down. */
+function PickButton({ active = false, from, onPick }: { active?: boolean; from: ColorPickSource; onPick: (from: ColorPickSource) => void }) {
+  const label = colorPickerCopy.eyedropper[from];
+  return (
+    // The faded picker ignores the pointer, so its tooltip would not hear it leave.
+    <Tooltip content={label} open={active ? false : undefined} side="top">
+      <button
+        {...{ [PHOTO_PICK_CONTROL]: '' }}
+        aria-label={label}
+        aria-pressed={active}
+        className="btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-secondary hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary"
+        data-color-picker-eyedropper={from}
+        onClick={() => onPick(from)}
+        type="button"
+      >
+        {from === 'photo' ? <PipetteGlyph /> : <ScreenGlyph />}
+      </button>
+    </Tooltip>
+  );
+}
+
+const GLYPH = { 'aria-hidden': true, fill: 'none', height: 14, stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: 1.7, viewBox: '0 0 16 16', width: 14 } as const;
+
+function PipetteGlyph() {
+  return <svg {...GLYPH}><path d="M8.1 5.4L3 10.5V13H5.5L10.6 7.9M3 13L2.25 13.75M7.25 4.5L11.5 8.75" /><path d="M9.5 4.5L11.2 2.6a1.8 1.8 0 0 1 2.2 2.2L11.5 6.5Z" fill="currentColor" /></svg>;
+}
+
+function ScreenGlyph() {
+  return <svg {...GLYPH}><rect height="8.5" rx="1.5" width="12.5" x="1.75" y="2.25" /><path d="M5.5 13.75h5M8 10.75v3" /></svg>;
 }

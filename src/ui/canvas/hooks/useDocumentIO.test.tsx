@@ -633,7 +633,7 @@ describe('useDocumentIO', () => {
     useEditorStore.getState().setDocument(null);
   });
 
-  // FIRST_RUN_COPY.doorDetail says this beside Choose Photos…; change both together.
+  // FIRST_RUN_COPY.chooseHint says this on Choose Photos…; change both together.
   it('opens several photos chosen in the native picker into tabs in picked order, each with its own handle', async () => {
     const png = (name: string) => new File(['x'], name, { type: 'image/png' });
     const files = [png('a.png'), new File(['x'], 'notes.txt', { type: 'text/plain' }), png('b.png'), png('c.png')];

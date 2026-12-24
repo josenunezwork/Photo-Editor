@@ -427,3 +427,33 @@ it.each(['names-local-file', 'unchecked-send'] as const)('sends a picture reques
   expect(sent()).toEqual(['crop']);
   expect(JSON.stringify(controller.getSnapshot())).toContain(message);
 });
+
+const AGY_RECEIPT = { chargedMicros: 0, costStatus: 'reported' as const, reservedMicros: 1, usageStatus: 'no-charge-reported' as const };
+it.each([
+  ['agy-used-up', 'notSent', 'quota'], ['agy-used-up', 'sent', 'quota'], ['agy-no-room', 'notSent', 'no-room'], ['agy-no-room', 'sent', 'no-room'],
+] as const)('says at the end of the turn why agy made no picture (%s, %s), and asks once', async (reason, dispatch, why) => {
+  const { worker, input, sent, makeController } = fixture({ cap: 1, provider: 'agy' }, [CROP_EDIT], 4);
+  vi.mocked(worker.imageEdit).mockImplementation(async () => {
+    throw dispatch === 'sent' ? new GeneralImageImageServiceError('rate', dispatch, undefined, reason, AGY_RECEIPT, { provider: 'agy', reason: why }) : new GeneralImageImageServiceError('rate', dispatch, undefined, reason);
+  });
+  const controller = makeController();
+  await controller.start(input);
+  await settled(controller);
+  const view = controller.getSnapshot();
+  expect(sent()).toEqual(['crop']);
+  expect(view.notice).toMatchObject({ kind: 'image-provider-refused', text: expect.stringContaining(GENERAL_IMAGE_SERVICE_FAILURE_COPY[reason]) as string });
+  expect(JSON.stringify(view)).not.toContain('The image service could not complete the request.');
+});
+
+it.each([['agy-no-picture', 'sent'], ['agy-too-soft', 'notSent']] as const)('says why in the turn’s own words, with no refusal by the service (%s)', async (reason, dispatch) => {
+  const { worker, input, makeController } = fixture({ cap: 1, provider: 'agy' }, [CROP_EDIT], 4);
+  vi.mocked(worker.imageEdit).mockImplementation(async () => {
+    throw new GeneralImageImageServiceError('invalid', dispatch, undefined, reason, dispatch === 'sent' ? AGY_RECEIPT : undefined);
+  });
+  const controller = makeController();
+  await controller.start(input);
+  await settled(controller);
+  const view = controller.getSnapshot();
+  expect(JSON.stringify(view)).toContain(GENERAL_IMAGE_SERVICE_FAILURE_COPY[reason]);
+  expect(view.notice?.kind).not.toBe('image-provider-refused');
+});
