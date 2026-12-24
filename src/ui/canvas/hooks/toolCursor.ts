@@ -1,13 +1,5 @@
 import type { ToolId } from '@/model/toolRegistry';
-
-/** Tools whose canvas cursor is a plain crosshair; the brush-cursor tools draw their size ring over it. */
-const CROSSHAIR_TOOLS: ReadonlySet<ToolId> = new Set([
-  'brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify', 'quickSelect',
-  'crop', 'gradient', 'bucket', 'pen', 'shape',
-]);
-
-/** Paint and fill tools where holding Alt temporarily switches to the Eyedropper. */
-export const ALT_EYEDROPPER_TOOLS: ReadonlySet<ToolId> = new Set(['brush', 'pencil', 'bucket', 'gradient']);
+import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
 
 export interface ToolCursorInput {
   readonly activeTool: ToolId;
@@ -31,11 +23,9 @@ export interface ToolCursorInput {
 export function toolCursorClass({ activeTool, altKey, pressBlocked, settingSource, quickMaskActive = false, tinyBrush = false }: ToolCursorInput): string {
   if (pressBlocked) return 'cursor-not-allowed';
   if (settingSource && (activeTool === 'clone' || activeTool === 'heal')) return 'cursor-clone-source';
-  if (altKey && !quickMaskActive && ALT_EYEDROPPER_TOOLS.has(activeTool)) return 'cursor-picker-tool';
-  if (activeTool === 'move' || activeTool === 'transform') return 'cursor-move';
-  if (activeTool === 'zoom') return altKey ? 'cursor-zoom-tool-out' : 'cursor-zoom-tool';
-  if (activeTool === 'picker') return 'cursor-picker-tool';
-  if (activeTool === 'text') return 'cursor-text';
-  if (tinyBrush) return 'cursor-brush-precise';
-  return CROSSHAIR_TOOLS.has(activeTool) ? 'cursor-crosshair' : 'cursor-default';
+  const { altPicksColor, cursor } = TOOL_CANVAS[activeTool];
+  if (altKey && !quickMaskActive && altPicksColor) return 'cursor-picker-tool';
+  if (altKey && activeTool === 'zoom') return 'cursor-zoom-tool-out';
+  // Only a cursor that says nothing about the tool gives way to the precise one.
+  return tinyBrush && (cursor === 'cursor-crosshair' || cursor === 'cursor-default') ? 'cursor-brush-precise' : cursor;
 }

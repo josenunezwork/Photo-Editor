@@ -9,7 +9,7 @@ import { createContext, useContext } from 'react';
  * backdrop, inert, and outside the focus trap. `peek` is the non-modal state
  * that makes them reachable.
  *
- * Ownership is split deliberately. `AgentWorkspaceShell` owns the registration
+ * Ownership is split deliberately. `AskPanel` owns the registration
  * and asks for the transition; `AppShell` owns the single effective snapshot,
  * because it already owns the backdrop and the background isolation, and those
  * must change in the same render as `role="dialog"` and the focus containment.

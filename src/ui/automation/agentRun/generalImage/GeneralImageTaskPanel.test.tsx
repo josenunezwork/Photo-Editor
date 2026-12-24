@@ -21,7 +21,7 @@ import { createGeneralImageFollowupController, generalImageFollowups } from '@/a
 import { GENERAL_IMAGE_DISCARD_UNDO_MS, GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GeneralImageThreadContext, type GeneralImageThreadSeat } from './generalImageThreadSeat';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
-import * as exportFiles from '@/lib/export/encode';
+import * as exportFiles from '@/lib/export/exportFormats';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';

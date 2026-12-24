@@ -30,8 +30,8 @@ import type { PresetExportRun } from './exportPresetBatch';
 const downloads = vi.hoisted(() => ({ names: [] as string[], fail: false }));
 /** Every staged archive's close fails while set, as a full or lost disk does. */
 const disk = { closeFails: false };
-vi.mock('@/lib/export/encode', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   downloadBlob: (_blob: Blob, name: string) => {
     if (downloads.fail) throw new Error('download refused');
     downloads.names.push(name);

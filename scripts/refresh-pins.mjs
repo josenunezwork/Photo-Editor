@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, w
 import { dirname, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { isSourceFile } from './featureProjects/workingSet/editorSource.mjs';
 import { rendererPackage } from './featureProjects/workingSet/package.mjs';
 import { ensureQualifiedNode } from './gate/nodeRuntime.mjs';
 import { distReuseRefusal } from './gate/buildStamp.mjs';
@@ -19,7 +20,7 @@ export function standaloneBuildEnvironment(env) {
   delete next.VITE_HOSTED_AUTH_UI;
   return next;
 }
-export const isSourceFile = path => path.startsWith('src/') && !path.startsWith('src/test/') && !/\.(?:test|spec)(?:\.|Fixture\.)/u.test(path);
+export { isSourceFile };
 export const pinRevision = (pin, head, check) => check && pin.qualifiedBase === pin.editorRevision && /^[a-f0-9]{40}$/u.test(pin.editorRevision) ? pin.editorRevision : head;
 export function sourceRow(path, rawBytes, previous) {
   const bytes = path === 'package.json' ? rendererPackage(rawBytes) : rawBytes;

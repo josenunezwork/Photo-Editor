@@ -392,7 +392,7 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
             <div className="flex justify-end">
               <button
                 aria-pressed={before}
-                className={'focus-ring mo-press inline-flex h-7 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium disabled:opacity-50 '
+                className={'focus-ring mo-press inline-flex h-7 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium disabled:opacity-dim '
                   + (before ? 'bg-action text-on-action' : 'text-primary hover:bg-button-fill')}
                 disabled={!changes}
                 title={before ? BEFORE_COPY.backTip : BEFORE_COPY.tip}

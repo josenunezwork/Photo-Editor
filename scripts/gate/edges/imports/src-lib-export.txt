@@ -1,4 +1,4 @@
-type src/lib/export/encode.ts -> src/model/Document.ts
+type src/lib/export/exportFormats.ts -> src/model/Document.ts
 type src/lib/export/exportSource.ts -> src/model/Document.ts
 type src/lib/export/folderConflictWriter.ts -> src/lib/library/batchExportSettings.ts
 type src/lib/export/pngSizePack/contract.ts -> src/lib/marketplace/layout.ts

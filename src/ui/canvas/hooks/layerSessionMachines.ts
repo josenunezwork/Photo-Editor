@@ -10,7 +10,7 @@ import {
 } from '@/engine/gl/rasterTileRects';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { documentToSourcePoint, prepareSourceToDocumentPoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
-import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import type { PaintCoverageEffect } from '@/model/EditorValueTypes';
 import type { Document as EditorDocument } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';

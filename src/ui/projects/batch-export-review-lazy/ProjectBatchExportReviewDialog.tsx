@@ -85,7 +85,7 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialo
 import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
-import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { exportSplit, leftOutPhotoIds } from '@/ui/projects/projectExportPlan';
 import { projectExportOriginalSource } from '@/ui/projects/projectEditExport';
@@ -741,7 +741,7 @@ export function ProjectBatchExportReviewDialog({
   const split = useMemo(() => {
     const decisions = { lookStates, fixKinds: fixKinds ?? NO_PHOTO_DECISIONS.fixKinds };
     return usesSavedAppearance && activeDocuments.some(photo => photoStanding(photo.id, decisions) === 'original')
-      ? CATALOGUE_BAND_COPY.exportSplit(exportSplit(activeDocuments, decisions)) : null;
+      ? PROJECT_STATUS_BAND_COPY.exportSplit(exportSplit(activeDocuments, decisions)) : null;
   }, [activeDocuments, fixKinds, lookStates, usesSavedAppearance]);
   const scopeNotice = checkingLookStatus ? COPY.lookStatus[lookStatus]
     : noFinishedPhotos && count === 0 ? COPY.noFinishedPhotos

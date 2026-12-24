@@ -5,7 +5,7 @@ import { History } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_VERSION_REVIEW_COPY } from '@/ui/projects/projectVersionReviewCopy';

@@ -66,8 +66,8 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
 vi.mock('@/lib/shell/projectHub', () => ({
   openProjectHub: mocks.openProjectHub,
 }));
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/export/encode')>()),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/export/exportFormats')>()),
   downloadBlob: mocks.downloadBlob,
 }));
 vi.mock('@/lib/platform/fsAccess', async (importOriginal) => ({

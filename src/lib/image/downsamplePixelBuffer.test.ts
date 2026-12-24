@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { downsamplePixelBuffer, fittedDimensionsForEdge } from '@/lib/image/downsamplePixelBuffer';
 
 describe('downsamplePixelBuffer leaf', () => {

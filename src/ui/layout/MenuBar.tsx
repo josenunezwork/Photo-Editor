@@ -25,7 +25,7 @@ import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, rea
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
-import { exportFileNameDraft, saveTextFile, sourcePhotoExportFormat, type ExportFormat } from '@/lib/export/encode';
+import { exportFileNameDraft, saveTextFile, sourcePhotoExportFormat, type ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
 // the entry-chunk budget are both untouched by naming its submit contract here.
@@ -431,7 +431,6 @@ export function MenuBar() {
   const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
   const setAllGroupsCollapsed = useEditorStore((state) => state.setAllGroupsCollapsed);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
-  const applyPreset = useEditorStore((state) => state.applyPreset);
   const customPresets = useEditorStore((state) => state.customPresets);
   const addAdjustmentLayer = useEditorStore((state) => state.addAdjustmentLayer);
   const applyAutoLevels = useEditorStore((state) => state.applyAutoLevels);
@@ -3167,13 +3166,13 @@ export function MenuBar() {
   // eligibility flags the non-menu commands read.
   const paletteCommands = useMemo(() => {
     return paletteCommandList({
-      actions, applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
+      actions, applyLayerStylePreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
       canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
       hasActiveLayer, hasDocument, layerStylePresetRefusal, menusWithDisabledReasons, openHistogram, openLooks,
       setActiveTool, updateToolOptions,
     });
   }, [
-    applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset, layerStylePresetRefusal,
+    applyLayerStylePreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset, layerStylePresetRefusal,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
     hasActiveLayer, menusWithDisabledReasons, openHistogram, openLooks, setActiveTool, updateToolOptions, actions, hasDocument,
   ]);

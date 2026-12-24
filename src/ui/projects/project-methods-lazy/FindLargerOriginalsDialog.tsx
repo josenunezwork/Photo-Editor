@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, Image as ImageIcon, Maximize2, TriangleAlert } from 'lucide-react';
-import { saveTextFile } from '@/lib/export/encode';
+import { saveTextFile } from '@/lib/export/exportFormats';
 import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';

@@ -23,8 +23,8 @@ vi.mock('@/lib/project/gimpshop', async importOriginal => ({
   parseGimpshopProject: mocks.parseNative,
   projectAssetBlob: () => new Blob(),
 }));
-vi.mock('@/lib/export/encode', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   decodeBlobToImageData: mocks.decodeMask,
 }));
 vi.mock('@/lib/library/projectDocumentAccess', () => ({ loadProjectDocuments: mocks.loadProjectDocuments }));

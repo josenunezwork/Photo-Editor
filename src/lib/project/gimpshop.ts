@@ -38,7 +38,7 @@ import {
 } from '@/model/SavedSelection';
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { SavedViewport } from '@/model/EditorValueTypes';
-import { maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { ArchiveLimitError, assertArchiveCompressedSize, assertArchiveReadable, assertPlannedArchiveReadable, DEFAULT_ARCHIVE_LIMITS, limitedUnzipSync, plannedEntries, zippableBytes } from '@/lib/platform/archiveLimits';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { normalizeGuides } from '@/lib/shell/guides';

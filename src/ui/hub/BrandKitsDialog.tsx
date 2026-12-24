@@ -24,7 +24,7 @@ import {
 } from '@/lib/library/brandKitStore';
 import { createBrandKitLogoStore, type BrandKitLogoStore } from '@/lib/library/brandKitLogoStore';
 import { buildFontCatalog, primaryFontFamily } from '@/lib/shell/fontCatalog';
-import { saveTextFile } from '@/lib/export/encode';
+import { saveTextFile } from '@/lib/export/exportFormats';
 import { FileOpenRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
 import { useLibraryStore } from '@/state/libraryStore';
 import { FontBrowser } from '@/ui/panels/FontBrowser';

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { rgbaToHex } from '@/lib/color/color';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { combineSelectionsOwned, type Selection } from '@/model/Selection';
 import { attachCombinedSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { useEditorStore } from '@/state/editorStore';

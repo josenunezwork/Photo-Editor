@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import * as encode from '@/lib/export/encode';
+import * as encode from '@/lib/export/exportFormats';
 import { loadProject, saveProject } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';

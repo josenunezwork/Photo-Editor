@@ -33,7 +33,7 @@ import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy
 import { useProjectSampleSubjectChecks } from '@/ui/projects/project-methods-lazy/useProjectSampleSubjectChecks';
 
 // Look authoring for one project: the scope, the samples, the settings, Try on Samples, the sample decisions and Save.
-// Lifted out of ProjectMethodsDialog unchanged so the project page can author the same Look without the dialog. The
+// Lifted out of ProjectLooksDialog unchanged so the project page can author the same Look without the dialog. The
 // host owns which step shows (`view`) and the status line (`setMessage`); this hook never reads dialog DOM or open state.
 export type SizeScopeChoice = { readonly kind: 'group'; readonly group: ProjectMethodSizeGroup; readonly fromSavedList?: true }
   | { readonly kind: 'all'; readonly photoIds: readonly string[]; readonly otherPhotoIds: readonly string[] }

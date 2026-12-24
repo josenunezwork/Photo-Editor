@@ -10,7 +10,7 @@ import { ASK_PROJECT_COPY as COPY } from './askProjectCopy';
 
 const mocks = vi.hoisted(() => ({ file: vi.fn(), download: vi.fn() }));
 vi.mock('./askProjectExportFile', () => ({ askProjectExportFile: mocks.file }));
-vi.mock('@/lib/export/encode', () => ({ downloadBlob: mocks.download }));
+vi.mock('@/lib/export/exportFormats', () => ({ downloadBlob: mocks.download }));
 const project: LibraryProject = { id: 'p', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [{ id: 'r', title: 'Photo.png', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'tile' } }] };
 const plan: AskProjectExportPlan = { id: 1, project, photos: project.documents, request: askProjectExportRequest('export everything for my shop')! };
 afterEach(() => { cleanup(); vi.clearAllMocks(); useLibraryStore.setState({ projects: [] }); });

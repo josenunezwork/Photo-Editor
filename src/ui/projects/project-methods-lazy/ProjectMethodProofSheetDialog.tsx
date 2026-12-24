@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Download, FileText, TriangleAlert } from 'lucide-react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { downloadBlob } from '@/lib/export/encode';
+import { downloadBlob } from '@/lib/export/exportFormats';
 import type { LibraryProject } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';

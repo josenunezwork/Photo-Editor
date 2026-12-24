@@ -249,7 +249,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
           reset={resetTo(100, () => setScale(100))}
           tooltip={copy.scalePercentHint}
           unit="%"
-          value={size.w / original.w * 100}
+          value={size.w / original.w * 100} // eslint-disable-line display/rounded-percent -- the field rounds what it shows
         />
       </div>
       {layer.quad || mode === 'distort' ? inline ? <Popover.Root>

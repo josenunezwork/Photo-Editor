@@ -14,7 +14,7 @@ import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/a
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
 import { ProjectMethodRecoveredReceipt, readLastProjectMethodRun, rememberProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
-import { ProjectMethodsDialog } from './ProjectMethodsDialog';
+import { ProjectLooksDialog } from './ProjectLooksDialog';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import type { ProjectMethodPreview } from './projectMethodAuthoringPreviews';
 import type { ProjectSampleTrial } from './projectMethodFlow';
@@ -106,7 +106,7 @@ it('opens mapped controls for an unsupported stale engine look without contactin
   proof: { ...stale.proof, parameters: { margin: settings.margin },
     trials: proof.trials.map((trial, index) => ({ ...trial, sample: { ...trial.sample, id: ids[index]! } })) } };
   mocks.readSaved.mockResolvedValue({ methods: [{ methodId: version.methodId, name: settings.name, versions: [entry] }] });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
   fireEvent.click(await screen.findByRole('button', { name: COPY.retryStaleLook }));
   await screen.findByText(COPY.retryNeedsSetup);
   const setup = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.retrySetUp });
@@ -221,7 +221,7 @@ async function enabledContinue() {
 }
 
 async function openRequest() {
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
   fireEvent.click(await enabledContinue());
 }
 
@@ -340,7 +340,7 @@ it('blocks Escape and the close button while writing and recovers the last recei
     return new Promise(resolve => { settle = resolve; });
   });
   const onClose = vi.fn();
-  const dialog = <TooltipProvider><ProjectMethodsDialog actions={null} onClose={onClose} project={project} selectedIds={ids} /></TooltipProvider>;
+  const dialog = <TooltipProvider><ProjectLooksDialog actions={null} onClose={onClose} project={project} selectedIds={ids} /></TooltipProvider>;
   const first = render(dialog);
   fireEvent.click(await enabledContinue());
   await reviewAndConfirm();
@@ -540,7 +540,7 @@ it('shows a settled receipt only in this project’s request view and dismisses 
   const other = { runId: crypto.randomUUID(), calls: 1, spend: { ...spend, actualMicros: 1000 } };
   rememberProjectMethodRun(project.id, run);
   rememberProjectMethodRun('another-project', other);
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
   const proceed = await enabledContinue();
   expect(screen.queryByText(COPY.engineLastRun)).toBeNull();
   fireEvent.click(proceed);
@@ -665,7 +665,7 @@ it('restores a finished uncertain charge on reopen and dismisses only the tab’
   const spend = { calls: 1, actualMicros: 0, unsettledMicros: 500_000 };
   rememberProjectMethodRun(project.id, { runId, calls: 1, spend });
   mocks.receipt.mockResolvedValueOnce({ active: false, spend });
-  const first = render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+  const first = render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
   fireEvent.click(await enabledContinue());
   expect(await screen.findByText(COPY.engineChargeUnconfirmed)).toBeTruthy();
   expect(screen.getByText(COPY.engineSpend(spend))).toBeTruthy();
@@ -795,10 +795,10 @@ it('shows a warning glyph with dashed lines when the engine fails, and keeps eve
   expect(learning(container)?.getAttribute('aria-hidden')).toBe('true');
 });
 
-it('opens the Engine Door dialog from Turn On Engine in ProjectMethodsDialog when absent without calling connect or closing the dialog', async () => {
+it('opens the Engine Door dialog from Turn On Engine in ProjectLooksDialog when absent without calling connect or closing the dialog', async () => {
   connection = { ...connection, phase: 'absent' };
   const onClose = vi.fn();
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={onClose} project={project} selectedIds={ids} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={onClose} project={project} selectedIds={ids} /></TooltipProvider>);
   fireEvent.click(await enabledContinue());
   const turnOn = await screen.findByRole('button', { name: NO_ENGINE.turnOn });
   expect(screen.queryByRole('dialog', { name: DOOR.title })).toBeNull();
@@ -808,14 +808,14 @@ it('opens the Engine Door dialog from Turn On Engine in ProjectMethodsDialog whe
   expect(door.getAttribute('data-engine-door-popover')).toBe('true');
   expect(mocks.connect).not.toHaveBeenCalled();
 
-  // Interacting inside the Engine Door popover must keep ProjectMethodsDialog open.
+  // Interacting inside the Engine Door popover must keep ProjectLooksDialog open.
   const showCommand = await screen.findByRole('button', { name: DOOR.action.showCommand });
   fireEvent.pointerDown(showCommand);
   fireEvent.click(showCommand);
   expect(door.querySelector('[data-engine-command]')).not.toBeNull();
   expect(onClose).not.toHaveBeenCalled();
 
-  // Pressing Escape closes the Engine Door without dismissing ProjectMethodsDialog.
+  // Pressing Escape closes the Engine Door without dismissing ProjectLooksDialog.
   fireEvent.keyDown(door, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: DOOR.title })).toBeNull());
   expect(onClose).not.toHaveBeenCalled();

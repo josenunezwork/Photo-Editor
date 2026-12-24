@@ -70,6 +70,7 @@ Each row is a five-cell grid:
 1. **Eye** — visibility toggle. Its tooltip reads `Hide <name> (Option-click: show only this layer)`.
    Press an eye and drag up or down the column to show or hide every row you pass; **Escape**
    before you let go leaves them as they were.
+   After you hide something, an **Undo** button stays on that row for a few seconds and shows it again.
    A group that is hidden, or held at 0% opacity, stops every layer inside it reaching the canvas
    whatever those layers' own eyes say. Such a row is marked **Group off**, its eye is dimmed, and
    the tooltip names the group that is keeping it off screen.
@@ -163,7 +164,7 @@ table:
 
 | Layer command | Multi-selection behavior |
 | --- | --- |
-| Delete Selected Layers (panel or the explicit plural command) | Set-aware; deletes the normalized roots and their group descendants in one confirmed history step |
+| Delete Selected Layers (panel or the explicit plural command) | Set-aware; deletes the normalized roots and their group descendants in one history step |
 | Duplicate Selected Layers (panel, **Cmd/Ctrl+J**, or the plural command) | Set-aware; duplicates each normalized root once at its own source anchor and maps the selection to the copies |
 | Show/Hide Selected Layers | Set-aware; assigns the visibility the *initiating row* asked for to the whole normalized property set |
 | Lock/Unlock Selected Layers | Set-aware; assigns the initiating row's requested lock state to the normalized property set |
@@ -224,7 +225,9 @@ before reviewing it. A changed selection or document requires a fresh review.
 - **New group** (folder-plus icon): **New Empty Group** or **Group Selection…**.
 - **Add layer mask** (dashed-square icon) — opens a small menu, covered under *Layer masks* below.
 - **Duplicate layer** (copy icon): copies the whole layer, even when pixels are selected.
-- **Delete layer** (trash icon) — always asks for confirmation.
+- **Delete layer** (trash icon, at the far edge) — deletes at once, as do **Delete**/**Backspace** and the
+  row menu. A notice names what went and offers **Undo**. **Layer ▸ Delete Layer** in the menu bar asks
+  first.
 
 From the **Layer** menu, with more options:
 
@@ -275,7 +278,7 @@ shows a dashed overlay reading **Drop image to place as layer, project to open**
 line then carries a plus. The copy, or copies of the whole selection, is one History step.
 
 A drag can also end on three footer buttons, which light up under it and do what a click does:
-**Duplicate**, the folder (**Group**), and the trash, which asks before it deletes.
+**Duplicate**, the folder (**Group**), and the trash.
 
 Dragging a selected row moves the whole normalized selection as one ordered block; dragging an
 unselected row first makes it the only selection. A group can never be dropped into itself or into
@@ -290,15 +293,15 @@ again. Moving the pointer over a destination alone never changes the document.
 **Drag is disabled while a search, label, type or state filter is active.** Rows then show the title
 "Clear filters to reorder layers". Clear the filters first.
 
-The footer's right-hand group holds the one **Move Layer** icon (below); the one-step moves are not
-footer buttons. They move the active layer only, and only within its own parent's list of siblings:
+The **Layer tools** row holds the one **Move Layer** icon (below); the one-step moves are not
+buttons. They move the active layer only, and only within its own parent's list of siblings:
 
 - **Layer ▸ Arrange ▸ Move Layer Up** (**Cmd/Ctrl+]**), **Move Layer Down**
   (**Cmd/Ctrl+[**), **Move Layer to Top** (**Shift+Cmd/Ctrl+]**), and **Move Layer to Bottom**
   (**Shift+Cmd/Ctrl+[**), all on that menu.
 
 For a keyboard route, choose the **Move Layer** icon (named **Move Selected Layers** when more than
-one layer is selected) in the footer's right-hand group. Search
+one layer is selected) on the **Layer tools** row. Search
 full destination paths, choose a layer and **Above** or **Below**, or choose a group and **Inside
 Group**, then press **Move**. The numbered paths distinguish repeated names, including destinations
 inside collapsed groups. Selected groups move with their children. Browsing leaves selection and
@@ -699,8 +702,10 @@ Parameter ranges, exactly as shipped:
 
 Below the stack is a preset row with a search field ("Search style presets…"). The built-in presets
 are **Soft Shadow**, **Hard Shadow**, **Outline**, **Neon Glow**, **Sticker**, **Glow Pop**,
-**Embossed**, **Chrome**, **Gold Foil**, **Beveled Button**, and **Frosted Glass**. Clicking one
-applies its whole style stack.
+**Embossed**, **Chrome**, **Gold Foil**, **Beveled Button**, and **Frosted Glass**. Each is a tile of letters wearing the style;
+rest on one, with the pointer or the keyboard, to see it on the photo. Clicking one
+applies its whole style stack in place of the styles an earlier preset added since you opened the app;
+styles you added yourself stay.
 
 **+ Save styles** opens *Save Layer Styles Preset* with a captured whole stack. Review its ordered
 parameters and enabled states, then Save. Changed source settings require **Refresh**. Save keeps its result visible; **Show in Presets** reveals the exact preset without applying it.
@@ -874,6 +879,7 @@ existing photographic code; if it cannot load, nothing changes.
 - **Eye icon** toggles visibility. **Option-click** (Alt-click) it to *solo* the layer — the same as
   **Show only this layer**. Solo shows any clipping base needed by the selected layer or its parent groups.
   **Show all layers** restores everything.
+- Press a row's eye or lock and drag along the column to change several rows.
 - **Lock** is the padlock button on the **Layer tools** row, **Layer ▸ Visibility & Locking ▸ Lock Layer** / **Unlock Layer**, or
   **Lock** / **Unlock** in the context menu. A locked layer cannot be painted, transformed, cropped,
   fitted, flipped, rotated, or reset; those commands report "Unlock the layer first". Tool hints say
@@ -1080,8 +1086,8 @@ batch is ineligible. Blend preview on the canvas is also unavailable for a multi
 design.
 
 **A new layer or mask is refused with a size message.** The session has a document-byte ceiling. The
-message reads: "This change would grow the document to about … , above the … in-session safety
-limit. Reduce the target size, or remove layers, masks, or history first." If the cost could not be
+message reads: "This change would take the photo to about … of memory, above the … in-session safety
+limit, so nothing was changed. Merge or delete layers you no longer need, or work at a smaller size, then try again." If the cost could not be
 estimated at all, the message is "The memory this change would retain could not be estimated safely,
 so nothing was changed." Nothing is changed in either case.
 

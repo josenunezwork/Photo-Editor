@@ -37,6 +37,7 @@ import { GENERAL_IMAGE_MARKED_PHOTO_HEADER, GENERAL_IMAGE_PASTE_ZONE_HEADER, GEN
 import { formatGeneralImageProviderStateHeader, GENERAL_IMAGE_NEWER_MODELS_HEADER, GENERAL_IMAGE_PROVIDER_STATE_HEADER, parseGeneralImageNewerModelsHeader } from '@/lib/automation/generalImage/providerState';
 import { formatGeneralImageEngineProblemHeader, GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, generalImageEngineProblemForRefusal, generalImageEngineProblemForStatus, type GeneralImageEngineProblem, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
+import type { DesktopPicturesReport } from '@/lib/platform/host/desktopBridgeContract';
 import { RESTART_HOLD_PATH, createRestartHold } from './restartHold';
 import { localWorkerComputePool, WorkerComputeCleanupUncertainError, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { imageProviderDispatchRefusal } from './imageProviderFallback';
@@ -176,6 +177,8 @@ import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, SAM31_MAX_WIRE_
 export interface GeneralImageWorkerBackend extends Partial<GeneralImageCollectionSampleBackend>, Partial<GeneralImageCollectionRepairBackend> {
   readonly orderedImageProviders?: true;
   status(signal: AbortSignal, approvedService?: GeneralImageWorkerStatus['imageService']): Promise<GeneralImageWorkerStatus>;
+  /** What it makes pictures with now, for the Mac app's Power screen; absent where nobody can tell. */
+  picturesInUse?(): Promise<DesktopPicturesReport | 'checking'>;
   /** Readies a local model tool before the first request, with nothing about a photo or request; never rejects. */
   warmup?(): Promise<void>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;

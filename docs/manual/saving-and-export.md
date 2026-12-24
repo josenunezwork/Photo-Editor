@@ -250,17 +250,17 @@ reports before it can be closed.
 
 The dialog is titled **Export Image**. Nothing you do inside it modifies the document.
 
-In the Essentials workspace it opens in a **simple form**: the preview with its file size, the **Export preset** list, the **File name**,
-**Format**, **Quality** when the format has one, and **Scale %**, **Width** and **Height** for the
-export size, then **Cancel** and **Export Image**. One **More export options** control
-switches to the **full form** described in the rest of this section, and back; the choice is
-remembered on this device. In Pro the dialog always opens in the full form. In the full form,
-**Format**, **Quality**, and **Scale % / Width / Height** stay prominent above independently
-collapsible **Source and Color**, **Batch and File Limits**, metadata, **Saved Presets**, and
-delivery sections. Both forms show the same settings, so **Export** writes exactly what the full
-form would. When the simple form is hiding a setting that is active — Selection or Layer scope,
+It opens on what an export needs: the preview, the presets as buttons, the **File name**, the
+**Format** as cards that each show the size of their file, **Quality** with the **File size** beside it when the format has one, and
+**Scale %**, **Width** and **Height** for the export size, then **Cancel** and the export button. **More options**
+unfolds the less-used settings described in the rest of this section — privacy and author, **Source and
+Color**, **Batch and File Limits** and **Saved Presets** — and folds them again; the choice is
+remembered on this device. Pro also always shows the background, the bit depth, **Show preview on** and
+**Compare Formats…**; in Essentials those come with **More options**. Below, the **full form** is the dialog
+with **More options** open and the **simple form** is Essentials with it closed. A folded setting still
+counts. When the dialog is hiding a setting that is active — Selection or Layer scope,
 more than one size or edited size settings, extra formats, a size limit, a white or black background,
-16-bit, or metadata — one line beside **More export options** names it, for example *“Also
+16-bit, or metadata — one line beside **More options** names it, for example *“Also
 exporting: 3 sizes · JPEG copies · size limit”*.
 
 When an export finishes cleanly, a completion line leads with where the file went, then the filename and
@@ -275,7 +275,7 @@ brings the settings back unchanged and **Done** closes the dialog.
 ### The preview pane
 
 The **Exporting** line names the captured photo and what is being exported; the simple form
-shows it only when the source needs reviewing again. The left half renders
+shows it only when the source needs reviewing again. The left side shows
 a preview from a real compositor snapshot of that source, re-rendered after a short debounce when
 scope, format, background, quality, metadata or scale changes. A document edit, active-layer change or
 replacement retires the old preview. Choose **Use Current Photo** to update the preview while
@@ -288,12 +288,13 @@ the browser can display the selected encoded format, this is the encoded-output 
 PDF instead state that the preview uses source pixels, because presenting that source preview as
 browser-decoded output would be misleading.
 
-Under the image:
+The view controls switch between the whole photo and 100%, and zoom in and out; drag the picture to move it. At
+100% you can compare it with the original across a divider. Around the image:
 
-- **Show preview on** (full form) — **Grid** (checkerboard), **White**, or **Black**. This changes
+- **Show preview on** (Pro, or the full form) — **Grid** (checkerboard), **White**, or **Black**. This changes
   only how you view the preview; it never changes the exported pixels. Use it to inspect edge halos
   and semi-transparent areas.
-- **File size** — the measured byte size of the file you are about to produce, encoded with the
+- **File size** (beside **Quality**) — the measured byte size of the file you are about to produce, encoded with the
   exact settings selected (including density and metadata, which both change file size). For a
   native-size PNG with no metadata the app reports the snapshot's own byte size directly.
 
@@ -319,7 +320,7 @@ review and settings; after **Use Current Photo**, review and start a new export.
 
 ### Comparing encodings
 
-In the full form, choose **Compare Formats…**, wait for the current encoded preview to settle, then choose
+In Pro or the full form, choose **Compare Formats…**, wait for the current encoded preview to settle, then choose
 **Hold Reference**. Switch between **Reference** and **Current** in the same viewport and backdrop
 while changing format or quality. The comparison lists the actual preview dimensions, encoding
 and byte size. **Use Reference Settings** restores only its format and quality.
@@ -551,9 +552,8 @@ preset storage is unavailable, and refresh never retries a write for you.
 ### Running the export
 
 The footer says where the files go before you press — *Goes to your browser’s downloads · 2 of 3
-files*, or *Saves to Downloads · …* in the desktop app — and the action button reads **Export 1
-File** or **Export N Files**. In the simple form with exactly one file, the footer names the file
-and the button reads **Export Image**. Invalid rows still count toward
+files*, or *Saves to Downloads · …* in the desktop app — and the action button names what it makes: **Export JPEG, 412 KB** for one file, **Export N Files** for several.
+With one file, the footer names it. Invalid rows still count toward
 the draft queue, and export stays unavailable until they are repaired. While encoding, the button
 reads **Encoding…** and the dialog cannot be closed.
 

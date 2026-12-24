@@ -25,7 +25,7 @@ import type { StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import type { RadialSymmetryOptions, SymmetryMode } from '@/tools/paint/symmetry';
 import type { LiquifyField } from '@/tools/paint/liquify';
 import type { SmudgeStroke } from '@/tools/paint/smudge';
-import type { PixelBuffer, PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer, PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import type { CanvasContextPoint } from '@/ui/canvas/canvasContextMenu';
 
 import type { LocalPoint, RectDragKind, TransformCorners } from '@/ui/canvas/geometry/rectTransform';

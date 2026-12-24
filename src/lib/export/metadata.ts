@@ -1,6 +1,6 @@
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import { concatenateBytes as concatenate } from '@/lib/bytes';
-import type { ExportFormat } from './encode';
+import type { ExportFormat } from './exportFormats';
 import { normalizeImageDpi, pixelsPerMeterFromDpi } from './resolution';
 
 export interface ExportMetadata {

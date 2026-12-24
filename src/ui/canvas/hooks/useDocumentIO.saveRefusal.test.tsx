@@ -17,8 +17,8 @@ vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
   createGimpshopArchive: vi.fn(),
 }));
 
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   downloadBlob: vi.fn(),
 }));
 
@@ -188,7 +188,7 @@ describe('saveProject refusals', () => {
   it('publishes no delivery receipt for a refusal before archive preparation', async () => {
     const document = armedDocument();
     const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
-    const { downloadBlob } = await import('@/lib/export/encode');
+    const { downloadBlob } = await import('@/lib/export/exportFormats');
     vi.mocked(createGimpshopArchive).mockClear();
     vi.mocked(downloadBlob).mockClear();
     const ports = lifecyclePorts(document);
@@ -205,7 +205,7 @@ describe('saveProject refusals', () => {
   it('keeps download delivery unconfirmed when its browser boundary throws', async () => {
     const document = armedDocument();
     const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
-    const { downloadBlob } = await import('@/lib/export/encode');
+    const { downloadBlob } = await import('@/lib/export/exportFormats');
     vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
     vi.mocked(downloadBlob).mockImplementationOnce(() => { throw new Error('Browser delivery failed.'); });
     const ports = lifecyclePorts(document);
@@ -226,7 +226,7 @@ describe('saveProject refusals', () => {
   it('says what is too large and touches neither the opened file nor the downloads', async () => {
     const document = armedDocument();
     const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
-    const { downloadBlob } = await import('@/lib/export/encode');
+    const { downloadBlob } = await import('@/lib/export/exportFormats');
     const { DocumentFileRefusal } = await import('@/lib/project/documentFileRefusal');
     const tooLarge = 'This document is too large to save as a project file that opens again.';
     vi.mocked(downloadBlob).mockClear();

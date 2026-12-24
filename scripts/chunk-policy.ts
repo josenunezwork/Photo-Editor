@@ -129,7 +129,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/library/thumbnailSizing.ts',
   'src/lib/shell/automationBlankDocument.ts',
   'src/state/automationJobsStore.ts',
-  'src/ui/automation/projectMission/projectAutomationModel.ts',
+  'src/ui/automation/applyRecordedSteps/projectAutomationModel.ts',
   'src/ui/automation/shared/automationMutationExecutor.ts',
   'src/ui/automation/shared/automationProjectCommands.ts',
   'src/ui/automation/shared/librarySummaries.ts',
@@ -359,6 +359,9 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   // Small shared controls and copy the start-up page already fetches, each in a chunk of its own until now.
   'src/lib/library/projectPhotoSelection.ts',
   'src/lib/library/projectOpenedAt.ts',
+  // Read by Ask, the engine and the desktop Power screen; unpinned, the engine's chunk takes it and Power loads the engine.
+  'src/lib/shell/agyPlan.ts',
+  'src/lib/shell/pictureRest.ts',
   'src/lib/shell/exportImageCopy.ts',
   'src/ui/canvas/pixelEditFailureCopy.ts',
   'src/lib/project/photoshopCopy.ts',
@@ -1031,7 +1034,7 @@ export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-awar
  * ships, just in a precached `assets/` chunk.
  */
 export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
-  'src/ui/automation/jobs/AutomationJobsDialog.tsx',
+  'src/ui/automation/jobs/ActivityDialog.tsx',
   'src/ui/automation/jobs/AutomationJobsHistorySearch.tsx',
   'src/ui/automation/jobs/automationJobsHistoryFilter.ts',
   'src/ui/automation/jobs/RunStarterNote.tsx',

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { rotateUV, sampleTip, type BrushTip } from '@/tools/paint/brushTip';
-import { brushFalloff } from '@/ui/canvas/overlay/brushRing';
+import { brushFalloff } from '@/ui/canvas/overlay/brushRingShapes';
 
 export interface BrushStrokeLook {
   /** Absent for the round tip, which takes its edge from Hardness. */

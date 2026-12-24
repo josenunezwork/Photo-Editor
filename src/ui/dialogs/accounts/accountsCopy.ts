@@ -1,8 +1,9 @@
 // Words and pure decisions for the desktop Power screen (docs/adr/2082-draft-adr-one-screen-says-what-drives-the-mac-app.md).
 // "Forget" is the verb for a stored key, as in ADR 0265: it deletes the key from this computer.
 
+import { AGY_PLAN_USE, agyImageVersionRefusal } from '@/lib/shell/agyPlan';
 import type {
-  DesktopAccountCliId, DesktopEngineConfigure, DesktopEnginePictures, DesktopEnginePlanner, DesktopEngineSetup, DesktopKeyProvider, DESKTOP_KEY_TEST_RESULTS,
+  DesktopAccountCliId, DesktopEngineConfigure, DesktopEnginePictures, DesktopEnginePlanner, DesktopEngineSetup, DesktopKeyProvider, DesktopPicturesReport, DesktopPictureService, DESKTOP_KEY_TEST_RESULTS,
 } from '@/lib/platform/host/desktopBridgeContract';
 
 export type KeyTestResult = (typeof DESKTOP_KEY_TEST_RESULTS)[number];
@@ -19,6 +20,8 @@ export const ACCOUNTS_COPY = Object.freeze({
   nothingChosen: 'Nothing chosen yet',
   choose: 'Choose…',
   inUse: 'In use',
+  /** Instead of that, while the running engine still does something else. */
+  chosen: 'Chosen',
   addKey: 'Add a Key',
   replaceKey: 'Replace Key',
   /** The one question before a key may be spent, said for the job it would pay for. */
@@ -27,6 +30,7 @@ export const ACCOUNTS_COPY = Object.freeze({
   /** Said with that question when the same save stops another key from being used. */
   otherKeyStops: (name: string) => `The ${name} will no longer be used.`,
   useKey: 'Use This Key',
+  useAntigravity: 'Use Antigravity',
   notNow: 'Not Now',
   useSetup: 'Use This Setup',
   choiceFailed: 'Couldn’t save this choice. Try again.',
@@ -43,6 +47,15 @@ export const ACCOUNTS_COPY = Object.freeze({
   restartFailed: 'Saved, but the image engine didn’t restart. Turn it on again from Ask.',
   picturesNoKey: 'Its key is gone, so pictures are off',
   picturesNotAllowed: 'Not allowed to spend yet, so pictures are off',
+  picturesNoTool: (name: string) => `${name} isn’t ready on this Mac, so pictures are off`,
+  /** The engine is starting, or has not decided whether it can use the choice. */
+  picturesChecking: 'Checking what makes pictures…',
+  picturesUnknown: 'The engine didn’t say what makes pictures',
+  /** The engine has the choice and does not use it, and a restart would not change that. */
+  picturesNotUsed: 'The engine isn’t making pictures with this. Choose a source again.',
+  /** Added to why the installed version of a tool is refused for pictures: on the card when it is chosen, in the list when it is not. */
+  picturesOffRefused: 'Pictures are off until you choose another source or install a checked version.',
+  agyNextStep: 'Install a checked version, or wait for an app update.',
   /** The Preferences switch “Allow paid images” is off, which applies on top of the choice here. */
   paidImagesOff: 'Paid images are off in Preferences',
   backup: (name: string) => `${name} if it fails`,
@@ -133,7 +146,7 @@ export function cantTellNextStep(id: DesktopAccountCliId): string {
   return `Open Terminal and run ${CLI_COMMAND[id]} once to sign in.`;
 }
 
-type CliState = { readonly id: DesktopAccountCliId; readonly installed: boolean; readonly signedIn: 'yes' | 'no' | 'unknown'; readonly refusedAt?: string };
+type CliState = { readonly id: DesktopAccountCliId; readonly installed: boolean; readonly version?: string; readonly signedIn: 'yes' | 'no' | 'unknown'; readonly refusedAt?: string };
 
 /**
  * Whether Ask has a planner that is confirmed to work, and if not, why and what the person can do.
@@ -196,7 +209,10 @@ export const KEY_NAMES = Object.freeze({ openai: 'OpenAI key', gemini: 'Google G
 
 /** The account behind a source: a stored key, a signed-in tool, or nothing. */
 export type SourceAccount = { readonly key: DesktopKeyProvider } | { readonly cli: DesktopAccountCliId } | null;
-export interface PowerSource<Id extends string> { readonly id: Id; readonly name: string; readonly cost: string; readonly account: SourceAccount }
+export interface PowerSource<Id extends string> { readonly id: Id; readonly name: string; readonly cost: string; readonly account: SourceAccount;
+  /** For a source with no key to spend: what the person must know before choosing it, the first line first, and the button that says yes. */
+  readonly consent?: { readonly lines: readonly string[]; readonly yes: string };
+}
 
 const SUBSCRIPTION = 'Your subscription · no extra cost';
 const PER_REQUEST = 'You pay for each request';
@@ -214,10 +230,19 @@ export const THINKING_SOURCES: readonly PowerSource<DesktopEnginePlanner>[] = Ob
  * Words for each entry of the contract's `DESKTOP_ENGINE_PICTURES`; the list and its order come from the shell's reply.
  * The Gemini price is the owner's rounded figure for a whole photo (2026-12-23), not a quote: the engine's own limit and
  * receipt say what a picture did cost. OpenAI's depends on size and quality, so no figure is given.
+ * Antigravity's lines follow Google's terms and plans page as read on 2026-12-24 (docs/adr/2110-draft-adr-the-mac-app-offers-the-person-s-own-antigravity.md).
  */
 export const PICTURE_SOURCES = Object.freeze({
   gemini: { id: 'gemini', name: KEY_NAMES.gemini, cost: 'About $0.16 a picture', account: { key: 'gemini' } },
   openai: { id: 'openai', name: KEY_NAMES.openai, cost: 'You pay for each picture', account: { key: 'openai' } },
+  agy: { id: 'agy', name: CLI_NAMES.agy, cost: 'Uses your plan · best for small edits', account: { cli: 'agy' }, consent: {
+    lines: [
+      'When you send a request, Ask can send your photo or parts of it, and an instruction based on your words, to Google through your Antigravity account.',
+      'Your own Antigravity rules and hooks also apply. Antigravity keeps its own copy of the conversation on this Mac, and Google keeps one as your settings there allow.',
+      `Google may review what is sent and use it to improve its products unless you opt out in Antigravity’s settings. ${AGY_PLAN_USE}`,
+    ],
+    yes: ACCOUNTS_COPY.useAntigravity,
+  } },
   none: { id: 'none', name: 'Off', cost: 'Only free tools on this Mac', account: null },
 } satisfies { readonly [Id in DesktopEnginePictures]: PowerSource<Id> });
 
@@ -257,6 +282,69 @@ export function accountState(account: SourceAccount, facts: AccountFacts): Sourc
 }
 
 /**
+ * Why the installed Antigravity makes no pictures, or null when it may or is not there. The shell gives no version for a
+ * launcher script or a tool that did not answer; the engine refuses both, so an unknown version is refused here too.
+ */
+export function agyPicturesRefusal(id: DesktopEnginePictures | null, facts: AccountFacts): string | null {
+  const agy = id === 'agy' ? facts.clis?.find(cli => cli.id === 'agy' && cli.installed) : undefined;
+  return agy === undefined ? null : agyImageVersionRefusal(agy.version);
+}
+
+/**
+ * How the running engine differs from the saved choice. `now` is the engine's own report (`null` when it gave none), and
+ * `next` what a restart would bring, which the app can only work out; it is never said to be happening now.
+ */
+export interface PicturesHeld { readonly now: DesktopPicturesReport | null; readonly next: readonly DesktopPictureService[] }
+
+/** The running engine's own report, or null while it has none to give. The only source of what makes pictures now. */
+export function picturesReport(setup: DesktopEngineSetup | null): DesktopPicturesReport | null {
+  const report = setup?.picturesInUse;
+  return report == null || typeof report === 'string' ? null : report;
+}
+
+/** What a restarted engine would make pictures with. */
+function picturesNext(setup: DesktopEngineSetup, facts: AccountFacts, now: DesktopPicturesReport): readonly DesktopPictureService[] {
+  const { chosen, saved } = setup.pictures ?? { chosen: null, saved: null };
+  if (chosen === 'agy') return now.uses.includes('agy') || agyPicturesRefusal(chosen, facts) === null ? ['agy'] : [];
+  if (saved !== null) return chosen === null || chosen === 'none' ? [] : [chosen];
+  // From before there was a choice: the engine tries Gemini, then OpenAI, with the keys that are allowed. It also looks for
+  // keys itself, so one it has without this app, or does not use though this app gave it, stays so after a restart.
+  return (['gemini', 'openai'] as const).filter(key => {
+    const given = setup.keysInUse?.includes(key) ?? false, used = now.uses.includes(key);
+    return given === used ? chosen !== null && setup.keyUse[key] && (facts.savedKeys?.has(key) ?? true) : used;
+  });
+}
+
+/** Null while the saved choice and the engine agree, no engine runs, or a fact that could make them agree is still being read. */
+export function picturesHeld(setup: DesktopEngineSetup, facts: AccountFacts): PicturesHeld | null {
+  if (setup.picturesInUse === 'unknown') return { now: null, next: [] };
+  const now = picturesReport(setup);
+  if (now === null) return null;
+  const next = picturesNext(setup, facts, now);
+  if (now.uses.join() === next.join() && !(now.holds.includes('agy') && !now.uses.includes('agy') && !next.includes('agy'))) return null;
+  const reading = setup.pictures?.chosen === 'agy' ? facts.clis === undefined && now.uses.length === 0
+    : setup.pictures?.saved === null && facts.savedKeys === undefined && now.uses[0] === next[0];
+  return reading ? null : { now, next };
+}
+
+const pictureNames = (services: readonly DesktopPictureService[]) => services.map(id => id === 'agy' ? CLI_NAMES.agy : `the ${KEY_NAMES[id]}`).join(' and ');
+const agyStopped = ({ now, next }: PicturesHeld) => now !== null && now.uses.length === 0 && now.holds.includes('agy') && !next.includes('agy');
+/** What the running engine does, for the card. */
+export function picturesHeldLine(held: PicturesHeld): string {
+  if (held.now === null) return ACCOUNTS_COPY.picturesUnknown;
+  if (held.now.uses.length > 0) return `Still using ${pictureNames(held.now.uses)} until the engine restarts`;
+  return agyStopped(held) ? 'No new pictures go to Antigravity' : 'Pictures stay off until the engine restarts';
+}
+/** The same beside Restart Engine, with what the restart is for. */
+export function picturesHeldText(held: PicturesHeld): string {
+  const more = held.now === null ? ' Restart it to use the choice here.'
+    : agyStopped(held) ? ` One already started may finish. Restart the engine to ${held.next.length === 0 ? 'finish switching' : `make pictures with ${pictureNames(held.next)}`}.` : '';
+  return `${picturesHeldLine(held)}.${more}`;
+}
+/** Keys the engine found by itself (its own key session), while nobody has chosen what makes pictures here. */
+export const picturesFoundLine = (uses: readonly DesktopPictureService[]) => `Using ${pictureNames(uses)}, found outside this app`;
+
+/**
  * The one save for choosing `id` to do the thinking. A key for thinking turns on a switch that pictures share, so while
  * nobody has chosen what makes pictures, what makes them now is saved with it: a yes to paid thinking is not a yes to
  * paid pictures.
@@ -287,11 +375,15 @@ export function engineInputs(setup: DesktopEngineSetup | null): string {
   return JSON.stringify(setup === null ? null : [setup.planner.chosen, setup.pictures?.chosen ?? null, setup.keyUse.openai, setup.keyUse.gemini]);
 }
 
+/** The sources a suggestion may name, in the order the list shows them. */
+const KEY_PICTURES = [PICTURE_SOURCES.gemini, PICTURE_SOURCES.openai] as const;
+
 export interface PowerSuggestion { readonly line: string; readonly spend: string | null; readonly request: DesktopEngineConfigure }
 
 /**
  * One setup built from what is ready, while either job has nothing. Thinking is only ever a signed-in tool, never a key;
- * a key is only ever suggested for pictures, with what it costs beside the button that says yes to it.
+ * a key is only ever suggested for pictures, with what it costs beside the button that says yes to it. Antigravity is
+ * never suggested for pictures: the person asks for it by name.
  */
 export function powerSuggestion(setup: DesktopEngineSetup, facts: AccountFacts): PowerSuggestion | null {
   const needsThinking = setup.planner.chosen === null;
@@ -302,12 +394,12 @@ export function powerSuggestion(setup: DesktopEngineSetup, facts: AccountFacts):
   const thinking = needsThinking ? signedIn[0] : signedIn.find(source => source.id === setup.planner.chosen);
   if (needsThinking && thinking === undefined) return null;
   const pictures = needsPictures
-    ? setup.pictures?.choices.map(id => PICTURE_SOURCES[id]).find(source => source.account !== null && accountState(source.account, facts) === 'ready')
+    ? KEY_PICTURES.filter(source => setup.pictures?.choices.includes(source.id)).find(source => accountState(source.account, facts) === 'ready')
     : undefined;
   if (pictures === undefined) {
     return needsThinking && thinking ? { line: `Use ${thinking.name} for thinking`, spend: null, request: thinkingRequest(thinking.id, setup) } : null;
   }
-  const key = pictures.account === null ? '' : pictures.account.key === 'gemini' ? 'your Gemini key' : 'your OpenAI key';
+  const key = pictures.account.key === 'gemini' ? 'your Gemini key' : 'your OpenAI key';
   return {
     line: thinking ? `Use ${thinking.name} for thinking and ${key} for pictures` : `Use ${key} for pictures`,
     spend: `${ACCOUNTS_COPY.picturesSpend} ${pictures.cost}.`,

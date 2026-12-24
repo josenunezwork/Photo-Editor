@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import type { AreaEditRect } from '@/lib/automation/generalImage/areaEdit';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { useEditorStore } from '@/state/editorStore';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { GENERAL_IMAGE_INSPECTOR_COPY as COPY } from './generalImageInspectorCopy';

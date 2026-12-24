@@ -1,6 +1,6 @@
 import type { Compositor } from '@/engine/Compositor';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
 import { useEditorStore } from '@/state/editorStore';
 import { viewportToSave } from '@/state/slices/viewportSlice';

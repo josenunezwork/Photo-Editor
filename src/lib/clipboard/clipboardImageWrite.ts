@@ -1,4 +1,4 @@
-// Apart from `lib/export/encode`, which every codec worker evaluates: the clipboard and its words belong to the page.
+// Apart from `lib/export/exportFormats`, which every codec worker evaluates: the clipboard and its words belong to the page.
 import { CLIPBOARD_COPY } from './clipboardCopy';
 import { rememberCopiedRegion, type CopiedRegion } from './pastePlacement';
 

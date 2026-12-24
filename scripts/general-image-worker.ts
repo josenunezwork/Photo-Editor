@@ -8,6 +8,7 @@ import { openCollectionJournal } from './generalImageWorker/collectionJournal';
 
 import { GeneralImageDockerRunner } from './generalImageWorker/dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImageLauncherRestart } from './generalImageWorker/launcherBackend';
+import { answerPicturesQuestion, type ShellPort } from './generalImageWorker/picturesReport';
 import { generalImageLauncherCredentials, resolveGeneralImageLauncherCredentialSource } from './generalImageWorker/launcherCredentials';
 import { geminiPlannerPriceReviewNotice } from './generalImageWorker/geminiProviderRouting';
 import { logImageWorkerPhases } from './generalImageWorker/phaseTiming';
@@ -64,6 +65,8 @@ const backendEnvironment = await generalImageLauncherCredentials(credentialSourc
 const backend = createGeneralImageLauncherBackend(backendConfiguration, {
   ...backendEnvironment, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: process.env.GENERAL_IMAGE_EVAL_PAID_ARCHIVE,
 }, workerId);
+// Only the Mac app has this channel; it asks what makes pictures, for its Power screen.
+answerPicturesQuestion((process as unknown as { parentPort?: ShellPort }).parentPort, backend.picturesInUse);
 // `sam31-coreml` (flag or saved setting): auto (default) or off; GIMPSHOP_SAM31_COREML still wins inside the runner.
 const sam31Coreml = stringArgument('--sam31-coreml');
 const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot, onChildStarted: pid => computePool.noteSamChild(pid), ...(sam31Coreml === null ? {} : { coreml: sam31Coreml === 'auto' ? 'auto' : 'off' }) }) : undefined;

@@ -102,7 +102,7 @@ that on any node after applying.
 
 ### Auditioning a look before you commit
 
-Looks sit in a two-column grid, in up to three groups: **Favorites**, **Saved** and **Built-in**.
+Looks sit in a grid of small pictures of your own photo wearing each one, in up to three groups: **Favorites**, **Saved** and **Built-in**.
 
 - **Mouse or pen hover** starts a preview after a short delay (120 ms), so sweeping across the
   grid does not thrash the canvas.
@@ -236,7 +236,7 @@ retune, undo or edit the node you already have rather than adding another.
 ## Layer Styles (FX) presets
 
 Layer styles are the shadow/glow/stroke/overlay family that renders around and over a layer.
-An FX preset appends one or more configured styles to the selected layer.
+An FX preset adds one or more configured styles to the selected layer.
 
 The preset row lives inside the Adjust panel's **Layer Styles** disclosure, which appears for
 **raster layers** — including text and shape layers, which are raster layers with live sidecar
@@ -245,7 +245,7 @@ content. It is collapsed by default and its summary counts the styles currently 
 
 ### The 11 built-in FX presets
 
-| Preset | Styles it appends |
+| Preset | Styles it adds |
 | --- | --- |
 | **Soft Shadow** | Drop Shadow |
 | **Hard Shadow** | Drop Shadow (tight, high-contrast) |
@@ -263,10 +263,10 @@ content. It is collapsed by default and its summary counts the styles currently 
 
 ### Applying and searching
 
-Click a chip to apply. There is no hover audition for FX presets — the chips apply on click. The
-tooltip and accessible name both state the size of what you are about to add:
-
-> Apply Neon Glow - appends 2 editable layer effects to the active layer
+Each preset is a tile of letters wearing its styles. Rest the pointer or the keyboard on one to see it
+on the photo; move away to put the photo back. Click to apply. A second preset takes the place of the
+styles the first one added, while styles you added by hand stay; one **Undo** brings the earlier ones
+back. **Style Selected Layers…** and recipes only add.
 
 The search box is labeled **Search layer style presets** with the placeholder
 `Search style presets…`. It matches the preset label, the style count phrasing (`2`,
@@ -294,8 +294,7 @@ height, letter spacing, and color. There are six built-ins.
 | **Annotation** | Sans (Inter) | 32 px | Bold | Left | 1.2 | 0.5 | `#FFD166` |
 | **Mono Label** | Mono | 20 px | Bold | Left | 1.25 | 1 | `#B9F6FF` |
 
-The chip tooltip repeats the whole summary, in that order — for example
-`Apply Hero: Sans (Inter), 72 px Bold, Left, Line 1.08, Track -1, #FFFFFF`.
+Each one is a tile of letters set in that style. Rest on it to see it on the selected text layer.
 
 ### Two different places, two different meanings
 

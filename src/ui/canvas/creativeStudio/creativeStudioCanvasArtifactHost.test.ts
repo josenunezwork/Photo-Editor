@@ -13,7 +13,7 @@ const fixture = vi.hoisted(() => ({
   encode: vi.fn(),
 }));
 
-vi.mock('@/lib/export/encode', () => ({
+vi.mock('@/lib/export/exportFormats', () => ({
   encodePixelsToBlob: fixture.encode,
 }));
 
