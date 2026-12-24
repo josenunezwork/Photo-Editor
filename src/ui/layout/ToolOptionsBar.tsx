@@ -47,7 +47,8 @@ import { ShapeSelectionHost } from './ShapeSelectionHost';
 import { SHAPE_SELECTION_COPY } from './shapeSelectionCopy';
 import { DirectSelectOptions } from './DirectSelectOptions';
 import { ViewOptions } from './ViewOptions';
-import { GradientShapeGlyph, VectorPaintSwatch } from './OptionPieces';
+import { GradientShapeGlyph, LayerColorSwatch, VectorPaintSwatch } from './OptionPieces';
+import { createOneStepLayerEdit, type OneStepLayerEdit } from './oneStepLayerEdit';
 import { CropFrameActions, GlyphAction, GlyphSegment, MoveAutoSelectControl, OptionSwitchButton, SubjectSelectActions } from './OptionGlyphControls';
 import {
   BLUR_SHARPEN_GLYPHS, COMBINE_ICONS, CONNECTIVITY_GLYPHS, DODGE_BURN_GLYPHS, HEAL_GLYPHS, LASSO_GLYPHS, LIQUIFY_GLYPHS, MARQUEE_GLYPHS,
@@ -101,7 +102,9 @@ import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
-import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
+import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS, type VectorShape } from '@/model/VectorContent';
+import { maxCornerRadius, rectPathWithRadius, roundedRectOf } from '@/lib/vector/rectCorners';
+import { framedLayer } from '@/ui/canvas/madeFrame';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { MIXED_STYLE_MARK_CLASS } from '@/ui/primitives/mixedStyleMark';
 import { useCanvasActions, useInlineTextScope, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
@@ -224,8 +227,19 @@ export function ToolOptionsBar() {
   // The shared frame's fields say what a group or multi-selection needs said.
   const transformsSet = activeTool === 'transform' && layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null;
   const geometryGuideText = transformsSet ? null : geometryToolGuideText(activeTool, activeLayer);
-  const vectorPaint = newVectorPaint(activeTool === 'pen' ? 'pen' : 'shape', options);
-  const drawsLine = activeTool === 'shape' && options.shapeKind === 'line';
+  const [layerEdit] = useState(createOneStepLayerEdit);
+  // The shape in its frame is what the paint, width and radius here show and change, and the next shape follows it. A
+  // layer of several shapes has no one style to show; the Adjust panel edits those one by one.
+  const layerInFrame = useEditorStore(framedLayer);
+  const framedShape = activeTool === 'shape' && layerInFrame?.vector?.shapes.length === 1 ? layerInFrame.vector.shapes[0]! : null;
+  const framedRect = framedShape ? roundedRectOf(framedShape.path) : null;
+  const changeFramedShape = (step: string, change: (shape: VectorShape) => VectorShape, keep?: () => void) => {
+    if (layerInFrame && !actions?.isCanvasEditActive?.()) layerEdit.shape(layerInFrame.id, step, change, keep);
+  };
+  const framedShapeIsLine = framedShape?.path.subpaths.length === 1 && !framedShape.path.subpaths[0]!.closed && framedShape.path.subpaths[0]!.anchors.length === 2;
+  const vectorPaint = framedShape ? { fill: framedShape.fill.enabled, stroke: framedShape.stroke.enabled }
+    : newVectorPaint(activeTool === 'pen' ? 'pen' : 'shape', options);
+  const drawsLine = framedShape ? framedShapeIsLine && framedShape.stroke.enabled : activeTool === 'shape' && options.shapeKind === 'line';
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
   const [alignReference, setAlignChoice] = useAlignReference();
@@ -391,6 +405,9 @@ export function ToolOptionsBar() {
       const live = findLayerById(useEditorStore.getState().document?.layers, selectedTextLayer.id)?.text;
       if (live) setTextContent(selectedTextLayer.id, wholeTextStyle(live, patch));
     });
+  };
+  const scrubSelectedText = (field: 'fontSize' | 'letterSpacing' | 'lineHeight', value: number, keep: () => void) => {
+    if (selectedTextLayer) inlineTextDraftAdmission(actions).runEdit(() => layerEdit.text(selectedTextLayer.id, field, { [field]: value }, keep));
   };
   // The style of what a choice here changes: the letters selected in the draft, or all of the text. Letters that differ
   // read as mixed; the figure behind a mixed control is the text's own.
@@ -1128,6 +1145,7 @@ export function ToolOptionsBar() {
           },
           weight: textStyle ? textStyle.fontWeight : null,
           weights: textWeights,
+          layerEdit,
           layerId: selectedTextLayer?.id,
           onAlignChange: (textAlign) => {
             actions?.updateInlineTextStyle?.({ align: textAlign });
@@ -1148,10 +1166,7 @@ export function ToolOptionsBar() {
             setForegroundColor(color, false);
           },
           onLayerColorPick: (color) => {
-            // The swatch can settle after its layer was deleted or undone away.
-            if (!findLayerById(useEditorStore.getState().document?.layers, selectedTextLayer?.id)?.text) return;
-            setForegroundColor(color);
-            applyToSelectedTextLayer({ color });
+            if (selectedTextLayer) inlineTextDraftAdmission(actions).runEdit(() => layerEdit.text(selectedTextLayer.id, 'color', { color }, () => setForegroundColor(color, false)));
           },
           onContentChange: (textContent) => updateToolOptions({ textContent }),
           onFontFamilyChange: (textFontFamily) => {
@@ -1165,6 +1180,7 @@ export function ToolOptionsBar() {
             applyToSelectedTextLayer({ fontSize: textFontSize });
             updateToolOptions({ textFontSize });
           },
+          onFontSizeScrub: (textFontSize) => scrubSelectedText('fontSize', textFontSize, () => updateToolOptions({ textFontSize })),
           onItalicChange: (textItalic) => {
             actions?.updateInlineTextStyle?.({ italic: textItalic });
             applyToSelectedTextLayer({ italic: textItalic });
@@ -1176,11 +1192,13 @@ export function ToolOptionsBar() {
             applyToSelectedTextLayer({ letterSpacing: textLetterSpacing });
             updateToolOptions({ textLetterSpacing });
           },
+          onLetterSpacingScrub: (textLetterSpacing) => scrubSelectedText('letterSpacing', textLetterSpacing, () => updateToolOptions({ textLetterSpacing })),
           onLineHeightChange: (textLineHeight) => {
             actions?.updateInlineTextStyle?.({ lineHeight: textLineHeight });
             applyToSelectedTextLayer({ lineHeight: textLineHeight });
             updateToolOptions({ textLineHeight });
           },
+          onLineHeightScrub: (textLineHeight) => scrubSelectedText('lineHeight', textLineHeight, () => updateToolOptions({ textLineHeight })),
           onReturnFocus: () => actions?.focusInlineText?.(),
           // New text keeps only Bold as its default, so a weight is for the text at hand.
           onWeightChange: (fontWeight) => {
@@ -1275,7 +1293,25 @@ export function ToolOptionsBar() {
               value={options.shapeSides}
             />
           ) : null}
-          {activeTool === 'shape' && options.shapeKind === 'rect' ? (
+          {framedRect ? (
+            <SliderField
+              ariaLabel="Rectangle corner radius"
+              unit="px"
+              defaultValue={0}
+              key="framed-radius"
+              label="Radius"
+              max={Math.max(1, Math.floor(maxCornerRadius(framedRect)))}
+              min={0}
+              onChange={(shapeCornerRadius) => changeFramedShape(
+                toolOptionsBarCopy.framedShape.steps.cornerRadius,
+                (shape) => ({ ...shape, path: rectPathWithRadius(framedRect, shapeCornerRadius) }),
+                () => updateToolOptions({ shapeCornerRadius }),
+              )}
+              onSettle={layerEdit.end}
+              tooltip={toolOptionsBarCopy.framedShape.radiusTooltip}
+              value={Math.round(framedRect.radius)}
+            />
+          ) : activeTool === 'shape' && options.shapeKind === 'rect' ? (
             <SliderField
               ariaLabel="Rectangle corner radius"
               unit="px"
@@ -1292,25 +1328,69 @@ export function ToolOptionsBar() {
           {drawsLine ? null : (
             <div className="flex items-center gap-2">
               <OptionSwitchButton
-                meta={vectorFillSwitchMeta()}
-                onToggle={() => updateToolOptions({ vectorFillEnabled: !options.vectorFillEnabled })}
-                pressed={options.vectorFillEnabled}
+                meta={framedShape ? toolOptionsBarCopy.framedShape.fill : vectorFillSwitchMeta()}
+                onToggle={() => {
+                  const enabled = !vectorPaint.fill;
+                  const keep = () => updateToolOptions({ vectorFillEnabled: enabled });
+                  if (!framedShape) { keep(); return; }
+                  const { fillOff, fillOn } = toolOptionsBarCopy.framedShape.steps;
+                  changeFramedShape(enabled ? fillOn : fillOff, (shape) => ({ ...shape, fill: { ...shape.fill, enabled } }), keep);
+                  layerEdit.end();
+                }}
+                pressed={vectorPaint.fill}
               />
-              {vectorPaint.fill ? <VectorPaintSwatch color={foregroundColor} paint="fill" /> : null}
+              {!vectorPaint.fill ? null : framedShape ? (
+                <LayerColorSwatch
+                  color={framedShape.fill.color}
+                  edit={layerEdit}
+                  key={layerInFrame?.id}
+                  label={toolOptionsBarCopy.vectorColors.fill.label}
+                  // A gradient has no one color; picking one replaces it.
+                  mixed={Boolean(framedShape.fill.gradient)}
+                  onPick={(color) => changeFramedShape(toolOptionsBarCopy.framedShape.steps.fillColor, (shape) => {
+                    const { gradient: _replaced, ...fill } = shape.fill;
+                    return { ...shape, fill: { ...fill, color: color.toLowerCase() } };
+                  }, () => setForegroundColor(color, false))}
+                  tooltip={toolOptionsBarCopy.framedShape.fillColor}
+                />
+              ) : <VectorPaintSwatch color={foregroundColor} paint="fill" />}
             </div>
           )}
           <div className="flex items-center gap-2">
             {drawsLine ? <span aria-hidden="true" className="text-[11px] text-secondary">{vectorStrokeSwitchMeta().label}</span> : (
               <OptionSwitchButton
-                meta={vectorStrokeSwitchMeta()}
+                meta={framedShape ? toolOptionsBarCopy.framedShape.stroke : vectorStrokeSwitchMeta()}
                 // The Pen always draws one of the two, so turning off its only paint swaps to Fill.
-                onToggle={() => updateToolOptions(activeTool === 'pen' && vectorPaint.stroke && !vectorPaint.fill
-                  ? { vectorFillEnabled: true, vectorStrokeEnabled: false }
-                  : { vectorStrokeEnabled: !options.vectorStrokeEnabled })}
+                onToggle={() => {
+                  if (framedShape) {
+                    const enabled = !framedShape.stroke.enabled;
+                    const { strokeOff, strokeOn } = toolOptionsBarCopy.framedShape.steps;
+                    changeFramedShape(enabled ? strokeOn : strokeOff, (shape) => ({ ...shape, stroke: { ...shape.stroke, enabled } }),
+                      () => updateToolOptions({ vectorStrokeEnabled: enabled }));
+                    layerEdit.end();
+                  } else {
+                    updateToolOptions(activeTool === 'pen' && vectorPaint.stroke && !vectorPaint.fill
+                      ? { vectorFillEnabled: true, vectorStrokeEnabled: false }
+                      : { vectorStrokeEnabled: !options.vectorStrokeEnabled });
+                  }
+                }}
                 pressed={vectorPaint.stroke}
               />
             )}
-            {vectorPaint.stroke ? <VectorPaintSwatch color={backgroundColor} paint="stroke" /> : null}
+            {!vectorPaint.stroke ? null : framedShape ? (
+              <LayerColorSwatch
+                color={framedShape.stroke.color}
+                edit={layerEdit}
+                key={layerInFrame?.id}
+                label={toolOptionsBarCopy.vectorColors.stroke.label}
+                onPick={(color) => changeFramedShape(
+                  toolOptionsBarCopy.framedShape.steps.strokeColor,
+                  (shape) => ({ ...shape, stroke: { ...shape.stroke, color: color.toLowerCase() } }),
+                  () => setBackgroundColor(color, false),
+                )}
+                tooltip={toolOptionsBarCopy.framedShape.strokeColor}
+              />
+            ) : <VectorPaintSwatch color={backgroundColor} paint="stroke" />}
           </div>
           {vectorPaint.stroke ? (
             <SliderField
@@ -1318,11 +1398,17 @@ export function ToolOptionsBar() {
               unit="px"
               defaultValue={4}
               label="Width"
-              max={128}
+              // The Adjust panel allows a wider stroke than the slider offers; the slider still has to show it.
+              max={Math.max(128, framedShape?.stroke.width ?? 0)}
               min={1}
-              onChange={(vectorStrokeWidth) => updateToolOptions({ vectorStrokeWidth })}
-              tooltip={toolOptionsBarCopy.vectorStrokeWidthTooltip}
-              value={options.vectorStrokeWidth}
+              onChange={(vectorStrokeWidth) => {
+                const keep = () => updateToolOptions({ vectorStrokeWidth: Math.min(128, vectorStrokeWidth) });
+                if (!framedShape) keep();
+                else changeFramedShape(toolOptionsBarCopy.framedShape.steps.strokeWidth, (shape) => ({ ...shape, stroke: { ...shape.stroke, width: vectorStrokeWidth } }), keep);
+              }}
+              onSettle={framedShape ? layerEdit.end : undefined}
+              tooltip={framedShape ? toolOptionsBarCopy.framedShape.widthTooltip : toolOptionsBarCopy.vectorStrokeWidthTooltip}
+              value={framedShape ? framedShape.stroke.width : options.vectorStrokeWidth}
             />
           ) : null}
           {vectorPaint.fill || vectorPaint.stroke ? null : <p className="shrink-0 whitespace-nowrap text-[11px] text-secondary" role="status">{toolOptionsBarCopy.shapeNeedsPaint}</p>}
@@ -1839,13 +1925,12 @@ function GradientRampEditor({
 // ── 4. Text Styling Controls ──────────────────────────────────────────────────
 
 /**
- * The text color swatch. A pick shows here and reaches the text once, when the picking ends. Keyed by layer, so a pick
- * still open when the tool, layer or bar changes settles on its own layer instead of going stale.
- * With `onLive` (an open draft) each tick goes to the text instead, except over letters of different colors: the draft
- * would lose which was which, and Escape could not put them back.
+ * The color of an open draft, or of text still to be made; a committed layer has `LayerColorSwatch`. Each tick goes to
+ * `onLive`, except over letters of different colors: the draft would lose which was which, and Escape could not put them
+ * back, so there the pick shows here and reaches the text once, when the picking ends.
  */
 function TextColorSwatch({ color, label, mixed, onLive, onPick }: {
-  color: string; label: string; mixed: boolean; onLive?: (color: string) => void; onPick: (color: string) => void;
+  color: string; label: string; mixed: boolean; onLive: (color: string) => void; onPick: (color: string) => void;
 }) {
   const live = useRef(false);
   const openedWith = useRef(color);
@@ -1877,13 +1962,13 @@ function TextColorSwatch({ color, label, mixed, onLive, onPick }: {
       label={label}
       mixed={mixed && draft === null}
       onCancel={() => {
-        if (live.current && color !== openedWith.current) onLive?.(openedWith.current);
+        if (live.current && color !== openedWith.current) onLive(openedWith.current);
         hold(null);
       }}
-      onChange={(next) => { if (live.current && onLive) onLive(next); else hold(next); }}
+      onChange={(next) => { if (live.current) onLive(next); else hold(next); }}
       onOpenChange={(open) => {
         if (!open) { settle(); return; }
-        live.current = onLive !== undefined && !mixed;
+        live.current = !mixed;
         openedWith.current = color;
       }}
       value={draft ?? color}
@@ -1901,6 +1986,7 @@ function textToolControls({
   group,
   italic,
   letterSpacing,
+  layerEdit,
   layerId,
   lineHeight,
   mixed,
@@ -1911,10 +1997,13 @@ function textToolControls({
   onContentChange,
   onFontFamilyChange,
   onFontSizeChange,
+  onFontSizeScrub,
   onItalicChange,
   onLayerColorPick,
   onLetterSpacingChange,
+  onLetterSpacingScrub,
   onLineHeightChange,
+  onLineHeightScrub,
   onReturnFocus,
   onWeightChange,
   selectedStylePresetId,
@@ -1931,7 +2020,8 @@ function textToolControls({
   group: (id: ToolOptionsGroupId, node: ReactNode, changed?: boolean) => ReactNode;
   italic: boolean;
   letterSpacing: number;
-  /** The committed layer being edited: it takes a scrub or a colour pick once, at the end, so each is one Undo step. */
+  layerEdit: OneStepLayerEdit;
+  /** The committed layer being edited: a scrub or a color pick shows on it at once, through `layerEdit`, as one Undo step. */
   layerId: string | undefined;
   lineHeight: number;
   /** Fields in which the letters these controls change differ from each other. */
@@ -1943,10 +2033,13 @@ function textToolControls({
   onContentChange: (content: string) => void;
   onFontFamilyChange: (fontFamily: string) => void;
   onFontSizeChange: (fontSize: number) => void;
+  onFontSizeScrub: (fontSize: number) => void;
   onItalicChange: (italic: boolean) => void;
   onLayerColorPick: (color: string) => void;
   onLetterSpacingChange: (letterSpacing: number) => void;
+  onLetterSpacingScrub: (letterSpacing: number) => void;
   onLineHeightChange: (lineHeight: number) => void;
+  onLineHeightScrub: (lineHeight: number) => void;
   /** A bar text field (size, font search) hands focus back to an open draft on Enter or Escape. */
   onReturnFocus: () => void;
   onWeightChange: (weight: number) => void;
@@ -2010,7 +2103,7 @@ function textToolControls({
         {...compactToolNumberMeta('text-font-size')}
         max={400}
         min={6}
-        holdScrubFor={layerId}
+        layerScrub={layerId === undefined ? undefined : { end: layerEdit.end, tick: onFontSizeScrub }}
         mixed={mixed.fontSize}
         onValue={onFontSizeChange}
         value={fontSize}
@@ -2018,7 +2111,7 @@ function textToolControls({
       {group('text-color',
         layerId === undefined
           ? <TextColorSwatch color={color} key="draft" label="Text color" mixed={mixed.color} onLive={onColorChange} onPick={onColorChange} />
-          : <TextColorSwatch color={color} key={layerId} label="Text color" mixed={mixed.color} onPick={onLayerColorPick} />,
+          : <LayerColorSwatch color={color} edit={layerEdit} key={layerId} label="Text color" mixed={mixed.color} onPick={onLayerColorPick} />,
       )}
       {group('text-emphasis', <div className="flex overflow-hidden rounded bg-control-fill">
         <TextStyleButton
@@ -2050,7 +2143,7 @@ function textToolControls({
         {...compactToolNumberMeta('text-line-height')}
         max={3}
         min={0.5}
-        holdScrubFor={layerId}
+        layerScrub={layerId === undefined ? undefined : { end: layerEdit.end, tick: onLineHeightScrub }}
         onValue={onLineHeightChange}
         step={0.05}
         value={lineHeight}
@@ -2059,7 +2152,7 @@ function textToolControls({
         {...compactToolNumberMeta('text-letter-spacing')}
         max={80}
         min={-20}
-        holdScrubFor={layerId}
+        layerScrub={layerId === undefined ? undefined : { end: layerEdit.end, tick: onLetterSpacingScrub }}
         mixed={mixed.letterSpacing}
         onValue={onLetterSpacingChange}
         step={0.5}
@@ -2707,6 +2800,7 @@ function SliderField({
   eased = false,
   kind,
   onChange,
+  onSettle,
   unit,
 }: {
   ariaLabel: string;
@@ -2722,16 +2816,19 @@ function SliderField({
   /** What the value means, drawn as the track (see `SliderKind`). */
   kind?: SliderKind;
   onChange: (value: number) => void;
+  /** A drag, a typed figure or a held key is over, for a value that is a layer's: until then its ticks are one Undo step. */
+  onSettle?: () => void;
   /** Appended to the readout: "px" (spaced), "%" or "°". Omit for a bare count. */
   unit?: 'px' | '%' | '°';
 }) {
   const unitText = unit === 'px' ? ' px' : unit ?? '';
   return (
-    <div className="flex min-w-[140px] items-center gap-2">
+    // The slider sends no commit for a drag that ends on the value it began with; the release still ends the step.
+    <div className="flex min-w-[140px] items-center gap-2" onLostPointerCapture={onSettle}>
       <Tooltip content={tooltip} side="bottom">
         <div className="flex shrink-0 items-center gap-2">
           <span className={clsx('shrink-0 whitespace-nowrap text-[11px] text-secondary', MORE_OWN_LABEL_CLASS)}>{label}</span>
-          <div className={clsx('shrink-0', eased ? 'w-[140px]' : 'w-16')}><Slider ariaLabel={ariaLabel} defaultValue={defaultValue} eased={eased} fineDrag={eased} kind={kind} label={label} max={max} min={min} onChange={onChange} step={step} value={value} valueText={Math.round(value).toString() + unitText} /></div>
+          <div className={clsx('shrink-0', eased ? 'w-[140px]' : 'w-16')}><Slider ariaLabel={ariaLabel} defaultValue={defaultValue} eased={eased} fineDrag={eased} kind={kind} label={label} max={max} min={min} onChange={onChange} onCommit={onSettle} step={step} value={value} valueText={Math.round(value).toString() + unitText} /></div>
         </div>
       </Tooltip>
       {/*
@@ -2743,7 +2840,7 @@ function SliderField({
       <ScrubValue
         begin={noopTransaction}
         className={clsx('shrink-0 whitespace-nowrap text-left text-[11px]', unit === 'px' ? 'w-[52px]' : 'w-10')}
-        commit={noopTransaction}
+        commit={onSettle ?? noopTransaction}
         defaultValue={defaultValue}
         format={(next) => Math.round(next).toString() + unitText}
         label={ariaLabel}
@@ -2768,7 +2865,7 @@ function compactClampNotice(field: string, typed: number, committed: number, uni
 
 function CompactNumber({
   ariaLabel,
-  holdScrubFor,
+  layerScrub,
   label,
   tooltip,
   value,
@@ -2782,8 +2879,8 @@ function CompactNumber({
   unit,
 }: {
   ariaLabel: string;
-  /** The layer this figure belongs to: a scrub stays in the field and calls `onValue` once, when it ends on that layer. */
-  holdScrubFor?: string;
+  /** For a figure of a committed layer: a scrub ticks here instead of `onValue`, and `end` closes its one Undo step. */
+  layerScrub?: { end: () => void; tick: (value: number) => void };
   label: string;
   tooltip: string;
   value: number;
@@ -2800,18 +2897,10 @@ function CompactNumber({
   unit?: string;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const heldRef = useRef<{ layerId: string; value: number } | null>(null);
-  const [held, setHeld] = useState<{ layerId: string; value: number } | null>(null);
-  const hold = (next: { layerId: string; value: number } | null) => { heldRef.current = next; setHeld(next); };
-  const releaseHeld = () => {
-    const next = heldRef.current;
-    hold(null);
-    if (next && next.layerId === holdScrubFor && (mixed || next.value !== value)) onValue(next.value);
-  };
-  const shownValue = held && held.layerId === holdScrubFor ? held.value : value;
+  const ofLayer = layerScrub !== undefined;
   // A press on another canvas text opens its edit before this field blurs, and the typed figure would land there.
   useEffect(() => {
-    if (holdScrubFor === undefined) return undefined;
+    if (!ofLayer) return undefined;
     const settleTyped = (event: Event) => {
       const root = rootRef.current;
       const field = root?.querySelector<HTMLInputElement>('input[data-unsettled-number]');
@@ -2819,8 +2908,8 @@ function CompactNumber({
     };
     window.addEventListener('pointerdown', settleTyped, true);
     return () => window.removeEventListener('pointerdown', settleTyped, true);
-  }, [holdScrubFor]);
-  const displayValue = step < 1 ? Math.round(shownValue * 100) / 100 : Math.round(shownValue);
+  }, [ofLayer]);
+  const displayValue = step < 1 ? Math.round(value * 100) / 100 : Math.round(value);
   const clampToRange = (next: number) => Math.min(max, Math.max(min, next));
   const format = (next: number) => (step < 1 ? (Math.round(next * 100) / 100).toString() : Math.round(next).toString());
   /*
@@ -2844,20 +2933,16 @@ function CompactNumber({
       <ScrubValue
         begin={noopTransaction}
         className={clsx('shrink-0 whitespace-nowrap text-right text-[11px]', MORE_OWN_LABEL_CLASS)}
-        commit={releaseHeld}
+        commit={layerScrub?.end ?? noopTransaction}
         defaultValue={defaultValue}
         display={label}
         format={format}
         label={ariaLabel}
         max={max}
         min={min}
-        preview={(next) => {
-          const clamped = clampToRange(next);
-          if (holdScrubFor === undefined) onValue(clamped);
-          else hold({ layerId: holdScrubFor, value: clamped });
-        }}
+        preview={(next) => (layerScrub?.tick ?? onValue)(clampToRange(next))}
         step={step}
-        value={shownValue}
+        value={value}
       />
       {/*
         The typed figure is a draft committed once on blur/Enter (clamped to
@@ -2871,7 +2956,7 @@ function CompactNumber({
           math
           max={max}
           min={min}
-          mixed={mixed && held === null}
+          mixed={mixed}
           onClamp={(typed, committed) => setClampNotice({ committed, text: compactClampNotice(label, typed, committed, unit) })}
           onCommit={onValue}
           scrub={false}

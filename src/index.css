@@ -45,6 +45,11 @@
   --bg-panel-raised: var(--bg-panel);
 }
 
+/* The light theme's chosen document tab wears the photo's dark surround, where the graphite focus ring cannot be seen. */
+:root[data-theme='light'] .graphite-tabs .bg-canvas {
+  --focus-ring-color: var(--text-on-canvas);
+}
+
 @media (prefers-contrast: more) {
   /* A borderless filled card (the polish look separates cards by fill) gets an edge back under increased contrast.
      Outline, not border or shadow, so no layout moves and a card's own shadow or keyboard ring is left alone. Classes
@@ -1380,6 +1385,12 @@
 
 :root .ask-focus-ring[class*='bg-ask-action']:focus-visible {
   --focus-ring-outer: var(--ask-hover);
+}
+
+/* A preset chip is filled only while pressed, which the rule above cannot see: the same two tones, light theme only. */
+:root[data-theme='light'] .focus-ring[class~='aria-pressed:bg-action'][aria-pressed='true']:focus-visible {
+  --focus-ring-color: var(--bg-input);
+  box-shadow: 0 0 0 2px var(--accent-hover);
 }
 
 /*

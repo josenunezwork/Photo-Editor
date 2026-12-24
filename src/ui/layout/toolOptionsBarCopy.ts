@@ -64,6 +64,25 @@ export const toolOptionsBarCopy = {
     fill: { label: 'Fill color', tooltip: 'Fill for new shapes and paths, shared with the foreground color' },
     stroke: { label: 'Stroke color', tooltip: 'Stroke for new shapes and paths, shared with the background color' },
   },
+  /** With a shape in its frame the same controls change that shape. The steps read as the Adjust panel's do. */
+  framedShape: {
+    fill: { label: 'Fill', tooltip: 'Fill this shape' },
+    fillColor: 'Fill for this shape and the next one',
+    radiusTooltip: 'Corner radius of this shape, in pixels',
+    stroke: { label: 'Stroke', tooltip: 'Outline this shape' },
+    strokeColor: 'Stroke for this shape and the next one',
+    widthTooltip: 'Stroke width of this shape, in pixels',
+    steps: {
+      cornerRadius: 'Edit corner radius',
+      fillColor: 'Edit vector fill color',
+      fillOff: 'Disable vector fill',
+      fillOn: 'Enable vector fill',
+      strokeColor: 'Edit vector stroke color',
+      strokeOff: 'Disable vector stroke',
+      strokeOn: 'Enable vector stroke',
+      strokeWidth: 'Edit vector stroke width',
+    },
+  },
   /** The caption and group name each movable group carries inside More. */
   moreGroupLabels: {
     'paint-guide': 'Summary',

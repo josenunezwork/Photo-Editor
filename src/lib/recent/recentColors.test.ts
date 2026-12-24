@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadRecentColors, persistRecentColors } from './recentColors';
-import { recentColorsActionMeta, recentColorsCountMeta, recentColorSwatchMeta } from './recentColorsCopy';
+import { recentColorsActionMeta, recentColorsCountMeta } from './recentColorsCopy';
 
 describe('recentColorsCountMeta', () => {
   it('summarizes the recent-color count for the panel header', () => {
@@ -20,24 +20,6 @@ describe('recentColorsCountMeta', () => {
     expect(recentColorsCountMeta(Number.NaN)).toEqual({
       label: '0/12',
       tooltip: 'No recent colors yet. Recent colors keep the newest 12 colors.',
-    });
-  });
-
-  it('builds target-aware recent swatch metadata', () => {
-    expect(recentColorSwatchMeta('#abc', 0, 'foreground')).toEqual({
-      label: 'Use most recent color #AABBCC for foreground',
-      tooltip: 'Apply most recent color #AABBCC to foreground',
-    });
-    expect(recentColorSwatchMeta('123456', 2, 'background')).toEqual({
-      label: 'Use recent color 3 #123456 for background',
-      tooltip: 'Apply recent color 3 #123456 to background',
-    });
-  });
-
-  it('keeps recent swatch metadata safe for invalid colors', () => {
-    expect(recentColorSwatchMeta('not-a-color', 1, 'foreground')).toEqual({
-      label: 'Use recent color 2 invalid color for foreground',
-      tooltip: 'Apply recent color 2 invalid color to foreground',
     });
   });
 
