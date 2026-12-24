@@ -3202,8 +3202,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }, guard));
   };
   const statusCounts = useMemo(() => catalogueStatusCounts({
-    photoIds: project.documents.map(ref => ref.id), resolvedStates: photoResolvedStates, fixKinds: photoFixKinds, leftAloneIds,
-  }), [project.documents, photoResolvedStates, photoFixKinds, leftAloneIds]);
+    documents: project.documents, decisions: photoDecisions, leftAloneIds,
+  }), [project.documents, photoDecisions, leftAloneIds]);
   const importSummaryOnPage = Boolean(importNotice && importStatus?.needsLook);
   const liveStageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,

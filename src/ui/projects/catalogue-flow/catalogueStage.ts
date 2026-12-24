@@ -1,4 +1,5 @@
-import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { photoStanding, type PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
@@ -191,35 +192,26 @@ export interface CatalogueStatusCounts {
 }
 
 /**
- * Counts kept photos, originals and photos left out from the resolved states and Fix ledger kinds the grid tiles render
- * ("Kept", "Fixed") and the need-you row is drawn from, so the status line, tiles and need-you row never disagree. A
- * saved version alone (V2) is not a Keep and is never counted; ready, needs-check, held and left-alone photos are not
- * counted either.
+ * Counts kept photos, originals and photos left out by the one rule for what goes out (`photoStanding`), so the status
+ * line, the overview's Edited and Checked, and Export never disagree. A photo kept and then rejected or left out goes out
+ * with no export, so it is settled but not "kept". A saved version alone (V2) is not a Keep and is never counted; ready,
+ * needs-check, held and left-alone photos are not counted either.
  */
-export function catalogueStatusCounts({
-  photoIds,
-  resolvedStates,
-  fixKinds,
-  leftAloneIds,
-}: {
-  readonly photoIds: readonly string[];
-  readonly resolvedStates: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
-  readonly fixKinds: ReadonlyMap<string, ProjectMethodFixKind>;
+export function catalogueStatusCounts({ documents, decisions, leftAloneIds }: {
+  readonly documents: readonly Pick<LibraryDocumentRef, 'id' | 'flag'>[];
+  readonly decisions: PhotoDecisions;
   readonly leftAloneIds?: ReadonlySet<string>;
 }): CatalogueStatusCounts {
   let kept = 0;
   let originals = 0;
   let leftOut = 0;
-  for (const id of photoIds) {
+  for (const { id, flag } of documents) {
     if (leftAloneIds?.has(id)) continue;
-    const state = resolvedStates.get(id);
-    if (state === 'kept') kept += 1;
-    else if (state === 'fixed') {
-      const kind = fixKinds.get(id);
-      if (kind === 'by-hand' || kind === 'ask') kept += 1;
-      else if (kind === 'original') originals += 1;
-      else if (kind === 'left-out') leftOut += 1;
-    }
+    const standing = photoStanding(id, decisions);
+    if (standing === 'plain' || standing === 'undecided') continue;
+    if (standing === 'left-out' || flag === 'reject') leftOut += 1;
+    else if (standing === 'result') kept += 1;
+    else originals += 1;
   }
   return { kept, originals, leftOut };
 }
@@ -379,8 +371,8 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       return result('ready', inputs.resultsHeadline
         ? inputs.resultsHeadline({ line, ready: measuring ? measuring.drafts : ready, measured: measuring ? measuring.measured : null, setAside, needYou })
         : line, waitingTone(waiting), keepReady ?? undefined,
-      // Never say "nothing kept yet" once anything was kept; show the real kept count instead.
-      [keptTotal > 0 ? COPY.keptSoFar(keptTotal) : COPY.nothingChangedYet,
+      // Never say "not kept yet" once anything was kept; show the real kept count instead.
+      [keptTotal > 0 ? COPY.keptSoFar(keptTotal) : COPY.draftsNotKept,
         run?.spotCheck ? KEEP_JOIN_COPY.spotCheck(run.spotCheck, run.spotChecksLeft) : null].filter(Boolean).join(' · '));
     }
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'

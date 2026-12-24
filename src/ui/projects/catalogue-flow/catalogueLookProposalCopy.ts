@@ -29,9 +29,9 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   plainLandscape: 'Landscape',
   /** `margin` is the share of each side left empty, so 0.075 leaves the product about 85% of the frame. */
   plainFill: (margin: number) => margin <= 0.1 ? 'Tight framing' : margin <= 0.2 ? 'Medium framing' : 'Roomy framing',
-  /** The After frame while its sample is still being made: the photo shows, dimmed, until the result arrives. */
+  /** The After frame while its sample is still being made: empty until the result arrives. */
   afterWorking: (name: string) => `${name} after, being made`,
-  /** A sample still waiting: its Before photo shows, dimmed and still. */
+  /** A sample still waiting its turn: empty and still. */
   afterQueued: (name: string) => `${name} after, waiting`,
   shadowRemoved: 'shadow removed',
   shadowAdded: 'soft shadow',
@@ -103,7 +103,7 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   portraitChipShort: 'Portrait',
   softShadow: 'Soft Shadow',
   undoChange: 'Undo Change',
-  /** Between a click and its try starting; the previous samples stay on screen, dimmed. */
+  /** Between a click and its try starting; the previous samples stay on screen, faded back. */
   updating: 'Trying the change on the samples…',
   sampleUpdating: 'Updating…',
   /** A change made with the chips left samples failing: the samples say why, and Undo Change goes back. */

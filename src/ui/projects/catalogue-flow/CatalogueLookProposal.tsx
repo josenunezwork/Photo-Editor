@@ -91,15 +91,35 @@ const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matc
 const SAMPLE_SLIDE_MS = MOTION_MS.enter;
 const EASE = MOTION_EASE.settle;
 
+/** How much of the old product still shows in an After that waits for the changed look. */
+const PENDING_STRENGTH = 0.4;
+
 /**
- * The After frame before its result exists: the Before photo, dimmed, so the pair reads as "this one is next" rather
- * than as a broken result. The sample being tried now adds a slow band of light; one waiting its turn stays still.
- * (A lifted subject rectangle used to sit on it; on a dark frame it read as a pasted, finished result.)
+ * The result of the look before a change, while the changed look is made: the product fades back and the backdrop is
+ * already the new look's, exactly. Fading the whole picture over the panel showed a white look on grey.
  */
-function WorkingAfter({ photo, title, active }: {
-  readonly photo: LibraryDocumentRef | undefined;
+export function pendingAfterPixels(pixels: RgbaPixels, from: readonly [number, number, number] | null, backdrop: string): RgbaPixels {
+  const to = [1, 3, 5].map(at => Number.parseInt(backdrop.slice(at, at + 2), 16));
+  // A colour still being typed is no backdrop yet: the old result stands until it is one.
+  if (to.some(Number.isNaN)) return pixels;
+  const base = from ?? to;
+  const rgba = new Uint8Array(pixels.rgba);
+  for (let p = 0; p < rgba.length; p += 4) {
+    for (let c = 0; c < 3; c++) {
+      rgba[p + c] = Math.min(255, Math.max(0, Math.round(to[c]! + PENDING_STRENGTH * (pixels.rgba[p + c]! - base[c]!))));
+    }
+  }
+  return { ...pixels, rgba };
+}
+
+/**
+ * The After frame before its result exists: an empty frame to come. It never shows the photo, which under the word
+ * After read as the look giving a grey backdrop. The sample being tried now adds a slow band of light; one waiting its
+ * turn stays still.
+ */
+function WorkingAfter({ title, active }: {
   readonly title: string;
-  /** False while the sample only waits its turn: the photo stays dimmed and still, with no band. */
+  /** False while the sample only waits its turn: no band. */
   readonly active: boolean;
 }) {
   const band = useRef<HTMLSpanElement>(null);
@@ -109,13 +129,9 @@ function WorkingAfter({ photo, title, active }: {
     const animation = playLoop(band.current, [{ left: '-45%' }, { left: '105%' }], { easing: MOTION_EASE.ai });
     return () => { animation?.cancel(); };
   }, [active]);
-  // Drawn exactly as the Before frame draws its thumbnail, so the two frames line up and only the dimming differs.
   return <div aria-label={active ? COPY.afterWorking(title) : COPY.afterQueued(title)} className="absolute inset-0 overflow-hidden"
-    data-catalogue-look-proposal-working="before"
-    data-catalogue-look-proposal-working-turn={active ? 'now' : 'queued'}
+    data-catalogue-look-proposal-working={active ? 'now' : 'queued'}
     role="img">
-    <LibraryThumbnailImage alt="" className="absolute inset-0 m-auto h-full w-full object-contain opacity-40" fallback={null}
-      value={photo?.thumbnail} wrapperClassName="absolute inset-0" />
     {active ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-[45%] bg-gradient-to-r from-transparent via-white/20 [:root[data-theme=light]_&]:via-black/10 to-transparent"
       ref={band} style={{ left: '-45%' }} /> : null}
   </div>;
@@ -139,30 +155,29 @@ const SWAP_MS = MOTION_MS.swap;
  * turning into the new look instead of jumping. Keyed on the look line, so only a new look crossfades; the first
  * result has nothing to fade from. Without Web Animations, or under reduced motion, the new result simply shows.
  */
-function useAfterCrossfade(after: RgbaPixels | undefined, lookKey: string, dimmed: boolean) {
-  const shown = useRef<{ readonly after: RgbaPixels; readonly key: string; readonly dimmed: boolean } | null>(null);
-  const [leaving, setLeaving] = useState<{ readonly after: RgbaPixels; readonly dimmed: boolean } | null>(null);
+function useAfterCrossfade(after: RgbaPixels | undefined, lookKey: string, pending: boolean) {
+  const shown = useRef<{ readonly after: RgbaPixels; readonly key: string } | null>(null);
+  const [leaving, setLeaving] = useState<RgbaPixels | null>(null);
   useLayoutEffect(() => {
     const before = shown.current;
-    // While the old result waits (dimmed) for the new look, it still belongs to the old look's key. A frame that went
+    // While the old result waits (faded back) for the new look, it still belongs to the old look's key. A frame that went
     // back to its working view has nothing to fade from: the new result fades in over that view instead.
-    shown.current = after ? { after, key: dimmed && before ? before.key : lookKey, dimmed } : null;
+    shown.current = after ? { after, key: pending && before ? before.key : lookKey } : null;
     if (!after || !before || before.after === after || before.key === lookKey || reducedMotion()
       || typeof Element === 'undefined' || typeof Element.prototype.animate !== 'function') return;
-    setLeaving({ after: before.after, dimmed: before.dimmed });
-  }, [after, lookKey, dimmed]);
+    setLeaving(before.after);
+  }, [after, lookKey, pending]);
   return { leaving, done: () => setLeaving(null) };
 }
 
-function LeavingAfter({ pixels, dimmed, label, onDone }: {
+function LeavingAfter({ pixels, label, onDone }: {
   readonly pixels: RgbaPixels;
-  readonly dimmed: boolean;
   readonly label: string;
   readonly onDone: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const animation = host.current?.animate?.([{ opacity: dimmed ? 0.4 : 1 }, { opacity: 0 }], { duration: SWAP_MS, easing: MOTION_EASE.out, fill: 'forwards' });
+    const animation = host.current?.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: SWAP_MS, easing: MOTION_EASE.out, fill: 'forwards' });
     if (!animation) { onDone(); return; }
     animation.onfinish = onDone;
     return () => animation.cancel();
@@ -173,19 +188,27 @@ function LeavingAfter({ pixels, dimmed, label, onDone }: {
   </div>;
 }
 
+/** A sample's before and after for display; `pendingBackdrop` is set while the After is of the look before a change. */
+function samplePixels(candidate: LocalMethodCandidate, maxEdge: number, pendingBackdrop: string | null) {
+  const { before, after } = prepareMethodComparison(candidate, maxEdge, undefined, false).whole;
+  return { before, after: pendingBackdrop === null ? after : pendingAfterPixels(after, candidate.background, pendingBackdrop) };
+}
+
 /** The picture a sample can be judged by: its result, or the draft of one that did not pass. */
 function sampleCandidate(trial: ProjectSampleTrial | undefined): LocalMethodCandidate | undefined {
   const result = trial?.trial?.result;
   return result?.status === 'checks-passed' ? result.candidate : result?.draft;
 }
 
-function SamplePair({ refId, photo, trial, state, updating = null, motion = null, lookKey = '', sheen = false, onEnlarge }: {
+export function SamplePair({ refId, photo, trial, state, updating = null, backdrop = HAND_BUILT_DEFAULTS.background, motion = null, lookKey = '', sheen = false, onEnlarge }: {
   readonly refId: string;
   readonly photo: LibraryDocumentRef | undefined;
   readonly trial: ProjectSampleTrial | undefined;
   readonly state: 'waiting' | 'trying' | 'done';
-  /** `trial` is the result of the look before a change; it stays on screen, dimmed, until the new one arrives. */
+  /** `trial` is the result of the look before a change; it stays on screen, faded back, until the new one arrives. */
   readonly updating?: 'trying' | 'waiting' | null;
+  /** The backdrop the look now gives: what an `updating` After already stands on. */
+  readonly backdrop?: string;
   /** A replaced sample slides out before its replacement slides in. */
   readonly motion?: 'leaving' | 'entering' | null;
   /** The look line the shown result stands for; a new one crossfades the After frame. */
@@ -206,13 +229,14 @@ function SamplePair({ refId, photo, trial, state, updating = null, motion = null
   const result = trial?.trial?.result;
   const passed = result?.status === 'checks-passed';
   const candidate = sampleCandidate(trial);
-  const pixels = useMemo(() => candidate ? prepareMethodComparison(candidate, PAIR_EDGE, undefined, false).whole : null, [candidate]);
+  const pending = updating !== null;
+  const pixels = useMemo(() => candidate ? samplePixels(candidate, PAIR_EDGE, pending ? backdrop : null) : null, [candidate, pending, backdrop]);
   const reason = trial && !passed ? trial.reason ?? METHODS_COPY.noSampleResult : null;
   const trying = (state === 'trying' && !trial) || updating === 'trying';
   // A result that arrives while this pair is on screen fades in over the working view; one already there does not.
   const sawWorking = useRef(false);
   if (!pixels && !trial) sawWorking.current = true;
-  const crossfade = useAfterCrossfade(pixels?.after, lookKey, Boolean(updating));
+  const crossfade = useAfterCrossfade(pixels?.after, lookKey, pending);
   const frames = <>
     <figure className={FRAME}>
       {pixels ? <RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}`} fit label={COPY.before(title)} pixels={pixels.before} />
@@ -223,11 +247,11 @@ function SamplePair({ refId, photo, trial, state, updating = null, motion = null
     {/* The frame clips, so the light that says "being made now" sits on a wrapper beside it, never over the picture. */}
     <div className="relative min-w-0 rounded" data-catalogue-look-proposal-trying={trying ? 'true' : undefined}>
     <EnergyEdge view={trying ? TRYING_ENERGY : ENERGY_REST} size="small" ask={false} />
-    <figure className={FRAME}>
-      {pixels ? <SettledAfter fadeIn={sawWorking.current}><RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}${updating ? ' opacity-40' : ''}`} fit label={COPY.after(title)} pixels={pixels.after} /></SettledAfter>
+    <figure className={pixels || trial ? FRAME : `${AFTER_TO_COME} overflow-hidden`}>
+      {pixels ? <SettledAfter fadeIn={sawWorking.current}><RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}`} fit label={COPY.after(title)} pixels={pixels.after} /></SettledAfter>
         : trial ? <p className="px-1 text-center text-[11px] text-secondary">{METHODS_COPY.noSampleResult}</p>
-          : <WorkingAfter active={trying} photo={photo} title={title} />}
-      {pixels && crossfade.leaving ? <LeavingAfter dimmed={crossfade.leaving.dimmed} label="" onDone={crossfade.done} pixels={crossfade.leaving.after} /> : null}
+          : <WorkingAfter active={trying} title={title} />}
+      {pixels && crossfade.leaving ? <LeavingAfter label="" onDone={crossfade.done} pixels={crossfade.leaving} /> : null}
       {sheen && !pixels && !trial ? <SkeletonSheen index={1} /> : null}
       <figcaption className={CAPTION}>{METHODS_COPY.after}</figcaption>
       {updating ? <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[11px] leading-4 text-secondary"
@@ -249,14 +273,14 @@ function SamplePair({ refId, photo, trial, state, updating = null, motion = null
 
 /** One sample's before and after at a size that shows the product's edge and margin; steps through the other samples that have a picture. */
 function LargePair({ samples, currentId, onShow, onClose }: {
-  readonly samples: readonly { readonly id: string; readonly title: string; readonly candidate: LocalMethodCandidate }[];
+  readonly samples: readonly { readonly id: string; readonly title: string; readonly candidate: LocalMethodCandidate; readonly pendingBackdrop: string | null }[];
   readonly currentId: string;
   readonly onShow: (id: string) => void;
   readonly onClose: () => void;
 }) {
   const index = samples.findIndex(sample => sample.id === currentId);
-  const { candidate, title } = samples[index]!;
-  const pixels = useMemo(() => prepareMethodComparison(candidate, LARGE_EDGE, undefined, false).whole, [candidate]);
+  const { candidate, title, pendingBackdrop } = samples[index]!;
+  const pixels = useMemo(() => samplePixels(candidate, LARGE_EDGE, pendingBackdrop), [candidate, pendingBackdrop]);
   // Wraps at both ends, so neither button ever goes dead under the pointer or the focus.
   const step = (by: 1 | -1) => onShow(samples[(index + by + samples.length) % samples.length]!.id);
   const stepRef = useRef(step);
@@ -544,7 +568,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const sampleSlots = useSampleSlots(proposal.authoring.samples.slice(0, 5));
   const { samples, trials, previousTrials, trialProgress, version, documentById } = authoring;
   // After a chip change, a result counts only once it was made with the settings shown; until then the previous
-  // result stays on screen, dimmed, so the panel never empties.
+  // result stays on screen, faded back on the new backdrop, so the panel never empties.
   const current = !chips.adjusted || chips.fresh;
   // A sample refused for enlarging its product while the automatic sizing fix is still to come is retried, so it
   // shows as waiting for that retry, not as a failure the person must act on.
@@ -553,8 +577,9 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const previousFor = (id: string) => !trialFor(id) && chips.adjusted ? chips.lastShown.get(id) : undefined;
   // Exactly the pairs on screen that can be opened; one that loses its picture leaves the larger view too.
   const largeSamples = largeId === null ? [] : sampleSlots.flatMap(({ id }) => {
-    const candidate = sampleCandidate(trialFor(id) ?? previousFor(id));
-    return candidate ? [{ id, candidate, title: documentById.get(id)?.title ?? id }] : [];
+    const now = trialFor(id);
+    const candidate = sampleCandidate(now ?? previousFor(id));
+    return candidate ? [{ id, candidate, title: documentById.get(id)?.title ?? id, pendingBackdrop: now ? null : authoring.settings.background }] : [];
   });
   const largeShown = largeSamples.some(sample => sample.id === largeId) ? largeId : null;
   // Forgotten once closed that way, so a later result for the same sample does not open the view by itself.
@@ -640,7 +665,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       {sampleSlots.map(({ id, motion }) => {
         const trial = trialFor(id);
         const previous = previousFor(id);
-        return <SamplePair key={id} lookKey={lookKey} photo={documentById.get(id)} refId={id} sheen={Boolean(modelDownload)} trial={trial ?? previous} motion={motion} onEnlarge={() => setLargeId(id)}
+        return <SamplePair key={id} lookKey={lookKey} photo={documentById.get(id)} refId={id} sheen={Boolean(modelDownload)} trial={trial ?? previous} motion={motion} backdrop={authoring.settings.background} onEnlarge={() => setLargeId(id)}
           state={trial ? 'done' : id === nextId || step.kind === 'sizing-fix' ? 'trying' : 'waiting'}
           updating={previous ? (id === nextId ? 'trying' : 'waiting') : null} />;
       })}
