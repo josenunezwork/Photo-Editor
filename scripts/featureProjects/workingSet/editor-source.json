@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1182396494bf51d419ff1f773f8c1ab476b113b4",
-  "editorRevision": "1182396494bf51d419ff1f773f8c1ab476b113b4",
+  "qualifiedBase": "b097f003dc1cadb85cdaa50f24e83c35bef6a75b",
+  "editorRevision": "b097f003dc1cadb85cdaa50f24e83c35bef6a75b",
   "files": [
     {
       "path": "index.html",
@@ -1501,8 +1501,8 @@
     },
     {
       "path": "scripts/generalImageWorker/engineSettings.ts",
-      "sha256": "69b655854eb91d2d275b9cf94551453e376fc4d00f099108fbca92532510fc7f",
-      "bytes": 80567
+      "sha256": "d9e19d2d3a540e502eec3416dd8eb8542c39806ebec33aa0ed25742206647892",
+      "bytes": 81590
     },
     {
       "path": "scripts/generalImageWorker/finiteChildContext.ts",
