@@ -25,7 +25,7 @@ import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { publishHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
 import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectChangeOrder';
+import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectUndoStack';
 
 const NEXT_STEPS_STRIP_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
