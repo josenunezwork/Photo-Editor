@@ -68,8 +68,15 @@ listener, its dependency list and the quick mask tint stay, so no hook or repain
 | `overlay/cropFramePainters.ts` (existing) | Also `drawCropShield`, the shade over what a crop drops |
 | `overlay/rectMeasurementPainters.ts` | `drawRect`, `drawSizeChip` and `drawRectMeasurement`: a dragged rectangle and the chip with its size |
 
-Later steps (three JSX regions, then three hooks) follow only after their own seam check; two parts were vetoed
-as first planned.
+## `src/ui/canvas/CanvasView.tsx`, third landing: regions of the JSX, then callbacks
+
+Draft. The owner asked for these last two cuts and confirmed them on 24 December 2026. State, refs and effects stay in
+`CanvasView`; a part is handed the ref object itself, never its value, because two of those refs are observed and
+schedule a repaint when they are set. A region renders in the place it stood, always, with its condition inside it.
+
+| Part | Holds |
+|---|---|
+| `overlay/CropActionStripSeat.tsx` | The crop strip in its row above the canvas, and what its controls do to the crop box |
 
 ## `src/ui/layout/MenuBar.tsx`, first landing
 

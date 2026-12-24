@@ -194,7 +194,7 @@ import {
   type DocumentTabSession,
 } from '@/lib/document/documentTabs';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { cropOutputRect, documentForCropRotation, proposeStraightenForDocument } from '@/tools/cropGeometry';
+import { cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
 import { useCropSession } from '@/tools/cropSession';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
@@ -506,6 +506,7 @@ import { createCanvasIdleRenderController, installObservedDirtyRef, installObser
 import { ANTS_COMMITTED_STEP_MS, ANTS_PREVIEW_STEP_MS, antsDashStep, overlayRepaintIsRedundant, overlayUsesLiveCursor, type OverlayLiveSignature } from './overlay/overlayLiveSignature';
 import { CanvasZoomReadout } from './overlay/CanvasZoomReadout';
 import { transformMeasurement } from './overlay/rectMeasurementPlacement';
+import { CropActionStripSeat } from './overlay/CropActionStripSeat';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
@@ -530,6 +531,7 @@ import { transformMeasurement } from './overlay/rectMeasurementPlacement';
 // loop's painters, which take its overlay/overlayPaintFrame.ts: overlay/guidePainters.ts,
 // overlay/pickerSamplePainters.ts, overlay/transformFramePainter.ts, overlay/rectMeasurementPainters.ts and, for the
 // crop shade, overlay/cropFramePainters.ts.
+// Then regions of the JSX, whose state and refs stay here: overlay/CropActionStripSeat.tsx.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -558,7 +560,6 @@ const MatchColorDialog = retryableSurface(async () => ({ default: (await import(
 const BackgroundReplacementDialog = retryableSurface(async () => ({ default: (await import('./overlay/BackgroundReplacementDialog')).BackgroundReplacementDialog }), BACKGROUND_REPLACEMENT_COPY.title, 'dialog', { widthClass: 'w-[min(400px,calc(100vw-24px))]', rows: 5 });
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
 const CullMode = retryableSurface(async () => ({ default: (await import('@/ui/projects/CullMode')).CullMode }), 'Cull', 'page');
-const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
 const MaskViewNotice = retryableSurface(async () => ({ default: (await import('./overlay/MaskViewNotice')).MaskViewNotice }), 'Mask View', 'corner');
 const InstantEffectPill = retryableSurface(async () => ({ default: (await import('./overlay/InstantEffectPill')).InstantEffectPill }), 'Last Change', 'corner');
 const GeometryProgressDialog = retryableSurface(async () => ({ default: (await import('./GeometryProgressDialog')).GeometryProgressDialog }), 'Progress', 'corner');
@@ -9120,63 +9121,20 @@ export function CanvasView() {
   // not with the first box, keeps the canvas still under a crop drag.
   const cropStripSeated = cropPreview !== null || (activeTool === 'crop' && document !== null && !hubOpen);
   return <>
-    {cropStripSeated && document ? (
-      <Suspense fallback={null}><CropActionStrip
-        canvasFocusRef={containerRef}
-        documentSize={document}
-        idle={!cropPreview}
-        angle={cropPreview?.angle}
-        constrain={cropPreview ? cropPreview.constrain !== false : useCropSession.getState().constrain}
-        drawing={cropPreview?.drawHorizon}
-        onAngleChange={(angle) => {
-          if (!cropPreviewEntry.current()) return;
-          setInteraction(current => current?.type === 'crop' ? { ...current, angle } : current);
-          dirtyRef.current = true;
-        }}
-        onConstrainChange={(constrain) => {
-          useCropSession.setState({ constrain });
-          if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, constrain } : current);
-        }}
-        onTurning={(turning) => {
-          setInteraction(current => current?.type === 'crop' && (current.turning ?? false) !== turning ? { ...current, turning } : current);
-        }}
-        onDrawHorizon={() => {
-          if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);
-          containerRef.current?.focus({ preventScroll: true });
-        }}
-        onAuto={async () => {
-          const source = useEditorStore.getState().document;
-          const original = interactionRef.current;
-          if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
-          const { proposeStraighten } = await import('@/tools/autoStraighten');
-          if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
-          const proposal = proposeStraightenForDocument(source, shown => {
-            const sample = compositorRef.current?.captureCompositeSample(shown, 384);
-            dirtyRef.current = true;
-            return sample ? proposeStraighten(sample) : null;
-          });
-          if (proposal) setInteraction(current => current === original ? { ...original, angle: proposal.angle } : current);
-          return proposal !== null;
-        }}
-        onApply={(rect) => {
-          if (!cropPreviewEntry.current()) return false;
-          if (interactionRef.current?.type !== 'crop') return false;
-          commitCrop(rect, { angle: interactionRef.current.angle, constrain: interactionRef.current.constrain });
-          return interactionRef.current === null;
-        }}
-        onCancel={() => {
-          if (interactionRef.current?.type !== 'crop') return false;
-          interactionRef.current = null;
-          setInteraction(null);
-          return true;
-        }}
-        onRectChange={(rect, edge) => {
-          if (cropPreviewEntry.current()) updateCropPreviewRect(rect, edge);
-        }}
-        rect={cropPreview?.rect ?? { x: 0, y: 0, w: document.width, h: document.height }}
-        completionRef={cropPreviewCompletionRef}
-      /></Suspense>
-    ) : null}
+    <CropActionStripSeat
+      commitCrop={commitCrop}
+      compositorRef={compositorRef}
+      containerRef={containerRef}
+      cropPreview={cropPreview}
+      cropPreviewCompletionRef={cropPreviewCompletionRef}
+      cropPreviewEntry={cropPreviewEntry}
+      cropStripSeated={cropStripSeated}
+      dirtyRef={dirtyRef}
+      document={document}
+      interactionRef={interactionRef}
+      setInteraction={setInteraction}
+      updateCropPreviewRect={updateCropPreviewRect}
+    />
     <EditorNotice>
       {showPerfHud && perfHudUnavailable ? (
         <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
