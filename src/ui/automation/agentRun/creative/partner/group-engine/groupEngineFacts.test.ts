@@ -30,7 +30,7 @@ describe('what one more send of one photo can cost', () => {
   });
 
   it('counts a record only while it is the one the next send adds to: limits confirmed since open another', () => {
-    const used = { remainingMicros: 0, blocked: true };
+    const used: Partial<AskSetEngineSpend> = { remainingMicros: 0, blocked: true };
     expect(leftForOnePhoto(spend({ ...used, consentKey: 'key' }), COST)).toBeNull();
     expect(leftForOnePhoto(spend({ ...used, consentKey: 'the limit before' }), COST)).toBe(1_000_000);
     expect(nothingLeftFor(spend({ ...used, consentKey: 'the limit before' }), COST)).toBeNull();

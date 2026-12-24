@@ -170,7 +170,7 @@ describe('correcting one result in the grid', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it.each([
+  it.each<[string, Partial<AskSetEngineSpend>, string]>([
     ['cannot cover it', { remainingMicros: 0 }, 'What is left of your spending limit cannot cover another photo.'],
     ['may not be used any more', { blocked: true }, 'Nothing more is sent on this spending limit.'],
   ])('offers no send once the money left %s, and says which it is', async (_, spend, why) => {
