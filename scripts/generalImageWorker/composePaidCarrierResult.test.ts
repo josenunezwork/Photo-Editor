@@ -367,24 +367,37 @@ describe('paid removals never invent or delete product hardware', () => {
   });
 });
 
-it('keeps a paid removal that uncovers the rest of a knob showing beside the mark, and refuses the knob moved', () => {
-  const scene = (cx: number) => raster((x, y) => {
-    const d = Math.hypot(x - cx, y - 128) / 18, n = ((x * 7 + y * 13) % 17) - 8;
-    const tone = d > 1 ? 184 + n : d > 0.82 ? 34 : 78;
+describe('a paid removal over a knob that shows beside the mark', () => {
+  type Extra = (x: number, y: number) => number | null;
+  /** The reply, or the photo itself: a knob of radius `r` at (92, 128), with whatever `extra` draws beside it. */
+  const scene = (r: number, extra: Extra = () => null) => raster((x, y) => {
+    const d = Math.hypot(x - 92, y - 128) / r, n = ((x * 7 + y * 13) % 7) - 3;
+    const tone = d > 1 ? extra(x, y) ?? 184 + n : d > 0.82 ? 34 : 78;
     return [tone, tone, tone, 255];
   });
-  const source = scene(92);
-  for (let y = 104; y < 152; y++) for (let x = 104; x < 152; x++) source.set([206, 40, 44, 255], (y * width + x) * 4);
-  const { measurements } = compose(source, scene(92));
-  expect(measurements.hardwareInventoryChecked).toBe(1);
-  expect(measurements.hardwareCompleted).toBeGreaterThanOrEqual(1); // the evidence rule decided it
-  const audit = (reply: Uint8Array) => {
-    const pasted = source.slice();
-    for (let i = 0; i < width * height; i++) if (mask[i * 4 + 3]) pasted.set(reply.subarray(i * 4, i * 4 + 4), i * 4);
-    return refuseChangedHardware(source, pasted, mask, width, height, { frame: source, frameWidth: width, frameHeight: height, focus: null, core: null });
+  const answer = (r: number, left: number, frame: Uint8Array, markKnown: boolean) => {
+    const source = scene(r), core = new Uint8Array(width * height);
+    for (let y = 100; y < 156; y++) for (let x = left; x < 156; x++) {
+      source.set([206, 40, 44, 255], (y * width + x) * 4);
+      core[y * width + x] = 255;
+    }
+    return composePaidCarrierResult({ source, frame, mask, width, height, target: { source, mask, width, height }, focus: null, fullFrame: true, gateMode: 'off',
+      targetRects: null, regionalPatch: true, patchKind: 'remove', prompt: 'Remove the mark.', ...(markKnown ? { softZone: { core, protectedPixels: null } } : {}) });
   };
-  expect(audit(scene(92)).hardwareCompleted).toBeGreaterThanOrEqual(1);
-  expect(() => audit(scene(100))).toThrow(/check hardware-inventory: .*invented=/);
+  const box = (x1: number, half: number, tone: number): Extra => (x, y) => (x > 92 && x < x1 && Math.abs(y - 128) < half ? tone : null);
+
+  it('keeps the reply that uncovers the rest of it, and the record says so', () => {
+    expect(answer(26, 110, scene(26), true).measurements.hardwareCompleted).toBeGreaterThanOrEqual(1);
+    const crowded = { ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`filler${i}`, i])), hardwareCompleted: 1 };
+    expect(capPaidCarrierMeasurements(crowded).hardwareCompleted).toBe(1);
+  });
+
+  it.each<[string, Extra]>([
+    ['a lever', box(132, 6, 120)], ['a longer lever', box(145, 6, 120)], ['a dark plate', box(122, 25, 125)], ['a pale plate', box(122, 23, 235)],
+  ])('refuses the true knob with %s added beside it', (_name, extra) => {
+    expect(() => answer(26, 110, scene(26, extra), true)).toThrow();
+    expect(() => answer(18, 104, scene(18, extra), false)).toThrow();
+  });
 });
 
 describe('composePaidCarrierResult.collateralDraft', () => {
