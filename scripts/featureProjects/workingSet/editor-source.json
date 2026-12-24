@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "487b054aed50c91c9cbc3f6042e0aefcf8883475",
-  "editorRevision": "487b054aed50c91c9cbc3f6042e0aefcf8883475",
+  "qualifiedBase": "5cef615180fab0d79eaecf07934709b88568ffe8",
+  "editorRevision": "5cef615180fab0d79eaecf07934709b88568ffe8",
   "files": [
     {
       "path": "index.html",
@@ -16325,14 +16325,19 @@
       "bytes": 1457
     },
     {
+      "path": "src/ui/canvas/ArchiveImportDialogs.tsx",
+      "sha256": "9cbfe3609ca788574eaf25b8b6daf1be173c1542d983673f31f1aa173b92773f",
+      "bytes": 5331
+    },
+    {
       "path": "src/ui/canvas/CanvasActionsContext.tsx",
       "sha256": "42e8ea70cdd21cac38131d07cdbee5e09cc2bb2d500e161a58459de7c64018fa",
       "bytes": 47985
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "e8ad4424c0c5ab53f7664528aec4a470e9ff4975de8378317adfbd80a51aa67f",
-      "bytes": 530402
+      "sha256": "469098daa03c76aff266da63207eebd848a39a46f4bd012ced44497a2458dc1c",
+      "bytes": 480333
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -17265,6 +17270,16 @@
       "bytes": 11769
     },
     {
+      "path": "src/ui/canvas/hooks/useCompositeSnapshot.ts",
+      "sha256": "e54c5a25daca758d2ad3fd2942e257cc3725bbbd96c4946295f039c5ed2b7f44",
+      "bytes": 10817
+    },
+    {
+      "path": "src/ui/canvas/hooks/useContentAwareScale.ts",
+      "sha256": "8204113c2c322c99e90f537fa14a6304739eb41b43a1ed7eafafe8171689979b",
+      "bytes": 12999
+    },
+    {
       "path": "src/ui/canvas/hooks/useCropPreviewEntry.ts",
       "sha256": "0f4b90e112b2c87528f3ce521d639105785b1105cd77736c50df026f0a60a0fe",
       "bytes": 15693
@@ -17365,6 +17380,11 @@
       "bytes": 34080
     },
     {
+      "path": "src/ui/canvas/hooks/useReviewedMaskFills.ts",
+      "sha256": "a5ecdfc1b22847cb8ac4df08cdb0ffb86f7e3babc19d62a5568b733039132cf6",
+      "bytes": 17869
+    },
+    {
       "path": "src/ui/canvas/hooks/useSavedProjectPhotoMark.ts",
       "sha256": "c2979177b47e403513016acb082de79829c2a45863d22e1629ee0de5642b1779",
       "bytes": 2537
@@ -17403,6 +17423,11 @@
       "path": "src/ui/canvas/hooks/useSubjectSelectionCommand.ts",
       "sha256": "835854e68b6cc460df288c43841274e09d59ec871403b6f31b62af5e816b9367",
       "bytes": 7603
+    },
+    {
+      "path": "src/ui/canvas/hooks/useTiledSessionRestore.ts",
+      "sha256": "badcacb45cedbce1941e616b2cd4008e0c65a377550ad7cafc8ace499731ed5b",
+      "bytes": 10371
     },
     {
       "path": "src/ui/canvas/hooks/useUnfinishedEditUnloadGuard.ts",
@@ -17495,6 +17520,11 @@
       "bytes": 18227
     },
     {
+      "path": "src/ui/canvas/overlay/CropActionStripSeat.tsx",
+      "sha256": "d698dad6d3d207e73bccfcd59a78b61498f28e93ba026c92a28a2c4c7938282e",
+      "bytes": 5241
+    },
+    {
       "path": "src/ui/canvas/overlay/CropGeometryInput.tsx",
       "sha256": "3b473853092e18e95cedfb8b3c76cfd02ee51e8c1c7fcf6337b9eafc8f21ca7e",
       "bytes": 3659
@@ -17533,6 +17563,11 @@
       "path": "src/ui/canvas/overlay/InlineTextInput.tsx",
       "sha256": "c690c1c41f43ec9aaea8f1191c34a3fdccedcc52383c39077ed071a68e681298",
       "bytes": 5533
+    },
+    {
+      "path": "src/ui/canvas/overlay/InlineTextSeat.tsx",
+      "sha256": "a7ec34fc756caa4f2e92d85e635df3d102d3b23f7f22cf88c6f56e056a491a5c",
+      "bytes": 4552
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextStrip.tsx",
