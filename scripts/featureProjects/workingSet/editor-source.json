@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c6aaea27a34e506484be475990a11bbc04cddfcb",
-  "editorRevision": "c6aaea27a34e506484be475990a11bbc04cddfcb",
+  "qualifiedBase": "e33240c5532e3b02fb6b922e52866bd014ab6c28",
+  "editorRevision": "e33240c5532e3b02fb6b922e52866bd014ab6c28",
   "files": [
     {
       "path": "index.html",
@@ -11766,8 +11766,8 @@
     },
     {
       "path": "src/lib/shell/brushCursor.ts",
-      "sha256": "ffcbb7ca0a20d9eba74157dd937b5479ed3d3ddf5ac1de850c54fe073880b1c7",
-      "bytes": 3518
+      "sha256": "7d8ada1993bbaf93f765e8ac7ec2f8deeeae89b8ae6441f971c60b26749c1871",
+      "bytes": 6417
     },
     {
       "path": "src/lib/shell/brushTipImages.ts",
@@ -16201,8 +16201,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "710ba66bc0e2e6804d3b31da3efd57ced8e6f878fb317083b51ff15b3490a6af",
-      "bytes": 587734
+      "sha256": "33fb0b36ddfba695f84a2844d598d0a85d485f31c7cc51c571dfaba6f55819e0",
+      "bytes": 587122
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -17311,8 +17311,18 @@
     },
     {
       "path": "src/ui/canvas/overlay/brushRing.ts",
-      "sha256": "1238f803d1ccbc3db3409fceca3e8b0dc2df4a884209ebc4b42a5bd7d9aa42e0",
-      "bytes": 4531
+      "sha256": "51ba2a3aa5a5473d2e64aac4ebbdba4030794365e5c87b25e73b6d886e28b8c5",
+      "bytes": 8617
+    },
+    {
+      "path": "src/ui/canvas/overlay/brushRingCopy.ts",
+      "sha256": "2a725484ca2e1bd084f3720b6c197e717d99df2491a4ba6801fcdebb6c81417d",
+      "bytes": 294
+    },
+    {
+      "path": "src/ui/canvas/overlay/brushRingPainter.ts",
+      "sha256": "22d83290fd06d553fa60674f82340fb6843d48dc6358f7aec89c94bfb7fb21e6",
+      "bytes": 6134
     },
     {
       "path": "src/ui/canvas/overlay/canvasCornerSeats.ts",
