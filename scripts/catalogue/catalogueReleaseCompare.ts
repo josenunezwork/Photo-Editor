@@ -14,7 +14,6 @@ interface CompareRow {
   sourceSha256: string | null;
   outputs: { path: string; sha256: string }[];
   reasons: string[];
-  acceptedBy?: unknown;
 }
 interface CompareReport { complete: boolean; rows: CompareRow[]; holdGroups: { reason: string; photos: string[] }[] }
 
@@ -70,9 +69,7 @@ function classify(ra: CompareReport, a: CompareRow, rb: CompareReport, b: Compar
 }
 
 const side = (report: CompareReport) => ({ count: report.rows.length, released: report.rows.filter(row => row.status === 'released').length,
-  held: report.rows.filter(row => row.status === 'held').length, complete: report.complete,
-  // A name on a held picture is no change of the release: it is counted, and compared nowhere.
-  ...(report.rows.some(row => row.acceptedBy) ? { accepted: report.rows.filter(row => row.acceptedBy).length } : {}) });
+  held: report.rows.filter(row => row.status === 'held').length, complete: report.complete });
 
 /**
  * Compares two `catalogue-release-v1` reports. Inside one byte hash, equal sources pair first, then exactly one leftover
@@ -131,7 +128,7 @@ export function catalogueReleaseCompareText(result: CatalogueReleaseComparison):
     + 'photos it had not reached count as held (run-incomplete), so newly-held and newly-released mean little.');
   for (const name of ['A', 'B'] as const) {
     const totals = result[name === 'A' ? 'a' : 'b'];
-    lines.push(`${name}: ${totals.count} photos, ${totals.released} released, ${totals.held} held${totals.accepted ? ` (${totals.accepted} accepted by a named reviewer)` : ''}${totals.complete ? '' : ' (incomplete)'}.`);
+    lines.push(`${name}: ${totals.count} photos, ${totals.released} released, ${totals.held} held${totals.complete ? '' : ' (incomplete)'}.`);
   }
   const bytes = result.photos.filter(photo => photo.joinedBy === 'bytes').length;
   lines.push(`Joined by bytes: ${bytes} (${result.counts.renamed} renamed); by name: ${result.photos.length - bytes}; `
