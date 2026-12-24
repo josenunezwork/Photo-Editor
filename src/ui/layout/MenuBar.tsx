@@ -87,7 +87,7 @@ import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
 import { LayerDuplicateLoadBoundary } from '@/ui/layout/menuBar/LayerDuplicateLoadBoundary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
-import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
+import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/adjustPanelState';
 import { getOpDefinition, opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getLayerAndDescendantIds } from '@/model/Document';

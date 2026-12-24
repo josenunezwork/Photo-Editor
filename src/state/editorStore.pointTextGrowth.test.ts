@@ -4,7 +4,7 @@ import { createRasterLayer, createTextContent, type Layer } from '@/model/Layer'
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { renderTextToPixels } from '@/lib/text/text';
-import { applyTextMetric, captureTextMetricOwner } from '@/ui/panels/properties/textMetricEntryModel';
+import { applyTextMetric, captureTextMetricOwner } from '@/ui/panels/adjust/textMetricEntryModel';
 import { TEXT_SOURCE_GROWTH_REFUSAL, TEXT_SOURCE_MEASUREMENT_REFUSAL } from '@/lib/text/textSourceCopy';
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
 

@@ -442,9 +442,9 @@ history prunes anchors that can no longer be reached. Pinned picker readouts fol
 `src/lib/color/colorSamplers.ts` persists the sampled HEX/position/source/document revision as a static reference and
 never claims to re-sample changed pixels.
 
-`src/ui/panels/useHistorySnapshotWorkflow.ts` captures weak exact Document/History identity before
+`src/ui/panels/useHistoryBookmarkWorkflow.ts` captures weak exact Document/History identity before
 the naming dialog opens. Drift stays stale until explicit refresh, which renews the visit while
-preserving the name. Departure retires it. Snapshot return resolves the live anchor and confirms
+preserving the name. Departure retires it. Bookmark return resolves the live anchor and confirms
 only a normal native return at that state in the same document epoch. It neither retains Commands
 nor replaces the native History transaction or resource accounting.
 
@@ -1089,7 +1089,7 @@ empty core fails, and a core under half of the product warns that drift was not 
 
 The [deliberate-largeness review](./adr/0068-deliberate-largeness.md) records why large files
 such as `CanvasView.tsx`, `editorStore.ts`, `useCanvasInteraction.ts`, `MenuBar.tsx`, and
-`PropertiesPanel.tsx` keep their coordination in one place. Use §2 for the section maps and the
+`AdjustPanel.tsx` keep their coordination in one place. Use §2 for the section maps and the
 rules for extracting code from files that still ship.
 
 The React presentation layer lives under `src/ui/`: `src/ui/layout/` owns the application frame
@@ -1132,7 +1132,7 @@ controls keyboard reachable, and preserve the compiled design-token boundary in 
 
 ### Workspace experience disclosure
 
-Selected-word formatting is launched by `properties/useSelectedTextFormatting.ts` from a settled
+Selected-word formatting is launched by `adjust/useSelectedTextFormatting.ts` from a settled
 Properties textarea range. Three private `src/ui/panels/text-format-lazy/` modules load only for explicit
 review; shared font/catalog/native text helpers keep existing residency. The native
 `commitTextRunStyle` command owns checked installation and History. Captured-color comparison
@@ -1353,7 +1353,7 @@ source boundaries are:
 | --- | --- |
 | Review Tabs to Close | `useOpenDocumentCloseLauncher` and `document-close-review-lazy` retain a complete chosen roster, one in-flight attempt and detached outcomes. `OpenDocumentCloseReviewHost` belongs beside Hub in CanvasView, so the final-tab receipt survives tab-chrome removal. Each gesture consumes one target before `closeDocumentTab`; native dirty-close, Switch to Save, disposal and quarantine remain authoritative. One visit permits at most 24 attempts over its original roster. |
 | Photographic Merge | `useLayerPhotographicMergeWorkflow` and `layer-photographic-merge-lazy` project the entire selected set, with at most 50 rendered rows per page. The human-only capture/reviewed-execution ports in `useLayerMergeActions` also require live canvas-work availability. Hidden or unsupported selected members refuse the whole reviewed set. Existing kernels and isolated-input semantics remain: 8-bit sRGB, no parent-group/clipping backdrop, no alignment or deghosting. Native command, History and exact model publication support confirmation; they do not prove GPU pixel equivalence or inherited temporary-allocation cleanup. Legacy immediate-menu filtering stays available. |
-| Use Settings From | `properties/useEffectSettingsReuse` owns the visit; `effect-settings-reuse-lazy` bounds supported registry scalar/flat-array capture and retains 11 page sources plus one off-page choice. Pure native projection checks normalization and LUT pruning before one native draft/preview/commit. Selected parameter changes preserve source, destination opacity/enabled state, unselected fields and unrelated identities. No-op transfer opens no draft. |
+| Use Settings From | `adjust/useEffectSettingsReuse` owns the visit; `effect-settings-reuse-lazy` bounds supported registry scalar/flat-array capture and retains 11 page sources plus one off-page choice. Pure native projection checks normalization and LUT pruning before one native draft/preview/commit. Selected parameter changes preserve source, destination opacity/enabled state, unselected fields and unrelated identities. No-op transfer opens no draft. |
 | Saved Sources | `projectSourceDiscoveryModel` composes source kind, snapshot fidelity and recorded-version criteria into the existing query and complete tile-focus key. Whole-project inventory is nine scalar counters, not file/Cloud/snapshot-readability evidence. Clear/reveal resets include every criterion; selected actions preserve hidden IDs and source recovery retains project scope. These satellites stay in the existing Project Detail graph. |
 | Last Delivery | `useExportDeliveryReceipt` retains one detached terminal plan, limited to 8 detailed rows and 65,536 UTF-16 units of metadata. `export-delivery-review-lazy` receives metadata and a close callback, with no live retry record, controller or submission authority. Complete export keeps its primary control mounted as Done. A clean requested delivery leads with where it went (“Sent to your browser’s downloads” or “Saved to Downloads”), then the native filename and encoded bytes; Details reveals the receipt and Configure New Delivery. Uncertain or failed outcomes keep recovery visible. Fresh configuration ends live recovery without encoding. Report retention spans dialog visits until replacement, clearing or workspace unload; nothing persists. Keeping the dialog open extends existing preview snapshot/Blob/object-URL lifetime independently of receipt bounds. |
 | Review Return | `useHistoryBookmarkReturnReview` and `history-return-lazy` bind the exact surviving bookmark, native timeline and methods. One page retains at most 50 detached labels in Undo/Redo replay order. Explicit refresh follows the same surviving bookmark; one consumed decision calls the existing native return adapter. Settlement distinguishes refusal, partial/unconfirmed replay and observed arrival; additional document publication within a replay step invalidates confirmation. Current-state reveal owns bounded cancellable focus, without another replay. |

@@ -10,7 +10,7 @@ import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
  * number outside its own range, and one ArrowDown on that readout clamps and
  * silently halves the brush. 1000 is the shared value so 24–50 MP photographs
  * can be painted with 1000 px brushes while keeping the keys and slider aligned.
- * `toolStatus.ts` re-exports these beside the slider's meta; the start-up keymap
+ * `toolOptionControls.ts` re-exports these beside the slider's meta; the start-up keymap
  * imports them from here so it does not carry the tool bar's copy.
  */
 export const BRUSH_SIZE_MIN = 1;

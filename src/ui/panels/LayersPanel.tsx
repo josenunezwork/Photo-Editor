@@ -82,7 +82,7 @@ import {
 import {
   rasterizeVectorLayerDisabledReason,
   vectorPathToSelectionDisabledReason,
-} from '@/lib/shell/propertiesPanelState';
+} from '@/lib/shell/adjustPanelState';
 import type { Document, LayerColorFilter } from '@/model/Document';
 import { filterLayerTreeTopDown } from '@/lib/layer/layerSearch';
 import { findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel } from '@/model/Layer';
@@ -155,7 +155,7 @@ import { LAYER_STYLE_SELECTION_WORKFLOW_COPY } from './layerStyleSelectionWorkfl
 import { useLayerPhotographicMergeWorkflow } from './useLayerPhotographicMergeWorkflow';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LayerWorkflowFilters } from './LayerWorkflowFilters';
-import { LAYER_FIND_TOOLS_COPY, LAYER_FIND_TOOLS_SHORTCUT, layerFindToolsShown, loadLayerFindToolsOpen, persistLayerFindToolsOpen } from './layerFindTools';
+import { LAYER_FIND_COPY, LAYER_FIND_SHORTCUT, layerFindShown, loadLayerFindOpen, persistLayerFindOpen } from './layerFind';
 import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
@@ -1200,9 +1200,9 @@ export function LayersPanel() {
   const layerFilterKey = layerWorkflowFilterKey(layerSearch, layerColorFilter, layerWorkflowFilters);
   const [layerToolsOpen, setLayerToolsOpen] = useState(false);
   const [layerFiltersExpanded, setLayerFiltersExpanded] = useState(false);
-  const [findLayersRevealed, setFindLayersRevealed] = useState(loadLayerFindToolsOpen);
+  const [findLayersRevealed, setFindLayersRevealed] = useState(loadLayerFindOpen);
   const [headerActions, setHeaderActions] = useState<HTMLElement | null>(null);
-  useEffect(() => { persistLayerFindToolsOpen(findLayersRevealed); }, [findLayersRevealed]);
+  useEffect(() => { persistLayerFindOpen(findLayersRevealed); }, [findLayersRevealed]);
   const [focusLayerSearch, setFocusLayerSearch] = useState(false);
   const layerSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [restoreFilterDisclosureFocus, setRestoreFilterDisclosureFocus] = useState(false);
@@ -1391,7 +1391,7 @@ export function LayersPanel() {
   const visibleLayerIds = layers.map((layer) => layer.id);
   const workflowFilterCount = activeLayerWorkflowFilterCount(layerWorkflowFilters);
   const layerFilterActive = layerSearchResult.query.length > 0 || layerSearchResult.colorLabel !== 'all' || workflowFilterCount > 0;
-  const findToolsShown = layerFindToolsShown({
+  const findToolsShown = layerFindShown({
     filterActive: layerFilterActive || layerSearch.length > 0, revealed: findLayersRevealed,
   });
   const { runLayerRowAction, retireLayerRowActionFocus } = useLayerRowActionFocus(
@@ -2558,11 +2558,11 @@ export function LayersPanel() {
   };
 
   const findButton = (
-    <Tooltip content={findToolsShown ? LAYER_FIND_TOOLS_COPY.hideTooltip : LAYER_FIND_TOOLS_COPY.revealTooltip}
-      shortcut={tooltipShortcut(LAYER_FIND_TOOLS_SHORTCUT, !findToolsShown)} side="bottom">
+    <Tooltip content={findToolsShown ? LAYER_FIND_COPY.hideTooltip : LAYER_FIND_COPY.revealTooltip}
+      shortcut={tooltipShortcut(LAYER_FIND_SHORTCUT, !findToolsShown)} side="bottom">
       <button
         aria-expanded={findToolsShown}
-        aria-label={findToolsShown ? LAYER_FIND_TOOLS_COPY.hide : LAYER_FIND_TOOLS_COPY.reveal}
+        aria-label={findToolsShown ? LAYER_FIND_COPY.hide : LAYER_FIND_COPY.reveal}
         className={BUTTON_ICON}
         data-layer-find-tools={findToolsShown ? 'hide' : 'reveal'}
         onClick={() => { if (findToolsShown) hideFindLayers(); else revealFindLayers(); }}

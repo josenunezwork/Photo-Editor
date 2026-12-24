@@ -495,7 +495,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['cull-mode', 'src/lib/shell/cullKeys.ts'],
     ['batch-export-review', 'src/lib/library/exportRecord/multiPresetExportRecord.ts'],
     ['batch-export-review', 'src/ui/projects/projectBatchExportRecords.ts'],
-    ['channel-mixer-review', 'src/ui/panels/properties/channelMixerEditorCopy.ts'],
+    ['channel-mixer-review', 'src/ui/panels/adjust/channelMixerEditorCopy.ts'],
     ['automation-memory-maintenance', 'src/lib/automation/spatial/spatialMaskStore.ts'],
     ['automation-memory-maintenance', 'src/lib/automation/spatial/spatialMaskReferences.ts'],
   ] as const).map(([chunk, path]): ManualChunkSourcePin => ({ chunk, match: 'exact', path })),
@@ -1067,9 +1067,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/shell/numberMath.ts',
     'src/ui/canvas/SelectionRefinementNumberInput.tsx',
     'src/ui/canvas/overlay/CropGeometryInput.tsx',
-    'src/ui/panels/properties/ParameterSliderControls.tsx',
-    'src/ui/panels/properties/adjustmentControlCopy.ts',
-    'src/ui/panels/properties/custom/RadiusGlyph.tsx',
+    'src/ui/panels/adjust/ParameterSliderControls.tsx',
+    'src/ui/panels/adjust/adjustmentControlCopy.ts',
+    'src/ui/panels/adjust/custom/RadiusGlyph.tsx',
     'src/ui/primitives/ColorChannelInputs.tsx',
     'src/ui/primitives/ColorPickerPopover.tsx',
     'src/ui/primitives/ColorPickerSwatches.tsx',
@@ -1094,7 +1094,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/shell/brushTipImages.ts',
     'src/lib/shell/navigatorPanelView.ts',
     'src/lib/shell/panelDockView.ts',
-    'src/lib/shell/propertiesPanelNotes.ts',
+    'src/lib/shell/adjustPanelNotes.ts',
     'src/lib/shell/savedPaletteCopy.ts',
     'src/lib/shell/toolHintText.ts',
     'src/lib/shell/toolbarColorLabels.ts',
@@ -1270,7 +1270,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/jobs/start-review/jobStartReviewCopy.ts' },
   // The History recorder is optional editor tooling; retaining its stable root
   // keeps it out of install precache without coupling it to Agent Run.
-  { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/HistoryRecipeRecorderDialog.tsx' },
+  { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/SaveStepsDialog.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/lib/automation/recipe/historyRecipeRecorder.ts' },
   // Vite's `?worker` wrapper for the factory's import: its module id carries the query, so only a
   // prefix pin reaches it. Unpinned it becomes a source-less install-precached chunk of its own.
@@ -1515,7 +1515,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'catalogue-check', match: 'exact', path: 'src/lib/library/projectConsistencyStore.ts' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
-  { chunk: 'lut-picker', match: 'exact', path: 'src/ui/panels/properties/lutImport.ts' },
+  { chunk: 'lut-picker', match: 'exact', path: 'src/ui/panels/adjust/lutImport.ts' },
   { chunk: 'lut-picker', match: 'exact', path: 'src/lib/pixelOps/lutCube.ts' },
   { chunk: 'pixel-provenance', match: 'exact', path: 'src/lib/pixelOps/pixelProvenance.ts' },
   { chunk: 'performance-hud', match: 'exact', path: 'src/ui/canvas/overlay/PerfHud.tsx' },

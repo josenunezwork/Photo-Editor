@@ -28,7 +28,7 @@ import { maskHintState, toolHintStatusMeta } from '@/lib/shell/toolHintText';
 import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
-import { statusBarFieldClass } from '@/lib/shell/toolStatus';
+import { statusBarFieldClass } from '@/lib/shell/toolOptionControls';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';

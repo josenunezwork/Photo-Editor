@@ -4,7 +4,7 @@ import { OP_PRESETS } from '@/engine/ops/presets';
 import type { SmallPhotoVariant } from '@/lib/shell/smallPhotoPictures';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { useSmallPhotoPictures, useSmallPicture } from '@/ui/panels/properties/useSmallPhotoPictures';
+import { useSmallPhotoPictures, useSmallPicture } from '@/ui/panels/adjust/useSmallPhotoPictures';
 
 const TILE = { height: 20, width: 20 } as const;
 

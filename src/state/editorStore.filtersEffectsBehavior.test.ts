@@ -9,8 +9,8 @@ import {
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, findLayerById } from '@/model/Layer';
-import { effectStackResults } from '@/ui/panels/properties/effectStackBrowserModel';
-import { useEffectDraftGesture } from '@/ui/panels/properties/useEffectDraftGesture';
+import { effectStackResults } from '@/ui/panels/adjust/effectStackBrowserModel';
+import { useEffectDraftGesture } from '@/ui/panels/adjust/useEffectDraftGesture';
 
 import { useEditorStore } from './editorStore';
 
