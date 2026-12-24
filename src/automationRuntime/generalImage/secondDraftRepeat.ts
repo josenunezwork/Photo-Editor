@@ -80,6 +80,8 @@ export interface SecondDraftHost {
    * never sees it. Absent or false keeps every removal to the calls it had before.
    */
   readonly mayRefineNearMiss?: () => boolean;
+  /** The bill of the image call that has just delivered; absent when the host does not know it. */
+  readonly lastImageCharge?: () => Readonly<{ chargedMicros: number }> | undefined;
 }
 
 export interface SecondDraftBook {
@@ -93,22 +95,25 @@ export interface SecondDraftBook {
   notePicture<T>(source: PaidSource, call: () => Promise<T> | T): Promise<T>;
   /** What the service's own check found wrong with the picture that came back for `source`, when it names one cause. */
   refusalReason(source: PaidSource): PaidSecondTryReason | null;
-  /** Tells the person that `source` was not used, when it is a second draft whose picture came back: nothing follows it. */
-  noteLost(source: PaidSource, reason: PaidSecondTryReason | null): void;
+  /**
+   * Tells the person that `source` was not used, when it is a second draft whose picture came back: nothing follows it.
+   * Returns whether it did, so that nothing else reports the same picture. `measured`: the device check's own plain line.
+   */
+  noteLost(source: PaidSource, reason: PaidSecondTryReason | null, measured?: string | null): boolean;
 }
 
 /** One run's record of its paid removal requests and their second drafts. */
 export function createSecondDraftBook(
   host: SecondDraftHost & { readonly nearMissSecondPaid?: NearMissSecondPaidSetting;
-    readonly onJournal?: (stage: 'experiment', text: string, event: 'refused') => void }, areaMarkedByPerson: boolean,
+    readonly onJournal?: (stage: 'experiment', text: string, event: 'image-edit-unused') => void }, areaMarkedByPerson: boolean,
 ): SecondDraftBook {
   /**
    * Paid Sources a picture came back for: delivered, or charged and refused by the service (`replyCharged`). The flow's
    * own `paidSourcesSent` is set before the port may refuse the call, so it does not show that a call really went out.
    */
   const pictureBack = new WeakSet<PaidSource>();
-  /** Pictures that came back and may be judged: null when delivered, the service's fixed reason when its check refused one. */
-  const replies = new WeakMap<PaidSource, string | null>();
+  /** Pictures that came back and may be judged; `refusal` is the service's fixed reason when its own check refused one. */
+  const replies = new WeakMap<PaidSource, Readonly<{ charged: boolean; refusal?: string; detail?: string }>>();
   /** What each paid Source asked for. */
   const requests = new WeakMap<PaidSource, PaidRemovalRequestMade>();
   /** A second draft's Source, and the first draft's it follows. */
@@ -146,21 +151,24 @@ export function createSecondDraftBook(
       try {
         const reply = await call();
         pictureBack.add(source);
-        replies.set(source, null);
+        replies.set(source, { charged: (host.lastImageCharge?.()?.chargedMicros ?? 0) > 0 });
         return reply;
       } catch (error) {
         if (error instanceof SourceUnavailableError && error.replyCharged === true) {
           pictureBack.add(source);
-          if (error.replyRefusal) replies.set(source, error.replyRefusal);
+          if (error.replyRefusal) replies.set(source, { charged: true, refusal: error.replyRefusal, detail: error.replyDetail });
         }
         throw error;
       }
     },
     refusalReason(source) {
-      return secondTryReasonOfRefusal(replies.get(source), (host.paidRemovalMaskStyle ?? 'zone') !== 'zone');
+      const reply = replies.get(source);
+      return secondTryReasonOfRefusal(reply?.refusal, (host.paidRemovalMaskStyle ?? 'zone') !== 'zone', reply?.detail);
     },
-    noteLost(source, reason) {
-      if (follows.has(source) && replies.has(source)) host.onJournal?.('experiment', secondTryLostNote(reason), 'refused');
+    noteLost(source, reason, measured) {
+      const reply = follows.has(source) ? replies.get(source) : undefined;
+      if (reply) host.onJournal?.('experiment', secondTryLostNote(reason, { charged: reply.charged, ...(measured ? { measured } : {}) }), 'image-edit-unused');
+      return reply !== undefined;
     },
   };
 }

@@ -4,6 +4,8 @@ import { repeatsPaidRemovalRequest } from '@/automationRuntime/generalImage/seco
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { PAID_SECOND_TRY_REASONS, paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
+import { secondTryReasonOfRefusal } from '@/lib/automation/generalImage/paidRemovalBrief';
+import { composePaidCarrierResult } from './composePaidCarrierResult';
 import { createGeminiFullFrameImageService } from './geminiImageService';
 import { createOpenAIImageService } from './openAIImageService';
 import { parseImageRepeatAccept, withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
@@ -100,6 +102,43 @@ describe('a second removal draft that says what was wrong with the first', () =>
     }
     expect(new Set(bodies).size).toBe(PAID_SECOND_TRY_REASONS.length + 1);
   }, 60_000);
+});
+
+describe('the reason read from the carrier checks’ own refusal', () => {
+  const width = 256, height = 256;
+  const hash = (x: number, y: number) => { const value = Math.sin(x * 12.9898 + y * 78.233) * 43_758.5453; return value - Math.floor(value); };
+  /** Smooth value noise with 20 px cells: texture enough to line up on. */
+  const wall = (x: number, y: number) => {
+    const x0 = Math.floor(x / 20), y0 = Math.floor(y / 20), a = x / 20 - x0, b = y / 20 - y0;
+    const value = (hash(x0, y0) * (1 - a) + hash(x0 + 1, y0) * a) * (1 - b) + (hash(x0, y0 + 1) * (1 - a) + hash(x0 + 1, y0 + 1) * a) * b;
+    return [60 + value * 140, 50 + value * 140, 40 + value * 140];
+  };
+  const inside = (x: number, y: number) => x >= 96 && x < 160 && y >= 96 && y < 160;
+  const raster = (pixel: (x: number, y: number) => readonly number[]) => {
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set([...pixel(x, y).map(Math.round), 255], (y * width + x) * 4);
+    return data;
+  };
+  const refusalOf = (frame: Uint8Array) => {
+    const source = raster((x, y) => inside(x, y) ? [250, 250, 250] : wall(x, y)), mask = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (inside(x, y)) mask.fill(255, (y * width + x) * 4, (y * width + x) * 4 + 4);
+    try {
+      composePaidCarrierResult({ source, frame, mask, width, height, target: { source, mask, width, height }, focus: null, fullFrame: true,
+        gateMode: 'off', targetRects: null, regionalPatch: true, prompt: 'Remove the mark.' });
+      return null;
+    } catch (error) { return error as { reason?: string; message: string }; }
+  };
+  it.each([
+    ['recoloured, not moved', (x: number, y: number) => [wall(x, y)[0]!, wall(x, y)[1]!, wall(x, y)[2]! + 27], 'tone-changed'],
+    ['much darker, not moved', (x: number, y: number) => wall(x, y).map(value => value - 40), 'tone-changed'],
+    // These two fail the same check, so neither may be called moved.
+    ['moved', (x: number, y: number) => wall(x + 20, y), null],
+    ['a little darker, not moved', (x: number, y: number) => wall(x, y).map(value => value - 15), null],
+  ] as const)('%s', (_name, pixel, reason) => {
+    const refusal = refusalOf(raster(pixel));
+    expect(refusal?.reason).toBe('misaligned-candidate');
+    for (const named of [true, false]) expect(secondTryReasonOfRefusal(refusal!.reason, named, refusal!.message)).toBe(reason);
+  });
 });
 
 describe('the engine refuses an automatic second try whose final body it has just posted', () => {

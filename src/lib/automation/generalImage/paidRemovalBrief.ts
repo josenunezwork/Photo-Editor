@@ -107,16 +107,25 @@ export function paidRemovalBrief(fields: PaidRemovalBriefFields): string {
   return base;
 }
 
+/** The worker check that refused a picture and what it measured, as its failure detail ends: "[check drift: limit=6]". */
+const REFUSING_CHECK_RE = /\[check ([a-z-]+): ([^\]]*)\]$/u;
+
 /**
- * Why the image service's own check refused a paid removal it had received, from its fixed failure reason. `named`: the
- * service tells an invented detail from a changed surround under 'protected-product-check-failed' (Gemini runs only the
- * first of those checks); elsewhere that reason means either, so it says nothing.
+ * Why the image service's own check refused a paid removal it had received, from its fixed failure reason and, where one
+ * reason serves several faults, the check named in `detail`. Null when that still leaves two.
+ *
+ * `named`: the service tells an invented detail from a changed surround under 'protected-product-check-failed' (Gemini
+ * runs only the first of those checks); elsewhere that reason means either, so it says nothing.
  */
-export function secondTryReasonOfRefusal(refusal: string | null | undefined, named: boolean): PaidSecondTryReason | null {
+export function secondTryReasonOfRefusal(refusal: string | null | undefined, named: boolean, detail?: string): PaidSecondTryReason | null {
+  const [, check, measured = ''] = REFUSING_CHECK_RE.exec(detail ?? '') ?? [];
   switch (refusal) {
-    case 'overlay-structure-changed':
-    case 'boundary-spill-rejected': return 'neighbour-changed';
-    case 'misaligned-candidate': return 'picture-moved';
+    // The hardware check also refuses what it could not read ("unaudited"), which is no change it saw.
+    case 'overlay-structure-changed': return check === 'hardware-inventory' && /^unaudited=\d+$/u.test(measured) ? null : 'neighbour-changed';
+    // The engine's late colour check borrows this reason and gives no detail.
+    case 'boundary-spill-rejected': return detail ? 'neighbour-changed' : null;
+    // Only the drift check means one thing: the others refuse a moved, a darker and a partly redrawn picture alike.
+    case 'misaligned-candidate': return check === 'drift' ? 'tone-changed' : null;
     case 'protected-product-check-failed': return named ? 'something-new' : null;
     default: return null;
   }
@@ -140,7 +149,6 @@ export function secondTryReasonOfLoss({ comparison, coverCheck, outlineKept, def
     case 'lettering-left': return 'still-there';
     case 'covers-product':
     case 'detail-lost': return 'neighbour-changed';
-    case 'off-grid': return 'picture-moved';
     default:
   }
   switch (comparison) {
@@ -160,11 +168,16 @@ const SECOND_TRY_LOST: Readonly<Record<PaidSecondTryReason, string>> = {
   'still-there': 'still showed what you asked to remove',
   'neighbour-changed': 'changed details it should have left alone',
   'something-new': 'drew something new in the area',
-  'picture-moved': 'did not line up with your photo',
+  'tone-changed': 'changed the colour or brightness around the area',
   'shadow-left': 'left a shadow behind',
 };
 
-/** What the person reads when the removal's second and last paid try is not used either. */
-export function secondTryLostNote(reason: PaidSecondTryReason | null): string {
-  return `The second paid try ${reason ? SECOND_TRY_LOST[reason] : 'did not pass the checks'}, so it was not used. Nothing more was sent for this removal.`;
+/**
+ * What the person reads when the removal's second and last paid try is not used either. `measured` is the device check's
+ * own line, told instead when no plain cause is known.
+ */
+export function secondTryLostNote(reason: PaidSecondTryReason | null, { charged = false, measured }: Readonly<{ charged?: boolean; measured?: string }> = {}): string {
+  const bill = charged ? ' It was charged.' : '';
+  if (!reason && measured) return `${measured}${bill} That was the second try; nothing more was sent for this removal.`;
+  return `The second paid try ${reason ? SECOND_TRY_LOST[reason] : 'did not pass the checks'}, so it was not used.${bill} Nothing more was sent for this removal.`;
 }

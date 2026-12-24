@@ -6401,11 +6401,10 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
             const reason = vetoed ? `The paid detail-retention veto preserved recovered structure (${Math.round(detail.removedFraction * 100)}% removed).`
               : coverCheck ?? (comparison.reason === 'no-op-on-source' ? 'The paid image came back with the object still in place.'
                 : 'The paid patch did not improve the checked removal.');
-            if ((vetoed || coverCheck) && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
             // A union has no second draft, so nothing is read for one.
             const tryReason = evidence.regionalRoute === undefined ? null : secondTryReasonOfLoss({ comparison: comparison.reason, ...(coverRefusal ? { coverCheck: coverRefusal.check.check } : {}),
               outlineKept: paidContour !== null && paidContour > MARK_CONTOUR_LIMIT, defects: coverRefusal?.check.kinds ?? readPaid()?.kinds ?? [] });
-            secondDrafts.noteLost(evidence.source, tryReason);
+            if (!secondDrafts.noteLost(evidence.source, tryReason, coverCheck) && (vetoed || coverCheck) && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
             const wasEvaluating = evaluatingRepair;
             program = restorePaidIncumbent(program, reason, measured.fastFailed ? 'measured-failed' : escapedScope ? 'escaped-scope'
               : vetoed ? 'protected-detail' : coverCheck ? 'device-check' : 'comparison');

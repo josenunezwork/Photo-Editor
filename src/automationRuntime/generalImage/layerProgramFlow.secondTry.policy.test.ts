@@ -16,11 +16,11 @@ describe('a second try says what was wrong with the first', () => {
     ['something new', { first: 'lost', lostReason: 'hallucination-flagged' }, ' An earlier try drew something new; add nothing.'],
     ['refused as changed', { first: 'refused' }, CHANGED],
     ['refused as spilled', { first: 'refused', refusal: 'boundary-spill-rejected' }, CHANGED],
-    ['refused as moved', { first: 'refused', refusal: 'misaligned-candidate' }, ' An earlier try moved the picture; keep it still.'],
+    ['refused as recoloured', { first: 'refused', refusal: 'misaligned-candidate' }, ' An earlier try changed the tones; match them.'],
     ['refused as invented', { first: 'refused', refusal: 'protected-product-check-failed' }, ' An earlier try drew something new; add nothing.'],
   ] as const)('%s: the second request goes out with its own sentence, once, inside the hold shown', async (_name, run, sentence) => {
     for (const second of [{}, { secondLoses: true }, { secondRefusal: 'misaligned-candidate' }] as const) {
-      const { outcome, requests, heldAtSend, journal, shownHold } = await replay(syntheticScene(), { ...run, ...second, style: 'target' });
+      const { outcome, requests, heldAtSend, journal, events, shownHold } = await replay(syntheticScene(), { ...run, ...second, style: 'target' });
       expect(requests, attemptsOf(outcome)).toHaveLength(2);
       expect(requests[0]!.prompt).not.toContain('An earlier try');
       expect(requests[1]!.prompt.replace(/\d+x\d+/u, '')).toBe(requests[0]!.prompt.replace(/\d+x\d+/u, '') + sentence);
@@ -30,7 +30,12 @@ describe('a second try says what was wrong with the first', () => {
       const told = journal.filter(text => text.includes(NOTHING_MORE));
       if (!('secondLoses' in second) && !('secondRefusal' in second)) expect(told).toEqual([]);
       else expect(told).toEqual([expect.stringMatching(/^The second paid try .+, so it was not used\./u)]);
-      if ('secondRefusal' in second) expect(told[0]).toContain('did not line up with your photo');
+      if ('secondRefusal' in second) expect(told[0]).toContain('changed the colour or brightness around the area');
+      // It was sent and charged: the line says so, and does not sit under a heading that says it was declined.
+      for (const text of told) {
+        expect(text).toContain(' It was charged. ');
+        expect(events.find(item => item.text === text)?.event).toBe('image-edit-unused');
+      }
     }
   }, 120_000);
 
@@ -44,6 +49,30 @@ describe('a second try says what was wrong with the first', () => {
       expect(journal.filter(text => text.includes(NOTHING_MORE))).toHaveLength(1);
     }
   }, 120_000);
+
+  it('a refusal that could be a moved or a recoloured picture names neither, and sends what it sent before', async () => {
+    const run = { first: 'refused', refusal: 'misaligned-candidate', refusalDetail: 'The result did not line up with your photo. [check exterior-residual: residual=20.6, limit=10]' } as const;
+    expect((await replay(syntheticScene(), { ...run, style: 'target' })).requests).toHaveLength(1);
+    const { requests } = await replay(syntheticScene(), run);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.prompt).not.toContain('An earlier try');
+  }, 120_000);
+
+  it('a second picture that cost nothing is not called charged', async () => {
+    const { journal } = await replay(syntheticScene(), { first: 'lost', lostReason: 'no-op-on-source', secondLoses: true, deliveredCharge: 0 });
+    const told = journal.filter(text => text.includes(NOTHING_MORE));
+    expect(told).toHaveLength(1);
+    expect(told[0]).not.toContain('charged');
+  }, 120_000);
+
+  it('one second try per removal is the flow’s own rule: it holds with every spend slot always free', async () => {
+    for (const first of [{ first: 'lost', lostReason: 'no-op-on-source' }, { first: 'lost', lostReason: 'landmark-corrupted' }, { first: 'lost' }, { first: 'refused' }] as const) {
+      for (const second of [{ secondLoses: true }, { secondRefusal: 'misaligned-candidate' }, { secondRefusal: 'boundary-spill-rejected' }] as const) {
+        const { outcome, requests } = await replay(syntheticScene(), { ...first, ...second, slotsAlwaysFree: true });
+        expect(requests.length, attemptsOf(outcome)).toBe(2);
+      }
+    }
+  }, 240_000);
 
   it('never a third call, even where the turn still has a slot for a graphic and both tries failed for a named reason', async () => {
     for (const run of [{ first: 'lost', lostReason: 'no-op-on-source', secondLoses: true }, { first: 'refused', secondRefusal: 'misaligned-candidate' }] as const) {
