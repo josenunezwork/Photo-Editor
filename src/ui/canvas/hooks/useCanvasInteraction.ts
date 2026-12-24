@@ -1,4 +1,5 @@
 import { announceAskArea } from '@/ui/canvas/canvasContextMenu';
+import { canvasThingAt } from '@/ui/canvas/canvasThing';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
@@ -6941,17 +6942,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const point = getLocalPoint(event.clientX, event.clientY);
     const docPoint = screenToDocument(point);
-
-    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height) {
-      return;
-    }
-
-    const layerIds = layersAtDocumentPoint(document, docPoint).map((layer) => layer.id);
-
-    if (layerIds.length === 0) {
-      return;
-    }
-
     event.preventDefault();
     const blocked = fullResolutionBlockReason(document.id);
     if (blocked) {
@@ -6961,13 +6951,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (inlineTextEdit && inlineTextSettlementRequiresRetry(commitInlineTextEdit())) {
       return;
     }
+    const live = useEditorStore.getState();
+    // Committing the text above may have published a new document.
+    const { thing, layerIds, activate } = canvasThingAt({
+      document: live.document ?? document, point: docPoint, tool: activeTool, autoSelect: toolOptions.moveAutoSelect, selectedLayerIds: live.selectedLayerIds,
+      keepLayer: interaction !== null || quickMaskActive || live.activeEditTarget?.kind === 'mask',
+      guidesLive: activeTool === 'move' && showGuides && !(showRulers && pointIsOnRulers(point)), zoom: viewport.zoom,
+    });
     const picker = { x: point.x, y: point.y, layerIds };
     const area = { documentId: document.id, x: docPoint.x, y: docPoint.y };
     // Ask, while open, marks what is under the pointer and shows that mark's menu instead.
-    if (announceAskArea({ ...area, layerIds, pickLayer: () => setLayerPicker(picker) })) {
+    if (layerIds.length > 0 && announceAskArea({ ...area, layerIds, pickLayer: () => setLayerPicker(picker) })) {
       return;
     }
-    setLayerPicker({ ...picker, point: area });
+    if (activate && thing.kind === 'layers') live.setLayerSelection(live.selectedLayerIds, activate);
+    else if (activate) live.setActiveLayer(activate);
+    if (thing.kind === 'guide') setSelectedGuideId(thing.guideId);
+    setLayerPicker({ ...picker, point: { ...area, thing } });
   };
 
   const onCanvasDoubleClick = (event: ReactMouseEvent<HTMLElement>) => {

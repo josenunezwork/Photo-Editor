@@ -28,7 +28,7 @@ import type { CanvasFillRequest } from '@/lib/document/canvasFrame';
 import { revealAllOperation, turnCanvasOperation } from '@/lib/document/pastEdgesFrame';
 import type { TrimRect } from '@/lib/document/trimScan';
 import { useTransformSelectionOpen } from './transformSelectionState';
-import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID, CANVAS_CONTEXT_COPY, canvasContextGroups } from './canvasContextMenu';
+import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
 import type { Command } from '@/state/history';
@@ -70,9 +70,8 @@ import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePa
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
-import { Component, Fragment, lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Component, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from 'react';
 
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Eye, GripVertical } from 'lucide-react';
 import { Sparkles } from '@/ui/icons/startupIcons';
 
@@ -176,7 +175,6 @@ import {
   effectComparisonSummary,
   effectComparisonVisibleGeometry,
 } from '@/lib/effect/effectComparison';
-import { clampNumber } from '@/lib/mathUtils';
 import {
   anchorPositionText, cornerRadiusText, guideDragText, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT,
   rotationAngleText, RULER_HINT_TEXT,
@@ -265,11 +263,6 @@ import {
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { LayerName } from '@/ui/primitives/LayerName';
-import { MenuKeys, MenuReasonTip } from '@/ui/primitives/menuParts';
-import {
-  MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS,
-} from '@/ui/primitives/menuStyles';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { RestoredProjectDetails } from '@/lib/project/projectArchive';
 import type { ProjectRestoreProgress } from '@/ui/projects/ProjectRestoreDialog';
@@ -670,6 +663,7 @@ type OptionalCanvasSurface = ComponentType<Record<string, never>>;
 // together until a person opens a text layer, while remaining precached for
 // cold offline document editing.
 const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (await import('./overlay/InlineTextEditorPlane')).InlineTextEditorPlane }), 'Text Editor', 'inline');
+const LayerPickerMenu = retryableSurface(async () => ({ default: (await import('./PhotoMenu')).PhotoMenu }), 'Photo Menu', 'corner');
 const GradientLineOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/GradientLineOverlay')).GradientLineOverlay }), 'Gradient', 'inline');
 const ProjectRestoreResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectRestoreDialog')).ProjectRestoreResultDialog }), 'Project Archive', 'inline');
 const ProjectRestoreProgressDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectRestoreDialog')).ProjectRestoreProgressDialog }), 'Restore Progress', 'inline');
@@ -1581,155 +1575,8 @@ export function transformMeasurement(corners: TransformCorners): { w: number; h:
 export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';
 const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
 
-const EMPTY_LAYER_PICKER_LAYERS: readonly Layer[] = [];
 /** Quiet borderless action for notices and the inline text bar: control fill on hover, no hairline. */
 const QUIET_ACTION_CLASS = 'btn btn-quiet focus-ring mo-press pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
-export interface LayerPickerMenuProps {
-  /** The open picker — its document point and the stack of layer ids under it — or `null` when closed. */
-  readonly picker: LayerPickerState | null;
-  /** The open document's layer tree, used to resolve each id to its name. */
-  readonly layers: readonly Layer[];
-  /**
-   * The surface the context-menu gesture opened this from. Focus returns here
-   * on every close, because the opener is a pointer gesture on the canvas
-   * rather than a button that could hold focus itself.
-   */
-  readonly openerRef: RefObject<HTMLElement | null>;
-  readonly onClose: () => void;
-  readonly onSelectLayer: (layerId: string) => void;
-  /** The menu bar's registered commands; the photo's rows run these. */
-  readonly getCommands?: () => readonly EditorCommandSource[];
-  /** Runs one of the photo's rows. */
-  readonly onRunCommand?: (command: EditorCommandSource, picker: LayerPickerState) => void;
-}
-
-/**
- * The photo's right-click menu: a few menu-bar commands, then the layers under the pointer when there is more than
- * one to choose from. Ask's "Pick Layer…" opens the same menu with the layers alone.
- *
- * It is a real menu, so it is built from the same Radix menu primitive every
- * other menu in this app uses rather than from bare `role="menu"` markup. That
- * is what supplies the interaction the roles promise — focus enters the menu on
- * open, a roving `tabindex` moves between items, Arrow/Home/End and typeahead
- * navigate, Escape dismisses, and focus returns to the opener on close.
- *
- * The anchor is a zero-area element parked at the pointer point inside the
- * canvas workspace; Radix's popper positions the portaled content against it
- * and keeps it on screen. Because the roles are real, the canvas keymap's existing
- * `[role="menu"]` boundary (`isEditableTarget`, `src/lib/shell/keymap.ts`)
- * fences the whole menu off from the canvas key bindings — no arrow key here
- * can reach the Move-tool nudge, and no bare letter can switch tools.
- */
-export const LayerPickerMenu = memo(function LayerPickerMenu({ getCommands, layers, onClose, onRunCommand, onSelectLayer, openerRef, picker }: LayerPickerMenuProps) {
-  const labelId = useId();
-  const open = picker !== null;
-  // The last menu keeps its rows and place while it fades out.
-  const [shown, setShown] = useState(picker);
-  if (picker && picker !== shown) setShown(picker);
-  const groups = shown?.point && getCommands ? canvasContextGroups(getCommands()) : [];
-  const layerEntries = (shown?.layerIds ?? [])
-    .map((layerId) => findLayerById(layers, layerId))
-    .filter((layer): layer is Layer => layer !== null);
-  const entries = groups.length > 0 && layerEntries.length < 2 ? [] : layerEntries;
-
-  return (
-    <DropdownMenu.Root
-      modal={false}
-      onOpenChange={(nextOpen) => {
-        // The picker is opened by the canvas context-menu gesture, never by the
-        // anchor. Only Radix's close intents (Escape, outside interaction, item
-        // select) are adopted.
-        if (!nextOpen) {
-          onClose();
-        }
-      }}
-      open={open}
-    >
-      <DropdownMenu.Trigger asChild>
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute h-0 w-0"
-          data-layer-picker-anchor="true"
-          style={{ left: shown?.x ?? 0, top: shown?.y ?? 0 }}
-          tabIndex={-1}
-        />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          align="start"
-          alignOffset={0}
-          // Radix labels its content from the trigger; the trigger here is the
-          // invisible anchor, so the visible heading names a list of layers and
-          // a label names the photo's menu.
-          {...(groups.length > 0 ? { 'aria-label': CANVAS_CONTEXT_COPY.menu, 'aria-labelledby': undefined } : { 'aria-labelledby': labelId })}
-          {...MENU_PLACEMENT}
-          className={'w-56 ' + MENU_SURFACE_CLASS}
-          data-gimpshop-focus-layer="true"
-          data-layer-picker="true"
-          onCloseAutoFocus={(event) => {
-            // Radix would restore focus to the anchor, which is hidden and
-            // inert. Send it back to the canvas workspace the gesture came from.
-            // A row may have moved focus on already, as Ask does to its composer.
-            event.preventDefault();
-            const active = globalThis.document.activeElement;
-            if (!active || active === globalThis.document.body || active.closest('[data-layer-picker]')) openerRef.current?.focus({ preventScroll: true });
-          }}
-          onPointerDown={(event) => {
-            // Keep a press inside the menu from reaching the canvas surface,
-            // which would clear the picker and start a tool interaction.
-            event.stopPropagation();
-          }}
-          onWheel={(event) => event.stopPropagation()}
-          side="bottom"
-          sideOffset={0}
-        >
-          {groups.map((group, index) => (
-            <Fragment key={group[0]?.command.id}>
-              {index > 0 ? <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} /> : null}
-              {group.map(({ command, label }) => (
-                <MenuReasonTip key={command.id} reason={command.enabled ? null : command.disabledReason}><DropdownMenu.Item
-                  aria-label={!command.enabled && command.disabledReason ? `${label}, unavailable: ${command.disabledReason}` : undefined}
-                  className={`${MENU_ROW_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`}
-                  onSelect={(event) => {
-                    if (!command.enabled) { event.preventDefault(); return; }
-                    if (!shown) return;
-                    openerRef.current?.focus({ preventScroll: true });
-                    onRunCommand?.(command, shown);
-                  }}
-                  {...(command.enabled ? {} : REFUSED_ROW_PROPS)}
-                >
-                  <span className="min-w-0 truncate">{label}</span>
-                  {command.shortcut ? <MenuKeys keys={command.shortcut} /> : null}
-                </DropdownMenu.Item></MenuReasonTip>
-              ))}
-            </Fragment>
-          ))}
-          {groups.length > 0 && entries.length > 0 ? <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} /> : null}
-          {entries.length > 0 ? (
-            <DropdownMenu.Label className={MENU_GROUP_LABEL_CLASS} id={labelId}>
-              {CANVAS_CONTEXT_COPY.layers}
-            </DropdownMenu.Label>
-          ) : null}
-          {entries.map((layer) => (
-            <DropdownMenu.Item
-              aria-label={layer.name + (layer.text ? ' Text' : ' Layer')}
-              className={MENU_ROW_CLASS}
-              key={layer.id}
-              title={layer.name}
-              onSelect={() => {
-                onSelectLayer(layer.id);
-              }}
-            >
-              <LayerName name={layer.name} />
-              <span className="shrink-0 text-[11px] uppercase text-muted">{layer.text ? 'Text' : 'Layer'}</span>
-            </DropdownMenu.Item>
-          ))}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  );
-});
-
 function readImagePalette(compositor: Compositor, document: EditorDocument, medianCut: typeof import('@/lib/medianCut').medianCut): string[] {
   compositor.invalidate();
   const composite = readPixelOnlyDocumentOutput(
@@ -10829,21 +10676,18 @@ export function CanvasView() {
           <InlineTextStrip bounds={inlineTextScreenBounds} boxControlsRef={inlineTextBoxControlsRef} canvas={canvasSize} onApply={commitInlineTextEdit} onCancel={cancelInlineTextEdit} />
         </div>
       ) : null}
-      {/*
-        Mounted unconditionally rather than behind `layerPicker`: the menu's
-        close lifecycle — Radix's own dismissal, then the focus handoff back to
-        the canvas — has to run on the render where `picker` becomes null, which
-        an unmount would skip.
-      */}
-      <LayerPickerMenu
+      {/* Not behind `layerPicker`: closing hands focus back to the canvas on the render where `picker` becomes null. */}
+      {document ? <Suspense fallback={null}><LayerPickerMenu
         getCommands={commandRegistry.getCommands}
-        layers={document?.layers ?? EMPTY_LAYER_PICKER_LAYERS}
+        layers={document.layers}
+        loadOpen={layerPicker !== null}
         onClose={layerPickerHandlers.onClose}
         onRunCommand={layerPickerHandlers.onRunCommand}
         onSelectLayer={layerPickerHandlers.onSelectLayer}
         openerRef={containerRef}
-        picker={document && !hubOpen ? layerPicker : null}
-      />
+        picker={hubOpen ? null : layerPicker}
+        subscribeCommands={commandRegistry.subscribe}
+      /></Suspense> : null}
       {transientDocumentPreviewState && document ? (() => {
         const previewDoc = transientDocumentPreviewRef.current?.previewDocument ?? document;
         const dimsChanged = previewDoc.width !== document.width || previewDoc.height !== document.height;
