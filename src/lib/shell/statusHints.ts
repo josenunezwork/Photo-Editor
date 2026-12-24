@@ -3,11 +3,11 @@ import type { SelectionCombineMode } from '@/model/Selection';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 
-type ToolHintLayerType = 'adjustment' | 'group' | 'raster';
+type StatusHintLayerType = 'adjustment' | 'group' | 'raster';
 
-export interface ToolHintLayer {
+export interface StatusHintLayer {
   locked: boolean;
-  type: ToolHintLayerType;
+  type: StatusHintLayerType;
   /**
    * Whether the layer carries vector content. `type` cannot answer this: a text
    * or shape layer is `type: 'raster'` with a sidecar, so the Direct Selection
@@ -17,8 +17,8 @@ export interface ToolHintLayer {
   vector?: boolean;
 }
 
-export interface ToolHintContext {
-  activeLayer: ToolHintLayer | null;
+export interface StatusHintContext {
+  activeLayer: StatusHintLayer | null;
   editingMask: boolean;
   /**
    * How the mask being painted behaves: `off` when it is disabled, `inverted` when black reveals
@@ -91,7 +91,7 @@ export interface ToolTooltipMeta {
   shortcut: string;
 }
 
-export interface ToolHintStatusMeta {
+export interface StatusHintMeta {
   ariaLabel: string;
   label: string;
   tooltip: string;

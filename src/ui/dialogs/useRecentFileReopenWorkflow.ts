@@ -12,7 +12,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import type { LibraryDocumentFolderSource } from '@/lib/library/types';
 import { ensureReadPermission, isFsAccessAbort } from '@/lib/platform/fsAccess';
-import type { RecentFileEntry } from '@/lib/recent/recent';
+import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 
 import type { RecentFileReopenPhase } from './recentFileReopenCopy';

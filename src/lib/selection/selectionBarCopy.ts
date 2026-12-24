@@ -2,14 +2,14 @@ import type { Selection, SelectionBounds } from '@/model/Selection';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
 
-export type SelectionHudAction = 'copy' | 'deselect' | 'fit' | 'invert';
+export type SelectionBarAction = 'copy' | 'deselect' | 'fit' | 'invert';
 
 export interface SelectionCanvasDimensions {
   height: number;
   width: number;
 }
 
-const ACTION_LABELS: Record<SelectionHudAction, string> = {
+const ACTION_LABELS: Record<SelectionBarAction, string> = {
   copy: CLIPBOARD_SELECTION_COPY.action,
   deselect: 'Deselect',
   fit: 'Fit selection in view',
@@ -38,7 +38,7 @@ export function selectionBoundsFootprintPercent(
   return percentLabel(boundsArea / canvasArea * 100);
 }
 
-export function selectionHudSummary(
+export function selectionBarSummary(
   bounds: SelectionBounds,
   feather: number,
   hasOutline = true,
@@ -68,7 +68,7 @@ export function selectionHasOutline(selection: Selection | null | undefined): bo
 }
 
 /** Explains the distinct, edit-blocking all-zero selection state and how to exit it. */
-export function selectionHudEmptySummary(): string {
+export function selectionBarEmptySummary(): string {
   return 'Empty selection · edits change nothing. Deselect to edit the whole layer.';
 }
 
@@ -100,10 +100,10 @@ export function selectionStatusCopyText(selection: Selection | null | undefined)
   ].join('\n');
 }
 
-export function selectionHudActionLabel(action: SelectionHudAction): string {
+export function selectionBarActionLabel(action: SelectionBarAction): string {
   return ACTION_LABELS[action];
 }
 
-export function selectionHudActionTooltip(action: SelectionHudAction, shortcut?: string): string {
+export function selectionBarActionTooltip(action: SelectionBarAction, shortcut?: string): string {
   return shortcut ? ACTION_LABELS[action] + ' (' + shortcut + ')' : ACTION_LABELS[action];
 }

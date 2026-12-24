@@ -9,13 +9,13 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { RECOVERY_REVIEW_LABEL } from '@/ui/canvas/recoverySessionCopy';
 
-import { DOCUMENT_NAVIGATOR_COPY as copy } from './documentNavigatorCopy';
-import { documentNavigatorResults, initialDocumentNavigatorSelection, navigateDocumentResults } from './documentNavigatorNavigation';
+import { OPEN_DOCUMENTS_COPY as copy } from './openDocumentsCopy';
+import { openDocumentsResults, initialOpenDocumentsSelection, navigateDocumentResults } from './openDocumentsNavigation';
 
 const ANNOUNCEMENT_SETTLE_MS = 350;
 const NO_OPEN_DOCUMENTS_COUNT = 'No open documents';
 
-export interface DocumentNavigatorProps {
+export interface OpenDocumentsProps {
   tabs: readonly DocumentTabSummary[];
   activeTabId: string | null;
   busy: boolean;
@@ -27,14 +27,14 @@ export interface DocumentNavigatorProps {
   showTrigger?: boolean;
 }
 
-export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onReviewRecovery, onReviewTabsToClose,
-  onOpenChange }: Omit<DocumentNavigatorProps, 'open' | 'showTrigger' | 'onOpenChange'> & { onOpenChange: (open: boolean) => void }) {
+export function OpenDocumentsDialog({ tabs, activeTabId, busy, onActivate, onReviewRecovery, onReviewTabsToClose,
+  onOpenChange }: Omit<OpenDocumentsProps, 'open' | 'showTrigger' | 'onOpenChange'> & { onOpenChange: (open: boolean) => void }) {
   const [query, setQuery] = useState('');
   const [unsavedOnly, setUnsavedOnly] = useState(false);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ id: string | null; lost: boolean }>(() => ({
-    id: initialDocumentNavigatorSelection(documentNavigatorResults(tabs, '', false), activeTabId), lost: false,
+    id: initialOpenDocumentsSelection(openDocumentsResults(tabs, '', false), activeTabId), lost: false,
   }));
   const [composing, setComposing] = useState(false);
   const [announcement, setAnnouncement] = useState('');
@@ -46,7 +46,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
   const lifetimeRef = useRef<object | null>(null);
   const latestRef = useRef({ tabs, activeTabId, busy, onActivate });
   latestRef.current = { tabs, activeTabId, busy, onActivate };
-  const visible = useMemo(() => documentNavigatorResults(tabs, query, unsavedOnly), [tabs, query, unsavedOnly]);
+  const visible = useMemo(() => openDocumentsResults(tabs, query, unsavedOnly), [tabs, query, unsavedOnly]);
   const documentCount = tabs.filter((tab) => tab.kind === 'document').length;
   const reviewUnavailable = busy || pending || composing || documentCount === 0;
   const inspected = visible.find(({ tab }) => tab.id === selection.id);
@@ -123,7 +123,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
     setQuery(nextQuery);
     setUnsavedOnly(nextUnsaved);
     setNotice(null);
-    setSelection({ id: initialDocumentNavigatorSelection(documentNavigatorResults(latestRef.current.tabs, nextQuery, nextUnsaved), latestRef.current.activeTabId), lost: false });
+    setSelection({ id: initialOpenDocumentsSelection(openDocumentsResults(latestRef.current.tabs, nextQuery, nextUnsaved), latestRef.current.activeTabId), lost: false });
   };
   const focusResult = (tabId: string) => {
     const row = globalThis.document.getElementById(listId + '-' + tabId);

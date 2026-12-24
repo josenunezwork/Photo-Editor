@@ -5,7 +5,7 @@ import { quadTransform } from '@/lib/layer/layerQuad';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import type { LayerDocumentBounds } from '@/lib/layer/layerTransform';
-import { selectionBoundsFootprintPercent } from '@/lib/selection/selectionHud';
+import { selectionBoundsFootprintPercent } from '@/lib/selection/selectionBarCopy';
 import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
 import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';

@@ -4,7 +4,7 @@ import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX as REACH } from '@/lib/shell/guides';
 import type { Document } from '@/model/Document';
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 import type { Guide } from '@/model/Guide';
-import { guidePositionText } from '@/ui/canvas/canvasHudText';
+import { guidePositionText } from '@/ui/canvas/photoReadoutText';
 import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
 import type { GuideDragSession } from '@/ui/canvas/hooks/interactionTypes';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';

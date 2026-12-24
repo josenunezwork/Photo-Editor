@@ -108,7 +108,7 @@ import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredE
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
 export { OPEN_FILE_ACCEPT_TYPES, OPEN_FILE_INPUT_ACCEPT } from './openImportCopy';
-import type { RecentFileEntry, RecentFileKind } from '@/lib/recent/recent';
+import type { RecentFileEntry, RecentFileKind } from '@/lib/recent/recentFiles';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import {
   admitRecentCapture,

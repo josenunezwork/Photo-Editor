@@ -52,7 +52,7 @@ import {
   hasProjectFileHandleBundle,
   projectWithoutReadableLinks, restoreProjectFileHandles, splitProjectFileHandles,
 } from './projectFileHandles';
-import type { RecentFileKind } from '@/lib/recent/recent';
+import type { RecentFileKind } from '@/lib/recent/recentFiles';
 import {
   LIBRARY_PROJECT_BYTES_MESSAGE,
   MAX_LIBRARY_PROJECT_BYTES,

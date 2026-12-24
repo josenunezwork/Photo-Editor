@@ -5,7 +5,7 @@ import type { Document } from '@/model/Document';
 import { activeLayerOf, createId, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
-import type { PreviewFrame } from './photoActionPreviewParams';
+import type { PreviewFrame } from './filterDialogPreviewParams';
 
 type PreviewPort = (request: TransientDocumentPreviewRequest) => TransientDocumentPreviewActionResult;
 type Bridge = NonNullable<ReturnType<typeof useEditorStore.getState>['resourceBridge']>;
@@ -26,7 +26,7 @@ function maskForSize(mask: { width: number; height: number; data: Uint8Array }, 
   return out;
 }
 
-export interface PhotoActionCanvasPreview {
+export interface FilterCanvasPreview {
   /** Draws the frame in the layer's place on the photo; false when the photo cannot show it now. */
   readonly show: (frame: PreviewFrame) => boolean;
   /** Puts the untouched photo back until the next `show`. */
@@ -39,7 +39,7 @@ export interface PhotoActionCanvasPreview {
  * adjustments. A stand-in layer with the filtered pixels takes the layer's place in a transient document, so nothing
  * here reaches the document, History or a file. Null when this layer cannot be stood in for or is not on show.
  */
-export function openPhotoActionCanvasPreview(preview: PreviewPort | undefined, onLost: () => void): PhotoActionCanvasPreview | null {
+export function openFilterCanvasPreview(preview: PreviewPort | undefined, onLost: () => void): FilterCanvasPreview | null {
   const { document: source, resourceBridge: bridge } = useEditorStore.getState();
   const layer = activeLayerOf(source);
   if (!preview || !source || !layer || layer.type !== 'raster' || !bridge?.installLayerPixelsChecked) return null;

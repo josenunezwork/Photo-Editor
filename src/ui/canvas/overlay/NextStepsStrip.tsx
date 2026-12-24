@@ -6,28 +6,28 @@ import { clsx } from 'clsx';
 import { AskMark } from '@/ui/primitives/AskMark';
 
 import {
-  CONTEXTUAL_ACTION_BAR_MAX_ITEMS,
-  contextualActionBarDisclosureMeta,
-  contextualActionBarItemMetas,
-  contextualActionBarMoreActionsMeta,
-  type ContextualActionBarAskMeta,
-} from '@/lib/shell/contextualActionBar';
+  NEXT_STEPS_STRIP_MAX_ITEMS,
+  nextStepsStripDisclosureMeta,
+  nextStepsStripItemMetas,
+  nextStepsStripMoreActionsMeta,
+  type NextStepsStripAskMeta,
+} from '@/lib/shell/nextStepsStrip';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
 import { leaveGhost, MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
-import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, PHOTO_BAR_SURFACE_CLASS } from './canvasCornerSeats';
+import { NEXT_STEPS_STRIP_PLACEMENT_CLASS, PHOTO_BAR_SURFACE_CLASS } from './canvasCornerSeats';
 import { GLYPH_STEP_CLASS, STEP_GLYPH_SIZE, StepButton, StepDivider } from './StepButton';
 import { stepGlyph } from './stepGlyphs';
 import { useStepPreview } from './useStepPreview';
 
-export const CONTEXTUAL_ACTION_BAR_PORTAL_ID = 'contextual-action-bar-portal';
+export const NEXT_STEPS_STRIP_PORTAL_ID = 'contextual-action-bar-portal';
 
-interface ContextualActionBarProps {
+interface NextStepsStripProps {
   /** The Ask slot's copy, or `null` where this build or state offers no Ask entry. */
-  ask?: ContextualActionBarAskMeta | null;
+  ask?: NextStepsStripAskMeta | null;
   collapsed: boolean;
   commandCount: number;
   onAsk?: () => void;
@@ -66,7 +66,7 @@ const DRAWN_MS = 16;
 const DOUBLE_PRESS_MS = 500;
 const DOUBLE_PRESS_PX = 5;
 
-export function ContextualActionBar({
+export function NextStepsStrip({
   ask = null,
   collapsed,
   commandCount,
@@ -77,7 +77,7 @@ export function ContextualActionBar({
   onRun,
   quiet = false,
   suggestions,
-}: ContextualActionBarProps) {
+}: NextStepsStripProps) {
   const collapsedDisclosureRef = useRef<HTMLButtonElement>(null);
   const expandedDisclosureRef = useRef<HTMLButtonElement>(null);
   const previousCollapsedRef = useRef(collapsed);
@@ -85,13 +85,13 @@ export function ContextualActionBar({
   const sectionRef = useRef<HTMLElement>(null);
   const drawnTextRef = useRef(new WeakMap<Element, string>());
   const lastPressRef = useRef<{ button: Element | null; time: number; x: number; y: number } | null>(null);
-  const [fit, setFit] = useState({ count: CONTEXTUAL_ACTION_BAR_MAX_ITEMS, shortAsk: false });
+  const [fit, setFit] = useState({ count: NEXT_STEPS_STRIP_MAX_ITEMS, shortAsk: false });
   const askShown = ask !== null && onAsk !== undefined;
   const askShortens = askShown && ask.label !== ask.shortLabel;
-  const stepMetas = contextualActionBarItemMetas(suggestions);
+  const stepMetas = nextStepsStripItemMetas(suggestions);
   const actionMetas = stepMetas.filter(({ suggestion }) => !quiet && !suggestion.inMenu)
     .sort((a, b) => (a.suggestion.seat ?? 0) - (b.suggestion.seat ?? 0))
-    .slice(0, CONTEXTUAL_ACTION_BAR_MAX_ITEMS);
+    .slice(0, NEXT_STEPS_STRIP_MAX_ITEMS);
   const shownMetas = actionMetas.slice(0, fit.count);
   // What did not get a seat, a suggestion the canvas is too narrow for included.
   const furtherMetas = stepMetas.filter((meta) => !shownMetas.includes(meta));
@@ -128,8 +128,8 @@ export function ContextualActionBar({
   // A changed set of suggestions, a collapse or an unmount ends any audition:
   // the photo never keeps showing something the strip no longer offers.
   useEffect(() => endPreview, [collapsed, endPreview, metasKey, fit.count]);
-  const disclosureMeta = contextualActionBarDisclosureMeta(collapsed, stepMetas.length);
-  const moreActionsMeta = contextualActionBarMoreActionsMeta(commandCount, SHORTCUTS.commandPalette);
+  const disclosureMeta = nextStepsStripDisclosureMeta(collapsed, stepMetas.length);
+  const moreActionsMeta = nextStepsStripMoreActionsMeta(commandCount, SHORTCUTS.commandPalette);
 
   // The seat, not the bar: the portal it stands in stays when the strip goes.
   useLayoutEffect(() => {
@@ -198,7 +198,7 @@ export function ContextualActionBar({
 
     // The seat, not the section: the section is as wide as its chips, so
     // watching it would restart the fit every time it dropped one.
-    const observer = new ResizeObserver(() => setFit({ count: CONTEXTUAL_ACTION_BAR_MAX_ITEMS, shortAsk: false }));
+    const observer = new ResizeObserver(() => setFit({ count: NEXT_STEPS_STRIP_MAX_ITEMS, shortAsk: false }));
     observer.observe(section.parentElement ?? section);
     return () => observer.disconnect();
   }, [collapsed, metasKey]);
@@ -217,7 +217,7 @@ export function ContextualActionBar({
 
   if (collapsed) {
     return (
-      <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef} {...seatPressGuard}>
+      <div className={NEXT_STEPS_STRIP_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef} {...seatPressGuard}>
         <Tooltip content={disclosureMeta.tooltip} side="top">
           <button
             aria-expanded={false}
@@ -255,7 +255,7 @@ export function ContextualActionBar({
   ];
 
   return (
-    <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef} {...seatPressGuard}>
+    <div className={NEXT_STEPS_STRIP_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef} {...seatPressGuard}>
       <section
         aria-label="Suggested canvas actions"
         className={ARRIVE_CLASS + ' ' + PHOTO_BAR_SURFACE_CLASS + ' pointer-events-auto flex min-w-0 max-w-full items-center gap-0.5 p-1'}

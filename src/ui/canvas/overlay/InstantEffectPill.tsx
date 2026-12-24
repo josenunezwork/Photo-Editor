@@ -15,7 +15,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { INSTANT_EFFECT_PILL_COPY } from './InstantEffectPill.copy';
 import { INSTANT_EFFECT_PILL_SEAT_CLASS } from './canvasCornerSeats';
-import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from './ContextualActionBar';
+import { NEXT_STEPS_STRIP_PORTAL_ID } from './NextStepsStrip';
 
 /**
  * Something else is showing a proposal on the photo: a speculative frame (Ask's
@@ -34,7 +34,7 @@ function startsCanvasGesture(target: EventTarget | null): boolean {
 
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
-/** E2-1: the action seat's 28 px ghost buttons, the same as the suggestion strip it replaces. */
+/** E2-1: the action seat's 28 px ghost buttons, the same as the next-steps strip it replaces. */
 const BUTTON_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11';
 
 /**
@@ -51,7 +51,7 @@ export const InstantEffectPill = memo(function InstantEffectPill() {
   const status = offer ? appliedEffectStatus(offer, useEditorStore.getState()) : null;
 
   useEffect(() => {
-    setPortal(globalThis.document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID));
+    setPortal(globalThis.document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID));
     return subscribeAppliedEffects((next) => { setRefusal(''); setOffer(proposalShowing() ? null : next); });
   }, []);
 

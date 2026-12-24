@@ -217,8 +217,8 @@ away from that action. Reduced-motion preferences apply to tab scrolling.
 
 **Open Documents** lists full names, original tab positions, current/unsaved state and retained
 memory. Search by name or choose **Unsaved only** to narrow the list. Filtering keeps each tab's
-original position number. Selecting a result closes the navigator only after that tab becomes
-active; a refused switch leaves the list available. The same navigator is available in the Hub.
+original position number. Selecting a result closes the list only after that tab becomes
+active; a refused switch leaves the list available. The same list is available in the Hub.
 Its **Review Recovery Copies** action also works when no document is open.
 
 You can also open the finder through **Window → Open Documents…** or Search Commands, including

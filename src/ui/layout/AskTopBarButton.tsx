@@ -11,7 +11,7 @@ import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { askButtonEnergy } from '@/lib/shell/askEnergyChrome';
 import { useEnergyLive } from '@/ui/primitives/energyEdge';
 
-export function LocalAgentRunShortcut({ onOpen, disabled = false }: { onOpen: () => void; disabled?: boolean }) {
+export function AskTopBarButton({ onOpen, disabled = false }: { onOpen: () => void; disabled?: boolean }) {
   const askShowing = useAgentWorkspaceStore(state => state.open && !state.editorPanelsVisible);
   const energy = askButtonEnergy({ working: useEnergyLive(), draft: useCanvasDraftPresent(), askShowing });
   const [engaged, setEngaged] = useState(false);

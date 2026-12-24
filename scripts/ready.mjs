@@ -7,14 +7,17 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isChecked, readRecords, SIZE_ALLOWANCE, SIZE_LIMIT, SIZE_SLACK } from './gate/edges/edges.mjs';
 import { findUnregisteredTreeWalkingTests, isTreeWalkingTestSource, loadContractLinks } from './gate/contractLinks.mjs';
 
 const LINKS = 'scripts/gate/contractLinks.json';
+const EDGES = 'scripts/gate/edges';
 const DECLARE = 'scripts/methodLocalDigest/entries/declare';
 /** The landing writes these again from the merged tree, so whose copy a merge keeps does not matter. */
 const PINS = new Set(['scripts/bundle-baseline.json', 'scripts/featureProjects/workingSet/editor-source.json']);
 const LOOK_CHECK = ['node_modules/vite-node/vite-node.mjs', 'scripts/methodLocalDigest/cli.ts', '--check'];
-const STATIC_CHECKS = ['docs:check', 'comments:check', 'edges:check', 'agent:parity:check', 'automation:check', 'automation:artifacts:check', 'hosted:check'];
+const BOUNDARY = 'scripts/gate/boundary.mjs';
+const STATIC_CHECKS = ['docs:check', 'comments:check', 'ui:contract:check', 'edges:check', 'agent:parity:check', 'automation:check', 'automation:artifacts:check', 'hosted:check'];
 const SHOWN = 12;
 
 /**
@@ -201,14 +204,44 @@ export function staticCheck(name, { status, output }) {
   const problems = [];
   for (const line of thrown < 0 ? said : said.slice(thrown)) {
     const text = line.trim(), indent = line.length - line.trimStart().length, last = problems.at(-1);
-    // Notices docs:check also prints on a clean tree, headings that only count, and the stack.
-    if (!text || /^Package-script allowance .*delete it once landed|^Documentation completeness deferred|\d+ violation\(s\)$|failed:$|^at |^Node\.js v/.test(text)) continue;
+    // Notices docs:check and ui:contract:check also print on a clean tree, headings that only count, and the stack.
+    if (!text || /^Package-script allowance .*delete it once landed|^Documentation completeness deferred|^(?:Ask|Control) contrast: |\d+ violation\(s\)$|failed:$|^at |^Node\.js v/.test(text)) continue;
     if (last && indent > last.indent) last.text += ` ${text}`;
     else problems.push({ indent, text: text.replace(/^\w*Error: /, '') });
   }
   for (const { text } of problems.slice(0, SHOWN)) found.stops.push(`${name}: ${text}`);
   if (problems.length > SHOWN) found.stops.push(`${name}: ${problems.length - SHOWN} more. Fix: npm run ${name} shows them all`);
   if (!problems.length) found.stops.push(`${name}: failed with exit ${status}. Fix: npm run ${name} shows why`);
+  return found;
+}
+
+/** @param {string} root */
+const edgeRecords = root => existsSync(join(root, EDGES)) ? readRecords(join(root, EDGES)) : { imports: new Map(), network: new Map(), size: new Map() };
+
+/** `--shrink` drops the records of a path that is gone. After a rename a person has to carry them to the new path, so
+ * they must still be there. @param {string} root @param {ReturnType<typeof edgeRecords>} records */
+const everyRecordHasItsFile = (root, { imports, network, size }) =>
+  [...imports.keys(), ...[...imports.values()].flatMap(targets => [...targets.keys()]), ...network.keys(), ...size.keys()].every(file => existsSync(join(root, file)));
+
+/** @param {string} root @param {ReturnType<typeof edgeRecords>} before the records as they were before `edges:check -- --shrink` */
+function loweredRecords(root, before) {
+  const found = nothing(), after = edgeRecords(root);
+  for (const [file, limit] of before.size) {
+    const now = after.size.get(file);
+    if (now !== limit) found.fixed.push(`${file}: size record ${now ? `lowered from ${limit} to ${now}` : `of ${limit} dropped, it is no longer a giant`}.`);
+  }
+  const links = (/** @type {typeof before} */ { imports, network }) => JSON.stringify([[...imports].map(([file, to]) => [file, ...to]), [...network].map(([file, { uses }]) => [file, ...uses])]);
+  if (links(after) !== links(before)) found.fixed.push(`${EDGES}: dropped the import and network records the code no longer needs.`);
+  return found;
+}
+
+/** Lines left in each giant file, or nearly giant one, that the branch changes. @param {string} root @param {readonly string[]} changed */
+function linesLeft(root, changed) {
+  const found = nothing(), { size } = edgeRecords(root);
+  for (const file of changed.filter(isChecked)) {
+    const lines = read(root, file).replace(/\n$/, '').split('\n').length, limit = (size.get(file) ?? SIZE_LIMIT) + SIZE_ALLOWANCE;
+    if (lines <= limit && (size.has(file) || lines > SIZE_LIMIT - SIZE_SLACK)) found.notes.push(`${file}: ${limit - lines} line${limit - lines === 1 ? '' : 's'} left (${lines} of ${limit}).`);
+  }
   return found;
 }
 
@@ -252,13 +285,19 @@ export async function checkReady({ root, base = 'origin/main', fix = false, run 
   const changed = changedFiles(root, base);
   add(await folderListingTests(root, fix));
   add(await changedText(root, changed));
-  const [look, long, ...statics] = await Promise.all([
+  const records = edgeRecords(root);
+  const shrink = fix && everyRecordHasItsFile(root, records);
+  const [look, long, boundary, ...statics] = await Promise.all([
     run(process.execPath, LOOK_CHECK),
     run(process.execPath, ['scripts/test-heavy.mjs', '--list', '--changed', base]),
-    ...STATIC_CHECKS.map(name => run('npm', ['run', '-s', name])),
+    run(process.execPath, [BOUNDARY, base]),
+    ...STATIC_CHECKS.map(name => run('npm', ['run', '-s', name, ...(shrink && name === 'edges:check' ? ['--', '--shrink'] : [])])),
   ]);
   add(savedLookDeclaration(root, look, fix));
+  add(staticCheck('boundary', boundary));
   statics.forEach((result, at) => add(staticCheck(STATIC_CHECKS[at], result)));
+  if (shrink) add(loweredRecords(root, records));
+  add(linesLeft(root, changed));
   add(longTests(base, long));
   add(uncommitted(root, base));
   return all;

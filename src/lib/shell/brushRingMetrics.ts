@@ -5,10 +5,10 @@ import { brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
 import { healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
 import type { LiquifyMode } from '@/model/ToolValueTypes';
 
-type BrushCursorOptions = Pick<ToolOptionsState, 'healAutomatic' | 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize' | 'quickSelectSize'>
+type BrushRingOptions = Pick<ToolOptionsState, 'healAutomatic' | 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize' | 'quickSelectSize'>
   & Partial<Pick<ToolOptionsState, 'brushTipAngle' | 'brushTipId' | 'eraserTipAngle' | 'eraserTipId'>>;
 
-export interface BrushCursorMetrics {
+export interface BrushRingMetrics {
   innerRadius: number | null;
   outerRadius: number;
   /** A non-square image tip's outline in screen pixels, angle in radians clockwise; absent when the ring is round. */
@@ -62,9 +62,9 @@ export interface BrushInHand {
   readonly hardness: number | null;
 }
 
-export function brushInHand(tool: ToolId, options: BrushCursorOptions): BrushInHand | null {
+export function brushInHand(tool: ToolId, options: BrushRingOptions): BrushInHand | null {
   // At 1:1 the ring's radius is the brush's own, so a zoom never reads as a new size.
-  const metrics = brushCursorMetrics(tool, options, 1);
+  const metrics = brushRingMetrics(tool, options, 1);
   if (!metrics) return null;
   const hardness = !brushHasHardness(tool, options) ? null
     : tool === 'heal' ? healEffectiveHardness(options.healHardness, options.healAutomatic === true) : options.brushHardness;
@@ -78,7 +78,7 @@ export function changedBrushValue(before: BrushInHand | null, now: BrushInHand |
   return before.hardness !== null && now.hardness !== null && before.hardness !== now.hardness ? 'hardness' : null;
 }
 
-export function brushCursorMetrics(activeTool: ToolId, options: BrushCursorOptions, zoom: number, tip: { readonly width: number; readonly height: number } | null = null): BrushCursorMetrics | null {
+export function brushRingMetrics(activeTool: ToolId, options: BrushRingOptions, zoom: number, tip: { readonly width: number; readonly height: number } | null = null): BrushRingMetrics | null {
   if (!toolHasFamily(activeTool, 'brush-cursor')) {
     return null;
   }

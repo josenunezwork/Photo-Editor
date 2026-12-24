@@ -807,15 +807,15 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/swPreload.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/recoveryResourceHash.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/projectSnapshotLimits.ts' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionDialog.tsx' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterDialog.tsx' },
   { chunk: 'native-selection', match: 'exact', path: 'src/lib/automation/agent/selection/agentColorRangeSelection.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialog.tsx' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionPreviewHost.tsx' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/photoActionPreviewParams.ts' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionLoupe.tsx' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/photoActionLoupePlan.ts' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterPreviewHost.tsx' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/filterDialogPreviewParams.ts' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterLoupe.tsx' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/filterDialogLoupePlan.ts' },
   // Construction waits for a document gesture; stroke, render and Undo keep their synchronous dependencies.
   { chunk: 'renderer', match: 'exact', path: 'src/engine/Compositor.ts' },
   ...RENDERER_FIRST_USE_SOURCE_PATHS.map(path => ({ chunk: 'renderer' as const, match: 'exact' as const, path })),
@@ -1096,7 +1096,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/shell/panelDockView.ts',
     'src/lib/shell/adjustPanelNotes.ts',
     'src/lib/shell/savedPaletteCopy.ts',
-    'src/lib/shell/toolHintText.ts',
+    'src/lib/shell/statusHintText.ts',
     'src/lib/shell/toolbarColorLabels.ts',
     'src/lib/text/textStylePicker.ts',
     'src/lib/vector/vectorAnchorEdit.ts',
@@ -1652,9 +1652,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/dialogs/EditorHandoffFallbackDialog.tsx',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-dialogs', match: 'exact', path })),
   // Stored at install, so it opens offline from the first visit.
-  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/DocumentNavigatorBody.tsx' },
-  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/documentNavigatorNavigation.ts' },
-  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/DocumentNavigatorHost.tsx' },
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/OpenDocumentsDialog.tsx' },
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/openDocumentsNavigation.ts' },
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/OpenDocumentsHost.tsx' },
   // Optional surfaces that open on first use, each behind its own `import()`: stored in the background, not at install.
   { chunk: 'menu-rare-annotations', match: 'exact', path: 'src/ui/canvas/overlay/AnnotationOverlay.tsx' },
   { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/TwoUpPane.tsx' },
@@ -2019,7 +2019,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // folders may import `agent-run` back.
   { chunk: 'agent-ask-rules', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/' },
   // Keep Agent Run's UI entrypoints in an on-demand segment while Rollup owns
-  // shared editor/runtime modules. `LocalAgentRunShortcut` remains eager: it is
+  // shared editor/runtime modules. `AskTopBarButton` remains eager: it is
   // rendered for every open document and has no Agent imports, so pinning it
   // would download the entire Agent Run segment on ordinary document opens.
   { chunk: 'agent-run', match: 'prefix', path: 'src/automationRuntime/creativePartner/' },

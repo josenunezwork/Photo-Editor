@@ -1,7 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import { shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
-export const DOCUMENT_NAVIGATOR_COPY = {
+export const OPEN_DOCUMENTS_COPY = {
   title: 'Open Documents',
   menuLabel: 'Open Documents…',
   reviewTabsToClose: 'Review Tabs to Close…',

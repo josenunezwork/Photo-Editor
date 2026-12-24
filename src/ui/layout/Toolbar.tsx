@@ -25,7 +25,7 @@ import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
 import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, toolDefinition, toolHasFamily, toolRailSlots, type ToolRailFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
-import { maskHintState, toolTooltipMeta } from '@/lib/shell/toolHintText';
+import { maskHintState, toolTooltipMeta } from '@/lib/shell/statusHintText';
 import { useAskAreaHint } from './askAreaHint';
 import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';

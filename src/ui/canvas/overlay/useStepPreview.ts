@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 
-import { CONTEXTUAL_ACTION_BAR_PREVIEW_DELAY_MS } from '@/lib/shell/contextualActionBar';
+import { NEXT_STEPS_STRIP_PREVIEW_DELAY_MS } from '@/lib/shell/nextStepsStrip';
 import type { ContextualCommandSuggestion, ContextualPlacePreview } from '@/lib/shell/contextualCommands';
 
 /** After one suggestion has shown itself, its neighbours answer at once for this long. */
@@ -50,7 +50,7 @@ export function useStepPreview(onPreview: ((suggestion: ContextualCommandSuggest
       onPreviewRef.current?.(suggestion);
     };
     if (performance.now() - endedAtRef.current < PREVIEW_WARM_MS) show();
-    else timerRef.current = window.setTimeout(show, CONTEXTUAL_ACTION_BAR_PREVIEW_DELAY_MS);
+    else timerRef.current = window.setTimeout(show, NEXT_STEPS_STRIP_PREVIEW_DELAY_MS);
   }, [endPreview]);
 
   useEffect(() => endPreview, [endPreview]);

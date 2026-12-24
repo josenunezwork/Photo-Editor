@@ -274,7 +274,7 @@ reports zero makes the faintest mark. The
 on-canvas brush ring draws the displayed **Size** value, so a pressure-sensitive stylus paints
 inside the ring. Healing uses a fixed footprint without pressure scaling.
 
-**The brush cursor.** Every tool that lays down a dab — Brush, Pencil, Eraser, Clone, Healing Brush,
+**The brush ring.** Every tool that lays down a dab — Brush, Pencil, Eraser, Clone, Healing Brush,
 Dodge / Burn, Sponge, Blur / Sharpen and Smudge — plus Liquify, which has its own size, draws a ring
 at the pointer showing the brush footprint at the current zoom. The ring is red for the Eraser, blue
 for Clone and the Healing Brush, and near-white for every other tool that draws it. When hardness is

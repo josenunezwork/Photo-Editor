@@ -5,7 +5,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '@/lib/library/projectPhotoNames';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordedWrite, useProjectChanges } from '@/state/projectChangeOrder';
+import { recordedWrite, useProjectChanges } from '@/state/projectUndoStack';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';

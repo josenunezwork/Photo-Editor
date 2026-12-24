@@ -11,19 +11,19 @@ import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
-import { PhotoActionDialog } from './PhotoActionDialog';
-import { forgetPhotoActionValues } from './photoActionSessionMemory';
+import { FilterDialog } from './FilterDialog';
+import { forgetFilterDialogValues } from './filterDialogSessionMemory';
 
 afterEach(() => {
   cleanup();
-  forgetPhotoActionValues();
+  forgetFilterDialogValues();
   useEditorStore.setState({ document: null });
 });
 
 function renderDialog(method: string, values: EditorCommandParameters, onValuesChange = vi.fn()) {
   render(
     <TooltipProvider>
-      <PhotoActionDialog
+      <FilterDialog
         label="Filter"
         method={method}
         onOpenChange={vi.fn()}
@@ -37,7 +37,7 @@ function renderDialog(method: string, values: EditorCommandParameters, onValuesC
   return onValuesChange;
 }
 
-describe('PhotoActionDialog', () => {
+describe('FilterDialog', () => {
 
   it('sets a value typed into a number field', () => {
     const onValuesChange = renderDialog('adaptiveEqualize', { tiles: 8, clipLimit: 2.5 });
@@ -80,7 +80,7 @@ describe('PhotoActionDialog', () => {
     const onOpenChange = vi.fn();
     render(
       <TooltipProvider>
-        <PhotoActionDialog
+        <FilterDialog
           label="Pixel Sort"
           method="pixelSortImage"
           onOpenChange={onOpenChange}
@@ -103,7 +103,7 @@ describe('PhotoActionDialog', () => {
     const onSubmit = vi.fn();
     render(
       <TooltipProvider>
-        <PhotoActionDialog label="Surface Blur" method="surfaceBlur" onOpenChange={vi.fn()} onSubmit={onSubmit} onValuesChange={vi.fn()} open values={{ radius: 4, rangeSigma: 30 }} />
+        <FilterDialog label="Surface Blur" method="surfaceBlur" onOpenChange={vi.fn()} onSubmit={onSubmit} onValuesChange={vi.fn()} open values={{ radius: 4, rangeSigma: 30 }} />
       </TooltipProvider>,
     );
     const radius = screen.getByRole('slider', { name: 'Radius' });
@@ -128,7 +128,7 @@ describe('PhotoActionDialog', () => {
     const onSubmit = vi.fn();
     render(
       <TooltipProvider>
-        <PhotoActionDialog label="Surface Blur" method="surfaceBlur" onOpenChange={vi.fn()} onSubmit={onSubmit} onValuesChange={vi.fn()} open values={{ radius: 4, rangeSigma: 30.5 }} />
+        <FilterDialog label="Surface Blur" method="surfaceBlur" onOpenChange={vi.fn()} onSubmit={onSubmit} onValuesChange={vi.fn()} open values={{ radius: 4, rangeSigma: 30.5 }} />
       </TooltipProvider>,
     );
     const field = screen.getByRole('spinbutton', { name: 'Edge threshold value' }) as HTMLInputElement;
@@ -242,7 +242,7 @@ describe('PhotoActionDialog', () => {
       const Host = () => {
         const [values, setValues] = useState<EditorCommandParameters>({ radius: 4, rangeSigma: 30 });
         latest = values;
-        return <TooltipProvider><PhotoActionDialog label="Filter" method="surfaceBlur" onOpenChange={onOpenChange} onSubmit={vi.fn()} onValuesChange={setValues} open values={values} /></TooltipProvider>;
+        return <TooltipProvider><FilterDialog label="Filter" method="surfaceBlur" onOpenChange={onOpenChange} onSubmit={vi.fn()} onValuesChange={setValues} open values={values} /></TooltipProvider>;
       };
       render(<Host />);
       const undoSteps = useEditorStore.getState().history.undoStack.length;
@@ -334,7 +334,7 @@ describe('PhotoActionDialog', () => {
     const onSubmitClipped = vi.fn();
     render(
       <TooltipProvider>
-        <PhotoActionDialog
+        <FilterDialog
           label="Surface Blur"
           method="surfaceBlur"
           onOpenChange={vi.fn()}
@@ -359,7 +359,7 @@ describe('PhotoActionDialog', () => {
     const onSubmitUnclipped = vi.fn();
     render(
       <TooltipProvider>
-        <PhotoActionDialog
+        <FilterDialog
           label="Pixel Sort"
           method="pixelSortImage"
           onOpenChange={vi.fn()}
@@ -388,7 +388,7 @@ describe('PhotoActionDialog', () => {
       return (
         <TooltipProvider>
           <button onClick={() => { setValues({ ...WHOLE_LAYER_FILTER_PARAMS.surfaceBlur.defaults }); setOpen(true); }} type="button">Open filter</button>
-          <PhotoActionDialog
+          <FilterDialog
             label="Surface Blur"
             method="surfaceBlur"
             onOpenChange={(next) => { if (!next) setOpen(false); }}

@@ -5,14 +5,14 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
 
-import { DocumentNavigator } from './DocumentNavigator';
-import type { DocumentNavigatorVisit } from './useDocumentNavigatorLauncher';
+import { OpenDocumentsButton } from './OpenDocumentsButton';
+import type { OpenDocumentsVisit } from './useOpenDocumentsLauncher';
 
 const EMPTY_DOCUMENT_TABS = [] as const;
 
-export function DocumentNavigatorHost({ visit, onClose }: {
-  visit: DocumentNavigatorVisit;
-  onClose: (visit: DocumentNavigatorVisit) => void;
+export function OpenDocumentsHost({ visit, onClose }: {
+  visit: OpenDocumentsVisit;
+  onClose: (visit: OpenDocumentsVisit) => void;
 }) {
   const actions = useCanvasActionsView();
   const tabUnsaved = useDocumentTabUnsaved();
@@ -27,7 +27,7 @@ export function DocumentNavigatorHost({ visit, onClose }: {
   if (!visit.active) return null;
 
   return (
-    <DocumentNavigator activeTabId={actions?.activeDocumentTabId ?? null}
+    <OpenDocumentsButton activeTabId={actions?.activeDocumentTabId ?? null}
       busy={!actions || actions.documentTabsBusy} open showTrigger={false}
       tabs={tabs}
       onOpenChange={(open) => { if (!open) onClose(visit); }}

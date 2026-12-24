@@ -5,7 +5,7 @@
  */
 import { deleteRecentAsset } from '@/lib/library/libraryDb';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
-import { forgetRecentFile, isUnstoredRecentFile, loadRecentFiles } from '@/lib/recent/recent';
+import { forgetRecentFile, isUnstoredRecentFile, loadRecentFiles } from '@/lib/recent/recentFiles';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 

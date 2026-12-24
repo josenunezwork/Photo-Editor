@@ -997,7 +997,7 @@ and its File System Access declarations support the feature-detected platform wr
   Restart recovery is intentionally RGBA8 with empty history; ordinary live tabs and exact context recovery remain the
   lossless paths.
 - `src/lib/platform/archiveLimits.ts` and `src/lib/platform/gpuTextureLimits.ts`: shared ZIP-expansion and WebGL-allocation preflight boundaries.
-- `src/lib/recent/recent.ts`: local recent-file metadata. Browser security still requires re-picking real files.
+- `src/lib/recent/recentFiles.ts`: local recent-file metadata. Browser security still requires re-picking real files.
 - `src/lib/platform/fsAccess.ts`: a thin, feature-detected wrapper around the File System Access API (`showOpenFilePicker`,
   `showDirectoryPicker`, `DataTransferItem.getAsFileSystemHandle`, and `queryPermission`/`requestPermission`
   re-grant). Every caller gates its UI on `supportsFileSystemAccess()` / `supportsDirectoryPicker()` and branches to a
@@ -1107,7 +1107,7 @@ in **Automation Architecture** because they are separately lazy review surfaces.
 - `src/ui/canvas/`: eager `CanvasView`, canvas actions context, optional-surface loader, and transient-document lifecycle;
   these are the entry seams that own the WebGL host, browser input, and renderer lifetime.
 - `src/ui/canvas/hooks/` and `src/ui/canvas/geometry/`: canvas interaction/document I/O coordinators (the export and merge families in `useCompositeExport.ts` and `useLayerMergeActions.ts`; the input sub-hooks and `gestureGeometry.ts` beside the gesture coordinator) and local transform geometry.
-- `src/ui/canvas/overlay/`: overlays, contextual and inline hosts, notifications, performance/provenance surfaces, and their placement gates — including the bottom-right view bar (`CanvasViewBar.tsx`), the corner's four seat insets (`canvasCornerSeats.ts`, one declaration with a strictly-increasing test), and the contextual strip's mount (`ContextualActionBarMount.tsx`).
+- `src/ui/canvas/overlay/`: overlays, contextual and inline hosts, notifications, performance/provenance surfaces, and their placement gates — including the bottom-right view bar (`CanvasViewBar.tsx`), the corner's four seat insets (`canvasCornerSeats.ts`, one declaration with a strictly-increasing test), and the contextual strip's mount (`NextStepsStripMount.tsx`).
 - `src/ui/canvas/pixelOps/`: canvas-scoped pixel helpers plus checked whole-layer, bounded-region, and reviewed spatial transactions;
   the implementation-heavy whole-image algorithms remain separately routed under `src/lib/pixelOps/`.
 - `src/ui/canvas/snapshot/`: bounded composite capture, snapshot encoding/hydration, recent-capture tokens, and export-region reads.
@@ -1174,7 +1174,7 @@ and other specialist controls. The Inspector becomes a deliberate narrow-screen 
 canvas below a usable width, while Automation, Scopes, Navigator, History, and Color retain independently scrollable
 panel bodies. StatusBar swaps between
 contextual guidance and full diagnostics; CanvasView progressively reveals empty-document presets and sample
-tours; MenuBar owns the top-bar switch, View commands, Preferences cards, and the live contextual-action portal.
+tours; MenuBar owns the top-bar switch, View commands, Preferences cards, and the live next-steps strip portal.
 
 Panel visibility and width remain shared workspace chrome. `activeEssentialPanel` is persisted separately
 from the Pro `collapsedPanels` map in the version-tolerant panel-dock preference payload. Essentials focus,
@@ -1285,7 +1285,7 @@ fixed stacking scale so a new overlay picks its tier deliberately instead of inv
 | Tier | `z-` | Occupants |
 |---|---|---|
 | Chrome accents | `z-10` | inline badges/accents that only need to clear their own row |
-| Canvas HUD | `z-20` | over-canvas widgets: zoom/view bar, selection HUD, contextual suggestion strip |
+| Canvas bars | `z-20` | over-canvas widgets: zoom/view bar, selection bar, next-steps strip |
 | Pages | `z-page` | `ProjectHub` (`absolute inset-0 bg-app`), the notification bell, drag-drop and zoom readouts |
 | Full-bleed modal layers | `z-cover` | `CullMode` (opaque `bg-app`, above the hub), the busy/engine-error overlays |
 | Notices | `z-notice` | the notice seat in `AppShell`, over the hub and Cull |
@@ -1299,11 +1299,11 @@ cover it completely.
 **Canvas-corner ownership.** The over-canvas widgets share four corners by a documented rule (mirrored in a
 comment block in `CanvasView.tsx`) so they never collide as the workspace narrows:
 - **Bottom-right** belongs to the zoom/view bar at `bottom-3`; the notification bell stacks **above** it at
-  `bottom-14 right-3` (the same offset idiom the selection HUD uses).
-- **Bottom-left** belongs to the contextual suggestion strip / Pro selection HUD; its right offset reserves
+  `bottom-14 right-3` (the same offset idiom the selection bar uses).
+- **Bottom-left** belongs to the next-steps strip / Pro selection bar; its right offset reserves
   panel-width space only when panels are shown and the workspace is not narrow, so it does not leave a phantom
   gap on a narrow canvas.
-- The Essentials selection HUD moves to the upper-left (`left-3 top-14`) so it does not compete with the
+- The Essentials selection bar moves to the upper-left (`left-3 top-14`) so it does not compete with the
   bottom-left suggestion strip.
 
 ### Instant effect controls
@@ -1643,10 +1643,10 @@ omits listbox `aria-controls`/`aria-activedescendant`; typing restores the norma
 result list keeps its accessible label and selected state on each `role="option"` itself, contains no nested controls,
 and exposes row-aligned pointer/touch pin controls in a sibling column plus an active-option control in the footer.
 
-`src/lib/shell/contextualActionBar.ts` derives presentation metadata and one deterministic visibility decision from that
+`src/lib/shell/nextStepsStrip.ts` derives presentation metadata and one deterministic visibility decision from that
 same suggestion array. The bar is eligible only for an Essentials document with suggestions, outside Zen mode,
-the command center, Crop, and Transform. `ContextualActionBar.tsx` never registers or clones a command: it preserves
-the resolver's canonical command objects and caps the surface at three items. `ContextualActionBarMount.tsx`
+the command center, Crop, and Transform. `NextStepsStrip.tsx` never registers or clones a command: it preserves
+the resolver's canonical command objects and caps the surface at three items. `NextStepsStripMount.tsx`
 (SHAPE1, 2026-09-15) owns the strip's collapsed state, its persistence write-through and the portal mount, so
 MenuBar hands over only what the catalog knows: the suggestions, the command count and the visibility decision. MenuBar's tested execution adapter
 records the same recent-command id before synchronously invoking `command.run()`. Synchronous invocation preserves
@@ -1655,7 +1655,7 @@ the grid so the bar can account for toolbar and dock width without moving or shr
 focus; leaving, collapsing or replacing a suggestion clears that audition. The strip offers Ask
 when available and closed, and yields while a draft or reply occupies the photo. At narrow
 widths it removes whole trailing suggestions rather than clipping labels, retaining Ask when
-possible and leaving room for the view controls. CanvasView moves the Essentials selection HUD to the upper-left while retaining its Pro
+possible and leaving room for the view controls. CanvasView moves the Essentials selection bar to the upper-left while retaining its Pro
 bottom-left location, preventing the two overlays from competing. Stable positional keys preserve focus when a
 command changes the suggestion in its slot; the disclosure controls transfer focus to their replacement, and closing
 the command center returns focus to the visible top-bar launcher (or the canvas in Zen mode).
@@ -1703,7 +1703,7 @@ and picker controls; and `src/lib/selection/` owns selection adjustment and HUD 
 `src/lib/vector/` owns vector rasterization, vector-layer helpers, and path editing. These are
 reached by tools, panels, and the canvas host rather than owning interaction state themselves.
 
-Every per-tool fact — id, label, shortcut, toolbar slot, and behavioral family membership — is declared once in src/model/toolRegistry.ts. ToolId itself is derived from that array (src/model/EditorValueTypes.ts re-exports it), and the toolbar order, keymap tool bindings and shortcut-help rows, paint status chip, brush cursor, tool hints, and contextual action bar all read the registry instead of keeping their own copy.
+Every per-tool fact — id, label, shortcut, toolbar slot, and behavioral family membership — is declared once in src/model/toolRegistry.ts. ToolId itself is derived from that array (src/model/EditorValueTypes.ts re-exports it), and the toolbar order, keymap tool bindings and shortcut-help rows, paint status chip, brush cursor, tool hints, and next-steps strip all read the registry instead of keeping their own copy.
 
 Global shortcuts are dispatched in src/lib/shell/keymap.ts, which also re-exports the published strings (shortcutLabels.ts), the shortcuts sheet and its search (shortcutHelp.ts) and the focus and scope rules (shortcutBoundaries.ts). The keymap avoids triggering commands while focus is inside an editable input, textarea, select, or contenteditable element. Tool keys are the registry's dispatch: keymap.toolForKey wraps the pure lookup for the one stateful case, re-pressing M to cycle the marquee shape.
 
@@ -1791,7 +1791,7 @@ When adding a tool:
    That entry alone produces the `ToolId` union member, the menu/palette/tooltip label, the
    shortcut and its bare-key dispatch, the shortcut-help row, the toolbar slot and its
    Essentials/More placement, and every family lookup (brush cursor, paint status chip, hint copy,
-   contextual action bar). No consumer needs a parallel edit.
+   next-steps strip). No consumer needs a parallel edit.
 2. Add the icon to `toolIcons` in `src/ui/layout/Toolbar.tsx` — the one per-tool record that legitimately
    stays outside the registry, because icons are React components the model layer must not import.
 3. Add the tool's defaults to `DEFAULT_TOOL_OPTIONS` in `src/state/slices/workspaceSlice.ts` if it has

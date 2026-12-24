@@ -6,17 +6,17 @@ import type { ParamSpec } from '@/engine/ops/registry';
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { isSeedLocked } from '@/lib/effect/seedLock';
 import {
-  formatPhotoActionParamValue,
-  photoActionDisplayNumber,
-  photoActionOptionLabel,
-  photoActionParamLabel,
-  photoActionParamUnit,
-  photoActionStoredNumber,
-  photoActionUnitSuffix,
+  formatFilterParamValue,
+  filterDisplayNumber,
+  filterOptionLabel,
+  filterParamLabel,
+  filterParamUnit,
+  filterStoredNumber,
+  filterUnitSuffix,
 } from '@/lib/wholeLayerFilterCopy';
 import {
   WHOLE_LAYER_FILTER_PARAMS,
-  photoActionParamsInOrder,
+  filterParamsInOrder,
   type WholeLayerFilterParamTable,
 } from '@/lib/wholeLayerFilterParams';
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -31,10 +31,10 @@ import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } fro
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { sliderKindOfParam } from '@/ui/primitives/sliderArt';
 
-import { LOUPE_FILTERS } from './photoActionLoupePlan';
-import { photoActionPresets } from './photoActionPresets';
-import { beginPhotoActionApply, rememberPhotoActionValues, rememberedPhotoActionValues } from './photoActionSessionMemory';
-import { PhotoActionValuesContext } from './photoActionSharedState';
+import { LOUPE_FILTERS } from './filterDialogLoupePlan';
+import { filterDialogPresets } from './filterDialogPresets';
+import { beginFilterApply, rememberFilterDialogValues, rememberedFilterDialogValues } from './filterDialogSessionMemory';
+import { FilterDialogValuesContext } from './filterDialogSharedState';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from './photoSheet';
 
 /**
@@ -121,7 +121,7 @@ function hasEasedTrack(spec: Extract<EditorCommandParamSpec, { kind: 'number' }>
 function seedSpec(method: string, table: WholeLayerFilterParamTable, spec: EditorCommandParamSpec): ParamSpec | null {
   const fallback = table.defaults[spec.name];
   if (spec.name !== 'seed' || spec.kind !== 'number' || typeof fallback !== 'number') return null;
-  return { defaultValue: fallback, kind: 'slider', label: photoActionParamLabel(method, spec.name), max: spec.max, min: spec.min, name: spec.name, step: 1 };
+  return { defaultValue: fallback, kind: 'slider', label: filterParamLabel(method, spec.name), max: spec.max, min: spec.min, name: spec.name, step: 1 };
 }
 
 /**
@@ -209,11 +209,11 @@ function ParamControl({
   const [notice, setNotice] = useState<HeldClampNotice | null>(null);
   if (spec.kind === 'number') {
     const current = typeof value === 'number' ? value : spec.min;
-    const unit = photoActionParamUnit(method, spec.name);
-    const suffix = photoActionUnitSuffix(unit);
+    const unit = filterParamUnit(method, spec.name);
+    const suffix = filterUnitSuffix(unit);
     // A percent field shows and takes whole percents; the stored value stays the 0-1 fraction.
     const percent = unit === 'percent';
-    const shown = photoActionDisplayNumber(unit, current, spec.integer);
+    const shown = filterDisplayNumber(unit, current, spec.integer);
     return (
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2">
@@ -234,7 +234,7 @@ function ParamControl({
               min={percent ? Math.round(spec.min * 100) : spec.min}
               // The field clamps to min/max; an integer parameter also never takes a typed fraction.
               onClamp={(typed, committed) => setNotice(heldClampNotice(label, typed, committed, suffix))}
-              onCommit={(next) => { setNotice(null); onChange(spec.name, photoActionStoredNumber(unit, next, spec.integer)); }}
+              onCommit={(next) => { setNotice(null); onChange(spec.name, filterStoredNumber(unit, next, spec.integer)); }}
               step={percent ? 1 : sliderStep(spec)}
               value={shown}
               flush={!suffix}
@@ -262,7 +262,7 @@ function ParamControl({
           }}
           step={sliderStep(spec)}
           value={current}
-          valueText={formatPhotoActionParamValue(method, spec.name, current, spec.integer)}
+          valueText={formatFilterParamValue(method, spec.name, current, spec.integer)}
         />
         <ClampNotice text={heldClampText(notice, { [label]: shown })} />
       </div>
@@ -297,7 +297,7 @@ function ParamControl({
         {spec.options.length <= 3 ? (
           <ToggleGroup
             coarse="floor"
-            items={spec.options.map((option) => ({ value: option, label: photoActionOptionLabel(option) }))}
+            items={spec.options.map((option) => ({ value: option, label: filterOptionLabel(option) }))}
             label={label}
             onValueChange={(next) => onChange(spec.name, next)}
             value={current}
@@ -307,7 +307,7 @@ function ParamControl({
             <Select
               label={label}
               onChange={(next) => onChange(spec.name, next)}
-              options={spec.options.map((option) => ({ value: option, label: photoActionOptionLabel(option) }))}
+              options={spec.options.map((option) => ({ value: option, label: filterOptionLabel(option) }))}
               value={current}
             />
           </div>
@@ -319,7 +319,7 @@ function ParamControl({
   return null;
 }
 
-export function PhotoActionDialog({
+export function FilterDialog({
   label,
   method,
   onOpenChange,
@@ -371,7 +371,7 @@ export function PhotoActionDialog({
     if (!open) { restoredFor.current = null; return; }
     if (restoredFor.current === method) return;
     restoredFor.current = method;
-    const remembered = rememberedPhotoActionValues(method);
+    const remembered = rememberedFilterDialogValues(method);
     if (remembered && Object.keys(remembered).some((name) => remembered[name] !== values[name])) onValuesChange(remembered);
   }, [method, onValuesChange, open, values]);
   // The registry controls read one node; this one only carries the dialog's values and a seed-lock key.
@@ -475,16 +475,16 @@ export function PhotoActionDialog({
         onSubmit={(event) => {
           event.preventDefault();
           if (selectionMissesLayer) return;
-          rememberPhotoActionValues(method, values);
-          beginPhotoActionApply();
+          rememberFilterDialogValues(method, values);
+          beginFilterApply();
           onSubmit();
         }}
       >
         {preview ? (
-          <PhotoActionValuesContext.Provider value={valuesPort}>
+          <FilterDialogValuesContext.Provider value={valuesPort}>
             {/* Holds the room its pictures will take, so the sliders do not move when they arrive. */}
-            <div className={PREVIEW_ROOM[(LOUPE_FILTERS[method] ? 2 : 0) + (photoActionPresets(method).length > 0 ? 1 : 0)]}>{preview}</div>
-          </PhotoActionValuesContext.Provider>
+            <div className={PREVIEW_ROOM[(LOUPE_FILTERS[method] ? 2 : 0) + (filterDialogPresets(method).length > 0 ? 1 : 0)]}>{preview}</div>
+          </FilterDialogValuesContext.Provider>
         ) : null}
         {selectionMissesLayer ? (
           <p
@@ -497,7 +497,7 @@ export function PhotoActionDialog({
         ) : null}
         <div className="space-y-3">
           <div className="space-y-3" ref={paramsRef}>
-            {photoActionParamsInOrder(method).map((spec) => {
+            {filterParamsInOrder(method).map((spec) => {
               const seed = seedSpec(method, table, spec);
               return seed ? (
                 <div className={CUSTOM_ROW_CLASS} key={spec.name}>
@@ -508,7 +508,7 @@ export function PhotoActionDialog({
                   createGesture={gestures.parameter(spec.name)}
                   defaultValue={table.defaults[spec.name]}
                   key={spec.name}
-                  label={photoActionParamLabel(method, spec.name)}
+                  label={filterParamLabel(method, spec.name)}
                   method={method}
                   onChange={setValue}
                   spec={spec}

@@ -38,7 +38,7 @@ import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
 
 import { ContinueStrip } from './ContinueStrip';
-import { DocumentNavigator } from '@/ui/layout/DocumentNavigator';
+import { OpenDocumentsButton } from '@/ui/layout/OpenDocumentsButton';
 import { RECOVERY_RAIL_LABEL, RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/recoverySessionCopy';
 import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
@@ -1251,7 +1251,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
         {/* Finding an open document sits beside the search it complements, not in a row of its own. */}
         <div className={clsx('flex shrink-0 items-center', !searchVisible && 'ml-auto', mobileSearchOpen && 'max-sm:hidden')}>
-          <DocumentNavigator activeTabId={props.activeTabId ?? null} busy={props.documentTabsBusy ?? false}
+          <OpenDocumentsButton activeTabId={props.activeTabId ?? null} busy={props.documentTabsBusy ?? false}
             onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} showTrigger={hasOpenDocument || recoverable} tabs={continueTabs} />
         </div>
 

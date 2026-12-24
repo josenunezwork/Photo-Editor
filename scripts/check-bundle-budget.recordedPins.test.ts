@@ -399,11 +399,11 @@ describe('u-raredialogs pins', () => {
     });
   }
 
-  it('installs Match Color, Replace Background and the Document Navigator', () => {
+  it('installs Match Color, Replace Background and Open Documents', () => {
     for (const path of ['src/ui/canvas/overlay/MatchColorDialog.tsx', 'src/ui/canvas/overlay/BackgroundReplacementDialog.tsx']) {
       expect(manualChunkForPinnedSource(`/repo/${path}`)).toBeUndefined();
     }
-    for (const file of ['DocumentNavigatorBody.tsx', 'DocumentNavigatorHost.tsx', 'documentNavigatorNavigation.ts']) {
+    for (const file of ['OpenDocumentsDialog.tsx', 'OpenDocumentsHost.tsx', 'openDocumentsNavigation.ts']) {
       expect(manualChunkForPinnedSource(`/repo/src/ui/layout/${file}`)).toBe('document-navigator');
     }
     expect(emittedChunkFileName('document-navigator')).toBe('assets/[name]-[hash].js');
