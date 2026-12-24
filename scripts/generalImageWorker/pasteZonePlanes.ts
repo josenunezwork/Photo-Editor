@@ -33,9 +33,9 @@ export function sentPasteZone(zone: GeneralImageServiceRequest['pasteZone'], foc
  * large to carry one). Null when there is no zone, or none of the target is in the window: the mask is then built from
  * the sent mask, as before.
  */
-export function pasteZoneTargetPlanes(zone: GeneralImageServiceRequest['pasteZone'], window: Parameters<typeof pasteZoneLabels>[1]): GenerativeSoftZone | null {
+export function pasteZoneTargetPlanes(zone: GeneralImageServiceRequest['pasteZone'], focus: Parameters<typeof pasteZonePlanes>[1]): GenerativeSoftZone | null {
   if (!zone || zone === PASTE_ZONE_TOO_COMPLEX) return null;
-  const labels = pasteZoneLabels(zone, window), plane = (flag: number) => Uint8Array.from(labels, label => label & flag ? 255 : 0);
+  const labels = pasteZoneLabels(zone, focus ?? undefined), plane = (flag: number) => Uint8Array.from(labels, label => label & flag ? 255 : 0);
   const core = plane(PASTE_ZONE.target);
   return core.some(Boolean) ? { core, protectedPixels: plane(PASTE_ZONE.protected) } : null;
 }
