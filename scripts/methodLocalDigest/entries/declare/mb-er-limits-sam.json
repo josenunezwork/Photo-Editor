@@ -1,6 +1,0 @@
-{
-  "lane": "mb-er-limits-sam",
-  "files": ["scripts/generalImageWorker/sam31Runner.ts"],
-  "kind": "equivalent",
-  "reason": "Only how the child's answer is read changed: the pieces are joined once instead of once per piece. sam31Runner.test.ts reads the same answers from any split and keeps the same refusal for a cut-off, oversized, non-ASCII or crashed answer; the parsed masks, their checks and the size limit are the same."
-}

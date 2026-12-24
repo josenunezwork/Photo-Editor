@@ -1,15 +1,14 @@
 {
-  "base": "0c6756caa548558763722f86d6b30598e0884876fb502e5195ff34cad142b416",
-  "result": "cb2b881b10f3bf9f5aedbeb93a0eb518b888544c74d0a2c08175b61b89c46b96",
+  "base": "cb2b881b10f3bf9f5aedbeb93a0eb518b888544c74d0a2c08175b61b89c46b96",
+  "result": "17c28a19fd36d2a5c070c05aa460e1d62a4dd4b7fdab02ef2ef8b81a524978a9",
   "declarations": [
     {
-      "lane": "hx-adjustselect",
+      "lane": "mb-er-limits-sam",
       "files": [
-        "src/engine/ops/registry.ts",
-        "src/lib/library/projectDocuments.ts"
+        "scripts/generalImageWorker/sam31Runner.ts"
       ],
       "kind": "equivalent",
-      "reason": "A saved Look stores no area and its steps cover the whole photo, so its nodes carry no `area`. registry.ts: effectsHash, a cache key, adds an `area` key only for a node that has one and drops the `selection` marker. projectDocuments.ts: a snapshot also carries the area records its document uses; with none, no field is added and the bytes are the same."
+      "reason": "Only how the child's answer is read changed: the pieces are joined once instead of once per piece. sam31Runner.test.ts reads the same answers from any split and keeps the same refusal for a cut-off, oversized, non-ASCII or crashed answer; the parsed masks, their checks and the size limit are the same."
     }
   ]
 }
