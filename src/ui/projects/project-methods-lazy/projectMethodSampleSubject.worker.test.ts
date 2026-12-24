@@ -1,8 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { IDBFactory } from 'fake-indexeddb';
 import { deflateSync } from 'fflate';
-import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { methodBrandMarkAnalysisProbe } from '@/lib/automation/generalImage/methodBrandMarks';
 import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
@@ -13,6 +11,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { learnBrandMarks, type BrandMarkRaster, type BrandMarkSet } from '@/lib/marketplace/brandMarks';
 import type { CatalogueRequest } from '@/ui/projects/consistency/catalogueWorkerRequests';
 import { canvas, paintPillBadge, paintRect } from '@/test/brandMarksFixture';
+import { loadedWith, lookAndEngineChains } from '@/test/loadedSources';
 import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.worker';
 
 vi.setConfig({ testTimeout: 120_000 });
@@ -182,47 +181,10 @@ describe('sample checking worker', () => {
   });
 });
 
-/**
- * Every source file the worker loads with it, each with the file that imports it. Type-only imports are left out, as the build
- * drops them; so are `import()` calls, which cost nothing here unless the worker uses the function that makes them.
- */
-function loadedWith(entry: string): Map<string, string> {
-  const from = new Map([[entry, '']]);
-  for (const file of from.keys()) {
-    const { outputText } = ts.transpileModule(readFileSync(file, 'utf8'), {
-      compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
-    });
-    for (const statement of ts.createSourceFile(file, outputText, ts.ScriptTarget.ESNext).statements) {
-      if (!(ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement))) continue;
-      if (!statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-      const fileName = statement.moduleSpecifier.text;
-      const base = fileName.startsWith('@/') ? resolve('src', fileName.slice(2)) : fileName.startsWith('.') ? resolve(dirname(file), fileName) : null;
-      const target = base && [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`, base].find(path => /\.tsx?$/u.test(path) && existsSync(path));
-      if (target && !from.has(target)) from.set(target, file);
-    }
-  }
-  return from;
-}
-
 describe('what the sample checking worker loads', () => {
   it('leaves out saved Look parsing, adjustment tables and engine programs', () => {
     const from = loadedWith(resolve('src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts'));
-    const chain = (file: string): string => {
-      const importer = from.get(file);
-      return (importer ? `${chain(importer)} > ` : '') + relative(resolve('src'), file);
-    };
     expect(from.size).toBeGreaterThan(40);
-    expect([
-      'engine/ops/registry.ts',
-      'engine/ops/presets.ts',
-      'lib/automation/agent/creativePartner/treatmentMapping.ts',
-      'lib/automation/generalImage/layerProgramContract.ts',
-      'lib/automation/generalImage/methodLocalRunner.ts',
-      'lib/automation/generalImage/methodProtocol.ts',
-      'lib/automation/generalImage/methodRecipeProtocol.ts',
-      'lib/automation/generalImage/methodSampleProof.ts',
-      'lib/automation/generalImage/operationRegistry.ts',
-      'lib/automation/recipe/recipeValidation.ts',
-    ].map(name => resolve('src', name)).filter(file => from.has(file)).map(chain)).toEqual([]);
+    expect(lookAndEngineChains(from)).toEqual([]);
   });
 });

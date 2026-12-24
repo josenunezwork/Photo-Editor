@@ -1,0 +1,9 @@
+{
+  "lane": "pw-photoroom",
+  "files": [
+    "src/lib/library/projectPhotoPrep.worker.ts",
+    "src/lib/library/projectPhotoPrepClassical.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Both files now import the photo witness from core/methodSampleWitness.ts, the module methodSampleProof.ts already re-exported it from, so the same function runs. The worker's answers to 39 synthetic requests (stored, linked-file and folder-file photos, and every refusal), recorded before the change in projectPhotoPrep.worker.test.ts, are byte-identical after it."
+}
