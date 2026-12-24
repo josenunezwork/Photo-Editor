@@ -5,6 +5,7 @@ import { WHITE_BALANCE_PICK_COPY } from '@/lib/color/whiteBalancePick';
 import { isScrubGesture } from '@/lib/shell/scrub';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { Tooltip } from '@/ui/primitives';
+import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 
 import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 import { EffectNumberInput, EffectParameterLabel, formatNumber, withUnit } from '@/ui/panels/properties/ParameterSliderControls';
@@ -312,7 +313,8 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
         </div>
       </div>
     </div>
-    <div className="grid grid-cols-2 gap-3 text-[11px] text-muted">
+    <div className="flex items-center gap-2">
+    <div className="grid min-w-0 flex-1 grid-cols-2 gap-3 text-[11px] text-muted">
       <div className="flex items-center justify-between gap-2">
         <EffectParameterLabel createGesture={temperatureShown} defaultValue={shown(temperatureRange.defaultValue)} label="Temp"
           scrub={{ min: shown(temperatureRange.min), max: shown(temperatureRange.max), step: shown(temperatureRange.step) }} value={shown(temperature)} />
@@ -329,7 +331,7 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
     {photoPicker ? (() => {
       const unavailableLabel = `${WHITE_BALANCE_PICK_COPY.button} · ${WHITE_BALANCE_PICK_COPY.buttonUnavailable}`;
       return (
-        <Tooltip content={photoPicker.available ? null : unavailableLabel} side="top">
+        <Tooltip content={photoPicker.available ? WHITE_BALANCE_PICK_COPY.button : unavailableLabel} side="bottom">
           {/* aria-disabled, not disabled, so keyboard users can focus it and hear why it is unavailable. */}
           <button
             ref={photoPicker.buttonRef}
@@ -337,20 +339,15 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
             aria-disabled={!photoPicker.available}
             aria-label={photoPicker.available ? WHITE_BALANCE_PICK_COPY.button : unavailableLabel}
             aria-pressed={photoPicker.active && photoPicker.available}
-            className={'btn btn-quiet focus-ring mo-press inline-flex h-7 w-full items-center justify-center gap-1.5 rounded px-2 text-[11px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 '
-              + (!photoPicker.available
-                ? 'cursor-not-allowed bg-button-fill text-secondary opacity-dim'
-                : photoPicker.active
-                  ? 'bg-accent-surface text-primary'
-                  : 'bg-button-fill text-primary hover:bg-button-fill-hover')}
+            className={BUTTON_ICON_TOGGLE + (photoPicker.available ? '' : ' cursor-not-allowed opacity-dim')}
             data-white-balance-picker-toggle="true"
             onClick={() => { if (photoPicker.available) photoPicker.onToggle(); }}
           >
-            <Pipette aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            <span>{WHITE_BALANCE_PICK_COPY.button}</span>
+            <Pipette aria-hidden="true" className="h-4 w-4 shrink-0" />
           </button>
         </Tooltip>
       );
     })() : null}
+    </div>
   </div>;
 }

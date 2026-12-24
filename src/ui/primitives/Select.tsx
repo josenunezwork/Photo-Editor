@@ -70,6 +70,8 @@ interface SelectProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   preview?: SelectPreviewConfig;
+  /** One quiet line above the rows, for something true of the whole list. */
+  note?: string;
   tooltip?: ReactNode;
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
   /**
@@ -113,6 +115,7 @@ export function Select({
   open,
   onOpenChange,
   preview,
+  note,
   tooltip,
   triggerRef,
   triggerTitle,
@@ -397,6 +400,7 @@ export function Select({
             <SelectRows
               filterRef={filterRef}
               groups={groups}
+              note={note}
               onFocus={previewEnabled ? previewFocusedValue : undefined}
               onNone={clearPreview}
               options={options}
@@ -422,9 +426,10 @@ const readyOptions = (surface: HTMLElement) => [...surface.querySelectorAll<HTML
 const chosenOption = (surface: HTMLElement) => surface.querySelector<HTMLElement>('[role="option"][data-state="checked"]');
 
 /** Everything inside the list. Radix mounts it afresh at each open, so a filter never outlives the list it was typed in. */
-function SelectRows({ filterRef, groups, onFocus, onNone, options }: {
+function SelectRows({ filterRef, groups, note, onFocus, onNone, options }: {
   filterRef: MutableRefObject<MenuFilter | null>;
   groups: SelectOptionGroup[];
+  note?: string;
   onFocus?: (value: string) => void;
   onNone: () => void;
   options: SelectOption[];
@@ -465,6 +470,8 @@ function SelectRows({ filterRef, groups, onFocus, onNone, options }: {
   return (
     <>
       {long ? <div className="shrink-0 px-1 pt-1 [&>*]:mb-0"><MenuFilterLine count={count} filter={filter} /></div> : null}
+      {/* No width of its own, so a sentence wraps instead of widening the list. */}
+      {note ? <div className="w-0 min-w-full shrink-0 border-b border-hairline px-3 py-2 text-[11px] leading-4 text-secondary" role="presentation">{note}</div> : null}
       <SelectPrimitive.ScrollUpButton className={SCROLL_HINT_CLASS}>
         <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
       </SelectPrimitive.ScrollUpButton>

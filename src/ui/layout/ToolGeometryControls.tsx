@@ -1,5 +1,4 @@
 import { useEditorStore } from '@/state/editorStore';
-import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { LayerSetTransformFields } from './LayerSetTransformFields';
 import { LayerTransformFields, normalizedDegrees } from './LayerTransformFields';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
@@ -10,6 +9,8 @@ import { groupContentBounds } from '@/lib/layer/groupContentBounds';
 import type { Layer } from '@/model/Layer';
 import { NumberInput } from '@/ui/primitives/NumberInput';
 
+import { GlyphSegment } from './OptionGlyphControls';
+import { TRANSFORM_GLYPHS } from './optionGlyphs';
 import { toolGeometryDraftCopy } from './toolGeometryDraftCopy';
 import { shownGeometry, useToolGeometryDraft } from './useToolGeometryDraft';
 
@@ -86,8 +87,9 @@ function LayerGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'mo
         </div>
       ) : null}
       {tool === 'transform' ? (
-        <ToggleGroup
-          items={[{ label: transformGeometryCopy.scale, value: 'scale' }, { label: transformGeometryCopy.distort, value: 'distort' }]}
+        <GlyphSegment
+          glyphs={TRANSFORM_GLYPHS}
+          items={[{ label: transformGeometryCopy.scale, tooltip: 'Resize from the edges and corners', value: 'scale' }, { label: transformGeometryCopy.distort, tooltip: 'Pull each corner on its own', value: 'distort' }]}
           label={transformGeometryCopy.mode}
           onValueChange={(value) => updateToolOptions({ transformMode: value === 'distort' ? 'distort' : 'scale' })}
           value={mode}

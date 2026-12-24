@@ -1,7 +1,10 @@
 import { forwardRef, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowLeftRight, MoreHorizontal, Pin, Plus, RefreshCw, Undo2, X } from 'lucide-react';
+import { ArrowLeftRight, MoreHorizontal, Pin, RefreshCw, X } from 'lucide-react';
+import { ColorsFromPhoto, SaveColor } from '@/ui/icons/glyphs/correct';
+import { Copy } from '@/ui/icons/glyphs/file';
+import { Undo } from '@/ui/icons/glyphs/history';
 import { Contrast } from '@/ui/icons/moreIcons';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { Pipette } from '@/ui/icons/toolIcons';
@@ -514,8 +517,6 @@ function ColorPanelBody() {
         readableForegroundSuggestion={readableForegroundSuggestion}
       />
 
-      <CapturedColorComparisonLauncher />
-
       <PinnedColorReadouts
         lastPickedColor={lastPickedColor}
         lastPickedColorContext={lastPickedColorContext}
@@ -715,9 +716,11 @@ function ColorPanelBody() {
                 </IconButton>
               </Tooltip>
             ) : null}
+            <TooltipIconButton label="Copy hex" onClick={() => void copyActiveHex()} side="bottom" size="sm" tooltip="Copy hex">
+              <Copy aria-hidden="true" className="h-4 w-4" />
+            </TooltipIconButton>
             <ColorSetMenu
               items={[
-                { label: 'Copy Hex', onSelect: () => void copyActiveHex() },
                 { label: 'Paste Color', onSelect: () => void pasteActiveHex() },
                 ...(eyedropper.screenToo ? [{ label: 'Pick from Screen', onSelect: () => void pickActiveColor('screen') }] : []),
               ]}
@@ -893,16 +896,6 @@ function PinnedColorReadouts({
         </div>
         <div className="flex items-center gap-1">
           <TooltipIconButton
-            disabled={records.length === 0}
-            label="Clear all saved picks"
-            onClick={onClear}
-            side="bottom"
-            size="sm"
-            tooltip={records.length === 0 ? 'No saved picks to clear' : 'Clear all saved picks'}
-          >
-            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton
             data-saved-pick-save=""
             disabled={!lastPickedColor}
             label="Save the last pick"
@@ -913,6 +906,12 @@ function PinnedColorReadouts({
           >
             <Pin aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
+          {records.length > 0 ? (
+            <ColorSetMenu
+              items={[{ label: 'Clear Saved Picks\u2026', opensDialog: true, tone: 'danger', onSelect: withRememberedDialogOpener(onClear) }]}
+              label="More saved pick actions"
+            />
+          ) : null}
         </div>
       </div>
 
@@ -940,11 +939,8 @@ function PinnedColorReadouts({
                 </div>
               </div>
             </div>
-            <p className="mt-1 break-words text-[11px] leading-4 text-muted">
-              {pickSourceLine(lastPickedColor, lastPickedColorContext)}
-            </p>
             <SampleColorActions context={pickerCaptureDescription(lastPickedColor, lastPickedColorContext)} hex={lastPickedColor.hex}
-              name={PALETTE_REVIEW_COPY.lastPick} onReview={onReviewSample} />
+              name={PALETTE_REVIEW_COPY.lastPick} onReview={onReviewSample} source={pickSourceLine(lastPickedColor, lastPickedColorContext)} />
           </div>
         ) : null}
       </>}
@@ -1061,8 +1057,7 @@ function PinnedColorReadoutRow({
           </TooltipIconButton>
         </div>
       </div>
-      <p className="mt-1 break-words text-[11px] leading-4 text-muted">{pickSourceLine(record, record)}</p>
-      <SampleColorActions context={pickerCaptureDescription(record, record)} hex={record.hex} name={record.name} onReview={onReviewSample} />
+      <SampleColorActions context={pickerCaptureDescription(record, record)} hex={record.hex} name={record.name} onReview={onReviewSample} source={pickSourceLine(record, record)} />
     </li>
   );
 }
@@ -1375,7 +1370,7 @@ function ContrastReadout({
     // ("Foreground … on background … contrast 4.6:1, AA") was discarded. The group
     // role both restores that name and gives the buttons inside it a named
     // container to be entered from.
-    // The readout and two 28px actions share one line at the default dock width; `flex-wrap` lets
+    // The readout and three 28px actions share one line at the default dock width; `flex-wrap` lets
     // the actions drop to a second line in a narrower dock instead of covering the chips.
     <div aria-label={meta.ariaLabel} className="flex min-h-8 flex-wrap items-center justify-between gap-y-1 text-[11px]" role="group">
       <Tooltip content={meta.tooltip} side="bottom">
@@ -1397,8 +1392,9 @@ function ContrastReadout({
           size="sm"
           tooltip={readableForegroundSuggestion.tooltip}
         >
-          <Contrast aria-hidden="true" className="h-3.5 w-3.5" />
+          <Contrast aria-hidden="true" className="h-4 w-4" />
         </TooltipIconButton>
+        <CapturedColorComparisonLauncher />
         <ColorSetMenu
           items={[
             { label: 'Copy Contrast Summary', onSelect: onCopyContrast },
@@ -1543,7 +1539,7 @@ function RecentColorGrid({
         </div>
         <div className="flex items-center gap-1">
           <TooltipIconButton disabled={!canUseRecentColors} label={saveMeta.label} onClick={onSaveAll} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            <SaveColor aria-hidden="true" className="h-4 w-4" />
           </TooltipIconButton>
           <ColorSetMenu
             items={[
@@ -1646,7 +1642,7 @@ function SavedColorGrid({
     target?.focus();
   }, [colors, roving.refs]);
 
-  // Undo that empties the palette unmounts its own row; hand a focused Undo to the menu beside it.
+  // Undo leaves once it is used; hand a focused Undo to the menu beside it.
   const undoHadFocus = useRef(false);
   useLayoutEffect(() => {
     const hadFocus = undoHadFocus.current;
@@ -1728,20 +1724,6 @@ function SavedColorGrid({
     </IconButton>
   ), []);
   const moreItems: DropdownItem[] = [
-    {
-      label: EXTRACTED_PALETTE_WORKFLOW_COPY.launch + '\u2026',
-      disabled: !canExtract,
-      disabledReason: canExtract ? undefined : 'Open an image to extract its colors',
-      // The review is a dialog the menu's own close would pull focus out of; the workflow takes the
-      // "..." trigger as its opener once the menu has closed, so Cancel returns focus there.
-      managesFocusOnClose: true,
-      opensDialog: true,
-      onSelect: () => {
-        window.setTimeout(() => {
-          if (moreTriggerRef.current) onExtract(moreTriggerRef.current);
-        }, 0);
-      },
-    },
     { label: pasteMeta.label, opensDialog: true, onSelect: withRememberedDialogOpener(onPaste) },
     { label: copyMeta.label, disabled: !canCopy, disabledReason: canCopy ? undefined : copyMeta.tooltip, onSelect: onCopy },
     { label: copyCssTokensMeta.label, disabled: !canCopy, disabledReason: canCopy ? undefined : copyCssTokensMeta.tooltip, onSelect: onCopyCssTokens },
@@ -1752,9 +1734,6 @@ function SavedColorGrid({
 
   return (
     <div className={SECTION_CLASS}>
-      {/* Two 28px actions (Add swatch and the "More palette actions" menu) and one 4px gap are 60px,
-          so they share a line with the SAVED eyebrow and the capacity badge (~80) in 246px of card.
-          The other six actions live in the menu; `flex-wrap` stays as the safety net. */}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <div className={DIALOG_SECTION_LABEL_CLASS}>Palette</div>
@@ -1772,8 +1751,33 @@ function SavedColorGrid({
           </Tooltip>
         </div>
         <div className="ml-auto flex items-center gap-1">
+          {undoAvailable ? (
+            <Tooltip content={SAVED_PALETTE_UNDO_COPY.action} detail={SAVED_PALETTE_UNDO_COPY.available} side="bottom">
+              <IconButton
+                label={SAVED_PALETTE_UNDO_COPY.label}
+                onClick={(event) => {
+                  undoHadFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
+                  onUndo();
+                }}
+                ref={undoButtonRef}
+                size="sm"
+              >
+                <Undo aria-hidden="true" className="h-4 w-4" />
+              </IconButton>
+            </Tooltip>
+          ) : null}
+          <TooltipIconButton
+            disabled={!canExtract}
+            label={EXTRACTED_PALETTE_WORKFLOW_COPY.launch}
+            onClick={(event) => onExtract(event.currentTarget)}
+            side="bottom"
+            size="sm"
+            tooltip={canExtract ? EXTRACTED_PALETTE_WORKFLOW_COPY.launch : 'Open an image to extract its colors'}
+          >
+            <ColorsFromPhoto aria-hidden="true" className="h-4 w-4" />
+          </TooltipIconButton>
           <TooltipIconButton disabled={activeSaved} label={saveMeta.label} onClick={onAdd} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            <SaveColor aria-hidden="true" className="h-4 w-4" />
           </TooltipIconButton>
           <Dropdown
             align="end"
@@ -1783,23 +1787,6 @@ function SavedColorGrid({
           />
         </div>
       </div>
-      {colors.length === 0 && !undoAvailable ? null : <Tooltip content={undoAvailable ? SAVED_PALETTE_UNDO_COPY.available : SAVED_PALETTE_UNDO_COPY.unavailable} side="bottom">
-        <button
-          aria-disabled={!undoAvailable || undefined}
-          aria-label={SAVED_PALETTE_UNDO_COPY.label}
-          className={clsx('btn btn-ghost focus-ring mo-press mb-2 flex min-h-7 w-full min-w-0 items-center justify-start gap-1.5 rounded px-1.5 py-1 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11')}
-          onClick={(event) => {
-            if (!undoAvailable) return;
-            undoHadFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
-            onUndo();
-          }}
-          ref={undoButtonRef}
-          type="button"
-        >
-          <Undo2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          {SAVED_PALETTE_UNDO_COPY.action}
-        </button>
-      </Tooltip>}
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color, index) => {
@@ -1930,7 +1917,7 @@ function ColorHarmonyGrid({
         <div className={DIALOG_SECTION_LABEL_CLASS}>Harmony</div>
         <div className="flex items-center gap-1">
           <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            <SaveColor aria-hidden="true" className="h-4 w-4" />
           </TooltipIconButton>
           <ColorSetMenu
             items={[
@@ -1994,7 +1981,7 @@ function ColorToneGrid({
         <div className={DIALOG_SECTION_LABEL_CLASS}>Tints & Shades</div>
         <div className="flex items-center gap-1">
           <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            <SaveColor aria-hidden="true" className="h-4 w-4" />
           </TooltipIconButton>
           <ColorSetMenu
             items={[
